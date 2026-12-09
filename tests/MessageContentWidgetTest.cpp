@@ -130,7 +130,7 @@ private slots:
         QVERIFY(widget.inlineAttachmentFileIds().isEmpty());
         const auto* browser = widget.findChild<QTextBrowser*>();
         QVERIFY(browser);
-        QVERIFY(!firstImageFormat(*browser).isValid());
+        QVERIFY(firstImageFormat(*browser).name().isEmpty());
         widget.setInlineAttachmentContext({fileId}, load, true);
         QVERIFY(requests > 0);
         QVERIFY(widget.inlineAttachmentFileIds().contains(fileId));

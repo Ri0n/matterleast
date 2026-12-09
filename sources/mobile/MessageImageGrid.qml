@@ -14,7 +14,7 @@ Item {
         .filter(function(index) { return !grid.imagePreviewsVisible && !grid.media[index].video })
     readonly property var gridLayout: MobileImageLayout.calculate(
         visibleIndices.map(function(index) { return grid.media[index] }), Math.floor(width))
-    implicitHeight: gridLayout.height + hiddenRows.implicitHeight
+    implicitHeight: Math.max(0, gridLayout.height) + hiddenRows.implicitHeight
     height: implicitHeight
     Repeater {
         model: grid.visibleIndices.length
@@ -66,7 +66,7 @@ Item {
     }
     Column {
         id: hiddenRows
-        y: grid.gridLayout.height
+        y: Math.max(0, grid.gridLayout.height)
         width: grid.width
         spacing: 2
         Repeater {

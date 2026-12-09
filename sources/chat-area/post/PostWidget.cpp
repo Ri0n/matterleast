@@ -1,3 +1,4 @@
+#include <algorithm>
 /**
  * Copyright 2021, 2022 Lyubomir Filipov
  *

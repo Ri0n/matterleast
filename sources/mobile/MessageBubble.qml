@@ -196,6 +196,7 @@ Item {
             }
             Button {
                 objectName: "imagePreviewToggle"
+                width: Math.min(implicitWidth, content.width)
                 visible: root.hasImages && !!root.attachmentService && root.postId.length > 0
                 text: root.imagePreviewsVisible ? qsTr("Hide image previews") : qsTr("Show image previews")
                 flat: true
