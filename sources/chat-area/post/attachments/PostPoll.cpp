@@ -62,7 +62,7 @@ public:
     QSize sizeHint() const override
     {
         const auto natural = QPushButton::sizeHint();
-        return QSize(natural.width(), heightForWidth(width() > 0 ? width() : natural.width()));
+        return QSize(natural.width(), heightForWidth(natural.width()));
     }
 
     int heightForWidth(int width) const override
