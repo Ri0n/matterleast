@@ -579,9 +579,24 @@ jobs:
           }
           exit $testExit
 
+      - name: Post author and bubble layout regression (captured first run)
+        shell: pwsh
+        run: |
+          # Keep the same one-run contract as the other GUI QtTest executables.
+          $log = Join-Path $PWD 'post-author-grouping-first-run.txt'
+          & ./build/tests/post-author-grouping-test.exe -o "$log,txt"
+          $testExit = $LASTEXITCODE
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Error "QtTest did not produce post author grouping diagnostics."
+            exit 1
+          }
+          exit $testExit
+
       - name: Unit tests
         # Tests above already ran exactly once with visible QtTest assertions.
-        run: ctest --test-dir build --verbose --output-on-failure -E "^(thread-post-source-integration-test|thread-tabs-integration-test|login-bootstrap-test|windows-update-feedback-test|channel-post-source-hidden-history-test|channel-member-invite-test|channel-header-text-label-test|user-profile-recovery-test)$"
+        run: ctest --test-dir build --verbose --output-on-failure -E "^(thread-post-source-integration-test|thread-tabs-integration-test|login-bootstrap-test|windows-update-feedback-test|channel-post-source-hidden-history-test|channel-member-invite-test|channel-header-text-label-test|user-profile-recovery-test|post-author-grouping-test)$"
 
       - name: Build portable Windows ZIP for PR testing
         shell: pwsh

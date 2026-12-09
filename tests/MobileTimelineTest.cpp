@@ -295,8 +295,16 @@ private slots:
         QCOMPARE(model.extent(), qreal(0));
     }
 
+    void unreadEdgeUsesServerCountAndMeasuredRows_data()
+    {
+        QTest::addColumn<bool>("scrollUp");
+        QTest::newRow("second-click") << false;
+        QTest::newRow("after-upward-scroll") << true;
+    }
+
     void unreadEdgeUsesServerCountAndMeasuredRows()
     {
+        QFETCH(bool, scrollUp);
         Storage storage;
         MobileTimelineModel model;
         auto* source = new Source(storage, 1000);
@@ -311,6 +319,11 @@ private slots:
         QTRY_VERIFY(source->requestedFirst <= 980 && source->requestedLast >= 980);
         QTRY_VERIFY(model.rowCount() > 0);
         QCOMPARE(model.unreadCount(), quint64(20));
+        // Repeated clicks before a real lower-edge observation cannot
+        // consume the unread boundary merely because its estimated row fits.
+        model.jumpToUnreadOrEnd();
+        QVERIFY(!model.atTail());
+        QCOMPARE(model.viewportOffset(), qreal(980 * 82));
         model.measure(QStringLiteral("980"), 82, 360);
         QSignalSpy observations(&model, &MobileTimelineModel::visiblePostObserved);
         model.observeVisibleEdges(false);
@@ -326,10 +339,27 @@ private slots:
         QVERIFY(model.readCheckpoint(false).nextPostId.isEmpty());
         QVERIFY(model.readCheckpoint().timestamp > 0);
         QCOMPARE(model.observedAuthoritativeTailAt(), quint64(0));
+        if (scrollUp) {
+            model.setViewport(model.viewportOffset() - 82, 410, 360);
+            model.jumpToUnreadOrEnd();
+            QVERIFY(!model.atTail());
+            QCOMPARE(model.viewportOffset(), qreal(981 * 82));
+            model.measure(QStringLiteral("981"), 82, 360);
+            model.observeVisibleEdges(true);
+            QCOMPARE(model.unreadCount(), quint64(18));
+        }
+        model.jumpToUnreadOrEnd();
+        QVERIFY(model.atTail());
+        QVERIFY(model.unreadCount() > 0); // no synthetic read acknowledgement
+        QTRY_VERIFY(source->isAvailable(999));
+        QTRY_COMPARE(model.index(model.rowCount() - 1, 0)
+                         .data(MobileTimelineModel::KeyRole).toString(), QStringLiteral("999"));
+        model.measure(QStringLiteral("999"), 82, 360);
+        model.observeVisibleEdges(true);
+        QCOMPARE(model.unreadCount(), quint64(0));
+        QVERIFY(observations.last().at(1).toBool());
         model.resetReadObservation();
         QCOMPARE(model.unreadCount(), quint64(20));
-        model.jumpToEnd();
-        QVERIFY(model.atTail());
     }
 
     void readTailRequiresResidentMeasuredLowerEdge()

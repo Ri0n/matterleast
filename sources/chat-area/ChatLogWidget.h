@@ -13,6 +13,7 @@
 
 #include "AbstractPostSource.h"
 #include "ManualUnreadVisibilityGate.h"
+#include "UnreadEdgeShortcut.h"
 #include "PostListWidget.h"
 
 class QFrame;
@@ -191,7 +192,7 @@ private:
 
     // UI navigation state. Only a genuine upward scroll resets the shortcut
     // from a consumed automatic unread head to the live edge.
-    bool autoUnreadHeadConsumed_ = false;
+    UnreadEdgeShortcut unreadEdgeShortcut_;
     bool manualUnreadTail_ = false;
     int previousScrollValue_ = 0;
     int pendingUnreadIndex_ = -1;

@@ -246,6 +246,8 @@ void VirtualListModel::setViewport(qreal offset, qreal height, qreal width)
     const auto maximum = _geometry.maximumOffset(_height);
     const auto nextOffset = qBound<qint64>(0, qRound64(offset), maximum);
     const bool offsetChanged = _offset != nextOffset;
+    if (nextOffset < _offset)
+        viewportScrolledUp();
     _offset = nextOffset;
     // Match the desktop's exact bottom intent. A fitting list cannot
     // infer a new sticky-end intent merely from its zero scroll range.

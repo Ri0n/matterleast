@@ -9,6 +9,7 @@
 #include <QHash>
 #include <QTimer>
 #include "chat-area/ManualUnreadVisibilityGate.h"
+#include "chat-area/UnreadEdgeShortcut.h"
 #include <map>
 #include "navigation/NavigationTabsModel.h"
 #include "backend/PostResidencyLease.h"
@@ -70,6 +71,7 @@ private:
     bool restoreSpecialAnchor() override;
     void demandCoordinatesChanged() override;
     void seekStarted() override;
+    void viewportScrolledUp() override { _unreadEdgeShortcut.reset(); }
     bool hasCurrentDemand() const;
     void finishDemand(int first, int last);
     QVariantMap payloadAt(int index) const;
@@ -89,6 +91,7 @@ private:
     quint64 _observedReadAt = 0;
     bool _observedTail = false;
     ManualUnreadVisibilityGate _manualUnreadGate;
+    UnreadEdgeShortcut _unreadEdgeShortcut;
     struct PendingRange {
         LongListCore::Range range;
         quint64 epoch;
