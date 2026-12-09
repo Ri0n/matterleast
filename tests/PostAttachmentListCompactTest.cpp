@@ -422,51 +422,28 @@ private slots:
         QVERIFY(player->findChild<QWidget*>(
             QStringLiteral("qite-video-frame")));
 
-        auto* popout = player->findChild<QToolButton*>(
-            QStringLiteral("qite-video-window-button"));
-        auto* fullscreen = player->findChild<QToolButton*>(
-            QStringLiteral("qite-video-fullscreen-button"));
-        QVERIFY(popout);
-        QVERIFY(fullscreen);
-        QVERIFY(!fullscreen->isHidden());
-        const auto toggleWindow = [&] {
-            // Automatic actions may move to Qite's overflow menu. Exercise
-            // the actual action in either presentation, not a hidden button.
-            if (!popout->isHidden()) {
-                popout->click();
-                return true;
-            }
-            auto* more = player->findChild<QToolButton*>(QStringLiteral("qite-video-more-button"));
-            if (!more || more->isHidden() || !more->menu())
-                return false;
-            auto* menu = more->menu();
-            if (!QMetaObject::invokeMethod(menu, "aboutToShow"))
-                return false;
-            for (auto* action : menu->actions()) {
-                if (action->text() == popout->toolTip() && action->isEnabled()) {
-                    action->trigger();
-                    return true;
-                }
-            }
-            return false;
-        };
-        QVERIFY(toggleWindow());
+        // The shared gallery now owns fullscreen and window presentation.
+        // Open it using the inline video's actual double-click gesture.
+        auto* frame = player->findChild<QWidget*>(QStringLiteral("qite-video-frame"));
+        QVERIFY(frame);
+        QTest::mouseDClick(frame, Qt::LeftButton);
         QVERIFY(player);
+        QTRY_VERIFY(qobject_cast<MediaViewer*>(player->window()));
         QWidget* floating = player->window();
-        QVERIFY(floating);
         QVERIFY(floating != attachments->window());
         QVERIFY(floating->isWindow());
+        QVERIFY(floating->findChild<QToolButton*>(QStringLiteral("mediaFullscreen")));
         QCoreApplication::processEvents();
         const int floatingRowHeight = list->item(0)->sizeHint().height();
 
-        // Returning to an existing message must put the *same* player back
-        // under its QVBoxLayout. Merely changing QWidget::parent is insufficient.
-        QVERIFY(toggleWindow());
+        // Closing the gallery returns the same decoder to the chat layout.
+        floating->close();
+        QTRY_VERIFY(player);
         QTRY_COMPARE(player->parentWidget(), static_cast<QWidget*>(card));
         QVERIFY(card->layout()->indexOf(player) >= 0);
         QVERIFY(list->item(0)->sizeHint().height() > floatingRowHeight);
-        QVERIFY(toggleWindow());
-        QTRY_VERIFY(player->window() != attachments->window());
+        QTest::mouseDClick(frame, Qt::LeftButton);
+        QTRY_VERIFY(player && qobject_cast<MediaViewer*>(player->window()));
         floating = player->window();
 
         // The QListWidget/ChatArea may discard the original post. The popup
