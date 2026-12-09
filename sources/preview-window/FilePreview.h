@@ -25,9 +25,12 @@
 #include <QDialog>
 #include <QImage>
 #include <QPixmap>
+#include <QPoint>
 #include <QSize>
 
 class QResizeEvent;
+class QWheelEvent;
+class QKeyEvent;
 
 namespace Ui {
 class FilePreview;
@@ -56,6 +59,9 @@ public:
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     QSize fitImageSize(const QSize& availableSize, bool allowUpscale) const;
@@ -65,6 +71,10 @@ private:
 
     Ui::FilePreview* ui;
     QPixmap sourcePixmap;
+    qreal zoomFactor = 1.0;
+    QPoint panOffset;
+    QPoint dragPosition;
+    bool dragging = false;
     QString fileName;
     SaveCallback saveCallback;
 };
