@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Layouts
 
 Item {
     id: grid
@@ -8,6 +9,7 @@ Item {
     property var service: null
     property bool imagePreviewsVisible: true
     signal mediaActivated(int index)
+    signal fileRequested(var file)
     readonly property var visibleIndices: media.map(function(file, index) { return index })
         .filter(function(index) { return grid.imagePreviewsVisible })
     readonly property var hiddenIndices: media.map(function(file, index) { return index })
@@ -71,21 +73,32 @@ Item {
         spacing: 2
         Repeater {
             model: grid.hiddenIndices
-            delegate: Button {
+            delegate: RowLayout {
                 id: hiddenFile
                 objectName: "hiddenImageFile"
                 required property int modelData
+                readonly property var file: grid.media[modelData] || ({})
                 width: hiddenRows.width
-                height: 36
-                flat: true
-                text: String((grid.media[modelData] || {}).name || qsTr("Attachment"))
-                contentItem: Text {
-                    text: hiddenFile.text
-                    color: MobileTheme.senderText
-                    elide: Text.ElideMiddle
-                    verticalAlignment: Text.AlignVCenter
+                height: 40
+                spacing: 4
+                ToolButton {
+                    icon.source: Qt.resolvedUrl("icons/media-download.svg")
+                    icon.color: MobileTheme.primaryText
+                    Accessible.name: qsTr("Download file")
+                    onClicked: grid.fileRequested(hiddenFile.file)
                 }
-                onClicked: grid.mediaActivated(modelData)
+                Label {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: String(hiddenFile.file.name || qsTr("Attachment"))
+                    textFormat: Text.PlainText
+                    color: MobileTheme.primaryText
+                    elide: Text.ElideMiddle
+                }
+                ToolButton {
+                    text: qsTr("Open")
+                    onClicked: grid.mediaActivated(hiddenFile.modelData)
+                }
             }
         }
     }
