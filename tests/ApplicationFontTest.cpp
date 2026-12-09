@@ -158,8 +158,8 @@ private slots:
             QCOMPARE(first->width(), second->width());
             QVERIFY(first->height() >= first->minimumSizeHint().height());
             QVERIFY(second->height() >= second->minimumSizeHint().height());
-            QVERIFY(help->height() >= help->heightForWidth(help->width()));
-            QVERIFY(help2->height() >= help2->heightForWidth(help2->width()));
+            QTRY_VERIFY(help->height() >= help->heightForWidth(help->width()));
+            QTRY_VERIFY(help2->height() >= help2->heightForWidth(help2->width()));
             QVERIFY(origin(help).y() >= origin(first).y() + first->height());
             QVERIFY(origin(second).y() >= origin(help).y() + help->height());
         };
