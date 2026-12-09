@@ -67,88 +67,8 @@ private slots:
         QVERIFY(team->channels.empty());
     }
 
-    void ktalkCreationReturnsLinkOnlyToRequestingSession_data()
-    {
-        QTest::addColumn<bool>("responseHasLink");
-        QTest::addColumn<bool>("eventBeforeResponse");
-        QTest::newRow("http-link") << true << true;
-        QTest::newRow("event-first") << false << true;
-        QTest::newRow("response-first") << false << false;
-    }
-
-    void ktalkCreationReturnsLinkOnlyToRequestingSession()
-    {
-        QFETCH(bool, responseHasLink);
-        QFETCH(bool, eventBeforeResponse);
-        QTcpServer server;
-        QVERIFY(server.listen(QHostAddress::LocalHost));
-        int meetings = 0;
-        connect(&server, &QTcpServer::newConnection, &server, [&] {
-            while (auto* socket = server.nextPendingConnection()) {
-                const auto buffer = QSharedPointer<QByteArray>::create();
-                connect(socket, &QTcpSocket::readyRead, socket, [&, socket, buffer] {
-                    buffer->append(socket->readAll());
-                    const int end = buffer->indexOf("\r\n\r\n");
-                    if (end < 0) return;
-                    const auto line = buffer->left(buffer->indexOf("\r\n"));
-                    QByteArray body = "[]";
-                    if (line.contains("/plugins/webapp")) {
-                        body = R"([{"id":"test-ktalk","name":"KTalk"}])";
-                    } else if (line.contains("/plugins/test-ktalk/api/v1/meetings")) {
-                        // Wait for the JSON request body before replying.
-                        const auto request = QJsonDocument::fromJson(buffer->mid(end + 4));
-                        if (!request.isObject()) return;
-                        ++meetings;
-                        body = responseHasLink
-                            ? QByteArray(R"({"meeting_url":"https://example.invalid/room?code=123"})")
-                            : QByteArray("{}");
-                    }
-                    socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
-                                  "Connection: close\r\nContent-Length: "
-                                  + QByteArray::number(body.size()) + "\r\n\r\n" + body);
-                    socket->disconnectFromHost();
-                });
-                connect(socket, &QTcpSocket::disconnected, socket, &QTcpSocket::deleteLater);
-            }
-        });
-        Backend first, second;
-        const auto origin = QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort());
-        first.networkSession().setHost(origin);
-        second.networkSession().setHost(origin);
-        auto& requester = KTalkService::instance(first);
-        auto& observer = KTalkService::instance(second);
-        QTRY_VERIFY(requester.isAvailable() && observer.isAvailable());
-        int completions = 0;
-        QString error;
-        QUrl result;
-        requester.startMeeting(QStringLiteral("channel"), {}, false,
-            [&](const QString& failure, const QUrl& link) {
-                ++completions;
-                error = failure;
-                result = link;
-            });
-        const auto eventName = QStringLiteral("custom_test-ktalk_ktalk_meeting_started");
-        const QJsonObject event{{"meeting_url", responseHasLink
-            ? QStringLiteral("https://example.invalid/wrong")
-            : QStringLiteral("https://example.invalid/room?code=123")}};
-        ServerUiService::instance(second).notifyCustomWebSocketEvent(eventName, event, {});
-        if (eventBeforeResponse) {
-            ServerUiService::instance(first).notifyCustomWebSocketEvent(eventName, event, {});
-            QCOMPARE(completions, 0);
-        } else {
-            QTRY_COMPARE(meetings, 1);
-            // Let the successful response arrive without a link.
-            QTest::qWait(100);
-            QCOMPARE(completions, 0);
-            ServerUiService::instance(first).notifyCustomWebSocketEvent(eventName, event, {});
-        }
-        QTRY_COMPARE(completions, 1);
-        ServerUiService::instance(first).notifyCustomWebSocketEvent(eventName, event, {});
-        QCOMPARE(completions, 1);
-        QCOMPARE(meetings, 1);
-        QVERIFY(error.isEmpty());
-        QCOMPARE(result, QUrl(QStringLiteral("https://example.invalid/room?code=123")));
-    }
+    void ktalkCreationReturnsLinkOnlyToRequestingSession_data();
+    void ktalkCreationReturnsLinkOnlyToRequestingSession();
 
     void httpErrorAndMalformedSuccessAreIgnored()
     {
@@ -241,6 +161,89 @@ private slots:
         QVERIFY(!storage.getChannelById(QStringLiteral("another-id")));
     }
 };
+
+void ChannelRetrievalResponseTest::ktalkCreationReturnsLinkOnlyToRequestingSession_data()
+{
+    QTest::addColumn<bool>("responseHasLink");
+    QTest::addColumn<bool>("eventBeforeResponse");
+    QTest::newRow("http-link") << true << true;
+    QTest::newRow("event-first") << false << true;
+    QTest::newRow("response-first") << false << false;
+}
+
+void ChannelRetrievalResponseTest::ktalkCreationReturnsLinkOnlyToRequestingSession()
+{
+    QFETCH(bool, responseHasLink);
+    QFETCH(bool, eventBeforeResponse);
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    int meetings = 0;
+    connect(&server, &QTcpServer::newConnection, &server, [&] {
+        while (auto* socket = server.nextPendingConnection()) {
+            const auto buffer = QSharedPointer<QByteArray>::create();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket, buffer] {
+                buffer->append(socket->readAll());
+                const int end = buffer->indexOf("\r\n\r\n");
+                if (end < 0) return;
+                const auto line = buffer->left(buffer->indexOf("\r\n"));
+                QByteArray body = "[]";
+                if (line.contains("/plugins/webapp")) {
+                    body = "[{\"id\":\"test-ktalk\",\"name\":\"KTalk\"}]";
+                } else if (line.contains("/plugins/test-ktalk/api/v1/meetings")) {
+                    // Wait for the JSON request body before replying.
+                    const auto request = QJsonDocument::fromJson(buffer->mid(end + 4));
+                    if (!request.isObject()) return;
+                    ++meetings;
+                    body = responseHasLink
+                        ? QByteArray("{\"meeting_url\":\"https://example.invalid/room?code=123\"}")
+                        : QByteArray("{}");
+                }
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                              "Connection: close\r\nContent-Length: "
+                              + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+            connect(socket, &QTcpSocket::disconnected, socket, &QTcpSocket::deleteLater);
+        }
+    });
+    Backend first, second;
+    const auto origin = QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort());
+    first.networkSession().setHost(origin);
+    second.networkSession().setHost(origin);
+    auto& requester = KTalkService::instance(first);
+    auto& observer = KTalkService::instance(second);
+    QTRY_VERIFY(requester.isAvailable() && observer.isAvailable());
+    int completions = 0;
+    QString error;
+    QUrl result;
+    requester.startMeeting(QStringLiteral("channel"), {}, false,
+        [&](const QString& failure, const QUrl& link) {
+            ++completions;
+            error = failure;
+            result = link;
+        });
+    const auto eventName = QStringLiteral("custom_test-ktalk_ktalk_meeting_started");
+    const QJsonObject event{{"meeting_url", responseHasLink
+        ? QStringLiteral("https://example.invalid/wrong")
+        : QStringLiteral("https://example.invalid/room?code=123")}};
+    ServerUiService::instance(second).notifyCustomWebSocketEvent(eventName, event, {});
+    if (eventBeforeResponse) {
+        ServerUiService::instance(first).notifyCustomWebSocketEvent(eventName, event, {});
+        QCOMPARE(completions, 0);
+    } else {
+        QTRY_COMPARE(meetings, 1);
+        // Let the successful response arrive without a link.
+        QTest::qWait(100);
+        QCOMPARE(completions, 0);
+        ServerUiService::instance(first).notifyCustomWebSocketEvent(eventName, event, {});
+    }
+    QTRY_COMPARE(completions, 1);
+    ServerUiService::instance(first).notifyCustomWebSocketEvent(eventName, event, {});
+    QCOMPARE(completions, 1);
+    QCOMPARE(meetings, 1);
+    QVERIFY(error.isEmpty());
+    QCOMPARE(result, QUrl(QStringLiteral("https://example.invalid/room?code=123")));
+}
 
 QTEST_GUILESS_MAIN(ChannelRetrievalResponseTest)
 #include "ChannelRetrievalResponseTest.moc"
