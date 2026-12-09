@@ -1,4 +1,4 @@
-name: Android debug APK
+name: Android APK
 on:
   pull_request:
     branches: [master, feat/android-quick]
@@ -6,6 +6,15 @@ on:
     branches: [master, feat/android-quick]
   workflow_dispatch:
     inputs:
+      build_type:
+        description: Native and Android package build type
+        type: choice
+        options: [Release, Debug]
+        default: Release
+      version:
+        description: Optional MatterLeast version (defaults to 0.0.0 for CI builds)
+        type: string
+        default: '0.0.0'
       firebase_apk:
         description: 'Publish a signed APK using the operator Firebase Android client resources'
         type: boolean
@@ -19,6 +28,9 @@ jobs:
   android:
     runs-on: ubuntu-24.04
     env:
+      ANDROID_BUILD_TYPE: ${{ inputs.build_type || 'Release' }}
+      ANDROID_APK_VARIANT: ${{ inputs.build_type == 'Debug' && 'debug' || 'release' }}
+      ANDROID_APK_FILE: build-android/sources/mobile/android-build/build/outputs/apk/${{ inputs.build_type == 'Debug' && 'debug/android-build-debug.apk' || 'release/android-build-release-unsigned.apk' }}
       CCACHE_DIR: ${{ github.workspace }}/.ccache-android
       CCACHE_MAXSIZE: 1G
       CCACHE_COMPILERCHECK: content
@@ -27,6 +39,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
+      - name: Prepare version
+        id: version
+        uses: ./.github/actions/prepare-version
+        with:
+          version: ${{ inputs.version || '0.0.0' }}
       - name: Locate pinned NDK in runner image
         id: preinstalled-ndk
         run: |
@@ -58,9 +75,9 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: android-ccache-v1-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-r27c-${{ hashFiles('dependencies.lock.json') }}-${{ github.sha }}
+          key: android-ccache-v2-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-r27c-${{ env.ANDROID_BUILD_TYPE }}-${{ hashFiles('dependencies.lock.json') }}-${{ github.sha }}
           restore-keys: |
-            android-ccache-v1-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-r27c-${{ hashFiles('dependencies.lock.json') }}-
+            android-ccache-v2-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-r27c-${{ env.ANDROID_BUILD_TYPE }}-${{ hashFiles('dependencies.lock.json') }}-
       - uses: actions/cache@v4
         with:
           path: |
@@ -91,7 +108,8 @@ jobs:
           qt_cmake=$(find "$QT_ROOT_DIR" -type f -name qt-cmake -print -quit)
           test -x "$qt_cmake"
           "$qt_cmake" -S . -B build-android -G Ninja \
-            -DMATTERLEAST_VERSION=0.0.0 -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_BUILD_TYPE="$ANDROID_BUILD_TYPE" \
+            -DQT_ANDROID_DEPLOYMENT_TYPE="$ANDROID_BUILD_TYPE" -DQT_ANDROID_SIGN_APK=OFF \
             -DANDROID_PLATFORM=android-28 \
             -DMATTERLEAST_ANDROID_OPENSSL_DIR="$PWD/android-openssl" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
@@ -108,7 +126,7 @@ jobs:
         run: |
           set -euo pipefail
           cmake --build build-android --target matterleast-mobile_make_apk --parallel 4
-          apk=build-android/sources/mobile/android-build/build/outputs/apk/debug/android-build-debug.apk
+          apk="$ANDROID_APK_FILE"
           test -s "$apk"
           unzip -Z1 "$apk" | grep 'lib/arm64-v8a/libQt6Quick'
           unzip -Z1 "$apk" | grep 'lib/arm64-v8a/libssl_3.so'
@@ -117,7 +135,13 @@ jobs:
             echo 'Unexpected desktop dependency in APK'
             exit 1
           fi
-          python3 .github/scripts/report-android-apk.py "$apk"
+          args=()
+          if [[ "$ANDROID_BUILD_TYPE" == Release ]]; then
+            aapt=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -type f -name aapt -print | sort -V | tail -1)
+            readelf="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+            args+=(--release --readelf "$readelf" --aapt "$aapt")
+          fi
+          python3 .github/scripts/report-android-apk.py "$apk" "${args[@]}"
       - name: C++ compiler cache statistics
         if: always()
         run: ccache --show-stats
@@ -132,13 +156,14 @@ jobs:
           ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
         run: |
           bash .github/scripts/sign-android-apk.sh \
-            build-android/sources/mobile/android-build/build/outputs/apk/debug/android-build-debug.apk \
-            dist/matterleast-android-arm64-debug.apk
+            "$ANDROID_APK_FILE" \
+            "dist/matterleast-android-arm64-$ANDROID_APK_VARIANT.apk"
       - uses: actions/upload-artifact@v4
         if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && !(github.event_name == 'workflow_dispatch' && inputs.firebase_apk)
         with:
-          name: matterleast-android-arm64-debug
-          path: dist/matterleast-android-arm64-debug.apk
+          name: matterleast-android-arm64-${{ env.ANDROID_APK_VARIANT }}
+          path: dist/matterleast-android-arm64-${{ env.ANDROID_APK_VARIANT }}.apk
+          compression-level: 0
           if-no-files-found: error
 
       # Compile the optional transport only when its implementation/build
@@ -185,7 +210,7 @@ jobs:
             -DMATTERLEAST_FCM_CONFIG="$RUNNER_TEMP/fcm-smoke.xml" \
             -DMATTERLEAST_FCM_GRADLE_TEMPLATE="$RUNNER_TEMP/qt-android-build.gradle"
           cmake --build build-android --target matterleast-mobile_make_apk --parallel 4
-          apk=build-android/sources/mobile/android-build/build/outputs/apk/debug/android-build-debug.apk
+          apk="$ANDROID_APK_FILE"
           test -s "$apk"
           # Verify actual merged manifest, not just a successful C++ build.
           aapt=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -type f -name aapt -print | sort -V | tail -1)
@@ -194,6 +219,11 @@ jobs:
           grep -F 'io.github.ri0n.matterleast.ColdCallVerifierService' "$RUNNER_TEMP/fcm-manifest.txt"
           grep -F ':call_verifier' "$RUNNER_TEMP/fcm-manifest.txt"
           grep -F -- '--cold-call-verifier' "$RUNNER_TEMP/fcm-manifest.txt"
+          args=()
+          if [[ "$ANDROID_BUILD_TYPE" == Release ]]; then
+            args+=(--release --readelf "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" --aapt "$aapt")
+          fi
+          python3 .github/scripts/report-android-apk.py "$apk" "${args[@]}"
       - name: Sign operator Firebase APK
         if: github.event_name == 'workflow_dispatch' && inputs.firebase_apk
         env:
@@ -203,13 +233,14 @@ jobs:
           ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
         run: |
           bash .github/scripts/sign-android-apk.sh \
-            build-android/sources/mobile/android-build/build/outputs/apk/debug/android-build-debug.apk \
-            dist/matterleast-android-arm64-fcm.apk
+            "$ANDROID_APK_FILE" \
+            "dist/matterleast-android-arm64-$ANDROID_APK_VARIANT-fcm.apk"
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' && inputs.firebase_apk
         with:
-          name: matterleast-android-arm64-fcm
-          path: dist/matterleast-android-arm64-fcm.apk
+          name: matterleast-android-arm64-${{ env.ANDROID_APK_VARIANT }}-fcm
+          path: dist/matterleast-android-arm64-${{ env.ANDROID_APK_VARIANT }}-fcm.apk
+          compression-level: 0
           if-no-files-found: error
 
   quick-startup:

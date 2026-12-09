@@ -58,7 +58,8 @@ set_target_properties(matterleast-mobile PROPERTIES
     QT_ANDROID_MIN_SDK_VERSION 28
     QT_ANDROID_APP_NAME "MatterLeast"
     QT_ANDROID_APP_ICON "@mipmap/matterleast"
-    QT_ANDROID_PACKAGE_NAME "io.github.ri0n.matterleast")
+    QT_ANDROID_PACKAGE_NAME "io.github.ri0n.matterleast"
+    QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}")
 
 if(ANDROID)
     qt_add_resources(matterleast-mobile "mobile_call_sounds"

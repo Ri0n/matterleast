@@ -9,3 +9,17 @@ Status: initial build/device foundation accepted in #473; green CI and maintaine
 - Classic bubble layout: outgoing right, incoming left, constrained width, sender for incoming messages, time and explicit sending state. System palette, plain text until Markdown integration. Preview is deliberately labeled and has only four static examples; not a history implementation. The actual timeline will use LongListCore and Account::createPostSource per B3, not this sample.
 - The next slice adds real login and text messaging in [B2/B3 basic text client](b2-basic-text-client.md). Android TLS binaries use a pinned checkout. Device verification, complete lifecycle, push, and release are still pending.
 - Host development: configure with `-DMATTERLEAST_BUILD_QUICK_FRONTEND=ON -DMATTERLEAST_USE_KEYCHAIN=ON -DBUILD_TESTING=OFF` using Qt >= 6.8; build target `matterleast-mobile`.
+
+## B7 optimized APK builds
+
+The Android APK workflow defaults to Release on PRs, pushes and manual runs;
+select Debug explicitly in workflow dispatch for debugging. Native CMake and Qt
+Android deployment types agree, and unsigned Release output is aligned and signed
+by the existing project keystore script, exactly as Debug was. The Firebase
+variant uses the selected build type too. Package name and versionCode policy
+remain unchanged; versionName follows the project version (manual override or
+0.0.0 CI default). No new signing credentials or ABI. CI checks the actual APK
+manifest, architecture and app ELF debug sections and logs package size. Do not
+strip or remove required Qt/media plugins to reach an arbitrary size target.
+Physical-device install-over-Debug, login, calls and media are pending. See
+[maintainer workflow](../maintainer-workflow.md) for invocation.
