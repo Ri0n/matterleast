@@ -100,9 +100,9 @@ private:
 #endif
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
         if (!manual) {
-            const auto hint = app_.styleHints()->colorScheme();
-            if (hint != Qt::ColorScheme::Unknown)
-                systemDark_ = hint == Qt::ColorScheme::Dark;
+            const auto systemScheme = app_.styleHints()->colorScheme();
+            if (systemScheme != Qt::ColorScheme::Unknown)
+                systemDark_ = systemScheme == Qt::ColorScheme::Dark;
         }
 #endif
         const auto effective = AppearanceScheme::effectiveScheme(requested,
