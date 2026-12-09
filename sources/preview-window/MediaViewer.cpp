@@ -359,6 +359,7 @@ void MediaViewer::setNavigationSource(MediaNavigationSource *source)
     if (navigationSource_ == source)
         return;
     navigationPending_ = false;
+    quietLoading_ = false;
     delete navigationSource_.data();
     navigationSource_ = source;
     currentKey_.clear();
@@ -892,6 +893,7 @@ void MediaViewer::applyView(const MediaNavigationSource::View &view)
     setWindowTitle(view.name.isEmpty() ? tr("Media") : view.name);
     position_->setText(QStringLiteral("%1 / %2").arg(view.index).arg(view.total));
     const bool loading = view.state == MediaNavigationSource::State::Loading;
+    quietLoading_ = loading && view.quietLoading;
     const bool determinate = loading && view.progressPercent >= 0;
     loading_->setRange(0, determinate ? 100 : 0);
     if (determinate)
@@ -1082,7 +1084,7 @@ void MediaViewer::paintEvent(QPaintEvent *)
     QPainter painter(this);
     painter.setClipRect(contentRect());
     if (image_.isNull()) {
-        if (!video_)
+        if (!video_ && !quietLoading_)
             painter.drawText(contentRect(), Qt::AlignCenter, currentFileName_);
         return;
     }
