@@ -227,3 +227,5 @@ through the final success/error event. For upload problems, include the complete
 ### Mobile channel opening
 
 Enable `mattermost.timeline.*.debug=true` to capture repository `GET_FINISHED elapsedMs`, `CACHE_TAIL_RESULT`, controller `OPEN_CLOSE_PREVIOUS` / `OPEN_SOURCE` / `OPEN_BOUND`, and model `REFRESH` / `FIRST_MEASURED_VISIBLE`. HTTP duration includes delivery to the repository callback; cache duration includes worker queue/read time; the first measured visible row is not an actual GPU frame timestamp. No per-message text is logged by channel ingestion.
+
+`REFRESH` also reports `payloadMs`, `prepareMs` and `reconcileMs` separately. Reconciliation includes synchronous delegate creation triggered by model signals, not deferred layout/rendering.

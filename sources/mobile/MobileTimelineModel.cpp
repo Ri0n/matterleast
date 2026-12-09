@@ -689,6 +689,7 @@ void MobileTimelineModel::refresh()
                 next.append({id, _geometry.prefixHeight(i), std::move(payload)});
         }
     }
+    const qint64 payloadMs = elapsed.isValid() ? elapsed.elapsed() : 0;
     // Keep only bodies represented by resident delegates leased. This lets
     // the shared cache evict cold history and revalidate visible bodies.
     QSet<QString> resident;
@@ -710,9 +711,13 @@ void MobileTimelineModel::refresh()
             ++it;
     }
     updateTimestamps(next);
+    const qint64 preparedMs = elapsed.isValid() ? elapsed.elapsed() : 0;
     reconcile(next);
+    const qint64 totalMs = elapsed.isValid() ? elapsed.elapsed() : 0;
     qCDebug(lcMobileTimeline) << "REFRESH" << desired.first << desired.last
-        << "resident=" << next.size() << "elapsedMs=" << (elapsed.isValid() ? elapsed.elapsed() : 0);
+        << "resident=" << next.size() << "payloadMs=" << payloadMs
+        << "prepareMs=" << preparedMs - payloadMs
+        << "reconcileMs=" << totalMs - preparedMs << "elapsedMs=" << totalMs;
     if (availabilityChanged)
         _geometry.invalidateViewportSync();
     if (!thumbDragging() && !hasCurrentDemand() && _pendingRanges.size() < MaxPendingRanges

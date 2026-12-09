@@ -154,10 +154,14 @@ private slots:
     {
         TestList model(1000);
         QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+        QSignalSpy inserted(&model, &VirtualListModel::rowsInserted);
         model.setViewport(0, 400, 300);
         model.setViewport(500 * 82, 400, 300);
         QTRY_VERIFY(model.rowCount() > 0);
         QVERIFY(model.rowCount() < 96);
+        QCOMPARE(inserted.size(), 1);
+        QCOMPARE(inserted.first().at(1).toInt(), 0);
+        QCOMPARE(inserted.first().at(2).toInt(), model.rowCount() - 1);
         QModelIndex selected;
         for (int i = 0; i < model.rowCount(); ++i)
             if (model.index(i, 0).data(VirtualListModel::KeyRole).toString() == QStringLiteral("500"))

@@ -52,7 +52,7 @@ void MobileDirectoryModel::resetProjection()
     reconcile({});
     _tail = false;
     _offset = 0;
-    _geometry.reset(0, EstimatedHeight);
+    _geometry.reset(0, estimatedItemHeight());
     publishGeometry({});
     emit changed();
 }

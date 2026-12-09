@@ -410,17 +410,28 @@ void VirtualListModel::reconcile(const QVector<Row>& next)
         _rows.removeAt(i);
         endRemoveRows();
     }
+    QSet<QString> resident;
+    for (const auto& row : qAsConst(_rows))
+        resident.insert(row.key);
     for (int i = 0; i < next.size(); ++i) {
         const auto& row = next.at(i);
         int old = i;
         while (old < _rows.size() && _rows.at(old).key != row.key)
             ++old;
         if (old == _rows.size()) {
-            auto inserted = row;
-            inserted.revision = nextRevision();
-            beginInsertRows({}, i, i);
-            _rows.insert(i, inserted);
+            // Notify the Quick Repeater once for each contiguous new range,
+            // not once per delegate. Existing row identities stay intact.
+            int last = i;
+            while (last + 1 < next.size() && !resident.contains(next.at(last + 1).key))
+                ++last;
+            beginInsertRows({}, i, last);
+            for (int j = i; j <= last; ++j) {
+                auto inserted = next.at(j);
+                inserted.revision = nextRevision();
+                _rows.insert(j, inserted);
+            }
             endInsertRows();
+            i = last;
             continue;
         }
         if (old != i) {
