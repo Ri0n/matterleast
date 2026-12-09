@@ -18,6 +18,7 @@
 #include "ui/TrayBadgePolicy.h"
 #include "ui/ThemeIconWidgets.h"
 #include "graphics/AppearancePalette.h"
+#include "options/AppearanceScheme.h"
 
 using namespace Mattermost;
 
@@ -91,15 +92,15 @@ private slots:
         const QString system = QStringLiteral("default");
         const QString light = QStringLiteral("lavender");
         const QString dark = QStringLiteral("twilight");
-        QCOMPARE(AppearancePalette::effectiveScheme(system, light, dark, false), light);
-        QCOMPARE(AppearancePalette::effectiveScheme(system, light, dark, true), dark);
-        QCOMPARE(AppearancePalette::effectiveScheme(system, light, dark, false), light);
+        QCOMPARE(AppearanceScheme::effectiveScheme(system, light, dark, false), light);
+        QCOMPARE(AppearanceScheme::effectiveScheme(system, light, dark, true), dark);
+        QCOMPARE(AppearanceScheme::effectiveScheme(system, light, dark, false), light);
         for (const bool systemDark : {false, true}) {
-            QCOMPARE(AppearancePalette::effectiveScheme(QStringLiteral("forest"),
+            QCOMPARE(AppearanceScheme::effectiveScheme(QStringLiteral("forest"),
                      light, dark, systemDark), QStringLiteral("forest"));
-            QCOMPARE(AppearancePalette::effectiveScheme(system, system, system, systemDark), system);
-            QCOMPARE(AppearancePalette::effectiveScheme(system, dark, light, systemDark), system);
-            QCOMPARE(AppearancePalette::effectiveScheme(system, QStringLiteral("invalid"),
+            QCOMPARE(AppearanceScheme::effectiveScheme(system, system, system, systemDark), system);
+            QCOMPARE(AppearanceScheme::effectiveScheme(system, dark, light, systemDark), system);
+            QCOMPARE(AppearanceScheme::effectiveScheme(system, QStringLiteral("invalid"),
                      QStringLiteral("invalid"), systemDark), system);
         }
     }
@@ -121,7 +122,7 @@ private slots:
         for (const auto& name : {QStringLiteral("nordic"), QStringLiteral("forest"),
                  QStringLiteral("twilight"), QStringLiteral("lagoon"),
                  QStringLiteral("sandstone"), QStringLiteral("lavender")}) {
-            QVERIFY(AppearancePalette::isManualScheme(name));
+            QVERIFY(AppearanceScheme::isManualScheme(name));
             const auto p = AppearancePalette::forScheme(name);
             QCOMPARE(p.window, p.surface);
             QVERIFY(p.window != p.chat.background);
