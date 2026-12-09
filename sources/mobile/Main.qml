@@ -2073,6 +2073,7 @@ ApplicationWindow {
                         onReactionActivated: function(name) { window.controller.toggleReaction(rowKey, name) }
                         onAddReactionRequested: postActions.openFor(rowKey, "react")
                         onMediaActivated: function(index) { gallery.showMedia(window.controller.attachmentService, media, index) }
+                        onAudioActivated: function(file) { gallery.showMedia(window.controller.attachmentService, [file], 0) }
                         threadAvailable: window.controller.rootId.length === 0 && rowData.threadAvailable
                         replyCount: rowData.replyCount || 0
                         onThreadRequested: window.controller.openThread(rowKey)
