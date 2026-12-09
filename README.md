@@ -87,6 +87,18 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ```
 
+For deployments using private certificate authorities, embed additional public
+CA certificates (PEM or DER) at build time:
+
+```bash
+cmake -S . -B build \
+  "-DMATTERLEAST_EXTRA_CA_CERTIFICATES=/path/root.pem;/path/other.der"
+```
+
+The list is optional and augments Qt Network's trust store on Desktop and Android.
+See [the transport documentation](docs/network-transport.md#bundled-trust-anchors-for-private-deployments)
+for scope and security details.
+
 To force a Qt 5 build:
 
 ```bash

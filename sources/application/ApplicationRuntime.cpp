@@ -18,6 +18,7 @@
  */
 
 #include "ApplicationRuntime.h"
+#include "BundledCaCertificates.h"
 
 #include "config/Config.h"
 
@@ -32,6 +33,7 @@ ApplicationRuntime::ApplicationRuntime()
 
 void ApplicationRuntime::initialize()
 {
+    installBundledCaCertificates();
     Config::init();
     _plugins.initializePlugins();
 }

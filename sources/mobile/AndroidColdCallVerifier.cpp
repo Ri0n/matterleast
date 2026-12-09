@@ -16,6 +16,7 @@
 #include <QJniObject>
 #include <QJsonDocument>
 #include <QNetworkReply>
+#include "application/BundledCaCertificates.h"
 #include <QMutex>
 #include <QMutexLocker>
 #include <utility>
@@ -215,6 +216,7 @@ int runAndroidColdCallVerifier(int argc, char** argv)
     QAndroidService app(argc, argv);
     app.setOrganizationName(QStringLiteral("matterleast"));
     app.setApplicationName(QStringLiteral("MatterLeast"));
+    Mattermost::installBundledCaCertificates();
     Verifier service;
     {
         QMutexLocker lock(&verifierMutex);
