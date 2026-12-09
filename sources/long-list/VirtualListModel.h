@@ -19,6 +19,7 @@ class VirtualListModel : public QAbstractListModel
     Q_PROPERTY(qreal viewportOffset READ viewportOffset NOTIFY viewportOffsetChanged)
     Q_PROPERTY(bool atTail READ atTail NOTIFY edgeChanged)
     Q_PROPERTY(bool thumbDragging READ thumbDragging NOTIFY edgeChanged)
+    Q_PROPERTY(int estimatedItemHeight READ estimatedItemHeight WRITE setEstimatedItemHeight NOTIFY estimatedItemHeightChanged)
 public:
     explicit VirtualListModel(QObject* parent = nullptr);
     enum Roles { KeyRole = Qt::UserRole + 1, TopRole, PayloadRole, RevisionRole };
@@ -29,6 +30,8 @@ public:
     qreal viewportOffset() const { return qreal(_offset); }
     bool atTail() const { return _tail; }
     bool thumbDragging() const { return _thumbDragging; }
+    int estimatedItemHeight() const { return _estimatedItemHeight; }
+    void setEstimatedItemHeight(int height);
     Q_INVOKABLE void beginThumbDrag();
     Q_INVOKABLE void endThumbDrag(qreal offset);
     Q_INVOKABLE void cancelSeek();
@@ -45,6 +48,7 @@ signals:
     void viewportOffsetChanged();
     void offsetRequested(qreal offset, bool preserveMotion);
     void residentMeasurementChanged();
+    void estimatedItemHeightChanged();
 
 protected:
     struct Row {
@@ -53,7 +57,6 @@ protected:
         QVariantMap payload;
         QString revision = {};
     };
-    static constexpr int EstimatedHeight = 82;
     static constexpr int DelegateBudget = 96;
     static constexpr int SeekSeedCount = 20;
     virtual int logicalCount() const = 0;
@@ -97,6 +100,7 @@ private:
     QString nextRevision();
     void applyMeasurements(const QHash<QString, Measurement>& measurements);
     QHash<QString, Measurement> _pendingMeasurements;
+    int _estimatedItemHeight = 82;
     quint64 _nextRevision = 0;
     bool _measurementScheduled = false;
     bool _refreshScheduled = false;

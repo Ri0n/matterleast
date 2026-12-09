@@ -118,6 +118,22 @@ private slots:
         QCOMPARE(model.extent(), qreal(1000 * 82 + 18 + 38));
     }
 
+    void estimatedHeightPreservesMeasurementsAndTail()
+    {
+        TestList model(1000);
+        model.setViewport(0, 400, 300);
+        QTRY_VERIFY(model.rowCount() > 0);
+        model.measure(QStringLiteral("999"), 210, 300);
+        QCOMPARE(model.extent(), qreal(999 * 82 + 210));
+        model.setEstimatedItemHeight(140);
+        QCOMPARE(model.extent(), qreal(999 * 140 + 210));
+        QCOMPARE(model.viewportOffset(), model.extent() - 400);
+        QVERIFY(model.atTail());
+        model.prepend();
+        QCOMPARE(model.extent(), qreal(1000 * 140 + 210));
+        QCOMPARE(model.viewportOffset(), model.extent() - 400);
+    }
+
     void onePixelAboveEndIsNotSticky()
     {
         TestList model(1000);

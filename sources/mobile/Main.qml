@@ -1994,6 +1994,18 @@ ApplicationWindow {
                     id: history
                     anchors.fill: parent
                     listModel: window.controller.timeline
+                    FontMetrics {
+                        id: chatMetrics
+                        font: MobileTheme.chatFont
+                    }
+                    // A conservative first-pass estimate of a multiline bubble
+                    // including author, actions, and padding. Actual delegate
+                    // measurements replace this value as they become available.
+                    Binding {
+                        target: history.listModel
+                        property: "estimatedItemHeight"
+                        value: Math.max(128, Math.ceil(5 * chatMetrics.lineSpacing + 40))
+                    }
                     readonly property bool observeReads: window.chatVisible && window.active && window.controller.canSend
                                   && Qt.application.state === Qt.ApplicationActive
                                   && window.activeBackPopup === null

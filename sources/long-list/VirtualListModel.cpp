@@ -37,9 +37,22 @@ QHash<int, QByteArray> VirtualListModel::roleNames() const
 }
 
 
+void VirtualListModel::setEstimatedItemHeight(int height)
+{
+    height = qBound(1, height, 1000000);
+    if (_estimatedItemHeight == height)
+        return;
+    const auto anchor = _geometry.captureAnchor(_offset, atTail());
+    _estimatedItemHeight = height;
+    if (_geometry.reestimateUnmeasured(height)
+        && !restoreSpecialAnchor() && !restoreSeekAnchor())
+        publishGeometry(anchor, true);
+    emit estimatedItemHeightChanged();
+}
+
 void VirtualListModel::resetGeometry(bool preserveSeek)
 {
-    _geometry.reset(logicalCount(), EstimatedHeight, preserveSeek);
+    _geometry.reset(logicalCount(), _estimatedItemHeight, preserveSeek);
     demandCoordinatesChanged();
 }
 
@@ -438,7 +451,7 @@ void VirtualListModel::insertGeometry(int first, int count)
     const auto anchor = _geometry.anchorForInsert(_offset, atTail(),
         _geometry.maximumOffset(_height) > 0, first, count, true);
     _geometry.shiftNavigationForInsert(first, count);
-    _geometry.insert(first, count, EstimatedHeight);
+    _geometry.insert(first, count, _estimatedItemHeight);
     demandCoordinatesChanged();
     if (!restoreSpecialAnchor() && !restoreSeekAnchor())
         publishGeometry(anchor, true);
