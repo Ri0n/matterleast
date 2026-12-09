@@ -98,3 +98,11 @@ The existing MIT chat wallpaper is tiled behind the list in Bubble, with a
 palette-tinted cached pixmap shared by lists. The Android QML layout is
 unchanged. Desktop visual and CI acceptance pending; precise rich-card sizing
 remains follow-up polish.
+
+- Bubble follow-up: the width policy also measures bot/webhook structured cards
+  and provides a bounded 480px preferred width floor for rich content. Discover
+  structured children by their actual layout membership, not QObject parentage;
+  resolve attachment owner through the widget hierarchy so inline images do not
+  duplicate cards. Suppress only the hover background in Bubble (keep hover
+  tracking and actions). Existing grouping and image context-menu tests cover
+  the regressions; CI/device verification pending.
