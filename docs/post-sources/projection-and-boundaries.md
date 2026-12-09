@@ -104,3 +104,7 @@ must be free to supersede old viewport intent.
 This source-level gate is distinct from `PostRepository` request coalescing. The gate reasons about
 logical coverage and current viewport demand; repository coalescing only deduplicates physically
 equivalent HTTP requests.
+
+### Adaptive adjacent demand
+
+For ordinary unresolved range demand next to one authoritative classified window, the projection samples at most twenty adjacent raw rows. With at least five classified rows and at least half rejected, it expands the raw request away from that cursor to compensate for filtering, up to fifty raw rows (ten-row cursor baseline). No expansion across an existing identity, at the estimated oldest probe, for seeks, or between classified islands. Unknown/evicted accepted bodies are not classification evidence. The transport source still owns cursor selection, count repair, gate coverage and completion; the projection remembers the expanded raw coordinates but returns the caller's exact original range. A normal channel with no rejection retains its existing demand size.

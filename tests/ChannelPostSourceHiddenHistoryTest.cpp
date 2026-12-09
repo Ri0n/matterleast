@@ -859,6 +859,42 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(tailMaterialized(), 10000);
     }
 
+    void adaptiveCursorFetch_data()
+    {
+        QTest::addColumn<int>("hiddenCount");
+        QTest::newRow("ordinary") << 0;
+        QTest::newRow("hidden-tail") << 40;
+    }
+
+    void adaptiveCursorFetch()
+    {
+        QFETCH(int, hiddenCount);
+        HiddenHistoryServer server;
+        server.ordinaryCount = 124;
+        server.hiddenCount = hiddenCount;
+        QVERIFY(server.start());
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
+        backend.networkSession().setHost(server.baseUrl());
+        BackendChannel channel(backend.getStorage(), channelJson(124, hiddenCount));
+        ChannelPostSource raw(account.posts(), channel);
+        FilteredPostSource visible(raw, mainTimelinePost);
+        QSignalSpy finished(&visible, &AbstractPostSource::rangeRequestFinished);
+        visible.requestRange(113, 123, AbstractPostSource::RequestReason::Scroll, 0);
+        QTRY_COMPARE(finished.size(), 1);
+        const int first = visible.itemCount() - (hiddenCount ? 10 : 21);
+        const int last = first + 9;
+        visible.requestRange(first, last, AbstractPostSource::RequestReason::Scroll, 0);
+        QTRY_COMPARE(finished.size(), 2);
+        QCOMPARE(finished.last().at(0).toInt(), first);
+        QCOMPARE(finished.last().at(1).toInt(), last);
+        QCOMPARE(server.requests, 2);
+        const QUrlQuery query{QUrl(server.requestUrls.last())};
+        QVERIFY(query.hasQueryItem("before"));
+        QCOMPARE(query.queryItemValue("per_page").toInt(), hiddenCount ? 50 : 10);
+        QCOMPARE(visible.postIdAt(visible.itemCount() - 1), postId(123));
+    }
+
     void viewportLoadsPastHiddenPages_data()
     {
         QTest::addColumn<int>("ordinaryCount");
@@ -951,7 +987,7 @@ private slots:
             const QUrlQuery query {QUrl(url)};
             // Ordinary newest opening and wheel demand stay on exact cursors.
             QCOMPARE(query.queryItemValue("page").toInt(), 0);
-            QVERIFY(query.queryItemValue("per_page").toInt() <= 20);
+            QVERIFY(query.queryItemValue("per_page").toInt() <= (hiddenCount ? 50 : 20));
         }
     }
 };

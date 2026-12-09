@@ -2101,14 +2101,12 @@ ApplicationWindow {
                         delivery: rowData.delivery
                         failed: rowData.failed
                         onRetryRequested: window.controller.retryPost(rowKey)
-                        function commitHeight() {
+                        function reportHeight() {
+                            // The model already coalesces revision-fenced hints
+                            // in one deferred transaction. Queue them directly
+                            // so range planning knows that measurements await commit.
                             if (messageBubble && rowRevision.length)
                                 history.listModel.queueMeasurement(rowKey, rowRevision, implicitHeight, width)
-                        }
-                        function reportHeight() {
-                            // Coalesce hints within the event-loop turn; the
-                            // model then commits all delegates in one batch.
-                            Qt.callLater(commitHeight)
                         }
                         onImplicitHeightChanged: reportHeight()
                         onWidthChanged: reportHeight()

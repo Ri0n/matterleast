@@ -29,7 +29,7 @@
 #include "chat-area/post/attachments/AttachedVideoFile.h"
 #include <QToolButton>
 #endif
-#include "preview-window/FilePreview.h"
+#include "preview-window/MediaViewer.h"
 
 using namespace Mattermost;
 
@@ -255,7 +255,7 @@ private slots:
         // The right-button release must not also open the full-size preview.
         QTest::qWait(200);
         for (QWidget* topLevel : QApplication::topLevelWidgets()) {
-            QVERIFY(!qobject_cast<FilePreview*>(topLevel));
+            QVERIFY(!qobject_cast<MediaViewer*>(topLevel));
         }
     }
 
