@@ -1107,30 +1107,23 @@ void PostWidget::updateBubbleWidth()
         - ui->authorAvatar->width() - 2 * spacing;
     if (wholeMessageCheck_ && !wholeMessageCheck_->isHidden())
         available -= wholeMessageCheck_->sizeHint().width() + spacing;
-    const int limit = std::max(1, std::min({available, 800, width() * 85 / 100}));
-    int natural = messageContent->bubbleWidthHint() + 20;
-    natural = std::max(natural, ui->verticalLayout->sizeHint().width());
-    if (attachments || quotedReplyPreview || !permalinkPreviews.empty()
-        || poll || callActions_ || ktalkMeeting_)
-        natural = std::max(natural, 480);
-    // Bot/webhook cards are inserted by the structured-content renderer, not
-    // into the primary messageContent (which is often empty for these posts).
-    // Measure their real text and reserve a useful card width, just as for
-    // quotes and file cards. The viewport limit still wins in narrow threads.
+    const auto padding = ui->verticalLayout->contentsMargins();
+    const int horizontalPadding = padding.left() + padding.right();
+    const int textWidth = MessageContentWidget::bubbleTextWidth(chatFont_);
+    const int limit = std::max(1, std::min({available, textWidth + horizontalPadding,
+                                           width() * 85 / 100}));
+    int natural = std::max(messageContent->bubbleWidthHint() + horizontalPadding,
+                           ui->verticalLayout->sizeHint().width());
+    // Rich cards are not ordinary prose. Give them the full font-relative
+    // reading width, including bot cards installed outside messageContent.
     const auto props = post.props.toObject();
     const auto blocks = props.value(QStringLiteral("mm_blocks"));
-    if (!props.value(QStringLiteral("attachments")).toArray().isEmpty()
-        || !blocks.toArray().isEmpty() || !blocks.toObject().isEmpty()) {
-        natural = std::max(natural, 480);
-        for (int i = 0; i < ui->verticalLayout->count(); ++i) {
-            auto* card = ui->verticalLayout->itemAt(i)->widget();
-            if (!card || card->objectName() != QLatin1String("mattermostStructuredPostContent"))
-                continue;
-            for (auto* content : card->findChildren<MessageContentWidget*>())
-                natural = std::max(natural, content->bubbleWidthHint() + 48);
-        }
-    }
-    const int target = std::min(limit, std::max(88, natural));
+    if (attachments || quotedReplyPreview || !permalinkPreviews.empty()
+        || poll || callActions_ || ktalkMeeting_
+        || !props.value(QStringLiteral("attachments")).toArray().isEmpty()
+        || !blocks.toArray().isEmpty() || !blocks.toObject().isEmpty())
+        natural = limit;
+    const int target = std::min(limit, std::max(1, natural));
     if (ui->postBody->maximumWidth() != target)
         ui->postBody->setMaximumWidth(target);
 }
@@ -2372,6 +2365,7 @@ void PostWidget::applyChatFont(const QString& serializedFont,
         attachments->setFont(chatFont_);
     }
     updateEngagementRowMetrics();
+    updateBubbleWidth();
 
     if (notifyGeometry) {
         QTimer::singleShot(0, this, [this] {
