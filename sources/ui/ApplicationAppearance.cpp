@@ -3,29 +3,147 @@
 #include "graphics/AppearancePalette.h"
 #include "Settings.h"
 #include "options/MLOptions.h"
+
 #include <QApplication>
+#include <QEvent>
+#include <QScopedValueRollback>
+#include <QStyle>
 #include <QStyleHints>
+#include <QTimer>
 
 namespace Mattermost {
+namespace {
+constexpr char EffectiveSchemeProperty[] = "_matterleast_effectiveColorScheme";
+
+class ApplicationAppearance final : public QObject
+{
+public:
+    explicit ApplicationAppearance(QApplication& app)
+        : QObject(&app), app_(app),
+          systemDark_(app.palette().color(QPalette::Window).lightness() < 128)
+    {
+        auto* options = MLOptions::instance();
+        for (const auto* key : {APPEARANCE_SCHEME, APPEARANCE_SYSTEM_LIGHT_SCHEME,
+                                APPEARANCE_SYSTEM_DARK_SCHEME}) {
+            auto* option = options->optionObject<QString>(
+                key, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
+            connect(option, &MLOptionObject::changed, this, [this] { apply(); });
+        }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+        // The signal precedes Qt's native palette update. Apply after it.
+        connect(app.styleHints(), &QStyleHints::colorSchemeChanged, this,
+                [this](Qt::ColorScheme) { scheduleApply(); });
+#endif
+        app.installEventFilter(this);
+        apply();
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (!applying_) {
+            if (watched == &app_ && event->type() == QEvent::ApplicationPaletteChange) {
+                // Only an unmodified palette is evidence of the system mode.
+                if (!overridden_)
+                    systemDark_ = app_.palette().color(QPalette::Window).lightness() < 128;
+                scheduleApply();
+            } else if (event->type() == QEvent::ThemeChange) {
+#if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
+                // Legacy Qt has no independent color-scheme signal. Use the
+                // style's native palette when a platform reports ThemeChange.
+                if (app_.style())
+                    systemDark_ = app_.style()->standardPalette().color(QPalette::Window).lightness() < 128;
+#endif
+                scheduleApply();
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    void scheduleApply()
+    {
+        if (pending_)
+            return;
+        pending_ = true;
+        QTimer::singleShot(0, this, [this] {
+            pending_ = false;
+            apply();
+        });
+    }
+
+    void apply()
+    {
+        if (applying_)
+            return;
+        const QScopedValueRollback<bool> guard(applying_, true);
+        auto* options = MLOptions::instance();
+        const auto read = [options](const char* key) {
+            return options->value<QString>(key, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
+        };
+        const QString requested = read(APPEARANCE_SCHEME);
+        const bool manual = AppearancePalette::isManualScheme(requested);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+        // System mode MUST NOT force the style hint to the mapped palette:
+        // doing so would stop delivery of OS appearance changes.
+        const auto hint = manual
+            ? (AppearancePalette::isDarkScheme(requested) ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light)
+            : Qt::ColorScheme::Unknown;
+        if (!hintInitialized_ || hint != requestedHint_) {
+            hintInitialized_ = true;
+            requestedHint_ = hint;
+            app_.styleHints()->setColorScheme(hint);
+        }
+#endif
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+        if (!manual) {
+            const auto hint = app_.styleHints()->colorScheme();
+            if (hint != Qt::ColorScheme::Unknown)
+                systemDark_ = hint == Qt::ColorScheme::Dark;
+        }
+#endif
+        const auto effective = AppearancePalette::effectiveScheme(requested,
+            read(APPEARANCE_SYSTEM_LIGHT_SCHEME), read(APPEARANCE_SYSTEM_DARK_SCHEME), systemDark_);
+        const bool custom = AppearancePalette::isManualScheme(effective);
+        // Publish before palette events: bubbles and wallpaper must resolve
+        // the same scheme as the chrome, without rewriting persisted options.
+        app_.setProperty(EffectiveSchemeProperty, effective);
+        if (custom) {
+            const auto palette = AppearancePalette::forScheme(effective).widgetPalette();
+            overridden_ = true;
+            if (app_.palette() != palette)
+                QApplication::setPalette(palette);
+        } else if (overridden_) {
+            overridden_ = false;
+            QApplication::setPalette(QPalette());
+        }
+    }
+
+    QApplication& app_;
+    bool systemDark_ = false;
+    bool overridden_ = false;
+    bool applying_ = false;
+    bool pending_ = false;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    bool hintInitialized_ = false;
+    Qt::ColorScheme requestedHint_ = Qt::ColorScheme::Unknown;
+#endif
+};
+} // namespace
+
 void initializeApplicationAppearance(QApplication& app)
 {
-    auto* option = MLOptions::instance()->optionObject<QString>(
+    new ApplicationAppearance(app);
+}
+
+QString effectiveApplicationColorScheme()
+{
+    if (qApp) {
+        const auto effective = qApp->property(EffectiveSchemeProperty);
+        if (effective.isValid())
+            return effective.toString();
+    }
+    return MLOptions::instance()->value<QString>(
         APPEARANCE_SCHEME, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
-    const auto apply = [](const QVariant& value) {
-        const auto scheme = value.toString();
-        const bool manual = AppearancePalette::isManualScheme(scheme);
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-        QGuiApplication::styleHints()->setColorScheme(!manual ? Qt::ColorScheme::Unknown
-            : AppearancePalette::isDarkScheme(scheme) ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
-#endif
-        // An unresolved palette restores the platform/style roles. Explicit
-        // palettes also work on Qt 5 and on platforms that ignore the hint.
-        QApplication::setPalette(manual ? AppearancePalette::forScheme(scheme).widgetPalette()
-                                         : QPalette());
-    };
-    QObject::connect(option, &MLOptionObject::changed, &app, apply);
-    // Do not override an untouched platform palette at startup.
-    if (option->value().toString() != QLatin1String(APPEARANCE_SCHEME_DEFAULT))
-        apply(option->value());
 }
-}
+} // namespace Mattermost
