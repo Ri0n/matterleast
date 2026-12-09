@@ -48,6 +48,7 @@ public:
     void setMessage(const QString& message);
     void clear();
     QString selectedText() const;
+    int bubbleWidthHint() const;
     void clearSelection();
 
 signals:
