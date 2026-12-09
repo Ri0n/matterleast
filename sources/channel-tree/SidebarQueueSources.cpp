@@ -93,9 +93,10 @@ QString SidebarQueueSources::entryKey(const FollowingModel::Entry& entry)
 }
 
 SidebarQueueSources::Projection SidebarQueueSources::projectAttention(
-    const QString& retainedAccountId, const FollowingModel::Entry* retainedEntry) const
+    const QString& retainedAccountId, const FollowingModel::Entry* retainedEntry, bool includeRows) const
 {
     QVector<Row> displayEntries;
+    uint32_t count = 0;
     const auto accounts = this->accounts();
     for (auto it = accounts.cbegin(); it != accounts.cend(); ++it) {
         for (const auto& entry : it.value()->following().entries()) {
@@ -103,11 +104,15 @@ SidebarQueueSources::Projection SidebarQueueSources::projectAttention(
             if (!entry.requiresAttention()
                 || !attentionMuteAllowsEntry(entry.muted, explicitlyFollowedThread))
                 continue;
-            displayEntries.push_back(Row {it.key(), entry, true});
+            ++count;
+            if (includeRows)
+                displayEntries.push_back(Row {it.key(), entry, true});
         }
     }
 
-    const auto count = static_cast<uint32_t>(displayEntries.size());
+    if (!includeRows)
+        return {{}, count, true};
+
     auto* retainedAccount = account(retainedAccountId);
     if (retainedAccount && retainedEntry) {
         const QString retainedKey = SidebarQueueSources::key(retainedAccountId, entryKey(*retainedEntry));
@@ -171,7 +176,7 @@ SidebarQueueSources::Projection SidebarQueueSources::projectAttention(
 
 SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
     const UnreadViewFilters& filters, const QString& retainedAccountId,
-    const FollowingModel::Entry* retainedEntry) const
+    const FollowingModel::Entry* retainedEntry, bool includeRows) const
 {
     struct Candidate {
         QString accountId;
@@ -181,6 +186,7 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
     };
 
     QVector<Candidate> candidates;
+    Projection result;
     QSet<QString> projectedKeys;
     const auto accounts = this->accounts();
     for (auto accountIt = accounts.cbegin(); accountIt != accounts.cend(); ++accountIt) {
@@ -195,15 +201,23 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
                 continue;
             }
 
+            const QString key = SidebarQueueSources::key(accountId, entryKey(entry));
+            projectedKeys.insert(key);
+            if (!entry.isThread() && !account->storage()->getChannelById(entry.channelId))
+                continue;
+            const bool unread = entry.requiresAttention();
+            if (unread)
+                ++result.count;
+            if (!includeRows)
+                continue;
+
             Candidate candidate;
             candidate.accountId = accountId;
             candidate.entry = entry;
-            candidate.key = SidebarQueueSources::key(accountId, entryKey(entry));
-            const bool unread = entry.requiresAttention();
+            candidate.key = key;
             const uint64_t sortTime = unread && entry.attentionSince != 0
                 ? entry.attentionSince : entry.lastReplyAt;
             candidate.sort = {unreadSortGroup(true, unread), sortTime, candidate.key};
-            projectedKeys.insert(candidate.key);
             candidates.push_back(std::move(candidate));
         }
 
@@ -225,7 +239,6 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
                     channel->type == BackendChannel::publicChannel
                     || channel->type == BackendChannel::privateChannel;
                 const bool muted = sidebar.isChannelMuted(*channel);
-                const bool mentioned = sidebar.hasUnreadMention(channel->id);
                 // Avoid scanning category membership for ineligible candidates.
                 if ((muted && !filters.muted)
                     || (!muted && (!filters.channels
@@ -239,6 +252,10 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
                 }
                 const QString key = SidebarQueueSources::key(accountId, QStringLiteral("c:") + channel->id);
                 if (projectedKeys.contains(key)) continue;
+                projectedKeys.insert(key);
+                ++result.count;
+                if (!includeRows)
+                    continue;
 
                 Candidate candidate;
                 candidate.accountId = accountId;
@@ -246,18 +263,20 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
                 candidate.entry.channelId = channel->id;
                 candidate.entry.teamId = channel->team ? channel->team->id : QString();
                 candidate.entry.unread = true;
-                candidate.entry.mentioned = mentioned;
+                candidate.entry.mentioned = sidebar.hasUnreadMention(channel->id);
                 candidate.entry.muted = muted;
                 candidate.entry.lastReplyAt = sidebar.channelActivityTime(*channel);
                 candidate.key = key;
                 candidate.sort = {
                     unreadSortGroup(false, true), candidate.entry.lastReplyAt, key
                 };
-                projectedKeys.insert(key);
                 candidates.push_back(std::move(candidate));
             }
         }
     }
+
+    if (!includeRows)
+        return result;
 
     // A read DM/GM disappears from the shared model immediately. Keep only the
     // selected row in this view so an action never removes the item under the
@@ -301,7 +320,6 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
         return unreadSortBefore(lhs.sort, rhs.sort);
     });
 
-    Projection result;
     result.rows.reserve(candidates.size());
     for (auto& candidate : candidates) {
         auto* owner = account(candidate.accountId);
@@ -309,8 +327,6 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
             && !owner->storage()->getChannelById(candidate.entry.channelId)))
             continue;
         const bool unread = candidate.entry.requiresAttention();
-        if (unread)
-            ++result.count;
         result.rows.push_back({std::move(candidate.accountId), std::move(candidate.entry), unread});
     }
     return result;

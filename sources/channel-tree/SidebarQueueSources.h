@@ -37,9 +37,11 @@ public:
     static QString key(const QString& accountId, const QString& destination);
     static QString entryKey(const FollowingModel::Entry& entry);
     Projection projectAttention(const QString& retainedAccountId,
-                                const FollowingModel::Entry* retainedEntry) const;
+                                const FollowingModel::Entry* retainedEntry,
+                                bool includeRows = true) const;
     Projection projectUnread(const UnreadViewFilters& filters, const QString& retainedAccountId,
-                              const FollowingModel::Entry* retainedEntry) const;
+                              const FollowingModel::Entry* retainedEntry,
+                              bool includeRows = true) const;
     void reconcile(const Projection& projection);
     Account* account(const QString& id) const { return sources_.account(id); }
     Backend* backend(const QString& id) const { return sources_.backend(id); }

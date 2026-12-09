@@ -95,3 +95,11 @@ not removed by the unread gate, but still obey the explicit text filter.
 `FollowingModel` owns the followed conversation/thread queue.
 Neither the Channels toolbar nor the Unread tab may create a competing read
 state machine.
+
+The Quick sidebar uses the same projection counts for its Unread and Attention
+badges, across the active View's accounts and independent of the selected tab.
+Unread respects its three source checkboxes; Attention does not. Counts represent
+queue entries, not individual messages. Hidden queues use a count-only projection
+(no sorting or row materialization); zero hides the badge and visual values above
+999 are displayed as 999+. Accessibility exposes the uncapped count. Existing
+coalesced sidebar/following notifications drive updates, not additional polling.
