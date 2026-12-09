@@ -23,6 +23,8 @@
 #include <QString>
 
 class QShowEvent;
+class QListWidget;
+class QStackedWidget;
 namespace SettingsForm { class Form; }
 
 namespace Ui {
@@ -48,6 +50,9 @@ protected:
 private:
     Ui::SettingsWindow *ui;
 
+    void addSettingsPage(QWidget* page, const QString& title);
+    QListWidget* sections_ = nullptr;
+    QStackedWidget* pages_ = nullptr;
     SettingsForm::Form* applicationSettings_ = nullptr;
     bool pluginsPageAdded_ = false;
 };
