@@ -149,6 +149,8 @@ private slots:
         auto* help = findLabel(firstHelp);
         auto* help2 = findLabel(secondHelp);
         QVERIFY(help && help2);
+        QVERIFY(help->sizePolicy().hasHeightForWidth());
+        QVERIFY(help2->sizePolicy().hasHeightForWidth());
         const auto verify = [&] {
             QCoreApplication::processEvents();
             const auto origin = [editor](QWidget* widget) { return widget->mapTo(editor, QPoint()); };
