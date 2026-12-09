@@ -513,8 +513,10 @@ QVector<BackendFile> galleryFiles(QWidget* owner, const BackendFile& selected)
 
 class AttachmentGallerySource final : public MediaNavigationSource {
 public:
-    AttachmentGallerySource(AttachmentService& service, QVector<BackendFile> files, QString selected)
-        : service_(&service), files_(std::move(files)), selected_(std::move(selected))
+    AttachmentGallerySource(AttachmentService& service, QVector<BackendFile> files, QString selected,
+                            QWidget* borrowedPlayer, QWidget* origin)
+        : service_(&service), files_(std::move(files)), selected_(std::move(selected)),
+          borrowedPlayer_(borrowedPlayer), origin_(origin)
     {
         const auto closeViewer = [this] {
             ++generation_;
@@ -638,6 +640,24 @@ private:
             view_.state = State::Ready;
             const auto url = AttachmentMediaOpener::sourceFor(file);
             const bool audio = file.mediaKind() == BackendFile::MediaKind::Audio;
+            if (borrowedPlayer_) {
+                const QPointer<QWidget> borrowed = borrowedPlayer_;
+                const QPointer<QWidget> origin = origin_;
+                borrowedPlayer_.clear();
+                view_.video = [borrowed](QWidget* parent, std::function<void()>) -> QWidget* {
+                    if (!borrowed) return nullptr;
+                    borrowed->setParent(parent);
+                    return borrowed;
+                };
+                view_.videoReturn = [origin](QWidget* player) {
+                    if (!origin) return false;
+                    player->setParent(origin);
+                    player->show();
+                    return true;
+                };
+                emit changed(view_);
+                return;
+            }
             view_.video = [service, url, audio](QWidget* parent, std::function<void()> fullscreen) -> QWidget* {
                 return service ? ITEVideoController::createPlayer(url, &AttachmentMediaOpener::instance(*service),
                     parent, std::move(fullscreen), 0, audio, audio, !audio) : nullptr;
@@ -696,6 +716,7 @@ private:
     QPointer<AttachmentService> service_;
     QVector<BackendFile> files_;
     QString selected_;
+    QPointer<QWidget> borrowedPlayer_, origin_;
     QVector<int> visible_;
     int index_ = -1;
     quint64 generation_ = 0;
@@ -709,12 +730,14 @@ private:
 
 void AttachedImageFile::openPreview(AttachmentService& attachments, const QString& fileId,
                                    const QString& name, const QString& author,
-                                   const QString& mimeType, const QString& extension, QWidget* owner)
+                                   const QString& mimeType, const QString& extension, QWidget* owner,
+                                   QWidget* borrowedPlayer, bool fullscreen)
 {
     Q_UNUSED(author)
     BackendFile selected(QJsonObject{{QStringLiteral("id"), fileId}, {QStringLiteral("name"), name},
                                      {QStringLiteral("mime_type"), mimeType}, {QStringLiteral("extension"), extension}});
-    MediaViewer::showImage({}, name, new AttachmentGallerySource(attachments, galleryFiles(owner, selected), fileId));
+    MediaViewer::showImage({}, name, new AttachmentGallerySource(attachments, galleryFiles(owner, selected), fileId,
+                                                                  borrowedPlayer, owner), fullscreen);
 }
 
 } /* namespace Mattermost */
