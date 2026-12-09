@@ -39,6 +39,19 @@ struct AppearancePalette {
             && scheme != QLatin1String("lavender");
     }
 
+    // The requested mode stays unchanged when the OS appearance changes.
+    // A missing/invalid mapping means the unmodified native system palette.
+    static QString effectiveScheme(const QString& requested, const QString& light,
+                                   const QString& dark, bool systemDark)
+    {
+        if (isManualScheme(requested))
+            return requested;
+        const auto& selected = systemDark ? dark : light;
+        if (isManualScheme(selected) && isDarkScheme(selected) == systemDark)
+            return selected;
+        return QStringLiteral("default");
+    }
+
     static AppearancePalette forScheme(const QString& scheme)
     {
         if (scheme == QLatin1String("nordic")) {
