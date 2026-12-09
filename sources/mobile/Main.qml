@@ -31,6 +31,11 @@ ApplicationWindow {
         property: "customChatFont"
         value: String(window.settingsForm.values["font.chat"] || "").length > 0
     }
+    Binding {
+        target: MobileTheme
+        property: "automaticImagePreviews"
+        value: window.settingsForm.values["config/imagePreviews"] !== false
+    }
     width: 400
     height: 800
     visible: true
@@ -2018,6 +2023,7 @@ ApplicationWindow {
                         required property string rowRevision
                         width: history.width
                         y: rowTop
+                        postId: rowKey
                         outgoing: rowData.outgoing
                         message: rowData.message
                         media: rowData.media || []

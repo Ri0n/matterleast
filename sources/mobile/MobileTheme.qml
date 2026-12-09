@@ -6,6 +6,7 @@ import QtQuick
 QtObject {
     property font chatFont
     property bool customChatFont: false
+    property bool automaticImagePreviews: true
     readonly property color windowBackground: "#15212d"
     readonly property color chatBackground: "#152532"
     readonly property color surface: "#203442"

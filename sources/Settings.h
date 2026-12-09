@@ -27,6 +27,8 @@
 static constexpr const char* DOWNLOAD_LOCATION = "config/downloadLocation";
 static constexpr const char* DOWNLOAD_ASK = "config/downloadAsk";
 static constexpr bool DOWNLOAD_ASK_DEFAULT = false;
+static constexpr const char* DOWNLOAD_IMAGE_PREVIEWS = "config/imagePreviews";
+static constexpr bool DOWNLOAD_IMAGE_PREVIEWS_DEFAULT = true;
 static constexpr const char* DOWNLOAD_IMAGE_MAX_WIDTH = "config/imageMaxWidth";
 static constexpr int DOWNLOAD_IMAGE_MAX_WIDTH_DEFAULT = 600;
 static constexpr const char* DOWNLOAD_IMAGE_MAX_HEIGHT = "config/imageMaxHeight";
