@@ -62,7 +62,7 @@ private:
     void mousePressEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void setPreviewPixmap(QPixmap pixmap);
-    void showPreviewFallback();
+    void showPreviewFallback(bool notify = true);
     void updatePreviewPixmap(bool notify = true);
     void updateTilePreview();
 signals:
