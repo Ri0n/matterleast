@@ -120,6 +120,41 @@ private slots:
         QCOMPARE(size->value(), 19);
     }
 
+    void systemPaletteMappingsAreIndependentPreviewSettings()
+    {
+        auto* options = MLOptions::instance();
+        const QString system = QStringLiteral("default");
+        options->setValue(APPEARANCE_SCHEME, system);
+        options->setValue(APPEARANCE_SYSTEM_LIGHT_SCHEME, system);
+        options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, system);
+        ApplicationSettingsFeatures features;
+        features.desktop = true;
+        std::unique_ptr<SettingsForm::Form> form(createApplicationSettings(nullptr, features));
+        const auto lightKey = QString::fromLatin1(APPEARANCE_SYSTEM_LIGHT_SCHEME);
+        const auto darkKey = QString::fromLatin1(APPEARANCE_SYSTEM_DARK_SCHEME);
+        const auto schemeKey = QString::fromLatin1(APPEARANCE_SCHEME);
+        QVERIFY(form->enabled(lightKey));
+        QVERIFY(form->enabled(darkKey));
+        QVERIFY(form->setValue(lightKey, QStringLiteral("lavender")));
+        QVERIFY(form->setValue(darkKey, QStringLiteral("twilight")));
+        QCOMPARE(options->value<QString>(lightKey), QStringLiteral("lavender"));
+        QCOMPARE(options->value<QString>(darkKey), QStringLiteral("twilight"));
+        QCOMPARE(options->value<QString>(schemeKey), system);
+        QVERIFY(form->setValue(schemeKey, QStringLiteral("forest")));
+        QVERIFY(!form->enabled(lightKey));
+        QVERIFY(!form->enabled(darkKey));
+        QVERIFY(form->setValue(schemeKey, system));
+        QCOMPARE(form->values().value(lightKey).toString(), QStringLiteral("lavender"));
+        QCOMPARE(form->values().value(darkKey).toString(), QStringLiteral("twilight"));
+        QVERIFY(form->discard());
+        QCOMPARE(options->value<QString>(lightKey), system);
+        QCOMPARE(options->value<QString>(darkKey), system);
+        QCOMPARE(options->value<QString>(schemeKey), system);
+        std::unique_ptr<SettingsForm::Form> mobile(createApplicationSettings(nullptr, {}));
+        QVERIFY(!mobile->values().contains(lightKey));
+        QVERIFY(!mobile->values().contains(darkKey));
+    }
+
     void describedControlsKeepFullHeightAndAlignedFields()
     {
         const QString firstHelp = QStringLiteral("Polling stops automatically when the live connection is restored.");
