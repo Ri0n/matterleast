@@ -139,15 +139,14 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
     for (int tone = 0; tone < EmojiSkinTone::COUNT; ++tone)
         tones.append(QVariantMap{{"title", EmojiSkinTone::descriptionString[tone]}, {"value", tone}});
     add(EMOJI_DEFAULT_SKIN_TONE, QT_TRANSLATE_NOOP("ApplicationSettings", "Default skin tone"), "choice", EMOJI_DEFAULT_SKIN_TONE_DEFAULT,
-        {{"choices", tones}, {"description", QCoreApplication::translate("ApplicationSettings", "Used by default for emoji that support skin tones. The picker can override it for a particular selection.")}});
+        {{"choices", tones}});
 
     add(EMOJI_DEFAULT_GENDER, QT_TRANSLATE_NOOP("ApplicationSettings", "Default gender"), "choice",
         EMOJI_DEFAULT_GENDER_DEFAULT,
         {{"choices", QVariantList{
             QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "No preference"))}, {"value", int(EmojiGender::none)}},
             QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Male"))}, {"value", int(EmojiGender::male)}},
-            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Female"))}, {"value", int(EmojiGender::female)}}}},
-         {"description", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Preferred variant for emoji with gender alternatives."))}});
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Female"))}, {"value", int(EmojiGender::female)}}}}});
     section("cache", QT_TRANSLATE_NOOP("ApplicationSettings", "Cache"), QT_TRANSLATE_NOOP("ApplicationSettings", "Attachment files"));
     integer(CACHE_SIZE_MB, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum disk cache"), CACHE_SIZE_MB_DEFAULT, 16, 102400, QT_TRANSLATE_NOOP("ApplicationSettings", " MB"));
     section("cache", QT_TRANSLATE_NOOP("ApplicationSettings", "Cache"), QT_TRANSLATE_NOOP("ApplicationSettings", "Post cache on disk"));
