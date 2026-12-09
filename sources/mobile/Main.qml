@@ -42,6 +42,12 @@ ApplicationWindow {
         value: String(window.settingsForm.values["appearance/colorScheme"] || "default")
     }
     readonly property bool darkAppearance: MobileTheme.dark
+    function updateSystemBarTheme() {
+        if (nativeSystemBars)
+            nativeSystemBars.setAppearance(MobileTheme.windowBackground, MobileTheme.headerBackground, darkAppearance)
+    }
+    onDarkAppearanceChanged: Qt.callLater(updateSystemBarTheme)
+    Component.onCompleted: updateSystemBarTheme()
     width: 400
     height: 800
     visible: true

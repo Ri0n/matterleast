@@ -77,6 +77,18 @@ void AndroidSystemBars::updateKeyboardTop(int pixels)
     emit keyboardTopChanged();
 }
 
+void AndroidSystemBars::setAppearance(const QColor& background, const QColor& header, bool dark)
+{
+    const jint navigation = static_cast<jint>(background.rgba());
+    const jint status = static_cast<jint>(header.rgba());
+    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([navigation, status, dark]() -> QVariant {
+        QJniObject::callStaticMethod<void>(activityClass, "setSystemBarTheme",
+            "(Landroid/content/Context;IIZ)V",
+            QNativeInterface::QAndroidApplication::context().object(), navigation, status, jboolean(dark));
+        return {};
+    });
+}
+
 void AndroidSystemBars::setImmersive(bool enabled)
 {
     QNativeInterface::QAndroidApplication::runOnAndroidMainThread([enabled]() -> QVariant {

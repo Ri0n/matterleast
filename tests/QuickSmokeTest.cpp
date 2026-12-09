@@ -39,6 +39,7 @@
 #include "mobile/MobileController.h"
 #include "mobile/MobileMarkdown.h"
 #include "mobile/MobileImageLayout.h"
+#include "graphics/AppearancePalette.h"
 #include <QTextDocument>
 #include <QTemporaryFile>
 #include <QTemporaryDir>
@@ -885,6 +886,8 @@ QuickLongList {
             auto* settingsPopup = window->findChild<QObject*>(QStringLiteral("applicationSettingsPopup"));
             auto* form = qobject_cast<SettingsForm::Form*>(window->property("settingsForm").value<QObject*>());
             const auto originalFont = Mattermost::MLOptions::instance()->value<QString>(CHAT_FONT);
+            const QString schemeKey = QString::fromLatin1(APPEARANCE_SCHEME);
+            const auto originalScheme = Mattermost::MLOptions::instance()->value<QString>(schemeKey, QStringLiteral("default"));
             auto previewFont = app.font();
             previewFont.setPointSize(21);
             if (!settingsAction || !settingsPopup || !form
@@ -914,6 +917,17 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            for (const auto& scheme : {QStringLiteral("light"), QStringLiteral("dark")}) {
+                const auto expected = Mattermost::AppearancePalette::forScheme(scheme);
+                if (!form->setValue(schemeKey, scheme)
+                    || !waitFor([&] { return window->property("color").value<QColor>() == expected.window
+                        && window->property("darkAppearance").toBool() == (scheme == QLatin1String("dark")); })
+                    || Mattermost::MLOptions::instance()->value<QString>(schemeKey) != scheme) {
+                    qWarning("Settings smoke: manual scheme preview failed");
+                    app.exit(1);
+                    return;
+                }
+            }
             if (!form->setValue(QString::fromLatin1(CHAT_FONT), previewFont.toString())
                 || Mattermost::MLOptions::instance()->value<QString>(CHAT_FONT) != previewFont.toString()) {
                 qWarning("Settings smoke: font preview not persisted");
@@ -922,7 +936,9 @@ QuickLongList {
             }
             if (!pressBack() || !waitFor([&] {
                     return topBackLayer() != settingsPopup
-                        && Mattermost::MLOptions::instance()->value<QString>(CHAT_FONT) == originalFont;
+                        && Mattermost::MLOptions::instance()->value<QString>(CHAT_FONT) == originalFont
+                        && Mattermost::MLOptions::instance()->value<QString>(schemeKey) == originalScheme
+                        && window->property("color").value<QColor>() == Mattermost::AppearancePalette::forScheme(originalScheme).window;
                 })) {
                 qWarning("Settings smoke: Back did not restore font preview");
                 app.exit(1);
