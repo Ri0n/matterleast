@@ -22,6 +22,7 @@
 #include <qitevideo.h>
 
 #include "AttachmentMediaOpener.h"
+#include "AttachedImageFile.h"
 #include "AttachmentSaveFile.h"
 #include "backend/AttachmentService.h"
 #include "backend/types/BackendFile.h"
@@ -167,20 +168,7 @@ AttachedVideoFile::~AttachedVideoFile()
 
 void AttachedVideoFile::openInWindow(AttachmentService& attachments, const BackendFile& file)
 {
-    auto* window = new QWidget(nullptr, Qt::Window);
-    window->setAttribute(Qt::WA_DeleteOnClose);
-    window->setWindowTitle(file.name);
-    auto* layout = new QVBoxLayout(window);
-    const auto source = AttachmentMediaOpener::sourceFor(file);
-    const bool audio = file.mediaKind() == BackendFile::MediaKind::Audio;
-    auto* player = ITEVideoController::createPlayer(
-        source, &AttachmentMediaOpener::instance(attachments), window, {}, 0,
-        audio, audio, !audio);
-    new AttachmentMediaSaveMenu(attachments, source, file.name, player);
-    layout->addWidget(player);
-    QObject::connect(&attachments, &QObject::destroyed, window, &QWidget::close);
-    window->resize(audio ? 480 : 800, audio ? 180 : 480);
-    window->show();
+    AttachedImageFile::openPreview(attachments, file.id, file.name, {}, file.mimeType, file.extension, nullptr);
 }
 
 void AttachedVideoFile::openMedia()
@@ -195,8 +183,20 @@ void AttachedVideoFile::openMedia()
         return;
     }
 
+    const QPointer<AttachedVideoFile> guard(this);
+    auto fullscreen = [guard] {
+        if (!guard || !guard->_player) return;
+        if (guard->_player->parentWidget() != guard) {
+            auto* button = guard->_player->window()->findChild<QToolButton*>(QStringLiteral("mediaFullscreen"));
+            if (button) button->click();
+            return;
+        }
+        AttachedImageFile::openPreview(guard->_attachments, guard->_fileId, guard->_fileName, {},
+            guard->_audio ? QStringLiteral("audio/unknown") : QStringLiteral("video/unknown"),
+            {}, guard, guard->_player, true);
+    };
     QWidget* player = ITEVideoController::createPlayer(
-        _source, &AttachmentMediaOpener::instance(_attachments), this, {}, 0, _audio,
+        _source, &AttachmentMediaOpener::instance(_attachments), this, std::move(fullscreen), 0, _audio,
         _audio, !_audio); // Audio shows idle controls; only real album art warrants extra height.
     new AttachmentMediaSaveMenu(_attachments, _source, _fileName, player);
     // qite paints into ordinary QWidget children, not QVideoWidget. The

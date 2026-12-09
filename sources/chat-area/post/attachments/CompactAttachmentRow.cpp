@@ -128,7 +128,8 @@ CompactAttachmentRow::CompactAttachmentRow(
         }
 #if BUILD_MULTIMEDIA
         if (file.mediaKind() != BackendFile::MediaKind::None) {
-            AttachedVideoFile::openInWindow(_attachments, file);
+            AttachedImageFile::openPreview(_attachments, file.id, file.name, QString(),
+                                           file.mimeType, file.extension, this);
             return;
         }
 #endif

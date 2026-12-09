@@ -69,10 +69,12 @@ public:
                             ? QByteArrayLiteral("two")
                             : QByteArrayLiteral("legacy");
                     const QByteArray body = QByteArrayLiteral("{}");
+                    const QByteArray headers = receivedRequest.path.contains("/cache-test/")
+                        ? QByteArrayLiteral("Cache-Control: private, max-age=3600\r\n")
+                        : "Set-Cookie: MMUSERID=" + label + "\r\n";
                     const QByteArray response =
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
-                        "Set-Cookie: MMUSERID=" + label +
-                        "\r\nConnection: close\r\nContent-Length: 2\r\n\r\n" + body;
+                        + headers + "Connection: close\r\nContent-Length: 2\r\n\r\n" + body;
                     if (holdResponses) {
                         pendingResponses.append(qMakePair(QPointer<QTcpSocket>(socket), response));
                     } else {
@@ -163,6 +165,37 @@ private slots:
                      .arg(QString::fromLatin1(third))));
         QVERIFY2(!third.contains("legacy-token"),
                  "Wrong caller credentials reached the bound session connector");
+    }
+
+    void completeCacheEntryIsAccountAndUrlScoped()
+    {
+        CookieServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QString host = QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort());
+        NetworkSessionContext firstContext;
+        NetworkSessionContext secondContext;
+        firstContext.setHost(host);
+        secondContext.setHost(host);
+        HTTPConnector first(&firstContext);
+        HTTPConnector second(&secondContext);
+        first.configureAccountCache(QStringLiteral("cache-test-first"));
+        second.configureAccountCache(QStringLiteral("cache-test-second"));
+        NetworkRequest original(firstContext, QStringLiteral("cache-test/files/original"), true);
+        NetworkRequest preview(firstContext, QStringLiteral("cache-test/files/original/preview"), true);
+        NetworkRequest other(secondContext, QStringLiteral("cache-test/files/other"), true);
+        // The test uses an ephemeral server port, so stale entries from a
+        // previous run must not satisfy the explicit network request.
+        original.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+        other.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+        int completed = 0;
+        first.get(original, HttpResponseCallback([&](QByteArray) { ++completed; }));
+        second.get(other, HttpResponseCallback([&](QByteArray) { ++completed; }));
+        QTRY_COMPARE(completed, 2);
+        QTRY_VERIFY(first.hasCompleteCachedResponse(original.url()));
+        QVERIFY(!first.hasCompleteCachedResponse(preview.url()));
+        QVERIFY(!second.hasCompleteCachedResponse(original.url()));
+        QVERIFY(second.hasCompleteCachedResponse(other.url()));
+        QCOMPARE(server.received.size(), 2);
     }
 
     void anonymousConnectorDoesNotReplayResponseCookies()

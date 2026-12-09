@@ -1,92 +1,79 @@
 #include <QApplication>
 #include <QImage>
 #include <QLabel>
-#include <QPixmap>
+#include <QToolButton>
+#include <QWheelEvent>
 #include <QtTest>
 
-#include "preview-window/FilePreview.h"
-
-using namespace Mattermost;
+#include "preview-window/MediaViewer.h"
 
 namespace {
-
-QSize displayedPixmapSize(const QLabel* label)
+class TestSource final : public MediaNavigationSource
 {
-    if (!label) {
-        return {};
+public:
+    void start() override { publish(); }
+    void adjacent(int direction) override
+    {
+        index = qBound(0, index + direction, 2);
+        publish();
     }
-
-    return label->pixmap(Qt::ReturnByValue).size();
-}
-
-bool sameAspectRatio(const QSize& size, const QSize& source)
-{
-    if (size.isEmpty() || source.isEmpty()) {
-        return false;
+    void publish()
+    {
+        View view;
+        view.key = QString::number(index);
+        view.name = view.key + QStringLiteral(".png");
+        view.index = index + 1;
+        view.total = 3;
+        view.revision = 1;
+        view.image = QImage(1200, 600, QImage::Format_RGB32);
+        view.image.fill(Qt::white);
+        emit changed(view);
     }
-
-    const qint64 lhs = qint64(size.width()) * source.height();
-    const qint64 rhs = qint64(size.height()) * source.width();
-    return qAbs(lhs - rhs) <= source.width() + source.height();
+    int index = 1;
+};
 }
-
-} // namespace
 
 class FilePreviewTest : public QObject
 {
     Q_OBJECT
-
 private slots:
-    void resizeFitsOriginalWithoutProgressiveShrink()
+    void fitZoomAndNavigation()
     {
-        const QSize sourceSize(1200, 600);
-        QImage image(sourceSize, QImage::Format_ARGB32_Premultiplied);
-        image.fill(Qt::white);
-
-        FilePreview preview(
-            image,
-            QStringLiteral("preview.png"),
-            QStringLiteral("Alice"));
-
-        auto* imageLabel =
-            preview.findChild<QLabel*>(QStringLiteral("fileContents"));
-        QVERIFY(imageLabel);
-        QCOMPARE(imageLabel->frameShape(), QFrame::NoFrame);
-
-        preview.show();
+        MediaViewer viewer({}, QString());
+        viewer.setNavigationSource(new TestSource);
+        viewer.resize(900, 600);
+        viewer.show();
         QApplication::processEvents();
-
-        const QSize initial = displayedPixmapSize(imageLabel);
-        QVERIFY(initial.width() > 1);
-        QVERIFY(initial.height() > 1);
-        QVERIFY(sameAspectRatio(initial, sourceSize));
-        QVERIFY(initial.width() <= sourceSize.width());
-        QVERIFY(initial.height() <= sourceSize.height());
-
-        preview.resize(500, 320);
+        auto* position = viewer.findChild<QLabel*>(QStringLiteral("mediaPosition"));
+        auto* next = viewer.findChild<QToolButton*>(QStringLiteral("mediaNext"));
+        auto* previous = viewer.findChild<QToolButton*>(QStringLiteral("mediaPrevious"));
+        QVERIFY(position && next && previous);
+        QCOMPARE(position->text(), QStringLiteral("2 / 3"));
+        const qreal fit = viewer.currentScale();
+        QVERIFY(fit > 0 && fit <= 1);
+        const auto wheel = [&viewer](int delta, Qt::KeyboardModifiers modifiers) {
+            const QPointF center(viewer.rect().center());
+            QWheelEvent event(center, viewer.mapToGlobal(center.toPoint()),
+                              QPoint(), QPoint(0, delta), Qt::NoButton, modifiers,
+                              Qt::NoScrollPhase, false);
+            QApplication::sendEvent(&viewer, &event);
+        };
+        wheel(120, Qt::ControlModifier);
+        QVERIFY(viewer.currentScale() > fit);
+        QCOMPARE(position->text(), QStringLiteral("2 / 3"));
+        QTest::keyClick(&viewer, Qt::Key_0, Qt::ControlModifier);
+        QCOMPARE(viewer.currentScale(), fit);
+        wheel(-120, Qt::NoModifier);
+        QCOMPARE(position->text(), QStringLiteral("3 / 3"));
+        QVERIFY(!next->isEnabled());
+        previous->click();
+        QCOMPARE(position->text(), QStringLiteral("2 / 3"));
+        QTest::keyClick(&viewer, Qt::Key_Left);
+        QCOMPARE(position->text(), QStringLiteral("1 / 3"));
+        QVERIFY(!previous->isEnabled());
+        viewer.resize(1000, 650);
         QApplication::processEvents();
-        QCOMPARE(imageLabel->size(), preview.size());
-        const QSize small = displayedPixmapSize(imageLabel);
-        QVERIFY(small.width() > 1);
-        QVERIFY(small.height() > 1);
-        QVERIFY(sameAspectRatio(small, sourceSize));
-        QCOMPARE(small, QSize(500, 250));
-
-        preview.resize(900, 600);
-        QApplication::processEvents();
-        QCOMPARE(imageLabel->size(), preview.size());
-        const QSize large = displayedPixmapSize(imageLabel);
-        QVERIFY(large.width() > small.width());
-        QVERIFY(large.height() > small.height());
-        QVERIFY(sameAspectRatio(large, sourceSize));
-        QCOMPARE(large, QSize(900, 450));
-
-        // Re-applying the same window size must produce the same image size.
-        // This guards against the old feedback loop where every resize scaled
-        // an already-shrunk geometry again.
-        preview.resize(900, 600);
-        QApplication::processEvents();
-        QCOMPARE(displayedPixmapSize(imageLabel), large);
+        QVERIFY(viewer.currentScale() > fit);
     }
 };
 

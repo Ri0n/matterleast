@@ -23,8 +23,6 @@
 #include <QPixmap>
 #include <QString>
 #include <QWidget>
-#include <map>
-#include "preview-window/FilePreview.h"
 
 namespace Ui {
 class AttachedImageFile;
@@ -34,7 +32,6 @@ namespace Mattermost {
 
 class AttachmentService;
 class BackendFile;
-class FilePreview;
 
 class AttachedImageFile: public QWidget {
     Q_OBJECT
@@ -51,7 +48,8 @@ public:
     void saveImageAs();
     static void openPreview(AttachmentService& attachments, const QString& fileId,
                             const QString& name, const QString& author,
-                            const QString& mimeType, const QString& extension, QWidget* owner);
+                            const QString& mimeType, const QString& extension, QWidget* owner,
+                            QWidget* borrowedPlayer = nullptr, bool fullscreen = false);
 
     // Copies the original file, falling back to an already rendered image when
     // the original cannot be downloaded or decoded.
@@ -70,7 +68,6 @@ signals:
 
 private:
     Ui::AttachedImageFile*	ui;
-    static std::map <const QWidget*, FilePreview*>	currentlyOpenFiles;
     QString                     fileId;
     QString                     fileName;
     QString                     fileAuthor;

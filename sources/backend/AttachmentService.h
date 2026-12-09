@@ -36,6 +36,8 @@ public:
     void clearSessionState();
 
     void retrieveFile(const QString& fileId, Callback callback);
+    // Full original in the account's HTTP cache; previews/thumbnails do not qualify.
+    bool hasCachedOriginal(const QString& fileId) const;
     void downloadFile(const QString& fileId, DownloadCallback callback);
     using ProgressCallback = std::function<void(qint64, qint64)>;
     using CompletionCallback = std::function<void(const QString&)>;
