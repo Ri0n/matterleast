@@ -3,6 +3,8 @@
 #include <QAbstractTextDocumentLayout>
 #include <QFile>
 #include <QFontMetrics>
+#include <QGuiApplication>
+#include <QPalette>
 #include <QImage>
 #include <QTextBlock>
 #include <QTextDocument>
