@@ -188,7 +188,11 @@ void PostAttachmentList::setFiles(
     // The original message text may already render some attached images.
     // Those do not need duplicate file cards in its attachment section.
     QVector<const BackendFile*> visibleFiles;
-    auto* postWidget = qobject_cast<PostWidget*>(parentWidget());
+    PostWidget* postWidget = nullptr;
+    for (auto* ancestor = parentWidget(); ancestor; ancestor = ancestor->parentWidget()) {
+        if ((postWidget = qobject_cast<PostWidget*>(ancestor)))
+            break;
+    }
     if (postWidget)
         postWidget->prepareInlineAttachmentContext(showImagePreviews);
     const bool hasImages = std::any_of(files.cbegin(), files.cend(),
