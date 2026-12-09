@@ -82,3 +82,17 @@ shared with jumbo-emoji detection and sizing. Link tooltips take precedence.
 No runtime custom emoji are entered into the shared reverse lookup.
 
 Channel-header link hover tests deliver local `QMouseEvent` and `QHelpEvent` directly to the real QLabel instead of moving the system cursor with `QTest::mouseMove()`. This keeps anchor hit testing, `linkHovered` and tooltip behavior under test without relying on native-window activation or pointer delivery on the Windows/offscreen CI platforms.
+
+## Desktop chat themes (#514)
+
+Appearance → Chat theme is a Widgets-only, live-preview option independent of
+Color scheme. Modern is the existing default. Bubble uses the same materialized
+PostWidget body, selection and avatar, with a compact bounded body, own posts
+on the right, palette-derived rounded background and centered date chips. No
+new post source, model, fetch or renderer/plugin ABI is introduced. Each Bubble
+post has its own header; the source's author-run decision is retained and
+restored on return to Modern. The existing dimensionsChanged/LongList geometry
+path is used. Inline text width is measured lazily on the existing document,
+with a bounded width and cached result; rich cards use a conservative width.
+The Android QML layout is unchanged. Desktop visual and CI acceptance pending;
+chat wallpaper and precise rich-card sizing remain follow-up polish.
