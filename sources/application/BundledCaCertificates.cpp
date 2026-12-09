@@ -22,7 +22,11 @@ namespace Mattermost {
 bool installBundledCaCertificates()
 {
 #ifdef MATTERLEAST_HAS_EXTRA_CA
-    initExtraCaResources();
+    static const bool resourcesInitialized = [] {
+        initExtraCaResources();
+        return true;
+    }();
+    Q_UNUSED(resourcesInitialized);
     if (!QSslSocket::supportsSsl()) {
         qCritical("Cannot install bundled CA certificates: Qt TLS is unavailable");
         return false;
@@ -49,6 +53,7 @@ bool installBundledCaCertificates()
         if (beginCount == 0 && endCount == 0)
             certificates = QSslCertificate::fromData(data, QSsl::Der);
         if (certificates.isEmpty()
+            || (beginCount == 0 && (certificates.size() != 1 || certificates.first().toDer() != data))
             || (beginCount != 0 && certificates.size() != beginCount)
             || beginCount != endCount) {
             qCritical() << "Invalid bundled CA certificate" << name;
