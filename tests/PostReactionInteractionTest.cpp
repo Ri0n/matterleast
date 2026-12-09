@@ -8,6 +8,7 @@
 #include <QPushButton>
 #include <QImage>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QPalette>
 #include <QRegularExpression>
 #include <QUrl>
@@ -113,12 +114,23 @@ private slots:
         QEvent enter(QEvent::Enter);
         QCoreApplication::sendEvent(row, &enter);
         QVERIFY(!bar->isVisible());
-        QTest::mouseMove(row, QPoint(75, 70));
+        // Deliver motion through the application's real event filters,
+        // without relying on the offscreen QPA cursor to generate events.
+        const auto move = [](QWidget* receiver, const QPoint& pos) {
+            QMouseEvent event(QEvent::MouseMove, QPointF(pos),
+                              QPointF(receiver->mapToGlobal(pos)),
+                              Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(receiver, &event);
+        };
+        move(row, QPoint(75, 70));
         QTRY_VERIFY(bar->isVisible());
         QTest::qWait(1800);
-        QTest::mouseMove(row, QPoint(85, 70));
+        move(row, QPoint(85, 70));
         QTest::qWait(1800);
         QVERIFY(bar->isVisible());
+        // Input elsewhere in the application must not prolong chat hover.
+        QWidget unrelated;
+        move(&unrelated, QPoint(1, 1));
         QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 2000);
     }
 
