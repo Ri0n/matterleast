@@ -868,8 +868,10 @@ QuickLongList {
             auto* modePanel = window->findChild<QQuickItem*>(QStringLiteral("sidebarModePanel"));
             auto* unreadBadge = findVisual(modePanel, QStringLiteral("unreadQueueBadge"));
             auto* attentionBadge = findVisual(modePanel, QStringLiteral("attentionQueueBadge"));
-            if (!unreadBadge || !attentionBadge) {
-                qWarning("Queue badge smoke: missing tab badges");
+            auto* modeFrame = findVisual(modePanel, QStringLiteral("sidebarModeFrame"));
+            if (!unreadBadge || !attentionBadge || !modeFrame || modeFrame->z() <= 0
+                || QQmlProperty::read(modeFrame, QStringLiteral("border.width")).toInt() != 1) {
+                qWarning("Queue badge smoke: missing tab badges or foreground frame");
                 app.exit(1);
                 return;
             }

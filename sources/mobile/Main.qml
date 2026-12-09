@@ -1398,8 +1398,8 @@ ApplicationWindow {
                 implicitHeight: 44
                 radius: 10
                 color: MobileTheme.surface
-                border.color: MobileTheme.divider
                 Row {
+                    id: sidebarModeRow
                     anchors.fill: parent
                     anchors.margins: 1
                     Repeater {
@@ -1461,14 +1461,30 @@ ApplicationWindow {
                                 bottomLeftRadius: modeButton.index === 0 ? radius : 0
                                 topRightRadius: modeButton.index === 2 ? radius : 0
                                 bottomRightRadius: modeButton.index === 2 ? radius : 0
-                                Rectangle {
-                                    visible: modeButton.index !== 0
-                                    width: 1
-                                    height: parent.height
-                                    color: MobileTheme.divider
-                                }
                             }
                             onClicked: window.controller.setQueueMode(index)
+                        }
+                    }
+                }
+                // Draw the continuous frame and dividers above every segment,
+                // including the selected/pressed fill. No duplicate borders.
+                Rectangle {
+                    objectName: "sidebarModeFrame"
+                    anchors.fill: parent
+                    z: 1
+                    radius: parent.radius
+                    color: "transparent"
+                    border.width: 1
+                    border.color: MobileTheme.divider
+                    Repeater {
+                        model: 2
+                        Rectangle {
+                            required property int index
+                            x: Math.round(sidebarModeRow.x + sidebarModeRow.width * (index + 1) / 3)
+                            y: 1
+                            width: 1
+                            height: parent.height - 2
+                            color: MobileTheme.divider
                         }
                     }
                 }
@@ -1910,6 +1926,21 @@ ApplicationWindow {
                         contentItem: RowLayout {
                             spacing: 12
                             Item {
+                                visible: entry.section && entry.hasChildren
+                                Layout.preferredWidth: 32
+                                Layout.preferredHeight: 24
+                                Image {
+                                    objectName: "sidebarSectionChevron"
+                                    anchors.centerIn: parent
+                                    width: 20
+                                    height: 20
+                                    source: Qt.resolvedUrl("icons/chevron-right.svg")
+                                    sourceSize: Qt.size(60, 60)
+                                    rotation: entry.expanded ? 90 : 0
+                                    Behavior on rotation { NumberAnimation { duration: 120 } }
+                                }
+                            }
+                            Item {
                                 visible: !entry.section || entry.favorite
                                 Layout.preferredWidth: entry.section ? 24 : 32
                                 Layout.minimumWidth: Layout.preferredWidth
@@ -1965,6 +1996,7 @@ ApplicationWindow {
                                 }
                             }
                             Label {
+                                objectName: "sidebarEntryLabel"
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
                                 font.pixelSize: entry.kind === 2 ? 15 : 16
@@ -1982,15 +2014,6 @@ ApplicationWindow {
                                 Layout.preferredHeight: 9
                                 radius: 4.5
                                 color: MobileTheme.senderText
-                            }
-                            Image {
-                                visible: entry.section && entry.hasChildren
-                                Layout.preferredWidth: 20
-                                Layout.preferredHeight: 20
-                                source: Qt.resolvedUrl("icons/chevron-right.svg")
-                                sourceSize: Qt.size(60, 60)
-                                rotation: entry.expanded ? 90 : 0
-                                Behavior on rotation { NumberAnimation { duration: 120 } }
                             }
                         }
                     }
