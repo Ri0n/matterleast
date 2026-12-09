@@ -20,6 +20,7 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
+#include <QSet>
 #include <QScreen>
 #include <QSizePolicy>
 #include <QStackedWidget>
@@ -697,6 +698,7 @@ void EmojiPickerWidget::updateSearchResults(const QString& text)
         static_cast<int>(searchableEmojis_.size()),
         MaxSearchResults));
 
+    QSet<QString> selectedNames;
     for (int pass = 0;
          pass < 2 && matches.size() < MaxSearchResults;
          ++pass) {
@@ -708,6 +710,12 @@ void EmojiPickerWidget::updateSearchResults(const QString& text)
                 EmojiDialogSupport::matchesSearch(name, search);
             if ((pass == 0) != prefix || !matchesTerm) {
                 continue;
+            }
+            if (defaultGender_ != EmojiGender::none) {
+                const auto selectedName = EmojiInfo::preferredGenderName(emoji.name, defaultGender_);
+                if (selectedNames.contains(selectedName))
+                    continue;
+                selectedNames.insert(selectedName);
             }
             matches.push_back(emoji);
             if (matches.size() >= MaxSearchResults) {

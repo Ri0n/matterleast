@@ -66,7 +66,8 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
         std::unique_ptr<SettingsForm::Form> form(Mattermost::createApplicationSettings(nullptr, features));
         const auto values = form->values();
         if (!values.contains(QString::fromLatin1(DOWNLOAD_ASK))
-            || values.contains(QString::fromLatin1(DOWNLOAD_LOCATION))) {
+            || values.contains(QString::fromLatin1(DOWNLOAD_LOCATION))
+            || !values.contains(QString::fromLatin1(EMOJI_DEFAULT_GENDER))) {
             qWarning("Settings smoke: Android download descriptors are inconsistent");
             return 1;
         }

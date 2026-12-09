@@ -2734,9 +2734,14 @@ QVariantList MobileController::emojiChoices(const QString& search, int category,
                 if (term.isEmpty() && !family.isEmpty() && family.first() != emoji.name)
                     continue;
                 const auto name = EmojiInfo::preferredGenderName(emoji.name, gender);
-                const auto variants = EmojiInfo::skinToneVariantsByName(name);
-                if (skinTone < variants.size() && !variants.at(skinTone).unicodeString.isEmpty())
-                    selected = variants.at(skinTone);
+                // Resolve one wire identity instead of allocating all six
+                // skin variants for every picker entry.
+                if (skinTone != EmojiSkinTone::none || name != emoji.name) {
+                    const auto variant = EmojiInfo::resolveBuiltInByName(
+                        name + EmojiSkinTone::nameString[skinTone]);
+                    if (variant && !variant->unicodeString.isEmpty())
+                        selected = *variant;
+                }
             }
             if (seen.contains(selected.name))
                 continue;
