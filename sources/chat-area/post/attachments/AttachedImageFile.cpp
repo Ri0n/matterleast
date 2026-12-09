@@ -367,7 +367,17 @@ void AttachedImageFile::showPreviewFallback()
     emit dimensionsChanged();
 }
 
-void AttachedImageFile::updatePreviewPixmap()
+void AttachedImageFile::setAvailableWidth(int width)
+{
+    width = std::max(1, width);
+    if (availableWidth == width)
+        return;
+    availableWidth = width;
+    if (!tileSize.isValid() && !sourcePixmap.isNull())
+        updatePreviewPixmap(false);
+}
+
+void AttachedImageFile::updatePreviewPixmap(bool notify)
 {
     if (tileSize.isValid()) {
         updateTilePreview();
@@ -391,9 +401,10 @@ void AttachedImageFile::updatePreviewPixmap()
             ->value().toInt());
 
     QPixmap pixmap = sourcePixmap;
-    if (pixmap.width() > maxWidth || pixmap.height() > maxHeight) {
+    const int fitWidth = std::min(maxWidth, availableWidth);
+    if (pixmap.width() > fitWidth || pixmap.height() > maxHeight) {
         pixmap = pixmap.scaled(
-            QSize(maxWidth, maxHeight), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            QSize(fitWidth, maxHeight), Qt::KeepAspectRatio, Qt::SmoothTransformation);
     }
 
     pixmap = roundedPixmap(pixmap, 5.0);
@@ -410,7 +421,7 @@ void AttachedImageFile::updatePreviewPixmap()
     }
 
     updateGeometry();
-    emit dimensionsChanged();
+    if (notify) emit dimensionsChanged();
 }
 
 void AttachedImageFile::mousePressEvent(QMouseEvent* event)
@@ -431,136 +442,79 @@ void AttachedImageFile::mouseReleaseEvent(QMouseEvent* event)
         return;
     }
 
-    const QWidget* const key = this;
-    auto openFile = currentlyOpenFiles.find(key);
-    if (openFile != currentlyOpenFiles.end()) {
-        openFile->second->raise();
-        openFile->second->activateWindow();
+    openPreview(attachments, fileId, fileName, fileAuthor, fileMimeType, fileExtension, this);
+}
+
+void AttachedImageFile::openPreview(AttachmentService& attachments, const QString& fileId,
+                                   const QString& name, const QString& author,
+                                   const QString& mimeType, const QString& extension, QWidget* owner)
+{
+    if (!owner || owner->property("attachmentPreviewPending").toBool())
+        return;
+    if (const auto existing = currentlyOpenFiles.find(owner); existing != currentlyOpenFiles.end()) {
+        existing->second->raise();
+        existing->second->activateWindow();
         return;
     }
-
-    if (fullPreviewDecodePending) {
-        return;
-    }
-    fullPreviewDecodePending = true;
-
-    QPointer<AttachedImageFile> self(this);
-
-    const auto showDecodedImage = [self](QImage image) {
-        if (!self) {
-            return;
-        }
-        self->fullPreviewDecodePending = false;
-        if (image.isNull()) {
-            return;
-        }
-
-        const QWidget* const key = self.data();
-        auto openFile = currentlyOpenFiles.find(key);
-        if (openFile != currentlyOpenFiles.end()) {
-            openFile->second->raise();
-            openFile->second->activateWindow();
-            return;
-        }
-
-        QPointer<AttachedImageFile> saveOwner(self);
-        auto* filePreview = new FilePreview(
-            image,
-            self->fileName,
-            self->fileAuthor,
-            nullptr,
-            [saveOwner](const QString& destination) {
-                if (!saveOwner) {
-                    return;
-                }
-                AttachmentSaveFile::saveToPath(
-                    saveOwner->attachments, saveOwner->fileId, destination,
-                    saveOwner.data());
+    owner->setProperty("attachmentPreviewPending", true);
+    const QPointer<QWidget> guard(owner);
+    const QPointer<AttachmentService> service(&attachments);
+    const auto showImage = [guard, service, fileId, name, author](QImage image) {
+        if (!guard) return;
+        guard->setProperty("attachmentPreviewPending", false);
+        if (image.isNull() || !service) return;
+        auto* preview = new FilePreview(image, name, author, nullptr,
+            [service, fileId](const QString& destination) {
+                if (service) AttachmentSaveFile::saveToPath(*service, fileId, destination, nullptr);
             });
-        currentlyOpenFiles.emplace(key, filePreview);
-        filePreview->setAttribute(Qt::WA_DeleteOnClose);
-        filePreview->show();
-
-        connect(
-            filePreview,
-            &QDialog::rejected,
-            filePreview,
-            [key, filePreview] {
-                auto it = AttachedImageFile::currentlyOpenFiles.find(key);
-                if (it != AttachedImageFile::currentlyOpenFiles.end()
-                    && it->second == filePreview) {
-                    AttachedImageFile::currentlyOpenFiles.erase(it);
-                }
-            });
+        const QWidget* key = guard.data();
+        currentlyOpenFiles.emplace(key, preview);
+        QObject::connect(guard, &QObject::destroyed, preview, [key] { currentlyOpenFiles.erase(key); });
+        QObject::connect(preview, &QObject::destroyed, [key, preview] {
+            const auto it = currentlyOpenFiles.find(key);
+            if (it != currentlyOpenFiles.end() && it->second == preview)
+                currentlyOpenFiles.erase(it);
+        });
+        preview->setAttribute(Qt::WA_DeleteOnClose);
+        preview->show();
     };
-
-    const auto requestServerPreview = [self, showDecodedImage] {
-        if (!self) {
-            return;
-        }
-        self->attachments.retrievePreview(
-            self->fileId,
-            [self, showDecodedImage](const QByteArray& previewContents) {
-                if (!self) {
-                    return;
-                }
-                if (previewContents.isEmpty()) {
-                    self->fullPreviewDecodePending = false;
-                    return;
-                }
-                decodeImageAsync(
-                    previewContents,
-                    [self, showDecodedImage](QImage image) {
-                        if (!self) {
-                            return;
-                        }
-                        if (image.isNull()) {
-                            self->fullPreviewDecodePending = false;
-                            return;
-                        }
-                        showDecodedImage(std::move(image));
-                    });
-            });
+    const auto requestServerPreview = [guard, service, fileId, showImage] {
+        if (!guard || !service) return;
+        service->retrievePreview(fileId, [guard, showImage](const QByteArray& bytes) {
+            if (!guard) return;
+            if (bytes.isEmpty()) showImage({});
+            else decodeImageAsync(bytes, showImage);
+        });
     };
-
-    const bool isSvg =
-        fileMimeType.compare(QStringLiteral("image/svg+xml"), Qt::CaseInsensitive) == 0
-        || fileExtension.compare(QStringLiteral("svg"), Qt::CaseInsensitive) == 0;
-
-    if (isSvg) {
-        // Never decode the original SVG locally. Keep the old server-side
-        // rasterization safety boundary for expensive filter graphs.
+    const bool svg = mimeType.compare(QStringLiteral("image/svg+xml"), Qt::CaseInsensitive) == 0
+        || extension.compare(QStringLiteral("svg"), Qt::CaseInsensitive) == 0;
+    if (svg) {
+        // Do not decode original SVG locally: retain the rasterization safety boundary.
         requestServerPreview();
         return;
     }
-
-    // Opening a raster image is an explicit user action, so use the original
-    // bytes instead of Mattermost's 1920px server preview. Decode still happens
-    // off the GUI thread. Fall back to /preview for older/unavailable files.
-    attachments.retrieveFile(
-        fileId,
-        [self, showDecodedImage, requestServerPreview](const QByteArray& contents) {
-            if (!self) {
-                return;
-            }
-            if (contents.isEmpty()) {
-                requestServerPreview();
-                return;
-            }
-
-            decodeImageAsync(
-                contents,
-                [self, showDecodedImage, requestServerPreview](QImage image) {
-                    if (!self) {
-                        return;
-                    }
-                    if (image.isNull()) {
-                        requestServerPreview();
-                        return;
-                    }
-                    showDecodedImage(std::move(image));
-                });
+    const auto decodeOriginal = [guard, showImage, requestServerPreview](const QByteArray& bytes) {
+        if (!guard) return;
+        if (bytes.isEmpty()) { requestServerPreview(); return; }
+        decodeImageAsync(bytes, [guard, showImage, requestServerPreview](QImage image) {
+            if (!guard) return;
+            if (image.isNull()) requestServerPreview();
+            else showImage(std::move(image));
         });
+    };
+    const auto local = attachments.localFilePath(fileId);
+    if (!local.isEmpty()) {
+        // Reading and decoding a saved original can be expensive.
+        QThreadPool::globalInstance()->start(QRunnable::create([local, decodeOriginal] {
+            QFile file(local);
+            const QByteArray bytes = file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+            if (auto* dispatcher = QCoreApplication::instance())
+                QMetaObject::invokeMethod(dispatcher, [decodeOriginal, bytes] { decodeOriginal(bytes); },
+                                          Qt::QueuedConnection);
+        }));
+    } else {
+        attachments.retrieveFile(fileId, decodeOriginal);
+    }
 }
 
 } /* namespace Mattermost */
