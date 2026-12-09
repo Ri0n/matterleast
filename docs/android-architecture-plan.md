@@ -434,3 +434,5 @@ Start with thread tab pinning and bare-URL punctuation regression fixes; these a
   baseline: 317,836,712 bytes, including 220,702,520 bytes of the app library.
   Release size, device install/upgrade and runtime acceptance remain pending;
   no stable/nightly release publication changes in this slice.
+
+- B7 APK footprint follow-up: all application-owned Quick components select the Basic controls style at compile time, including the shared settings form (previously the sole generic Controls import). Avoid pulling alternative styles through application-owned runtime style selection. No manual dependency exclusion: Qt Quick Dialogs or other Qt modules may still deploy additional styles. Measure actual APK contents before further pruning, and retain existing Quick settings smoke coverage and device acceptance.
