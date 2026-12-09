@@ -131,3 +131,17 @@ KeepAspectRatio to the actual attachment viewport, also bounded by configured
 maximum dimensions. Multiple-image justified grids are unchanged. No migration
 of the stored setting is required. Regression checks cover saved-image opening
 and global preview state; CI and visual validation pending.
+
+### System appearance mapping (Widgets)
+
+System follows the OS color scheme but can independently map light and dark
+states to a named palette of the corresponding brightness. Native is the
+initial value for both mappings, preserving existing behavior. Manual mode
+ignores mappings, and the settings session previews/restores all three keys.
+The effective palette is transient; the saved System mode is never replaced
+by a resolved scheme. Wallpaper and bubble colors consume the same effective
+scheme. Qt 6.5+ listens to QStyleHints::colorSchemeChanged and defers applying
+until native palette propagation is complete. Qt 6.8+ clears the style hint
+override in System mode. Legacy Qt uses initial native palette and available
+theme/palette notifications as a best-effort fallback, not a guaranteed OS
+appearance signal. Android's existing independent default remains unchanged.
