@@ -809,8 +809,11 @@ QuickLongList {
             // Counters must be live while Channels is selected, with neither
             // queue materialized. The same entry contributes to both tabs.
             controller.setQueueMode(0);
-            auto* unreadBadge = window->findChild<QQuickItem*>(QStringLiteral("unreadQueueBadge"));
-            auto* attentionBadge = window->findChild<QQuickItem*>(QStringLiteral("attentionQueueBadge"));
+            // Repeater delegates are visual children, not necessarily QObject
+            // descendants of the window (as with inline poll options above).
+            auto* modePanel = window->findChild<QQuickItem*>(QStringLiteral("sidebarModePanel"));
+            auto* unreadBadge = findVisual(modePanel, QStringLiteral("unreadQueueBadge"));
+            auto* attentionBadge = findVisual(modePanel, QStringLiteral("attentionQueueBadge"));
             if (!unreadBadge || !attentionBadge) {
                 qWarning("Queue badge smoke: missing tab badges");
                 app.exit(1);
