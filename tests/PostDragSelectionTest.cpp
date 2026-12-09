@@ -503,7 +503,10 @@ private slots:
         const auto saved = theme->value();
         const auto restore = qScopeGuard([&] { theme->setValue(saved); });
         theme->setValue(QStringLiteral("bubble"));
-        ChatArea channelArea(thread.account, thread.area->getChannel(), QString(), nullptr);
+        // The nullptr overload constructs a thread, even with an empty root ID.
+        // Use the channel constructor without starting another timeline load.
+        ChatArea channelArea(thread.account, thread.area->getChannel(), QString(), false);
+        QVERIFY(!channelArea.isThread);
         QWidget window;
         auto* layout = new QVBoxLayout(&window);
         auto* row = new PostWidget(*thread.account, thread.rootPost->post, &window, &channelArea);
