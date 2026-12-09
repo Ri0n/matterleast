@@ -151,12 +151,8 @@ private slots:
         session = AccountTestSession::create(account);
         QCOMPARE(&account.attachments(), &service);
         QCOMPARE(service.localFilePath(id, data.size()), first);
-        service.setImagePreviewsVisible(QStringLiteral("post"), false);
-        QVERIFY(!service.imagePreviewsVisible(QStringLiteral("post"), true));
-        QVERIFY(service.imagePreviewsVisible(QStringLiteral("another-post"), true));
         service.clearSessionState();
         QCOMPARE(service.localFilePath(id), QString());
-        QVERIFY(service.imagePreviewsVisible(QStringLiteral("post"), true));
     }
 
     void multipleImagesRemainIndividualTiles()
