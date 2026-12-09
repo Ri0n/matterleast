@@ -110,3 +110,5 @@ package ID and persistent project certificate; fork PRs still do not receive
 signing secrets. APK output is labeled by build type and signed only after
 package inspection. The official stable/nightly asset manifests are unchanged
 until Android release distribution is accepted.
+
+Manual `Packages` dispatch with the nightly channel and no explicit install ID generates a UTC/commit-based nightly identity once in the Windows job. Both configuration and staged runtime verification consume that same output. The publishing `Nightly release` workflow remains responsible for its buildId and must pass it explicitly; a missing publisher identity is still rejected. Stable package identity and the strict CMake policy are unchanged. Fedora 44 exposes Qt metatype probes on incomplete QObject pointer types in combined MOC translation units; declare `Q_MOC_INCLUDE` on the actual signal-owning header, before another MOC can complete that type, rather than suppressing GCC diagnostics. Regression verification: existing Windows identity tests extended; full Windows/Fedora package rerun pending.

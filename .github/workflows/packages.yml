@@ -14,7 +14,7 @@ on:
         options: [stable, nightly]
         default: stable
       install_id:
-        description: Optional nightly buildId (required for nightly packages)
+        description: Optional nightly buildId (generated for manual nightly packaging if omitted)
         required: false
         type: string
   workflow_call:
@@ -666,6 +666,14 @@ jobs:
         with:
           version: "${{ inputs.version }}"
 
+      - name: Resolve Windows install identity
+        id: install-identity
+        shell: bash
+        env:
+          PACKAGE_INSTALL_ID: ${{ inputs.install_id }}
+          PACKAGE_UPDATE_CHANNEL: ${{ inputs.update_channel || 'stable' }}
+        run: bash scripts/resolve-package-install-id.sh
+
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
@@ -721,7 +729,7 @@ jobs:
       - name: Configure
         env:
           CCACHE_COMPILERCHECK: content
-          MATTERLEAST_BUILD_INSTALL_ID: ${{ inputs.install_id }}
+          MATTERLEAST_BUILD_INSTALL_ID: ${{ steps.install-identity.outputs.install_id }}
           MATTERLEAST_BUILD_UPDATE_CHANNEL: ${{ inputs.update_channel || 'stable' }}
         run: |
           cmake -S . -B build -G Ninja `
@@ -798,14 +806,17 @@ jobs:
           $info | Format-List ProductName,FileDescription,CompanyName,FileVersion,ProductVersion,OriginalFilename
 
       - name: Verify deployed runtime
+        env:
+          MATTERLEAST_BUILD_INSTALL_ID: ${{ steps.install-identity.outputs.install_id }}
+          MATTERLEAST_BUILD_UPDATE_CHANNEL: ${{ inputs.update_channel || 'stable' }}
         run: |
           $stage = Join-Path $env:GITHUB_WORKSPACE "stage"
           cmake --install build --prefix "$stage"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $version = (Get-Content build/matterleast-version.txt -Raw).Trim()
           $installId = (Get-Content build/matterleast-install-id.txt -Raw).Trim()
-          $expectedId = "${{ inputs.install_id }}"
-          $channel = "${{ inputs.update_channel || 'stable' }}"
+          $expectedId = $env:MATTERLEAST_BUILD_INSTALL_ID
+          $channel = $env:MATTERLEAST_BUILD_UPDATE_CHANNEL
           if ($expectedId) {
             if ($installId -ne $expectedId) {
               throw "Packaged install identity '$installId' differs from published buildId '$expectedId'"
