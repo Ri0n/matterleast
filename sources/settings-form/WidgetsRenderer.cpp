@@ -16,6 +16,8 @@
 #include <QPushButton>
 #include <QGroupBox>
 #include <QLabel>
+#include <QResizeEvent>
+#include <QEvent>
 #include <QLineEdit>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -23,9 +25,39 @@
 
 namespace SettingsForm {
 namespace {
+// A scroll area's outer layouts can otherwise shrink wrapped labels to
+// their single-line minimum hint despite the inner grid's height-for-width.
+class WrappedLabel final : public QLabel
+{
+public:
+    using QLabel::QLabel;
+protected:
+    void resizeEvent(QResizeEvent* event) override
+    {
+        QLabel::resizeEvent(event);
+        if (event->oldSize().width() != event->size().width())
+            refreshMinimumHeight();
+    }
+    void changeEvent(QEvent* event) override
+    {
+        QLabel::changeEvent(event);
+        if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange)
+            refreshMinimumHeight();
+    }
+private:
+    void refreshMinimumHeight()
+    {
+        if (width() > 0) {
+            const int height = heightForWidth(width());
+            if (height > 0 && minimumHeight() != height)
+                setMinimumHeight(height);
+        }
+    }
+};
+
 QLabel* plainLabel(const QString& text, QWidget* parent)
 {
-    auto* label = new QLabel(text, parent);
+    auto* label = new WrappedLabel(text, parent);
     label->setTextFormat(Qt::PlainText);
     label->setWordWrap(true);
     return label;
@@ -58,7 +90,6 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
                 layout->addWidget(box);
             }
             rows->setColumnStretch(1, 1);
-            rows->setAlignment(Qt::AlignTop);
         }
         auto* row = new QWidget(panel);
         auto* rowLayout = new QVBoxLayout(row);
