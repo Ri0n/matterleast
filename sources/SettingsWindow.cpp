@@ -121,6 +121,11 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
     sections_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     sections_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
     sections_->setFrameShape(QFrame::NoFrame);
+    // Use a palette role rather than a copied color: the navigation panel
+    // must follow live appearance previews and native system themes.
+    sections_->setBackgroundRole(QPalette::AlternateBase);
+    sections_->viewport()->setBackgroundRole(QPalette::AlternateBase);
+    sections_->viewport()->setAutoFillBackground(true);
     pages_ = new QStackedWidget(body);
     pages_->setObjectName(QStringLiteral("settingsPages"));
     columns->addWidget(sections_);
