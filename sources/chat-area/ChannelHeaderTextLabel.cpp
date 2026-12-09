@@ -40,6 +40,8 @@
 #include <QTextCharFormat>
 #include <QTextCursor>
 #include <QTextDocument>
+#include <QTextFragment>
+#include <QVector>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -96,7 +98,7 @@ const QSet<QString>& unicodeEmojiStrings()
 
 QString formatCollapsedTopic(QTextDocument& document, const QString& text,
                              const QFont& font, EmojiRegistry* registry,
-                             const QString& teamName)
+                             const QString& teamName, const QPalette& palette)
 {
     const QString html = EmojiPresentation::normalizeHtml(
         MessageFormatter::formatMessageText(text, registry),
@@ -147,6 +149,27 @@ QString formatCollapsedTopic(QTextDocument& document, const QString& text,
     // Use the same ~channel/@user linkification rules as post messages,
     // after the rich-text/emoji document has been constructed.
     UserMentionLinkifier::linkify(document, {}, teamName);
+    // QLabel caches exported HTML. Explicitly resolve the foreground roles
+    // against the current header palette, rather than relying on the HTML
+    // importer's default text color or the previous application scheme.
+    struct Span { int position; int length; bool link; };
+    QVector<Span> spans;
+    for (auto block = document.begin(); block.isValid(); block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto fragment = it.fragment();
+            if (fragment.isValid() && !fragment.charFormat().isImageFormat())
+                spans.push_back({fragment.position(), fragment.length(),
+                                 fragment.charFormat().isAnchor()});
+        }
+    }
+    for (const auto& span : spans) {
+        QTextCursor cursor(&document);
+        cursor.setPosition(span.position);
+        cursor.setPosition(span.position + span.length, QTextCursor::KeepAnchor);
+        QTextCharFormat format;
+        format.setForeground(palette.color(span.link ? QPalette::Link : QPalette::WindowText));
+        cursor.mergeCharFormat(format);
+    }
     return MessageFormatter::htmlWithLinkToolTips(document.toHtml());
 }
 
@@ -252,7 +275,7 @@ void ChannelHeaderTextLabel::setText(const QString& text)
 
     show();
     formattedText = formatCollapsedTopic(
-        *_collapsedDocument, text, font(), _emojiRegistry, _linkTeamName);
+        *_collapsedDocument, text, font(), _emojiRegistry, _linkTeamName, palette());
     QLabel::setText(formattedText);
     updateCollapsedHeight();
 
@@ -577,7 +600,7 @@ void ChannelHeaderTextLabel::updatePopoverGeometry(bool animate)
 
     // This is an expansion of the ChatArea header rather than an independent
     // card. Use the exact panel background and the entire chat-side width.
-    QPalette popoverPalette = popover->palette();
+    QPalette popoverPalette = host->palette();
     const QColor panelBackground = host->palette().color(QPalette::Window);
     popoverPalette.setColor(QPalette::Base, panelBackground);
     popoverPalette.setColor(QPalette::Window, panelBackground);
@@ -879,8 +902,19 @@ bool ChannelHeaderTextLabel::eventFilter(QObject* watched, QEvent* event)
             break;
         case QEvent::PaletteChange:
         case QEvent::ApplicationPaletteChange:
-            if (popover && popover->isVisible()) {
-                updatePopoverGeometry(false);
+            if (isLabel && !paletteRefreshPending) {
+                paletteRefreshPending = true;
+                // Rebuild after palette propagation completes. In particular,
+                // setText() may refresh the expanded message's child widgets.
+                QTimer::singleShot(0, this, [this] {
+                    paletteRefreshPending = false;
+                    if (!sourceText.isEmpty()) {
+                        const QString text = sourceText;
+                        setText(text);
+                    }
+                    if (popover)
+                        updatePopoverGeometry(false);
+                });
             }
             break;
         default:
