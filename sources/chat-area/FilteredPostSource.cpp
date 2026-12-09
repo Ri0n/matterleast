@@ -2,10 +2,14 @@
 
 #include <algorithm>
 #include <utility>
+#include <QLoggingCategory>
 
 #include "backend/types/BackendPost.h"
 
 namespace Mattermost {
+namespace {
+Q_LOGGING_CATEGORY(lcTimelineFilter, "mattermost.timeline.filter", QtWarningMsg)
+}
 
 FilteredPostSource::FilteredPostSource(AbstractPostSource& sourceInstance,
                                        Predicate predicateInstance,
@@ -129,11 +133,70 @@ void FilteredPostSource::requestRange(int first,
         return;
     }
 
-    const int sourceFirst = sourceIndexForFiltered(first);
-    const int sourceLast = sourceIndexForFiltered(last);
+    int sourceFirst = sourceIndexForFiltered(first);
+    int sourceLast = sourceIndexForFiltered(last);
     if (sourceFirst < 0 || sourceLast < sourceFirst) {
         emit rangeRequestFinished(requestedFirst, requestedLast);
         return;
+    }
+
+    // Expand only a contiguous unresolved run next to a classified,
+    // authoritative window. Random seeks and rehydration of known identities
+    // keep their original demand. Do not turn a cursor request into a top probe.
+    if ((reason == RequestReason::Initial || reason == RequestReason::Scroll)
+        && generation == 0 && sourceLast - sourceFirst + 1 < 50) {
+        constexpr int SampleLimit = 20;
+        constexpr int MaxAdaptivePage = 50;
+        constexpr int MinimumCursorPage = 10;
+        bool unresolved = true;
+        for (int i = sourceFirst; i <= sourceLast; ++i) {
+            if (!source->postIdAt(i).isEmpty() || source->isAvailable(i)) {
+                unresolved = false;
+                break;
+            }
+        }
+        if (unresolved) {
+            const auto classified = [this](int i) {
+                if (i < 0 || i >= sourceCount)
+                    return false;
+                const auto id = source->postIdAt(i);
+                return !id.isEmpty() && source->isPostPositionAuthoritative(id)
+                    && (isRejectedSourceIndex(i) || source->isAvailable(i));
+            };
+            // Expand away from the nearest exact cursor. Do not expand an
+            // island bounded on both sides by already classified rows.
+            const bool newer = classified(sourceLast + 1);
+            const bool older = classified(sourceFirst - 1);
+            if (newer != older) {
+                const int step = newer ? 1 : -1;
+                int sample = 0, accepted = 0;
+                for (int i = newer ? sourceLast + 1 : sourceFirst - 1;
+                     sample < SampleLimit && classified(i); i += step) {
+                    ++sample;
+                    if (!isRejectedSourceIndex(i))
+                        ++accepted;
+                }
+                if (sample >= 5 && accepted * 2 <= sample) {
+                    const int requested = sourceLast - sourceFirst + 1;
+                    const int target = accepted == 0 ? MaxAdaptivePage
+                        : std::min(MaxAdaptivePage,
+                            (std::max(MinimumCursorPage, requested) * sample + accepted - 1) / accepted);
+                    const int originalFirst = sourceFirst, originalLast = sourceLast;
+                    while (sourceLast - sourceFirst + 1 < target) {
+                        const int i = newer ? sourceFirst - 1 : sourceLast + 1;
+                        if (i < 1 || i >= sourceCount || !source->postIdAt(i).isEmpty()
+                            || source->isAvailable(i))
+                            break;
+                        if (newer) --sourceFirst;
+                        else ++sourceLast;
+                    }
+                    if (sourceFirst != originalFirst || sourceLast != originalLast)
+                        qCDebug(lcTimelineFilter) << "ADAPT_RANGE" << originalFirst << originalLast
+                            << "expanded=" << sourceFirst << sourceLast
+                            << "accepted=" << accepted << "sample=" << sample;
+                }
+            }
+        }
     }
 
     // Store the filtered coordinates before entering the wrapped source: an

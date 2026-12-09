@@ -720,6 +720,13 @@ void MobileTimelineModel::refresh()
         << "reconcileMs=" << totalMs - preparedMs << "elapsedMs=" << totalMs;
     if (availabilityChanged)
         _geometry.invalidateViewportSync();
+    // Quick reports height hints synchronously during reconciliation, but
+    // commits them as a batch on the next event-loop turn. Recompute demand
+    // after that transaction instead of fetching against obsolete estimates.
+    if (measurementsPending() || desired != desiredRange()) {
+        scheduleRefresh();
+        return;
+    }
     if (!thumbDragging() && !hasCurrentDemand() && _pendingRanges.size() < MaxPendingRanges
         && desired.isValid() && _geometry.needsViewportSync(desired)) {
         const auto missing = _geometry.takeMissingRange(desired);

@@ -445,6 +445,35 @@ private slots:
         QVERIFY(qAbs(restored->fraction - bookmark->fraction) < 0.01);
     }
 
+    void pendingMeasurementsAvoidObsoletePrefetch()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        auto* source = new Source(storage, 1000);
+        source->holdRequests = true;
+        connect(&model, &QAbstractItemModel::rowsInserted, &model,
+            [&](const QModelIndex&, int first, int last) {
+                for (int row = first; row <= last; ++row) {
+                    const auto item = model.index(row, 0);
+                    model.queueMeasurement(item.data(MobileTimelineModel::KeyRole).toString(),
+                        item.data(MobileTimelineModel::RevisionRole).toString(), 600, 360);
+                }
+            });
+        model.setSource(source);
+        model.setViewport(0, 410, 360);
+        QTRY_COMPARE(source->held.size(), 1);
+        const auto initial = source->held.first();
+        QVERIFY(initial.last - initial.first >= 2);
+        // Only the last two bodies arrived. Their measured heights fill both
+        // the viewport and its prefetch buffer; estimates would ask for more.
+        source->finish(initial.last - 1, initial.last, true);
+        source->finish(initial.first, initial.last, false);
+        QTRY_COMPARE(model.rowCount(), 2);
+        QTRY_COMPARE(model.viewportOffset(), model.extent() - 410);
+        QCoreApplication::processEvents();
+        QCOMPARE(source->held.size(), 1);
+    }
+
     void restoredMeasuredTailKeepsStickyIntent()
     {
         Storage storage;
