@@ -106,3 +106,12 @@ remains follow-up polish.
   duplicate cards. Suppress only the hover background in Bubble (keep hover
   tracking and actions). Existing grouping and image context-menu tests cover
   the regressions; CI/device verification pending.
+
+Named color schemes (Nordic, Forest, Twilight, Lagoon, Sandstone, Lavender)
+share sidebar/composer chrome, distinct chat backgrounds, and coordinated
+incoming/outgoing fills. Palette and chat layout remain independent. Both
+frontends consume the same palette definitions; no QML layout changes.
+Markdown lists retain native hanging indents and vertical spacing. Sequential
+pasted inline-code number markers beginning at 1 are interpreted as a list;
+isolated inline code and fenced code are unchanged. HTTP(S) anchors receive
+the palette Link foreground and underlining consistently.
