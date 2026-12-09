@@ -13,10 +13,10 @@ void initializeApplicationAppearance(QApplication& app)
         APPEARANCE_SCHEME, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
     const auto apply = [](const QVariant& value) {
         const auto scheme = value.toString();
-        const bool manual = scheme == QLatin1String("light") || scheme == QLatin1String("dark");
+        const bool manual = AppearancePalette::isManualScheme(scheme);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
         QGuiApplication::styleHints()->setColorScheme(!manual ? Qt::ColorScheme::Unknown
-            : scheme == QLatin1String("dark") ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+            : AppearancePalette::isDarkScheme(scheme) ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
 #endif
         // An unresolved palette restores the platform/style roles. Explicit
         // palettes also work on Qt 5 and on platforms that ignore the hint.
