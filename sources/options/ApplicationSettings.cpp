@@ -145,7 +145,8 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
             add(key, title, "choice", QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT),
                 {{"objectName", QString::fromLatin1(objectName)}, {"preview", true},
                  {"choices", choices}, {"enabledKey", QString::fromLatin1(APPEARANCE_SCHEME)},
-                 {"enabledValue", QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT)}});
+                 {"enabledValue", QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT)},
+                 {"hideWhenDisabled", true}});
         };
         addSystemScheme(APPEARANCE_SYSTEM_LIGHT_SCHEME,
             QT_TRANSLATE_NOOP("ApplicationSettings", "System light scheme"), "systemLightScheme", lightSchemes);
@@ -166,8 +167,7 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
             QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Clock time (same as channels)")}, {"value", false}}}}});
     section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Fonts"));
     add(CHAT_FONT, QT_TRANSLATE_NOOP("ApplicationSettings", "Chat"), "font", QString(),
-        {{"objectName", "chat"}, {"preview", true},
-         {"description", QCoreApplication::translate("ApplicationSettings", "Font changes are previewed immediately. Cancel restores the previous fonts.")}});
+        {{"objectName", "chat"}, {"preview", true}});
     if (features.desktop) {
         add(INTERFACE_FONT, QT_TRANSLATE_NOOP("ApplicationSettings", "Interface"), "font", QString(),
             {{"objectName", "interface"}, {"preview", true}});
