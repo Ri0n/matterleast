@@ -154,7 +154,7 @@ On restore the model discards invalid entries, merges duplicate names conservati
 ## Quick-bar composition
 
 Hovering the reaction action in the post's floating action bar reveals at most
-the eight hottest **renderable** names from the ranking.
+the ten hottest **renderable** names from the sixteen-entry ranking.
 
 The ranked reactions are not a second popup. They are an inline extension of
 the same floating post-action surface, inserted immediately to the left of the
@@ -261,7 +261,7 @@ sources/backend/Backend.cpp
     post-login ranked-name prewarm
 
 sources/chat-area/post/reactions/ReactionQuickBarController.cpp
-    animated top-eight inline toolbar extension
+    animated top-ten inline toolbar extension
 
 sources/chat-area/outgoing-post/OutgoingPostCreator.cpp
     two-row top-sixteen composer hover palette
@@ -286,3 +286,8 @@ Future changes should preserve these rules:
 - startup and hover network work is proportional to the small ranked working set, not the size of the server custom-emoji catalog;
 - composer hover must read only the bounded ranking and must not enumerate picker categories or the custom-emoji catalog;
 - unresolvable custom emoji must not block standard quick reactions.
+
+The list-owned floating toolbar also checks cursor containment every three seconds
+while visible, to recover from missing native Leave events. The check clears
+both semantic and physical hover when outside the viewport; stationary pointers
+inside the chat keep their actions. No per-post timer is introduced.

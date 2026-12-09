@@ -221,7 +221,7 @@ protected:
                 // eligible even if that control ignores its release.
                 if (widget == clickOrigin_.data() && clickEligible_
                     && !clickMoved_ && mouse->modifiers() == Qt::NoModifier
-                    && clickOrigin_->rect().contains(clickOrigin_->mapFromGlobal(
+                    && clickOrigin_->containsDefaultClick(clickOrigin_->mapFromGlobal(
                            globalMousePosition(mouse)))
                     && !clickOrigin_->wholeMessageSelectionMode()) {
                     QPointer<PostWidget> target = clickOrigin_;
@@ -274,6 +274,7 @@ private:
                 return;
             }
             clickBlocked_ = mouse->modifiers() != Qt::NoModifier
+                || !clickOrigin_->containsDefaultClick(clickOrigin_->mapFromGlobal(position))
                 || isPostDragControl(widget, clickOrigin_.data());
             if (auto* edit = qobject_cast<QTextEdit*>(widget->parentWidget())) {
                 const QString name = edit->objectName();

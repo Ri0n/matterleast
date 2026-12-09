@@ -2676,6 +2676,12 @@ void PostWidget::addThreadButton()
     updateEngagementRow();
 }
 
+bool PostWidget::containsDefaultClick(const QPoint& position) const
+{
+    return bubbleTheme_ ? ui->postBody->geometry().contains(position)
+                        : rect().contains(position);
+}
+
 void PostWidget::activateDefault()
 {
     if (post.id.isEmpty() || post.isDeleted || wholeMessageSelectionMode_
@@ -2686,20 +2692,20 @@ void PostWidget::activateDefault()
         emit defaultActivated();
         return;
     }
-    if (!parentChatArea->isThread && presentationMode_ == PresentationMode::Interactive) {
-        if (_account) _account->navigation().openThread(
-            parentChatArea->getChannel().id,
-            post.root_id.isEmpty() ? post.id : post.root_id);
-    }
+    if (!parentChatArea->isThread && presentationMode_ == PresentationMode::Interactive)
+        openThreadWindow();
 }
 
 void PostWidget::openThreadWindow()
 {
-    if (!parentChatArea || post.id.isEmpty()) {
+    if (!parentChatArea || parentChatArea->isThread || post.id.isEmpty()
+        || post.isDeleted || !presentationActive()
+        || presentationMode_ != PresentationMode::Interactive) {
         return;
     }
 
-    emit parentChatArea->threadToggleRequested(post.id);
+    emit parentChatArea->threadToggleRequested(
+        post.root_id.isEmpty() ? post.id : post.root_id);
 }
 
 void PostWidget::markAsDeleted()

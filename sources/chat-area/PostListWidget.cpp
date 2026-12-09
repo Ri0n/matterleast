@@ -325,6 +325,17 @@ void PostListWidget::ensureHoverActions()
         }
     });
 
+    // Leave can be lost when the pointer exits the native window directly.
+    // Check physical containment only while this list owns visible chrome.
+    toolbarHoverWatchdog_ = new QTimer(this);
+    toolbarHoverWatchdog_->setInterval(3000);
+    connect(toolbarHoverWatchdog_, &QTimer::timeout, this, [this] {
+        if (!viewport()->isVisible()
+            || !viewport()->rect().contains(viewport()->mapFromGlobal(QCursor::pos()))) {
+            clearActiveHover(true);
+        }
+    });
+
     toolbarHideTimer_ = new QTimer(this);
     toolbarHideTimer_->setSingleShot(true);
     toolbarHideTimer_->setInterval(160);
@@ -435,9 +446,13 @@ void PostListWidget::animateToolbar(bool visible, bool immediate)
     }
     toolbarAnimation_->stop();
     if (toolbarWanted_) {
+        if (!toolbarHoverWatchdog_->isActive())
+            toolbarHoverWatchdog_->start();
         positionPostHoverActions(*toolbarPost_);
         toolbar_->show();
         toolbar_->raise();
+    } else {
+        toolbarHoverWatchdog_->stop();
     }
     if (immediate) {
         toolbarOpacity_->setOpacity(toolbarWanted_ ? 1.0 : 0.0);
@@ -539,10 +554,12 @@ void PostListWidget::updatePostHoverActionsPalette(const PostWidget& post)
 
 void PostListWidget::clearActiveHover(bool immediate)
 {
-    setHoverHighlightOverride(nullptr);
+    clearItemHover();
     if (auto* active = qobject_cast<PostWidget*>(activeHoverPost_.data())) {
         active->setHovered(false, immediate);
     }
+    if (toolbarPost_ && toolbarPost_.data() != activeHoverPost_.data())
+        toolbarPost_->setHovered(false, immediate);
     activeHoverPost_.clear();
     hoverSessionHasPost_ = false;
     // A missed row Leave may already have cleared the semantic hover owner.

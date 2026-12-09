@@ -87,6 +87,36 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!toolbar->isVisible(), 1000);
     }
 
+    void floatingToolbarRecoversFromLostLeave()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
+        auto post = std::make_shared<BackendPost>(QJsonObject{
+            {"id", "lost-leave"}, {"channel_id", "channel"},
+            {"create_at", 1}, {"message", "hello"}}, backend.getStorage());
+        HoverTestList list;
+        list.resize(450, 350);
+        list.show();
+        auto* row = new PostWidget(account, *post, list.viewport(), nullptr);
+        row->setGeometry(0, 10, 400, 140);
+        row->show();
+        QApplication::processEvents();
+        // Position the cursor outside before forcing a stale hover: no Leave
+        // event is needed to reproduce the native-window regression.
+        QCursor::setPos(list.viewport()->mapToGlobal(QPoint(-30, -30)));
+        QApplication::processEvents();
+        row->setHovered(true, true);
+        auto* bar = list.viewport()->findChild<QFrame*>(QStringLiteral("postHoverActions"));
+        QVERIFY(bar && bar->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 4000);
+        // A stationary pointer inside the chat must not lose the actions.
+        QCursor::setPos(row->mapToGlobal(QPoint(65, 70)));
+        QApplication::processEvents();
+        row->setHovered(true, true);
+        QTest::qWait(3200);
+        QVERIFY(bar->isVisible());
+    }
+
     void oneFloatingToolbarFollowsTheHoveredPost()
     {
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));

@@ -76,6 +76,7 @@ private:
     QGraphicsOpacityEffect* toolbarOpacity_ = nullptr;
     QPropertyAnimation* toolbarAnimation_ = nullptr;
     QTimer* toolbarHideTimer_ = nullptr;
+    QTimer* toolbarHoverWatchdog_ = nullptr;
     QMetaObject::Connection toolbarPostDestroyed_;
     QMetaObject::Connection toolbarFlaggedChanged_;
     bool toolbarWanted_ = false;
