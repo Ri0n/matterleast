@@ -48,7 +48,8 @@ public:
     void saveImageAs();
     static void openPreview(AttachmentService& attachments, const QString& fileId,
                             const QString& name, const QString& author,
-                            const QString& mimeType, const QString& extension, QWidget* owner);
+                            const QString& mimeType, const QString& extension, QWidget* owner,
+                            QWidget* borrowedPlayer = nullptr, bool fullscreen = false);
 
     // Copies the original file, falling back to an already rendered image when
     // the original cannot be downloaded or decoded.
