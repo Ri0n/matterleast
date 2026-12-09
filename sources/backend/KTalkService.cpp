@@ -19,6 +19,7 @@
 #include "backend/Backend.h"
 #include "backend/types/BackendPost.h"
 #include "backend/NetworkRequest.h"
+#include "backend/QByteArrayCreator.h"
 #include "backend/ServerUiService.h"
 #include "backend/WebappPluginService.h"
 
@@ -187,7 +188,7 @@ bool KTalkService::supports(const BackendPost& post)
 
 KTalkService::Meeting KTalkService::meeting(const BackendPost& post)
 {
-    if (!supports(post) || post.isDeleted)
+    if (!supports(post) || post.isDeleted || post.delete_at != 0)
         return {};
     const auto props = post.props.toObject();
     return {httpUrl(props.value(QStringLiteral("meeting_link")).toString()),
