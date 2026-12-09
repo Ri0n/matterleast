@@ -737,7 +737,8 @@ void MobileController::setStatus(const QString& status, bool busy, const QString
     emit statusChanged();
 }
 
-void MobileController::login(const QString& address, const QString& user, const QString& password)
+void MobileController::login(const QString& address, const QString& user, const QString& secret,
+                             bool personalAccessToken)
 {
     if (_busy)
         return;
@@ -750,10 +751,20 @@ void MobileController::login(const QString& address, const QString& user, const 
     if (!credentials.domain.contains(QStringLiteral("://")))
         credentials.domain.prepend(QStringLiteral("https://"));
     credentials.username = user.trimmed();
-    credentials.password = password;
-    if (Account::validateCredentials(credentials) != Account::CredentialError::None) {
-        setStatus(tr("Enter a valid server, username and password."));
+    if (personalAccessToken)
+        credentials.token = secret.trimmed();
+    else
+        credentials.password = secret;
+    switch (Account::validateCredentials(credentials)) {
+    case Account::CredentialError::InvalidServer:
+        setStatus(tr("Enter a valid http:// or https:// server URL."));
         return;
+    case Account::CredentialError::MissingCredentials:
+        setStatus(personalAccessToken ? tr("Enter your username and personal access token.")
+                                      : tr("Enter your username and password."));
+        return;
+    case Account::CredentialError::None:
+        break;
     }
     Account* target = nullptr;
     if (_account && !_account->backend() && _account->record()

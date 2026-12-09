@@ -6,11 +6,12 @@ import QtQuick.Controls.Basic
 TextField {
     id: root
     property bool passwordVisible: false
+    property bool personalAccessToken: false
     echoMode: passwordVisible ? TextInput.Normal : TextInput.Password
     inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
     rightPadding: visibilityButton.width + 8
     implicitHeight: 48
-    Accessible.name: qsTr("Password")
+    Accessible.name: personalAccessToken ? qsTr("Personal access token") : qsTr("Password")
 
     onTextChanged: {
         if (text.length === 0)
@@ -37,7 +38,9 @@ TextField {
         icon.width: 24
         icon.height: 24
         icon.color: root.palette.text
-        Accessible.name: root.passwordVisible ? qsTr("Hide password") : qsTr("Show password")
+        Accessible.name: root.personalAccessToken
+                         ? (root.passwordVisible ? qsTr("Hide token") : qsTr("Show token"))
+                         : (root.passwordVisible ? qsTr("Hide password") : qsTr("Show password"))
         onClicked: root.passwordVisible = checked
     }
 }
