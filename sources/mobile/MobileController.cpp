@@ -15,6 +15,7 @@
 #include "backend/AccountManager.h"
 #include "backend/AttachmentService.h"
 #include "backend/CustomEmojiService.h"
+#include "backend/emoji/EmojiInfo.h"
 #include "reactions/ReactionUsageTracker.h"
 #include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
@@ -2673,6 +2674,12 @@ int MobileController::defaultEmojiSkinTone() const
         EMOJI_DEFAULT_SKIN_TONE_DEFAULT), static_cast<int>(EmojiSkinTone::COUNT) - 1);
 }
 
+int MobileController::defaultEmojiGender() const
+{
+    return qBound(0, MLOptions::instance()->value<int>(EMOJI_DEFAULT_GENDER,
+        EMOJI_DEFAULT_GENDER_DEFAULT), int(EmojiGender::COUNT) - 1);
+}
+
 QVariantMap MobileController::emojiPresentation(const QString& name, quint64 revision)
 {
     Q_UNUSED(revision);
@@ -2703,7 +2710,7 @@ QVariantList MobileController::rankedReactions(quint64 revision)
     return result;
 }
 
-QVariantList MobileController::emojiChoices(const QString& search, int category, int skinTone, quint64 revision)
+QVariantList MobileController::emojiChoices(const QString& search, int category, int skinTone, quint64 revision, int gender)
 {
     Q_UNUSED(revision);
     QVariantList result;
@@ -2711,18 +2718,30 @@ QVariantList MobileController::emojiChoices(const QString& search, int category,
         || skinTone < 0 || skinTone >= EmojiSkinTone::COUNT)
         return result;
     const QString term = search.trimmed();
+    if (gender < 0) gender = defaultEmojiGender();
     QSet<QString> seen;
     const int first = term.isEmpty() ? category : 0;
     const int end = term.isEmpty() ? category + 1 : EmojiCategory::COUNT;
     for (int i = first; i < end; ++i) {
         for (const auto& emoji : _account->emojiRegistry().getAllEmojis(i, skinTone)) {
-            if (seen.contains(emoji.name) || (!term.isEmpty()
-                    && !emoji.name.contains(term, Qt::CaseInsensitive)
+            if (!term.isEmpty() && !emoji.name.contains(term, Qt::CaseInsensitive)
                     && (emoji.unicodeString.startsWith(QLatin1String(" <img"))
-                        || !emoji.unicodeString.contains(term))))
+                        || !emoji.unicodeString.contains(term)))
                 continue;
-            seen.insert(emoji.name);
-            result.append(quickEmojiPresentation(emoji));
+            Emoji selected = emoji;
+            if (i == EmojiCategory::people) {
+                const auto family = gender != EmojiGender::none ? EmojiInfo::genderFamily(emoji.name) : QStringList();
+                if (term.isEmpty() && !family.isEmpty() && family.first() != emoji.name)
+                    continue;
+                const auto name = EmojiInfo::preferredGenderName(emoji.name, gender);
+                const auto variants = EmojiInfo::skinToneVariantsByName(name);
+                if (skinTone < variants.size() && !variants.at(skinTone).unicodeString.isEmpty())
+                    selected = variants.at(skinTone);
+            }
+            if (seen.contains(selected.name))
+                continue;
+            seen.insert(selected.name);
+            result.append(quickEmojiPresentation(selected));
         }
     }
     return result;

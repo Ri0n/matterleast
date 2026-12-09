@@ -206,9 +206,10 @@ public:
     Q_INVOKABLE bool openUserProfile(const QString& account, const QString& user);
     quint64 emojiRevision() const { return _emojiRevision; }
     Q_INVOKABLE int defaultEmojiSkinTone() const;
+    Q_INVOKABLE int defaultEmojiGender() const;
     Q_INVOKABLE QVariantMap emojiPresentation(const QString& name, quint64 revision);
     Q_INVOKABLE QVariantList rankedReactions(quint64 revision);
-    Q_INVOKABLE QVariantList emojiChoices(const QString& search, int category, int skinTone, quint64 revision);
+    Q_INVOKABLE QVariantList emojiChoices(const QString& search, int category, int skinTone, quint64 revision, int gender = -1);
     Q_INVOKABLE void requestEmojiCatalog(const QString& search, int category);
     Q_INVOKABLE bool toggleReaction(const QString& key, const QString& name);
     Q_INVOKABLE QVariantMap beginForward(const QString& key, const QString& context);

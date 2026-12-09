@@ -307,6 +307,24 @@ EmojiPickerWidget::EmojiPickerWidget(QWidget* parent)
         refreshDefaultSkinToneButtons();
     });
 
+    auto* genderOption = MLOptions::instance()->optionObject<int>(
+        EMOJI_DEFAULT_GENDER, EMOJI_DEFAULT_GENDER_DEFAULT);
+    defaultGender_ = qBound(0, genderOption->value().toInt(), int(EmojiGender::COUNT) - 1);
+    connect(genderOption, &MLOptionObject::changed, this, [this](const QVariant& value) {
+        const int gender = qBound(0, value.toInt(), int(EmojiGender::COUNT) - 1);
+        if (gender == defaultGender_)
+            return;
+        defaultGender_ = gender;
+        if (stackWidget_->count() > 0) {
+            const int current = stackWidget_->currentIndex();
+            createTabForCategory(EmojiCategory::people, tabIndexForCategory(EmojiCategory::people),
+                categoryDisplayNames[EmojiCategory::people],
+                EmojiInfo::getAllBuiltInEmojis(EmojiCategory::people, 0));
+            stackWidget_->setCurrentIndex(current);
+            updateSearchResults(searchEdit_->text());
+        }
+    });
+
     auto* rootLayout = new QVBoxLayout(this);
     rootLayout->setSpacing(4);
     rootLayout->setContentsMargins(4, 4, 4, 4);
@@ -564,6 +582,11 @@ void EmojiPickerWidget::createTabForCategory(
     QIcon categoryIcon;
 
     for (const Emoji& emoji : emojis) {
+        if (categoryIndex == EmojiCategory::people && defaultGender_ != EmojiGender::none) {
+            const auto family = EmojiInfo::genderFamily(emoji.name);
+            if (!family.isEmpty() && family.first() != emoji.name)
+                continue;
+        }
         QPushButton* pushButton = createEmojiButton(
             emoji, flowLayout->parentWidget());
         flowLayout->addWidget(pushButton);
@@ -774,8 +797,8 @@ void EmojiPickerWidget::updateSkinToneButton(
         return;
     }
 
-    const QVector<Emoji> variants =
-        EmojiInfo::skinToneVariantsByName(baseName);
+    const QVector<Emoji> variants = EmojiInfo::skinToneVariantsByName(
+        EmojiInfo::preferredGenderName(baseName, defaultGender_));
     if (variants.isEmpty()) {
         return;
     }
@@ -786,7 +809,8 @@ void EmojiPickerWidget::updateSkinToneButton(
     button->setText(selected.unicodeString);
     button->setToolTip(
         selected.name + QLatin1Char('\n')
-        + tr("Hold to choose skin tone"));
+        + (EmojiInfo::genderFamily(baseName).isEmpty()
+            ? tr("Hold to choose skin tone") : tr("Hold to choose gender and skin tone")));
     button->setProperty(EmojiNameProperty, selected.name);
     button->setProperty(EmojiValueProperty, selected.unicodeString);
 }
@@ -868,26 +892,35 @@ void EmojiPickerWidget::showSkinTonePopup(
     popup->setAttribute(Qt::WA_DeleteOnClose);
     popup->setFrameShape(QFrame::StyledPanel);
 
-    auto* layout = new QHBoxLayout(popup);
+    auto* layout = new QVBoxLayout(popup);
     layout->setContentsMargins(4, 4, 4, 4);
     layout->setSpacing(2);
-
-    const int variantCount = static_cast<int>(variants.size());
-    for (int tone = 0; tone < variantCount; ++tone) {
-        const Emoji variant = variants.at(tone);
-        auto* option = new QPushButton(variant.unicodeString, popup);
-        option->setObjectName(QStringLiteral("emojiSkinToneOption"));
-        option->setFixedSize(EmojiButtonExtent, EmojiButtonExtent);
-        option->setFlat(true);
-        option->setFont(EmojiDialogSupport::emojiButtonFont(QFont()));
-        option->setToolTip(EmojiSkinTone::descriptionString[tone]);
-        connect(option, &QPushButton::clicked, popup,
-                [this, popup, variant] {
-            emit emojiChosen(variant);
-            popup->close();
-        });
-        layout->addWidget(option);
-    }
+    const auto family = EmojiInfo::genderFamily(baseName);
+    const auto addRow = [&](const QString& name) {
+        const auto tones = EmojiInfo::skinToneVariantsByName(name);
+        auto* row = new QHBoxLayout;
+        row->setSpacing(2);
+        layout->addLayout(row);
+        for (int tone = 0; tone < tones.size(); ++tone) {
+            const Emoji variant = tones.at(tone);
+            auto* option = new QPushButton(variant.unicodeString, popup);
+            option->setObjectName(QStringLiteral("emojiSkinToneOption"));
+            option->setFixedSize(EmojiButtonExtent, EmojiButtonExtent);
+            option->setFlat(true);
+            option->setFont(EmojiDialogSupport::emojiButtonFont(QFont()));
+            option->setToolTip(variant.name + QLatin1Char('\n') + EmojiSkinTone::descriptionString[tone]);
+            connect(option, &QPushButton::clicked, popup, [this, popup, variant] {
+                emit emojiChosen(variant);
+                popup->close();
+            });
+            row->addWidget(option);
+        }
+    };
+    if (family.isEmpty())
+        addRow(baseName);
+    else
+        for (const auto& name : family)
+            addRow(name);
 
     popup->adjustSize();
     const QPoint sourceTop = sourceButton->mapToGlobal(QPoint(
