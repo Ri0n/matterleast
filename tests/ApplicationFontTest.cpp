@@ -1,6 +1,9 @@
 #include <QtTest>
 #include <QLabel>
 #include <QComboBox>
+#include <QToolButton>
+#include <QCheckBox>
+#include <QTextDocument>
 #include <QStyle>
 #include <QScrollArea>
 #include <QLayout>
@@ -165,7 +168,7 @@ private slots:
         QVERIFY(!mobile->values().contains(darkKey));
     }
 
-    void describedControlsKeepFullHeightAndAlignedFields()
+    void describedControlsHaveCompactHelpAndAlignedFields()
     {
         const QString firstHelp = QStringLiteral("Polling stops automatically when the live connection is restored.");
         const QString secondHelp = QStringLiteral("Only activity and membership counters are refreshed without downloading message history.");
@@ -176,7 +179,10 @@ private slots:
         };
         SettingsForm::Form form({
             field(QStringLiteral("first"), QStringLiteral("Open conversations"), firstHelp),
-            field(QStringLiteral("second"), QStringLiteral("Other channel unread counts"), secondHelp)
+            field(QStringLiteral("second"), QStringLiteral("Other channel unread counts"), secondHelp),
+            field(QStringLiteral("third"), QStringLiteral("Other interval"), QString()),
+            QVariantMap{{"key", "enabled"}, {"title", "Enabled"}, {"type", "boolean"},
+                {"default", false}, {"group", "HTTP fallback"}, {"description", "Use <literal> syntax."}}
         }, {}, {});
         QScrollArea scroll;
         scroll.setWidgetResizable(true);
@@ -186,42 +192,50 @@ private slots:
         scroll.show();
         auto* first = editor->findChild<QSpinBox*>(QStringLiteral("first"));
         auto* second = editor->findChild<QSpinBox*>(QStringLiteral("second"));
-        QVERIFY(first && second);
-        const auto findLabel = [&](const QString& text) -> QLabel* {
-            for (auto* label : editor->findChildren<QLabel*>())
-                if (label->text() == text)
-                    return label;
-            return nullptr;
-        };
-        auto* help = findLabel(firstHelp);
-        auto* help2 = findLabel(secondHelp);
-        QVERIFY(help && help2);
-        QVERIFY(help->sizePolicy().hasHeightForWidth());
-        QVERIFY(help2->sizePolicy().hasHeightForWidth());
+        auto* third = editor->findChild<QSpinBox*>(QStringLiteral("third"));
+        auto* help = editor->findChild<QToolButton*>(QStringLiteral("firstHelp"));
+        auto* help2 = editor->findChild<QToolButton*>(QStringLiteral("secondHelp"));
+        auto* checkbox = editor->findChild<QCheckBox*>(QStringLiteral("enabled"));
+        auto* checkHelp = editor->findChild<QToolButton*>(QStringLiteral("enabledHelp"));
+        QVERIFY(first && second && third && help && help2 && checkbox && checkHelp);
+        QVERIFY(!editor->findChild<QToolButton*>(QStringLiteral("thirdHelp")));
+        QTextDocument tooltip;
+        tooltip.setHtml(help->toolTip());
+        QCOMPARE(tooltip.toPlainText(), firstHelp);
+        tooltip.setHtml(help2->toolTip());
+        QCOMPARE(tooltip.toPlainText(), secondHelp);
+        tooltip.setHtml(checkHelp->toolTip());
+        QCOMPARE(tooltip.toPlainText(), QStringLiteral("Use <literal> syntax."));
+        for (auto* label : editor->findChildren<QLabel*>()) {
+            QVERIFY(label->text() != firstHelp);
+            QVERIFY(label->text() != secondHelp);
+        }
         const auto verify = [&] {
             QCoreApplication::processEvents();
             const auto origin = [editor](QWidget* widget) { return widget->mapTo(editor, QPoint()); };
             QCOMPARE(origin(first).x(), origin(second).x());
+            QCOMPARE(origin(first).x(), origin(third).x());
             QCOMPARE(first->width(), second->width());
             QVERIFY(first->height() >= first->minimumSizeHint().height());
             QVERIFY(second->height() >= second->minimumSizeHint().height());
-            QTRY_VERIFY(help->height() >= help->heightForWidth(help->width()));
-            QTRY_VERIFY(help2->height() >= help2->heightForWidth(help2->width()));
-            QVERIFY(origin(help).y() >= origin(first).y() + first->height());
-            QVERIFY(origin(second).y() >= origin(help).y() + help->height());
-            // A taller viewport must not distribute its spare height among
-            // the controls and descriptions, or inside the group box.
+            const auto nearRow = [&](QWidget* field, QWidget* button) {
+                return qAbs(origin(field).y() + field->height() / 2
+                    - origin(button).y() - button->height() / 2) <= field->fontMetrics().height();
+            };
+            QVERIFY(nearRow(first, help));
+            QVERIFY(nearRow(second, help2));
+            QVERIFY(nearRow(checkbox, checkHelp));
+            QVERIFY(origin(second).y() >= origin(first).y() + first->height());
+            QVERIFY(origin(third).y() >= origin(second).y() + second->height());
             const int gap = qMax(0, editor->style()->pixelMetric(QStyle::PM_LayoutVerticalSpacing, nullptr, editor));
-            const int maxGap = qMax(gap * 2, first->fontMetrics().height());
-            QTRY_VERIFY(origin(help).y() - origin(first).y() - first->height() <= maxGap);
-            QTRY_VERIFY(origin(second).y() - origin(help).y() - help->height() <= maxGap);
-            QCOMPARE(help->height(), help->heightForWidth(help->width()));
-            QCOMPARE(help2->height(), help2->heightForWidth(help2->width()));
+            const int maxGap = qMax(gap * 2, first->fontMetrics().height() * 2);
+            QVERIFY(origin(second).y() - origin(first).y() - first->height() <= maxGap);
+            QVERIFY(origin(third).y() - origin(second).y() - second->height() <= maxGap);
         };
         verify();
         scroll.resize(760, 620);
         verify();
-        QTRY_VERIFY(help2->mapTo(editor, QPoint()).y() + help2->height() < editor->height() / 2);
+        QVERIFY(checkbox->mapTo(editor, QPoint()).y() + checkbox->height() < editor->height() / 2);
         auto font = editor->font();
         font.setPointSize(18);
         editor->setFont(font);
