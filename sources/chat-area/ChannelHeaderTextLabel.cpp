@@ -408,6 +408,11 @@ void ChannelHeaderTextLabel::ensurePopover()
     scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     scrollArea->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    // Install the panel palette before any message children are rendered.
+    // Animation/layout updates must not trigger a palette-driven rebuild.
+    QPalette panelPalette = host->palette();
+    panelPalette.setColor(QPalette::Base, panelPalette.color(QPalette::Window));
+    scrollArea->setPalette(panelPalette);
 
     auto* container = new QWidget;
     container->setObjectName(QStringLiteral("channelHeaderTextPopoverContainer"));
@@ -597,14 +602,6 @@ void ChannelHeaderTextLabel::updatePopoverGeometry(bool animate)
     }
 
     updatePopoverMargins();
-
-    // This is an expansion of the ChatArea header rather than an independent
-    // card. Use the exact panel background and the entire chat-side width.
-    QPalette popoverPalette = host->palette();
-    const QColor panelBackground = host->palette().color(QPalette::Window);
-    popoverPalette.setColor(QPalette::Base, panelBackground);
-    popoverPalette.setColor(QPalette::Window, panelBackground);
-    popover->setPalette(popoverPalette);
 
     const int contentHeight = std::max(height(), popoverContent->sizeHint().height());
     popoverContent->setMinimumHeight(contentHeight);
@@ -912,8 +909,14 @@ bool ChannelHeaderTextLabel::eventFilter(QObject* watched, QEvent* event)
                         const QString text = sourceText;
                         setText(text);
                     }
-                    if (popover)
-                        updatePopoverGeometry(false);
+                    if (popover && popover->parentWidget()) {
+                        QPalette panelPalette = popover->parentWidget()->palette();
+                        panelPalette.setColor(QPalette::Base, panelPalette.color(QPalette::Window));
+                        if (popover->palette() != panelPalette)
+                            popover->setPalette(panelPalette);
+                        if (popover->isVisible() && !hideAfterAnimation)
+                            updatePopoverGeometry(false);
+                    }
                 });
             }
             break;
