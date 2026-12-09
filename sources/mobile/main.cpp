@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 #include <QGuiApplication>
 #include <QQuickItem>
-#include <QNetworkInformation>
 #include <QSslSocket>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
@@ -324,10 +323,6 @@ int main(int argc, char** argv)
         mobileCalls = std::make_unique<Mattermost::MobileCalls>(runtime.plugins(), *callsSessionPtr);
 #endif
     runtime.initialize();
-    if (QNetworkInformation::loadDefaultBackend()) {
-        QObject::connect(QNetworkInformation::instance(), &QNetworkInformation::reachabilityChanged,
-                         &runtime.accounts(), &Mattermost::AccountManager::onNetworkChanged);
-    }
 
     if (!QSslSocket::supportsSsl())
         qWarning("No Qt TLS backend available; HTTPS sign-in will not work");

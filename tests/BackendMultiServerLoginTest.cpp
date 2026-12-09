@@ -784,6 +784,40 @@ private slots:
         QCOMPARE(serverDialogMultiDefaults(field), QStringList{QStringLiteral("0")});
     }
 
+    void networkHintsDoNotBypassWebSocketBackoffRepeatedly()
+    {
+        FakeMattermostServer server(QByteArrayLiteral("retry-user"));
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        using State = WebSocketConnector::ConnectionState;
+        int attempts = 0;
+        connect(&backend, &Backend::onWebSocketConnectionStateChanged, this,
+                [&](State state) {
+            if (state == State::Connecting)
+                ++attempts;
+        });
+        bool ready = false;
+        backend.login(credentials(server, QStringLiteral("retry-token")),
+                      [&](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        // The HTTP fixture deliberately cannot upgrade to a WebSocket.
+        QTRY_COMPARE(backend.webSocketConnectionState(), State::WaitingForReconnect);
+        const int initialAttempts = attempts;
+        backend.onNetworkChanged();
+        QTRY_COMPARE(attempts, initialAttempts + 1);
+        QTRY_COMPARE(backend.webSocketConnectionState(), State::WaitingForReconnect);
+
+        for (int i = 0; i < 10; ++i) {
+            backend.onNetworkChanged();
+            QTest::qWait(20);
+        }
+        QCOMPARE(attempts, initialAttempts + 1);
+        QCOMPARE(backend.webSocketConnectionState(), State::WaitingForReconnect);
+
+        // Suppressing hints must not suppress the ordinary retry timer.
+        QTRY_VERIFY_WITH_TIMEOUT(attempts > initialAttempts + 1, 8000);
+    }
+
     void savedTokenVerificationClassifiesGatewayAndServerOutages()
     {
         // The protocol client retries transient gateway failures itself,

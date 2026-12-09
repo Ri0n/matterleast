@@ -397,7 +397,7 @@ void WebSocketConnector::reconnectNow()
         return;
     }
         d->connectionAttemptTimer.stop();
-    LOG_DEBUG("WebSocket reconnect requested immediately (connection_state="
+    LOG_DEBUG("WebSocket retry started (connection_state="
               << static_cast<int>(d->connectionState)
               << ", socket_state=" << static_cast<int>(d->webSocket.state())
               << ", connection_id=" << d->connectionId
