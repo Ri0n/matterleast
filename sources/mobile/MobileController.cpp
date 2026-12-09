@@ -1352,10 +1352,7 @@ QVariantMap MobileController::sidebarCategoryTarget(const QModelIndex& index) co
         {"custom", category && category->isCustom()}, {"muted", category && category->muted},
         {"sorting", category ? category->effectiveSorting() : QString()},
         {"muteAllowed", category && category->supportsMute()},
-        {"manualAllowed", category && category->supportsManualSort()},
-        {"canMoveUp", category && state->order.indexOf(category->id) > 0},
-        {"canMoveDown", category && state->order.indexOf(category->id) >= 0
-            && state->order.indexOf(category->id) + 1 < state->order.size()}};
+        {"manualAllowed", category && category->supportsManualSort()}};
 }
 
 QVariantMap MobileController::sidebarConversationState(const QString& account, const QString& team,
@@ -1400,30 +1397,6 @@ QVariantList MobileController::sidebarCategoryTeams(const QString& account, cons
     return result;
 }
 
-QStringList MobileController::sidebarManualChannelOrder(const Account& owner, const SidebarCategory& category) const
-{
-    if (!_conversationSearch.isEmpty() || !category.supportsManualSort()
-        || category.effectiveSorting() != QLatin1String("manual"))
-        return {};
-    const auto* team = _sidebarModel.teamRows().value({owner.id(), category.teamId});
-    for (int i = 0; team && i < team->childCount(); ++i) {
-        const auto* row = team->childNode(i);
-        if (row->data(SidebarItem::KindRole).toInt() != SidebarItem::Category
-            || row->data(SidebarItem::IdRole).toString() != category.id)
-            continue;
-        QStringList ids;
-        for (int j = 0; j < row->childCount(); ++j) {
-            const auto* child = row->childNode(j);
-            const auto id = child->data(SidebarItem::ChannelIdRole).toString();
-            if (child->data(SidebarItem::KindRole).toInt() == SidebarItem::Channel
-                && category.channelIds.contains(id))
-                ids.append(id);
-        }
-        return ids;
-    }
-    return {};
-}
-
 QVariantList MobileController::sidebarCategoryOptions(const QString& account, const QString& team,
                                                        const QString& channel) const
 {
@@ -1445,13 +1418,8 @@ QVariantList MobileController::sidebarCategoryOptions(const QString& account, co
             : category->type == QLatin1String("direct_messages") ? tr("Direct Messages")
             : category->displayName;
         const bool current = category->channelIds.contains(channel);
-        const auto visible = current ? sidebarManualChannelOrder(*owner, *category) : QStringList{};
-        const auto position = visible.indexOf(channel);
-        const auto previous = position > 0 ? visible.at(position - 1) : QString();
-        const auto next = position >= 0 && position + 1 < visible.size() ? visible.at(position + 1) : QString();
         result.append(QVariantMap{{"id", id}, {"label", label}, {"current", current},
-            {"removable", current && (category->isCustom() || category->type == QLatin1String("favorites"))},
-            {"previous", previous}, {"next", next}});
+            {"removable", current && (category->isCustom() || category->type == QLatin1String("favorites"))}});
     }
     return result;
 }
@@ -1548,18 +1516,6 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
         conversations.removeChannelFromCustomCategory(team, channel, done);
         return;
     }
-    if (action == QLatin1String("channelUp") || action == QLatin1String("channelDown")) {
-        const auto* source = state->categoryForChannel(channel);
-        const auto visible = source ? sidebarManualChannelOrder(*owner, *source) : QStringList{};
-        const bool down = action == QLatin1String("channelDown");
-        const auto position = visible.indexOf(channel);
-        const auto target = position + (down ? 1 : -1);
-        if (position < 0 || target < 0 || target >= visible.size()
-            || !conversations.moveChannelRelative(team, source->id, source->id,
-                channel, visible.at(target), down, true, owner == _account ? channelId() : QString(), done))
-            done(false);
-        return;
-    }
     const auto* selected = state->category(category);
     if (action == QLatin1String("dropBefore") || action == QLatin1String("dropAfter")
         || action == QLatin1String("dropInto")) {
@@ -1608,14 +1564,6 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
         conversations.deleteCategory(team, category, done);
     } else if (action == QLatin1String("read") && selected) {
         conversations.markCategoryRead(team, category, done);
-    } else if (selected && (action == QLatin1String("up") || action == QLatin1String("down"))) {
-        const auto& order = state->order;
-        const int from = order.indexOf(category);
-        const bool down = action == QLatin1String("down");
-        const int to = from + (down ? 1 : -1);
-        if (from < 0 || to < 0 || to >= order.size()
-            || !conversations.moveCategoryRelative(team, category, order.at(to), down, done))
-            done(false);
     } else if (selected && action == QLatin1String("sort")) {
         conversations.setCategorySorting(team, category, value, done);
     } else if (selected && ((action == QLatin1String("mute") && selected->supportsMute())

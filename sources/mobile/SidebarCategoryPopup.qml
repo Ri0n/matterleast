@@ -292,18 +292,6 @@ Popup {
                     onClicked: popup.submit("removeCategory", "")
                 }
                 ActionRow {
-                    visible: popup.menuMode && !!popup.currentCategory.previous
-                    text: qsTr("Move up")
-                    icon.source: Qt.resolvedUrl("icons/up.svg")
-                    onClicked: popup.submit("channelUp", "")
-                }
-                ActionRow {
-                    visible: popup.menuMode && !!popup.currentCategory.next
-                    text: qsTr("Move down")
-                    icon.source: Qt.resolvedUrl("icons/down.svg")
-                    onClicked: popup.submit("channelDown", "")
-                }
-                ActionRow {
                     Layout.fillWidth: true
                     visible: !!popup.target.canCreateCategory && popup.mode === ""
                     enabled: !popup.busy
@@ -342,18 +330,6 @@ Popup {
                     enabled: !popup.busy
                     text: popup.target.mergedSorting ? qsTr("Sort direct messages") : qsTr("Sort category")
                     onClicked: popup.mode = "sort"
-                }
-                ActionRow {
-                    visible: popup.menuMode && !!popup.target.category && !!popup.target.canMoveUp
-                    text: qsTr("Move up")
-                    icon.source: Qt.resolvedUrl("icons/up.svg")
-                    onClicked: popup.submit("up", "")
-                }
-                ActionRow {
-                    visible: popup.menuMode && !!popup.target.category && !!popup.target.canMoveDown
-                    text: qsTr("Move down")
-                    icon.source: Qt.resolvedUrl("icons/down.svg")
-                    onClicked: popup.submit("down", "")
                 }
                 ActionRow {
                     Layout.fillWidth: true

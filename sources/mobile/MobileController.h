@@ -343,7 +343,6 @@ private:
     void bindAccount(Account* account);
     void selectAccount(const QString& id);
     bool conversationRequestCurrent(const Backend* session, const QString& context) const;
-    QStringList sidebarManualChannelOrder(const Account& owner, const SidebarCategory& category) const;
     bool sidebarRequestCurrent(const Account* owner, const Backend* session, const QString& view) const;
     void bindServerUi();
     QString serverActionContext() const;
