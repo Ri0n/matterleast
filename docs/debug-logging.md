@@ -223,3 +223,7 @@ grep -E 'Unhandled WebSocket event|WebSocket (error|disconnected|reconnect)' \
 When reporting a failure, include the trace from a little before the user action
 through the final success/error event. For upload problems, include the complete
 `mattermost.upload` sequence for one attachment.
+
+### Mobile channel opening
+
+Enable `mattermost.timeline.*.debug=true` to capture repository `GET_FINISHED elapsedMs`, `CACHE_TAIL_RESULT`, controller `OPEN_CLOSE_PREVIOUS` / `OPEN_SOURCE` / `OPEN_BOUND`, and model `REFRESH` / `FIRST_MEASURED_VISIBLE`. HTTP duration includes delivery to the repository callback; cache duration includes worker queue/read time; the first measured visible row is not an actual GPU frame timestamp. No per-message text is logged by channel ingestion.
