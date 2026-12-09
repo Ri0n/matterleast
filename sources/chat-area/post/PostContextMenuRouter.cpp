@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QEvent>
 #include <QMouseEvent>
+#include <QHoverEvent>
 #include <QObject>
 #include <QPointer>
 #include <QPlainTextEdit>
@@ -16,6 +17,8 @@
 
 #include "PostWidget.h"
 #include "chat-area/ChatLogWidget.h"
+#include "chat-area/PostListWidget.h"
+#include "platform/desktop/activity/DesktopActivitySource.h"
 
 namespace Mattermost {
 namespace {
@@ -79,6 +82,32 @@ class PostContextMenuRouter final : public QObject
 public:
     explicit PostContextMenuRouter(QObject* parent) : QObject(parent)
     {
+        connect(&DesktopActivitySource::instance(), &DesktopActivitySource::mouseActivity,
+                this, [](QObject* receiver, QEvent* event) {
+            auto* widget = qobject_cast<QWidget*>(receiver);
+            if (!widget)
+                return;
+            for (auto* current = widget; current; current = current->parentWidget()) {
+                if (auto* list = dynamic_cast<PostListWidget*>(current)) {
+                    const bool hover = event->type() == QEvent::HoverMove;
+                    const bool moving = (hover || event->type() == QEvent::MouseMove)
+                        && QApplication::mouseButtons() == Qt::NoButton;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+                    const QPoint local = hover
+                        ? static_cast<QHoverEvent*>(event)->position().toPoint()
+                        : static_cast<QMouseEvent*>(event)->position().toPoint();
+#else
+                    const QPoint local = hover
+                        ? static_cast<QHoverEvent*>(event)->pos()
+                        : static_cast<QMouseEvent*>(event)->pos();
+#endif
+                    list->noteMouseActivity(widget, local, moving);
+                    break;
+                }
+                if (current->isWindow())
+                    break;
+            }
+        }, Qt::DirectConnection);
         clickTimer_.setSingleShot(true);
         connect(&clickTimer_, &QTimer::timeout, this, [this] {
             QPointer<PostWidget> target = pendingClick_;
@@ -221,7 +250,7 @@ protected:
                 // eligible even if that control ignores its release.
                 if (widget == clickOrigin_.data() && clickEligible_
                     && !clickMoved_ && mouse->modifiers() == Qt::NoModifier
-                    && clickOrigin_->rect().contains(clickOrigin_->mapFromGlobal(
+                    && clickOrigin_->containsDefaultClick(clickOrigin_->mapFromGlobal(
                            globalMousePosition(mouse)))
                     && !clickOrigin_->wholeMessageSelectionMode()) {
                     QPointer<PostWidget> target = clickOrigin_;
@@ -274,6 +303,7 @@ private:
                 return;
             }
             clickBlocked_ = mouse->modifiers() != Qt::NoModifier
+                || !clickOrigin_->containsDefaultClick(clickOrigin_->mapFromGlobal(position))
                 || isPostDragControl(widget, clickOrigin_.data());
             if (auto* edit = qobject_cast<QTextEdit*>(widget->parentWidget())) {
                 const QString name = edit->objectName();

@@ -151,3 +151,9 @@ until native palette propagation is complete. Qt 6.8+ clears the style hint
 override in System mode. Legacy Qt uses initial native palette and available
 theme/palette notifications as a best-effort fallback, not a guaranteed OS
 appearance signal. Android's existing independent default remains unchanged.
+
+Default message activation in the channel timeline uses the existing thread-toggle
+signal, shared with the thread action. Bubble theme admits clicks only inside the
+body geometry, excluding the surrounding row, avatar and date chip. Text selection,
+double-click, links and interactive controls retain their own event handling;
+collection activation and clicks inside a thread keep their previous semantics.

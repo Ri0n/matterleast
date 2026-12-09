@@ -62,6 +62,8 @@ PostListWidget::PostListWidget(QWidget* parent)
     // Row Enter/Leave events are not sufficient to identify a semantic hover
     // handoff: the pointer may cross a few pixels of layout gap between posts.
     // Track the viewport lifetime as the enclosing hover session instead.
+    viewport()->setAttribute(Qt::WA_Hover);
+    viewport()->setMouseTracking(true);
     viewport()->installEventFilter(this);
     auto* theme = MLOptions::instance()->optionObject<QString>(CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
     connect(theme, &MLOptionObject::changed, this, [this] { refreshChatWallpaper(); });
@@ -92,7 +94,7 @@ PostListWidget::PostListWidget(QWidget* parent)
                                                   Qt::FindDirectChildrenOnly);
         }
 
-        if (!current) {
+        if (!current || hoverIdleExpired_) {
             // A null row while the pointer is still inside the viewport is only
             // a gap between materialized posts or the floating toolbar itself.
             // Keep both the toolbar and row highlight attached to the previous
@@ -100,23 +102,81 @@ PostListWidget::PostListWidget(QWidget* parent)
             return;
         }
 
-        setHoverHighlightOverride(row);
-
-        const bool handoff = hoverSessionHasPost_
-            && activeHoverPost_.data() != current;
-
-        if (auto* previous =
-                qobject_cast<PostWidget*>(activeHoverPost_.data())) {
-            if (previous != current) {
-                previous->setHovered(false, true);
-            }
-        }
-
-        current->setHovered(true, handoff);
-        activeHoverPost_ = current;
-        hoverSessionHasPost_ = true;
+        activateHoverPost(row, current);
     });
 
+}
+
+void PostListWidget::activateHoverPost(QWidget* row, PostWidget* current)
+{
+    setHoverHighlightOverride(row);
+    const bool handoff = hoverSessionHasPost_
+        && activeHoverPost_.data() != current;
+    if (auto* previous = qobject_cast<PostWidget*>(activeHoverPost_.data())) {
+        if (previous != current)
+            previous->setHovered(false, true);
+    }
+    // The semantic row may still be marked hovered after its toolbar
+    // completed a normal Leave fade. Reopen the chrome even in that case.
+    if (current->hovered_ && (!toolbarWanted_ || toolbarPost_ != current))
+        current->animateHoverActions(true, handoff);
+    else
+        current->setHovered(true, handoff);
+    activeHoverPost_ = current;
+    hoverSessionHasPost_ = true;
+}
+
+void PostListWidget::noteMouseActivity(QWidget* receiver, const QPoint& local, bool moving)
+{
+    if (!viewport()->isVisible() || !receiver
+        || (receiver != viewport() && !viewport()->isAncestorOf(receiver)))
+        return;
+    const QPoint position = receiver->mapTo(viewport(), local);
+    if (!viewport()->rect().contains(position))
+        return;
+
+    if (toolbarWanted_ && toolbarIdleTimer_)
+        toolbarIdleTimer_->start();
+
+    // Recover from both an expired idle session and a missed row Enter after
+    // a normal hide. Do not consume recovery on motion over an empty gap.
+    if (!moving || (!hoverIdleExpired_ && toolbarWanted_
+                    && !toolbarHideTimer_->isActive()))
+        return;
+
+    PostWidget* post = nullptr;
+    QWidget* row = nullptr;
+    // Prefer the actual receiver's ancestry. HoverMove may also be delivered
+    // to the viewport, in which case hit-test the current local position.
+    auto* hit = receiver == viewport() ? viewport()->childAt(position) : receiver;
+    for (auto* item = hit; item && item != viewport(); item = item->parentWidget()) {
+        if (OverlayScrollBarManager::isEdgeNavigationExclusion(item))
+            return;
+        if (item == toolbar_) {
+            // A movement over the fading toolbar is still activity for its
+            // owner. Resume rather than losing the first recovery event.
+            post = toolbarPost_.data();
+            row = post;
+            while (row && row->parentWidget() != viewport())
+                row = row->parentWidget();
+            break;
+        }
+        if (!post)
+            post = qobject_cast<PostWidget*>(item);
+        row = item;
+    }
+    if (!post || !row || !post->isVisible() || !post->presentationActive()
+        || post->presentationMode_ != PostWidget::PresentationMode::Interactive
+        || post->post.isDeleted || post->wholeMessageSelectionMode())
+        return;
+
+    hoverIdleExpired_ = false;
+    if (toolbarWanted_ && toolbarPost_ == post) {
+        // Cancel a pending Leave grace timer when motion returns to its owner.
+        toolbarHideTimer_->stop();
+        return;
+    }
+    activateHoverPost(row, post);
 }
 
 QColor PostListWidget::hoverHighlightOverlayColor() const
@@ -234,6 +294,8 @@ void PostListWidget::ensureHoverActions()
     toolbar_->setObjectName(QStringLiteral("postHoverActions"));
     toolbar_->setProperty("matterleastSharedPostHoverActions", true);
     toolbar_->setFrameShape(QFrame::NoFrame);
+    toolbar_->setAttribute(Qt::WA_Hover);
+    toolbar_->setMouseTracking(true);
     toolbar_->setAutoFillBackground(false);
     toolbar_->hide();
     toolbar_->installEventFilter(this);
@@ -323,6 +385,21 @@ void PostListWidget::ensureHoverActions()
         if (toolbar_ && !toolbarWanted_) {
             toolbar_->hide();
         }
+    });
+
+    // Leave may be lost and QCursor::pos() may be stale outside Wayland
+    // windows. Expire on absence of delivered mouse activity instead.
+    toolbarIdleTimer_ = new QTimer(this);
+    toolbarIdleTimer_->setSingleShot(true);
+    toolbarIdleTimer_->setInterval(3000);
+    toolbarIdleTimer_->setTimerType(Qt::PreciseTimer);
+    connect(toolbarIdleTimer_, &QTimer::timeout, this, [this] {
+        hoverIdleExpired_ = true;
+        clearActiveHover();
+        // Expiry is authoritative: skip the Leave grace period and its
+        // unreliable global-cursor check, but retain the normal opacity fade.
+        toolbarHideTimer_->stop();
+        animateToolbar(false);
     });
 
     toolbarHideTimer_ = new QTimer(this);
@@ -435,9 +512,13 @@ void PostListWidget::animateToolbar(bool visible, bool immediate)
     }
     toolbarAnimation_->stop();
     if (toolbarWanted_) {
+        if (!toolbarIdleTimer_->isActive())
+            toolbarIdleTimer_->start();
         positionPostHoverActions(*toolbarPost_);
         toolbar_->show();
         toolbar_->raise();
+    } else {
+        toolbarIdleTimer_->stop();
     }
     if (immediate) {
         toolbarOpacity_->setOpacity(toolbarWanted_ ? 1.0 : 0.0);
@@ -467,6 +548,8 @@ void PostListWidget::hideToolbar(bool immediate)
     if (toolbarHideTimer_) {
         toolbarHideTimer_->stop();
     }
+    if (!immediate && !toolbarWanted_)
+        return;
     if (!immediate && toolbarHideTimer_) {
         toolbarHideTimer_->start();
         return;
@@ -484,6 +567,8 @@ void PostListWidget::showPostHoverActions(PostWidget& post, bool visible,
         return;
     }
 
+    if (hoverIdleExpired_)
+        return;
     ensureHoverActions();
     if (toolbarHideTimer_) {
         toolbarHideTimer_->stop();
@@ -539,10 +624,12 @@ void PostListWidget::updatePostHoverActionsPalette(const PostWidget& post)
 
 void PostListWidget::clearActiveHover(bool immediate)
 {
-    setHoverHighlightOverride(nullptr);
+    clearItemHover();
     if (auto* active = qobject_cast<PostWidget*>(activeHoverPost_.data())) {
         active->setHovered(false, immediate);
     }
+    if (toolbarPost_ && toolbarPost_.data() != activeHoverPost_.data())
+        toolbarPost_->setHovered(false, immediate);
     activeHoverPost_.clear();
     hoverSessionHasPost_ = false;
     // A missed row Leave may already have cleared the semantic hover owner.

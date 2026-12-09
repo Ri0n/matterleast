@@ -231,7 +231,7 @@ private:
         const QStringList quickNames =
             RankedEmojiPresentation::renderableNames(
                 post.emojiRegistry(),
-                ReactionUsageTracker::instance(post.storage().serverEndpoint()).topNames(10)).mid(0, 8);
+                ReactionUsageTracker::instance(post.storage().serverEndpoint()).topNames(16)).mid(0, 10);
         if (quickNames.isEmpty()) {
             clearQuickBar();
             return;

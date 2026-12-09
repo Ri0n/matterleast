@@ -587,14 +587,18 @@ void LongListWidget::setHoverHighlightEnabled(bool enabled)
         return;
     }
     hoverHighlightEnabled = enabled;
-    if (!hoverHighlightEnabled) {
-        hoverHighlightOverride.clear();
-        if (hoveredWidget) {
-            const int previousIndex =
-                widgetIndexes.value(hoveredWidget.data(), -1);
-            hoveredWidget.clear();
-            emit hoveredItemChanged(previousIndex, -1);
-        }
+    if (!hoverHighlightEnabled)
+        clearItemHover();
+    viewport()->update();
+}
+
+void LongListWidget::clearItemHover()
+{
+    hoverHighlightOverride.clear();
+    if (hoveredWidget) {
+        const int previousIndex = widgetIndexes.value(hoveredWidget.data(), -1);
+        hoveredWidget.clear();
+        emit hoveredItemChanged(previousIndex, -1);
     }
     viewport()->update();
 }

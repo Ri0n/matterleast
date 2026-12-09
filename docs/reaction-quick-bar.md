@@ -154,7 +154,7 @@ On restore the model discards invalid entries, merges duplicate names conservati
 ## Quick-bar composition
 
 Hovering the reaction action in the post's floating action bar reveals at most
-the eight hottest **renderable** names from the ranking.
+the ten hottest **renderable** names from the sixteen-entry ranking.
 
 The ranked reactions are not a second popup. They are an inline extension of
 the same floating post-action surface, inserted immediately to the left of the
@@ -261,7 +261,7 @@ sources/backend/Backend.cpp
     post-login ranked-name prewarm
 
 sources/chat-area/post/reactions/ReactionQuickBarController.cpp
-    animated top-eight inline toolbar extension
+    animated top-ten inline toolbar extension
 
 sources/chat-area/outgoing-post/OutgoingPostCreator.cpp
     two-row top-sixteen composer hover palette
@@ -286,3 +286,17 @@ Future changes should preserve these rules:
 - startup and hover network work is proportional to the small ranked working set, not the size of the server custom-emoji catalog;
 - composer hover must read only the bounded ranking and must not enumerate picker categories or the custom-emoji catalog;
 - unresolvable custom emoji must not block standard quick reactions.
+
+The list-owned floating toolbar expires after three seconds without delivered
+mouse activity in its own viewport or descendants. The existing DesktopActivitySource
+observes mouse input once; the desktop post router scopes it to the receiving
+list. Native system idle time and global cursor position are not evidence of
+chat hover (especially on Wayland). Motion restores an expired hover session
+even without a fresh row Enter; synthetic Enter alone cannot revive it.
+Motion over empty space does not consume recovery; motion over the fading bar
+can restore its owner. Normal Leave and idle expiry both use the same opacity
+fade, but expiry bypasses the grace period and cursor containment check.
+The existing Leave handling remains the fast path. The single-shot timer is
+owned by the list, only armed while its toolbar is shown. A stationary mouse
+inside the chat also expires; input elsewhere never extends the timer.
+Presence reporting retains its original separate native/local idle policy.

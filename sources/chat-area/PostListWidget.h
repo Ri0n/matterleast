@@ -45,6 +45,7 @@ public:
     void showPostHoverActions(PostWidget& post, bool visible, bool immediate);
     void positionPostHoverActions(const PostWidget& post);
     void updatePostHoverActionsPalette(const PostWidget& post);
+    void noteMouseActivity(QWidget* receiver, const QPoint& local, bool moving);
 
 protected:
     void destroyItemWidget(int index, QWidget* widget) override;
@@ -57,6 +58,7 @@ protected:
 
 private:
     void refreshChatWallpaper();
+    void activateHoverPost(QWidget* row, PostWidget* current);
     void clearActiveHover(bool immediate = false);
     void ensureHoverActions();
     void setToolbarTarget(PostWidget* post);
@@ -76,6 +78,7 @@ private:
     QGraphicsOpacityEffect* toolbarOpacity_ = nullptr;
     QPropertyAnimation* toolbarAnimation_ = nullptr;
     QTimer* toolbarHideTimer_ = nullptr;
+    QTimer* toolbarIdleTimer_ = nullptr;
     QMetaObject::Connection toolbarPostDestroyed_;
     QMetaObject::Connection toolbarFlaggedChanged_;
     bool toolbarWanted_ = false;
@@ -86,6 +89,7 @@ private:
     QPixmap chatWallpaper_;
     QPointer<QWidget> activeHoverPost_;
     bool hoverSessionHasPost_ = false;
+    bool hoverIdleExpired_ = false;
 };
 
 } // namespace Mattermost
