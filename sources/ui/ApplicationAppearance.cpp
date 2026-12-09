@@ -83,7 +83,9 @@ private:
             return options->value<QString>(key, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
         };
         const QString requested = read(APPEARANCE_SCHEME);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
         const bool manual = AppearanceScheme::isManualScheme(requested);
+#endif
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
         // System mode MUST NOT force the style hint to the mapped palette:
         // doing so would stop delivery of OS appearance changes.
