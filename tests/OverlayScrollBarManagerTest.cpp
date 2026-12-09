@@ -2,6 +2,8 @@
 
 #include <QAbstractScrollArea>
 #include <QApplication>
+#include <QPalette>
+#include <QScopeGuard>
 #include <QScrollBar>
 #include <QToolButton>
 #include <QWidget>
@@ -46,6 +48,37 @@ private slots:
     void initTestCase()
     {
         Mattermost::OverlayScrollBarManager::install(*qApp);
+    }
+
+    void existingOverlayTracksViewportPalette()
+    {
+        const auto original = QApplication::palette();
+        const auto restore = qScopeGuard([&] { QApplication::setPalette(original); });
+        QPalette dark = original;
+        dark.setColor(QPalette::Base, QColor("#192531"));
+        dark.setColor(QPalette::Window, QColor("#202e3d"));
+        QApplication::setPalette(dark);
+        QAbstractScrollArea area;
+        area.resize(320, 240);
+        area.verticalScrollBar()->setRange(0, 100);
+        area.verticalScrollBar()->setValue(25);
+        area.show();
+        settleEvents();
+        auto* overlay = area.findChild<QScrollBar*>(
+            QStringLiteral("mattermostOverlayVerticalScrollBar"));
+        QVERIFY(overlay);
+        const QString darkStyle = overlay->styleSheet();
+        QVERIFY(darkStyle.contains(QStringLiteral("255, 255, 255")));
+        QPalette light = dark;
+        light.setColor(QPalette::Base, QColor("#f0edf6"));
+        light.setColor(QPalette::Window, QColor("#e2deef"));
+        QApplication::setPalette(light);
+        QTRY_VERIFY(overlay->styleSheet() != darkStyle);
+        QVERIFY(overlay->styleSheet().contains(QStringLiteral("0, 0, 0")));
+        QCOMPARE(area.verticalScrollBar()->value(), 25);
+        // A viewport-local palette may change without an area palette event.
+        area.viewport()->setPalette(dark);
+        QTRY_COMPARE(overlay->styleSheet(), darkStyle);
     }
 
     void edgeButtonsTrackPositionAndTriggerRealSliderActions()
