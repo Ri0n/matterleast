@@ -80,7 +80,7 @@ ChatLogWidget::ChatLogWidget(QWidget* parent)
     connect(verticalScrollBar(), &QScrollBar::valueChanged,
             this, [this](int value) {
         if (value < previousScrollValue_) {
-            autoUnreadHeadConsumed_ = false;
+            unreadEdgeShortcut_.reset();
         }
         previousScrollValue_ = value;
     });
@@ -231,7 +231,7 @@ void ChatLogWidget::configure(Account& account, ChatArea& chatAreaInstance)
         readProgressInFlight_ = false;
         readProgressTimer_->stop();
         manualUnreadTail_ = true;
-        autoUnreadHeadConsumed_ = false;
+        unreadEdgeShortcut_.reset();
         pendingUnreadIndex_ = -1;
         pendingUnreadPostId_.clear();
         manualUnreadGate_.markUnread(
@@ -290,7 +290,7 @@ void ChatLogWidget::setSource(AbstractPostSource* sourceInstance)
     _attentionFlashLifetime = std::make_unique<AttentionFlashLifetime>();
     manualUnreadGate_.clear();
     manualUnreadTail_ = false;
-    autoUnreadHeadConsumed_ = false;
+    unreadEdgeShortcut_.reset();
     pendingUnreadIndex_ = -1;
     pendingUnreadPostId_.clear();
     observedReadAt_ = 0;
@@ -726,7 +726,7 @@ bool ChatLogWidget::navigateToUnreadEdge()
     if (!postSource || !chatArea || unreadEdgeCount() == 0) {
         return false; // Let the generic overlay jump to the bottom.
     }
-    if (autoUnreadHeadConsumed_ && !manualUnreadTail_) {
+    if (unreadEdgeShortcut_.shouldJumpToEnd(manualUnreadTail_)) {
         pendingUnreadIndex_ = -1;
         pendingUnreadPostId_.clear();
         scrollToEnd();
@@ -1023,11 +1023,10 @@ void ChatLogWidget::updateReadCursorFromVisibility()
     // specific first unread post's lower edge was actually visible. Merely
     // positioning a newer row in the viewport cannot consume the head.
     const int firstUnreadIndex = firstUnreadEdgeIndex();
-    if (!manualUnreadTail_ && !autoUnreadHeadConsumed_
-        && firstUnreadIndex >= 0 && firstUnreadIndex <= readIndex
-        && itemVisibility(firstUnreadIndex).testFlag(ItemVisibility::Bottom)) {
-        autoUnreadHeadConsumed_ = true;
-    }
+    unreadEdgeShortcut_.observeFirstUnread(
+        firstUnreadIndex >= 0 && firstUnreadIndex <= readIndex
+            && itemVisibility(firstUnreadIndex).testFlag(ItemVisibility::Bottom),
+        manualUnreadTail_);
     if (readPost->create_at > observedReadAt_
         || (readPost->create_at == observedReadAt_ && readPost->id > observedReadPostId_)) {
         observedReadAt_ = readPost->create_at;
@@ -1146,7 +1145,7 @@ void ChatLogWidget::markPostUnread(const QString& postId)
     const QString threadId = chatArea->isThread ? chatArea->root_id : QString();
     const uint64_t createAt = post->create_at;
     manualUnreadTail_ = true;
-    autoUnreadHeadConsumed_ = false;
+    unreadEdgeShortcut_.reset();
     pendingUnreadIndex_ = -1;
     pendingUnreadPostId_.clear();
     observedReadAt_ = 0;

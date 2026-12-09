@@ -69,6 +69,7 @@ protected:
     bool seekTargetMeasured() const;
     virtual void demandCoordinatesChanged() {}
     virtual void seekStarted() {}
+    virtual void viewportScrolledUp() {}
     void remapGeometry();
     void insertGeometry(int first, int count);
     void removeGeometry(int first, int count);

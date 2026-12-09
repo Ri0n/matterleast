@@ -148,3 +148,7 @@ the source has not proved that the read post is the real tail; guessing â€œreadâ
 here is not allowed. `AtEnd` means the real tail has been consumed.
 
 A confirmed manual-unread marker is committed in FollowingModel (session-generation fenced), regardless of whether the initiating view is still present. Partial checkpoint completions may repair a full acknowledgement only if the current authoritative source tail was actually observed and the account has no newer tail metadata; scrollbar position alone cannot establish a read. The remaining per-viewport coordination stays in the frontend until a second concrete consumer exists.
+
+### Shared unread-edge shortcut
+
+Widgets and Quick share `UnreadEdgeShortcut`: observing the actual lower edge of the first unread authoritative post arms the next arrow click to jump to the live edge. An upward scroll or a reset of read observation clears the shortcut. A blocked manual-unread gate prevents skipping the boundary. Quick distinguishes viewport-originated upward movement from model-originated geometry corrections and retains its existing authoritative lower-edge read acknowledgement, including at the live edge. Repeated clicks on an unmeasured row do not consume it. Covered by the existing MobileTimelineTest; CI and device confirmation pending.
