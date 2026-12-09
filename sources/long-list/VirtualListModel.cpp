@@ -5,6 +5,7 @@
 #include <QSet>
 #include <QtMath>
 #include <algorithm>
+#include <utility>
 
 namespace Mattermost {
 
@@ -37,9 +38,22 @@ QHash<int, QByteArray> VirtualListModel::roleNames() const
 }
 
 
+void VirtualListModel::setEstimatedItemHeight(int height)
+{
+    height = qBound(1, height, 1000000);
+    if (_estimatedItemHeight == height)
+        return;
+    const auto anchor = _geometry.captureAnchor(_offset, atTail());
+    _estimatedItemHeight = height;
+    if (_geometry.reestimateUnmeasured(height)
+        && !restoreSpecialAnchor() && !restoreSeekAnchor())
+        publishGeometry(anchor, true);
+    emit estimatedItemHeightChanged();
+}
+
 void VirtualListModel::resetGeometry(bool preserveSeek)
 {
-    _geometry.reset(logicalCount(), EstimatedHeight, preserveSeek);
+    _geometry.reset(logicalCount(), _estimatedItemHeight, preserveSeek);
     demandCoordinatesChanged();
 }
 
@@ -397,17 +411,28 @@ void VirtualListModel::reconcile(const QVector<Row>& next)
         _rows.removeAt(i);
         endRemoveRows();
     }
+    QSet<QString> resident;
+    for (const auto& row : std::as_const(_rows))
+        resident.insert(row.key);
     for (int i = 0; i < next.size(); ++i) {
         const auto& row = next.at(i);
         int old = i;
         while (old < _rows.size() && _rows.at(old).key != row.key)
             ++old;
         if (old == _rows.size()) {
-            auto inserted = row;
-            inserted.revision = nextRevision();
-            beginInsertRows({}, i, i);
-            _rows.insert(i, inserted);
+            // Notify the Quick Repeater once for each contiguous new range,
+            // not once per delegate. Existing row identities stay intact.
+            int last = i;
+            while (last + 1 < next.size() && !resident.contains(next.at(last + 1).key))
+                ++last;
+            beginInsertRows({}, i, last);
+            for (int j = i; j <= last; ++j) {
+                auto inserted = next.at(j);
+                inserted.revision = nextRevision();
+                _rows.insert(j, inserted);
+            }
             endInsertRows();
+            i = last;
             continue;
         }
         if (old != i) {
@@ -438,7 +463,7 @@ void VirtualListModel::insertGeometry(int first, int count)
     const auto anchor = _geometry.anchorForInsert(_offset, atTail(),
         _geometry.maximumOffset(_height) > 0, first, count, true);
     _geometry.shiftNavigationForInsert(first, count);
-    _geometry.insert(first, count, EstimatedHeight);
+    _geometry.insert(first, count, _estimatedItemHeight);
     demandCoordinatesChanged();
     if (!restoreSpecialAnchor() && !restoreSeekAnchor())
         publishGeometry(anchor, true);

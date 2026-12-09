@@ -445,6 +445,23 @@ private slots:
         QVERIFY(qAbs(restored->fraction - bookmark->fraction) < 0.01);
     }
 
+    void restoredMeasuredTailKeepsStickyIntent()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        model.setSource(new Source(storage, 1000));
+        model.setViewport(0, 410, 360);
+        model.beginViewportRestore({QStringLiteral("999"), false, 0});
+        QVERIFY(model.tryRestoreViewport());
+        QTRY_VERIFY(model.rowCount() > 0);
+        model.measure(QStringLiteral("999"), 82, 360);
+        QCoreApplication::processEvents();
+        QVERIFY(!model.restoringViewport());
+        model.observeVisibleEdges(true);
+        QVERIFY(model.atTail());
+        QVERIFY(!model.viewportBookmark());
+    }
+
     void semanticViewportLockSurvivesLaterReflow()
     {
         Storage storage;

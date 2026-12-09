@@ -8,6 +8,7 @@
 #include <utility>
 
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -435,10 +436,12 @@ void PostRepository::coalescedGet(const QString& path, JsonCallback callback)
         << "GET_START sequence=" << requestContext.observationSequence
         << " path=" << path;
 
+    QElapsedTimer elapsed;
+    if (lcTimelineRepository().isDebugEnabled()) elapsed.start();
     QPointer<PostRepository> guard(this);
     NetworkRequest request(backend->networkSession(), path);
     backend->httpTransport().get(request, HttpResponseCallback(
-        [guard, requestKey, requestContext, path, generation = sessionGeneration](QVariant status, QByteArray data,
+        [guard, requestKey, requestContext, path, elapsed, generation = sessionGeneration](QVariant status, QByteArray data,
                                                  const QNetworkReply& reply) mutable {
             if (!guard || guard->shuttingDown || guard->sessionGeneration != generation) {
                 return;
@@ -453,7 +456,8 @@ void PostRepository::coalescedGet(const QString& path, JsonCallback callback)
                 << " path=" << path
                 << " networkError=" << status.toInt()
                 << " httpStatus=" << httpStatus
-                << " jsonObject=" << doc.isObject();
+                << " jsonObject=" << doc.isObject()
+                << " elapsedMs=" << (elapsed.isValid() ? elapsed.elapsed() : 0);
             if ((status.toInt() != QNetworkReply::NoError || !doc.isObject())
                 && path.startsWith(QLatin1String("channels/"))
                 && path.contains(QLatin1String("/posts"))) {
@@ -674,10 +678,14 @@ void PostRepository::loadCachedChannelTail(BackendChannel& channel,
     QPointer<PostRepository> guard(this);
     QPointer<BackendChannel> channelGuard(&channel);
     const QString channelId = channel.id;
+    QElapsedTimer elapsed;
+    if (lcTimelineRepository().isDebugEnabled()) elapsed.start();
     postCache.loadChannelTailWindow(
         account.server, account.userId, channelId, safeLimit,
-        [guard, channelGuard, account, channelId, readObservation, generation = sessionGeneration,
+        [guard, channelGuard, account, channelId, readObservation, elapsed, generation = sessionGeneration,
          callback = std::move(callback)](QJsonObject posts) mutable {
+            qCDebug(lcTimelineRepository) << "CACHE_TAIL_RESULT" << channelId
+                << "count=" << posts.size() << "elapsedMs=" << (elapsed.isValid() ? elapsed.elapsed() : 0);
             Page result;
             if (!guard || guard->sessionGeneration != generation || !channelGuard || posts.isEmpty()) {
                 if (callback) {
@@ -751,12 +759,12 @@ void PostRepository::loadChannelPage(BackendChannel& channel,
 
             guard->ingest(*channelGuard, posts, requestContext.observationSequence);
             result.postIds = chronologicalOrder(posts);
-            if (safePage == 0 && safePerPage == 10
+            if (safePage == 0 && safePerPage >= 10
                 && requestContext.cacheAccount.isValid()) {
                 guard->postCache.storeChannelTailWindow(
                     requestContext.cacheAccount.server,
                     requestContext.cacheAccount.userId,
-                    channelGuard->id, result.postIds);
+                    channelGuard->id, result.postIds.mid(std::max(0, int(result.postIds.size()) - 10)));
             }
             result.prevPostId = root.value(QStringLiteral("prev_post_id")).toString();
             result.nextPostId = root.value(QStringLiteral("next_post_id")).toString();
@@ -846,7 +854,7 @@ void PostRepository::loadChannelCursor(BackendChannel& channel,
 void PostRepository::loadChannelAround(BackendChannel& channel,
                                        const QString& postId,
                                        ContextCallback callback,
-                                       bool forceContext)
+                                       bool forceContext, int perSide)
 {
     if (postId.isEmpty()) {
         if (callback) {
@@ -865,12 +873,45 @@ void PostRepository::loadChannelAround(BackendChannel& channel,
         return;
     }
 
+    const int limit = perSide > 0 ? std::min(perSide, 100) : ContextFetchPerSide;
+    // The newest-root timestamp is a hint, not a proof. Confirm the target
+    // in an authoritative page-zero response or fall back to cursor navigation.
+    const auto* target = channel.postIdToPost.value(postId, nullptr);
+    if (perSide > 0 && target && !target->hidden && target->root_id.isEmpty()
+        && channel.last_root_post_at != 0 && target->create_at == channel.last_root_post_at) {
+        QPointer<PostRepository> guard(this);
+        QPointer<BackendChannel> channelGuard(&channel);
+        loadChannelPage(channel, 0, limit,
+            [guard, channelGuard, postId, limit, callback = std::move(callback)](const Page& page) mutable {
+                if (!guard || !channelGuard) {
+                    if (callback) callback(Context{});
+                    return;
+                }
+                if (page.success && page.postIds.contains(postId)) {
+                    Context context;
+                    context.postIds = page.postIds;
+                    context.reachedOldest = page.postIds.size() < limit;
+                    context.reachedNewest = true;
+                    context.success = true;
+                    if (callback) callback(context);
+                } else {
+                    guard->loadChannelAroundCursor(*channelGuard, postId, limit, std::move(callback));
+                }
+            });
+        return;
+    }
+    loadChannelAroundCursor(channel, postId, limit, std::move(callback));
+}
+
+void PostRepository::loadChannelAroundCursor(BackendChannel& channel, const QString& postId,
+                                             int perSide, ContextCallback callback)
+{
     auto state = std::make_shared<AroundState>();
     state->channel = &channel;
     state->postId = postId;
     state->callback = std::move(callback);
 
-    const auto finishPart = [state](bool success) {
+    const auto finishPart = [state, perSide](bool success) {
         state->failed = state->failed || !success;
         if (--state->pending != 0) {
             return;
@@ -886,9 +927,9 @@ void PostRepository::loadChannelAround(BackendChannel& channel,
 
         Context result;
         result.success = true;
-        result.reachedOldest = state->before.postIds.size() < ContextFetchPerSide
+        result.reachedOldest = state->before.postIds.size() < perSide
             || state->before.prevPostId.isEmpty();
-        result.reachedNewest = state->after.postIds.size() < ContextFetchPerSide
+        result.reachedNewest = state->after.postIds.size() < perSide
             || state->after.nextPostId.isEmpty();
         result.postIds = combineContext(state->before.postIds,
                                         state->postId,
@@ -898,14 +939,14 @@ void PostRepository::loadChannelAround(BackendChannel& channel,
         }
     };
 
-    loadChannelCursor(channel, QStringLiteral("before"), postId, ContextFetchPerSide,
+    loadChannelCursor(channel, QStringLiteral("before"), postId, perSide,
         [state, finishPart](const Page& page) {
             state->before = page;
             finishPart(page.success);
         },
         true);
 
-    loadChannelCursor(channel, QStringLiteral("after"), postId, ContextFetchPerSide,
+    loadChannelCursor(channel, QStringLiteral("after"), postId, perSide,
         [state, finishPart](const Page& page) {
             state->after = page;
             finishPart(page.success);

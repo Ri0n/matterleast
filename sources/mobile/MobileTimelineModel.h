@@ -8,6 +8,7 @@
 #include <QVector>
 #include <QHash>
 #include <QTimer>
+#include <QElapsedTimer>
 #include "chat-area/ManualUnreadVisibilityGate.h"
 #include "chat-area/UnreadEdgeShortcut.h"
 #include <map>
@@ -103,6 +104,7 @@ private:
     // Keep semantic placement after the first authoritative measurement. It
     // no longer gates read observations, but later reflow must retain it.
     std::optional<NavigationTabsModel::ViewportAnchor> _lockedAnchor;
+    QElapsedTimer _sourceOpenTimer;
 };
 
 } // namespace Mattermost

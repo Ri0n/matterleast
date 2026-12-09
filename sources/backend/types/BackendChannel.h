@@ -169,7 +169,7 @@ signals:
 	void onUserAdded (const BackendUser& user);
 	void onUserRemoved (const BackendUser& user);
 private:
-	void addPost (const QJsonObject& postObject, std::list<std::shared_ptr<BackendPost>>::iterator position, ChannelNewPostsChunk& currentChunk, QVector<QPair<QString, QString>>& rootLinks, bool initialLoad);
+	void addPost (const QJsonObject& postObject, std::list<std::shared_ptr<BackendPost>>::iterator position, ChannelNewPostsChunk& currentChunk, QVector<QPair<QString, QString>>& rootLinks);
 	BackendPost* findPostById (QString postID);
 public:
 	const Storage&					storage;

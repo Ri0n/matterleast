@@ -18,6 +18,7 @@
 #include "backend/Backend.h"
 #include "AccountTestSession.h"
 #include "backend/PendingPostService.h"
+#include "backend/PostRepository.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
@@ -394,6 +395,36 @@ private slots:
         QVERIFY(list.created <= 16);
         QVERIFY(list.hasViewportLock());
         QVERIFY(list.widgetFor(presentation.indexOfPost(postId(320))));
+    }
+
+    void newestTargetUsesOnePageAndSkipsStartupValidation()
+    {
+        HiddenHistoryServer server;
+        server.ordinaryCount = 124;
+        server.hiddenCount = 0;
+        QVERIFY(server.start());
+        SingleAccountTestSession fixture(QStringLiteral("channel-hidden-history"));
+        auto& [manager, account, session, backend] = fixture;
+        backend.networkSession().setHost(server.baseUrl());
+        BackendChannel channel(backend.getStorage(), channelJson(124, 0));
+        channel.addPost(rootPost(123, 124));
+
+        PostRepository::Context context;
+        account.posts().loadChannelAround(channel, postId(123),
+            [&](const PostRepository::Context& result) { context = result; }, true, 10);
+        QTRY_VERIFY(context.success);
+        QCOMPARE(context.postIds.size(), 10);
+        QVERIFY(context.reachedNewest);
+        QCOMPARE(context.postIds.last(), postId(123));
+        QCOMPARE(server.requests, 1);
+        ChannelPostSource raw(account.posts(), channel);
+        QVERIFY(raw.adoptNavigationContext(postId(123), context.postIds,
+                                           context.reachedOldest, context.reachedNewest));
+        QSignalSpy finished(&raw, &AbstractPostSource::rangeRequestFinished);
+        raw.requestRange(114, 123, AbstractPostSource::RequestReason::Initial, 0);
+        QTRY_COMPARE(finished.size(), 1);
+        QTest::qWait(100); // Drain deferred startup hydration.
+        QCOMPARE(server.requests, 1);
     }
 
     void reopeningSourceRehydratesEvictedTail()

@@ -118,6 +118,22 @@ private slots:
         QCOMPARE(model.extent(), qreal(1000 * 82 + 18 + 38));
     }
 
+    void estimatedHeightPreservesMeasurementsAndTail()
+    {
+        TestList model(1000);
+        model.setViewport(0, 400, 300);
+        QTRY_VERIFY(model.rowCount() > 0);
+        model.measure(QStringLiteral("999"), 210, 300);
+        QCOMPARE(model.extent(), qreal(999 * 82 + 210));
+        model.setEstimatedItemHeight(140);
+        QCOMPARE(model.extent(), qreal(999 * 140 + 210));
+        QCOMPARE(model.viewportOffset(), model.extent() - 400);
+        QVERIFY(model.atTail());
+        model.prepend();
+        QCOMPARE(model.extent(), qreal(1000 * 140 + 210));
+        QCOMPARE(model.viewportOffset(), model.extent() - 400);
+    }
+
     void onePixelAboveEndIsNotSticky()
     {
         TestList model(1000);
@@ -138,10 +154,14 @@ private slots:
     {
         TestList model(1000);
         QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+        QSignalSpy inserted(&model, &VirtualListModel::rowsInserted);
         model.setViewport(0, 400, 300);
         model.setViewport(500 * 82, 400, 300);
         QTRY_VERIFY(model.rowCount() > 0);
         QVERIFY(model.rowCount() < 96);
+        QCOMPARE(inserted.size(), 1);
+        QCOMPARE(inserted.first().at(1).toInt(), 0);
+        QCOMPARE(inserted.first().at(2).toInt(), model.rowCount() - 1);
         QModelIndex selected;
         for (int i = 0; i < model.rowCount(); ++i)
             if (model.index(i, 0).data(VirtualListModel::KeyRole).toString() == QStringLiteral("500"))

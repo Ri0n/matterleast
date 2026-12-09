@@ -359,6 +359,8 @@ private:
     QString favoriteTeamContext() const;
     void bindThreadFollow();
     void restoreViewportBookmark(const NavigationTabsModel::ViewportAnchor& anchor);
+    bool restoreChannelContext(NavigationTabsModel::ViewportAnchor anchor,
+                               const QStringList& ids, bool oldest, bool newest);
     void flushReadCheckpoint();
     void resetReadCheckpoint();
     void clearSidebar();

@@ -5,6 +5,8 @@
 #include "channel-tree/SidebarItem.h"
 #include "channel-tree/FollowingNavigation.h"
 #include <QTimer>
+#include <QElapsedTimer>
+#include <QLoggingCategory>
 #include <QUrl>
 #include <QFileInfo>
 #include <QMimeDatabase>
@@ -58,6 +60,9 @@
 
 namespace Mattermost {
 namespace {
+Q_LOGGING_CATEGORY(lcMobileOpen, "mattermost.timeline.mobile", QtWarningMsg)
+constexpr int MobileContextPerSide = 10;
+
 bool isInlineImagePath(const QString& path)
 {
     return QMimeDatabase().mimeTypeForFile(path, QMimeDatabase::MatchExtension)
@@ -739,6 +744,7 @@ void MobileController::bindAccount(Account* account)
     _composerTeamContext.clear();
     ++_emojiRevision;
     if (account) {
+        account->navigation().setContextFetchPerSide(MobileContextPerSide);
         _accountContext = new QObject(this);
         connect(&account->emojiRegistry(), &EmojiRegistry::customEmojiAdded, _accountContext,
                 [this] { ++_emojiRevision; emit emojisChanged(); });
@@ -764,15 +770,10 @@ void MobileController::bindAccount(Account* account)
                 cancelViewportRestore();
                 const NavigationTabsModel::ViewportAnchor anchor{post, false, 0};
                 auto* source = _timeline.source();
-                if (auto* channelSource = qobject_cast<ChannelPostSource*>(source->authoritativeSource())) {
-                    if (!ids.isEmpty())
-                        channelSource->adoptNavigationContext(post, ids, oldest, newest);
-                } else {
-                    source->ensurePostIndex(post);
-                }
-                _timeline.beginViewportRestore(anchor);
-                if (!_timeline.tryRestoreViewport())
-                    restoreViewportBookmark(anchor);
+                if (restoreChannelContext(anchor, ids, oldest, newest))
+                    return;
+                source->ensurePostIndex(post);
+                restoreViewportBookmark(anchor);
             });
         // Catalog synchronization and delayed keychain loading can emit
         // only draftsChanged(), without a per-conversation signal.
@@ -1683,8 +1684,12 @@ void MobileController::openConversation(const QString& id, const QString& rootId
         if (root)
             rootLease = _account->posts().leasePost(*root);
     }
+    QElapsedTimer elapsed;
+    if (lcMobileOpen().isDebugEnabled()) elapsed.start();
     saveHistoryLocation();
     closeChannel();
+    qCDebug(lcMobileOpen) << "OPEN_CLOSE_PREVIOUS" << id << "elapsedMs="
+        << (elapsed.isValid() ? elapsed.elapsed() : 0);
     _channel = channel;
     _rootId = rootId;
     _draftSession.bind(_account->drafts(), channel->id, rootId);
@@ -1737,6 +1742,8 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     connect(channel, &BackendChannel::onThreadSummaryChanged, _channelContext,
         [this] { _timeline.contentChanged(); });
     auto* source = _account->createPostSource(*channel, _rootId, _timeline);
+    qCDebug(lcMobileOpen) << "OPEN_SOURCE" << id << "elapsedMs="
+        << (elapsed.isValid() ? elapsed.elapsed() : 0);
     _timeline.setSource(source, &_account->posts(), _account->storage()->loginUser
         ? _account->storage()->loginUser->id : QString(), _account->storage());
     if (source) {
@@ -1796,6 +1803,8 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     emit draftChanged();
     emit accountChanged();
     emit typingChanged();
+    qCDebug(lcMobileOpen) << "OPEN_BOUND" << id << "elapsedMs="
+        << (elapsed.isValid() ? elapsed.elapsed() : 0);
 }
 
 void MobileController::checkpointForSuspend()
@@ -1870,13 +1879,52 @@ void MobileController::cancelViewportRestore()
         setStatus({});
 }
 
+bool MobileController::restoreChannelContext(NavigationTabsModel::ViewportAnchor anchor,
+                                             const QStringList& ids, bool oldest, bool newest)
+{
+    auto* source = _timeline.source();
+    auto* channelSource = source
+        ? qobject_cast<ChannelPostSource*>(source->authoritativeSource()) : nullptr;
+    if (!channelSource || ids.isEmpty()
+        || !channelSource->adoptNavigationContext(anchor.postId, ids, oldest, newest))
+        return false;
+
+    // A membership/system post can exist in the raw source but be filtered
+    // from the mobile timeline. Prefer the next displayed post, then the
+    // preceding one. Do not resolve the same already-loaded context again.
+    if (source->ensurePostIndex(anchor.postId) < 0) {
+        const int target = ids.indexOf(anchor.postId);
+        QString replacement;
+        for (int i = target + 1; i < ids.size(); ++i) {
+            if (source->indexOfPost(ids.at(i)) >= 0) {
+                replacement = ids.at(i);
+                break;
+            }
+        }
+        for (int i = target - 1; replacement.isEmpty() && i >= 0; --i) {
+            if (source->indexOfPost(ids.at(i)) >= 0)
+                replacement = ids.at(i);
+        }
+        if (replacement.isEmpty()) {
+            _timeline.beginViewportRestore(anchor);
+            setStatus(tr("Previous position is unavailable. Scroll or jump to latest to continue."));
+            return true;
+        }
+        anchor.postId = replacement;
+    }
+    _timeline.beginViewportRestore(anchor);
+    _timeline.tryRestoreViewport(); // Geometry/measurement may complete on a later turn.
+    return true;
+}
+
 void MobileController::restoreViewportBookmark(const NavigationTabsModel::ViewportAnchor& anchor)
 {
     if (!_channel || !_account || !anchor.isValid())
         return;
     const auto generation = ++_restoreGeneration;
     _timeline.beginViewportRestore(anchor);
-    if (_timeline.tryRestoreViewport() && _timeline.source()
+    _timeline.tryRestoreViewport();
+    if (_timeline.source() && _timeline.source()->indexOfPost(anchor.postId) >= 0
         && _timeline.source()->isPostPositionAuthoritative(anchor.postId))
         return;
     if (!_account->posts().online()) {
@@ -1910,15 +1958,12 @@ void MobileController::restoreViewportBookmark(const NavigationTabsModel::Viewpo
                 || guard->_timeline.source() != source.data()
                 || !guard->_timeline.restoringViewport())
                 return;
-            auto* channelSource = qobject_cast<ChannelPostSource*>(source->authoritativeSource());
-            if (context.success && channelSource
-                && channelSource->adoptNavigationContext(anchor.postId, context.postIds,
-                    context.reachedOldest, context.reachedNewest)
-                && guard->_timeline.tryRestoreViewport())
+            if (context.success && guard->restoreChannelContext(anchor, context.postIds,
+                    context.reachedOldest, context.reachedNewest))
                 return;
             // Keep the old bookmark and suppress incidental tail reads.
             guard->setStatus(tr("Previous position is unavailable. Scroll or jump to latest to continue."));
-        });
+        }, true, MobileContextPerSide);
 }
 
 void MobileController::resetReadCheckpoint()

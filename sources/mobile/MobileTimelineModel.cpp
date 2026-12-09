@@ -3,6 +3,7 @@
 #include "MobileTimelineModel.h"
 
 #include <QTimer>
+#include <QLoggingCategory>
 #include <algorithm>
 #include <QtMath>
 #include <QSet>
@@ -24,6 +25,9 @@
 #include "Settings.h"
 
 namespace Mattermost {
+namespace {
+Q_LOGGING_CATEGORY(lcMobileTimeline, "mattermost.timeline.mobile.model", QtWarningMsg)
+}
 
 MobileTimelineModel::MobileTimelineModel(QObject* parent) : VirtualListModel(parent)
 {
@@ -67,6 +71,8 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
         }
         return;
     }
+    _sourceOpenTimer.invalidate();
+    if (source && lcMobileTimeline().isDebugEnabled()) _sourceOpenTimer.start();
     _timestampRefresh.stop();
     _leases.clear();
     if (_source) {
@@ -386,6 +392,18 @@ void MobileTimelineModel::observeVisibleEdges(bool active)
             && lowerEdgeVisible(_source->postIdAt(firstUnread), firstUnread),
         _manualUnreadGate.active());
     const bool tail = index == _source->authoritativeItemCount() - 1;
+    if (_sourceOpenTimer.isValid()) {
+        qCDebug(lcMobileTimeline) << "FIRST_MEASURED_VISIBLE" << "elapsedMs=" << _sourceOpenTimer.elapsed();
+        _sourceOpenTimer.invalidate();
+    }
+    // A restored lock clamped at the actual, measured end must not persist
+    // a center bookmark forever. One pixel above the end still stays non-sticky.
+    if (tail && _lockedAnchor && !_tail && _geometry.maximumOffset(_height) > 0
+        && _offset == _geometry.maximumOffset(_height)) {
+        _lockedAnchor.reset();
+        _tail = true;
+        emit edgeChanged();
+    }
     const bool advances = newest->create_at > _observedReadAt
         || (newest->create_at == _observedReadAt && newest->id > _observedReadId);
     if (!advances && !(tail && !_observedTail && newest->id == _observedReadId))
@@ -651,6 +669,8 @@ void MobileTimelineModel::refresh()
         remapGeometry();
         return;
     }
+    QElapsedTimer elapsed;
+    if (lcMobileTimeline().isDebugEnabled()) elapsed.start();
     const auto desired = desiredRange();
     QVector<Row> next;
     bool availabilityChanged = false;
@@ -669,6 +689,7 @@ void MobileTimelineModel::refresh()
                 next.append({id, _geometry.prefixHeight(i), std::move(payload)});
         }
     }
+    const qint64 payloadMs = elapsed.isValid() ? elapsed.elapsed() : 0;
     // Keep only bodies represented by resident delegates leased. This lets
     // the shared cache evict cold history and revalidate visible bodies.
     QSet<QString> resident;
@@ -690,7 +711,13 @@ void MobileTimelineModel::refresh()
             ++it;
     }
     updateTimestamps(next);
+    const qint64 preparedMs = elapsed.isValid() ? elapsed.elapsed() : 0;
     reconcile(next);
+    const qint64 totalMs = elapsed.isValid() ? elapsed.elapsed() : 0;
+    qCDebug(lcMobileTimeline) << "REFRESH" << desired.first << desired.last
+        << "resident=" << next.size() << "payloadMs=" << payloadMs
+        << "prepareMs=" << preparedMs - payloadMs
+        << "reconcileMs=" << totalMs - preparedMs << "elapsedMs=" << totalMs;
     if (availabilityChanged)
         _geometry.invalidateViewportSync();
     if (!thumbDragging() && !hasCurrentDemand() && _pendingRanges.size() < MaxPendingRanges

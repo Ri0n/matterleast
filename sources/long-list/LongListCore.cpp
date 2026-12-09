@@ -137,6 +137,23 @@ int LongListCore::value(int index) const
     return index >= 0 && index < values.size() ? values.at(index) : 0;
 }
 
+bool LongListCore::reestimateUnmeasured(int height)
+{
+    height = boundedHeight(height);
+    bool changed = false;
+    for (int i = 0; i < size(); ++i) {
+        if (!measured.testBit(i) && values.at(i) != height) {
+            values[i] = height;
+            changed = true;
+        }
+    }
+    if (changed) {
+        rebuildFenwick();
+        invalidateViewportSync();
+    }
+    return changed;
+}
+
 void LongListCore::setValue(int index, int value)
 {
     if (index < 0 || index >= values.size()) {

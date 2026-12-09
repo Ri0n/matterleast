@@ -80,6 +80,7 @@ public:
     bool isMeasured(int index) const;
     bool measureHeight(int index, int height);
     bool forgetMeasurement(int index);
+    bool reestimateUnmeasured(int height);
 
     // A replacement/remap may change slot identity without reporting source
     // progress. Availability always releases suppression for the affected row.

@@ -40,6 +40,8 @@ public:
     void openUrlInTab(const QUrl& url);
     void openChannel(const QString& channelId);
     void openChannelInTab(const QString& channelId);
+    // Zero preserves the default desktop context policy.
+    void setContextFetchPerSide(int count) { contextFetchPerSide = count; }
     void openPost(const QString& postId);
     void openPostInTab(const QString& postId);
     void openThread(const QString& channelId, const QString& rootId);
@@ -98,6 +100,7 @@ private:
     ExistingDestinationActivator existingDestinationActivator;
     QMetaObject::Connection presentationDestroyed;
     NavigationRequestGate navigationRequests;
+    int contextFetchPerSide = 0;
 };
 
 } // namespace Mattermost
