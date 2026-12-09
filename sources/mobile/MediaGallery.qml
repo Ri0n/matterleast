@@ -57,8 +57,10 @@ Popup {
         SwipeView {
             id: pages
             objectName: "attachmentGalleryPages"
-            anchors.fill: parent
-            anchors.topMargin: 56
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.top: toolbar.bottom
             clip: true
             interactive: gallery.files.length > 1
             Repeater {
@@ -202,79 +204,122 @@ Popup {
                 }
             }
         }
-        ToolButton {
-            anchors.left: parent.left
+        Rectangle {
+            id: toolbar
+            objectName: "attachmentGalleryToolbar"
             anchors.top: parent.top
-            width: 56
-            height: 56
-            icon.source: Qt.resolvedUrl("icons/back.svg")
-            icon.color: "white"
-            Accessible.name: qsTr("Close gallery")
-            onClicked: gallery.close()
-        }
-        Label {
             anchors.left: parent.left
-            anchors.leftMargin: 56
-            anchors.right: saveButton.left
+            anchors.right: parent.right
             height: 56
-            verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideMiddle
-            textFormat: Text.PlainText
-            text: gallery.files[pages.currentIndex]
-                  ? (pages.currentIndex + 1) + "/" + gallery.files.length + " · " + gallery.files[pages.currentIndex].name : ""
-            color: "white"
-        }
-        ToolButton {
-            id: saveButton
-            anchors.right: previousButton.left
-            width: 48
-            height: 56
-            icon.source: Qt.resolvedUrl("icons/media-download.svg")
-            icon.color: "white"
-            icon.width: 24
-            icon.height: 24
-            background: Rectangle {
-                radius: 24
-                color: saveButton.down ? "#33ffffff" : "transparent"
-            }
-            Accessible.name: qsTr("Save attachment")
-            enabled: !!gallery.files[pages.currentIndex]
-                && (!gallery.currentTransfer || (String(gallery.currentTransfer.source).length > 0
-                    && !gallery.currentTransfer.loading && !gallery.currentTransfer.saving))
-            onClicked: {
-                if (gallery.currentTransfer && gallery.currentTransfer.defaultSaveAvailable)
-                    saveMenu.open()
-                else
-                    gallery.saveAs()
-            }
-            Menu {
-                id: saveMenu
-                popupType: Popup.Item
-                property BackLayer backLayer: BackLayer { surface: saveMenu }
-                x: saveButton.width - width
-                y: saveButton.height
-                MenuItem {
-                    text: qsTr("Save to download folder")
-                    onTriggered: {
-                        if (!gallery.currentTransfer || !gallery.currentTransfer.saveDefault())
+            color: "#111111"
+            z: 1
+            Row {
+                anchors.fill: parent
+                ToolButton {
+                    id: closeButton
+                    width: 56
+                    height: 56
+                    icon.source: Qt.resolvedUrl("icons/back.svg")
+                    icon.color: "white"
+                    background: Rectangle {
+                        color: parent.down ? "#33ffffff" : "transparent"
+                    }
+                    Accessible.name: qsTr("Close gallery")
+                    onClicked: gallery.close()
+                }
+                Label {
+                    width: Math.max(0, toolbar.width - closeButton.width - saveButton.width - previousButton.width - nextButton.width)
+                    height: 56
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideMiddle
+                    textFormat: Text.PlainText
+                    text: gallery.files[pages.currentIndex]
+                          ? (pages.currentIndex + 1) + "/" + gallery.files.length + " · " + gallery.files[pages.currentIndex].name : ""
+                    color: "white"
+                }
+                ToolButton {
+                    id: saveButton
+                    width: 48
+                    height: 56
+                    icon.source: Qt.resolvedUrl("icons/media-download.svg")
+                    icon.color: "white"
+                    icon.width: 24
+                    icon.height: 24
+                    background: Rectangle {
+                        radius: 24
+                        color: saveButton.down ? "#33ffffff" : "transparent"
+                    }
+                    Accessible.name: qsTr("Save attachment")
+                    enabled: !!gallery.files[pages.currentIndex]
+                        && (!gallery.currentTransfer || (String(gallery.currentTransfer.source).length > 0
+                            && !gallery.currentTransfer.loading && !gallery.currentTransfer.saving))
+                    onClicked: {
+                        if (gallery.currentTransfer && gallery.currentTransfer.defaultSaveAvailable)
+                            saveMenu.open()
+                        else
                             gallery.saveAs()
                     }
+                    Menu {
+                        id: saveMenu
+                        popupType: Popup.Item
+                        property BackLayer backLayer: BackLayer { surface: saveMenu }
+                        x: saveButton.width - width
+                        y: saveButton.height
+                        MenuItem {
+                            text: qsTr("Save to download folder")
+                            onTriggered: {
+                                if (!gallery.currentTransfer || !gallery.currentTransfer.saveDefault())
+                                    gallery.saveAs()
+                            }
+                        }
+                        MenuItem {
+                            text: qsTr("Save as…")
+                            onTriggered: gallery.saveAs()
+                        }
+                    }
                 }
-                MenuItem {
-                    text: qsTr("Save as…")
-                    onTriggered: gallery.saveAs()
+                ToolButton {
+                    id: previousButton
+                    width: 48
+                    height: 56
+                    text: "‹"
+                    font.pixelSize: 28
+                    contentItem: Text {
+                        text: previousButton.text
+                        color: previousButton.enabled ? "white" : "#66ffffff"
+                        font: previousButton.font
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    enabled: pages.currentIndex > 0
+                    background: Rectangle {
+                        color: parent.down ? "#33ffffff" : "transparent"
+                    }
+                    Accessible.name: qsTr("Previous attachment")
+                    onClicked: gallery.previous()
                 }
+                ToolButton {
+                    id: nextButton
+                    width: 48
+                    height: 56
+                    text: "›"
+                    font.pixelSize: 28
+                    contentItem: Text {
+                        text: nextButton.text
+                        color: nextButton.enabled ? "white" : "#66ffffff"
+                        font: nextButton.font
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    enabled: pages.currentIndex + 1 < gallery.files.length
+                    background: Rectangle {
+                        color: parent.down ? "#33ffffff" : "transparent"
+                    }
+                    Accessible.name: qsTr("Next attachment")
+                    onClicked: gallery.next()
+                }
+        
             }
-        }
-        ToolButton {
-            id: previousButton
-            anchors.right: nextButton.left
-            width: 48
-            height: 56
-            text: "‹"
-            enabled: pages.currentIndex > 0
-            Accessible.name: qsTr("Previous attachment")
-            onClicked: gallery.previous()
         }
         FileDialog {
             id: saveDialog
@@ -305,15 +350,6 @@ Popup {
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
         }
-        ToolButton {
-            id: nextButton
-            anchors.right: parent.right
-            width: 48
-            height: 56
-            text: "›"
-            enabled: pages.currentIndex + 1 < gallery.files.length
-            Accessible.name: qsTr("Next attachment")
-            onClicked: gallery.next()
-        }
+
     }
 }
