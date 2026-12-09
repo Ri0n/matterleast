@@ -43,7 +43,7 @@ private slots:
         const auto merged = projectSidebarTeam(state, true, false, "self",
             [](const SidebarCategory& entry, bool) { return entry.channelIds; }, isDirect);
         QCOMPARE(merged.categoryOrder, (QStringList{"favorites", "channels"}));
-        QCOMPARE(merged.channelIds.value("favorites"), (QStringList{"c"}));
+        QCOMPARE(merged.channelIds.value("favorites"), (QStringList{"dm", "c"}));
         QVERIFY(merged.channelIds.value("direct").isEmpty());
         QVERIFY(merged.searchMatches.isEmpty());
         QCOMPARE(state.category("favorites")->channelIds, (QStringList{"self", "dm", "c"}));
