@@ -2,6 +2,7 @@
 
 #include <QFrame>
 #include <QFontMetrics>
+#include <QtMath>
 #include <QHBoxLayout>
 #include <QGraphicsOpacityEffect>
 #include <QLabel>
@@ -396,6 +397,8 @@ private slots:
         class HoverProbe : public PostListWidget {
         public:
             using PostListWidget::hoverHighlightOverlayColor;
+        protected:
+            QWidget* createItemWidget(int) override { return nullptr; }
         } list;
         QVERIFY(list.hoverHighlightOverlayColor().alpha() > 0);
         option->setValue(QStringLiteral("bubble"));
