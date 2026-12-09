@@ -17,7 +17,7 @@ public:
     Q_INVOKABLE QVariantMap colors(const QString& scheme) const
     {
         const auto p = AppearancePalette::forScheme(scheme);
-        return {{"windowBackground", p.window}, {"surface", p.surface},
+        return {{"dark", AppearancePalette::isDarkScheme(scheme)}, {"windowBackground", p.window}, {"surface", p.surface},
                 {"headerBackground", p.header}, {"headerText", p.headerText},
                 {"primaryText", p.text}, {"secondaryText", p.muted},
                 {"placeholderText", p.placeholder}, {"senderText", p.link},
