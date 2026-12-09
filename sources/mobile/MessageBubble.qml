@@ -391,10 +391,12 @@ Item {
                             implicitHeight: 52
                             enabled: String(attachment.modelData.id || "").length > 0
                             contentItem: RowLayout {
-                                Label {
-                                    text: "↓"
-                                    font.pixelSize: 22
-                                    color: MobileTheme.senderText
+                                Image {
+                                    Layout.preferredWidth: 22
+                                    Layout.preferredHeight: 22
+                                    sourceSize: Qt.size(66, 66)
+                                    source: "image://sidebar-icons/download/"
+                                        + String(MobileTheme.primaryText).substring(1)
                                 }
                                 ColumnLayout {
                                     Layout.fillWidth: true
