@@ -385,6 +385,7 @@ ApplicationWindow {
         id: categoryPopup
         parent: Overlay.overlay
         controller: window.controller
+        onChannelDetailsRequested: function(details) { channelDetailsPopup.showSidebarDetails(details) }
     }
     UserProfilePopup {
         id: profilePopup

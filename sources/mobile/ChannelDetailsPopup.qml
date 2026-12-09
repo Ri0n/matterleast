@@ -45,9 +45,22 @@ Popup {
     property bool confirmingLeave: false
     property bool converting: false
     property var conversionTeams: []
+    property bool sidebarSnapshot: false
     function showDetails(action) {
-        details = controller.channelDetails()
-        if (!details.context) return
+        const next = controller.channelDetails()
+        if (!next.context) return
+        sidebarSnapshot = false
+        openDetails(action, next)
+    }
+    function showSidebarDetails(snapshot) {
+        if (!snapshot.teamChannel) return
+        sidebarSnapshot = true
+        // The sidebar owns mutations; this uses the same read-only details UI
+        // without selecting another channel or borrowing the chat context.
+        openDetails("", {title: snapshot.title, topic: snapshot.topic, purpose: snapshot.purpose})
+    }
+    function openDetails(action, next) {
+        details = next
         operation = ""
         request = ""
         feedback = ""
@@ -79,12 +92,16 @@ Popup {
     Connections {
         target: popup.controller
         function onChannelChanged() {
-            if (!popup.opened) return
+            if (!popup.opened || popup.sidebarSnapshot) return
             const next = popup.controller.channelDetails()
             if (next.context !== popup.details.context) popup.close()
             else if (!popup.editing && !popup.operation.length) popup.details = next
         }
         function onAccountChanged() {
+            if (popup.visible && popup.sidebarSnapshot) {
+                popup.close()
+                return
+            }
             if (popup.opened && popup.operation.length && !popup.controller.canSend) {
                 popup.operation = ""
                 popup.feedback = qsTr("Connection lost.")

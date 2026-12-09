@@ -834,6 +834,31 @@ QuickLongList {
                 {"name", "one"}, {"display_name", "smoke-user, first"}});
             storage.addGroupChannel(QJsonObject{{"id", "smoke-two"}, {"type", "G"},
                 {"name", "two"}, {"display_name", "smoke-user, second"}});
+            // Sidebar actions resolve the row's account/channel without selecting it.
+            auto* sidebarTeam = storage.addTeam(QJsonObject{{"id", "sidebar-smoke-team"},
+                {"name", "sidebar-smoke"}, {"display_name", "Sidebar smoke"}});
+            auto* sidebarChannel = sidebarTeam ? storage.addChannel(*sidebarTeam,
+                QJsonObject{{"id", "sidebar-smoke-channel"}, {"type", "O"}, {"team_id", "sidebar-smoke-team"},
+                    {"name", "sidebar-channel"}, {"display_name", "Sidebar channel"},
+                    {"header", "Sidebar topic"}, {"purpose", "Sidebar purpose"}}) : nullptr;
+            const auto originalChannel = controller.channelId();
+            const auto sidebarDetails = controller.sidebarConversationState(QStringLiteral("b"),
+                QStringLiteral("sidebar-smoke-team"), QStringLiteral("sidebar-smoke-channel"));
+            const auto groupDetails = controller.sidebarConversationState(QStringLiteral("b"), {},
+                QStringLiteral("smoke-one"));
+            if (!sidebarChannel || !sidebarDetails.value("teamChannel").toBool()
+                || sidebarDetails.value("topic").toString() != QStringLiteral("Sidebar topic")
+                || groupDetails.isEmpty() || groupDetails.value("teamChannel").toBool()
+                || groupDetails.value("canLeave").toBool()
+                || !controller.sidebarConversationState(QStringLiteral("b"), QStringLiteral("wrong-team"),
+                    QStringLiteral("sidebar-smoke-channel")).isEmpty()
+                || !controller.sidebarConversationState(QStringLiteral("a"), {},
+                    QStringLiteral("sidebar-smoke-channel")).isEmpty()
+                || controller.channelId() != originalChannel) {
+                qWarning("Sidebar conversation smoke: wrong semantic target or channel type");
+                app.exit(1);
+                return;
+            }
             controller.setQueueMode(1);
             auto* queue = window->findChild<QQuickItem*>(QStringLiteral("mobileQueuePage"));
             auto* queueList = queue ? queue->findChild<QQuickItem*>(QStringLiteral("mobileQueueList")) : nullptr;

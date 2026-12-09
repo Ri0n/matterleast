@@ -249,6 +249,8 @@ public:
     Q_INVOKABLE void setConversationSearch(const QString& term);
     Q_INVOKABLE void setCategoryCollapsed(const QModelIndex& index, bool collapsed);
     Q_INVOKABLE QVariantMap sidebarCategoryTarget(const QModelIndex& index) const;
+    Q_INVOKABLE QVariantMap sidebarConversationState(const QString& account, const QString& team,
+                                                   const QString& channel) const;
     Q_INVOKABLE bool setMergedDirectSorting(const QString& view, const QString& sorting);
     Q_INVOKABLE QVariantList sidebarCategoryTeams(const QString& account, const QString& channel) const;
     Q_INVOKABLE QVariantList sidebarCategoryOptions(const QString& account, const QString& team,

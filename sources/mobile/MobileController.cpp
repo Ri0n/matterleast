@@ -1358,6 +1358,32 @@ QVariantMap MobileController::sidebarCategoryTarget(const QModelIndex& index) co
             && state->order.indexOf(category->id) + 1 < state->order.size()}};
 }
 
+QVariantMap MobileController::sidebarConversationState(const QString& account, const QString& team,
+                                                        const QString& channel) const
+{
+    auto* owner = _sidebar.account(account);
+    const auto* target = owner && _visibleAccountIds.contains(account)
+        ? owner->storage()->getChannelById(channel) : nullptr;
+    if (!target || (target->team && !team.isEmpty() && target->team->id != team))
+        return {};
+    auto* session = owner->backend();
+    const bool connected = session && owner->state() == AccountConnectionState::Connected
+        && !_manager.isRetiring(session);
+    const bool teamChannel = target->team && (target->type == BackendChannel::publicChannel
+        || target->type == BackendChannel::privateChannel);
+    const auto teamId = target->team ? target->team->id : team;
+    const auto* state = owner->conversations().teamState(teamId);
+    const bool favoriteAvailable = connected && state && state->categoryByType(QStringLiteral("favorites"));
+    return {{"title", target->display_name}, {"topic", target->header}, {"purpose", target->purpose},
+        {"teamChannel", teamChannel}, {"connected", connected},
+        {"canLeave", connected && teamChannel && !owner->storage()->channelMembershipUnconfirmed(channel)},
+        {"copyReference", connected && !ConversationReference::copyText(*session, *target).isEmpty()},
+        {"copyLink", connected && !ConversationReference::webUrl(*session, *target, teamId).isEmpty()},
+        {"muted", owner->conversations().isChannelMuted(*target)},
+        {"canFavorite", favoriteAvailable},
+        {"favorite", favoriteAvailable && owner->conversations().isChannelFavorite(*target, teamId)}};
+}
+
 QVariantList MobileController::sidebarCategoryTeams(const QString& account, const QString& channel) const
 {
     QVariantList result;
@@ -1444,9 +1470,12 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
     auto* session = owner ? owner->backend() : nullptr;
     auto* teamObject = owner ? owner->storage()->getTeamById(team) : nullptr;
     const auto* state = owner ? owner->conversations().teamState(team) : nullptr;
+    const bool conversationAction = action == QLatin1String("copyLink")
+        || action == QLatin1String("copyReference") || action == QLatin1String("toggleMute")
+        || action == QLatin1String("leaveChannel");
     if (!_visibleAccountIds.contains(account) || !owner || !session
         || owner->state() != AccountConnectionState::Connected || _manager.isRetiring(session)
-        || (action != QLatin1String("hide") && (!teamObject || teamObject->delete_at
+        || (!conversationAction && action != QLatin1String("hide") && (!teamObject || teamObject->delete_at
             || (action != QLatin1String("leaveTeam") && !state)))) {
         emit sidebarCategoryActionFinished(request, false, tr("Conversation or team is no longer available."));
         return;
@@ -1463,6 +1492,43 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
     };
     const auto done = [finish](bool success) { finish(success, {}); };
     auto& conversations = owner->conversations();
+    if (conversationAction || action == QLatin1String("favorite")) {
+        auto* target = owner->storage()->getChannelById(channel);
+        const auto details = sidebarConversationState(account, team, channel);
+        if (!target || !details.value("connected").toBool()) {
+            done(false);
+            return;
+        }
+        if (action == QLatin1String("leaveChannel")) {
+            if (!details.value("canLeave").toBool()) {
+                done(false);
+                return;
+            }
+            session->leaveChannel(*target, [finish, guard, accountGuard, sessionGuard, view, channel]
+                (bool success, const QString& error) {
+                finish(success, error);
+                if (success && guard && guard->sidebarRequestCurrent(accountGuard.data(), sessionGuard.data(), view)
+                    && guard->_account == accountGuard.data() && guard->channelId() == channel)
+                    guard->closeChannel();
+            });
+        } else if (action == QLatin1String("toggleMute")) {
+            conversations.setChannelMuted(*target, !conversations.isChannelMuted(*target));
+            done(true);
+        } else if (action == QLatin1String("favorite")) {
+            if (details.value("canFavorite").toBool())
+                conversations.setChannelFavorite(team, channel, !details.value("favorite").toBool(), done);
+            else
+                done(false);
+        } else {
+            const auto text = action == QLatin1String("copyLink")
+                ? ConversationReference::webUrl(*session, *target, team)
+                : ConversationReference::copyText(*session, *target);
+            if (!text.isEmpty())
+                QGuiApplication::clipboard()->setText(text);
+            done(!text.isEmpty());
+        }
+        return;
+    }
     if (action == QLatin1String("hide")) {
         auto* target = owner->storage()->getChannelById(channel);
         if (target)
