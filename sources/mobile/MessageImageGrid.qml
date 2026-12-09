@@ -9,9 +9,9 @@ Item {
     property bool imagePreviewsVisible: true
     signal mediaActivated(int index)
     readonly property var visibleIndices: media.map(function(file, index) { return index })
-        .filter(function(index) { return grid.imagePreviewsVisible || grid.media[index].video })
+        .filter(function(index) { return grid.imagePreviewsVisible })
     readonly property var hiddenIndices: media.map(function(file, index) { return index })
-        .filter(function(index) { return !grid.imagePreviewsVisible && !grid.media[index].video })
+        .filter(function(index) { return !grid.imagePreviewsVisible })
     readonly property var gridLayout: MobileImageLayout.calculate(
         visibleIndices.map(function(index) { return grid.media[index] }), Math.floor(width))
     implicitHeight: Math.max(0, gridLayout.height) + hiddenRows.implicitHeight
