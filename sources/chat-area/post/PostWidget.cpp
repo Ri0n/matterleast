@@ -190,6 +190,7 @@ PostWidget::PostWidget(Account& account,
         qFatal("PostWidget requires an owned BackendPost body");
     }
     ui->setupUi(this);
+    connect(this, &PostWidget::dimensionsChanged, this, &PostWidget::updateBubbleWidth);
     normalRowMargins_ = ui->horizontalLayout_2->contentsMargins();
     // postRootLayout has zero spacing for day dividers. Qt inherits that zero
     // for this nested row unless explicitly overridden, placing text flush
@@ -433,7 +434,7 @@ PostWidget::PostWidget(Account& account,
 	ui->message->hide();
 	ui->verticalLayout->insertWidget(messageIndex, messageContent);
 	connect(messageContent, &MessageContentWidget::dimensionsChanged,
-	        this, [this] { updateBubbleWidth(); emit dimensionsChanged(); });
+	        this, &PostWidget::dimensionsChanged);
 	connect(messageContent, &MessageContentWidget::contentRebuilt,
             this, [this] { connectMessageLinks(); updateBubbleWidth(); });
 	messageContent->setMessage(displayMessage(post, post.message));
@@ -1098,6 +1099,23 @@ void PostWidget::updateBubbleWidth()
     if (attachments || quotedReplyPreview || !permalinkPreviews.empty()
         || poll || callActions_ || ktalkMeeting_)
         natural = std::max(natural, 480);
+    // Bot/webhook cards are inserted by the structured-content renderer, not
+    // into the primary messageContent (which is often empty for these posts).
+    // Measure their real text and reserve a useful card width, just as for
+    // quotes and file cards. The viewport limit still wins in narrow threads.
+    const auto props = post.props.toObject();
+    const auto blocks = props.value(QStringLiteral("mm_blocks"));
+    if (!props.value(QStringLiteral("attachments")).toArray().isEmpty()
+        || !blocks.toArray().isEmpty() || !blocks.toObject().isEmpty()) {
+        natural = std::max(natural, 480);
+        for (int i = 0; i < ui->verticalLayout->count(); ++i) {
+            auto* card = ui->verticalLayout->itemAt(i)->widget();
+            if (!card || card->objectName() != QLatin1String("mattermostStructuredPostContent"))
+                continue;
+            for (auto* content : card->findChildren<MessageContentWidget*>())
+                natural = std::max(natural, content->bubbleWidthHint() + 48);
+        }
+    }
     const int target = std::min(limit, std::max(88, natural));
     if (ui->postBody->maximumWidth() != target)
         ui->postBody->setMaximumWidth(target);
