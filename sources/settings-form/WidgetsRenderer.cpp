@@ -26,7 +26,10 @@ QLabel* plainLabel(const QString& text, QWidget* parent)
 {
     auto* label = new QLabel(text, parent);
     label->setTextFormat(Qt::PlainText);
-    label->setWordWrap(true);
+    // Field titles are short, single-line labels, not descriptions. With
+    // wrapping enabled the stretched editor column can reduce them to the
+    // width of the longest word even when there is ample horizontal space.
+    label->setWordWrap(false);
     label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     return label;
 }
