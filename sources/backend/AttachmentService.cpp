@@ -56,38 +56,11 @@ void AttachmentService::clearSessionState()
     setBackend(nullptr);
     ++accountGeneration;
     localFiles.clear();
-    imagePreviewOverrides.clear();
-    imagePreviewOverrideOrder.clear();
-    emit imagePreviewVisibilityChanged({});
     pendingMetadataReads.clear();
     cacheService = nullptr;
     cacheServer.clear();
     cacheUserId.clear();
     emit accountDataCleared();
-}
-
-bool AttachmentService::imagePreviewsVisible(const QString& postId, bool defaultVisible) const
-{
-    return imagePreviewOverrides.value(postId, defaultVisible);
-}
-
-void AttachmentService::setImagePreviewsVisible(const QString& postId, bool visible)
-{
-    if (postId.isEmpty())
-        return;
-    const auto existing = imagePreviewOverrides.constFind(postId);
-    if (existing != imagePreviewOverrides.cend() && existing.value() == visible)
-        return;
-    imagePreviewOverrideOrder.removeAll(postId);
-    imagePreviewOverrideOrder.append(postId);
-    imagePreviewOverrides.insert(postId, visible);
-    // Only explicit user choices are retained. Bound the account-local state.
-    if (imagePreviewOverrideOrder.size() > 1024) {
-        const auto evicted = imagePreviewOverrideOrder.takeFirst();
-        imagePreviewOverrides.remove(evicted);
-        emit imagePreviewVisibilityChanged(evicted);
-    }
-    emit imagePreviewVisibilityChanged(postId);
 }
 
 void AttachmentService::cancelRequests()
