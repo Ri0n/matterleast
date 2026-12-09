@@ -27,7 +27,7 @@ QtObject {
     readonly property color sidebarDragBackground: Qt.tint(surface,
         Qt.rgba(accent.r, accent.g, accent.b, dark ? 0.48 : 0.20))
     readonly property color sidebarSelected: Qt.tint(surface,
-        Qt.rgba(accent.r, accent.g, accent.b, dark ? 0.75 : 0.23))
+        Qt.rgba(accent.r, accent.g, accent.b, dark ? 0.75 : 0.30))
     readonly property color sidebarReadText: Qt.tint(primaryText,
         Qt.rgba(secondaryText.r, secondaryText.g, secondaryText.b, 0.65))
     function sidebarTextColor(muted: bool, prominent: bool): color {

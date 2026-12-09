@@ -856,7 +856,7 @@ ApplicationWindow {
                     ? qsTr("Incoming call · %1").arg(window.mobileCalls.title)
                     : qsTr("Call · %1").arg(window.mobileCalls.title)
                 elide: Text.ElideRight
-                color: "#75d6a4"
+                color: MobileTheme.dark ? "#75d6a4" : "#17644e"
                 TapHandler { onTapped: callPopup.open() }
             }
             ToolButton {
@@ -866,7 +866,7 @@ ApplicationWindow {
             }
             ToolButton {
                 icon.source: "qrc:/sidebar-icons/call-end.svg"
-                icon.color: "#ef7777"
+                icon.color: MobileTheme.dark ? "#ef7777" : "#a52d35"
                 Accessible.name: qsTr("Leave call")
                 onClicked: if (window.mobileCalls) window.mobileCalls.leave()
             }
@@ -2140,7 +2140,7 @@ ApplicationWindow {
                     icon.source: Qt.resolvedUrl("icons/down.svg")
                     icon.width: 24
                     icon.height: 24
-                    icon.color: MobileTheme.primaryText
+                    icon.color: latestButton.down ? MobileTheme.accentText : MobileTheme.primaryText
                     Accessible.name: qsTr("Go to unread or latest message")
                     background: Rectangle {
                         radius: width / 2
@@ -2167,7 +2167,7 @@ ApplicationWindow {
                             text: history.listModel.unreadCount > 999 ? "999+" : String(history.listModel.unreadCount)
                             font.pixelSize: 12
                             font.bold: true
-                            color: MobileTheme.primaryText
+                            color: MobileTheme.accentText
                         }
                     }
                 }

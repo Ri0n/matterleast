@@ -117,9 +117,9 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT),
         {{"objectName", "appearanceColorScheme"}, {"preview", true},
          {"choices", QVariantList{
-            QVariantMap{{"title", features.desktop ? tr("System") : tr("Default (dark)")}, {"value", QStringLiteral("default")}},
-            QVariantMap{{"title", tr("Light")}, {"value", QStringLiteral("light")}},
-            QVariantMap{{"title", tr("Dark")}, {"value", QStringLiteral("dark")}}}}});
+            QVariantMap{{"title", features.desktop ? tr(QT_TRANSLATE_NOOP("ApplicationSettings", "System")) : tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Default (dark)"))}, {"value", QStringLiteral("default")}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Light"))}, {"value", QStringLiteral("light")}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Dark"))}, {"value", QStringLiteral("dark")}}}}});
     section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Fonts"));
     add(CHAT_FONT, QT_TRANSLATE_NOOP("ApplicationSettings", "Chat"), "font", QString(),
         {{"objectName", "chat"}, {"preview", true},
