@@ -889,22 +889,54 @@ void PostWidget::paintEvent(QPaintEvent* event)
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         const QColor fill = bubbleOutgoing() ? bubbleOutgoingColor_ : bubbleIncomingColor_;
-        const QRectF bubble = QRectF(ui->postBody->geometry()).adjusted(0, 0, -1, -1);
+        const QColor text = palette().color(QPalette::Text);
+        const auto drawSurface = [&](const QPainterPath& path, const QColor& surface) {
+            // A thin tone-matched outline keeps near-white surfaces distinct.
+            // Two translucent offset fills give a shallow shadow without a
+            // QGraphicsEffect, intermediate pixmap or per-row blur.
+            const bool light = surface.lightnessF() > 0.5;
+            QColor shadow(Qt::black);
+            shadow.setAlpha(light ? 12 : 18);
+            painter.fillPath(path.translated(0, 2), shadow);
+            shadow.setAlpha(light ? 20 : 24);
+            painter.fillPath(path.translated(0, 1), shadow);
+            const qreal amount = light ? 0.17 : 0.12;
+            const QColor border = QColor::fromRgbF(
+                surface.redF() * (1 - amount) + text.redF() * amount,
+                surface.greenF() * (1 - amount) + text.greenF() * amount,
+                surface.blueF() * (1 - amount) + text.blueF() * amount);
+            painter.setPen(QPen(border, 1.0));
+            painter.setBrush(surface);
+            painter.drawPath(path);
+        };
+        const QRectF bubble = QRectF(ui->postBody->geometry()).adjusted(0.5, 0.5, -0.5, -0.5);
         if (!bubble.isEmpty()) {
             QPainterPath path;
-            path.setFillRule(Qt::WindingFill);
             const qreal radius = std::min({10.0, bubble.width() / 2, bubble.height() / 2});
-            path.addRoundedRect(bubble, radius, radius);
-            path.addRect(QRectF(bubbleOutgoing() ? bubble.right() - radius : bubble.left(),
-                                bubble.top(), radius, radius));
-            painter.fillPath(path, fill);
+            const qreal left = bubbleOutgoing() ? radius : 0;
+            const qreal right = bubbleOutgoing() ? 0 : radius;
+            // Trace one closed outline so the square avatar-side corner
+            // does not introduce an internal seam when stroking the path.
+            path.moveTo(bubble.left() + left, bubble.top());
+            path.lineTo(bubble.right() - right, bubble.top());
+            if (right > 0)
+                path.quadTo(bubble.topRight(), QPointF(bubble.right(), bubble.top() + right));
+            path.lineTo(bubble.right(), bubble.bottom() - radius);
+            path.quadTo(bubble.bottomRight(), QPointF(bubble.right() - radius, bubble.bottom()));
+            path.lineTo(bubble.left() + radius, bubble.bottom());
+            path.quadTo(bubble.bottomLeft(), QPointF(bubble.left(), bubble.bottom() - radius));
+            path.lineTo(bubble.left(), bubble.top() + left);
+            if (left > 0)
+                path.quadTo(bubble.topLeft(), QPointF(bubble.left() + left, bubble.top()));
+            path.closeSubpath();
+            drawSurface(path, fill);
         }
         if (dayBoundaryLabel_ && !dayBoundaryWidget_->isHidden()) {
             const QRectF date(dayBoundaryLabel_->mapTo(this, QPoint(0, 0)),
                               dayBoundaryLabel_->size());
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(bubbleIncomingColor_);
-            painter.drawRoundedRect(date, 8, 8);
+            QPainterPath path;
+            path.addRoundedRect(date.adjusted(0.5, 0.5, -0.5, -0.5), 8, 8);
+            drawSurface(path, bubbleIncomingColor_);
         }
     }
     if (!wholeMessageSelected_
