@@ -69,6 +69,7 @@
 #include "MessageContentWidget.h"
 #include "ForwardPostDialog.h"
 #include "Settings.h"
+#include "graphics/AppearancePalette.h"
 #include "MessageFormatter.h"
 #include "PostPermalinkService.h"
 #include "PostForwardPolicy.h"
@@ -660,6 +661,9 @@ PostWidget::PostWidget(Account& account,
     connect(theme, &MLOptionObject::changed, presentationConnections_,
             [this](const QVariant& value) { applyChatTheme(value.toString()); });
     applyChatTheme(theme->value().toString());
+    auto* scheme = MLOptions::instance()->optionObject<QString>(APPEARANCE_SCHEME, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
+    connect(scheme, &MLOptionObject::changed, presentationConnections_, [this] { refreshBubbleColors(); });
+    refreshBubbleColors();
 }
 
 Account* PostWidget::account() const
@@ -808,6 +812,7 @@ void PostWidget::changeEvent(QEvent* event)
         return;
     }
 
+    refreshBubbleColors();
     updateAuthorAvatar();
     updateAuthorNameColor(ui->authorName, post.isOwnPost(), palette());
     updateHoverActionsPalette();
@@ -889,13 +894,7 @@ void PostWidget::paintEvent(QPaintEvent* event)
     if (bubbleTheme_) {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
-        const QColor base = palette().color(QPalette::Base);
-        const QColor tint = palette().color(bubbleOutgoing() ? QPalette::Highlight : QPalette::Text);
-        const qreal amount = bubbleOutgoing() ? 0.20 : 0.055;
-        const QColor fill = QColor::fromRgbF(
-            base.redF() * (1 - amount) + tint.redF() * amount,
-            base.greenF() * (1 - amount) + tint.greenF() * amount,
-            base.blueF() * (1 - amount) + tint.blueF() * amount);
+        const QColor fill = bubbleOutgoing() ? bubbleOutgoingColor_ : bubbleIncomingColor_;
         const QRectF bubble = QRectF(ui->postBody->geometry()).adjusted(0, 0, -1, -1);
         if (!bubble.isEmpty()) {
             QPainterPath path;
@@ -910,7 +909,7 @@ void PostWidget::paintEvent(QPaintEvent* event)
             const QRectF date(dayBoundaryLabel_->mapTo(this, QPoint(0, 0)),
                               dayBoundaryLabel_->size());
             painter.setPen(Qt::NoPen);
-            painter.setBrush(palette().color(QPalette::Base));
+            painter.setBrush(bubbleIncomingColor_);
             painter.drawRoundedRect(date, 8, 8);
         }
     }
@@ -1068,6 +1067,27 @@ void PostWidget::applyChatTheme(const QString& theme)
     positionHoverActions();
     update();
     emit dimensionsChanged();
+}
+
+void PostWidget::refreshBubbleColors()
+{
+    const QString scheme = MLOptions::instance()->value<QString>(
+        APPEARANCE_SCHEME, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
+    if (AppearancePalette::isManualScheme(scheme)) {
+        const auto chat = AppearancePalette::forScheme(scheme).chat;
+        bubbleIncomingColor_ = chat.incoming;
+        bubbleOutgoingColor_ = chat.outgoing;
+    } else {
+        const QColor base = palette().color(QPalette::Base);
+        const auto mix = [base](const QColor& tint, qreal amount) {
+            return QColor::fromRgbF(base.redF() * (1 - amount) + tint.redF() * amount,
+                base.greenF() * (1 - amount) + tint.greenF() * amount,
+                base.blueF() * (1 - amount) + tint.blueF() * amount);
+        };
+        bubbleIncomingColor_ = mix(palette().color(QPalette::Text), 0.055);
+        bubbleOutgoingColor_ = mix(palette().color(QPalette::Highlight), 0.20);
+    }
+    update();
 }
 
 bool PostWidget::bubbleOutgoing() const
