@@ -614,19 +614,21 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
-            metadataOwner.setImagePreviewsVisible(previewPost, false);
+            auto* previewSetting = Mattermost::MLOptions::instance()->optionObject<bool>(DOWNLOAD_IMAGE_PREVIEWS, DOWNLOAD_IMAGE_PREVIEWS_DEFAULT);
+            const auto savedPreviewSetting = previewSetting->value();
+            previewSetting->setValue(false);
             if (!waitFor([&] {
                 auto* item = qobject_cast<QQuickItem*>(smokeBubble.get());
                 return !smokeBubble->property("imagePreviewsVisible").toBool()
                     && !findVisual(item, QStringLiteral("imagePreviewTile"))
                     && findVisual(item, QStringLiteral("hiddenImageFile"))
-                    && findVisual(item, QStringLiteral("videoPreviewTile"));
-            }) || !otherOwner.imagePreviewsVisible(previewPost, true)) {
+                    && !findVisual(item, QStringLiteral("videoPreviewTile"));
+            })) {
                 qWarning("Image preview smoke: hidden images still have preview delegates or cross-account state");
                 app.exit(1);
                 return;
             }
-            metadataOwner.setImagePreviewsVisible(previewPost, true);
+            previewSetting->setValue(true);
             if (!waitFor([&] {
                 return findVisual(qobject_cast<QQuickItem*>(smokeBubble.get()), QStringLiteral("imagePreviewTile"));
             })) {
@@ -634,6 +636,9 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            // The audio delegate is recreated when the global policy changes.
+            audio = findVisual(qobject_cast<QQuickItem*>(smokeBubble.get()), QStringLiteral("inlineAudioPlayer"));
+            if (!audio) { app.exit(1); return; }
             const auto voiceId = QStringLiteral("voice-smoke");
             metadataOwner.updateMediaMetadata(voiceId, {{QStringLiteral("durationMs"), 24000}});
             metadataOwner.updateMediaMetadata(QStringLiteral("other-voice"), {{QStringLiteral("durationMs"), 17000}});
