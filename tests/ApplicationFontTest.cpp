@@ -1,6 +1,6 @@
 #include <QtTest>
 #include <QLabel>
-#include <QGroupBox>
+#include <QComboBox>
 #include <QStyle>
 #include <QScrollArea>
 #include <QLayout>
@@ -133,6 +133,12 @@ private slots:
         const auto lightKey = QString::fromLatin1(APPEARANCE_SYSTEM_LIGHT_SCHEME);
         const auto darkKey = QString::fromLatin1(APPEARANCE_SYSTEM_DARK_SCHEME);
         const auto schemeKey = QString::fromLatin1(APPEARANCE_SCHEME);
+        std::unique_ptr<QWidget> editor(SettingsForm::renderWidgets(*form, QStringLiteral("appearance")));
+        auto* lightCombo = editor->findChild<QComboBox*>(QStringLiteral("systemLightScheme"));
+        auto* darkCombo = editor->findChild<QComboBox*>(QStringLiteral("systemDarkScheme"));
+        QVERIFY(lightCombo && darkCombo);
+        QVERIFY(!lightCombo->isHidden());
+        QVERIFY(!darkCombo->isHidden());
         QVERIFY(form->enabled(lightKey));
         QVERIFY(form->enabled(darkKey));
         QVERIFY(form->setValue(lightKey, QStringLiteral("lavender")));
@@ -143,7 +149,11 @@ private slots:
         QVERIFY(form->setValue(schemeKey, QStringLiteral("forest")));
         QVERIFY(!form->enabled(lightKey));
         QVERIFY(!form->enabled(darkKey));
+        QVERIFY(lightCombo->isHidden());
+        QVERIFY(darkCombo->isHidden());
         QVERIFY(form->setValue(schemeKey, system));
+        QVERIFY(!lightCombo->isHidden());
+        QVERIFY(!darkCombo->isHidden());
         QCOMPARE(form->values().value(lightKey).toString(), QStringLiteral("lavender"));
         QCOMPARE(form->values().value(darkKey).toString(), QStringLiteral("twilight"));
         QVERIFY(form->discard());
@@ -211,9 +221,7 @@ private slots:
         verify();
         scroll.resize(760, 620);
         verify();
-        auto* group = editor->findChild<QGroupBox*>();
-        QVERIFY(group);
-        QTRY_VERIFY(group->height() < editor->height() / 2);
+        QTRY_VERIFY(help2->mapTo(editor, QPoint()).y() + help2->height() < editor->height() / 2);
         auto font = editor->font();
         font.setPointSize(18);
         editor->setFont(font);
