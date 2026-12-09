@@ -119,7 +119,13 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
          {"choices", QVariantList{
             QVariantMap{{"title", features.desktop ? tr(QT_TRANSLATE_NOOP("ApplicationSettings", "System")) : tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Default (dark)"))}, {"value", QStringLiteral("default")}},
             QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Light"))}, {"value", QStringLiteral("light")}},
-            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Dark"))}, {"value", QStringLiteral("dark")}}}}});
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Dark"))}, {"value", QStringLiteral("dark")}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Nordic"))}, {"value", QStringLiteral("nordic")}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Forest"))}, {"value", QStringLiteral("forest")}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Twilight"))}, {"value", QStringLiteral("twilight")}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Lagoon"))}, {"value", QStringLiteral("lagoon")}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Sandstone"))}, {"value", QStringLiteral("sandstone")}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Lavender"))}, {"value", QStringLiteral("lavender")}}}}}});
     if (features.desktop) {
         add(CHAT_THEME, QT_TRANSLATE_NOOP("ApplicationSettings", "Chat theme"), "choice",
             QString::fromLatin1(CHAT_THEME_DEFAULT),
