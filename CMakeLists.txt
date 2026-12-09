@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 
 set(MATTERLEAST_VERSION "" CACHE STRING "MatterLeast version override (for example 1.0 or v1.0)")
 set(MATTERLEAST_DEBIAN_EXTRA_DEPENDS "" CACHE STRING "Additional Debian runtime dependencies")
+set(MATTERLEAST_EXTRA_CA_CERTIFICATES "" CACHE STRING "Additional trusted CA certificate files (PEM or DER; semicolon-separated)")
 set(version "")
 
 if(MATTERLEAST_VERSION)
@@ -541,6 +542,12 @@ endif()
 foreach(subsystem IN ITEMS application config crypto chat-area notifications plugins reactions)
     add_subdirectory(sources/${subsystem})
 endforeach()
+
+include(cmake/MatterLeastExtraCa.cmake)
+matterleast_embed_extra_ca(matterleast-core ${MATTERLEAST_EXTRA_CA_CERTIFICATES})
+if(BUILD_TESTING AND NOT ANDROID)
+    add_subdirectory(tests/extra-ca)
+endif()
 
 if(MATTERLEAST_BUILD_QUICK_FRONTEND)
     add_subdirectory(sources/graphics)

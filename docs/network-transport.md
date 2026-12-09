@@ -285,3 +285,28 @@ prevent stale pointers and incorrect active-request accounting.
 ### Sign-in diagnostics
 
 Capture login failure summary and bounded diagnostic details before the Account retires the pending Backend. Widgets and Quick consume the same classification; HTTP response codes do not by themselves change saved-token retry policy. TLS verification errors are recorded without bypassing certificate verification. Diagnostic text includes Qt error identifiers and recognized API error fields, never request/response dumps or authentication headers; supplied credentials are redacted. Durable unverified account configuration is a separate follow-up.
+
+## Bundled trust anchors for private deployments
+
+Set the CMake cache string `MATTERLEAST_EXTRA_CA_CERTIFICATES` to a semicolon-separated
+list of public certificate files (PEM, including bundles, or DER). Paths are
+absolute or relative to the source root. The build stages numbered copies into
+Qt resources; configure fails on missing or empty inputs and changes to those
+files trigger reconfiguration. No files are required on the deployed device.
+Never include private keys.
+
+The shared runtime installs these anchors before starting plugins or accounts;
+the Android cold-call verifier does so separately in its own Qt process.
+Existing default and enumerated system CAs are preserved and duplicates removed
+from the additions. Explicit CA configuration disables Qt's lazy root loading,
+so a custom build takes a snapshot of Qt's enumerated system CA list at startup.
+Malformed resources are logged and the default trust configuration remains
+unchanged (no partial installation). An empty build option leaves Qt's normal
+trust behavior untouched. Hostname, expiry and certificate-chain verification
+are not bypassed. Added anchors are trusted process-wide, not just for one
+account or domain.
+
+This covers Qt Network (including HTTPS and WSS). Android's local WebRTC WebView
+uses bundled assets and DTLS fingerprint verification; its trust settings are
+unchanged. TURN over TLS, external browsers, and other independent TLS stacks
+are outside this option's scope.

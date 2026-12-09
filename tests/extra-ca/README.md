@@ -1,0 +1,1 @@
+The certificates and leaf private key in this directory are synthetic loopback TLS test fixtures only. The CA signing key was discarded. Never use these certificates or key for deployment. The test leaf is valid for localhost only (2020–2045).
