@@ -859,6 +859,7 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            storage.eraseTeam(QStringLiteral("sidebar-smoke-team"));
             controller.setQueueMode(1);
             auto* queue = window->findChild<QQuickItem*>(QStringLiteral("mobileQueuePage"));
             auto* queueList = queue ? queue->findChild<QQuickItem*>(QStringLiteral("mobileQueueList")) : nullptr;
