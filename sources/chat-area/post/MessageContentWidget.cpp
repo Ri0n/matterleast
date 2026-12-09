@@ -334,8 +334,9 @@ public:
             // and its resources; restore the wrapping width before returning.
             auto* doc = document();
             const qreal oldWidth = doc->textWidth();
-            doc->setTextWidth(760);
-            naturalWidth_ = std::min(760, static_cast<int>(std::ceil(doc->idealWidth())));
+            const int limit = MessageContentWidget::bubbleTextWidth(doc->defaultFont());
+            doc->setTextWidth(limit);
+            naturalWidth_ = std::min(limit, static_cast<int>(std::ceil(doc->idealWidth())));
             doc->setTextWidth(oldWidth);
         }
         return naturalWidth_;
@@ -1064,6 +1065,13 @@ QString MessageContentWidget::selectedText() const
     return selections.join(QLatin1Char('\n'));
 }
 
+int MessageContentWidget::bubbleTextWidth(const QFont& font)
+{
+    constexpr int maxTextColumns = 60;
+    return std::max(1, static_cast<int>(std::ceil(
+        QFontMetricsF(font).averageCharWidth() * maxTextColumns)));
+}
+
 int MessageContentWidget::bubbleWidthHint() const
 {
     int width = 0;
@@ -1072,7 +1080,7 @@ int MessageContentWidget::bubbleWidthHint() const
         if (auto* prose = dynamic_cast<WrappedRichText*>(widget))
             width = std::max(width, prose->bubbleWidthHint());
         else if (widget)
-            width = std::max(width, 480); // Quotes and fenced code need usable space.
+            width = std::max(width, bubbleTextWidth(font())); // Quotes and code use the full text width.
     }
     return width;
 }
