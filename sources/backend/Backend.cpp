@@ -246,8 +246,10 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
     _webSocketRetryTimer.setSingleShot(true);
     connect(&_webSocketRetryTimer, &QTimer::timeout, this, [this] {
         if (isLoggedIn && webSocketConnectionState()
-                == WebSocketConnector::ConnectionState::WaitingForReconnect)
+                == WebSocketConnector::ConnectionState::WaitingForReconnect) {
+            LOG_DEBUG("WebSocket retry timer expired");
             retryWebSocketConnectionNow();
+        }
     });
     _typingClock.start();
     connect(&webSocketConnector, &WebSocketConnector::onConnect, this,
@@ -583,17 +585,20 @@ void Backend::scheduleWebSocketRetry()
 {
     if (!isLoggedIn || _webSocketRetryTimer.isActive())
         return;
-    const int failures = ++_webSocketRetryFailures;
+    const int failures = _webSocketRetryFailures = qMin(_webSocketRetryFailures + 1, 6);
     const int delay = failures == 1 ? 1500 : failures == 2 ? 4000
         : qMin(120000, 15000 * (1 << qBound(0, failures - 3, 3)));
+    LOG_DEBUG("WebSocket retry scheduled in " << delay << " ms");
     _webSocketRetryTimer.start(delay);
 }
 
 void Backend::stopWebSocketRetry(bool resetFailures)
 {
     _webSocketRetryTimer.stop();
-    if (resetFailures)
+    if (resetFailures) {
         _webSocketRetryFailures = 0;
+        _webSocketNetworkHintClock.invalidate();
+    }
 }
 
 void Backend::onNetworkChanged()
@@ -608,6 +613,13 @@ void Backend::onNetworkChanged()
     if (state == WebSocketConnector::ConnectionState::Connected)
         probeWebSocketConnection();
     else if (state == WebSocketConnector::ConnectionState::WaitingForReconnect) {
+        // Connectivity notifications are hints, not proof of reachability.
+        // A burst of them must not repeatedly cancel the current backoff.
+        if (_webSocketNetworkHintClock.isValid()
+            && _webSocketNetworkHintClock.elapsed() < qMax(1500, _webSocketRetryTimer.interval()))
+            return;
+        _webSocketNetworkHintClock.start();
+        LOG_DEBUG("WebSocket retry accelerated by network change");
         HTTPConnector::restartSessionTransports(&_networkSession);
         retryWebSocketConnectionNow();
     }
@@ -615,6 +627,9 @@ void Backend::onNetworkChanged()
 
 void Backend::retryWebSocketConnectionNow()
 {
+    if (!isLoggedIn || webSocketConnectionState()
+            != WebSocketConnector::ConnectionState::WaitingForReconnect)
+        return;
     stopWebSocketRetry(false);
     webSocketConnector.reconnectNow();
 }

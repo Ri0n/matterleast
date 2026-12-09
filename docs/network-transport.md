@@ -285,3 +285,14 @@ prevent stale pointers and incorrect active-request accounting.
 ### Sign-in diagnostics
 
 Capture login failure summary and bounded diagnostic details before the Account retires the pending Backend. Widgets and Quick consume the same classification; HTTP response codes do not by themselves change saved-token retry policy. TLS verification errors are recorded without bypassing certificate verification. Diagnostic text includes Qt error identifiers and recognized API error fields, never request/response dumps or authentication headers; supplied credentials are redacted. Durable unverified account configuration is a separate follow-up.
+
+## WebSocket reconnect pacing
+
+Backend owns the per-account retry timer (1.5, 4, 15, 30, 60 and then
+120 seconds). A platform connectivity hint or foreground resume may accelerate
+one retry. Further hints inside the current backoff interval cannot repeatedly
+restart HTTP transports or cancel that timer; only a verified WebSocket
+connection or session teardown resets the retry history. A connectivity hint
+is not proof that a particular server is reachable. The shared AccountManager
+subscribes to Qt network changes; the Quick frontend must not subscribe again.
+Logs distinguish scheduled retries, expired timers and accelerated retries.

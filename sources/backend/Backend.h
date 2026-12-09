@@ -518,6 +518,7 @@ private:
     quint64 _savedLoginGeneration = 0;
     int _savedLoginFailures = 0;
     QTimer _webSocketRetryTimer;
+    QElapsedTimer _webSocketNetworkHintClock;
     int _webSocketRetryFailures = 0;
     QTimer 							timeoutTimer;
     bool							isLoggedIn;
