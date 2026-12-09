@@ -186,8 +186,7 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
     // the parent timeline.
     ui->titleLabel->setTextFormat(Qt::RichText);
     ui->titleLabel->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
-    ui->titleLabel->setText(QStringLiteral("<a href=\"channel\">%1</a>")
-                                .arg(channel.display_name.toHtmlEscaped()));
+    refreshHeaderAppearance();
     ui->titleLabel->installEventFilter(this);
     connect(ui->titleLabel, &QLabel::linkActivated, this,
             [this](const QString&) {
@@ -602,6 +601,20 @@ void ChatArea::refreshCallButton()
     const QString icon = current ? QStringLiteral(":/icons/call-end")
                                  : QStringLiteral(":/icons/call-start");
     chatCallButton->setIcon(IconUtils::symbolicIcon(icon));
+}
+
+void ChatArea::refreshHeaderAppearance()
+{
+    if (!ui)
+        return;
+    if (isThread) {
+        // Refresh the rich-text link itself rather than only its QWidget.
+        const QString color = QApplication::palette().color(QPalette::Link).name();
+        ui->titleLabel->setText(QStringLiteral("<a href=\"channel\" style=\"color:%1\">%2</a>")
+                                   .arg(color, channel.display_name.toHtmlEscaped()));
+    }
+    ui->statusLabel->refreshPalette();
+    refreshHeaderActionIcons();
 }
 
 void ChatArea::refreshHeaderActionIcons()
