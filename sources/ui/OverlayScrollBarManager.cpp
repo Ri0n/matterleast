@@ -314,6 +314,7 @@ struct OverlayScrollBarManager::State {
     bool verticalEnabled = false;
     bool horizontalEnabled = false;
     bool cursorInside = false;
+    bool paletteRefreshPending = false;
 };
 
 void OverlayScrollBarManager::install(QApplication& application)
@@ -709,10 +710,10 @@ void OverlayScrollBarManager::updatePalette(State& state)
     handle.setAlpha(darkBackground ? 185 : 160);
 
     const QString styleSheet = overlayStyleSheet(handle);
-    if (state.overlayVertical) {
+    if (state.overlayVertical && state.overlayVertical->styleSheet() != styleSheet) {
         state.overlayVertical->setStyleSheet(styleSheet);
     }
-    if (state.overlayHorizontal) {
+    if (state.overlayHorizontal && state.overlayHorizontal->styleSheet() != styleSheet) {
         state.overlayHorizontal->setStyleSheet(styleSheet);
     }
 }
@@ -832,8 +833,7 @@ bool OverlayScrollBarManager::eventFilter(QObject* watched, QEvent* event)
             case QEvent::PaletteChange:
             case QEvent::ApplicationPaletteChange:
             case QEvent::StyleChange:
-                updatePalette(state);
-                layout(state);
+                // Handled below together with viewport palette changes.
                 break;
             case QEvent::FontChange:
                 if (state.scrollToStartButton) {
@@ -886,6 +886,20 @@ bool OverlayScrollBarManager::eventFilter(QObject* watched, QEvent* event)
             || (state->area && widget == state->area->viewport());
 
         switch (event->type()) {
+        case QEvent::PaletteChange:
+        case QEvent::ApplicationPaletteChange:
+        case QEvent::StyleChange:
+            if (areaBoundary && !state->paletteRefreshPending) {
+                state->paletteRefreshPending = true;
+                // The area can receive its palette event before the viewport.
+                // Read the final viewport background after propagation.
+                QTimer::singleShot(0, state->area, [this, state] {
+                    state->paletteRefreshPending = false;
+                    updatePalette(*state);
+                    layout(*state);
+                });
+            }
+            break;
         case QEvent::MouseButtonPress:
         case QEvent::MouseButtonRelease:
         case QEvent::MouseButtonDblClick:
