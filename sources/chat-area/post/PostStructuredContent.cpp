@@ -156,13 +156,14 @@ QWidget* createBlocksFallback(PostWidget& postWidget, const QJsonValue& blocks)
     return frame;
 }
 
-void clearStructuredWidgets(PostWidget& postWidget, QVBoxLayout& layout)
+void clearStructuredWidgets(QVBoxLayout& layout)
 {
-    const auto existing = postWidget.findChildren<QWidget*>(
-        QString::fromLatin1(structuredObjectName), Qt::FindDirectChildrenOnly);
-    for (QWidget* widget : existing) {
-        layout.removeWidget(widget);
-        delete widget;
+    for (int i = layout.count() - 1; i >= 0; --i) {
+        auto* widget = layout.itemAt(i)->widget();
+        if (widget && widget->objectName() == QLatin1String(structuredObjectName)) {
+            delete layout.takeAt(i);
+            delete widget;
+        }
     }
 }
 
@@ -187,7 +188,7 @@ void refreshStructuredContent(PostWidget& postWidget)
     if (!layout) {
         return;
     }
-    clearStructuredWidgets(postWidget, *layout);
+    clearStructuredWidgets(*layout);
 
     // Matterpoll also stores its definition in props.attachments. A real poll
     // has a poll_id; those attachments belong to PostPoll, not this renderer.
@@ -204,13 +205,13 @@ void refreshStructuredContent(PostWidget& postWidget)
         return;
     }
 
-    MessageContentWidget* mainContent = nullptr;
-    const auto directContents = postWidget.findChildren<MessageContentWidget*>(
-        QString(), Qt::FindDirectChildrenOnly);
-    if (!directContents.isEmpty()) {
-        mainContent = directContents.front();
+    int insertIndex = layout->count();
+    for (int i = 0; i < layout->count(); ++i) {
+        if (qobject_cast<MessageContentWidget*>(layout->itemAt(i)->widget())) {
+            insertIndex = i + 1;
+            break;
+        }
     }
-    int insertIndex = mainContent ? layout->indexOf(mainContent) + 1 : layout->count();
 
     for (const QJsonValue& attachmentValue : attachments) {
         const QJsonObject attachment = attachmentValue.toObject();
