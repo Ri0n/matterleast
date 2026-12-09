@@ -2,7 +2,7 @@
 #include "ApplicationSettings.h"
 #include "MLOptions.h"
 #include "Settings.h"
-#include "graphics/AppearancePalette.h"
+#include "options/AppearanceScheme.h"
 
 #include "backend/emoji/EmojiDefs.h"
 #include <QCoreApplication>
@@ -138,7 +138,7 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         QVariantList lightSchemes{nativeChoice}, darkSchemes{nativeChoice};
         for (const auto& choice : manualSchemes) {
             const auto id = choice.toMap().value("value").toString();
-            (AppearancePalette::isDarkScheme(id) ? darkSchemes : lightSchemes).append(choice);
+            (AppearanceScheme::isDarkScheme(id) ? darkSchemes : lightSchemes).append(choice);
         }
         const auto addSystemScheme = [&](const char* key, const char* title,
                                          const char* objectName, const QVariantList& choices) {
