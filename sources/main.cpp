@@ -75,6 +75,7 @@
 #include "diagnostics/LoggingConfiguration.h"
 #include "ui/IconUtils.h"
 #include "ui/ApplicationFont.h"
+#include "ui/ApplicationAppearance.h"
 #include "ui/OverlayScrollBarManager.h"
 #include "ui/TrayWindowController.h"
 #include "channel-tree/ChannelTree.h"
@@ -607,6 +608,7 @@ int main( int argc, char *argv[])
     if (QOperatingSystemVersion::current() < QOperatingSystemVersion::Windows11)
         QApplication::setStyle(QStringLiteral("Fusion"));
 #endif
+    Mattermost::initializeApplicationAppearance(app);
     Mattermost::initializeApplicationFont(app);
 #ifdef MATTERLEAST_BUILD_ID
     // Embedded at build time. The mutable current.version pointer can be

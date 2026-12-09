@@ -112,6 +112,14 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
     integer(REALTIME_FALLBACK_ACTIVITY_SECONDS, QT_TRANSLATE_NOOP("ApplicationSettings", "Other channel unread counts"), REALTIME_FALLBACK_ACTIVITY_SECONDS_DEFAULT,
         1, 86400, QT_TRANSLATE_NOOP("ApplicationSettings", " s"), {{"objectName", "fallbackActivitySeconds"}, {"description", QCoreApplication::translate("ApplicationSettings", "Only activity and membership counters are refreshed, without downloading message history.")}});
 
+    section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Colors"));
+    add(APPEARANCE_SCHEME, QT_TRANSLATE_NOOP("ApplicationSettings", "Color scheme"), "choice",
+        QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT),
+        {{"objectName", "appearanceColorScheme"}, {"preview", true},
+         {"choices", QVariantList{
+            QVariantMap{{"title", features.desktop ? tr("System") : tr("Default (dark)")}, {"value", QStringLiteral("default")}},
+            QVariantMap{{"title", tr("Light")}, {"value", QStringLiteral("light")}},
+            QVariantMap{{"title", tr("Dark")}, {"value", QStringLiteral("dark")}}}}});
     section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Fonts"));
     add(CHAT_FONT, QT_TRANSLATE_NOOP("ApplicationSettings", "Chat"), "font", QString(),
         {{"objectName", "chat"}, {"preview", true},

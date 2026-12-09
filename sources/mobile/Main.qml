@@ -36,6 +36,12 @@ ApplicationWindow {
         property: "automaticImagePreviews"
         value: window.settingsForm.values["config/imagePreviews"] !== false
     }
+    Binding {
+        target: MobileTheme
+        property: "scheme"
+        value: String(window.settingsForm.values["appearance/colorScheme"] || "default")
+    }
+    readonly property bool darkAppearance: MobileTheme.dark
     width: 400
     height: 800
     visible: true
@@ -49,8 +55,8 @@ ApplicationWindow {
     palette.button: MobileTheme.surface
     palette.buttonText: MobileTheme.primaryText
     palette.highlight: MobileTheme.accent
-    palette.highlightedText: MobileTheme.primaryText
-    palette.placeholderText: MobileTheme.secondaryText
+    palette.highlightedText: MobileTheme.accentText
+    palette.placeholderText: MobileTheme.placeholderText
     palette.mid: MobileTheme.divider
     palette.dark: MobileTheme.divider
     palette.link: MobileTheme.senderText
