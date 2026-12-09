@@ -22,6 +22,8 @@ Popup {
     }
     required property var controller
     property var target: ({})
+    property var conversation: ({})
+    signal channelDetailsRequested(var details)
     property var teams: []
     property var categories: []
     readonly property var currentCategory: categories.find(item => item.current) || ({})
@@ -57,6 +59,17 @@ Popup {
     function refreshCategories() {
         categories = target.channel && team.length
             ? controller.sidebarCategoryOptions(target.account, team, target.channel) : []
+        conversation = target.channel
+            ? controller.sidebarConversationState(String(target.account), team, String(target.channel)) : ({})
+    }
+    function showChannelDetails() {
+        const details = controller.sidebarConversationState(String(target.account), team, String(target.channel))
+        if (!details.teamChannel) {
+            error = qsTr("Conversation is no longer available.")
+            return
+        }
+        close()
+        channelDetailsRequested(details)
     }
     function submit(action, value) {
         if (busy)
@@ -68,7 +81,7 @@ Popup {
                 error = qsTr("Could not save conversation sorting.")
             return
         }
-        if (!team.length && action !== "hide")
+        if (!team.length && ["hide", "copyLink", "copyReference", "toggleMute", "leaveChannel"].indexOf(action) < 0)
             return
         busy = true
         error = ""
@@ -184,12 +197,53 @@ Popup {
                     }
                 }
                 ActionRow {
+                    objectName: "sidebarCopyReferenceAction"
+                    visible: popup.menuMode && !!popup.conversation.copyReference
+                    text: qsTr("Copy reference")
+                    icon.source: "qrc:/sidebar-icons/copy.svg"
+                    onClicked: popup.submit("copyReference", "")
+                }
+                ActionRow {
+                    objectName: "sidebarCopyLinkAction"
+                    visible: popup.menuMode && !!popup.target.channel
+                    enabled: !popup.busy && !!popup.conversation.copyLink
+                    text: qsTr("Copy link to chat")
+                    icon.source: "qrc:/sidebar-icons/link.svg"
+                    onClicked: popup.submit("copyLink", "")
+                }
+                ActionRow {
+                    objectName: "sidebarChannelDetailsAction"
+                    visible: popup.menuMode && !!popup.conversation.teamChannel
+                    text: qsTr("View channel details")
+                    icon.source: "qrc:/sidebar-icons/menu-info.svg"
+                    onClicked: popup.showChannelDetails()
+                }
+                ActionRow {
+                    visible: popup.menuMode && !!popup.conversation.canFavorite
+                    text: popup.conversation.favorite ? qsTr("Remove from Favorites") : qsTr("Add to Favorites")
+                    icon.source: "qrc:/sidebar-icons/heart-filled.svg"
+                    onClicked: popup.submit("favorite", "")
+                }
+                ActionRow {
+                    visible: popup.menuMode && !!popup.conversation.connected
+                    text: popup.conversation.muted ? qsTr("Unmute conversation") : qsTr("Mute conversation")
+                    icon.source: "qrc:/sidebar-icons/bell.svg"
+                    onClicked: popup.submit("toggleMute", "")
+                }
+                ActionRow {
                     Layout.fillWidth: true
                     visible: !!popup.target.canHide && popup.mode === ""
                     enabled: !popup.busy
                     text: qsTr("Hide from Direct Messages")
                     icon.source: "qrc:/sidebar-icons/eye.svg"
                     onClicked: popup.mode = "hide"
+                }
+                ActionRow {
+                    objectName: "sidebarLeaveChannelAction"
+                    visible: popup.menuMode && !!popup.conversation.canLeave
+                    text: qsTr("Leave channel…")
+                    icon.source: "qrc:/sidebar-icons/menu-logout.svg"
+                    onClicked: popup.mode = "leaveChannel"
                 }
                 ActionRow {
                     Layout.fillWidth: true
@@ -238,18 +292,6 @@ Popup {
                     onClicked: popup.submit("removeCategory", "")
                 }
                 ActionRow {
-                    visible: popup.menuMode && !!popup.currentCategory.previous
-                    text: qsTr("Move up")
-                    icon.source: Qt.resolvedUrl("icons/up.svg")
-                    onClicked: popup.submit("channelUp", "")
-                }
-                ActionRow {
-                    visible: popup.menuMode && !!popup.currentCategory.next
-                    text: qsTr("Move down")
-                    icon.source: Qt.resolvedUrl("icons/down.svg")
-                    onClicked: popup.submit("channelDown", "")
-                }
-                ActionRow {
                     Layout.fillWidth: true
                     visible: !!popup.target.canCreateCategory && popup.mode === ""
                     enabled: !popup.busy
@@ -290,18 +332,6 @@ Popup {
                     onClicked: popup.mode = "sort"
                 }
                 ActionRow {
-                    visible: popup.menuMode && !!popup.target.category && !!popup.target.canMoveUp
-                    text: qsTr("Move up")
-                    icon.source: Qt.resolvedUrl("icons/up.svg")
-                    onClicked: popup.submit("up", "")
-                }
-                ActionRow {
-                    visible: popup.menuMode && !!popup.target.category && !!popup.target.canMoveDown
-                    text: qsTr("Move down")
-                    icon.source: Qt.resolvedUrl("icons/down.svg")
-                    onClicked: popup.submit("down", "")
-                }
-                ActionRow {
                     Layout.fillWidth: true
                     visible: !!popup.target.custom && popup.mode === ""
                     enabled: !popup.busy
@@ -331,17 +361,18 @@ Popup {
                 }
                 Label {
                     Layout.fillWidth: true
-                    visible: ["delete", "read", "hide", "leaveTeam"].indexOf(popup.mode) >= 0
+                    visible: ["delete", "read", "hide", "leaveTeam", "leaveChannel"].indexOf(popup.mode) >= 0
                     text: popup.mode === "delete" ? qsTr("Delete this category? Conversations return to their default categories.")
                         : popup.mode === "hide" ? qsTr("Hide this conversation from Direct Messages? Unread conversations, Favorites and custom categories retain their existing visibility. New messages can bring it back.")
                         : popup.mode === "leaveTeam" ? qsTr("Leave this team and its channels?")
+                        : popup.mode === "leaveChannel" ? qsTr("Leave this channel? You will no longer receive its messages.")
                         : qsTr("Mark every conversation in this category as read?")
                     wrapMode: Text.Wrap
                 }
                 Button {
                     Layout.fillWidth: true
                     visible: popup.mode.length > 0 && popup.mode !== "sort" && popup.mode !== "move"
-                    enabled: !popup.busy && (["delete", "read", "hide", "leaveTeam"].indexOf(popup.mode) >= 0
+                    enabled: !popup.busy && (["delete", "read", "hide", "leaveTeam", "leaveChannel"].indexOf(popup.mode) >= 0
                         || nameField.text.trim().length > 0)
                     text: qsTr("Confirm")
                     onClicked: popup.submit(popup.mode, nameField.text)

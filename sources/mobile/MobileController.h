@@ -249,6 +249,8 @@ public:
     Q_INVOKABLE void setConversationSearch(const QString& term);
     Q_INVOKABLE void setCategoryCollapsed(const QModelIndex& index, bool collapsed);
     Q_INVOKABLE QVariantMap sidebarCategoryTarget(const QModelIndex& index) const;
+    Q_INVOKABLE QVariantMap sidebarConversationState(const QString& account, const QString& team,
+                                                   const QString& channel) const;
     Q_INVOKABLE bool setMergedDirectSorting(const QString& view, const QString& sorting);
     Q_INVOKABLE QVariantList sidebarCategoryTeams(const QString& account, const QString& channel) const;
     Q_INVOKABLE QVariantList sidebarCategoryOptions(const QString& account, const QString& team,
@@ -341,7 +343,6 @@ private:
     void bindAccount(Account* account);
     void selectAccount(const QString& id);
     bool conversationRequestCurrent(const Backend* session, const QString& context) const;
-    QStringList sidebarManualChannelOrder(const Account& owner, const SidebarCategory& category) const;
     bool sidebarRequestCurrent(const Account* owner, const Backend* session, const QString& view) const;
     void bindServerUi();
     QString serverActionContext() const;

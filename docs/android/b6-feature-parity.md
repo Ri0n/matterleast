@@ -13,7 +13,7 @@ B6.3 optional ACP/MCP, spellcheck and integrations only after feasibility and pr
 | Capability | Status |
 | --- | --- |
 | Profiles, presence, custom status / server recent statuses | Implemented, device acceptance pending |
-| Sidebar category create/rename/delete/mute/read/sort/reorder/move | Implemented, including manual per-channel up/down and return to default; touch drag still open |
+| Sidebar category create/rename/delete/mute/read/sort/reorder/move | Implemented, including drag-and-drop reordering and return to default; positional menu shortcuts removed |
 | Public team discovery/join | Implemented with shared paginated public directory and failure reporting |
 | Group DM conversion | Implemented using canonical live channel reconciliation |
 | Structured attachment and blocks rendering | Shared desktop/core projection; plain button actions, not select/dynamic actions |
@@ -242,3 +242,9 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
   updates and zero/filtered badges. CI and physical-device acceptance pending.
 
 - #539 settings/menu parity: full-safe-area Settings popup with a section list, one scrollable page, shared Form transaction and nested Back. Keep the chat/sidebar mounted. All native permission and download-folder actions are inside the scrollable body. Conversation header now matches desktop channel/thread/DM/GM distinctions for copy reference, scoped search, browser link, mute, favorite, categories, profile, topic, leave and conversion; reuse the existing ConversationReference browser route for both frontends. Native calls are restricted to DM/GM or the actual active call destination; unrelated active calls disable starting another. Poll requires a known team context. Existing channel details and category operations remain authoritative. Missing mobile channel properties editor, category creation from a conversation, direct member invitation shortcut and additional settings consumers remain follow-up work. CI and visual acceptance pending.
+
+- Sidebar conversation menu follow-up: the row overflow previously exposed only category operations despite the header parity work. Resolve account/team/channel against the visible account catalog without opening a chat; use ConversationReference for both clipboard formats, existing ConversationsManager for favorites and mute, and Backend::leaveChannel with explicit confirmation and session/view fencing. Only the matching active chat may close after a successful leave. Channel information uses the existing details popup in read-only snapshot mode, not the active chat's mutation context. DM/GM do not offer channel leave; teamless direct conversations need a team for a browser link. Member directory, profile, search and properties actions still need independent sidebar routing. Extended the existing Quick smoke with semantic-target checks; CI and device acceptance pending.
+
+- Remove the redundant Move up/Move down entries for channels and categories now that touch drag-and-drop is available. Remove their controller-only actions, adjacent-row scans and menu metadata; retain dropBefore/dropAfter/dropInto and shared ConversationsManager reorder transactions, category selection and sorting. No desktop change. CI pending.
+
+- Android Gradle cache v2: separate Debug and Release keys, with same-variant restore and the existing v1 cache as a migration seed. Release lint introduced additional Maven dependencies; the old exact-hit cache could not retain them. PR cache writes are scoped to the PR merge ref; master populates its own variant cache after merge. First successful resolution still requires Maven availability. CI pending.
