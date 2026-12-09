@@ -5,6 +5,7 @@
 #include <QEvent>
 #include <QFontMetrics>
 #include <QFrame>
+#include <QPropertyAnimation>
 #include <QPushButton>
 #include <QImage>
 #include <QLabel>
@@ -109,7 +110,17 @@ private slots:
         row->setHovered(true, true);
         auto* bar = list.viewport()->findChild<QFrame*>(QStringLiteral("postHoverActions"));
         QVERIFY(bar && bar->isVisible());
+        QPropertyAnimation* fade = nullptr;
+        for (auto* animation : list.findChildren<QPropertyAnimation*>()) {
+            if (animation->targetObject() == bar->graphicsEffect()) {
+                fade = animation;
+                break;
+            }
+        }
+        QVERIFY(fade);
+        QSignalSpy fadeStates(fade, &QPropertyAnimation::stateChanged);
         QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 4000);
+        QVERIFY(!fadeStates.isEmpty()); // Idle expiry uses the normal fade.
         // The same row can be reactivated without a fresh Enter event.
         QEvent enter(QEvent::Enter);
         QCoreApplication::sendEvent(row, &enter);
@@ -122,6 +133,9 @@ private slots:
                               Qt::NoButton, Qt::NoButton, Qt::NoModifier);
             QCoreApplication::sendEvent(receiver, &event);
         };
+        // An initial movement in a gap must not consume the recovery state.
+        move(list.viewport(), QPoint(440, 280));
+        QVERIFY(!bar->isVisible());
         move(row, QPoint(75, 70));
         QTRY_VERIFY(bar->isVisible());
         QTest::qWait(1800);
@@ -132,6 +146,20 @@ private slots:
         QWidget unrelated;
         move(&unrelated, QPoint(1, 1));
         QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 2000);
+
+        // Repeat with motion delivered by a child, not the row itself.
+        auto* body = row->findChild<QWidget*>(QStringLiteral("postBody"));
+        QVERIFY(body);
+        move(body, body->rect().center());
+        QTRY_VERIFY(bar->isVisible());
+
+        // A normal Leave fade must also be recoverable without another Enter.
+        QCursor::setPos(list.viewport()->mapToGlobal(QPoint(440, 280)));
+        QEvent leave(QEvent::Leave);
+        QCoreApplication::sendEvent(bar, &leave);
+        QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 1000);
+        move(body, body->rect().center());
+        QTRY_VERIFY(bar->isVisible());
     }
 
     void oneFloatingToolbarFollowsTheHoveredPost()

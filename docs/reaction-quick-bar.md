@@ -293,6 +293,9 @@ observes mouse input once; the desktop post router scopes it to the receiving
 list. Native system idle time and global cursor position are not evidence of
 chat hover (especially on Wayland). Motion restores an expired hover session
 even without a fresh row Enter; synthetic Enter alone cannot revive it.
+Motion over empty space does not consume recovery; motion over the fading bar
+can restore its owner. Normal Leave and idle expiry both use the same opacity
+fade, but expiry bypasses the grace period and cursor containment check.
 The existing Leave handling remains the fast path. The single-shot timer is
 owned by the list, only armed while its toolbar is shown. A stationary mouse
 inside the chat also expires; input elsewhere never extends the timer.
