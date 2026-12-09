@@ -806,6 +806,40 @@ QuickLongList {
                 return;
             }
             controller.setUnreadFilters(true, true, false);
+            // Counters must be live while Channels is selected, with neither
+            // queue materialized. The same entry contributes to both tabs.
+            controller.setQueueMode(0);
+            // Repeater delegates are visual children, not necessarily QObject
+            // descendants of the window (as with inline poll options above).
+            auto* modePanel = window->findChild<QQuickItem*>(QStringLiteral("sidebarModePanel"));
+            auto* unreadBadge = findVisual(modePanel, QStringLiteral("unreadQueueBadge"));
+            auto* attentionBadge = findVisual(modePanel, QStringLiteral("attentionQueueBadge"));
+            if (!unreadBadge || !attentionBadge) {
+                qWarning("Queue badge smoke: missing tab badges");
+                app.exit(1);
+                return;
+            }
+            const auto previousUnread = controller.unreadQueueCount();
+            const auto previousAttention = controller.attentionQueueCount();
+            account->following().markPostUnread(QStringLiteral("smoke-one"), rootId, replyId, 2000);
+            if (!waitFor([&] {
+                    return controller.unreadQueueCount() == previousUnread + 1
+                        && controller.attentionQueueCount() == previousAttention + 1
+                        && unreadBadge->isVisible() && attentionBadge->isVisible();
+                }) || controller.queue()->rowCount() != 0) {
+                qWarning("Queue badge smoke: counters did not update in Channels");
+                app.exit(1);
+                return;
+            }
+            controller.setUnreadFilters(false, false, false);
+            if (controller.unreadQueueCount() != 0 || unreadBadge->isVisible()
+                || controller.attentionQueueCount() != previousAttention + 1
+                || !attentionBadge->isVisible()) {
+                qWarning("Queue badge smoke: unread filters changed the wrong counter");
+                app.exit(1);
+                return;
+            }
+            controller.setUnreadFilters(true, true, false);
             QPointer<QQuickItem> retainedQueue(queue);
             for (const int mode : {1, 2}) {
                 controller.setQueueMode(mode);

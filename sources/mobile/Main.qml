@@ -1399,14 +1399,47 @@ ApplicationWindow {
                             width: parent.width / 3
                             height: parent.height
                             text: modelData
+                            readonly property int entryCount: index === 1
+                                ? window.controller.unreadQueueCount : index === 2
+                                    ? window.controller.attentionQueueCount : 0
+                            Accessible.name: entryCount > 0
+                                ? qsTr("%1 (%2)").arg(text).arg(entryCount) : text
                             highlighted: window.controller.queueMode === index
-                            contentItem: Text {
-                                text: modeButton.text
-                                font: modeButton.font
-                                color: MobileTheme.primaryText
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                                elide: Text.ElideRight
+                            leftPadding: 4
+                            rightPadding: 4
+                            contentItem: Item {
+                                RowLayout {
+                                    anchors.centerIn: parent
+                                    width: Math.min(parent.width, implicitWidth)
+                                    spacing: 4
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: modeButton.text
+                                        font: modeButton.font
+                                        color: MobileTheme.primaryText
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        elide: Text.ElideRight
+                                    }
+                                    Rectangle {
+                                        objectName: modeButton.index === 1 ? "unreadQueueBadge"
+                                            : modeButton.index === 2 ? "attentionQueueBadge" : ""
+                                        visible: modeButton.entryCount > 0
+                                        Layout.preferredHeight: 20
+                                        Layout.preferredWidth: Math.max(20, countLabel.implicitWidth + 10)
+                                        radius: 10
+                                        color: modeButton.index === 2 ? MobileTheme.senderText : MobileTheme.accent
+                                        Text {
+                                            id: countLabel
+                                            anchors.centerIn: parent
+                                            text: modeButton.entryCount > 999 ? "999+" : String(modeButton.entryCount)
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                            color: modeButton.index === 2 ? MobileTheme.windowBackground : MobileTheme.accentText
+                                        }
+                                    }
+                                }
                             }
                             background: Rectangle {
                                 color: modeButton.highlighted || modeButton.down

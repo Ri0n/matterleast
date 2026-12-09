@@ -422,3 +422,7 @@ Start with thread tab pinning and bare-URL punctuation regression fixes; these a
 - #513 appearance follow-up: make Color scheme and Time in threads unboxed rows, group all desktop fonts including Code blocks, and keep both emoji defaults together. Gender preference (None/Male/Female) derives complete neutral/male/female families from the generated Unicode catalog, retains exact Mattermost names, collapses family entries in People browsing when preferred, and preserves explicit variants in search and the desktop long-press gender/skin grid. Quick has a temporary gender selector and emits the canonical skin-tone wire name. Emoji without a complete verified family are unchanged; no changes to received emoji or reaction identities. Existing tests extended; CI/device acceptance pending.
 
 - #514: selectable native desktop Modern/Bubble chat themes are separate from the application color scheme. Desktop-only settings and layout; keep existing QML bubbles unchanged. See [chat rendering](chat-rendering-typography.md). CI and visual acceptance pending.
+
+- B6 sidebar parity: live Unread/Attention tab counters from the shared queue
+  projections, including count-only mode for hidden queues; see B6 detail.
+  No extra polling or read-state owner. Quick smoke and device acceptance pending.

@@ -187,9 +187,18 @@ MobileController::MobileController(AccountManager& manager)
             scheduleChannels();
     };
     connect(&_sidebar, &SidebarChannelSources::accountRemoved, this, [this] { scheduleChannels(); });
-    connect(&_sidebar, &SidebarChannelSources::catalogReady, this, catalogChanged);
+    connect(&_sidebar, &SidebarChannelSources::catalogReady, this,
+        [this, catalogChanged](const QString& id) {
+            catalogChanged(id);
+            scheduleQueueRefresh();
+        });
     connect(&_sidebar, &SidebarChannelSources::categoriesChanged, this,
-        [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
+        [this, catalogChanged](const QString& id, const QString&) {
+            catalogChanged(id);
+            scheduleQueueRefresh();
+        });
+    connect(&_sidebar, &SidebarChannelSources::channelMutedChanged, this,
+        [this](const QString&, const QString&, bool) { scheduleQueueRefresh(); });
     connect(&_sidebar, &SidebarChannelSources::teamMembershipChanged, this,
         [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
     connect(&_sidebar, &SidebarChannelSources::teamLeft, this,
@@ -1097,7 +1106,10 @@ void MobileController::syncVisibleAccounts()
         _sidebar.watchAccount(*it.value());
         it.value()->conversations().setConversationSearchTerm(_conversationSearch);
     }
-    _queueSources.setAccounts(accounts);
+    if (_queueSources.accounts() != accounts) {
+        _queueSources.setAccounts(accounts);
+        scheduleQueueRefresh();
+    }
     if (desired != _visibleAccountIds) {
         const auto previous = _sidebarModel.teamRows().keys();
         for (const auto& key : previous) {
@@ -2226,14 +2238,23 @@ void MobileController::scheduleQueueRefresh()
 
 void MobileController::refreshQueue()
 {
-    if (!_queueMode || !_account) {
-        _queueSources.reconcile({});
-        return;
+    const auto unread = _account
+        ? _queueSources.projectUnread(_unreadFilters, {}, nullptr, _queueMode == 1)
+        : SidebarQueueSources::Projection{};
+    const auto attention = _account
+        ? _queueSources.projectAttention({}, nullptr, _queueMode == 2)
+        : SidebarQueueSources::Projection{};
+    if (_unreadQueueCount != unread.count || _attentionQueueCount != attention.count) {
+        _unreadQueueCount = unread.count;
+        _attentionQueueCount = attention.count;
+        emit queueCountsChanged();
     }
-    const auto projection = _queueMode == 2
-        ? _queueSources.projectAttention({}, nullptr)
-        : _queueSources.projectUnread(_unreadFilters, {}, nullptr);
-    _queueSources.reconcile(projection);
+    if (_queueMode == 1)
+        _queueSources.reconcile(unread);
+    else if (_queueMode == 2)
+        _queueSources.reconcile(attention);
+    else
+        _queueSources.reconcile({});
 }
 
 void MobileController::cancelPendingNavigation()
