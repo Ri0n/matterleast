@@ -18,6 +18,7 @@
 #include <QByteArray>
 #include <QObject>
 #include <QString>
+#include <QTimer>
 #include <QUrl>
 #include "backend/HTTPConnector.h"
 
@@ -55,12 +56,19 @@ signals:
 private:
     explicit KTalkService(Backend& backend);
     void refreshAvailability();
+    void finishMeeting(const QString& error, const QUrl& url = {});
 
     Backend& backend_;
     HTTPConnector httpConnector_;
     QString pluginId_;
     QByteArray iconData_;
     bool iconRequested_ = false;
+    Completion pendingMeeting_;
+    QTimer meetingDeadline_;
+    quint64 meetingGeneration_ = 0;
+    QString meetingChannel_, meetingRoot_;
+    QUrl eventMeetingUrl_;
+    bool meetingAccepted_ = false;
 };
 
 } // namespace Mattermost
