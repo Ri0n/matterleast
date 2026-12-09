@@ -43,6 +43,9 @@
 #include <QTextDocument>
 #include <QTemporaryFile>
 #include <QTemporaryDir>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QHostAddress>
 #include "backend/PostCacheService.h"
 #include <QDir>
 #include "backend/DraftService.h"
@@ -443,8 +446,59 @@ QuickLongList {
         return 1;
     auto* server = window->findChild<QQuickItem*>(QStringLiteral("loginServerField"));
     auto* user = window->findChild<QQuickItem*>(QStringLiteral("loginUserField"));
-    if (!server || !user)
+    auto* tokenMode = window->findChild<QQuickItem*>(QStringLiteral("loginPersonalAccessTokenCheck"));
+    auto* secret = window->findChild<QQuickItem*>(QStringLiteral("loginSecretField"));
+    auto* signIn = window->findChild<QQuickItem*>(QStringLiteral("loginSignInButton"));
+    if (!server || !user || !tokenMode || !secret || !signIn)
         return 1;
+    // Changing modes must discard the previous credential, including a
+    // temporarily revealed secret. Submit through the real QML button.
+    secret->setProperty("text", QStringLiteral("not-a-real-password"));
+    secret->setProperty("passwordVisible", true);
+    tokenMode->setProperty("checked", true);
+    if (!secret->property("text").toString().isEmpty()
+        || secret->property("passwordVisible").toBool()
+        || !secret->property("personalAccessToken").toBool())
+        return 1;
+    {
+        QTcpServer loginServer;
+        if (!loginServer.listen(QHostAddress::LocalHost))
+            return 1;
+        bool received = false, tokenRequest = false;
+        QObject::connect(&loginServer, &QTcpServer::newConnection, &loginServer, [&] {
+            while (auto* socket = loginServer.nextPendingConnection()) {
+                auto bytes = std::make_shared<QByteArray>();
+                QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket, bytes] {
+                    bytes->append(socket->readAll());
+                    if (!bytes->contains("\r\n\r\n")) return;
+                    const auto header = bytes->left(bytes->indexOf("\r\n\r\n"));
+                    const auto line = header.left(header.indexOf("\r\n"));
+                    received = true;
+                    tokenRequest = line.startsWith("GET /api/v4/users/me ")
+                        && header.contains("not-a-real-token");
+                    const QByteArray body = "{\"message\":\"Unauthorized\",\"status_code\":401}";
+                    socket->write("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\n"
+                                  "Connection: close\r\nContent-Length: "
+                                  + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                    socket->disconnectFromHost();
+                });
+            }
+        });
+        server->setProperty("text", QStringLiteral("http://127.0.0.1:%1/").arg(loginServer.serverPort()));
+        user->setProperty("text", QStringLiteral("smoke-user"));
+        secret->setProperty("text", QStringLiteral("not-a-real-token"));
+        if (!signIn->isEnabled() || !QMetaObject::invokeMethod(signIn, "clicked")
+            || !waitFor([&] { return received && !controller.busy(); })
+            || !tokenRequest || controller.hasAccounts()) {
+            qWarning("Personal access token login smoke failed");
+            return 1;
+        }
+    }
+    tokenMode->setProperty("checked", false);
+    if (!secret->property("text").toString().isEmpty()
+        || secret->property("personalAccessToken").toBool())
+        return 1;
+    window->setProperty("showLogin", false);
     // Keep the login page alive across rendered frames; vary the text
     // and viewport height as when an Android keyboard opens/closes.
     QTimer loginEdits;

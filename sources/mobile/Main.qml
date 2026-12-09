@@ -1313,18 +1313,29 @@ ApplicationWindow {
                                       | Qt.ImhNoPredictiveText
                     enabled: !window.controller.busy
                 }
+                CheckBox {
+                    id: tokenMode
+                    objectName: "loginPersonalAccessTokenCheck"
+                    width: serverField.width
+                    text: qsTr("Use personal access token")
+                    enabled: !window.controller.busy
+                    onCheckedChanged: if (passwordField) passwordField.clear()
+                }
                 Label {
-                    text: qsTr("Password")
+                    text: tokenMode.checked ? qsTr("Personal access token") : qsTr("Password")
                     font.pixelSize: 16
                 }
                 PasswordField {
                     id: passwordField
+                    objectName: "loginSecretField"
+                    personalAccessToken: tokenMode.checked
                     width: serverField.width
                     height: 52
                     font.pixelSize: 17
                     enabled: !window.controller.busy
                 }
                 Button {
+                    objectName: "loginSignInButton"
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.min(220, serverField.width)
                     height: 48
@@ -1335,7 +1346,8 @@ ApplicationWindow {
                     onClicked: {
                         // Keep the form mounted until the login callback completes.
                         window.showLogin = true
-                        window.controller.login(serverField.text, userField.text, passwordField.text)
+                        window.controller.login(serverField.text, userField.text,
+                                                passwordField.text, tokenMode.checked)
                     }
                 }
                 BusyIndicator {

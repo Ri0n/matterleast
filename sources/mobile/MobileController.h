@@ -228,7 +228,8 @@ public:
     QObject* attachmentService() const;
     Q_INVOKABLE QUrl avatarSource(const QString& userId, const QString& digest, quint64 revision);
     Q_INVOKABLE QUrl accountAvatarSource(const QString& account, const QString& userId, quint64 revision);
-    Q_INVOKABLE void login(const QString& server, const QString& user, const QString& password);
+    Q_INVOKABLE void login(const QString& server, const QString& user, const QString& secret,
+                           bool personalAccessToken = false);
     Q_INVOKABLE void openWorkspace(const QString& viewId, const QString& accountId);
     Q_INVOKABLE void toggleServerConnection(const QString& viewId, const QString& accountId);
     Q_INVOKABLE QVariantMap serverDetails(const QString& accountId) const;
