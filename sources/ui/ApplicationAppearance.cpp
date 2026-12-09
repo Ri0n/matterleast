@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "ApplicationAppearance.h"
 #include "graphics/AppearancePalette.h"
+#include "options/AppearanceScheme.h"
 #include "Settings.h"
 #include "options/MLOptions.h"
 
@@ -82,12 +83,12 @@ private:
             return options->value<QString>(key, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
         };
         const QString requested = read(APPEARANCE_SCHEME);
-        const bool manual = AppearancePalette::isManualScheme(requested);
+        const bool manual = AppearanceScheme::isManualScheme(requested);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
         // System mode MUST NOT force the style hint to the mapped palette:
         // doing so would stop delivery of OS appearance changes.
         const auto hint = manual
-            ? (AppearancePalette::isDarkScheme(requested) ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light)
+            ? (AppearanceScheme::isDarkScheme(requested) ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light)
             : Qt::ColorScheme::Unknown;
         if (!hintInitialized_ || hint != requestedHint_) {
             hintInitialized_ = true;
@@ -102,9 +103,9 @@ private:
                 systemDark_ = hint == Qt::ColorScheme::Dark;
         }
 #endif
-        const auto effective = AppearancePalette::effectiveScheme(requested,
+        const auto effective = AppearanceScheme::effectiveScheme(requested,
             read(APPEARANCE_SYSTEM_LIGHT_SCHEME), read(APPEARANCE_SYSTEM_DARK_SCHEME), systemDark_);
-        const bool custom = AppearancePalette::isManualScheme(effective);
+        const bool custom = AppearanceScheme::isManualScheme(effective);
         // Publish before palette events: bubbles and wallpaper must resolve
         // the same scheme as the chrome, without rewriting persisted options.
         app_.setProperty(EffectiveSchemeProperty, effective);
