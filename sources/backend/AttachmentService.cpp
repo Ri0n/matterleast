@@ -193,6 +193,13 @@ QString AttachmentService::localFilePath(const QString& fileId, qint64 expectedS
     return fallback;
 }
 
+bool AttachmentService::hasCachedOriginal(const QString& fileId) const
+{
+    if (!backend || fileId.isEmpty()) return false;
+    const NetworkRequest request(backend->networkSession(), QStringLiteral("files/") + fileId, true);
+    return backend->httpTransport().hasCompleteCachedResponse(request.url());
+}
+
 void AttachmentService::retrieveFile(const QString& fileId, Callback callback)
 {
     if (fileId.isEmpty()) {
