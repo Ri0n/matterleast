@@ -58,9 +58,14 @@ set_target_properties(matterleast-mobile PROPERTIES
     QT_ANDROID_MIN_SDK_VERSION 28
     QT_ANDROID_APP_NAME "MatterLeast"
     QT_ANDROID_APP_ICON "@mipmap/matterleast"
-    QT_ANDROID_PACKAGE_NAME "io.github.ri0n.matterleast")
+    QT_ANDROID_PACKAGE_NAME "io.github.ri0n.matterleast"
+    QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}")
 
 if(ANDROID)
+    # Do not depend on Gradle finding its strip tool to remove DWARF from the
+    # linked application (including objects from bundled static libraries).
+    # Debug and RelWithDebInfo retain their normal debugging information.
+    target_link_options(matterleast-mobile PRIVATE "$<$<CONFIG:Release>:LINKER:--strip-debug>")
     qt_add_resources(matterleast-mobile "mobile_call_sounds"
         PREFIX "/sounds" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../../resources"
         FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../resources/incoming-call.wav")

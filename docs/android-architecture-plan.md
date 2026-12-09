@@ -426,3 +426,11 @@ Start with thread tab pinning and bare-URL punctuation regression fixes; these a
 - B6 sidebar parity: live Unread/Attention tab counters from the shared queue
   projections, including count-only mode for hidden queues; see B6 detail.
   No extra polling or read-state owner. Quick smoke and device acceptance pending.
+
+- B7 APK size: ordinary Android CI uses native and Gradle Release builds, with
+  manual Debug and operator Firebase variants available from the same workflow.
+  Preserve the package ID and project signing certificate. The final APK must
+  be ARM64-only, non-debuggable and omit DWARF from the app library. Debug APK
+  baseline: 317,836,712 bytes, including 220,702,520 bytes of the app library.
+  Release size, device install/upgrade and runtime acceptance remain pending;
+  no stable/nightly release publication changes in this slice.

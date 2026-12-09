@@ -98,3 +98,15 @@ Server 2025 and cannot substitute for this manual Windows 10 check.
 Prefer changes at the layer that owns the behavior. In particular, presentation-only behavior should normally be modeled in presentation/source layers rather than by corrupting authoritative backend state or hiding rows with layout hacks.
 
 Keep public API surface small. Helpers and parsing/implementation details that do not need to be public should remain private to their implementation.
+
+## Android APK builds
+
+The Android APK workflow (`android-debug.yml`, filename retained) produces a
+signed optimized ARM64 Release APK by default, including ordinary PR/master CI.
+Run it manually with `build_type=Debug` for an unoptimized APK, or use Release
+and an optional `version` override for a versioned test build. The existing
+`firebase_apk` option works with either type. Release and Debug retain the same
+package ID and persistent project certificate; fork PRs still do not receive
+signing secrets. APK output is labeled by build type and signed only after
+package inspection. The official stable/nightly asset manifests are unchanged
+until Android release distribution is accepted.
