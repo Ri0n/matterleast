@@ -261,18 +261,32 @@ Item {
                 }
                 Repeater {
                     model: root.poll.options || []
-                    Label {
+                    delegate: Button {
+                        id: pollOption
+                        objectName: "inlinePollOption"
                         required property var modelData
                         width: parent.width
-                        text: String(modelData.name || "") + (modelData.detail ? " · " + modelData.detail : "")
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
+                        enabled: root.structuredInteractive && !root.poll.ended && !!modelData.action
+                        text: String(modelData.name || "") + (root.poll.ended && modelData.detail ? " · " + modelData.detail : "")
+                        ToolTip.visible: hovered && !!modelData.detail && !root.poll.ended
+                        ToolTip.text: String(modelData.detail || "")
+                        contentItem: Label {
+                            objectName: "inlinePollOptionLabel"
+                            text: pollOption.text
+                            font: pollOption.font
+                            textFormat: Text.PlainText
+                            color: pollOption.enabled ? MobileTheme.primaryText : MobileTheme.secondaryText
+                            wrapMode: Text.Wrap
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        onClicked: root.structuredActionRequested(String(modelData.action))
                     }
                 }
                 Button {
                     width: parent.width
                     visible: root.structuredInteractive && !root.poll.ended
-                    text: qsTr("Vote")
+                    text: qsTr("Poll details")
                     onClicked: root.pollRequested()
                 }
                 Label {
@@ -331,6 +345,14 @@ Item {
                                     width: cardContent.width
                                     enabled: root.structuredInteractive
                                     text: String(modelData.name)
+                                    contentItem: Label {
+                                        text: String(modelData.name)
+                                        textFormat: Text.PlainText
+                                        wrapMode: Text.Wrap
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        color: MobileTheme.primaryText
+                                    }
                                     onClicked: root.structuredActionRequested(String(modelData.id))
                                 }
                             }

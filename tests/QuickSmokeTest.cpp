@@ -577,6 +577,33 @@ QuickLongList {
                     }
                     return nullptr;
                 };
+            // Long voting labels must remain usable in the actual narrow
+            // message delegate, including read-only/offline cards.
+            const QString longOption = QStringLiteral("A long answer that needs to wrap inside a narrow message bubble without losing its beginning or end.");
+            smokeBubble->setProperty("poll", QVariantMap{{"title", "Question"},
+                {"options", QVariantList{QVariantMap{{"name", longOption}, {"action", "vote0"}}}}});
+            auto* pollBubble = qobject_cast<QQuickItem*>(smokeBubble.get());
+            if (!waitFor([&] {
+                auto* button = findVisual(pollBubble, QStringLiteral("inlinePollOption"));
+                auto* label = findVisual(pollBubble, QStringLiteral("inlinePollOptionLabel"));
+                return button && label && button->isVisible() && !button->isEnabled()
+                    && label->property("text").toString() == longOption
+                    && label->property("lineCount").toInt() > 1
+                    && button->height() >= label->property("contentHeight").toReal();
+            })) {
+                qWarning("Inline poll smoke: missing or clipped voting option");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("structuredInteractive", true);
+            auto* voteButton = findVisual(pollBubble, QStringLiteral("inlinePollOption"));
+            if (!voteButton || !voteButton->isEnabled()) {
+                qWarning("Inline poll smoke: voting option is not interactive");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("structuredInteractive", false);
+            smokeBubble->setProperty("poll", QVariantMap{});
             auto* audio = findVisual(qobject_cast<QQuickItem*>(smokeBubble.get()),
                                      QStringLiteral("inlineAudioPlayer"));
             if (!audio || !audio->isVisible() || audio->property("selected").toBool()

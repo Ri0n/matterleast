@@ -2957,12 +2957,14 @@ void MobileController::dispatchPostAction(const BackendPost& post, const QString
 void MobileController::invokeStructuredAction(const QString& key, const QString& action)
 {
     const auto* post = actionablePost(key);
-    if (!canSend() || !post || _pendingPostActions.contains(key)
-        || !hasStructuredButtonAction(post->props.toObject(), action))
+    if (!canSend() || !post || _pendingPostActions.contains(key))
         return;
-    dispatchPostAction(*post, action, [this](bool success, const QString& error) {
+    const bool vote = post->poll && isPollVoteAction(*post->poll, action);
+    if (!vote && (post->poll || !hasStructuredButtonAction(post->props.toObject(), action)))
+        return;
+    dispatchPostAction(*post, action, [this, vote](bool success, const QString& error) {
         if (success)
-            setConversationNotice(tr("Action accepted."));
+            setConversationNotice(vote ? tr("Vote accepted.") : tr("Action accepted."));
         else if (!error.isEmpty())
             setConversationNotice(error);
     });

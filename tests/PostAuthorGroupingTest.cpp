@@ -26,6 +26,8 @@
 #include "chat-area/post/PostTimestampPresentation.h"
 #include "chat-area/post/PostDateBoundaryPresentation.h"
 #include "chat-area/post/PostWidget.h"
+#include "chat-area/post/attachments/PostPoll.h"
+#include "backend/types/BackendPoll.h"
 #include "chat-area/PostListWidget.h"
 #include "AccountTestSession.h"
 
@@ -343,6 +345,55 @@ private slots:
         QCOMPARE(author->font().pointSizeF(), expected.pointSizeF());
         QVERIFY(author->font().bold());
         QVERIFY(author->maximumHeight() > author->fontMetrics().height());
+    }
+
+    void pollOptionsFitNarrowMessages()
+    {
+        auto* theme = MLOptions::instance()->optionObject<QString>(
+            CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
+        const auto saved = theme->value();
+        const auto restore = qScopeGuard([&] { theme->setValue(saved); });
+        theme->setValue(QStringLiteral("bubble"));
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
+        auto post = std::make_shared<BackendPost>(makePost(
+            backend.getStorage(), QStringLiteral("poll"), QStringLiteral("author"), 1000));
+        const auto longText = QStringLiteral("A long answer that needs to wrap inside a narrow message bubble, without losing its beginning or end.");
+        post->poll = std::make_unique<BackendPoll>(QStringLiteral("poll"), QJsonObject{
+            {"title", "Question"}, {"text", "**Poll Settings:** anonymous, progress\n**Total votes:** 19"},
+            {"actions", QJsonArray{
+                QJsonObject{{"id", "vote0"}, {"name", "Short answer"}},
+                QJsonObject{{"id", "vote1"}, {"name", longText}}}}});
+        PostWidget row(account, *post, nullptr, nullptr);
+        auto* card = row.findChild<PostPoll*>();
+        QVERIFY(card);
+        const auto buttons = card->findChildren<QPushButton*>();
+        QCOMPARE(buttons.size(), 2);
+        auto* button = buttons.at(1);
+        QCOMPARE(button->text(), longText);
+        QVERIFY(button->minimumSizeHint().width() < 180);
+        row.resize(300, 400);
+        row.show();
+        QTRY_VERIFY(button->width() <= card->width());
+        QTRY_VERIFY(button->height() > buttons.at(0)->height());
+        const int narrowHeight = button->height();
+
+        // Measure the complete row just as LongList does, not a standalone
+        // button with an arbitrary amount of vertical space.
+        const auto rowHeight = [&] {
+            row.layout()->activate();
+            return qMax(row.heightForWidth(row.width()),
+                qMax(row.sizeHint().height(), row.minimumSizeHint().height()));
+        };
+        QTRY_VERIFY(rowHeight() < 30 * row.fontMetrics().lineSpacing());
+        row.resize(1000, 400);
+        QTRY_VERIFY(button->height() < narrowHeight);
+        QTRY_VERIFY(rowHeight() < 20 * row.fontMetrics().lineSpacing());
+        const int wideHeight = button->height();
+        auto font = button->font();
+        font.setPointSize(20);
+        button->setFont(font);
+        QTRY_VERIFY(button->height() > wideHeight);
     }
 
     void desktopChatThemeRearrangesExistingMessage()
