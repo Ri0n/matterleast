@@ -116,7 +116,7 @@ PostListWidget::PostListWidget(QWidget* parent)
 
 QColor PostListWidget::hoverHighlightOverlayColor() const
 {
-    if (auto* post = qobject_cast<PostWidget*>(activeHoverPost_.data()); post && post->bubbleTheme_)
+    if (bubbleTheme_)
         return Qt::transparent;
     QColor highlight = LongListWidget::hoverHighlightOverlayColor();
     // Keep the theme's selection hue, but use a slightly stronger overlay
@@ -175,7 +175,11 @@ void PostListWidget::changeEvent(QEvent* event)
 void PostListWidget::refreshChatWallpaper()
 {
     chatWallpaper_ = {};
-    if (MLOptions::instance()->value<QString>(CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT)) == QLatin1String("bubble")) {
+    // Do not disable LongList hover tracking: the action toolbar needs it.
+    // Disable only the paint overlay, for every row of the Bubble theme.
+    bubbleTheme_ = MLOptions::instance()->value<QString>(
+        CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT)) == QLatin1String("bubble");
+    if (bubbleTheme_) {
         const QColor tint = palette().color(QPalette::Text);
         const QString key = QStringLiteral("matterleast-chat-wallpaper-") + tint.name();
         if (!QPixmapCache::find(key, &chatWallpaper_)) {
