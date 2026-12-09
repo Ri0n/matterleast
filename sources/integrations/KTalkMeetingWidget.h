@@ -15,6 +15,7 @@
 #pragma once
 
 #include <QFrame>
+#include <QUrl>
 
 class QEvent;
 class QIcon;
@@ -56,7 +57,7 @@ private:
 
     QMetaObject::Connection iconConnection_;
     QMetaObject::Connection integrationDestroyed_;
-    QString meetingLink_;
+    QUrl meetingLink_;
     QFrame* accentBar_ = nullptr;
     QLabel* iconLabel_ = nullptr;
     QPushButton* joinButton_ = nullptr;

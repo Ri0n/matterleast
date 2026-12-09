@@ -53,6 +53,8 @@
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
 #include "backend/ServerUiService.h"
+#include "backend/KTalkService.h"
+#include <QDesktopServices>
 #include "graphics/AvatarService.h"
 #include "graphics/AvatarImage.h"
 #include "backend/types/BackendLoginData.h"
@@ -561,6 +563,29 @@ bool MobileController::canSend() const
     return _channel && _account && _account->backend()
         && _account->state() == AccountConnectionState::Connected
         && !_manager.isRetiring(_account->backend());
+}
+
+bool MobileController::ktalkAvailable() const
+{
+    const auto* session = _account ? _account->backend() : nullptr;
+    const auto* service = session ? session->findChild<KTalkService*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
+    return service && service->isAvailable();
+}
+
+bool MobileController::startKTalk(const QString& context, bool callEveryone)
+{
+    if (!canSend() || !ktalkAvailable() || voiceBusy() || context != composerContext())
+        return false;
+    const QPointer<Backend> session(_account->backend());
+    const QPointer<MobileController> guard(this);
+    const auto navigation = postActionContext();
+    KTalkService::instance(*session).startMeeting(channelId(), _rootId, callEveryone,
+        [guard, session, navigation](const QString& error) {
+            if (guard && session && !error.isEmpty()
+                && guard->conversationRequestCurrent(session, navigation))
+                guard->setStatus(error);
+        });
+    return true;
 }
 
 bool MobileController::conversationRequestCurrent(const Backend* session, const QString& context) const
@@ -3120,11 +3145,27 @@ void MobileController::bindServerUi()
     clearConversationNotice();
     clearPostActions();
     disconnect(_serverDialogConnection);
+    disconnect(_ktalkAvailabilityConnection);
+    disconnect(_ktalkMeetingConnection);
     if (_serverUiSession)
         ServerUiService::instance(*_serverUiSession).unregisterEphemeralPostHandler(this);
     _serverUiSession = session;
-    if (!session)
+    if (!session) {
+        emit ktalkChanged();
         return;
+    }
+    auto& ktalk = KTalkService::instance(*session);
+    _ktalkAvailabilityConnection = connect(&ktalk, &KTalkService::availabilityChanged,
+        this, &MobileController::ktalkChanged);
+    _ktalkMeetingConnection = connect(&ktalk, &KTalkService::meetingStarted, this,
+        [this, sessionGuard = QPointer<Backend>(session)](const QUrl& url) {
+            if (!_applicationActive || !sessionGuard || !_account
+                || _account->backend() != sessionGuard.data() || _manager.isRetiring(sessionGuard))
+                return;
+            if (!QDesktopServices::openUrl(url))
+                setStatus(tr("Could not open the KTalk meeting."));
+        });
+    emit ktalkChanged();
     auto& service = ServerUiService::instance(*session);
     const QPointer<Backend> guard(session);
     _serverDialogConnection = connect(&service, &ServerUiService::scopedInteractiveDialogRequested, this,

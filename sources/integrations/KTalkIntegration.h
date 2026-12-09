@@ -18,8 +18,7 @@
 #include <QObject>
 #include <QString>
 
-#include "backend/HTTPConnector.h"
-#include "backend/QByteArrayCreator.h"
+#include "backend/KTalkService.h"
 
 class QJsonObject;
 class QWidget;
@@ -35,7 +34,7 @@ class KTalkIntegration final : public QObject
 public:
     static KTalkIntegration& instance(Backend& backend);
 
-    bool isAvailable() const { return !pluginId_.isEmpty(); }
+    bool isAvailable() const { return service_.isAvailable(); }
     const QIcon& icon() const { return icon_; }
 
     /**
@@ -53,21 +52,11 @@ signals:
 private:
     explicit KTalkIntegration(Backend& backend);
 
-    void refreshAvailability();
-    void requestIcon();
-    void submitStartMeeting(QWidget* parent,
-                            const QString& channelId,
-                            const QString& rootId,
-                            bool callEveryone);
-    void handleCustomWebSocketEvent(const QString& eventName,
-                                    const QJsonObject& data);
+    void refreshIcon();
     void showError(QWidget* parent, const QString& message);
 
-    Backend& backend_;
-    HTTPConnector httpConnector_;
-    QString pluginId_;
+    KTalkService& service_;
     QIcon icon_;
-    bool iconRequested_ = false;
 };
 
 } // namespace Mattermost

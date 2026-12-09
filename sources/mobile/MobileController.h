@@ -97,6 +97,7 @@ class MobileController final : public QObject
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
     Q_PROPERTY(QVariantMap notification READ notification NOTIFY notificationChanged)
     Q_PROPERTY(bool canSend READ canSend NOTIFY accountChanged)
+    Q_PROPERTY(bool ktalkAvailable READ ktalkAvailable NOTIFY ktalkChanged)
     Q_PROPERTY(QVariantMap composerDraft READ composerDraft NOTIFY draftChanged)
     Q_PROPERTY(QVariantMap composerPriority READ composerPriority NOTIFY composerPriorityChanged)
     Q_PROPERTY(bool importingFiles READ importingFiles NOTIFY importingFilesChanged)
@@ -188,6 +189,8 @@ public:
     Q_INVOKABLE QVariantMap pollDefinition(const QString& key, const QString& context) const;
     bool busy() const { return _busy; }
     bool canSend() const;
+    bool ktalkAvailable() const;
+    Q_INVOKABLE bool startKTalk(const QString& context, bool callEveryone);
     QVariantMap composerDraft() const;
     QVariantMap composerPriority() const;
     Q_INVOKABLE bool setComposerPriority(const QString& context, const QString& priority,
@@ -286,6 +289,7 @@ signals:
     void accountsChanged();
     void activeViewChanged();
     void accountChanged();
+    void ktalkChanged();
     void channelChanged();
     void historyChanged();
     void channelsChanged();
@@ -410,6 +414,8 @@ private:
     QString _conversationNotice;
     QTimer _conversationNoticeTimer;
     QMetaObject::Connection _serverDialogConnection;
+    QMetaObject::Connection _ktalkAvailabilityConnection;
+    QMetaObject::Connection _ktalkMeetingConnection;
     InteractiveDialogModel _interactiveDialog;
     QPointer<Account> _account;
     QPointer<BackendChannel> _channel;

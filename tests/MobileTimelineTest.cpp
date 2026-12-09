@@ -122,6 +122,26 @@ private slots:
         QVERIFY(!delivered.contains(QStringLiteral("second")));
     }
 
+    void ktalkMeetingPayload()
+    {
+        Storage storage;
+        const auto payload = [&](const QString& type, const QString& url, bool deleted = false) {
+            BackendPost post(QJsonObject{{"id", "meeting"}, {"channel_id", "channel"},
+                {"user_id", "other"}, {"type", type}, {"delete_at", deleted ? 123 : 0},
+                {"props", QJsonObject{{"meeting_link", url}, {"meeting_topic", "Topic"},
+                    {"meeting_id", "1234"}, {"meeting_personal", true}}}}, storage);
+            return MobileTimelineModel::postPayload(post).value("ktalk").toMap();
+        };
+        const auto meeting = payload(QStringLiteral("custom_ktalk_meeting"), QStringLiteral("https://example.invalid/meeting"));
+        QCOMPARE(meeting.value("link").toString(), QStringLiteral("https://example.invalid/meeting"));
+        QCOMPARE(meeting.value("topic").toString(), QStringLiteral("Topic"));
+        QCOMPARE(meeting.value("id").toString(), QStringLiteral("1234"));
+        QVERIFY(meeting.value("personal").toBool());
+        QVERIFY(payload(QStringLiteral(""), QStringLiteral("https://example.invalid/meeting")).isEmpty());
+        QVERIFY(payload(QStringLiteral("custom_ktalk_meeting"), QStringLiteral("file:///tmp/meeting")).isEmpty());
+        QVERIFY(payload(QStringLiteral("custom_ktalk_meeting"), QStringLiteral("https://example.invalid/meeting"), true).isEmpty());
+    }
+
     void reactionPayloadKeepsWireIdentity()
     {
         Storage storage;

@@ -20,6 +20,7 @@ Item {
     property var previews: []
     property var structured: []
     property var poll: ({})
+    property var ktalk: ({})
     property string callAction: ""
     signal callActionRequested(string action)
     signal pollRequested()
@@ -118,7 +119,7 @@ Item {
                                  root.showAuthor ? Math.ceil(senderMetrics.advanceWidth) + 2 * inset : 0,
                                  footerRow.implicitWidth + 2 * inset,
                                  root.quote.id || root.previews.length > 0 || root.forwarded.length > 0 ? 220 + 2 * inset : 0,
-                                 root.attachments.length > 0 || root.structured.length > 0 || root.poll.options || root.callAction.length > 0 ? 260 + 2 * inset : 0,
+                                 root.attachments.length > 0 || root.structured.length > 0 || root.poll.options || root.ktalk.link || root.callAction.length > 0 ? 260 + 2 * inset : 0,
                                  root.media.length > 0 ? (root.imagePreviewsVisible ? 600 : 260) + 2 * inset : 0))
         implicitHeight: content.implicitHeight + inset + bottomInset
         height: implicitHeight
@@ -236,6 +237,32 @@ Item {
                     Layout.fillWidth: true
                     text: qsTr("Decline")
                     onClicked: root.callActionRequested("decline")
+                }
+            }
+            Column {
+                width: parent.width
+                visible: !!root.ktalk.link
+                spacing: 4
+                Label {
+                    width: parent.width
+                    text: String(root.ktalk.topic || qsTr("KTalk Meeting"))
+                    textFormat: Text.PlainText
+                    font.bold: true
+                    wrapMode: Text.Wrap
+                }
+                Label {
+                    width: parent.width
+                    visible: !!root.ktalk.id
+                    text: root.ktalk.personal ? qsTr("Personal Meeting ID (PMI): %1").arg(root.ktalk.id)
+                        : qsTr("Meeting ID: %1").arg(root.ktalk.id)
+                    textFormat: Text.PlainText
+                    color: MobileTheme.secondaryText
+                    wrapMode: Text.Wrap
+                }
+                Button {
+                    text: qsTr("Join meeting")
+                    icon.source: "qrc:/sidebar-icons/call-start.svg"
+                    onClicked: Qt.openUrlExternally(String(root.ktalk.link))
                 }
             }
             Column {

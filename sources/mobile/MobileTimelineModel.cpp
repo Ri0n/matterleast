@@ -9,6 +9,7 @@
 #include <QSet>
 #include "backend/PostRepository.h"
 #include "backend/PostProps.h"
+#include "backend/KTalkService.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "chat-area/QuotedReplyFormat.h"
@@ -533,7 +534,13 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
                 {QStringLiteral("mine"), !loginUserId.isEmpty() && reaction.second.contains(loginUserId)}});
         }
     }
+    const auto meeting = KTalkService::meeting(body);
     return {{QStringLiteral("message"), text},
+            {QStringLiteral("ktalk"), !post->hidden && !meeting.link.isEmpty()
+                ? QVariantMap{{QStringLiteral("link"), meeting.link.toString()},
+                              {QStringLiteral("topic"), meeting.topic},
+                              {QStringLiteral("id"), meeting.id},
+                              {QStringLiteral("personal"), meeting.personal}} : QVariantMap{}},
             {QStringLiteral("media"), media},
             {QStringLiteral("attachments"), attachments},
             {QStringLiteral("quote"), quote}, {QStringLiteral("previews"), previews},
