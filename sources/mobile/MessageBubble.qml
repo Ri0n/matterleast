@@ -119,7 +119,7 @@ Item {
                                  footerRow.implicitWidth + 2 * inset,
                                  root.quote.id || root.previews.length > 0 || root.forwarded.length > 0 ? 220 + 2 * inset : 0,
                                  root.attachments.length > 0 || root.structured.length > 0 || root.poll.options || root.callAction.length > 0 ? 260 + 2 * inset : 0,
-                                 root.media.length > 0 ? (root.imagePreviewsVisible || root.media.some(function(file) { return file.video }) ? 600 : 260) + 2 * inset : 0))
+                                 root.media.length > 0 ? (root.imagePreviewsVisible ? 600 : 260) + 2 * inset : 0))
         implicitHeight: content.implicitHeight + inset + bottomInset
         height: implicitHeight
         radius: 14
