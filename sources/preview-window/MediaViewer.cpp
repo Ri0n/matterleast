@@ -1173,6 +1173,11 @@ void MediaViewer::mouseReleaseEvent(QMouseEvent *event)
 void MediaViewer::keyPressEvent(QKeyEvent *event)
 {
     const auto modifiers = event->modifiers() & ~Qt::KeypadModifier;
+    if (modifiers == Qt::NoModifier && (event->key() == Qt::Key_Left || event->key() == Qt::Key_Right)) {
+        showAdjacentImage(event->key() == Qt::Key_Left ? -1 : 1);
+        event->accept();
+        return;
+    }
     if (video_ && event->key() == Qt::Key_Space && modifiers == Qt::NoModifier) {
         if (!event->isAutoRepeat())
             togglePlayback();
