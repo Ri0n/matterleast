@@ -49,8 +49,8 @@ private:
     {
         if (width() > 0) {
             const int height = heightForWidth(width());
-            if (height > 0 && minimumHeight() != height)
-                setMinimumHeight(height);
+            if (height > 0 && (minimumHeight() != height || maximumHeight() != height))
+                setFixedHeight(height);
         }
     }
 };
@@ -60,6 +60,9 @@ QLabel* plainLabel(const QString& text, QWidget* parent)
     auto* label = new WrappedLabel(text, parent);
     label->setTextFormat(Qt::PlainText);
     label->setWordWrap(true);
+    auto policy = label->sizePolicy();
+    policy.setVerticalPolicy(QSizePolicy::Maximum);
+    label->setSizePolicy(policy);
     return label;
 }
 }
@@ -86,12 +89,15 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
                 layout->addLayout(rows);
             } else {
                 auto* box = new QGroupBox(group, panel);
+                // The page's trailing stretch owns spare height, not groups.
+                box->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
                 rows = new QGridLayout(box);
                 layout->addWidget(box);
             }
             rows->setColumnStretch(1, 1);
         }
         auto* row = new QWidget(panel);
+        row->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
         auto* rowLayout = new QVBoxLayout(row);
         rowLayout->setContentsMargins(0, 0, 0, 0);
         QWidget* control = nullptr;
@@ -269,6 +275,7 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             // QWidget in a QFormLayout field can lose height-for-width when
             // the dialog or interface font changes.
             // Preserve QLabel's height-for-width bit set by setWordWrap().
+            // WrappedLabel also caps the row at the actual wrapped height.
             auto policy = help->sizePolicy();
             policy.setHorizontalPolicy(QSizePolicy::Expanding);
             help->setSizePolicy(policy);
