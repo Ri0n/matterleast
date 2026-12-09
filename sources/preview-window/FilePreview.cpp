@@ -21,6 +21,7 @@
 #include "ui_FilePreview.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 #include <QApplication>
@@ -31,6 +32,10 @@
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QMenu>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QWheelEvent>
 #include <QResizeEvent>
 #include <QScreen>
 #include <QSizePolicy>
@@ -78,6 +83,7 @@ FilePreview::FilePreview(const QImage& image,
     ui->fileContents->setMinimumSize(1, 1);
     ui->fileContents->setSizePolicy(QSizePolicy::Expanding,
                                     QSizePolicy::Expanding);
+    ui->fileContents->installEventFilter(this);
     ui->fileContents->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(ui->fileContents, &QWidget::customContextMenuRequested,
             this, &FilePreview::showContextMenu);
@@ -142,11 +148,34 @@ void FilePreview::updateDisplayedPixmap(const QSize& availableSize)
     }
 
     const QSize fitted = fitImageSize(availableSize, true);
-    ui->fileContents->setPixmap(
-        sourcePixmap.scaled(
-            fitted,
-            Qt::KeepAspectRatio,
+    const QSizeF scaled = QSizeF(fitted) * zoomFactor;
+    const int maxX = qMax(0, qRound((scaled.width() - availableSize.width()) / 2));
+    const int maxY = qMax(0, qRound((scaled.height() - availableSize.height()) / 2));
+    panOffset.setX(qBound(-maxX, panOffset.x(), maxX));
+    panOffset.setY(qBound(-maxY, panOffset.y(), maxY));
+    if (!dragging)
+        ui->fileContents->setCursor(maxX || maxY ? Qt::OpenHandCursor : Qt::ArrowCursor);
+
+    if (!maxX && !maxY) {
+        ui->fileContents->setPixmap(sourcePixmap.scaled(
+            scaled.toSize().expandedTo(QSize(1, 1)), Qt::KeepAspectRatio,
             Qt::SmoothTransformation));
+        return;
+    }
+
+    // Render only the visible area: a large zoom must not allocate a
+    // full-size scaled copy of a high-resolution original.
+    const qreal dpr = ui->fileContents->devicePixelRatioF();
+    QPixmap visible((QSizeF(availableSize) * dpr).toSize());
+    visible.setDevicePixelRatio(dpr);
+    visible.fill(Qt::transparent);
+    QPainter painter(&visible);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    const QPointF origin((availableSize.width() - scaled.width()) / 2 + panOffset.x(),
+                         (availableSize.height() - scaled.height()) / 2 + panOffset.y());
+    painter.drawPixmap(QRectF(origin, scaled), sourcePixmap, QRectF(sourcePixmap.rect()));
+    painter.end();
+    ui->fileContents->setPixmap(visible);
 }
 
 void FilePreview::resizeEvent(QResizeEvent* event)
@@ -157,6 +186,79 @@ void FilePreview::resizeEvent(QResizeEvent* event)
     }
 
     updateDisplayedPixmap(event->size());
+}
+
+void FilePreview::wheelEvent(QWheelEvent* event)
+{
+    if (!(event->modifiers() & Qt::ControlModifier) || sourcePixmap.isNull()) {
+        QDialog::wheelEvent(event);
+        return;
+    }
+    const int delta = event->angleDelta().y();
+    if (delta) {
+        zoomFactor = qBound(qreal(0.1), zoomFactor * std::pow(1.2, delta / 120.0), qreal(16));
+        updateDisplayedPixmap(ui->fileContents->size());
+    }
+    event->accept();
+}
+
+void FilePreview::keyPressEvent(QKeyEvent* event)
+{
+    if ((event->modifiers() & Qt::ControlModifier) && event->key() == Qt::Key_0) {
+        zoomFactor = 1.0;
+        panOffset = {};
+        updateDisplayedPixmap(ui->fileContents->size());
+        event->accept();
+        return;
+    }
+    QDialog::keyPressEvent(event);
+}
+
+bool FilePreview::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched != ui->fileContents)
+        return QDialog::eventFilter(watched, event);
+    switch (event->type()) {
+    case QEvent::Wheel: {
+        auto* wheel = static_cast<QWheelEvent*>(event);
+        if (!(wheel->modifiers() & Qt::ControlModifier)) break;
+        wheelEvent(wheel);
+        return wheel->isAccepted();
+    }
+    case QEvent::MouseButtonPress: {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        if (mouse->button() != Qt::LeftButton
+            || ui->fileContents->cursor().shape() != Qt::OpenHandCursor) break;
+        dragging = true;
+        dragPosition = mouse->pos();
+        ui->fileContents->setCursor(Qt::ClosedHandCursor);
+        return true;
+    }
+    case QEvent::MouseMove: {
+        if (!dragging) break;
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        panOffset += mouse->pos() - dragPosition;
+        dragPosition = mouse->pos();
+        updateDisplayedPixmap(ui->fileContents->size());
+        return true;
+    }
+    case QEvent::MouseButtonRelease:
+        if (dragging && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton) {
+            dragging = false;
+            updateDisplayedPixmap(ui->fileContents->size());
+            return true;
+        }
+        break;
+    case QEvent::UngrabMouse:
+        if (dragging) {
+            dragging = false;
+            updateDisplayedPixmap(ui->fileContents->size());
+        }
+        break;
+    default:
+        break;
+    }
+    return QDialog::eventFilter(watched, event);
 }
 
 void FilePreview::showContextMenu(const QPoint& pos)
