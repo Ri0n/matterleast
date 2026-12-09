@@ -1473,6 +1473,8 @@ void MobileController::activateSidebar(const QModelIndex& index)
     const auto channel = row->data(SidebarItem::ChannelIdRole).toString();
     const auto team = row->data(SidebarItem::TeamIdRole).toString();
     const auto destination = row->data(SidebarItem::DestinationRole).toInt();
+    if (!_channel && _collection.mode() == MobileCollectionModel::None)
+        recordHistoryLocation();
     if (!bindVisibleAccount(account))
         return;
     if (!team.isEmpty())
@@ -2102,7 +2104,7 @@ void MobileController::setQueueMode(int mode)
         cancelPendingNavigation();
     _queueMode = mode;
     if (!_replayingHistory && !_channel && _collection.mode() == MobileCollectionModel::None)
-        saveHistoryLocation();
+        recordHistoryLocation();
     if (_queueMode)
         _queueSources.refreshThreads();
     refreshQueue();
@@ -2162,7 +2164,13 @@ void MobileController::activateQueueEntry(const QString& account, const QString&
             break;
         }
     }
-    if (!present || !bindVisibleAccount(account))
+    if (!present)
+        return;
+    // Record the visible list before binding the destination account. In a
+    // merged workspace the selected account/team may differ from the row.
+    if (!_channel && _collection.mode() == MobileCollectionModel::None)
+        recordHistoryLocation();
+    if (!bindVisibleAccount(account))
         return;
     const auto* modelEntry = _account->following().findEntry(channel, thread);
     FollowingModel::Entry entry;

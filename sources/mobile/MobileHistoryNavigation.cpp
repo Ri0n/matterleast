@@ -150,8 +150,10 @@ QString MobileController::historySwipeTitle(bool forward) const
             return conversationTitle(*_manager.account(location.accountId)->storage()
                 ->getChannelById(location.channelId), location.rootId);
         case Location::Kind::ChannelList: {
-            if (location.queueMode != 0)
-                return tr("Conversations");
+            if (location.queueMode == 1)
+                return tr("Unread");
+            if (location.queueMode == 2)
+                return tr("Attention");
             const auto keys = sidebarTeamKeys();
             const int position = keys.indexOf({location.accountId, location.teamContextId});
             const auto title = sidebarTeamTitleForKey({location.accountId, location.teamContextId});
@@ -265,8 +267,30 @@ void MobileController::back()
     setStatus({});
     saveHistoryLocation();
     auto* session = historySession();
+    // On mobile the sidebar and collections occupy the whole screen. Return
+    // to the actual entry that launched the content, not a synthesized
+    // parent channel (notably when opening a thread directly from a queue).
+    // Ordinary chat-to-chat navigation retains the existing parent Back
+    // behavior; chronological chat switching is available via title swipes.
+    if (session && !_draftSession.recovered()
+        && (_channel || _collection.mode() != MobileCollectionModel::None)
+        && session->currentLocation().sameDestination(currentHistoryLocation())) {
+        const auto snapshot = session->snapshot();
+        if (!snapshot.back.isEmpty()) {
+            const auto& previous = snapshot.back.last();
+            const bool thread = _channel && !_rootId.isEmpty();
+            if (thread || !previous.isChat()) {
+                if (historyBack())
+                    return;
+                // Do not open an unrelated parent if a recorded predecessor
+                // is temporarily unavailable. The user can retry Back.
+                if (!historyLocationGone(previous))
+                    return;
+            }
+        }
+    }
     const QScopedValueRollback<bool> replay(_replayingHistory, true);
-    // Android Back remains a parent return, independent of title gestures.
+    // Fallback for a missing history origin and ordinary parent navigation.
     if (_channel && _draftSession.recovered())
         closeChannel();
     else if (_channel && !_rootId.isEmpty())

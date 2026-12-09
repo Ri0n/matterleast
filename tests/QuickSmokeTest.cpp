@@ -46,6 +46,7 @@
 #include "backend/PostCacheService.h"
 #include <QDir>
 #include "backend/DraftService.h"
+#include "backend/FollowingModel.h"
 #include "backend/AttachmentUploadService.h"
 #include "backend/AttachmentService.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
@@ -761,6 +762,55 @@ QuickLongList {
                 qWarning("Queue smoke: missing list or unexpected touch scroll policy");
                 app.exit(1);
                 return;
+            }
+            // Reproduce an offline followed thread launched directly from
+            // each queue, not from its parent conversation. Use the real
+            // model/activation and Back routes, with the sidebar still mounted.
+            auto* queueChannel = storage.getChannelById(QStringLiteral("smoke-one"));
+            const auto rootId = QStringLiteral("queue-back-root");
+            const auto replyId = QStringLiteral("queue-back-reply");
+            if (!queueChannel
+                || !queueChannel->addPost(QJsonObject{{"id", rootId}, {"channel_id", "smoke-one"},
+                    {"user_id", "smoke-user"}, {"message", "Root"}, {"create_at", 1000}})
+                || !queueChannel->addPost(QJsonObject{{"id", replyId}, {"channel_id", "smoke-one"},
+                    {"user_id", "smoke-user"}, {"message", "Reply"}, {"root_id", rootId},
+                    {"create_at", 2000}})) {
+                app.exit(1);
+                return;
+            }
+            controller.setUnreadFilters(true, true, false);
+            QPointer<QQuickItem> retainedQueue(queue);
+            for (const int mode : {1, 2}) {
+                controller.setQueueMode(mode);
+                account->following().markPostUnread(QStringLiteral("smoke-one"), rootId, replyId, 2000);
+                if (!waitFor([&] {
+                    const auto* model = controller.queue();
+                    for (int row = 0; row < model->rowCount(); ++row)
+                        if (model->index(row, 0).data(Mattermost::SidebarItem::ThreadIdRole).toString() == rootId)
+                            return true;
+                    return false;
+                })) {
+                    qWarning("Queue history smoke: followed thread missing");
+                    app.exit(1);
+                    return;
+                }
+                controller.activateQueueEntry(QStringLiteral("b"), QStringLiteral("smoke-one"), rootId);
+                if (!waitFor([&] { return controller.rootId() == rootId; })
+                    || controller.historySwipeTitle(false) != (mode == 1 ? QStringLiteral("Unread") : QStringLiteral("Attention"))) {
+                    qWarning("Queue history smoke: failed to open thread directly from list");
+                    app.exit(1);
+                    return;
+                }
+                auto* headerBack = window->findChild<QQuickItem*>(QStringLiteral("headerBackButton"));
+                const bool returned = mode == 1 ? pressBack()
+                    : headerBack && QMetaObject::invokeMethod(headerBack, "clicked");
+                if (!returned || !controller.channelId().isEmpty() || !controller.rootId().isEmpty()
+                    || controller.queueMode() != mode || !retainedQueue || !retainedQueue->isVisible()
+                    || !controller.canHistoryForward()) {
+                    qWarning("Queue history smoke: Back did not restore the originating queue");
+                    app.exit(1);
+                    return;
+                }
             }
             controller.setQueueMode(0);
             // Channel actions and the on-demand filter share the header.
