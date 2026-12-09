@@ -21,5 +21,10 @@ remain unchanged; versionName follows the project version (manual override or
 0.0.0 CI default). No new signing credentials or ABI. CI checks the actual APK
 manifest, architecture and app ELF debug sections and logs package size. Do not
 strip or remove required Qt/media plugins to reach an arbitrary size target.
+The pinned NDK must also be visible at its SDK side-by-side revision path:
+AGP otherwise packaged all native libraries without stripping on the CI runner.
+Android Release additionally removes DWARF at link time, including static
+library objects; Debug and RelWithDebInfo are unaffected. Keep the final APK
+inspection mandatory even when Gradle reports a successful build.
 Physical-device install-over-Debug, login, calls and media are pending. See
 [maintainer workflow](../maintainer-workflow.md) for invocation.
