@@ -21,6 +21,7 @@
 #include "ui_PostPoll.h"
 
 #include <QPushButton>
+#include <QEvent>
 #include <QPainter>
 #include <QStyleOptionButton>
 #include <QStyle>
@@ -44,10 +45,8 @@ public:
     explicit PollOptionButton(const QString& text, QWidget* parent)
         : QPushButton(text, parent)
     {
-        QSizePolicy policy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-        policy.setHeightForWidth(true);
-        setSizePolicy(policy);
-        setMinimumHeight(30);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        setFixedHeight(wrappedHeight(QPushButton::sizeHint().width()));
     }
 
     QSize minimumSizeHint() const override
@@ -62,22 +61,25 @@ public:
     QSize sizeHint() const override
     {
         const auto natural = QPushButton::sizeHint();
-        return QSize(natural.width(), heightForWidth(natural.width()));
-    }
-
-    int heightForWidth(int width) const override
-    {
-        QStyleOptionButton option;
-        initStyleOption(&option);
-        option.rect = QRect(0, 0, qMax(1, width), 1000);
-        const QRect contents = style()->subElementRect(QStyle::SE_PushButtonContents, &option, this);
-        const int available = qMax(1, contents.width() - 8);
-        const auto measured = fontMetrics().boundingRect(QRect(0, 0, available, 0),
-            Qt::AlignHCenter | Qt::TextWordWrap | Qt::TextWrapAnywhere, text());
-        return qMax(30, measured.height() + qMax(0, 1000 - contents.height()) + 8);
+        return QSize(natural.width(), minimumHeight());
     }
 
 protected:
+    // LongList measures both the row's size hint and height-for-width.
+    // Do not feed it speculative heights for a temporarily narrow bubble.
+    void resizeEvent(QResizeEvent* event) override
+    {
+        QPushButton::resizeEvent(event);
+        updateWrappedHeight();
+    }
+
+    void changeEvent(QEvent* event) override
+    {
+        QPushButton::changeEvent(event);
+        if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange)
+            updateWrappedHeight();
+    }
+
     void paintEvent(QPaintEvent*) override
     {
         QStyleOptionButton option;
@@ -95,6 +97,27 @@ protected:
         style()->drawItemText(&painter, contents,
             Qt::AlignCenter | Qt::TextWordWrap | Qt::TextWrapAnywhere,
             option.palette, isEnabled(), text(), QPalette::ButtonText);
+    }
+
+private:
+    int wrappedHeight(int width) const
+    {
+        QStyleOptionButton option;
+        initStyleOption(&option);
+        option.text.clear();
+        option.rect = QRect(0, 0, qMax(1, width), QPushButton::sizeHint().height());
+        const QRect contents = style()->subElementRect(QStyle::SE_PushButtonContents, &option, this);
+        const int available = qMax(1, contents.width() - 8);
+        const auto measured = fontMetrics().boundingRect(QRect(0, 0, available, 0),
+            Qt::AlignHCenter | Qt::TextWordWrap | Qt::TextWrapAnywhere, text());
+        return qMax(30, measured.height() + qMax(0, option.rect.height() - contents.height()) + 8);
+    }
+
+    void updateWrappedHeight()
+    {
+        const int wanted = wrappedHeight(width());
+        if (minimumHeight() != wanted)
+            setFixedHeight(wanted);
     }
 };
 
