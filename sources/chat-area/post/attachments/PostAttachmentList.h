@@ -45,11 +45,15 @@ public:
 public:
     // Determine the final mode before constructing any preview widgets.
     // Multiple images use justified grids; other large sets use compact rows.
-    void setFiles(const std::list<BackendFile>& files, const QString& authorName);
+    void setFiles(const std::list<BackendFile>& files, const QString& authorName,
+                  bool showImagePreviews = true);
+    bool imagePreviewsVisible() const { return _imagePreviewsVisible; }
+    bool filesInitialized() const { return _filesInitialized; }
     void updateDimensions ();
 
 signals:
     void dimensionsChanged();
+    void imagePreviewToggleRequested();
 
 protected:
     void changeEvent(QEvent* event) override;
@@ -61,6 +65,9 @@ private:
     void updateExpandLink();
     int _lastMeasuredViewportWidth = -1;
     bool _compact = false;
+    bool _imagePreviewsVisible = true;
+    bool _filesInitialized = false;
+    QToolButton* _previewButton = nullptr;
     bool _expanded = false;
     QToolButton* _expandButton = nullptr;
     AttachmentService& attachments;

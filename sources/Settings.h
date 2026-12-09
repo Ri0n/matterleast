@@ -27,6 +27,8 @@
 static constexpr const char* DOWNLOAD_LOCATION = "config/downloadLocation";
 static constexpr const char* DOWNLOAD_ASK = "config/downloadAsk";
 static constexpr bool DOWNLOAD_ASK_DEFAULT = false;
+static constexpr const char* DOWNLOAD_IMAGE_PREVIEWS = "config/imagePreviews";
+static constexpr bool DOWNLOAD_IMAGE_PREVIEWS_DEFAULT = true;
 static constexpr const char* DOWNLOAD_IMAGE_MAX_WIDTH = "config/imageMaxWidth";
 static constexpr int DOWNLOAD_IMAGE_MAX_WIDTH_DEFAULT = 600;
 static constexpr const char* DOWNLOAD_IMAGE_MAX_HEIGHT = "config/imageMaxHeight";
@@ -61,6 +63,8 @@ static constexpr const char* THREAD_RELATIVE_TIMESTAMPS =
     "chat/threadRelativeTimestamps";
 static constexpr bool THREAD_RELATIVE_TIMESTAMPS_DEFAULT = true;
 
+static constexpr const char* APPEARANCE_SCHEME = "appearance/colorScheme";
+static constexpr const char* APPEARANCE_SCHEME_DEFAULT = "default";
 static constexpr const char* CHAT_FONT = "font.chat";
 static constexpr const char* INTERFACE_FONT = "font.interface";
 // Family only. Empty uses the platform's installed system fixed font;
@@ -70,6 +74,8 @@ static constexpr const char* CODE_FONT_FAMILY = "chat/codeFontFamily";
 static constexpr const char* EMOJI_DEFAULT_SKIN_TONE =
     "emoji/defaultSkinTone";
 static constexpr int EMOJI_DEFAULT_SKIN_TONE_DEFAULT = 0;
+static constexpr const char* EMOJI_DEFAULT_GENDER = "emoji/defaultGender";
+static constexpr int EMOJI_DEFAULT_GENDER_DEFAULT = 0;
 
 // AI is excluded at compile time by default, and separately opt-in at runtime.
 // Model selection and authentication belong to the selected ACP agent.

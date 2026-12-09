@@ -25,6 +25,7 @@
 #pragma once
 
 #include <QVector>
+#include <QStringList>
 
 #include <optional>
 #include "EmojiDefs.h"
@@ -56,6 +57,10 @@ public:
      * another identity layer. Non-variadic emoji return an empty vector.
      */
     static QVector<Emoji> skinToneVariantsByName(const QString& emojiName);
+    // Real neutral/male/female family, in that order, or empty.
+    static QStringList genderFamily(const QString& baseName);
+    // Apply preference only to neutral choices; exact gendered names stay exact.
+    static QString preferredGenderName(const QString& baseName, int gender);
 };
 
 } /* namespace Mattermost */

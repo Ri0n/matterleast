@@ -23,7 +23,9 @@ Item {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 placeholderText: qsTr("Search messages")
-                Component.onCompleted: text = page.collection.searchTerms
+                property string committedTerms: page.collection.searchTerms
+                onCommittedTermsChanged: text = committedTerms
+                Component.onCompleted: text = committedTerms
                 onAccepted: page.collection.search(text)
             }
             Button {
@@ -74,6 +76,7 @@ Item {
                 MessageBubble {
                     width: result.width
                     height: implicitHeight
+                    postId: String(result.rowData.key || "")
                     outgoing: !!result.rowData.outgoing
                     message: String(result.rowData.message || "")
                     author: String(result.rowData.author || "")
@@ -90,6 +93,7 @@ Item {
                     poll: result.rowData.poll || ({})
                     forwarded: result.rowData.forwarded || ""
                     onReferenceActivated: function(id) { page.controller.openPostReference(result.rowData.key, id) }
+                    onHashtagActivated: function(link) { page.controller.openHashtagSearch(link) }
                     onFileActivated: function(file) { page.fileRequested(file) }
                     reactions: result.rowData.reactions || []
                     emojiController: page.controller

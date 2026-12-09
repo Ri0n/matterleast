@@ -41,7 +41,8 @@ public:
 
     void setEmojiRegistry(EmojiRegistry* registry);
     void setInlineAttachmentContext(const QSet<QString>& imageFileIds,
-                                    InlineImageLoader imageLoader);
+                                    InlineImageLoader imageLoader,
+                                    bool showPreviews = true);
     QSet<QString> inlineAttachmentFileIds() const;
     InlineImage inlineImageAt(const QPoint& globalPos) const;
     void setMessage(const QString& message);
@@ -86,6 +87,7 @@ private:
     bool _jumboEmojiMessage = false;
     InlineImageLoader _inlineImageLoader;
     QSet<QString> _inlineImageCandidates;
+    bool _showInlineImagePreviews = true;
     QSet<QString> _inlineAttachmentFileIds;
     EmojiRegistry* _emojiRegistry = nullptr;
     QMetaObject::Connection _emojiAddedConnection;

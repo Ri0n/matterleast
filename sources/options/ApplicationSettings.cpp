@@ -61,6 +61,9 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         add(DOWNLOAD_ASK, QT_TRANSLATE_NOOP("ApplicationSettings", "Always ask for save location before starting a download"), "boolean",
             DOWNLOAD_ASK_DEFAULT, {{"objectName", "askLocationCheckBox"}});
     }
+    section("attachments", QT_TRANSLATE_NOOP("ApplicationSettings", "Attachments"), QT_TRANSLATE_NOOP("ApplicationSettings", "Image thumbnails"));
+    add(DOWNLOAD_IMAGE_PREVIEWS, QT_TRANSLATE_NOOP("ApplicationSettings", "Automatically show image previews"), "boolean",
+        DOWNLOAD_IMAGE_PREVIEWS_DEFAULT, {{"objectName", "automaticImagePreviews"}});
     section("composer", QT_TRANSLATE_NOOP("ApplicationSettings", "Composer"), QT_TRANSLATE_NOOP("ApplicationSettings", "Forwarding"));
     add(FORWARD_WITH_PERMALINK, QT_TRANSLATE_NOOP("ApplicationSettings", "Forward with permalink"), "boolean", FORWARD_WITH_PERMALINK_DEFAULT,
         {{"objectName", "forwardWithPermalink"}, {"description", QCoreApplication::translate("ApplicationSettings", "Enabled: native Mattermost forwarding with a message preview. Disabled: send a standalone copy with its original author recorded. Posts with file attachments currently require permalink forwarding.")}});
@@ -109,6 +112,18 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
     integer(REALTIME_FALLBACK_ACTIVITY_SECONDS, QT_TRANSLATE_NOOP("ApplicationSettings", "Other channel unread counts"), REALTIME_FALLBACK_ACTIVITY_SECONDS_DEFAULT,
         1, 86400, QT_TRANSLATE_NOOP("ApplicationSettings", " s"), {{"objectName", "fallbackActivitySeconds"}, {"description", QCoreApplication::translate("ApplicationSettings", "Only activity and membership counters are refreshed, without downloading message history.")}});
 
+    section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), "");
+    add(APPEARANCE_SCHEME, QT_TRANSLATE_NOOP("ApplicationSettings", "Color scheme"), "choice",
+        QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT),
+        {{"objectName", "appearanceColorScheme"}, {"preview", true},
+         {"choices", QVariantList{
+            QVariantMap{{"title", features.desktop ? tr(QT_TRANSLATE_NOOP("ApplicationSettings", "System")) : tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Default (dark)"))}, {"value", QStringLiteral("default")}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Light"))}, {"value", QStringLiteral("light")}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Dark"))}, {"value", QStringLiteral("dark")}}}}});
+    add(THREAD_RELATIVE_TIMESTAMPS, QT_TRANSLATE_NOOP("ApplicationSettings", "Time in threads"), "choice", THREAD_RELATIVE_TIMESTAMPS_DEFAULT,
+        {{"objectName", "threadTimestampFormat"}, {"choices", QVariantList{
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Relative (e.g. 5 minutes ago)")}, {"value", true}},
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Clock time (same as channels)")}, {"value", false}}}}});
     section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Fonts"));
     add(CHAT_FONT, QT_TRANSLATE_NOOP("ApplicationSettings", "Chat"), "font", QString(),
         {{"objectName", "chat"}, {"preview", true},
@@ -116,24 +131,22 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
     if (features.desktop) {
         add(INTERFACE_FONT, QT_TRANSLATE_NOOP("ApplicationSettings", "Interface"), "font", QString(),
             {{"objectName", "interface"}, {"preview", true}});
-        section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Code blocks"));
-        add(CODE_FONT_FAMILY, QT_TRANSLATE_NOOP("ApplicationSettings", "Font:"), "fontFamily", QString(),
+        add(CODE_FONT_FAMILY, QT_TRANSLATE_NOOP("ApplicationSettings", "Code blocks"), "fontFamily", QString(),
             {{"objectName", "codeFontFamily"}, {"preview", true}, {"monospaced", true}});
-    }
-    {
-        section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Chat"));
-        add(THREAD_RELATIVE_TIMESTAMPS, QT_TRANSLATE_NOOP("ApplicationSettings", "Time in threads"), "choice", THREAD_RELATIVE_TIMESTAMPS_DEFAULT,
-            {{"objectName", "threadTimestampFormat"}, {"choices", QVariantList{
-                QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Relative (e.g. 5 minutes ago)")}, {"value", true}},
-                QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Clock time (same as channels)")}, {"value", false}}}}});
     }
     section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Emoji"));
     QVariantList tones;
     for (int tone = 0; tone < EmojiSkinTone::COUNT; ++tone)
         tones.append(QVariantMap{{"title", EmojiSkinTone::descriptionString[tone]}, {"value", tone}});
     add(EMOJI_DEFAULT_SKIN_TONE, QT_TRANSLATE_NOOP("ApplicationSettings", "Default skin tone"), "choice", EMOJI_DEFAULT_SKIN_TONE_DEFAULT,
-        {{"choices", tones}, {"description", QCoreApplication::translate("ApplicationSettings", "Used by default for emoji that support skin tones. The picker can override it for a particular selection.")}});
+        {{"choices", tones}});
 
+    add(EMOJI_DEFAULT_GENDER, QT_TRANSLATE_NOOP("ApplicationSettings", "Default gender"), "choice",
+        EMOJI_DEFAULT_GENDER_DEFAULT,
+        {{"choices", QVariantList{
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "No preference"))}, {"value", int(EmojiGender::none)}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Male"))}, {"value", int(EmojiGender::male)}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Female"))}, {"value", int(EmojiGender::female)}}}}});
     section("cache", QT_TRANSLATE_NOOP("ApplicationSettings", "Cache"), QT_TRANSLATE_NOOP("ApplicationSettings", "Attachment files"));
     integer(CACHE_SIZE_MB, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum disk cache"), CACHE_SIZE_MB_DEFAULT, 16, 102400, QT_TRANSLATE_NOOP("ApplicationSettings", " MB"));
     section("cache", QT_TRANSLATE_NOOP("ApplicationSettings", "Cache"), QT_TRANSLATE_NOOP("ApplicationSettings", "Post cache on disk"));

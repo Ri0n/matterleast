@@ -39,6 +39,9 @@ public class MatterLeastActivity extends QtActivity {
     private static final String DOWNLOAD_PREFS = "download_folder";
     private static final String DOWNLOAD_URI = "uri";
     private boolean mediaImmersive = false;
+    private Integer navigationColor;
+    private Integer statusColor;
+    private boolean darkBars = true;
     private View keyboardWindow;
     private ViewTreeObserver.OnPreDrawListener keyboardObserver;
     private int lastKeyboardTop = Integer.MIN_VALUE;
@@ -62,7 +65,7 @@ public class MatterLeastActivity extends QtActivity {
         }
     }
 
-    // MobileTheme is deliberately dark independently of the system theme.
+    // Follow the explicit application palette, independently of Android's theme.
     // Android 9/10 require the legacy UI flags. The deprecated navigation
     // bar color still affects three-button navigation on Android 15, while
     // gesture navigation uses the background behind the transparent bar.
@@ -70,21 +73,38 @@ public class MatterLeastActivity extends QtActivity {
     private void applySystemBarTheme() {
         Window window = getWindow();
         if (window == null) return;
-        int background = getColor(R.color.matterleast_icon_background);
+        int background = navigationColor != null ? navigationColor : getColor(R.color.matterleast_icon_background);
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
         window.setBackgroundDrawable(new ColorDrawable(background));
         window.setNavigationBarColor(background);
+        if (statusColor != null)
+            window.setStatusBarColor(statusColor);
         if (Build.VERSION.SDK_INT >= 29)
             window.setNavigationBarContrastEnforced(false);
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController controller = window.getInsetsController();
-            if (controller != null)
-                controller.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+            if (controller != null) {
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+                controller.setSystemBarsAppearance(darkBars ? 0 : mask, mask);
+            }
         } else {
             View decor = window.getDecorView();
-            decor.setSystemUiVisibility(decor.getSystemUiVisibility() & ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            int mask = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            int flags = decor.getSystemUiVisibility();
+            decor.setSystemUiVisibility(darkBars ? flags & ~mask : flags | mask);
         }
+    }
+
+    public static void setSystemBarTheme(Context context, int navigation, int status, boolean dark) {
+        if (!(context instanceof MatterLeastActivity))
+            return;
+        MatterLeastActivity activity = (MatterLeastActivity) context;
+        activity.navigationColor = navigation;
+        activity.statusColor = status;
+        activity.darkBars = dark;
+        activity.applySystemBarTheme();
     }
 
     // Only the video presentation requests immersive mode. Revealed bars

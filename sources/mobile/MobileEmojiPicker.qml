@@ -14,6 +14,7 @@ ColumnLayout {
         if (active) {
             search.text = ""
             skin.currentIndex = controller.defaultEmojiSkinTone()
+            gender.currentIndex = controller.defaultEmojiGender()
             debounce.restart()
         } else
             debounce.stop()
@@ -33,6 +34,13 @@ ColumnLayout {
             model: [qsTr("Smileys"), qsTr("People"), qsTr("Components"), qsTr("Nature"), qsTr("Food"),
                     qsTr("Travel"), qsTr("Activities"), qsTr("Objects"), qsTr("Symbols"), qsTr("Flags"), qsTr("Custom")]
             onActivated: if (picker.active) debounce.restart()
+        }
+        BackComboBox {
+            id: gender
+            visible: category.currentIndex === 1 || search.text.length > 0
+            Layout.preferredWidth: 76
+            model: [qsTr("All"), "♂", "♀"]
+            Accessible.name: qsTr("Gender preference")
         }
         BackComboBox {
             id: skin
@@ -55,7 +63,7 @@ ColumnLayout {
         cellWidth: Math.max(42, width / Math.max(1, Math.floor(width / 42)))
         cellHeight: 46
         model: picker.active
-            ? picker.controller.emojiChoices(search.text, category.currentIndex, skin.currentIndex, picker.controller.emojiRevision) : []
+            ? picker.controller.emojiChoices(search.text, category.currentIndex, skin.currentIndex, picker.controller.emojiRevision, gender.currentIndex) : []
         delegate: ToolButton {
             required property var modelData
             width: grid.cellWidth

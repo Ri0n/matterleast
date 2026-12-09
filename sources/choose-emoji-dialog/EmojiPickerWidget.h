@@ -90,6 +90,7 @@ private:
     QTimer* customEmojiRefreshTimer_ = nullptr;
     int searchReturnTabIndex_ = -1;
     int defaultSkinTone_ = EmojiSkinTone::none;
+    int defaultGender_ = EmojiGender::none;
 };
 
 } // namespace Mattermost

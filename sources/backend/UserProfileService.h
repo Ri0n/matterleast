@@ -94,19 +94,20 @@ public:
                                  std::function<void(int)> callback);
 
     /**
-     * Load one server page of channel membership in server order, resolve the
-     * corresponding user profiles/statuses in batches, and return user IDs in
-     * the same page order. This is the paged primitive for virtual member lists.
+     * Load one server page of channel users in username order, resolve the
+     * corresponding membership roles/statuses in batches, and return user IDs
+     * in the same page order. This is the paged primitive for virtual member lists.
      */
     void loadChannelMembersPage(BackendChannel& channel,
                                 int page,
                                 int perPage,
                                 std::function<void(QStringList)> callback);
 
-    /** Fetch only missing channel membership records for search matches in one request. */
+    /** Fetch missing membership records (or refresh the entire supplied page) in one request. */
     void loadChannelMemberRolesByIds(BackendChannel& channel,
                                      const QStringList& userIds,
-                                     std::function<void()> callback);
+                                     std::function<void()> callback,
+                                     bool refresh = false);
 
     void ensureTeamMembers(BackendTeam& team,
                            std::function<void()> callback = {});

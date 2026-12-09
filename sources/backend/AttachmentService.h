@@ -5,6 +5,7 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QHash>
+#include <QStringList>
 #include <QJsonObject>
 #include <QObject>
 #include <QNetworkAccessManager>
@@ -56,12 +57,17 @@ public:
     // JSON-compatible fields; missing/null means unknown, not an erasure.
     Q_INVOKABLE void requestMediaMetadata(const QString& fileId);
     void updateMediaMetadata(const QString& fileId, const QVariantMap& changes);
+    // Explicit choices survive virtualized delegates and transport replacement.
+    // The global default is supplied by the presentation, not the network layer.
+    Q_INVOKABLE bool imagePreviewsVisible(const QString& postId, bool defaultVisible) const;
+    Q_INVOKABLE void setImagePreviewsVisible(const QString& postId, bool visible);
     void retrievePreview(const QString& fileId, Callback callback);
     void retrieveThumbnail(const QString& fileId, Callback callback);
 
 signals:
     void sessionChanged();
     void accountDataCleared();
+    void imagePreviewVisibilityChanged(const QString& postId);
     void mediaMetadataChanged(const QString& fileId, const QVariantMap& fields);
 
 private:
@@ -80,6 +86,8 @@ private:
         QDateTime modified;
     };
     QHash<QString, QVector<LocalFile>> localFiles;
+    QHash<QString, bool> imagePreviewOverrides;
+    QStringList imagePreviewOverrideOrder;
     PostCacheService* cacheService = nullptr;
     QString cacheServer;
     QString cacheUserId;

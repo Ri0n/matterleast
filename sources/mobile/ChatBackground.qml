@@ -12,6 +12,6 @@ Rectangle {
         fillMode: Image.Tile
         horizontalAlignment: Image.AlignLeft
         verticalAlignment: Image.AlignTop
-        opacity: 0.18
+        opacity: MobileTheme.chatPatternOpacity
     }
 }

@@ -180,6 +180,61 @@ QString EmojiInfo::builtInNameForUnicode(const QString& glyph)
     return names.value(glyph);
 }
 
+QStringList EmojiInfo::genderFamily(const QString& baseName)
+{
+    // Build once from the generated wire catalog, not a second short-name
+    // dictionary. Ignore VS16 when identifying equivalent Unicode sequences.
+    static const auto families = [] {
+        const auto normalized = [](QString glyph) {
+            glyph.remove(QChar(0xfe0f));
+            return glyph;
+        };
+        QHash<QString, QString> names;
+        for (const auto& emoji : emojiVecSkinVariadic) {
+            if (!emoji.unicodeString.isEmpty() && !emoji.unicodeString.first().isEmpty())
+                names.insert(normalized(emoji.unicodeString.first()), emoji.name);
+        }
+        QHash<QString, QStringList> result;
+        const auto person = QString::fromUtf8("🧑");
+        const auto man = QString::fromUtf8("👨");
+        const auto woman = QString::fromUtf8("👩");
+        const auto maleSign = QString::fromUtf8("‍♂");
+        const auto femaleSign = QString::fromUtf8("‍♀");
+        for (const auto& emoji : emojiVecSkinVariadic) {
+            if (emoji.unicodeString.isEmpty())
+                continue;
+            const auto glyph = normalized(emoji.unicodeString.first());
+            if (glyph.isEmpty() || glyph.startsWith(man) || glyph.startsWith(woman)
+                || glyph.contains(maleSign) || glyph.contains(femaleSign))
+                continue;
+            QString male, female;
+            if (glyph.startsWith(person)) {
+                male = names.value(man + glyph.mid(person.size()));
+                female = names.value(woman + glyph.mid(person.size()));
+            } else {
+                male = names.value(glyph + maleSign);
+                female = names.value(glyph + femaleSign);
+            }
+            if (male.isEmpty() || female.isEmpty() || male == female
+                || male == emoji.name || female == emoji.name)
+                continue;
+            const QStringList family{emoji.name, male, female};
+            for (const auto& member : family)
+                result.insert(member, family);
+        }
+        return result;
+    }();
+    return families.value(baseName);
+}
+
+QString EmojiInfo::preferredGenderName(const QString& baseName, int gender)
+{
+    if (gender <= EmojiGender::none || gender >= EmojiGender::COUNT)
+        return baseName;
+    const auto family = genderFamily(baseName);
+    return !family.isEmpty() && family.first() == baseName ? family.at(gender) : baseName;
+}
+
 QVector<Emoji> EmojiInfo::getAllBuiltInEmojis(uint32_t category, uint32_t skinTone)
 {
     if (category >= EmojiCategory::COUNT || skinTone >= EmojiSkinTone::COUNT) {

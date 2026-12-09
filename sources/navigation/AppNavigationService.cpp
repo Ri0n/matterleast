@@ -21,6 +21,7 @@
 #include "backend/types/BackendTeam.h"
 #include "backend/types/BackendUser.h"
 #include "navigation/MattermostUrlRouter.h"
+#include "navigation/HashtagLink.h"
 
 namespace Mattermost {
 namespace {
@@ -464,6 +465,15 @@ void AppNavigationService::openUrlInTab(const QUrl& url)
 void AppNavigationService::openUrlImpl(const QUrl& url, bool inTab)
 {
     if (!url.isValid()) {
+        return;
+    }
+
+    if (url.scheme() == QLatin1String("mattermost-hashtag")) {
+        const auto term = HashtagLink::term(url);
+        if (!term.isEmpty()) {
+            beginNavigation();
+            emit hashtagSearchRequested(term);
+        }
         return;
     }
 

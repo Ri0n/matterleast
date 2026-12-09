@@ -168,6 +168,41 @@ private slots:
             QStringLiteral("eyes_medium_skin_tone")));
     }
 
+    void genderPreferenceUsesRealWireVariants()
+    {
+        const QStringList expected{QStringLiteral("shrug"), QStringLiteral("man-shrugging"),
+            QStringLiteral("woman-shrugging")};
+        QCOMPARE(EmojiInfo::genderFamily(QStringLiteral("shrug")), expected);
+        QCOMPARE(EmojiInfo::genderFamily(QStringLiteral("woman-shrugging")), expected);
+        QCOMPARE(EmojiInfo::preferredGenderName(QStringLiteral("technologist"), EmojiGender::male),
+                 QStringLiteral("male-technologist"));
+        QCOMPARE(EmojiInfo::preferredGenderName(QStringLiteral("shrug"), EmojiGender::female),
+                 QStringLiteral("woman-shrugging"));
+        QCOMPARE(EmojiInfo::preferredGenderName(QStringLiteral("man-shrugging"), EmojiGender::female),
+                 QStringLiteral("man-shrugging"));
+        QVERIFY(EmojiInfo::genderFamily(QStringLiteral("+1")).isEmpty());
+
+        auto* options = MLOptions::instance();
+        const int previous = options->value<int>(EMOJI_DEFAULT_GENDER, EMOJI_DEFAULT_GENDER_DEFAULT);
+        options->setValue<int>(EMOJI_DEFAULT_GENDER, EmojiGender::female);
+        EmojiPickerWidget picker;
+        picker.prepare();
+        auto* stack = picker.findChild<QStackedWidget*>();
+        QVERIFY(stack);
+        auto* people = stack->widget(1);
+        QVERIFY(people);
+        QPushButton* shrug = nullptr;
+        for (auto* button : people->findChildren<QPushButton*>()) {
+            const auto base = button->property("mattermostEmojiBaseName").toString();
+            QVERIFY(base != QStringLiteral("man-shrugging") && base != QStringLiteral("woman-shrugging"));
+            if (base == QStringLiteral("shrug"))
+                shrug = button;
+        }
+        QVERIFY(shrug);
+        QVERIFY(shrug->property("mattermostEmojiName").toString().startsWith(QStringLiteral("woman-shrugging")));
+        options->setValue<int>(EMOJI_DEFAULT_GENDER, previous);
+    }
+
     void appliesDefaultToneAndOffersLongPressOverride()
     {
 #ifdef Q_OS_WIN

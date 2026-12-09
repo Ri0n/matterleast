@@ -471,12 +471,14 @@ void PostCollectionView::refreshDrafts()
 }
 
 void PostCollectionView::activateSearch(const QString& preferredTeamId,
-                                        const QString& presetTerms)
+                                        const QString& presetTerms, bool submit)
 {
     if (mode != Mode::Search) {
         return;
     }
     rebuildSearchScopes(preferredTeamId);
+    if (submit && scopeCombo)
+        scopeCombo->setCurrentIndex(0); // Match the account-wide mobile search.
     if (!searchEdit) {
         return;
     }
@@ -496,6 +498,8 @@ void PostCollectionView::activateSearch(const QString& preferredTeamId,
     QTextCursor cursor = searchEdit->textCursor();
     cursor.movePosition(QTextCursor::End);
     searchEdit->setTextCursor(cursor);
+    if (submit)
+        startSearch();
 }
 
 void PostCollectionView::activatePinned(BackendChannel& channel)

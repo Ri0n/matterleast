@@ -278,6 +278,8 @@ public:
             icon = QIcon(QStringLiteral(":/sidebar-icons/edit.svg"));
         else if (name == QLatin1String("favorite"))
             icon = QIcon(QStringLiteral(":/sidebar-icons/heart-filled.svg"));
+        else if (name == QLatin1String("download"))
+            icon = QIcon(QStringLiteral(":/qt/qml/MatterLeast/Mobile/icons/media-download.svg"));
         if (icon.isNull())
             return {};
         const int edge = qBound(24, requestedSize.isValid()

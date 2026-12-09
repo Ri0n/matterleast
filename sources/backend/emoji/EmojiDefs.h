@@ -61,6 +61,10 @@ const QString categoryDisplayNames[] {
 	"Custom",
 };
 
+namespace EmojiGender {
+enum type { none, male, female, COUNT };
+}
+
 namespace EmojiSkinTone {
 enum type {
 	none,

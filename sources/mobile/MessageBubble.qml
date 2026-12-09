@@ -10,6 +10,22 @@ Item {
     required property string message
     property string author: ""
     property var media: []
+    property string postId: ""
+    property int previewRevision: 0
+    readonly property bool hasImages: media.some(function(file) { return !file.video })
+    readonly property bool imagePreviewsVisible: {
+        const revision = previewRevision
+        return attachmentService && postId.length
+            ? attachmentService.imagePreviewsVisible(postId, MobileTheme.automaticImagePreviews)
+            : MobileTheme.automaticImagePreviews
+    }
+    Connections {
+        target: root.attachmentService
+        function onImagePreviewVisibilityChanged(id) {
+            if (!id.length || id === root.postId)
+                root.previewRevision++
+        }
+    }
     readonly property var markdownProjection: MobileMarkdown.project(callAction.length > 0 ? "" : message, media, body.font,
         MobileTheme.primaryText, MobileTheme.senderText)
     readonly property var galleryMedia: markdownProjection.remaining.map(function(index) { return media[index] })
@@ -25,6 +41,13 @@ Item {
     signal structuredActionRequested(string action)
     property string forwarded: ""
     signal referenceActivated(string id)
+    signal hashtagActivated(string link)
+    function activateLink(link) {
+        if (link.startsWith("mattermost-hashtag:"))
+            hashtagActivated(link)
+        else
+            MobileMarkdown.openLink(link)
+    }
     signal fileActivated(var file)
     property var attachmentService: null
     property var audioSession: null
@@ -87,6 +110,16 @@ Item {
         }
     }
 
+    TextMetrics {
+        id: senderMetrics
+        text: root.author
+        font: senderName.font
+    }
+    TextMetrics {
+        id: timestampMetrics
+        text: footer.text
+        font: footer.font
+    }
     Rectangle {
         id: bubble
         readonly property real inset: 12
@@ -94,12 +127,12 @@ Item {
         x: root.outgoing ? avatar.x - root.avatarGap - width : avatar.x + avatar.width + root.avatarGap
         y: 3
         width: Math.min(Math.max(0, root.width - root.avatarSize - root.avatarGap - 2 * root.sideMargin),
-                        Math.max(88, body.implicitWidth + 2 * inset,
-                                 senderName.visible ? senderName.implicitWidth + 2 * inset : 0,
+                        Math.max(88, Number(root.markdownProjection.naturalWidth || 0) + 2 * inset,
+                                 root.showAuthor ? Math.ceil(senderMetrics.advanceWidth) + 2 * inset : 0,
                                  footerRow.implicitWidth + 2 * inset,
                                  root.quote.id || root.previews.length > 0 || root.forwarded.length > 0 ? 220 + 2 * inset : 0,
                                  root.attachments.length > 0 || root.structured.length > 0 || root.poll.options || root.callAction.length > 0 ? 260 + 2 * inset : 0,
-                                 root.media.length > 0 ? 600 + 2 * inset : 0))
+                                 root.media.length > 0 ? (root.imagePreviewsVisible || root.media.some(function(file) { return file.video }) ? 600 : 260) + 2 * inset : 0))
         implicitHeight: content.implicitHeight + inset + bottomInset
         height: implicitHeight
         radius: 14
@@ -159,7 +192,16 @@ Item {
                 wrapMode: Text.Wrap
                 color: MobileTheme.primaryText
                 clip: true
-                onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
+                onLinkActivated: function(link) { root.activateLink(link) }
+            }
+            Button {
+                objectName: "imagePreviewToggle"
+                width: Math.min(implicitWidth, content.width)
+                visible: root.hasImages && !!root.attachmentService && root.postId.length > 0
+                text: root.imagePreviewsVisible ? qsTr("Hide image previews") : qsTr("Show image previews")
+                flat: true
+                height: 32
+                onClicked: root.attachmentService.setImagePreviewsVisible(root.postId, !root.imagePreviewsVisible)
             }
             Repeater {
                 model: root.markdownProjection.parts
@@ -176,7 +218,7 @@ Item {
                             font: body.font
                             color: MobileTheme.primaryText
                             wrapMode: Text.Wrap
-                            onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
+                            onLinkActivated: function(link) { root.activateLink(link) }
                         }
                     }
                     Component {
@@ -184,6 +226,7 @@ Item {
                         MessageImageGrid {
                             media: [root.media[part.modelData.mediaIndex]]
                             service: root.attachmentService
+                            imagePreviewsVisible: root.imagePreviewsVisible
                             onMediaActivated: root.mediaActivated(part.modelData.mediaIndex)
                         }
                     }
@@ -235,7 +278,7 @@ Item {
                     textFormat: Text.RichText
                     color: MobileTheme.primaryText
                     wrapMode: Text.Wrap
-                    onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
+                    onLinkActivated: function(link) { root.activateLink(link) }
                 }
                 Repeater {
                     model: root.poll.options || []
@@ -274,7 +317,7 @@ Item {
                             MobileTheme.primaryText, MobileTheme.senderText)
                         color: MobileTheme.primaryText
                         wrapMode: Text.Wrap
-                        onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
+                        onLinkActivated: function(link) { root.activateLink(link) }
                     }
                     Rectangle {
                         width: parent.width
@@ -300,7 +343,7 @@ Item {
                                     MobileTheme.primaryText, MobileTheme.senderText)
                                 color: MobileTheme.primaryText
                                 wrapMode: Text.Wrap
-                                onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
+                                onLinkActivated: function(link) { root.activateLink(link) }
                             }
                             Repeater {
                                 model: structuredCard.modelData.actions || []
@@ -321,6 +364,7 @@ Item {
                 width: Math.min(parent.width, 600)
                 media: root.galleryMedia
                 service: root.attachmentService
+                imagePreviewsVisible: root.imagePreviewsVisible
                 visible: media.length > 0
                 onMediaActivated: function(index) { root.mediaActivated(root.markdownProjection.remaining[index]) }
             }
@@ -347,10 +391,12 @@ Item {
                             implicitHeight: 52
                             enabled: String(attachment.modelData.id || "").length > 0
                             contentItem: RowLayout {
-                                Label {
-                                    text: "↓"
-                                    font.pixelSize: 22
-                                    color: MobileTheme.senderText
+                                Image {
+                                    Layout.preferredWidth: 22
+                                    Layout.preferredHeight: 22
+                                    sourceSize: Qt.size(66, 66)
+                                    source: "image://sidebar-icons/download/"
+                                        + String(MobileTheme.primaryText).substring(1)
                                 }
                                 ColumnLayout {
                                     Layout.fillWidth: true
@@ -403,7 +449,7 @@ Item {
                         + (root.reactionInteractive ? 1 : 0) - 1) * gap
                 visible: hasActions || footer.visible
                 width: parent.width
-                implicitWidth: actionWidth + (footer.visible ? footer.implicitWidth + (hasActions ? 6 : 0) : 0)
+                implicitWidth: actionWidth + (footer.visible ? Math.ceil(timestampMetrics.advanceWidth) + (hasActions ? 6 : 0) : 0)
                 implicitHeight: Math.max(reactionFlow.visible ? reactionFlow.implicitHeight : 0,
                                          footer.visible ? footer.implicitHeight : 0)
                 height: implicitHeight
@@ -512,7 +558,7 @@ Item {
                     visible: root.timestamp.length > 0 || root.delivery.length > 0
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
-                    width: Math.min(implicitWidth, Math.max(0, parent.width -
+                    width: Math.min(Math.ceil(timestampMetrics.advanceWidth), Math.max(0, parent.width -
                         (footerRow.hasActions ? Math.min(parent.width * 0.6,
                             (root.threadAvailable ? threadButton.width + footerRow.gap : 0)
                             + (root.reactionInteractive ? addReactionButton.width : 0)

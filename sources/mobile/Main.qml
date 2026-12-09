@@ -31,6 +31,23 @@ ApplicationWindow {
         property: "customChatFont"
         value: String(window.settingsForm.values["font.chat"] || "").length > 0
     }
+    Binding {
+        target: MobileTheme
+        property: "automaticImagePreviews"
+        value: window.settingsForm.values["config/imagePreviews"] !== false
+    }
+    Binding {
+        target: MobileTheme
+        property: "scheme"
+        value: String(window.settingsForm.values["appearance/colorScheme"] || "default")
+    }
+    readonly property bool darkAppearance: MobileTheme.dark
+    function updateSystemBarTheme() {
+        if (nativeSystemBars)
+            nativeSystemBars.setAppearance(MobileTheme.windowBackground, MobileTheme.headerBackground, darkAppearance)
+    }
+    onDarkAppearanceChanged: Qt.callLater(updateSystemBarTheme)
+    Component.onCompleted: updateSystemBarTheme()
     width: 400
     height: 800
     visible: true
@@ -44,8 +61,8 @@ ApplicationWindow {
     palette.button: MobileTheme.surface
     palette.buttonText: MobileTheme.primaryText
     palette.highlight: MobileTheme.accent
-    palette.highlightedText: MobileTheme.primaryText
-    palette.placeholderText: MobileTheme.secondaryText
+    palette.highlightedText: MobileTheme.accentText
+    palette.placeholderText: MobileTheme.placeholderText
     palette.mid: MobileTheme.divider
     palette.dark: MobileTheme.divider
     palette.link: MobileTheme.senderText
@@ -839,7 +856,7 @@ ApplicationWindow {
                     ? qsTr("Incoming call · %1").arg(window.mobileCalls.title)
                     : qsTr("Call · %1").arg(window.mobileCalls.title)
                 elide: Text.ElideRight
-                color: "#75d6a4"
+                color: MobileTheme.dark ? "#75d6a4" : "#17644e"
                 TapHandler { onTapped: callPopup.open() }
             }
             ToolButton {
@@ -849,31 +866,51 @@ ApplicationWindow {
             }
             ToolButton {
                 icon.source: "qrc:/sidebar-icons/call-end.svg"
-                icon.color: "#ef7777"
+                icon.color: MobileTheme.dark ? "#ef7777" : "#a52d35"
                 Accessible.name: qsTr("Leave call")
                 onClicked: if (window.mobileCalls) window.mobileCalls.leave()
             }
         }
     }
-    Loader {
+    Item {
         id: pageLoader
         objectName: "mobilePageLoader"
         anchors.top: callBanner.bottom
         anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        // Keep one bounded sidebar presentation while navigating within a
+        // workspace. Recreating TreeView loses its scroll and expansion
+        // geometry even when the underlying sidebar model is unchanged.
+        readonly property bool showSidebar: sidebarLoader.active && !window.loginVisible
+            && !window.chatVisible && !window.collectionVisible
+        readonly property var item: showSidebar ? sidebarLoader.item : contentLoader.item
         // The ApplicationWindow content already excludes its safe-area
         // margins and may have been resized by Android. Subtract only the
         // residual intersection, never the keyboard's entire height.
-        anchors.bottomMargin: window.keyboardTop < 0 ? 0
-            : Math.max(0, Math.min(parent.height - callBanner.y - callBanner.height,
-                parent.y + parent.height - window.keyboardTop))
-        anchors.left: parent.left
-        anchors.right: parent.right
-        sourceComponent: !window.catalogReady ? null
-                       : window.loginVisible ? loginPage
-                       : window.controller.channelId.length > 0 ? conversationPage
-                       : window.collectionVisible ? collectionPage
-                       : window.controller.accountId.length > 0 ? channelPage
-                       : accountsPage
+        readonly property real keyboardInset: window.keyboardTop < 0 ? 0
+            : Math.max(0, Math.min(height, parent.y + parent.height - window.keyboardTop))
+        Loader {
+            id: sidebarLoader
+            anchors.fill: parent
+            // The hidden sidebar must not be resized by the chat composer IME.
+            anchors.bottomMargin: visible ? pageLoader.keyboardInset : 0
+            active: window.catalogReady && window.controller.accountId.length > 0
+            visible: pageLoader.showSidebar
+            enabled: visible
+            sourceComponent: channelPage
+        }
+        Loader {
+            id: contentLoader
+            anchors.fill: parent
+            anchors.bottomMargin: pageLoader.keyboardInset
+            active: window.catalogReady && !pageLoader.showSidebar
+            visible: active
+            sourceComponent: window.loginVisible ? loginPage
+                           : window.chatVisible ? conversationPage
+                           : window.collectionVisible ? collectionPage
+                           : accountsPage
+        }
     }
 
     Rectangle {
@@ -1574,7 +1611,10 @@ ApplicationWindow {
                         }
                     }
                 }
-                onVisibleChanged: if (!visible) clearDrag()
+                onVisibleChanged: if (!visible) {
+                    cancelFlick()
+                    clearDrag()
+                }
                 onRowsChanged: if (dragSource.account) clearDrag()
                 Connections {
                     target: tree.model
@@ -1622,7 +1662,7 @@ ApplicationWindow {
                             tree.clearDrag()
                     }
                 }
-                property string teamPage: window.controller.sidebarTeamIdentity
+                property string teamPage: window.controller.activeViewId + "/" + window.controller.sidebarTeamIdentity
                 onTeamPageChanged: {
                     clearDrag()
                     dragRequest = ""
@@ -1784,6 +1824,10 @@ ApplicationWindow {
                                     visible: !!entry.userId && !entry.section
                                     anchors.right: parent.right
                                     anchors.bottom: parent.bottom
+                                    // Match the desktop sidebar: overlap the
+                                    // lower-right corner, not the avatar center.
+                                    anchors.rightMargin: -3
+                                    anchors.bottomMargin: -3
                                     width: 15
                                     height: width
                                     radius: width / 2
@@ -1991,6 +2035,7 @@ ApplicationWindow {
                         required property string rowRevision
                         width: history.width
                         y: rowTop
+                        postId: rowKey
                         outgoing: rowData.outgoing
                         message: rowData.message
                         media: rowData.media || []
@@ -2016,6 +2061,7 @@ ApplicationWindow {
                         }
                         forwarded: rowData.forwarded || ""
                         onReferenceActivated: function(id) { window.controller.openPostReference(rowKey, id) }
+                        onHashtagActivated: function(link) { window.controller.openHashtagSearch(link) }
                         attachmentService: window.controller.attachmentService
                         audioSession: inlineAudioSession
                         onFileActivated: function(file) {
@@ -2094,7 +2140,7 @@ ApplicationWindow {
                     icon.source: Qt.resolvedUrl("icons/down.svg")
                     icon.width: 24
                     icon.height: 24
-                    icon.color: MobileTheme.primaryText
+                    icon.color: latestButton.down ? MobileTheme.accentText : MobileTheme.primaryText
                     Accessible.name: qsTr("Go to unread or latest message")
                     background: Rectangle {
                         radius: width / 2
@@ -2121,7 +2167,7 @@ ApplicationWindow {
                             text: history.listModel.unreadCount > 999 ? "999+" : String(history.listModel.unreadCount)
                             font.pixelSize: 12
                             font.bold: true
-                            color: MobileTheme.primaryText
+                            color: MobileTheme.accentText
                         }
                     }
                 }

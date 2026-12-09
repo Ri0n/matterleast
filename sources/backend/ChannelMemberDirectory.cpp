@@ -53,6 +53,28 @@ QStringList splitRoleNames(const QString& roles)
 }
 
 
+void sortMemberIdsIfNeeded(QStringList& ids, const Storage& storage)
+{
+    if (ids.size() < 2)
+        return;
+    QCollator collator;
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    QVector<QPair<QString, QString>> names;
+    names.reserve(ids.size());
+    for (const auto& id : std::as_const(ids))
+        names.append({storage.getUserDisplayNameByUserId(id), id});
+    const auto less = [&collator](const auto& left, const auto& right) {
+        const int order = collator.compare(left.first, right.first);
+        return order != 0 ? order < 0 : left.second < right.second;
+    };
+    if (std::is_sorted(names.cbegin(), names.cend(), less))
+        return;
+    std::sort(names.begin(), names.end(), less);
+    for (int i = 0; i < names.size(); ++i)
+        ids[i] = std::move(names[i].second);
+}
+
+
 } // namespace
 
 ChannelMemberDirectory::ChannelMemberDirectory(Backend& backend, BackendChannel& channel,
@@ -109,8 +131,7 @@ QString ChannelMemberDirectory::userIdAt(int index) const
 {
     if (index < 0 || index >= itemCount()) return {};
     if (searchMode) {
-        const auto* user = searchUsers.at(index);
-        return user ? user->id : QString();
+        return searchUsers.at(index);
     }
     return memberIds.value(index);
 }
@@ -264,26 +285,11 @@ void ChannelMemberDirectory::loadMemberPage(int page)
                 guard->completePage(page, false);
                 return;
             }
-            // Only sort a complete one-page membership snapshot. Sorting
-            // individual pages of a larger channel would break global order.
+            // A complete small channel can use the local display-name
+            // policy. Keep global server username order for paged channels.
             if (page == 0 && guard->memberCount <= ChannelMemberPageSize
-                && userIds.size() == guard->memberCount) {
-                const auto& storage = guard->backend.getStorage();
-                QCollator collator;
-                collator.setCaseSensitivity(Qt::CaseInsensitive);
-                // Compute each display name once, not for every comparison.
-                QVector<QPair<QString, QString>> names;
-                names.reserve(userIds.size());
-                for (const auto& id : std::as_const(userIds))
-                    names.append({storage.getUserDisplayNameByUserId(id), id});
-                std::sort(names.begin(), names.end(),
-                    [&collator](const auto& left, const auto& right) {
-                        const int order = collator.compare(left.first, right.first);
-                        return order != 0 ? order < 0 : left.second < right.second;
-                    });
-                for (int i = 0; i < names.size(); ++i)
-                    userIds[i] = names.at(i).second;
-            }
+                && userIds.size() == guard->memberCount)
+                sortMemberIdsIfNeeded(userIds, guard->backend.getStorage());
             for (int offset = 0; offset < decision.availableCount; ++offset)
                 guard->memberIds[pageStart + offset] = userIds.at(offset);
             guard->loadedPages.insert(page);
@@ -339,7 +345,7 @@ void ChannelMemberDirectory::setSearchText(const QString& text)
         return;
     }
 
-    QVector<const BackendUser*> localMatches;
+    QStringList localMatches;
     QSet<QString> seen;
     QVector<int> pages = loadedPages.values().toVector();
     std::sort(pages.begin(), pages.end());
@@ -354,10 +360,14 @@ void ChannelMemberDirectory::setSearchText(const QString& text)
             }
             const BackendUser* user = backend.getStorage().getUserById(userId);
             if (user && UserProfileService::matchesUserSearch(*user, searchTerm)) {
-                localMatches.push_back(user);
+                localMatches.push_back(userId);
                 seen.insert(userId);
+                if (localMatches.size() == MemberSearchLimit)
+                    break;
             }
         }
+        if (localMatches.size() == MemberSearchLimit)
+            break;
     }
 
     searchMode = true;
@@ -400,13 +410,13 @@ void ChannelMemberDirectory::performSearch()
             // not momentarily show Unknown for otherwise valid members.
             auto pending = std::make_shared<int>(2);
             const auto complete =
-                [guard, generation, users = std::move(users), pending]() mutable {
+                [guard, generation, userIds, pending]() mutable {
                     if (--*pending != 0) {
                         return;
                     }
                     if (guard && guard->active_ && generation == guard->searchGeneration
                         && !guard->searchTerm.isEmpty()) {
-                        guard->showSearchResults(std::move(users));
+                        guard->showSearchResults(std::move(userIds));
                     }
                 };
             auto& profiles = UserProfileService::instance(guard->backend);
@@ -416,8 +426,11 @@ void ChannelMemberDirectory::performSearch()
 }
 
 void ChannelMemberDirectory::showSearchResults(
-    QVector<const BackendUser*> users)
+    QStringList users)
 {
+    // /users/search does not accept an ordering parameter. Both immediate
+    // cached matches and the bounded server response use the same order.
+    sortMemberIdsIfNeeded(users, backend.getStorage());
     finishAllRequests();
     emit resetting();
     searchMode = true;

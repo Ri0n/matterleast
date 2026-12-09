@@ -115,6 +115,30 @@ class MessageContentWidgetTest : public QObject
     Q_OBJECT
 
 private slots:
+    void hiddenInlineImageDoesNotRequestPreview()
+    {
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+        MessageContentWidget widget;
+        const QString fileId = QStringLiteral("attached-image");
+        int requests = 0;
+        const auto load = [&requests](const QString&, bool, MessageContentWidget::InlineImageDataCallback) {
+            ++requests;
+        };
+        widget.setInlineAttachmentContext({fileId}, load, false);
+        widget.setMessage(QStringLiteral("Before ![Image](/api/v4/files/attached-image) after"));
+        QCOMPARE(requests, 0);
+        QVERIFY(widget.inlineAttachmentFileIds().isEmpty());
+        const auto* browser = widget.findChild<QTextBrowser*>();
+        QVERIFY(browser);
+        QVERIFY(firstImageFormat(*browser).name().isEmpty());
+        widget.setInlineAttachmentContext({fileId}, load, true);
+        QVERIFY(requests > 0);
+        QVERIFY(widget.inlineAttachmentFileIds().contains(fileId));
+#else
+        QSKIP("Requires Qt Markdown");
+#endif
+    }
+
     void longQuoteCanExpandInPlaceAndKeepsWheelInTimeline()
     {
         MessageContentWidget widget;

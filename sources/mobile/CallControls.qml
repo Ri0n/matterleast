@@ -29,6 +29,7 @@ Row {
         buttonName: "muteCallControl"
         caption: controls.calls && controls.calls.muted ? qsTr("Unmute") : qsTr("Mute")
         glyph: "qrc:/sidebar-icons/voice-microphone.svg"
+        tint: controls.calls && controls.calls.muted ? MobileTheme.accentText : MobileTheme.primaryText
         fill: controls.calls && controls.calls.muted ? MobileTheme.accent : MobileTheme.surface
         enabled: !!controls.calls && controls.calls.connected
         onActivated: controls.calls.toggleMute()
@@ -40,6 +41,7 @@ Row {
         buttonName: "cameraCallControl"
         caption: qsTr("Camera")
         glyph: Qt.resolvedUrl("icons/call-video.svg")
+        tint: controls.calls && controls.calls.cameraEnabled ? MobileTheme.accentText : MobileTheme.primaryText
         fill: controls.calls && controls.calls.cameraEnabled ? MobileTheme.accent : MobileTheme.surface
         enabled: !!controls.calls && controls.calls.connected && controls.calls.cameraAvailable && !controls.calls.cameraBusy
         onActivated: controls.calls.toggleCamera()

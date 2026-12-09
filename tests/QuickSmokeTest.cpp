@@ -39,6 +39,7 @@
 #include "mobile/MobileController.h"
 #include "mobile/MobileMarkdown.h"
 #include "mobile/MobileImageLayout.h"
+#include "graphics/AppearancePalette.h"
 #include <QTextDocument>
 #include <QTemporaryFile>
 #include <QTemporaryDir>
@@ -65,7 +66,8 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
         std::unique_ptr<SettingsForm::Form> form(Mattermost::createApplicationSettings(nullptr, features));
         const auto values = form->values();
         if (!values.contains(QString::fromLatin1(DOWNLOAD_ASK))
-            || values.contains(QString::fromLatin1(DOWNLOAD_LOCATION))) {
+            || values.contains(QString::fromLatin1(DOWNLOAD_LOCATION))
+            || !values.contains(QString::fromLatin1(EMOJI_DEFAULT_GENDER))) {
             qWarning("Settings smoke: Android download descriptors are inconsistent");
             return 1;
         }
@@ -144,6 +146,11 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
         || html.contains(QStringLiteral("<img"), Qt::CaseInsensitive)
         || !html.contains(QStringLiteral("https://example.com"))
         || markdown.openLink(QStringLiteral("file:///private.png")))
+        return 1;
+    const auto tagHtml = markdown.render(QStringLiteral("#testing `#code`"),
+        app.font(), QColor(Qt::white), QColor(Qt::cyan));
+    if (!tagHtml.contains(QStringLiteral("mattermost-hashtag:/testing"))
+        || tagHtml.contains(QStringLiteral("mattermost-hashtag:/code")))
         return 1;
     Mattermost::MobileImageLayout imageLayout;
     const QVariantList media {
@@ -600,6 +607,33 @@ QuickLongList {
             metadataOwner.setCacheScope(attachmentCache, cacheServer, QStringLiteral("alice"));
             otherOwner.setCacheScope(attachmentCache, cacheServer, QStringLiteral("bob"));
             smokeBubble->setProperty("attachmentService", QVariant::fromValue(static_cast<QObject*>(&metadataOwner)));
+            const auto previewPost = QStringLiteral("preview-smoke");
+            smokeBubble->setProperty("postId", previewPost);
+            if (!findVisual(qobject_cast<QQuickItem*>(smokeBubble.get()), QStringLiteral("imagePreviewTile"))) {
+                qWarning("Image preview smoke: missing initial image tiles");
+                app.exit(1);
+                return;
+            }
+            metadataOwner.setImagePreviewsVisible(previewPost, false);
+            if (!waitFor([&] {
+                auto* item = qobject_cast<QQuickItem*>(smokeBubble.get());
+                return !smokeBubble->property("imagePreviewsVisible").toBool()
+                    && !findVisual(item, QStringLiteral("imagePreviewTile"))
+                    && findVisual(item, QStringLiteral("hiddenImageFile"))
+                    && findVisual(item, QStringLiteral("videoPreviewTile"));
+            }) || !otherOwner.imagePreviewsVisible(previewPost, true)) {
+                qWarning("Image preview smoke: hidden images still have preview delegates or cross-account state");
+                app.exit(1);
+                return;
+            }
+            metadataOwner.setImagePreviewsVisible(previewPost, true);
+            if (!waitFor([&] {
+                return findVisual(qobject_cast<QQuickItem*>(smokeBubble.get()), QStringLiteral("imagePreviewTile"));
+            })) {
+                qWarning("Image preview smoke: explicit reveal did not restore tiles");
+                app.exit(1);
+                return;
+            }
             const auto voiceId = QStringLiteral("voice-smoke");
             metadataOwner.updateMediaMetadata(voiceId, {{QStringLiteral("durationMs"), 24000}});
             metadataOwner.updateMediaMetadata(QStringLiteral("other-voice"), {{QStringLiteral("durationMs"), 17000}});
@@ -853,6 +887,8 @@ QuickLongList {
             auto* settingsPopup = window->findChild<QObject*>(QStringLiteral("applicationSettingsPopup"));
             auto* form = qobject_cast<SettingsForm::Form*>(window->property("settingsForm").value<QObject*>());
             const auto originalFont = Mattermost::MLOptions::instance()->value<QString>(CHAT_FONT);
+            const QString schemeKey = QString::fromLatin1(APPEARANCE_SCHEME);
+            const auto originalScheme = Mattermost::MLOptions::instance()->value<QString>(schemeKey, QStringLiteral("default"));
             auto previewFont = app.font();
             previewFont.setPointSize(21);
             if (!settingsAction || !settingsPopup || !form
@@ -882,6 +918,17 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            for (const auto& scheme : {QStringLiteral("light"), QStringLiteral("dark")}) {
+                const auto expected = Mattermost::AppearancePalette::forScheme(scheme);
+                if (!form->setValue(schemeKey, scheme)
+                    || !waitFor([&] { return window->property("color").value<QColor>() == expected.window
+                        && window->property("darkAppearance").toBool() == (scheme == QLatin1String("dark")); })
+                    || Mattermost::MLOptions::instance()->value<QString>(schemeKey) != scheme) {
+                    qWarning("Settings smoke: manual scheme preview failed");
+                    app.exit(1);
+                    return;
+                }
+            }
             if (!form->setValue(QString::fromLatin1(CHAT_FONT), previewFont.toString())
                 || Mattermost::MLOptions::instance()->value<QString>(CHAT_FONT) != previewFont.toString()) {
                 qWarning("Settings smoke: font preview not persisted");
@@ -890,7 +937,9 @@ QuickLongList {
             }
             if (!pressBack() || !waitFor([&] {
                     return topBackLayer() != settingsPopup
-                        && Mattermost::MLOptions::instance()->value<QString>(CHAT_FONT) == originalFont;
+                        && Mattermost::MLOptions::instance()->value<QString>(CHAT_FONT) == originalFont
+                        && Mattermost::MLOptions::instance()->value<QString>(schemeKey) == originalScheme
+                        && window->property("color").value<QColor>() == Mattermost::AppearancePalette::forScheme(originalScheme).window;
                 })) {
                 qWarning("Settings smoke: Back did not restore font preview");
                 app.exit(1);
@@ -1071,7 +1120,9 @@ QuickLongList {
             }
             // Simulate an edge-to-edge window with an overlapping IME, then
             // an already resized window with the same keyboard boundary.
-            auto* pageItem = qobject_cast<QQuickItem*>(loader);
+            // The shell retains the sidebar at its own geometry. Check the
+            // active conversation viewport, not the full-height page host.
+            auto* pageItem = chatItem;
             if (!pageItem || !pageItem->parentItem()) {
                 app.exit(1);
                 return;
@@ -1380,8 +1431,29 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
-            controller.openCollection(4);
+            controller.openHashtagSearch(QStringLiteral("mattermost-hashtag:/testing"));
             auto* searchCollection = qobject_cast<Mattermost::MobileCollectionModel*>(controller.collection());
+            if (!searchCollection || searchCollection->searchTerms() != QStringLiteral("#testing")
+                || searchCollection->property("mode").toInt() != 4) {
+                qWarning("History smoke: hashtag must open a prefilled search");
+                app.exit(1);
+                return;
+            }
+            controller.openHashtagSearch(QStringLiteral("mattermost-hashtag:/second"));
+            // Search remains one semantic destination: a new query updates
+            // its bookmark, rather than creating a second search page.
+            if (searchCollection->searchTerms() != QStringLiteral("#second")
+                || !controller.historyBack()
+                || !verifyEditor(QStringLiteral("smoke-two"), QStringLiteral("second draft"))
+                || !controller.historyForward()
+                || searchCollection->searchTerms() != QStringLiteral("#second")
+                || !controller.historyBack()
+                || !verifyEditor(QStringLiteral("smoke-two"), QStringLiteral("second draft"))) {
+                qWarning("History smoke: successive hashtag search history failed");
+                app.exit(1);
+                return;
+            }
+            controller.openCollection(4);
             if (!searchCollection) {
                 app.exit(1);
                 return;
@@ -1430,6 +1502,12 @@ QuickLongList {
                 storage.addGroupChannel(QJsonObject{{"id", id}, {"type", "G"},
                     {"name", id}, {"display_name", QStringLiteral("smoke-user, ") + id}});
             }
+            // Group channel admission requires the owning account's self
+            // profile, including when the fixture has no live transport.
+            if (!other->storage()->loginUser)
+                other->storage()->addUser(QJsonObject{{"id", "smoke-user-a"}, {"username", "smoke-user-a"}}, true);
+            other->storage()->addGroupChannel(QJsonObject{{"id", "scroll-smoke-a"}, {"type", "G"},
+                {"name", "scroll-smoke-a"}, {"display_name", "smoke-user, scroll-smoke-a"}});
             controller.openWorkspace(QStringLiteral("vab"), QStringLiteral("b"));
             const auto* sidebar = controller.sidebar();
             using namespace Mattermost::SidebarItem;
@@ -1537,6 +1615,32 @@ QuickLongList {
             if (mergedTree->property("contentY").toReal()
                     - mergedTree->property("originY").toReal() < 60) {
                 qWarning("Merged sidebar smoke: unchanged root reset scroll position");
+                app.exit(1);
+                return;
+            }
+            // Opening a conversation must retain the production sidebar
+            // object and its position, not recreate the TreeView at row zero.
+            const QPointer<QQuickItem> retainedTree(mergedTree);
+            const auto scrollBeforeChat = mergedTree->property("contentY").toReal()
+                - mergedTree->property("originY").toReal();
+            controller.openChannel(QStringLiteral("scroll-smoke-a"));
+            if (controller.channelId() != QStringLiteral("scroll-smoke-a")
+                || !waitFor([&] {
+                    return retainedTree && !retainedTree->isVisible()
+                        && editor() && editor()->isVisible();
+                })
+                || !pressBack() || !controller.channelId().isEmpty()
+                || !waitFor([&] {
+                    auto* page = loader->property("item").value<QObject*>();
+                    return retainedTree && retainedTree->isVisible() && page
+                        && page->findChild<QQuickItem*>(QStringLiteral("mobileChannelTree")) == retainedTree.data()
+                        && qAbs(retainedTree->property("contentY").toReal()
+                            - retainedTree->property("originY").toReal() - scrollBeforeChat) < 2;
+                })) {
+                qWarning() << "Sidebar smoke: chat round-trip lost the scroll position"
+                           << scrollBeforeChat << (retainedTree
+                               ? retainedTree->property("contentY").toReal()
+                                   - retainedTree->property("originY").toReal() : -1);
                 app.exit(1);
                 return;
             }

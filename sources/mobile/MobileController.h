@@ -58,6 +58,7 @@ class MobileController final : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QAbstractItemModel* workspace READ workspace CONSTANT)
+    Q_PROPERTY(QString activeViewId READ activeViewId NOTIFY activeViewChanged)
     Q_PROPERTY(bool hasAccounts READ hasAccounts NOTIFY accountsChanged)
     Q_PROPERTY(QAbstractItemModel* timeline READ timeline CONSTANT)
     Q_PROPERTY(QAbstractItemModel* sidebar READ sidebar CONSTANT)
@@ -112,6 +113,7 @@ public:
     explicit MobileController(AccountManager& manager);
     ~MobileController() override;
     QAbstractItemModel* workspace() const;
+    QString activeViewId() const;
     void restoreWorkspaceSelection();
     void saveViewportBookmark();
     void setApplicationActive(bool active);
@@ -204,9 +206,10 @@ public:
     Q_INVOKABLE bool openUserProfile(const QString& account, const QString& user);
     quint64 emojiRevision() const { return _emojiRevision; }
     Q_INVOKABLE int defaultEmojiSkinTone() const;
+    Q_INVOKABLE int defaultEmojiGender() const;
     Q_INVOKABLE QVariantMap emojiPresentation(const QString& name, quint64 revision);
     Q_INVOKABLE QVariantList rankedReactions(quint64 revision);
-    Q_INVOKABLE QVariantList emojiChoices(const QString& search, int category, int skinTone, quint64 revision);
+    Q_INVOKABLE QVariantList emojiChoices(const QString& search, int category, int skinTone, quint64 revision, int gender = -1);
     Q_INVOKABLE void requestEmojiCatalog(const QString& search, int category);
     Q_INVOKABLE bool toggleReaction(const QString& key, const QString& name);
     Q_INVOKABLE QVariantMap beginForward(const QString& key, const QString& context);
@@ -225,6 +228,7 @@ public:
     void openChannel(const QString& id);
     Q_INVOKABLE void openThread(const QString& rootId);
     Q_INVOKABLE void openCollection(int mode);
+    Q_INVOKABLE void openHashtagSearch(const QString& link);
     Q_INVOKABLE void openPinnedPosts();
     Q_INVOKABLE bool removePinnedEntry(const QString& key);
     Q_INVOKABLE void activateCollectionEntry(const QString& key);
@@ -280,6 +284,7 @@ public:
 
 signals:
     void accountsChanged();
+    void activeViewChanged();
     void accountChanged();
     void channelChanged();
     void historyChanged();
@@ -332,6 +337,7 @@ private:
     void dispatchPostAction(const BackendPost& post, const QString& action,
                             std::function<void(bool, const QString&)> finished);
     void openConversation(const QString& channelId, const QString& rootId, bool restoreBookmark = true);
+    void openCollectionWithTerms(int mode, const QString& terms);
     void closeCollection();
     ViewNavigationSession* historySession() const;
     ViewNavigationSession::Location currentHistoryLocation() const;

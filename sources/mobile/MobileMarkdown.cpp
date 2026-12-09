@@ -94,7 +94,8 @@ QVariantMap projectImages(const QString& message, int mediaCount,
         if (!inlineIndices.contains(index))
             remaining.append(index);
     if (inlineImages.isEmpty())
-        return {{"html", document.toHtml()}, {"parts", QVariantList{}}, {"remaining", remaining}};
+        return {{"html", document.toHtml()}, {"parts", QVariantList{}}, {"remaining", remaining},
+                {"naturalWidth", document.idealWidth()}};
 
     // Fragment selection across a QTextTable can include more structure
     // than the requested character range. Remove even authorized image
@@ -123,7 +124,7 @@ QVariantMap projectImages(const QString& message, int mediaCount,
         start = image.first + 1;
     }
     addText(start, document.characterCount() - 1);
-    return {{"html", QString()}, {"parts", parts}, {"remaining", remaining}};
+    return {{"html", QString()}, {"parts", parts}, {"remaining", remaining}, {"naturalWidth", 0}};
 }
 
 } // namespace

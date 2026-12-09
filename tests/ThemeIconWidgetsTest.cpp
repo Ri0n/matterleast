@@ -15,6 +15,7 @@
 #include "ui/TrayBadgePainter.h"
 #include "ui/TrayBadgePolicy.h"
 #include "ui/ThemeIconWidgets.h"
+#include "graphics/AppearancePalette.h"
 
 using namespace Mattermost;
 
@@ -65,6 +66,24 @@ class ThemeIconWidgetsTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void manualSchemesHaveCoherentWidgetRoles()
+    {
+        const auto light = AppearancePalette::forScheme(QStringLiteral("light"));
+        const auto dark = AppearancePalette::forScheme(QStringLiteral("dark"));
+        QVERIFY(light.window.lightness() > 128);
+        QVERIFY(dark.window.lightness() < 128);
+        QVERIFY(light.text.lightness() < 128);
+        QVERIFY(dark.text.lightness() > 128);
+        for (const auto& scheme : {light, dark}) {
+            const auto p = scheme.widgetPalette();
+            QCOMPARE(p.color(QPalette::Window), scheme.window);
+            QCOMPARE(p.color(QPalette::Text), scheme.text);
+            QCOMPARE(p.color(QPalette::HighlightedText), scheme.accentText);
+            QCOMPARE(p.color(QPalette::Disabled, QPalette::Text), scheme.muted);
+            QVERIFY(scheme.chat.incoming != scheme.chat.outgoing);
+        }
+    }
+
     void trayBadgePriorityAndChannelEligibility()
     {
         QVERIFY(trayBadgeKind(0, false) == TrayBadgeKind::None);

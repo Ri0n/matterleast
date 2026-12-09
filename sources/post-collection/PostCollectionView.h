@@ -64,7 +64,7 @@ public:
     void activateDrafts();
     void activateRecentMentions();
     void activateSearch(const QString& preferredTeamId = QString(),
-                        const QString& presetTerms = QString());
+                        const QString& presetTerms = QString(), bool submit = false);
     void activatePinned(BackendChannel& channel);
 
     // Feed the logged-in user's realtime flagged_post preference changes into

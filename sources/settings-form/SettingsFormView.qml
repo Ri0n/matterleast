@@ -22,7 +22,7 @@ ColumnLayout {
             readonly property var field: modelData
             readonly property var values: view.form.values
             readonly property var currentValue: values[field.key]
-            readonly property string section: String(field.group || field.pageTitle || "")
+            readonly property string section: String(field.group || (!view.page.length ? field.pageTitle : "") || "")
             readonly property var previous: index > 0 ? view.fields[index - 1] : ({})
             Layout.fillWidth: true
             spacing: 4
