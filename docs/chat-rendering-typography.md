@@ -100,7 +100,9 @@ unchanged. Desktop visual and CI acceptance pending; precise rich-card sizing
 remains follow-up polish.
 
 - Bubble follow-up: the width policy also measures bot/webhook structured cards
-  and provides a bounded 480px preferred width floor for rich content. Discover
+  and gives rich content the full reading width: 60 average characters of the
+  current chat font plus horizontal padding, capped by the viewport. Short
+  prose keeps its measured natural width. Font changes recalculate the cap. Discover
   structured children by their actual layout membership, not QObject parentage;
   resolve attachment owner through the widget hierarchy so inline images do not
   duplicate cards. Suppress only the hover background in Bubble (keep hover
