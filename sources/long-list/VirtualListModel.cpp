@@ -5,6 +5,7 @@
 #include <QSet>
 #include <QtMath>
 #include <algorithm>
+#include <utility>
 
 namespace Mattermost {
 
@@ -411,7 +412,7 @@ void VirtualListModel::reconcile(const QVector<Row>& next)
         endRemoveRows();
     }
     QSet<QString> resident;
-    for (const auto& row : qAsConst(_rows))
+    for (const auto& row : std::as_const(_rows))
         resident.insert(row.key);
     for (int i = 0; i < next.size(); ++i) {
         const auto& row = next.at(i);
