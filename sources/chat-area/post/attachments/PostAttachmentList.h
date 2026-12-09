@@ -53,7 +53,6 @@ public:
 
 signals:
     void dimensionsChanged();
-    void imagePreviewToggleRequested();
 
 protected:
     void changeEvent(QEvent* event) override;
@@ -67,7 +66,6 @@ private:
     bool _compact = false;
     bool _imagePreviewsVisible = true;
     bool _filesInitialized = false;
-    QToolButton* _previewButton = nullptr;
     bool _expanded = false;
     QToolButton* _expandButton = nullptr;
     AttachmentService& attachments;
