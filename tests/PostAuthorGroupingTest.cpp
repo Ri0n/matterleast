@@ -8,6 +8,7 @@
 #include <QPalette>
 #include <QPushButton>
 #include <QSizePolicy>
+#include <QScopeGuard>
 
 #include "Settings.h"
 #include "options/MLOptions.h"
@@ -338,6 +339,56 @@ private slots:
         QCOMPARE(author->font().pointSizeF(), expected.pointSizeF());
         QVERIFY(author->font().bold());
         QVERIFY(author->maximumHeight() > author->fontMetrics().height());
+    }
+
+    void desktopChatThemeRearrangesExistingMessage()
+    {
+        auto* option = MLOptions::instance()->optionObject<QString>(
+            CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
+        const auto saved = option->value();
+        const auto restore = qScopeGuard([&] { option->setValue(saved); });
+        option->setValue(QStringLiteral("modern"));
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
+        const QString ownId = QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu");
+        backend.getStorage().addUser(QJsonObject{
+            {QStringLiteral("id"), ownId},
+            {QStringLiteral("username"), QStringLiteral("me")}}, true);
+        auto owner = std::make_shared<BackendPost>(makePost(
+            backend.getStorage(), QStringLiteral("aaaaaaaaaaaaaaaaaaaaaaaaaa"),
+            ownId, localMs(QDate(2026, 11, 4), QTime(13, 0))));
+        auto remote = std::make_shared<BackendPost>(makePost(
+            backend.getStorage(), QStringLiteral("bbbbbbbbbbbbbbbbbbbbbbbbbb"),
+            QStringLiteral("vvvvvvvvvvvvvvvvvvvvvvvvvv"),
+            localMs(QDate(2026, 11, 4), QTime(13, 1))));
+        PostWidget outgoing(account, *owner, nullptr, nullptr);
+        PostWidget incoming(account, *remote, nullptr, nullptr);
+        outgoing.resize(800, 140);
+        incoming.resize(800, 140);
+        outgoing.show();
+        incoming.show();
+        outgoing.setAuthorRunContinuation(true);
+        auto* outBody = outgoing.findChild<QWidget*>(QStringLiteral("postBody"));
+        auto* inBody = incoming.findChild<QWidget*>(QStringLiteral("postBody"));
+        auto* outAvatar = outgoing.findChild<QWidget*>(QStringLiteral("authorAvatar"));
+        auto* inAvatar = incoming.findChild<QWidget*>(QStringLiteral("authorAvatar"));
+        QVERIFY(outBody && inBody && outAvatar && inAvatar);
+        QVERIFY(outgoing.authorRunContinuation());
+
+        option->setValue(QStringLiteral("bubble"));
+        QTRY_VERIFY(outBody->geometry().right() < outAvatar->geometry().left());
+        QTRY_VERIFY(inAvatar->geometry().right() < inBody->geometry().left());
+        QVERIFY(!outgoing.authorRunContinuation());
+        QVERIFY(outBody->width() < outgoing.width() / 2);
+        QVERIFY(inBody->width() < incoming.width() / 2);
+        outgoing.resize(300, 140);
+        QTRY_VERIFY(outAvatar->geometry().right() < outgoing.width());
+
+        option->setValue(QStringLiteral("modern"));
+        QTRY_VERIFY(outAvatar->geometry().right() < outBody->geometry().left());
+        QVERIFY(outgoing.authorRunContinuation());
+        QCOMPARE(outgoing.findChild<QWidget*>(QStringLiteral("postBody")), outBody);
+        QCOMPARE(outBody->maximumWidth(), QWIDGETSIZE_MAX);
     }
 
     void pendingContinuationSpinnerDoesNotChangeRowHeight()
