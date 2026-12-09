@@ -63,6 +63,37 @@
 namespace Mattermost {
 namespace {
 
+// Styled QLabels may not receive a widget-level palette event. Observe
+// the application event once, rather than installing a global filter for
+// every header or reparsing Markdown on every paint.
+class HeaderPaletteMonitor final : public QObject
+{
+public:
+    explicit HeaderPaletteMonitor(QApplication* app) : QObject(app)
+    {
+        app->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (watched == qApp && event->type() == QEvent::ApplicationPaletteChange) {
+            for (auto* widget : QApplication::allWidgets()) {
+                if (auto* header = qobject_cast<ChannelHeaderTextLabel*>(widget))
+                    header->refreshPalette();
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+};
+
+void ensureHeaderPaletteMonitor()
+{
+    static QPointer<HeaderPaletteMonitor> monitor;
+    if (!monitor && qApp)
+        monitor = new HeaderPaletteMonitor(qApp);
+}
+
 constexpr int PopoverAnimationDurationMs = 180;
 constexpr int PopoverHorizontalMargin = 16;
 constexpr int PopoverBottomMargin = 8;
@@ -191,6 +222,7 @@ ChannelHeaderTextLabel::ChannelHeaderTextLabel(QWidget* parent)
     setMinimumWidth(0);
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     installEventFilter(this);
+    ensureHeaderPaletteMonitor();
 
     connect(this, &QLabel::linkActivated, this, [this](const QString& href) {
         openLink(QUrl(href));
