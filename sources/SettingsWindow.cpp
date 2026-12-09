@@ -25,7 +25,13 @@
 
 #include <QFrame>
 #include <QScrollArea>
-#include <QTabWidget>
+#include <QHBoxLayout>
+#include <QListWidget>
+#include <QPainter>
+#include <QStackedWidget>
+#include <QStyledItemDelegate>
+#include <QStyle>
+#include <QEvent>
 #include <QVBoxLayout>
 
 #include "options/ApplicationSettings.h"
@@ -33,6 +39,63 @@
 #include "ui_SettingsWindow.h"
 
 namespace Mattermost {
+namespace {
+
+class SettingsSectionDelegate final : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        auto size = QStyledItemDelegate::sizeHint(option, index);
+        size.rwidth() += option.fontMetrics.horizontalAdvance(QLatin1Char('M')) * 2;
+        size.rheight() += qMax(6, option.fontMetrics.height() / 2);
+        return size;
+    }
+
+    void paint(QPainter* painter, const QStyleOptionViewItem& option,
+               const QModelIndex& index) const override
+    {
+        QStyleOptionViewItem inset(option);
+        const int padding = option.fontMetrics.horizontalAdvance(QLatin1Char('M')) / 2;
+        inset.rect.adjust(padding, 1, -padding, -1);
+        QStyledItemDelegate::paint(painter, inset, index);
+        if (index.row() + 1 < index.model()->rowCount(index.parent())) {
+            painter->save();
+            QColor separator = option.palette.color(QPalette::WindowText);
+            separator.setAlpha(70);
+            painter->setPen(QPen(separator, 1, Qt::DotLine));
+            painter->drawLine(inset.rect.bottomLeft(), inset.rect.bottomRight());
+            painter->restore();
+        }
+    }
+};
+
+class SettingsSectionList final : public QListWidget
+{
+public:
+    using QListWidget::QListWidget;
+
+    QSize sizeHint() const override
+    {
+        auto result = QListWidget::sizeHint();
+        const int textWidth = qMax(sizeHintForColumn(0), fontMetrics().horizontalAdvance(QStringLiteral("MMMMMMMMMM")));
+        result.setWidth(textWidth + 2 * frameWidth() + style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, this));
+        return result;
+    }
+
+protected:
+    void changeEvent(QEvent* event) override
+    {
+        QListWidget::changeEvent(event);
+        if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange)
+            updateGeometry();
+    }
+};
+
+} // namespace
+
 SettingsWindow::SettingsWindow(QWidget *parent) :
     QDialog(parent),
     ui(new Ui::SettingsWindow)
@@ -48,24 +111,47 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
         features.updateChannelDefault = defaultUpdateChannelName();
 #endif
     applicationSettings_ = createApplicationSettings(this, features);
-    auto* tabs = new QTabWidget(this);
+    auto* body = new QWidget(this);
+    auto* columns = new QHBoxLayout(body);
+    columns->setContentsMargins(0, 0, 0, 0);
+    sections_ = new SettingsSectionList(body);
+    sections_->setObjectName(QStringLiteral("settingsSections"));
+    sections_->setItemDelegate(new SettingsSectionDelegate(sections_));
+    sections_->setSelectionMode(QAbstractItemView::SingleSelection);
+    sections_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    sections_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+    sections_->setFrameShape(QFrame::NoFrame);
+    pages_ = new QStackedWidget(body);
+    pages_->setObjectName(QStringLiteral("settingsPages"));
+    columns->addWidget(sections_);
+    columns->addWidget(pages_, 1);
+    connect(sections_, &QListWidget::currentRowChanged, pages_, &QStackedWidget::setCurrentIndex);
     for (const auto& entry : applicationSettings_->pages()) {
         const auto descriptor = entry.toMap();
         const auto id = descriptor.value("id").toString();
-        auto* page = new QWidget(tabs);
+        auto* page = new QWidget(pages_);
         auto* layout = new QVBoxLayout(page);
         layout->setContentsMargins(12, 12, 12, 12);
         layout->setSpacing(8);
         if (id == QLatin1String("ai"))
             page->setObjectName(QStringLiteral("aiSettingsTab"));
         layout->addWidget(SettingsForm::renderWidgets(*applicationSettings_, id, page), 1);
-        auto* scroll = new QScrollArea(tabs);
-        scroll->setFrameShape(QFrame::NoFrame);
-        scroll->setWidgetResizable(true);
-        scroll->setWidget(page);
-        tabs->addTab(scroll, descriptor.value("title").toString());
+        addSettingsPage(page, descriptor.value("title").toString());
     }
-    ui->verticalLayout->insertWidget(0, tabs, 1);
+    if (sections_->count())
+        sections_->setCurrentRow(0);
+    ui->verticalLayout->insertWidget(0, body, 1);
+}
+
+void SettingsWindow::addSettingsPage(QWidget* page, const QString& title)
+{
+    auto* scroll = new QScrollArea(pages_);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    scroll->setWidget(page);
+    pages_->addWidget(scroll);
+    sections_->addItem(title);
+    sections_->updateGeometry();
 }
 
 SettingsWindow::~SettingsWindow()
