@@ -1,5 +1,7 @@
 #include <QtTest>
 #include <QLabel>
+#include <QGroupBox>
+#include <QStyle>
 #include <QScrollArea>
 #include <QLayout>
 #include <QSpinBox>
@@ -162,8 +164,21 @@ private slots:
             QTRY_VERIFY(help2->height() >= help2->heightForWidth(help2->width()));
             QVERIFY(origin(help).y() >= origin(first).y() + first->height());
             QVERIFY(origin(second).y() >= origin(help).y() + help->height());
+            // A taller viewport must not distribute its spare height among
+            // the controls and descriptions, or inside the group box.
+            const int gap = qMax(0, editor->style()->pixelMetric(QStyle::PM_LayoutVerticalSpacing, nullptr, editor));
+            const int maxGap = qMax(gap * 2, first->fontMetrics().height());
+            QTRY_VERIFY(origin(help).y() - origin(first).y() - first->height() <= maxGap);
+            QTRY_VERIFY(origin(second).y() - origin(help).y() - help->height() <= maxGap);
+            QCOMPARE(help->height(), help->heightForWidth(help->width()));
+            QCOMPARE(help2->height(), help2->heightForWidth(help2->width()));
         };
         verify();
+        scroll.resize(760, 620);
+        verify();
+        auto* group = editor->findChild<QGroupBox*>();
+        QVERIFY(group);
+        QTRY_VERIFY(group->height() < editor->height() / 2);
         auto font = editor->font();
         font.setPointSize(18);
         editor->setFont(font);
