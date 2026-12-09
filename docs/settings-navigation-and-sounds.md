@@ -24,3 +24,6 @@ Android's settings UI is unchanged.
 
 Status: settings navigation implemented; event playback, theme assets and
 sound controls tracked in #516. Build and visual validation pending.
+
+The desktop section list uses the live QPalette::AlternateBase background
+role for its viewport, separating it from the page without hardcoded colors.

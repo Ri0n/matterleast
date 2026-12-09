@@ -23,6 +23,7 @@
 #include "update/UpdateTrustPolicy.h"
 #endif
 
+#include <QApplication>
 #include <QFrame>
 #include <QScrollArea>
 #include <QHBoxLayout>
@@ -31,6 +32,7 @@
 #include <QStackedWidget>
 #include <QStyledItemDelegate>
 #include <QStyle>
+#include <QStyleOptionFocusRect>
 #include <QEvent>
 #include <QVBoxLayout>
 
@@ -57,18 +59,44 @@ public:
     void paint(QPainter* painter, const QStyleOptionViewItem& option,
                const QModelIndex& index) const override
     {
-        QStyleOptionViewItem inset(option);
-        const int padding = option.fontMetrics.horizontalAdvance(QLatin1Char('M')) / 2;
-        inset.rect.adjust(padding, 1, -padding, -1);
-        QStyledItemDelegate::paint(painter, inset, index);
-        if (index.row() + 1 < index.model()->rowCount(index.parent())) {
-            painter->save();
-            QColor separator = option.palette.color(QPalette::WindowText);
+        QStyleOptionViewItem item(option);
+        initStyleOption(&item, index);
+        const auto* style = item.widget ? item.widget->style() : QApplication::style();
+        const bool selected = item.state.testFlag(QStyle::State_Selected);
+        const int padding = item.fontMetrics.horizontalAdvance(QLatin1Char('M')) / 2;
+        const QRect textRect = item.rect.adjusted(padding, 0, -padding, 0);
+
+        // Selection covers the complete row; padding belongs to the text,
+        // not the selection background.
+        painter->save();
+        if (selected)
+            painter->fillRect(item.rect, item.palette.brush(QPalette::Highlight));
+        else
+            style->drawPrimitive(QStyle::PE_PanelItemViewItem, &item, painter, item.widget);
+
+        painter->setFont(item.font);
+        const auto alignment = QStyle::visualAlignment(item.direction, Qt::AlignLeft | Qt::AlignVCenter);
+        style->drawItemText(painter, textRect, alignment,
+            item.palette, item.state.testFlag(QStyle::State_Enabled),
+            item.fontMetrics.elidedText(item.text, item.textElideMode, textRect.width()),
+            selected ? QPalette::HighlightedText : QPalette::Text);
+
+        if (!selected && index.row() + 1 < index.model()->rowCount(index.parent())) {
+            QColor separator = item.palette.color(QPalette::WindowText);
             separator.setAlpha(70);
             painter->setPen(QPen(separator, 1, Qt::DotLine));
-            painter->drawLine(inset.rect.bottomLeft(), inset.rect.bottomRight());
-            painter->restore();
+            painter->drawLine(textRect.bottomLeft(), textRect.bottomRight());
         }
+        if (item.state.testFlag(QStyle::State_HasFocus)) {
+            QStyleOptionFocusRect focus;
+            focus.rect = item.rect.adjusted(1, 1, -1, -1);
+            focus.state = item.state | QStyle::State_Item;
+            focus.direction = item.direction;
+            focus.palette = item.palette;
+            focus.backgroundColor = item.palette.color(selected ? QPalette::Highlight : QPalette::AlternateBase);
+            style->drawPrimitive(QStyle::PE_FrameFocusRect, &focus, painter, item.widget);
+        }
+        painter->restore();
     }
 };
 
@@ -121,6 +149,11 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
     sections_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     sections_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
     sections_->setFrameShape(QFrame::NoFrame);
+    // Use a palette role rather than a copied color: the navigation panel
+    // must follow live appearance previews and native system themes.
+    sections_->setBackgroundRole(QPalette::AlternateBase);
+    sections_->viewport()->setBackgroundRole(QPalette::AlternateBase);
+    sections_->viewport()->setAutoFillBackground(true);
     pages_ = new QStackedWidget(body);
     pages_->setObjectName(QStringLiteral("settingsPages"));
     columns->addWidget(sections_);
