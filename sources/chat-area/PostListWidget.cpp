@@ -32,6 +32,7 @@
 #include "backend/Backend.h"
 #include "Settings.h"
 #include "graphics/AppearancePalette.h"
+#include "ui/ApplicationAppearance.h"
 #include "options/MLOptions.h"
 #include <QPainter>
 #include <QPixmapCache>
@@ -182,7 +183,7 @@ void PostListWidget::refreshChatWallpaper()
     // Disable only the paint overlay, for every row of the Bubble theme.
     bubbleTheme_ = MLOptions::instance()->value<QString>(
         CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT)) == QLatin1String("bubble");
-    const QString scheme = MLOptions::instance()->value<QString>(APPEARANCE_SCHEME, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
+    const QString scheme = effectiveApplicationColorScheme();
     const bool manual = AppearancePalette::isManualScheme(scheme);
     const auto colors = AppearancePalette::forScheme(scheme);
     chatBackground_ = manual ? colors.chat.background : QColor();
