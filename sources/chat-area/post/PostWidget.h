@@ -229,6 +229,7 @@ private:
     void updateTimestampPalette();
     void applyChatTheme(const QString& theme);
     void updateBubbleWidth();
+    void refreshBubbleColors();
     bool bubbleOutgoing() const;
     int hoverAnchorRight() const;
     void updateDayBoundaryTheme();
@@ -317,6 +318,8 @@ private:
     bool                                authorRunContinuation_ = false;
     QMargins                             normalRowMargins_;
     bool                                bubbleTheme_ = false;
+    QColor                              bubbleIncomingColor_;
+    QColor                              bubbleOutgoingColor_;
     bool                                requestedAuthorRunContinuation_ = false;
     ChatLogWidget* chatLog() const;
     QFont                              chatFont_;
