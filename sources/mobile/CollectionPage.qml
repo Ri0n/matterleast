@@ -107,6 +107,7 @@ Item {
                         }
                     }
                     onMediaActivated: function(index) { page.mediaRequested(media, index) }
+                    onAudioActivated: function(file) { page.mediaRequested([file], 0) }
                 }
             }
             onMovementEnded: {
