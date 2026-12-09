@@ -13,6 +13,7 @@
 
 #include <QColor>
 #include <QPointer>
+#include <QPixmap>
 #include <QMetaObject>
 
 #include "widgets/LongListWidget.h"
@@ -52,8 +53,10 @@ protected:
     QColor hoverHighlightOverlayColor() const override;
     bool eventFilter(QObject* watched, QEvent* event) override;
     void changeEvent(QEvent* event) override;
+    void paintEvent(QPaintEvent* event) override;
 
 private:
+    void refreshChatWallpaper();
     void clearActiveHover(bool immediate = false);
     void ensureHoverActions();
     void setToolbarTarget(PostWidget* post);
@@ -78,6 +81,7 @@ private:
     bool toolbarWanted_ = false;
     QColor _toolbarIconTint;
 
+    QPixmap chatWallpaper_;
     QPointer<QWidget> activeHoverPost_;
     bool hoverSessionHasPost_ = false;
 };
