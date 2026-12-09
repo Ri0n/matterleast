@@ -267,8 +267,8 @@ Item {
                         required property var modelData
                         width: parent.width
                         enabled: root.structuredInteractive && !root.poll.ended && !!modelData.action
-                        text: String(modelData.name || "")
-                        ToolTip.visible: hovered && !!modelData.detail
+                        text: String(modelData.name || "") + (root.poll.ended && modelData.detail ? " · " + modelData.detail : "")
+                        ToolTip.visible: hovered && !!modelData.detail && !root.poll.ended
                         ToolTip.text: String(modelData.detail || "")
                         contentItem: Label {
                             objectName: "inlinePollOptionLabel"
