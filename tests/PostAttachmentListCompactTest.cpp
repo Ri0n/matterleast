@@ -155,6 +155,40 @@ private slots:
         QCOMPARE(service.localFilePath(id), QString());
     }
 
+    void savedImageOpensInInternalViewer()
+    {
+        AttachmentService service;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto path = directory.filePath(QStringLiteral("example.png"));
+        QImage image(320, 180, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QVERIFY(image.save(path));
+        QJsonObject json{{"id", "saved-image"}, {"name", "example.png"},
+                         {"mime_type", "image/png"}, {"size", QFileInfo(path).size()}};
+        const BackendFile file(json);
+        service.rememberLocalFile(file.id, path);
+        CompactAttachmentRow row(service, file);
+        QAbstractButton* open = nullptr;
+        for (auto* button : row.findChildren<QAbstractButton*>())
+            if (button->toolTip() == QStringLiteral("Open file"))
+                open = button;
+        QVERIFY(open);
+        openedUrl.clear();
+        QDesktopServices::setUrlHandler("file", this, "captureLocalOpen");
+        open->click();
+        const auto findViewer = []() -> FilePreview* {
+            for (auto* window : QApplication::topLevelWidgets())
+                if (auto* preview = qobject_cast<FilePreview*>(window))
+                    return preview;
+            return nullptr;
+        };
+        QTRY_VERIFY(findViewer());
+        QVERIFY(openedUrl.isEmpty());
+        findViewer()->close();
+        QDesktopServices::unsetUrlHandler("file");
+    }
+
     void multipleImagesRemainIndividualTiles()
     {
         AttachmentService service;
