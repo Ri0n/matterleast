@@ -74,6 +74,8 @@ static constexpr const char* CODE_FONT_FAMILY = "chat/codeFontFamily";
 static constexpr const char* EMOJI_DEFAULT_SKIN_TONE =
     "emoji/defaultSkinTone";
 static constexpr int EMOJI_DEFAULT_SKIN_TONE_DEFAULT = 0;
+static constexpr const char* EMOJI_DEFAULT_GENDER = "emoji/defaultGender";
+static constexpr int EMOJI_DEFAULT_GENDER_DEFAULT = 0;
 
 // AI is excluded at compile time by default, and separately opt-in at runtime.
 // Model selection and authentication belong to the selected ACP agent.
