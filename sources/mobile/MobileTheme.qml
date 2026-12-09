@@ -8,7 +8,7 @@ QtObject {
     property bool customChatFont: false
     property bool automaticImagePreviews: true
     property string scheme: "default"
-    readonly property bool dark: scheme !== "light"
+    readonly property bool dark: colors.dark
     readonly property var colors: MobileAppearance.colors(scheme)
     readonly property color windowBackground: colors.windowBackground
     readonly property color surface: colors.surface
