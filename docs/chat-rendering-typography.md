@@ -94,5 +94,7 @@ post has its own header; the source's author-run decision is retained and
 restored on return to Modern. The existing dimensionsChanged/LongList geometry
 path is used. Inline text width is measured lazily on the existing document,
 with a bounded width and cached result; rich cards use a conservative width.
-The Android QML layout is unchanged. Desktop visual and CI acceptance pending;
-chat wallpaper and precise rich-card sizing remain follow-up polish.
+The existing MIT chat wallpaper is tiled behind the list in Bubble, with a
+palette-tinted cached pixmap shared by lists. The Android QML layout is
+unchanged. Desktop visual and CI acceptance pending; precise rich-card sizing
+remains follow-up polish.
