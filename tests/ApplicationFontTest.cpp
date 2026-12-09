@@ -202,6 +202,8 @@ private slots:
         QVERIFY(editor->findChildren<QToolButton*>().isEmpty());
         QCOMPARE(help->buddy(), first);
         QCOMPARE(help2->buddy(), second);
+        QVERIFY(!help->wordWrap());
+        QVERIFY(!help2->wordWrap());
         QTextDocument title;
         title.setHtml(help->text());
         QCOMPARE(title.toPlainText(), QStringLiteral("Open conversations \u24d8"));
@@ -243,6 +245,8 @@ private slots:
         verify();
         scroll.resize(760, 620);
         verify();
+        QTRY_VERIFY(help->width() >= help->sizeHint().width());
+        QTRY_VERIFY(help2->width() >= help2->sizeHint().width());
         QVERIFY(checkbox->mapTo(editor, QPoint()).y() + checkbox->height() < editor->height() / 2);
         auto font = editor->font();
         font.setPointSize(18);
