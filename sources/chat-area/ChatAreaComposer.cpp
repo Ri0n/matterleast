@@ -375,7 +375,7 @@ void ChatArea::changeEvent(QEvent* event)
             if (QMenu* menu = ui->attachButton->menu()) {
                 IconUtils::refreshMenuActionIcons(*menu);
             }
-            refreshHeaderActionIcons();
+            refreshHeaderAppearance();
         }
     }
 }
