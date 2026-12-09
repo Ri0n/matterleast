@@ -206,6 +206,7 @@ Item {
                             service: root.attachmentService
                             imagePreviewsVisible: root.imagePreviewsVisible
                             onMediaActivated: root.mediaActivated(part.modelData.mediaIndex)
+                            onFileRequested: function(file) { root.fileActivated(file) }
                         }
                     }
                 }
@@ -345,6 +346,7 @@ Item {
                 imagePreviewsVisible: root.imagePreviewsVisible
                 visible: media.length > 0
                 onMediaActivated: function(index) { root.mediaActivated(root.markdownProjection.remaining[index]) }
+                onFileRequested: function(file) { root.fileActivated(file) }
             }
             Repeater {
                 model: root.attachments
@@ -393,8 +395,13 @@ Item {
                                         font.pixelSize: 12
                                     }
                                 }
+                                ToolButton {
+                                    visible: !!attachment.modelData.audio
+                                    text: qsTr("Open")
+                                    onClicked: root.audioActivated(attachment.modelData)
+                                }
                             }
-                            onClicked: attachment.modelData.audio ? root.audioActivated(attachment.modelData) : root.fileActivated(attachment.modelData)
+                            onClicked: root.fileActivated(attachment.modelData)
                         }
                     }
                 }
