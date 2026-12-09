@@ -5,9 +5,12 @@
 #include <QEvent>
 #include <QFontMetrics>
 #include <QFrame>
+#include <QGraphicsEffect>
+#include <QPropertyAnimation>
 #include <QPushButton>
 #include <QImage>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QPalette>
 #include <QRegularExpression>
 #include <QUrl>
@@ -85,6 +88,79 @@ private slots:
         QCursor::setPos(list.viewport()->mapToGlobal(QPoint(440, 280)));
         QCoreApplication::sendEvent(toolbar, &leaveToolbar);
         QTRY_VERIFY_WITH_TIMEOUT(!toolbar->isVisible(), 1000);
+    }
+
+    void floatingToolbarRecoversFromLostLeave()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
+        auto post = std::make_shared<BackendPost>(QJsonObject{
+            {"id", "lost-leave"}, {"channel_id", "channel"},
+            {"create_at", 1}, {"message", "hello"}}, backend.getStorage());
+        HoverTestList list;
+        list.resize(450, 350);
+        list.show();
+        auto* row = new PostWidget(account, *post, list.viewport(), nullptr);
+        row->setGeometry(0, 10, 400, 140);
+        row->show();
+        QApplication::processEvents();
+        // Keep cursor coordinates inside the row, as they can remain on
+        // Wayland after a missed Leave. No delivered input must expire hover.
+        QCursor::setPos(row->mapToGlobal(QPoint(65, 70)));
+        QApplication::processEvents();
+        row->setHovered(true, true);
+        auto* bar = list.viewport()->findChild<QFrame*>(QStringLiteral("postHoverActions"));
+        QVERIFY(bar && bar->isVisible());
+        QPropertyAnimation* fade = nullptr;
+        for (auto* animation : list.findChildren<QPropertyAnimation*>()) {
+            if (animation->targetObject() == bar->graphicsEffect()) {
+                fade = animation;
+                break;
+            }
+        }
+        QVERIFY(fade);
+        QSignalSpy fadeStates(fade, &QPropertyAnimation::stateChanged);
+        QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 4000);
+        QVERIFY(!fadeStates.isEmpty()); // Idle expiry uses the normal fade.
+        // The same row can be reactivated without a fresh Enter event.
+        QEvent enter(QEvent::Enter);
+        QCoreApplication::sendEvent(row, &enter);
+        QVERIFY(!bar->isVisible());
+        // Deliver motion through the application's real event filters,
+        // without relying on the offscreen QPA cursor to generate events.
+        const auto move = [](QWidget* receiver, const QPoint& pos) {
+            QMouseEvent event(QEvent::MouseMove, QPointF(pos),
+                              QPointF(receiver->mapToGlobal(pos)),
+                              Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(receiver, &event);
+        };
+        // An initial movement in a gap must not consume the recovery state.
+        move(list.viewport(), QPoint(440, 280));
+        QVERIFY(!bar->isVisible());
+        move(row, QPoint(75, 70));
+        QTRY_VERIFY(bar->isVisible());
+        QTest::qWait(1800);
+        move(row, QPoint(85, 70));
+        QTest::qWait(1800);
+        QVERIFY(bar->isVisible());
+        // Input elsewhere in the application must not prolong chat hover.
+        QWidget unrelated;
+        move(&unrelated, QPoint(1, 1));
+        QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 2000);
+
+        // Repeat with motion delivered by a child, not the row itself.
+        auto* body = row->findChild<QWidget*>(QStringLiteral("postBody"));
+        QVERIFY(body);
+        move(body, body->rect().center());
+        QTRY_VERIFY(bar->isVisible());
+
+        // A normal Leave fade must also be recoverable without another Enter.
+        QCursor::setPos(list.viewport()->mapToGlobal(QPoint(440, 280)));
+        QEvent leave(QEvent::Leave);
+        QCoreApplication::sendEvent(bar, &leave);
+        QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 1000);
+        move(body, body->rect().center());
+        QTRY_VERIFY(bar->isVisible());
     }
 
     void oneFloatingToolbarFollowsTheHoveredPost()

@@ -16,6 +16,9 @@
 #include <QVBoxLayout>
 
 #include "backend/Backend.h"
+#include "Settings.h"
+#include "options/MLOptions.h"
+#include <QScopeGuard>
 #include "AccountTestSession.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendTeam.h"
@@ -488,6 +491,51 @@ private slots:
         QVERIFY(!row->getSelectedText().isEmpty());
         QTest::qWait(QApplication::doubleClickInterval() + 30);
         QCOMPARE(activation.size(), 1);
+    }
+
+    void bubbleDefaultClickIsLimitedToTheBody()
+    {
+        Thread thread;
+        openThread(thread, QStringLiteral("second message"), false);
+        if (QTest::currentTestFailed()) return;
+        auto* theme = MLOptions::instance()->optionObject<QString>(
+            CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
+        const auto saved = theme->value();
+        const auto restore = qScopeGuard([&] { theme->setValue(saved); });
+        theme->setValue(QStringLiteral("bubble"));
+        // The nullptr overload constructs a thread, even with an empty root ID.
+        // Use the channel constructor without starting another timeline load.
+        ChatArea channelArea(thread.account, thread.area->getChannel(), QString(), false);
+        QVERIFY(!channelArea.isThread);
+        QWidget window;
+        auto* layout = new QVBoxLayout(&window);
+        auto* row = new PostWidget(*thread.account, thread.rootPost->post, &window, &channelArea);
+        layout->addWidget(row);
+        window.resize(1000, 200);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* body = row->findChild<QWidget*>(QStringLiteral("postBody"));
+        QVERIFY(body);
+        QSignalSpy activation(&channelArea, &ChatArea::threadToggleRequested);
+        auto* handle = window.windowHandle();
+        // Use an empty point outside the compact body, independent of RTL.
+        const int outsideX = body->geometry().center().x() < row->width() / 2
+            ? row->width() - 5 : 5;
+        const QPoint outside(outsideX, row->height() / 2);
+        QVERIFY(!row->containsDefaultClick(outside));
+        QTest::mouseClick(handle, Qt::LeftButton, {}, row->mapTo(&window, outside));
+        QCOMPARE(activation.size(), 0);
+        auto* browser = row->findChild<QTextBrowser*>(QStringLiteral("messageRichText"));
+        QVERIFY(browser);
+        QTest::mouseClick(handle, Qt::LeftButton, {},
+            browser->viewport()->mapTo(&window, firstLineRect(browser).center().toPoint()));
+        QTRY_COMPARE(activation.size(), 1);
+        QCOMPARE(activation.at(0).at(0).toString(), RootId);
+        QTest::qWait(QApplication::doubleClickInterval() + 30);
+        QTest::mouseClick(handle, Qt::LeftButton, {},
+            browser->viewport()->mapTo(&window, firstLineRect(browser).center().toPoint()));
+        QTRY_COMPARE(activation.size(), 2);
+        QCOMPARE(activation.at(1).at(0).toString(), RootId);
     }
 
     void clickOnImageStillOpensPreview()

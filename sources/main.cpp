@@ -111,7 +111,6 @@ private:
 
     // Application services outlive the frontend's dependent presentations.
     ApplicationRuntime runtime;
-    DesktopActivitySource _activitySource;
 #ifdef MATTERLEAST_HAVE_LINUX_ROUTE_OBSERVER
     LinuxRouteChangeObserver _routeChanges;
 #endif
@@ -126,7 +125,6 @@ private:
 
 inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
 :QApplication (argc, argv)
-,_activitySource(runtime.activity())
 ,trayIconMenu (std::make_unique<QMenu> (nullptr))
 ,trayIcon (std::make_unique<QSystemTrayIcon> (IconUtils::applicationIcon(), nullptr))
 ,trayBadges(*trayIcon)
@@ -142,6 +140,7 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
         QStringLiteral("io.github.Ri0n.MatterLeast"));
     QGuiApplication::setWindowIcon(IconUtils::applicationIcon());
 
+    DesktopActivitySource::instance().setMonitor(&runtime.activity());
     OverlayScrollBarManager::install(*this);
 
 #ifdef MATTERLEAST_HAVE_LINUX_ROUTE_OBSERVER
@@ -285,6 +284,7 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
 
 MattermostApplication::~MattermostApplication()
 {
+    DesktopActivitySource::instance().setMonitor(nullptr);
     // A top-level login dialog can outlive its last accepted/rejected signal;
     // close it while AccountManager still owns its pending Backend.
     delete loginDialog.data();

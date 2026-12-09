@@ -5,7 +5,7 @@ file(GLOB SOURCES CONFIGURE_DEPENDS "*.cpp")
 add_library(matterleast-desktop-activity STATIC ${SOURCES})
 target_include_directories(matterleast-desktop-activity PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../..")
-target_link_libraries(matterleast-desktop-activity PUBLIC Qt${QT_VERSION_MAJOR}::Gui)
+target_link_libraries(matterleast-desktop-activity PUBLIC Qt${QT_VERSION_MAJOR}::Gui matterleast-core)
 set_target_properties(matterleast-desktop-activity PROPERTIES AUTOUIC OFF AUTORCC OFF)
 
 if(WIN32)

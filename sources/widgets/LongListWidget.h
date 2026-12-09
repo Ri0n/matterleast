@@ -308,6 +308,8 @@ protected:
      * enter/leave events.
      */
     void setHoverHighlightOverride(QWidget* widget);
+    // Reset physical hover as well as the painted override after a lost Leave.
+    void clearItemHover();
     virtual QColor hoverHighlightOverlayColor() const;
     QWidget* hoverHighlightOverrideWidget() const
     {
