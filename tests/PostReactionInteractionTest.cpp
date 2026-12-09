@@ -5,6 +5,7 @@
 #include <QEvent>
 #include <QFontMetrics>
 #include <QFrame>
+#include <QGraphicsEffect>
 #include <QPropertyAnimation>
 #include <QPushButton>
 #include <QImage>
