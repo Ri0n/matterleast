@@ -21,6 +21,7 @@
 #include "reactions/ReactionUsageTracker.h"
 #include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
+#include "backend/SidebarConversationSearchPolicy.h"
 #include "backend/FollowingModel.h"
 #include "backend/PostRepository.h"
 #include "backend/PostCreateService.h"
@@ -180,7 +181,6 @@ MobileController::MobileController(AccountManager& manager)
         });
     _sidebarProxy.setSourceModel(&_sidebarModel);
     _sidebarProxy.setFilterRole(SidebarItem::ConversationSearchExcludedRole);
-    _sidebarProxy.setFilterRegularExpression(QStringLiteral("^(false|0)?$"));
     _sidebar.bindActivity(_sidebarModel);
     const auto catalogChanged = [this](const QString& accountId) {
         if (_visibleAccountIds.contains(accountId))
@@ -988,9 +988,9 @@ void MobileSidebarProxy::selectTeam(const TeamKey& team)
 
 bool MobileSidebarProxy::filterAcceptsRow(int row, const QModelIndex& parent) const
 {
-    if (!QSortFilterProxyModel::filterAcceptsRow(row, parent))
-        return false;
     const auto index = sourceModel()->index(row, 0, parent);
+    if (index.data(SidebarItem::ConversationSearchExcludedRole).toBool())
+        return false;
     const int kind = index.data(SidebarItem::KindRole).toInt();
     if (kind == SidebarItem::Team)
         return TeamKey{index.data(SidebarItem::AccountIdRole).toString(),
@@ -1266,18 +1266,53 @@ void MobileController::refreshChannels()
         }
         _sidebar.reconcileMerged(*_sharedConversations, _visibleAccountIds, alphabetical, _channel.data());
     }
+
+    // The shared directory projection admits old DM/GM matches beyond the
+    // normal sidebar limit. Like Widgets, also filter every visible occurrence
+    // (ordinary channels, favorites, custom categories and local destinations).
+    // Keep team/account roots addressable for Quick's selected-team rootIndex.
+    const bool searching = !_conversationSearch.isEmpty();
+    const auto filterRows = [&](auto&& self, SidebarTreeNode& row) -> bool {
+        const auto kind = row.data(SidebarItem::KindRole).toInt();
+        bool matches = !searching;
+        if (kind == SidebarItem::Channel) {
+            if (searching) {
+                const auto* owner = _sidebar.account(row.data(SidebarItem::AccountIdRole).toString());
+                const auto* channel = owner
+                    ? owner->storage()->getChannelById(row.data(SidebarItem::IdRole).toString()) : nullptr;
+                const auto* user = channel && channel->type == BackendChannel::directChannel
+                    ? owner->storage()->getUserById(channel->name) : nullptr;
+                matches = matchesConversationSearch(_conversationSearch, row.text(),
+                    user ? user->getDisplayName() : QString(),
+                    user ? user->username : QString(), user ? user->email : QString());
+            }
+        } else if (kind == SidebarItem::VirtualDestination) {
+            matches = !searching || row.text().contains(_conversationSearch, Qt::CaseInsensitive);
+        } else {
+            for (int i = 0; i < row.childCount(); ++i)
+                matches = self(self, *row.childNode(i)) || matches;
+            if (kind == SidebarItem::Team || kind == SidebarItem::AccountRoot)
+                matches = true;
+        }
+        row.setData(SidebarItem::ConversationSearchExcludedRole, !matches);
+        return matches;
+    };
+    for (int i = 0; i < _sidebarModel.rootNode()->childCount(); ++i)
+        filterRows(filterRows, *_sidebarModel.rootNode()->childNode(i));
+
     synchronizeSidebarTeam();
     emit channelsChanged();
 }
 
 void MobileController::setConversationSearch(const QString& term)
 {
-    if (_conversationSearch == term)
+    const auto normalized = term.trimmed();
+    if (_conversationSearch == normalized)
         return;
-    _conversationSearch = term;
+    _conversationSearch = normalized;
     for (const auto& id : _visibleAccountIds)
         if (auto* owner = _sidebar.account(id))
-            owner->conversations().setConversationSearchTerm(term);
+            owner->conversations().setConversationSearchTerm(normalized);
     scheduleChannels();
 }
 
