@@ -4,6 +4,7 @@
 #include <QScopeGuard>
 #include <utility>
 #include "backend/PendingPostService.h"
+#include "backend/PostCreateService.h"
 #include "backend/types/BackendChannel.h"
 
 namespace Mattermost {
@@ -125,6 +126,39 @@ void ComposerDraftSession::discard()
         _drafts->removeDraftByKey(entry.key());
     else
         _drafts->removeDraft(entry.channelId, entry.rootId);
+}
+
+bool ComposerDraftSession::schedule(PostCreateService& service, BackendChannel& channel, DraftEntry entry,
+    const QList<PendingAttachment>& attachments, qint64 targetMillis, const QJsonObject& metadata,
+    std::function<void(bool, const QString&)> callback)
+{
+    if (!matches(entry) || entry.channelId != channel.id || !service.scheduledPostsAvailable())
+        return false;
+    const auto previous = snapshot();
+    if (previous.updateAt != entry.updateAt
+        && (previous.message != entry.message || previous.replyToPostId != entry.replyToPostId
+            || previous.attachmentPaths != entry.attachmentPaths))
+        return false;
+    const QPointer<DraftService> drafts(_drafts);
+    // Commit the editor snapshot before the async upload/REST path. If a
+    // newer local or remote draft wins while in flight, preserve it.
+    const QPointer<ComposerDraftSession> guard(this);
+    if (!update(entry) || !guard || !drafts || !matches(entry))
+        return false;
+    const auto submitted = snapshot();
+    service.schedulePost(channel, submitted, attachments, targetMillis, metadata,
+        [drafts, submitted, callback = std::move(callback)](bool success, const QString& error) {
+            if (success && drafts) {
+                DraftEntry current;
+                if (drafts->findDraftByKey(submitted.key(), current)
+                    && current.updateAt == submitted.updateAt && current.message == submitted.message
+                    && current.replyToPostId == submitted.replyToPostId
+                    && current.attachmentPaths == submitted.attachmentPaths)
+                    drafts->removeDraftByKey(submitted.key());
+            }
+            if (callback) callback(success, error);
+        });
+    return true;
 }
 
 ComposerDraftSession::Submission ComposerDraftSession::submit(
