@@ -176,28 +176,24 @@ bool advertisedTrue(const QJsonObject& object, const QString& key)
 }
 }
 
-void PostCreateService::refreshScheduledAvailability()
+void PostCreateService::applyScheduledConfig(const QJsonObject& config)
 {
     const auto generation = ++scheduledAvailabilityGeneration_;
     const QPointer<PostCreateService> guard(this);
-    NetworkRequest config(backend.networkSession(), QStringLiteral("config/client?format=old"));
-    httpConnector.get(config, HttpResponseCallback([guard, generation](const QJsonDocument& doc, const QNetworkReply& reply) {
-        if (!guard || generation != guard->scheduledAvailabilityGeneration_)
+    const auto apply = [guard, generation](bool available) {
+        if (!guard || generation != guard->scheduledAvailabilityGeneration_ || guard->scheduledAvailable_ == available)
             return;
-        const auto apply = [guard, generation](bool available) {
-            if (!guard || generation != guard->scheduledAvailabilityGeneration_ || guard->scheduledAvailable_ == available)
-                return;
-            guard->scheduledAvailable_ = available;
-            emit guard->backend.scheduledPostsAvailabilityChanged();
-        };
-        if (!httpOk(reply) || !advertisedTrue(doc.object(), QStringLiteral("ScheduledPosts"))) {
-            apply(false);
-            return;
-        }
-        NetworkRequest license(guard->backend.networkSession(), QStringLiteral("license/client?format=old"));
-        guard->httpConnector.get(license, HttpResponseCallback([apply](const QJsonDocument& license, const QNetworkReply& reply) {
-            apply(httpOk(reply) && advertisedTrue(license.object(), QStringLiteral("IsLicensed")));
-        }));
+        guard->scheduledAvailable_ = available;
+        emit guard->backend.scheduledPostsAvailabilityChanged();
+    };
+    if (!backend.loggedIn() || backend.networkSession().retired()
+        || !advertisedTrue(config, QStringLiteral("ScheduledPosts"))) {
+        apply(false);
+        return;
+    }
+    NetworkRequest license(backend.networkSession(), QStringLiteral("license/client?format=old"));
+    httpConnector.get(license, HttpResponseCallback([apply](const QJsonDocument& doc, const QNetworkReply& reply) {
+        apply(httpOk(reply) && advertisedTrue(doc.object(), QStringLiteral("IsLicensed")));
     }));
 }
 
