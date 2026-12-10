@@ -57,6 +57,7 @@ public:
     using MutationCallback = std::function<void(bool, const QString&)>;
     void remindPost(const QString& postId, qint64 targetSeconds, MutationCallback callback);
     bool scheduledPostsAvailable() const { return scheduledAvailable_; }
+    bool isSchedulingDraft(const QString& key) const { return activeSchedules_.contains(key); }
     void applyScheduledConfig(const QJsonObject& config);
     void schedulePost(BackendChannel& channel, const DraftEntry& draft,
                       const QList<PendingAttachment>& attachments, qint64 targetMillis,
