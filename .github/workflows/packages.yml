@@ -349,6 +349,11 @@ jobs:
             libgl1-mesa-dev \
             libhunspell-dev \
             qtkeychain-qt6-dev \
+            libsecret-1-0 \
+            gnome-keyring \
+            libsecret-tools \
+            dbus-daemon \
+            patchelf \
             pkg-config \
             libssl-dev \
             libxss-dev \
@@ -478,10 +483,24 @@ jobs:
           find "$qt_plugins/sqldrivers" -maxdepth 1 -type f \
             -name 'libqsql*.so' ! -name 'libqsqlite.so' -print -delete
 
+          # QtKeychain dlopens libsecret, so dependency scanning alone misses it.
+          # Deploy a consistent GLib family from the same Ubuntu baseline;
+          # never combine packaged GLib with a newer host GObject/GIO.
+          keyring_libraries=()
+          for soname in libsecret-1.so.0 libglib-2.0.so.0 libgobject-2.0.so.0 libgio-2.0.so.0 libgmodule-2.0.so.0 libgthread-2.0.so.0; do
+            library="$(dpkg-architecture -qDEB_HOST_MULTIARCH)"
+            library="/usr/lib/$library/$soname"
+            test -f "$library"
+            keyring_libraries+=(--library "$library")
+          done
           ./appimage-tools/linuxdeploy-x86_64.AppImage \
             --appdir AppDir \
+            "${keyring_libraries[@]}" \
             --plugin qt \
             --output appimage
+          for soname in libsecret-1.so.0 libglib-2.0.so.0 libgobject-2.0.so.0 libgio-2.0.so.0 libgmodule-2.0.so.0 libgthread-2.0.so.0; do
+            test -f "AppDir/usr/lib/$soname"
+          done
 
           bash scripts/check-linux-package-layout.sh appdir AppDir build
           test -n "$(find AppDir -name 'libQt6Core.so.6' -print -quit)"
@@ -521,6 +540,22 @@ jobs:
           output="package/matterleast-${version}-linux-x86_64.AppImage"
           mv "$image" "$output"
           echo "path=$output" >> "$GITHUB_OUTPUT"
+
+      - name: Test packaged QtKeychain on Ubuntu and Arch
+        shell: bash
+        env:
+          IMAGE: ${{ steps.package.outputs.path }}
+        run: |
+          set -euo pipefail
+          probe="$PWD/build/tests/session-token-store-key-test"
+          test -x "$probe"
+          bash scripts/test-appimage-keyring.sh "$PWD/$IMAGE" "$probe"
+          # Run the same packaged libraries against a rolling host, not a
+          # second build against Arch's GLib. No real credentials are used.
+          docker run --rm -v "$PWD:/input:ro" archlinux:base bash -ec '
+            pacman -Syu --noconfirm --needed dbus glib2 gnome-keyring libsecret patchelf util-linux libglvnd libx11 libxcb fontconfig
+            runuser -u nobody -- bash /input/scripts/test-appimage-keyring.sh "/input/$1" /input/build/tests/session-token-store-key-test
+          ' -- "$IMAGE"
 
       - name: Upload AppImage
         uses: actions/upload-artifact@v7
