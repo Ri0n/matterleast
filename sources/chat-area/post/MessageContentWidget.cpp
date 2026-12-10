@@ -761,8 +761,10 @@ public:
     void setHiddenLines(int count, bool wrapped)
     {
         const QString description = wrapped
-            ? MessageContentWidget::tr("%n more source line(s)", nullptr, count)
-            : MessageContentWidget::tr("%n more line(s)", nullptr, count);
+            ? (count == 1 ? MessageContentWidget::tr("1 more source line")
+                          : MessageContentWidget::tr("%n more source lines", nullptr, count))
+            : (count == 1 ? MessageContentWidget::tr("1 more line")
+                          : MessageContentWidget::tr("%n more lines", nullptr, count));
         if (text() != description) {
             setText(description);
             setToolTip(description);
