@@ -104,6 +104,11 @@ MobileController::MobileController(AccountManager& manager)
             if (_account && account == accountId())
                 openChannel(channel);
         });
+    connect(this, &MobileController::channelChanged, this, [this] {
+        if (_channel && _account && _account->backend())
+            _account->backend()->postCreator().ensureScheduledSummary();
+        emit scheduledCountChanged();
+    });
     connect(&_quoteModel, &ComposerQuoteModel::changed, this, &MobileController::draftChanged);
     connect(&_threadFollow, &ThreadFollowModel::changed, this, &MobileController::threadFollowChanged);
     connect(&_threadFollow, &ThreadFollowModel::failed, this,
@@ -2950,6 +2955,21 @@ bool MobileController::scheduledPostsAvailable() const
     return _account && _account->backend() && _account->backend()->postCreator().scheduledPostsAvailable();
 }
 
+int MobileController::scheduledCount() const
+{
+    return _channel && _account && _account->backend()
+        ? _account->backend()->postCreator().scheduledCount(channelId(), _rootId) : 0;
+}
+
+void MobileController::openConversationScheduled()
+{
+    if (!scheduledPostsAvailable() || !_channel || !scheduledCount()) return;
+    const auto channel = channelId();
+    const auto root = _rootId;
+    openCollection(MobileCollectionModel::Drafts);
+    _collection.openScheduledFor(channel, root);
+}
+
 bool MobileController::scheduling() const
 {
     return (!_schedulingContext.isEmpty() && _schedulingContext == composerContext())
@@ -3467,6 +3487,7 @@ void MobileController::bindServerUi()
     disconnect(_serverDialogConnection);
     disconnect(_ktalkAvailabilityConnection);
     disconnect(_scheduledAvailabilityConnection);
+    disconnect(_scheduledSummaryConnection);
     disconnect(_schedulingDraftConnection);
     if (!_schedulingContext.isEmpty()) {
         _schedulingContext.clear();
@@ -3476,6 +3497,7 @@ void MobileController::bindServerUi()
     if (_serverUiSession)
         ServerUiService::instance(*_serverUiSession).unregisterEphemeralPostHandler(this);
     _serverUiSession = session;
+    emit scheduledCountChanged();
     ++_mentionRevision;
     emit mentionsChanged();
     if (!session) {
@@ -3489,6 +3511,9 @@ void MobileController::bindServerUi()
         });
     _scheduledAvailabilityConnection = connect(session, &Backend::scheduledPostsAvailabilityChanged,
         this, &MobileController::accountChanged);
+    _scheduledSummaryConnection = connect(session, &Backend::scheduledSummaryChanged,
+        this, &MobileController::scheduledCountChanged);
+    if (_channel) session->postCreator().ensureScheduledSummary();
     _schedulingDraftConnection = connect(session, &Backend::schedulingDraftChanged,
         this, &MobileController::schedulingChanged);
     auto& ktalk = KTalkService::instance(*session);
