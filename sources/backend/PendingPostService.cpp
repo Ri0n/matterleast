@@ -390,6 +390,7 @@ void PendingPostService::rebuildSnapshot(PendingPost& post)
         {QStringLiteral("root_id"), post.rootId},
         {QStringLiteral("message"), post.wireMessage},
         {QStringLiteral("props"), post.props},
+        {QStringLiteral("metadata"), post.metadata},
         {QStringLiteral("create_at"), QJsonValue::fromVariant(post.createdAt)},
         {QStringLiteral("update_at"), QJsonValue::fromVariant(post.createdAt)},
         {QStringLiteral("user_id"), storage.loginUser ? storage.loginUser->id : QString()},
