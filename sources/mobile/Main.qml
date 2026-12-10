@@ -2744,97 +2744,166 @@ ApplicationWindow {
                     }
                 }
             }
-            RowLayout {
+            Item {
+                id: formattingToolbar
                 objectName: "composerFormattingToolbar"
                 property bool keyboardVisible: Qt.inputMethod.visible
-                visible: editor.activeFocus && keyboardVisible
+                visible: keyboardVisible && (editor.activeFocus || formattingMenu.visible)
                 Layout.fillWidth: true
-                Layout.preferredHeight: 40
-                enabled: !window.controller.voiceBusy && !window.controller.scheduling
-                spacing: 0
-                Flickable {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
                 Layout.minimumWidth: 0
-                contentWidth: formatRow.implicitWidth
-                contentHeight: height
-                clip: true
-                flickableDirection: Flickable.HorizontalFlick
-                Row {
-                    id: formatRow
-                    height: parent.height
-                    Repeater {
-                        model: [
-                            {label: "B", command: "bold", name: qsTr("Bold")},
-                            {label: "I", command: "italic", name: qsTr("Italic")},
-                            {label: "S", command: "strike", name: qsTr("Strikethrough")},
-                            {label: "</>", command: "code", name: qsTr("Inline code")},
-                            {label: "```", command: "block", name: qsTr("Code block")},
-                            {label: "❝", command: "quote", name: qsTr("Quote")},
-                            {glyph: "format-bullet-list.svg", command: "bullet", name: qsTr("Bulleted list")},
-                            {glyph: "format-numbered-list.svg", command: "number", name: qsTr("Numbered list")}
-                        ]
-                        delegate: ComposerActionButton {
-                            required property var modelData
-                            width: 44
-                            height: 40
-                            text: modelData.label || ""
-                            icon.source: modelData.glyph ? "qrc:/sidebar-icons/" + modelData.glyph : ""
-                            icon.width: 22
-                            icon.height: 22
-                            font.bold: modelData.command === "bold"
-                            font.italic: modelData.command === "italic"
-                            font.strikeout: modelData.command === "strike"
-                            Accessible.name: modelData.name
-                            onClicked: editor.formatMarkdown(modelData.command)
-                        }
-                    }
-                    ComposerActionButton {
-                        width: 44
-                        height: 40
-                        icon.source: "qrc:/sidebar-icons/link.svg"
-                        icon.width: 22
-                        icon.height: 22
-                        Accessible.name: qsTr("Link")
-                        onClicked: composerLinkPopup.showForEditor()
-                    }
-                    ComposerActionButton {
-                        width: 44
-                        height: 40
-                        icon.source: "qrc:/sidebar-icons/eye.svg"
-                        icon.width: 22
-                        icon.height: 22
-                        Accessible.name: qsTr("Preview")
-                        checkable: true
-                        checked: conversation.previewVisible
-                        onClicked: conversation.previewVisible = checked
-                    }
+                Layout.minimumHeight: implicitHeight
+                Layout.preferredHeight: implicitHeight
+                Layout.maximumHeight: implicitHeight
+                implicitHeight: 40
+                enabled: !window.controller.voiceBusy && !window.controller.scheduling
+
+                // The scroll strip and its menu share the command list and dispatch.
+                readonly property var commands: [
+                    {label: "B", command: "bold", name: qsTr("Bold")},
+                    {label: "I", command: "italic", name: qsTr("Italic")},
+                    {label: "S", command: "strike", name: qsTr("Strikethrough")},
+                    {label: "</>", command: "code", name: qsTr("Inline code")},
+                    {label: "```", command: "block", name: qsTr("Code block")},
+                    {label: "❝", command: "quote", name: qsTr("Quote")},
+                    {glyph: "format-bullet-list.svg", command: "bullet", name: qsTr("Bulleted list")},
+                    {glyph: "format-numbered-list.svg", command: "number", name: qsTr("Numbered list")},
+                    {glyph: "link.svg", command: "link", name: qsTr("Link")},
+                    {glyph: "eye.svg", command: "preview", name: qsTr("Preview")},
+                    {glyph: "message-priority.svg", command: "priority", name: qsTr("Message priority")},
+                    {command: "schedule", name: qsTr("Schedule message")}
+                ]
+                function available(command) {
+                    if (command === "priority") return !window.controller.rootId.length
+                    if (command === "schedule") return window.controller.scheduledPostsAvailable
+                    return true
                 }
+                function canInvoke(command) {
+                    if (!enabled || !available(command)) return false
+                    if (command === "priority" || command === "schedule") {
+                        if (!window.controller.canSend || window.controller.importingFiles)
+                            return false
+                        if (command === "schedule")
+                            return sendButton.hasContent && !editor.text.trim().startsWith("/")
+                    }
+                    return true
                 }
-                ComposerActionButton {
-                    objectName: "messagePriorityAction"
-                    Layout.preferredWidth: 40
-                    Layout.preferredHeight: 40
-                    visible: !window.controller.rootId.length
-                    enabled: window.controller.canSend && !window.controller.importingFiles
-                    icon.source: "qrc:/sidebar-icons/message-priority.svg"
-                    checked: String(window.controller.composerPriority.value || "").length > 0
-                    Accessible.name: qsTr("Message priority")
-                    onClicked: priorityPopup.showEditor()
+                function selected(command) {
+                    if (command === "preview") return conversation.previewVisible
+                    if (command === "priority")
+                        return String(window.controller.composerPriority.value || "").length > 0
+                    return false
                 }
-                ComposerActionButton {
-                    objectName: "scheduleMessageAction"
-                    Layout.preferredWidth: 40
-                    Layout.preferredHeight: 40
-                    visible: window.controller.scheduledPostsAvailable
-                    enabled: window.controller.canSend && !window.controller.importingFiles
-                        && sendButton.hasContent && !editor.text.trim().startsWith("/")
-                    icon.source: Qt.resolvedUrl("icons/clock.svg")
-                    Accessible.name: qsTr("Schedule message")
-                    onClicked: {
+                function glyphSource(entry) {
+                    if (entry.command === "schedule") return Qt.resolvedUrl("icons/clock.svg")
+                    return entry.glyph ? "qrc:/sidebar-icons/" + entry.glyph : ""
+                }
+                function invoke(command) {
+                    if (!canInvoke(command)) return
+                    switch (command) {
+                    case "link":
+                        composerLinkPopup.showForEditor()
+                        break
+                    case "preview":
+                        conversation.previewVisible = !conversation.previewVisible
+                        break
+                    case "priority":
+                        priorityPopup.showEditor()
+                        break
+                    case "schedule":
                         schedulePopup.destination = editor.loadedDestination
                         schedulePanel.reset()
                         schedulePopup.open()
+                        break
+                    default:
+                        editor.formatMarkdown(command)
+                    }
+                }
+
+                // The viewport and pinned menu cannot stretch the outer layout.
+                Flickable {
+                    id: formatScroll
+                    objectName: "composerFormattingScroll"
+                    anchors.left: parent.left
+                    anchors.right: formattingMenuButton.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    contentWidth: formatRow.implicitWidth
+                    contentHeight: height
+                    clip: true
+                    flickableDirection: Flickable.HorizontalFlick
+                    boundsBehavior: Flickable.StopAtBounds
+                    interactive: contentWidth > width
+                    Row {
+                        id: formatRow
+                        height: formatScroll.height
+                        Repeater {
+                            model: formattingToolbar.commands
+                            delegate: ComposerActionButton {
+                                required property var modelData
+                                objectName: modelData.command === "priority" ? "messagePriorityAction"
+                                    : modelData.command === "schedule" ? "scheduleMessageAction"
+                                    : "composerFormat-" + modelData.command
+                                width: 44
+                                height: formatScroll.height
+                                visible: formattingToolbar.available(modelData.command)
+                                enabled: formattingToolbar.canInvoke(modelData.command)
+                                text: modelData.label || ""
+                                icon.source: formattingToolbar.glyphSource(modelData)
+                                icon.width: 22
+                                icon.height: 22
+                                font.bold: modelData.command === "bold"
+                                font.italic: modelData.command === "italic"
+                                font.strikeout: modelData.command === "strike"
+                                checked: formattingToolbar.selected(modelData.command)
+                                Accessible.name: modelData.name
+                                onClicked: formattingToolbar.invoke(modelData.command)
+                            }
+                        }
+                    }
+                }
+                ComposerActionButton {
+                    id: formattingMenuButton
+                    objectName: "composerFormattingMenuButton"
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: 44
+                    icon.source: "qrc:/sidebar-icons/burger_icon.svg"
+                    Accessible.name: qsTr("Formatting and message actions")
+                    onClicked: formattingMenu.open()
+                    Menu {
+                        id: formattingMenu
+                        objectName: "composerFormattingMenu"
+                        property BackLayer backLayer: BackLayer { surface: formattingMenu }
+                        popupType: Popup.Item
+                        focus: false
+                        width: Math.min(280, window.width - 16)
+                        x: formattingMenuButton.width - width
+                        y: -height
+                        margins: 8
+                        padding: 6
+                        background: Rectangle {
+                            radius: 12
+                            color: MobileTheme.surface
+                            border.color: MobileTheme.divider
+                            border.width: 1
+                        }
+                        Instantiator {
+                            model: formattingToolbar.commands
+                            onObjectAdded: function(index, object) { formattingMenu.insertItem(index, object) }
+                            onObjectRemoved: function(index, object) { formattingMenu.removeItem(object) }
+                            delegate: HeaderActionItem {
+                                required property var modelData
+                                objectName: "composerMenu-" + modelData.command
+                                text: modelData.name
+                                icon.source: formattingToolbar.glyphSource(modelData)
+                                visible: formattingToolbar.available(modelData.command)
+                                enabled: formattingToolbar.canInvoke(modelData.command)
+                                checkable: modelData.command === "preview"
+                                checked: formattingToolbar.selected(modelData.command)
+                                onTriggered: formattingToolbar.invoke(modelData.command)
+                            }
+                        }
                     }
                 }
             }
