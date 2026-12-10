@@ -69,6 +69,15 @@ DraftEntry ComposerDraftSession::snapshot() const
     return entry;
 }
 
+QString ComposerDraftSession::key() const
+{
+    DraftEntry entry;
+    entry.channelId = _channel;
+    entry.rootId = _root;
+    entry.recoveryId = _recovery;
+    return entry.key();
+}
+
 bool ComposerDraftSession::matches(const DraftEntry& entry) const
 {
     return active() && entry.channelId == _channel && entry.rootId == _root
@@ -132,7 +141,8 @@ bool ComposerDraftSession::schedule(PostCreateService& service, BackendChannel& 
     const QList<PendingAttachment>& attachments, qint64 targetMillis, const QJsonObject& metadata,
     std::function<void(bool, const QString&)> callback)
 {
-    if (!matches(entry) || entry.channelId != channel.id || !service.scheduledPostsAvailable())
+    if (!matches(entry) || entry.channelId != channel.id || !service.scheduledPostsAvailable()
+        || service.isSchedulingDraft(entry.key()))
         return false;
     const auto previous = snapshot();
     if (previous.updateAt != entry.updateAt
@@ -170,6 +180,8 @@ ComposerDraftSession::Submission ComposerDraftSession::submit(
 {
     if (!matches(entry) || !outbox.ownsDrafts(*_drafts) || channel.id != entry.channelId)
         return {{}, QObject::tr("The composer destination has changed.")};
+    if (outbox.isSchedulingDraft(entry.key()))
+        return {{}, QObject::tr("This draft is being scheduled. Wait for the server response.")};
     if (entry.message.trimmed().isEmpty() && attachments.isEmpty())
         return {{}, QObject::tr("Enter a message or attach a file.")};
     for (const auto& attachment : attachments) {
