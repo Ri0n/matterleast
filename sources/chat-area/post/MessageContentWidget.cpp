@@ -7,7 +7,9 @@
 #include <optional>
 #include <utility>
 
+#include <QAbstractButton>
 #include <QAbstractTextDocumentLayout>
+#include <QLinearGradient>
 #include <QApplication>
 #include <QAction>
 #include <QClipboard>
@@ -743,6 +745,79 @@ std::optional<SourceLanguage> sourceLanguageForName(QString language)
     return std::nullopt;
 }
 
+// Painted above the last visible lines, without changing the document,
+// viewport margins or layout. The actual horizontal scrollbar stays outside.
+class CodeContinuationButton final : public QAbstractButton
+{
+public:
+    explicit CodeContinuationButton(QWidget* parent) : QAbstractButton(parent)
+    {
+        setObjectName(QStringLiteral("codeBlockContinuation"));
+        setCursor(Qt::PointingHandCursor);
+        setFocusPolicy(Qt::NoFocus);
+        hide();
+    }
+
+    void setHiddenLines(int count, bool wrapped)
+    {
+        const QString description = wrapped
+            ? MessageContentWidget::tr("%n more source line(s)", nullptr, count)
+            : MessageContentWidget::tr("%n more line(s)", nullptr, count);
+        if (text() != description) {
+            setText(description);
+            setToolTip(description);
+            setAccessibleName(description);
+            update();
+        }
+    }
+
+protected:
+    bool event(QEvent* event) override
+    {
+        const bool result = QAbstractButton::event(event);
+        if (event->type() == QEvent::Enter || event->type() == QEvent::Leave)
+            update();
+        return result;
+    }
+
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const QColor surface = palette().color(QPalette::Base);
+        QColor transparent = surface;
+        transparent.setAlpha(0);
+        QLinearGradient fade(0, 0, 0, height());
+        fade.setColorAt(0, transparent);
+        fade.setColorAt(1, surface);
+        painter.fillRect(rect(), fade);
+
+        const QColor ink = palette().color(QPalette::Text);
+        const int buttonHeight = std::min(height(), std::max(20, fontMetrics().height() + 6));
+        const QRect band(0, height() - buttonHeight, width(), buttonHeight);
+        QPointF arrow = band.center();
+        if (underMouse() || isDown()) {
+            const int maxTextWidth = std::max(0, width() - 40);
+            const QString label = fontMetrics().elidedText(text(), Qt::ElideRight, maxTextWidth);
+            if (!label.isEmpty() && maxTextWidth > fontMetrics().horizontalAdvance(QStringLiteral("…"))) {
+                const int textWidth = fontMetrics().horizontalAdvance(label);
+                QRect pill(0, band.top(), textWidth + 30, band.height());
+                pill.moveCenter(band.center());
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(isDown() ? surface.lighter(180) : surface.lighter(145));
+                painter.drawRoundedRect(pill, 5, 5);
+                painter.setPen(ink);
+                painter.drawText(pill.adjusted(7, 0, -20, 0),
+                                 Qt::AlignVCenter | Qt::AlignLeft, label);
+                arrow.setX(pill.right() - 10);
+            }
+        }
+        painter.setPen(QPen(ink, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.drawPolyline(QPolygonF() << arrow + QPointF(-4, -2)
+            << arrow + QPointF(0, 2) << arrow + QPointF(4, -2));
+    }
+};
+
 class CodeBlockEdit final : public QPlainTextEdit
 {
 public:
@@ -936,6 +1011,17 @@ private:
             expandButton_ = addTool(QStringLiteral("codeBlockExpand"), MessageContentWidget::tr("Show more"));
             expandButton_->setCheckable(true);
             connect(expandButton_, &QToolButton::toggled, this, &CodeBlockEdit::setExpanded);
+            continuation_ = new CodeContinuationButton(this);
+            continuation_->setPalette(palette());
+            QFont labelFont = QApplication::font();
+            if (font().pointSizeF() > 0)
+                labelFont.setPointSizeF(font().pointSizeF());
+            else if (font().pixelSize() > 0)
+                labelFont.setPixelSize(font().pixelSize());
+            continuation_->setFont(labelFont);
+            connect(continuation_, &QAbstractButton::clicked, this, [this] {
+                expandButton_->setChecked(true);
+            });
             updateExpandIcon();
             openButton_ = addTool(QStringLiteral("codeBlockOpen"), MessageContentWidget::tr("Open in window"),
                                   QStringLiteral(":/icons/open-in-new-tab"));
@@ -995,6 +1081,18 @@ private:
         if (!tools_ || !copyButton_)
             return;
         const QRect area = viewport()->geometry();
+        if (continuation_) {
+            const bool clipped = canExpand_ && !expanded_;
+            if (clipped) {
+                const int fadeHeight = std::min(area.height(), 2 * fontMetrics().lineSpacing());
+                continuation_->setGeometry(area.left(), area.bottom() + 1 - fadeHeight,
+                                           area.width(), fadeHeight);
+                continuation_->setHiddenLines(hiddenLines_, lineWrapMode() != QPlainTextEdit::NoWrap);
+            }
+            continuation_->setVisible(clipped);
+            if (clipped)
+                continuation_->raise();
+        }
         const bool wideEnough = area.width() >= 108;
         if (expandButton_)
             expandButton_->setVisible(toolsHovered_ && wideEnough && canExpand_);
@@ -1139,14 +1237,23 @@ private:
             return;
         const int lineHeight = fontMetrics().lineSpacing();
         int fullLineCount = std::max(1, document()->blockCount());
+        hiddenLines_ = std::max(0, fullLineCount - previewLines);
         if (lineWrapMode() != QPlainTextEdit::NoWrap) {
             fullLineCount = 0;
+            hiddenLines_ = 0;
             for (auto block = document()->begin(); block.isValid(); block = block.next()) {
                 document()->documentLayout()->blockBoundingRect(block);
                 const auto* textLayout = block.layout();
                 fullLineCount += textLayout ? std::max(1, textLayout->lineCount()) : 1;
-                if (!expanded_ && fullLineCount > previewLines)
-                    break;
+                if (fullLineCount > previewLines) {
+                    // Count source lines that are at least partly hidden.
+                    // Do not lay out the entire collapsed document just for
+                    // the indicator, even with wrapping enabled.
+                    if (!hiddenLines_)
+                        hiddenLines_ = document()->blockCount() - block.blockNumber();
+                    if (!expanded_)
+                        break;
+                }
             }
         }
         canExpand_ = fullLineCount > previewLines;
@@ -1173,6 +1280,7 @@ private:
     bool standalone_ = false;
     bool expanded_ = false;
     bool canExpand_ = false;
+    int hiddenLines_ = 0;
     bool toolsHovered_ = false;
     bool menuOpen_ = false;
     bool formatted_ = false;
@@ -1183,6 +1291,7 @@ private:
     QHBoxLayout* toolsLayout_ = nullptr;
     QToolButton* copyButton_ = nullptr;
     QToolButton* expandButton_ = nullptr;
+    CodeContinuationButton* continuation_ = nullptr;
     QToolButton* openButton_ = nullptr;
     QToolButton* optionsButton_ = nullptr;
 };
