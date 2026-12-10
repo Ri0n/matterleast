@@ -727,15 +727,6 @@ ApplicationWindow {
                         onTriggered: ktalkPopup.confirmMeeting()
                     }
                     HeaderActionItem {
-                        objectName: "messagePriorityAction"
-                        visible: !window.controller.rootId.length
-                        text: qsTr("Message priority")
-                        icon.source: "qrc:/sidebar-icons/message-priority.svg"
-                        enabled: window.controller.canSend && !window.controller.voiceBusy
-                            && !window.controller.importingFiles
-                        onTriggered: priorityPopup.showEditor()
-                    }
-                    HeaderActionItem {
                         objectName: "createPollAction"
                         text: qsTr("Create poll")
                         icon.source: "qrc:/sidebar-icons/menu-poll.svg"
@@ -2753,13 +2744,18 @@ ApplicationWindow {
                     }
                 }
             }
-            Flickable {
+            RowLayout {
                 objectName: "composerFormattingToolbar"
                 property bool keyboardVisible: Qt.inputMethod.visible
                 visible: editor.activeFocus && keyboardVisible
                 Layout.fillWidth: true
                 Layout.preferredHeight: 40
                 enabled: !window.controller.voiceBusy
+                spacing: 0
+                Flickable {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumWidth: 0
                 contentWidth: formatRow.implicitWidth
                 contentHeight: height
                 clip: true
@@ -2813,6 +2809,18 @@ ApplicationWindow {
                         checked: conversation.previewVisible
                         onClicked: conversation.previewVisible = checked
                     }
+                }
+                }
+                ComposerActionButton {
+                    objectName: "messagePriorityAction"
+                    Layout.preferredWidth: 40
+                    Layout.preferredHeight: 40
+                    visible: !window.controller.rootId.length
+                    enabled: window.controller.canSend && !window.controller.importingFiles
+                    icon.source: "qrc:/sidebar-icons/message-priority.svg"
+                    checked: String(window.controller.composerPriority.value || "").length > 0
+                    Accessible.name: qsTr("Message priority")
+                    onClicked: priorityPopup.showEditor()
                 }
             }
             FileDialog {
