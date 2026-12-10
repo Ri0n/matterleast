@@ -164,6 +164,7 @@ void AttachmentService::rememberLocalFile(const QString& fileId, const QString& 
     entries.prepend({absolutePath, file.size(), file.lastModified()});
     // Repeated saves of one attachment should not grow the session indefinitely.
     if (entries.size() > 8) entries.resize(8);
+    emit localFileSaved(fileId);
 }
 
 QString AttachmentService::localFilePath(const QString& fileId, qint64 expectedSize,
