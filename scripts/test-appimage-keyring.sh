@@ -4,12 +4,17 @@
 set -euo pipefail
 image=$(realpath "$1")
 probe=$(realpath "$2")
+qt_test=$(realpath "$3")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 "$image" --appimage-extract >/dev/null
 root="$work/squashfs-root"
 cp "$probe" "$root/usr/bin/keyring-probe"
+# QtTest is a probe-only dependency from the exact Qt SDK used for this
+# build. Add it to the disposable extraction, never to the release image.
+cp -L "$qt_test" "$root/usr/lib/libQt6Test.so.6"
+patchelf --set-rpath '$ORIGIN' "$root/usr/lib/libQt6Test.so.6"
 patchelf --set-rpath '$ORIGIN/../lib' "$root/usr/bin/keyring-probe"
 mkdir -m 700 "$work/home" "$work/runtime"
 export HOME="$work/home" XDG_RUNTIME_DIR="$work/runtime"
