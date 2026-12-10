@@ -7,12 +7,17 @@
 #include "backend/types/BackendTeam.h"
 #include "backend/DraftService.h"
 #include "backend/PostCollectionPager.h"
+#include "backend/PostCreateService.h"
+#include "application/PostTimeChoice.h"
+#include <QLocale>
+#include <QJsonArray>
 #include "backend/Storage.h"
 #include "backend/types/BackendPost.h"
 #include "backend/types/BackendChannel.h"
 #include <QDateTime>
 #include <QTimer>
 #include <QSet>
+#include <utility>
 
 namespace Mattermost {
 
@@ -73,6 +78,120 @@ QString MobileCollectionModel::status() const
 
 bool MobileCollectionModel::loading() const { return _pinnedLoading || (_pager && _pager->loading()); }
 bool MobileCollectionModel::online() const { return _session && _account; }
+
+bool MobileCollectionModel::scheduledAvailable() const
+{
+    return _mode == Drafts && _session && _session->postCreator().scheduledPostsAvailable();
+}
+
+void MobileCollectionModel::openScheduled()
+{
+    if (!scheduledAvailable()) return;
+    _scheduledOpen = true;
+    reloadScheduled();
+}
+
+void MobileCollectionModel::closeScheduled()
+{
+    ++_scheduledGeneration;
+    _scheduledOpen = _scheduledBusy = _scheduledDirty = false;
+    _scheduledRows.clear();
+    _scheduledError.clear();
+    emit scheduledChanged();
+}
+
+void MobileCollectionModel::reloadScheduled()
+{
+    if (!_scheduledOpen || !scheduledAvailable()) return;
+    if (_scheduledBusy) { _scheduledDirty = true; return; }
+    const auto generation = ++_scheduledGeneration;
+    const QPointer<MobileCollectionModel> guard(this);
+    const QPointer<Backend> session(_session);
+    _scheduledBusy = true;
+    _scheduledError.clear();
+    emit scheduledChanged();
+    if (!guard || !session || generation != _scheduledGeneration) return;
+    session->postCreator().retrieveScheduledPosts([guard, session, generation](const QJsonArray& rows, const QString& error) {
+        if (!guard || !session || guard->_session != session || generation != guard->_scheduledGeneration)
+            return;
+        if (error.isEmpty() || !rows.isEmpty()) {
+            guard->_scheduledRows.clear();
+            for (const auto& value : rows) {
+                const auto post = value.toObject();
+                auto row = post.toVariantMap();
+                row.insert(QStringLiteral("originLabel"), guard->origin(post.value("channel_id").toString(),
+                                                                        post.value("root_id").toString()));
+                row.insert(QStringLiteral("timeLabel"), QLocale().toString(QDateTime::fromMSecsSinceEpoch(
+                    qint64(post.value("scheduled_at").toDouble())), QLocale::ShortFormat));
+                guard->_scheduledRows.append(row);
+            }
+        }
+        guard->_scheduledBusy = false;
+        guard->_scheduledError = error;
+        const bool dirty = std::exchange(guard->_scheduledDirty, false);
+        emit guard->scheduledChanged();
+        if (guard && dirty) guard->reloadScheduled();
+    });
+}
+
+QVariantMap MobileCollectionModel::scheduledEntry(const QString& id) const
+{
+    for (const auto& row : _scheduledRows)
+        if (row.toMap().value(QStringLiteral("id")).toString() == id)
+            return row.toMap();
+    return {};
+}
+
+void MobileCollectionModel::finishScheduledMutation(bool success, const QString& error)
+{
+    _scheduledBusy = false;
+    _scheduledError = error;
+    const bool dirty = std::exchange(_scheduledDirty, false);
+    const QPointer<MobileCollectionModel> guard(this);
+    emit scheduledChanged();
+    if (!guard) return;
+    emit scheduledMutationFinished(success);
+    if (guard && (success || dirty)) reloadScheduled();
+}
+
+bool MobileCollectionModel::editScheduled(const QString& id, const QString& message, const QString& choice)
+{
+    const auto row = scheduledEntry(id);
+    const auto time = PostTimeChoice::resolve(choice);
+    if (!_scheduledOpen || _scheduledBusy || !scheduledAvailable() || row.isEmpty()
+        || !time.isValid() || time <= QDateTime::currentDateTime()) return false;
+    auto post = row;
+    post.remove(QStringLiteral("originLabel"));
+    post.remove(QStringLiteral("timeLabel"));
+    const auto generation = ++_scheduledGeneration;
+    const QPointer<MobileCollectionModel> guard(this);
+    const QPointer<Backend> session(_session);
+    _scheduledBusy = true;
+    _scheduledError.clear();
+    emit scheduledChanged();
+    if (!guard || !session || generation != _scheduledGeneration) return false;
+    session->postCreator().updateScheduledPost(QJsonObject::fromVariantMap(post), message, time.toMSecsSinceEpoch(),
+        [guard, generation](bool ok, const QString& error) {
+            if (guard && generation == guard->_scheduledGeneration) guard->finishScheduledMutation(ok, error);
+        });
+    return true;
+}
+
+bool MobileCollectionModel::cancelScheduled(const QString& id)
+{
+    if (!_scheduledOpen || _scheduledBusy || !scheduledAvailable() || scheduledEntry(id).isEmpty()) return false;
+    const auto generation = ++_scheduledGeneration;
+    const QPointer<MobileCollectionModel> guard(this);
+    const QPointer<Backend> session(_session);
+    _scheduledBusy = true;
+    _scheduledError.clear();
+    emit scheduledChanged();
+    if (!guard || !session || generation != _scheduledGeneration) return false;
+    session->postCreator().deleteScheduledPost(id, [guard, generation](bool ok, const QString& error) {
+        if (guard && generation == guard->_scheduledGeneration) guard->finishScheduledMutation(ok, error);
+    });
+    return true;
+}
 bool MobileCollectionModel::canLoad() const
 {
     return _pager && _mode != Drafts && (_mode != Search || !_terms.isEmpty())
@@ -81,6 +200,9 @@ bool MobileCollectionModel::canLoad() const
 
 void MobileCollectionModel::clear()
 {
+    closeScheduled();
+    disconnect(_scheduledConnection);
+    disconnect(_scheduledAvailability);
     ++_pinnedGeneration;
     _pinnedLoading = false;
     _pinnedChannel.clear();
@@ -163,7 +285,14 @@ void MobileCollectionModel::refreshPinnedRows()
 void MobileCollectionModel::bindSession(Backend* session)
 {
     disconnect(_flagConnection);
+    disconnect(_scheduledConnection);
+    disconnect(_scheduledAvailability);
+    closeScheduled();
     _session = session;
+    if (session && _mode == Drafts) {
+        _scheduledConnection = connect(session, &Backend::scheduledPostsChanged, this, &MobileCollectionModel::reloadScheduled);
+        _scheduledAvailability = connect(session, &Backend::scheduledPostsAvailabilityChanged, this, &MobileCollectionModel::changed);
+    }
     if (_mode == Pinned) {
         ++_pinnedGeneration;
         _pinnedLoading = false;
