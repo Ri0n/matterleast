@@ -284,6 +284,10 @@ void MediaViewer::showImage(const QImage &image, const QString &fileName, MediaN
     if (MediaViewer *viewer = currentMediaViewer()) {
         viewer->setImage(image, fileName);
         viewer->setNavigationSource(source);
+        if (!source && !fullscreen) {
+            viewer->openingFitSize_ = viewer->size();
+            viewer->fitOpeningImage(image.size());
+        }
         if (fullscreen)
             viewer->showFullScreen();
         viewer->bringToFront();
@@ -329,7 +333,7 @@ MediaViewer::MediaViewer(const QImage &image, const QString &fileName, QWidget *
     setImage(image, fileName);
     if (!image_.isNull()) {
         openingFitSize_ = size();
-        fitOpeningImage();
+        fitOpeningImage(image.size());
     }
 
     if (auto *app = QCoreApplication::instance())
@@ -357,6 +361,8 @@ void MediaViewer::setImage(const QImage &image, const QString &fileName)
     currentFilePath_ = fileInfo.isAbsolute() ? fileInfo.absoluteFilePath() : QString();
     setWindowTitle(currentFileName_.isEmpty() ? tr("Image") : currentFileName_);
     resetTemporaryZoom();
+    for (const auto name : { "mediaCopy", "mediaRotate" })
+        controls_->findChild<QToolButton *>(name)->setEnabled(!image_.isNull());
     update();
 }
 
@@ -441,15 +447,21 @@ QRect MediaViewer::contentRect() const
     return area;
 }
 
-void MediaViewer::fitOpeningImage()
+void MediaViewer::fitOpeningImage(const QSize &imageSize)
 {
-    if (!openingFitSize_.isValid() || image_.isNull())
+    if (!openingFitSize_.isValid() || imageSize.isEmpty())
         return;
     const QSize base = std::exchange(openingFitSize_, QSize());
     // A manual resize or a window-state change while decoding takes priority.
     if (size() != base || isFullScreen() || isMaximized() || isMinimized())
         return;
 
+    // Once mapped, XDG shell does not let us move the window back inside the
+    // work area. Prefer known attachment dimensions before showing it; if
+    // unavailable, retain the initial geometry on Wayland.
+    const bool wayland = QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
+    if (isVisible() && wayland)
+        return;
     const QScreen *screen = isVisible() && windowHandle() ? windowHandle()->screen()
                                                           : QGuiApplication::screenAt(QCursor::pos());
     if (!screen)
@@ -458,8 +470,8 @@ void MediaViewer::fitOpeningImage()
     const QSize cap(qFloor(available.width() * OpeningScreenFraction),
                     qFloor(available.height() * OpeningScreenFraction));
     const QSize chrome = base - contentRect().size() + QSize(2 * Margin, 2 * Margin);
-    const qreal needed = qMax(qreal(image_.width() + chrome.width()) / base.width(),
-                              qreal(image_.height() + chrome.height()) / base.height());
+    const qreal needed = qMax((qreal(imageSize.width()) + chrome.width()) / base.width(),
+                              (qreal(imageSize.height()) + chrome.height()) / base.height());
     const qreal allowed = qMin(qreal(cap.width()) / base.width(),
                                qreal(cap.height()) / base.height());
     const qreal factor = qMin(needed, allowed);
@@ -467,8 +479,7 @@ void MediaViewer::fitOpeningImage()
         return; // Never shrink the existing window or upscale small images.
     const QSize target(qMin(cap.width(), qRound(base.width() * factor)),
                        qMin(cap.height(), qRound(base.height() * factor)));
-    const bool positionable = isVisible()
-        && !QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
+    const bool positionable = isVisible() && !wayland;
     const QPoint center = positionable ? frameGeometry().center() : QPoint();
     resize(target);
     if (positionable) {
@@ -964,10 +975,15 @@ void MediaViewer::applyView(const MediaNavigationSource::View &view)
         setImage(view.image, view.name);
         currentRevision_ = view.revision;
     }
-    if (view.state == MediaNavigationSource::State::Ready && !image_.isNull() && !view.video)
-        fitOpeningImage();
-    else if (view.video || view.state == MediaNavigationSource::State::Empty)
+    if (view.video || view.state == MediaNavigationSource::State::Empty) {
         openingFitSize_ = {};
+    } else if (!view.imageSize.isEmpty()) {
+        // Loading is published synchronously by the attachment source before
+        // the new window is shown; no decode or extra request is needed.
+        fitOpeningImage(view.imageSize);
+    } else if (view.state == MediaNavigationSource::State::Ready && !image_.isNull()) {
+        fitOpeningImage(image_.size());
+    }
     currentFileName_ = view.name;
     currentFilePath_ = view.path;
     setWindowTitle(view.name.isEmpty() ? tr("Media") : view.name);
