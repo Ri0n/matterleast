@@ -25,7 +25,18 @@ test-package job is the narrow exception because it catches package metadata
 and split-symbol regressions before a release. Changes to SDK packaging also run
 the Fedora RPM job on PRs, without invoking unrelated release builds.
 Full release packaging lives
-in `.github/workflows/packages.yml`, invoked manually or by the tag workflow.
+in `.github/workflows/packages.yml`, invoked manually or by the release workflow.
+
+Normal releases start by creating `release/vX.Y[.Z]` at reviewed master HEAD.
+This is a temporary publication request, not a maintenance branch. The release
+workflow creates the immutable tag only after verifying package artifacts,
+publishes the release and promotes the signed stable pointer. Only then does a
+separate cleanup job delete the request branch, after confirming that its tag
+and branch still name the original source and that source remains reachable from
+master. A compare-and-delete Git push lease protects against concurrent branch
+changes. Failed publications retain their branch for diagnosis; manual/tag-driven
+releases and Android backfill requests are unaffected. Create a maintenance
+branch from the immutable tag if backports are ever needed.
 
 The packaging workflow owns release artifacts for Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04, Fedora 44, a portable Linux AppImage and Windows. Ubuntu 24.04 is packaged only with Qt 6. The release workflow must verify the complete expected artifact set before publishing a GitHub release.
 

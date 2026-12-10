@@ -229,3 +229,43 @@ jobs:
     with:
       channel: stable
       release_tag: ${{ needs.version.outputs.tag }}
+
+  cleanup_release_branch:
+    name: Delete published release request branch
+    needs: [version, update_channel]
+    if: github.event_name == 'create' && github.event.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout published source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Delete only the original release request
+        shell: bash
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          test "$GITHUB_REF" = "refs/heads/release/$TAG"
+
+          # Keep the request if the published tag no longer names this source
+          # or if the commit is no longer reachable from master.
+          git fetch --no-tags origin "refs/tags/$TAG"
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$GITHUB_SHA"
+          git fetch --no-tags origin refs/heads/master
+          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
+
+          branch_sha=$(git ls-remote origin "$GITHUB_REF" | cut -f1)
+          if [[ -z "$branch_sha" ]]; then
+            echo "Release request branch already removed."
+            exit 0
+          fi
+          # The lease also protects against a concurrent ref change after
+          # ls-remote. Never delete a branch that has acquired new commits.
+          test "$branch_sha" = "$GITHUB_SHA"
+          git push --force-with-lease="$GITHUB_REF:$GITHUB_SHA" origin ":$GITHUB_REF"
