@@ -63,6 +63,18 @@ See [Debian debug symbols](debian-debug-symbols.md).
 
 The AppImage toolchain is downloaded by immutable GitHub release-asset IDs and checked against recorded SHA-256 digests. When updating linuxdeploy or linuxdeploy-plugin-qt, update the asset ID and digest together. The Qt deployment must include the XCB and Wayland platform plugins, SQLite driver and SVG image plugin. Qt 6.11 consolidated the Wayland QPA entry point into `libqwayland.so`; do not use the older `libqwayland-egl.so` / `libqwayland-generic.so` names from older linuxdeploy-plugin-qt documentation. MatterLeast only needs the SQLite Qt SQL driver; prune the other `libqsql*.so` plugins from the Qt deployment source before running linuxdeploy, because official Qt binaries also contain drivers whose external vendor libraries (for example Mimer SQL) are not part of the AppImage and must not become accidental runtime dependencies. The Ubuntu 24.04 smoke test intentionally forces XCB because the package also serves as the workaround path for old XInput behavior.
 
+The AppImage explicitly deploys libsecret and the GLib family from the same
+Ubuntu build baseline, because QtKeychain opens libsecret dynamically and
+linuxdeploy cannot discover it from the executable's DT_NEEDED entries.
+Mixing a newer host GObject with bundled older GLib caused an undefined
+g_string_copy symbol on Arch. The host Secret Service is still accessed via
+D-Bus; no keyring daemon or host KDE/Qt libraries are bundled for that purpose.
+The package job checks the deployed SONAMEs and exercises the existing
+SessionTokenStore test binary against the extracted image's libraries in
+isolated Ubuntu and Arch Secret Service sessions. The probe is not shipped,
+uses only synthetic credentials, and checks actual loader paths. Native
+packages continue to use system libraries. Live CI verification is pending.
+
 Linux desktop/AppStream metadata uses the reverse-DNS ID `io.github.Ri0n.MatterLeast` for the desktop file, icon and AppStream component. The AppStream developer ID is separately `io.github.ri0n`: developer IDs must contain only lowercase ASCII letters, digits and punctuation even when the corresponding GitHub login uses uppercase characters. Do not reintroduce screenshots that point at the pre-fork `nuclear868/mattermost-qt` repository; only add AppStream screenshots when the image is maintained at a stable MatterLeast-owned URL. Keep AppStream metadata valid under `appstreamcli` because linuxdeploy's AppImage plugin treats validator warnings as packaging failures.
 
 Windows GUI-mode QtTest binaries can fail without forwarding assertion text to the CI console.

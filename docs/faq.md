@@ -18,9 +18,9 @@ secrets in plaintext.
   KeePassXC with Secret Service integration enabled and its database unlocked,
   can also be used.
 
-For the Linux AppImage, QtKeychain is included. The libsecret backend uses
-the host's libsecret runtime library and a working Secret Service on the
-user's D-Bus session bus. KWallet is accessed through D-Bus, not by loading
+For the Linux AppImage, QtKeychain and libsecret are included alongside
+a matching GLib/GObject/GIO runtime. The Secret Service daemon itself runs
+on the user's D-Bus session bus; it is not bundled. KWallet is accessed through D-Bus, not by loading
 the host's KDE/Qt libraries into the application. Installing a separate system
 QtKeychain package is not required for the AppImage.
 
@@ -82,10 +82,12 @@ AppImage filename:
 LD_DEBUG=libs ./matterleast-linux-x86_64.AppImage 2>&1 | grep -Ei 'libsecret|keychain|undefined symbol|version .*not found'
 ```
 
-Look for the resolved library path or loader errors. libsecret is loaded
-dynamically, so it is normal not to see it listed among the AppImage files
-or its ordinary link-time dependencies. A successful load does not guarantee
-that Secret Service is available. The loader trace is not required when using
+Look for the resolved library path or loader errors. QtKeychain loads
+libsecret dynamically, so it need not appear among ordinary link-time
+dependencies. Current AppImages include it. Older builds could load the host
+libsecret/GObject against an older bundled GLib, producing an undefined
+symbol such as g_string_copy; upgrade the AppImage in that case.
+A successful load does not guarantee that Secret Service is available. The loader trace is not required when using
 the native KWallet backend.
 
 If reporting a bug, include your distribution, desktop environment, MatterLeast
