@@ -445,6 +445,7 @@ private:
     QMetaObject::Connection _serverDialogConnection;
     QMetaObject::Connection _ktalkAvailabilityConnection;
     QMetaObject::Connection _scheduledAvailabilityConnection;
+    QMetaObject::Connection _schedulingDraftConnection;
     QString _schedulingContext;
     QMetaObject::Connection _mentionGroupsConnection;
     InteractiveDialogModel _interactiveDialog;
