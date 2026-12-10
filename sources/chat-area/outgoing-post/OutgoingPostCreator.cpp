@@ -918,8 +918,7 @@ void OutgoingPostCreator::sendPost()
                 }
                 guard->resetMessagePriority();
                 guard->finishSend();
-                if (guard && guard->sessionGeneration_ == generation)
-                    emit guard->messageScheduled();
+                // The server-backed scheduled count is the visible confirmation.
             });
         if (!admitted && guard && outgoingPostData.get() == sending)
             failBeforeAdmission(tr("Scheduling is unavailable. Draft retained."));
