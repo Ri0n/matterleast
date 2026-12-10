@@ -146,6 +146,40 @@ private slots:
         QVERIFY(payload.value("priority").toObject().value("persistent_notifications").isBool());
         QVERIFY(server.postCreates.isEmpty());
         checkCookies(server.scheduledCookies, "schedule-token", "other-token");
+
+        // The summary is server state, not the number of locally accepted
+        // sends. Channel scope includes its threads; thread scope is exact.
+        QVERIFY(backend.getStorage().addTeam(QJsonObject{{"id", "schedule-team"}, {"display_name", "Team"}}));
+        server.scheduledListRows = QJsonArray{
+            QJsonObject{{"id", "scheduled-root"}, {"channel_id", channel.id}, {"scheduled_at", double(millis)}},
+            QJsonObject{{"id", "scheduled-reply"}, {"channel_id", channel.id}, {"root_id", "root-a"}, {"scheduled_at", double(millis)}},
+            QJsonObject{{"id", "other-channel"}, {"channel_id", "other"}, {"scheduled_at", double(millis)}}
+        };
+        service.ensureScheduledSummary();
+        service.ensureScheduledSummary();
+        QTRY_COMPARE(service.scheduledCount(channel.id), 2);
+        QCOMPARE(service.scheduledCount(channel.id, "root-a"), 1);
+        QCOMPARE(service.scheduledCount(channel.id, "root-b"), 0);
+        QCOMPARE(service.scheduledCount("other"), 1);
+        QCOMPARE(server.scheduledListRequests, 1);
+        service.ensureScheduledSummary();
+        QCOMPARE(server.scheduledListRequests, 1);
+        server.scheduledListRows = QJsonArray{};
+        emit backend.scheduledPostsChanged();
+        QTRY_COMPARE(service.scheduledCount(channel.id), 0);
+        QCOMPARE(service.scheduledCount("other"), 0);
+        QCOMPARE(server.scheduledListRequests, 2);
+
+        QJsonObject raw{{"id", "priority-post"}, {"channel_id", channel.id},
+                        {"create_at", 1}, {"update_at", 1}, {"metadata", metadata}};
+        BackendPost incoming(raw, backend.getStorage());
+        QCOMPARE(incoming.priority, QStringLiteral("important"));
+        raw.insert("metadata", QJsonObject{{"priority", QJsonObject{{"priority", "urgent"}}}});
+        QVERIFY(incoming.refreshFromJson(raw, backend.getStorage()));
+        QCOMPARE(incoming.priority, QStringLiteral("urgent"));
+        raw.insert("metadata", QJsonObject{});
+        QVERIFY(incoming.refreshFromJson(raw, backend.getStorage()));
+        QVERIFY(incoming.priority.isEmpty());
     }
 
     void postTimePresets()
@@ -1078,6 +1112,7 @@ private slots:
         QVERIFY(outbox->pendingPost(pendingId)->wireMessage != QStringLiteral("Unsent"));
         const auto* pendingSnapshot = outbox->snapshot(pendingId);
         QVERIFY(pendingSnapshot);
+        QCOMPARE(pendingSnapshot->priority, QStringLiteral("urgent"));
         QVERIFY(manager.disconnectAccount(account->id()));
         manager.finishSessionRetirement(account, oldBackend);
         QVERIFY(persistentSource);
