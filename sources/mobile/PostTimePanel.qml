@@ -10,10 +10,10 @@ ColumnLayout {
     property string error: ""
     signal chosen(string value)
     signal cancelled()
-    function reset() {
-        custom = false
+    function reset(initialMillis) {
+        custom = initialMillis !== undefined
         error = ""
-        const next = new Date(Date.now() + 3600000)
+        const next = new Date(initialMillis !== undefined && initialMillis > Date.now() ? initialMillis : Date.now() + 3600000)
         dateField.text = Qt.formatDate(next, "yyyy-MM-dd")
         timeField.text = Qt.formatTime(next, "hh:mm")
     }
