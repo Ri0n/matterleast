@@ -748,6 +748,7 @@ class CodeBlockEdit final : public QPlainTextEdit
 public:
     CodeBlockEdit(const QString& code,
                   const QString& language,
+                  const QFont& chatFont,
                   std::function<void()> heightChanged,
                   QWidget* parent = nullptr, bool standalone = false)
         : QPlainTextEdit(parent)
@@ -782,13 +783,13 @@ public:
         }
         codeFont.setStyleHint(QFont::TypeWriter);
         codeFont.setFixedPitch(true);
-        qreal pointSize = font().pointSizeF();
-        if (pointSize <= 0.0) {
-            pointSize = fontInfo().pointSizeF();
-        }
-        if (pointSize > 0.0) {
-            codeFont.setPointSizeF(pointSize);
-        }
+        // An editor can have a platform/class-specific application font.
+        // Take the size directly from the chat, not the editor's inherited
+        // font. Preserve pixel-sized fonts without a DPI-dependent conversion.
+        if (chatFont.pixelSize() > 0)
+            codeFont.setPixelSize(chatFont.pixelSize());
+        else if (chatFont.pointSizeF() > 0.0)
+            codeFont.setPointSizeF(chatFont.pointSizeF());
         setFont(codeFont);
         document()->setDefaultFont(codeFont);
         document()->setDocumentMargin(6);
@@ -1114,9 +1115,7 @@ private:
         dialog->setAttribute(Qt::WA_DeleteOnClose);
         dialog->setWindowTitle(language_.isEmpty() ? MessageContentWidget::tr("Code") : MessageContentWidget::tr("Code — %1").arg(language_));
         auto* layout = new QVBoxLayout(dialog);
-        auto* view = new CodeBlockEdit(originalCode_, language_, {}, dialog, true);
-        view->setFont(font());
-        view->document()->setDefaultFont(document()->defaultFont());
+        auto* view = new CodeBlockEdit(originalCode_, language_, font(), {}, dialog, true);
         view->setLineWrapMode(lineWrapMode());
         if (formatted_)
             view->setFormatted(true);
@@ -1735,7 +1734,7 @@ void MessageContentWidget::addMarkdownContent(const QString& message)
 void MessageContentWidget::addCodeBlock(const QString& code, const QString& language)
 {
     contentLayout->addWidget(new CodeBlockEdit(
-        code, language, [this] { scheduleDimensionsChanged(); }, this));
+        code, language, font(), [this] { scheduleDimensionsChanged(); }, this));
 }
 #endif
 
