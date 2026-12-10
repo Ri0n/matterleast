@@ -1244,7 +1244,7 @@ void PostWidget::setAuthorRunContinuation(bool continuation)
 {
     requestedAuthorRunContinuation_ = continuation;
     // An edited message needs its own header for the persistent edit marker.
-    continuation = continuation && !bubbleTheme_ && !post.edit_at;
+    continuation = continuation && !bubbleTheme_ && !post.edit_at && post.priority.isEmpty();
     if (authorRunContinuation_ == continuation) {
         return;
     }
@@ -1492,6 +1492,35 @@ void PostWidget::updateEditedIndicator()
     editedIndicator_->show();
 }
 
+void PostWidget::updatePriorityIndicator()
+{
+    if (post.isDeleted || post.priority.isEmpty()) {
+        if (priorityIndicator_)
+            priorityIndicator_->hide();
+        return;
+    }
+    if (!priorityIndicator_) {
+        priorityIndicator_ = new QLabel(ui->postBody);
+        priorityIndicator_->setObjectName(QStringLiteral("postPriorityIndicator"));
+        priorityIndicator_->setTextFormat(Qt::PlainText);
+        ui->horizontalLayout->insertWidget(ui->horizontalLayout->indexOf(ui->time) + 1,
+                                            priorityIndicator_, 0, Qt::AlignVCenter);
+    }
+    const bool urgent = post.priority == QLatin1String("urgent");
+    const auto label = urgent ? tr("Urgent") : tr("Important");
+    priorityIndicator_->setText(label);
+    priorityIndicator_->setAccessibleName(label);
+    auto font = ui->time->font();
+    font.setBold(true);
+    priorityIndicator_->setFont(font);
+    auto colors = priorityIndicator_->palette();
+    const bool dark = palette().color(QPalette::Window).lightness() < 128;
+    colors.setColor(QPalette::WindowText, urgent
+        ? QColor(dark ? "#ff8585" : "#b42318") : palette().color(QPalette::WindowText));
+    priorityIndicator_->setPalette(colors);
+    priorityIndicator_->show();
+}
+
 void PostWidget::updateTimestampPalette()
 {
     QColor muted = palette().color(QPalette::WindowText);
@@ -1502,6 +1531,7 @@ void PostWidget::updateTimestampPalette()
     timePalette.setColor(QPalette::Text, muted);
     ui->time->setPalette(timePalette);
     updateEditedIndicator();
+    updatePriorityIndicator();
 
     if (continuationTime_) {
         QColor continuationMuted = palette().color(QPalette::WindowText);
@@ -2319,6 +2349,7 @@ void PostWidget::setEdited(const QString& message)
 {
     setAuthorRunContinuation(requestedAuthorRunContinuation_);
     updateEditedIndicator();
+    updatePriorityIndicator();
     updateBubbleWidth();
 	messageContent->setMessage(displayMessage(post, message));
     refreshCallActions();
@@ -2806,6 +2837,7 @@ void PostWidget::markAsDeleted()
 {
 	post.isDeleted = true;
     updateEditedIndicator();
+    updatePriorityIndicator();
     refreshForwardedInfo();
     // A deleted post no longer admits local ephemeral invite actions. An
     // in-flight permission reply must not recreate a button for its tombstone.
