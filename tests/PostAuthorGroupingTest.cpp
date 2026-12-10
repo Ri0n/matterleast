@@ -371,6 +371,39 @@ private slots:
         QVERIFY(author->font().bold());
     }
 
+    void bubbleWidthSettingUpdatesExistingPost()
+    {
+        auto* theme = MLOptions::instance()->optionObject<QString>(
+            CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
+        auto* columns = MLOptions::instance()->optionObject<int>(
+            CHAT_BUBBLE_COLUMNS, CHAT_BUBBLE_COLUMNS_DEFAULT);
+        const auto savedTheme = theme->value();
+        const auto savedColumns = columns->value();
+        const auto restore = qScopeGuard([&] {
+            theme->setValue(savedTheme);
+            columns->setValue(savedColumns);
+        });
+        theme->setValue(QStringLiteral("bubble"));
+        columns->setValue(40);
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
+        auto post = std::make_shared<BackendPost>(makePost(backend.getStorage(),
+            QStringLiteral("wide-post"), QStringLiteral("author"), 1000));
+        post->message = QStringLiteral("A sufficiently long ordinary message for testing the width setting. ").repeated(12);
+        PostWidget widget(account, *post, nullptr, nullptr);
+        widget.resize(1600, 300);
+        widget.show();
+        auto* body = widget.findChild<QWidget*>(QStringLiteral("postBody"));
+        QVERIFY(body);
+        QCoreApplication::processEvents();
+        const int narrow = body->maximumWidth();
+        columns->setValue(100);
+        QTRY_VERIFY(body->maximumWidth() > narrow);
+        QCOMPARE(widget.findChild<QWidget*>(QStringLiteral("postBody")), body);
+        theme->setValue(QStringLiteral("modern"));
+        QCOMPARE(body->maximumWidth(), QWIDGETSIZE_MAX);
+    }
+
     void bubblePollRetainsCompleteOptionText()
     {
         auto* theme = MLOptions::instance()->optionObject<QString>(
