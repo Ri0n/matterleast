@@ -51,10 +51,13 @@ public:
                         && (requestLine.startsWith("PUT /api/v4/groups/group/patch ")
                             || requestLine.startsWith("POST /api/v4/groups/group/members ")
                             || requestLine.startsWith("DELETE /api/v4/groups/group/members "));
+                    const bool reminderWrite = scheduledFixture && requestLine.startsWith("POST /api/v4/users/")
+                        && requestLine.contains("/posts/") && requestLine.contains("/reminder ");
+                    const bool scheduleWrite = scheduledFixture && requestLine.startsWith("POST /api/v4/posts/schedule ");
                     const bool dialogSubmit = dialogSubmitFixture
                         && requestLine.startsWith("POST /api/v4/actions/dialogs/submit ");
                     if (requestLine.startsWith("POST /api/v4/posts ") || categoryOrderWrite
-                        || directPreferenceWrite || categoryWrite || groupMutation || dialogSubmit) {
+                        || directPreferenceWrite || categoryWrite || groupMutation || dialogSubmit || reminderWrite || scheduleWrite) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
                         qint64 contentLength = 0;
                         for (const auto& line : incoming.left(headerEnd).split('\n')) {
@@ -80,7 +83,31 @@ public:
                             + avatarCacheUserId + "/image?_=1 ");
                     const bool holdRejectedOrder = categoryOrderWrite && holdFirstCategoryOrder
                         && categoryOrderRequests == 0;
-                    if (dialogSubmit) {
+                    if (reminderWrite || scheduleWrite) {
+                        auto payload = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).object();
+                        if (reminderWrite) {
+                            reminderRequests.append(requestLine);
+                            reminderPayloads.append(payload);
+                            reminderCookies.append(cookie);
+                        } else {
+                            scheduledCreates.append(payload);
+                            scheduledCookies.append(cookie);
+                        }
+                        if (scheduleWrite && rejectScheduled) {
+                            status = QByteArrayLiteral("400 Bad Request");
+                            body = QByteArrayLiteral(R"({"message":"schedule rejected"})");
+                        } else if (scheduleWrite) {
+                            payload.insert(QStringLiteral("id"), QStringLiteral("scheduled-id"));
+                            status = QByteArrayLiteral("201 Created");
+                            body = QJsonDocument(payload).toJson(QJsonDocument::Compact);
+                        } else {
+                            body = QByteArrayLiteral(R"({"status":"OK"})");
+                        }
+                    } else if (scheduledFixture && requestLine.startsWith("GET /api/v4/license/client?format=old ")) {
+                        ++licenseRequests;
+                        body = QJsonDocument(QJsonObject{{QStringLiteral("IsLicensed"),
+                            scheduledLicensed ? QStringLiteral("true") : QStringLiteral("false")}}).toJson(QJsonDocument::Compact);
+                    } else if (dialogSubmit) {
                         const auto payload = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4));
                         dialogSubmissions.append(payload.object());
                         body = rejectDialogSubmit
@@ -164,7 +191,8 @@ public:
                             {QStringLiteral("SiteURL"),
                              QStringLiteral("https://canonical-%1.example.test")
                                  .arg(QString::fromUtf8(id))},
-                            {QStringLiteral("EnablePermalinkPreviews"), QStringLiteral("true")}
+                            {QStringLiteral("EnablePermalinkPreviews"), QStringLiteral("true")},
+                            {QStringLiteral("ScheduledPosts"), scheduledFixture ? QStringLiteral("true") : QStringLiteral("false")}
                         }).toJson(QJsonDocument::Compact);
                     } else if (requestLine.startsWith("POST /api/v4/posts ")) {
                         postCreates.append(QJsonDocument::fromJson(
@@ -432,6 +460,12 @@ public:
         heldCategoryOrderResponse.clear();
     }
 
+    bool scheduledFixture = false;
+    bool scheduledLicensed = true;
+    bool rejectScheduled = false;
+    int licenseRequests = 0;
+    QList<QByteArray> reminderRequests, reminderCookies, scheduledCookies;
+    QList<QJsonObject> reminderPayloads, scheduledCreates;
     bool categoryFixture = false;
     bool holdFirstCategoryOrder = false;
     bool rejectCategoryOrder = false;
