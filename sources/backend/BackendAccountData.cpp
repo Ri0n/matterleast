@@ -1,5 +1,4 @@
 #include "Backend.h"
-#include "PostCreateService.h"
 #include "NetworkRequest.h"
 #include "CustomEmojiService.h"
 #include <QNetworkReply>
@@ -53,7 +52,6 @@ void Backend::startAccountData()
     if (_accountDataStarted || !storage.loginUser || storage.loginUser->id.isEmpty())
         return;
     _accountDataStarted = true;
-    postCreator().refreshScheduledAvailability();
     UserProfileService::instance(*this).clear();
     auto& webappPlugins = WebappPluginService::instance(*this);
     webappPlugins.clear();
