@@ -39,6 +39,9 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMessageBox>
+#include <QMenu>
+#include <QDateTime>
+#include "widgets/PostTimeMenu.h"
 #include <QMouseEvent>
 #include <QMimeData>
 #include <QPalette>
@@ -257,6 +260,7 @@ struct OutgoingPostData {
     DraftEntry draft;
 	QString pendingPostId;
     QJsonObject metadata;
+    qint64 scheduledAt = 0;
     QList<PendingAttachment> attachments;
     PostCreateService::EditRequest edit;
 };
@@ -404,6 +408,22 @@ void OutgoingPostCreator::init(Account& account,
 	addEmojiButton = &addEmojiButtonInstance;
     addEmojiButton->installEventFilter(this);
 	sendButton = &sendButtonInstance;
+    sendButton->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(sendButton, &QWidget::customContextMenuRequested, this, [this](const QPoint& position) {
+        if (!backend || !backend->postCreator().scheduledPostsAvailable() || outgoingPostData
+            || isEditingPost() || (toPlainText().trimmed().isEmpty() && !attachmentList)
+            || toPlainText().trimmed().startsWith(QLatin1Char('/')))
+            return;
+        QMenu menu;
+        const QPointer<OutgoingPostCreator> guard(this);
+        const QPointer<Backend> origin(backend);
+        const auto generation = sessionGeneration_;
+        PostTimeMenu::populate(menu, true, this, [guard, origin, generation](QDateTime when) {
+            if (guard && origin && guard->backend == origin && guard->sessionGeneration_ == generation)
+                guard->submitComposer(when.toMSecsSinceEpoch());
+        });
+        menu.exec(sendButton->mapToGlobal(position));
+    });
 #ifdef MATTERLEAST_VOICE_RECORDING
     sendButton->installEventFilter(this);
     if (!voiceRecorder_) {
@@ -515,7 +535,9 @@ void OutgoingPostCreator::bindSession(Backend* session)
     if (!session) {
         // The outbox owns ordinary sends. Only edits/polls can be waiting in
         // this editor; preserve their exact retry snapshot on interruption.
-        if (outgoingPostData)
+        if (outgoingPostData && outgoingPostData->scheduledAt)
+            failBeforeAdmission(tr("Scheduling not confirmed. Check Scheduled after reconnect."));
+        else if (outgoingPostData)
             failSend(tr("Connection interrupted · retry after reconnect"));
         updateSendButtonState();
         return;
@@ -664,6 +686,11 @@ bool OutgoingPostCreator::isEditingPost() const
 
 void OutgoingPostCreator::sendPostButtonAction()
 {
+    submitComposer();
+}
+
+void OutgoingPostCreator::submitComposer(qint64 scheduledAt)
+{
     // Sending still requires a session. Leave the draft and any retry
     // snapshot intact when the transport is absent.
     if (!backend || !channel) {
@@ -675,6 +702,10 @@ void OutgoingPostCreator::sendPostButtonAction()
         return;
     }
 #endif
+    if (scheduledAt && (outgoingPostData || postToEdit
+        || !backend->postCreator().scheduledPostsAvailable() || scheduledAt <= QDateTime::currentMSecsSinceEpoch()
+        || toPlainText().trimmed().startsWith(QLatin1Char('/'))))
+        return;
 	if (outgoingPostData) {
 		if (!sendFailed) {
 			qCInfo(lcUploadTrace)
@@ -750,6 +781,7 @@ void OutgoingPostCreator::sendPostButtonAction()
     }
 
 	outgoingPostData = std::make_unique<OutgoingPostData>();
+    outgoingPostData->scheduledAt = scheduledAt;
     outgoingPostData->draft = draftSession.snapshot();
     outgoingPostData->draft.message = message;
 	outgoingPostData->postToEdit = postToEdit;
@@ -786,7 +818,7 @@ void OutgoingPostCreator::startSendPostSequence()
     // owns any still-running attachment uploads and the eventual post create,
     // so the editor can be cleared without waiting for upload completion.
     if (outgoingPostData && !outgoingPostData->postToEdit
-        && !outgoingPostData->pollData) {
+        && !outgoingPostData->pollData && !outgoingPostData->scheduledAt) {
         sendPost();
         return;
     }
@@ -818,6 +850,8 @@ void OutgoingPostCreator::setSendActivityText()
 		activityText = tr("Saving edited message…");
 	} else if (outgoingPostData->pollData) {
 		activityText = tr("Sending poll…");
+    } else if (outgoingPostData->scheduledAt) {
+        activityText = tr("Scheduling message…");
 	} else {
 		activityText = tr("Sending message…");
 	}
@@ -862,6 +896,25 @@ void OutgoingPostCreator::sendPost()
     }
     QPointer<OutgoingPostCreator> guard(this);
     const auto generation = sessionGeneration_;
+    if (outgoingPostData->scheduledAt) {
+        const auto* sending = outgoingPostData.get();
+        const bool admitted = draftSession.schedule(backend->postCreator(), *channel, sending->draft,
+            sending->attachments, sending->scheduledAt, sending->metadata,
+            [guard, generation](bool success, const QString& error) {
+                if (!guard || guard->sessionGeneration_ != generation || !guard->outgoingPostData)
+                    return;
+                if (!success) {
+                    guard->failBeforeAdmission(error);
+                    return;
+                }
+                guard->resetMessagePriority();
+                guard->finishSend();
+                if (guard) guard->setStatusLabelText(guard->tr("Message scheduled."));
+            });
+        if (!admitted && guard && outgoingPostData.get() == sending)
+            failBeforeAdmission(tr("Scheduling is unavailable. Draft retained."));
+        return;
+    }
     if (outgoingPostData->postToEdit) {
         auto request = outgoingPostData->edit;
         QList<QString> added;
@@ -947,6 +1000,7 @@ void OutgoingPostCreator::finishSend(const QString& confirmedPostId)
 
 	const bool wasEdit = outgoingPostData->postToEdit != nullptr;
 	const bool wasPoll = outgoingPostData->pollData != nullptr;
+    const bool wasScheduled = outgoingPostData->scheduledAt != 0;
     const bool wasRecovered = draftSession.recovered();
 	if (wasEdit) {
 		emit postEditFinished();
@@ -955,10 +1009,13 @@ void OutgoingPostCreator::finishSend(const QString& confirmedPostId)
 	qCInfo(lcUploadTrace).nospace()
         << "COMPOSER_SEND_FINISH postId=" << confirmedPostId;
 
-    if (wasEdit) {
+    if (wasEdit || wasScheduled) {
         releaseComposerAttachmentUploads();
-        for (const auto& attachment : outgoingPostData->attachments)
-            AttachmentUploadService::removeManagedLocalFile(attachment.path);
+        // A concurrently updated draft may still reference a scheduled upload.
+        // Leave scheduled local files to the existing orphan-file cleanup.
+        if (wasEdit)
+            for (const auto& attachment : outgoingPostData->attachments)
+                AttachmentUploadService::removeManagedLocalFile(attachment.path);
     }
     // Ordinary sends transfer generated files to the durable outbox; it
     // releases them only after confirmation/cancellation is persisted.
