@@ -194,7 +194,8 @@ private slots:
         copy->click();
         QCOMPARE(QApplication::clipboard()->text(), editor->toPlainText());
         QVERIFY(QApplication::clipboard()->text().contains(QStringLiteral("int value")));
-        QCOMPARE(editor->document()->blockCount(), 30);
+        QVERIFY(editor->document()->blockCount() >= 30);
+        QCOMPARE(editor->toPlainText().trimmed(), code);
         QCoreApplication::sendEvent(tools, &leave);
         QVERIFY(open->isHidden() && expand->isHidden());
         QCOMPARE(widget.sizeHint(), before);
