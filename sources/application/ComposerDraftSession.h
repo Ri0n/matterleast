@@ -23,6 +23,7 @@ public:
     bool selectDraft(const QString& key, bool recoveredOnly = false);
     void selectOrdinary();
     DraftEntry snapshot() const;
+    QString key() const;
     bool matches(const DraftEntry& entry) const;
     // A quote without content stays transient. A cleared recovered entry can
     // be recreated using the same identity, never overwriting the ordinary draft.
