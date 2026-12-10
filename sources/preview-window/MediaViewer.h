@@ -124,6 +124,7 @@ private:
     void    updatePanCursor();
     bool    showAdjacentImage(int step);
     void    setImage(const QImage &image, const QString &fileName);
+    void    fitOpeningImage();
     void    saveWindowSize() const;
     void    bringToFront();
     QString currentFilePath() const;
@@ -154,6 +155,7 @@ private:
     bool                            suppressPlaybackRelease_ = false;
     QString                         currentKey_;
     quint64                         currentRevision_   = 0;
+    QSize                           openingFitSize_; // Valid only for the explicitly opened image.
     bool                            navigationPending_ = false;
     bool                            quietLoading_ = false;
     bool                            temporaryZoom_     = false;
