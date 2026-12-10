@@ -130,6 +130,7 @@ private:
     void    bringToFront();
     QString currentFilePath() const;
     void    showInFolder();
+    void    updateSaveButton();
     void    saveImageAs();
     void    zoomBy(qreal factor);
     void    resetTemporaryZoom();
