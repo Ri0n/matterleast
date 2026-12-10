@@ -262,9 +262,11 @@ bool ChatArea::eventFilter(QObject* watched, QEvent* event)
         && watched == ui->listWidget->viewport()) {
         if (event->type() == QEvent::Resize) {
             positionTypingOverlay();
+            positionConfirmationOverlay();
         } else if (event->type() == QEvent::Show) {
             updateTypingOverlay();
         } else if (event->type() == QEvent::Hide) {
+            hideConfirmationOverlay();
             setTypingOverlayVisible(false, true);
         }
     }
@@ -477,6 +479,7 @@ void ChatArea::bindSession(Backend* transport)
 {
     if (session_ == transport && chatActionsMenu && (transport || !sessionConnections_)) return;
     setSessionViewVisible(session_.data(), false);
+    hideConfirmationOverlay();
     delete sessionConnections_;
     sessionConnections_ = nullptr;
     session_ = transport;
@@ -1051,6 +1054,7 @@ void ChatArea::onDeactivate()
 {
     // Notify navigation before sidebar selection detaches our measured view.
     setSessionViewVisible(session(), false);
+    hideConfirmationOverlay();
     setTypingOverlayVisible(false, true);
     emit aboutToDeactivate();
 
