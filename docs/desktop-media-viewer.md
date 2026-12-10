@@ -6,6 +6,31 @@ Images, video and audio are selected in attachment order. In a timeline, the cur
 
 The toolbar retains Psi's image/media selection, previous/next, position, loading/retry, rotation, copy, save and fullscreen controls. Downloaded/remote filters use known saved files, completed qite cache paths and complete original responses in the current account's existing HTTP disk cache. HTTP previews and thumbnails do not imply that the original is downloaded. Availability is queried on opening or changing the filters; there is no duplicate persistent download flag that could survive eviction. Other files and partial availability are not yet exposed, so their buttons are omitted. Remote attachments are included by default. Size/filter persistence hooks are not connected yet.
 
+## Opening geometry and keyboard actions
+
+The initial gallery minimum is 680 × 360. A large explicitly opened image
+may grow the current initial size proportionally, capped at 75% of the
+available monitor width and height, without reducing an existing window or
+upscaling the image. The attachment source publishes original dimensions
+from the existing BackendFile metadata before asynchronous decode; use those
+to size a newly created viewer before its first show. If dimensions are
+unknown, X11/Windows can grow once on decode and clamp the decorated window
+to the work area. On Wayland, do not resize an already mapped window
+automatically: the compositor owns top-level positioning and we cannot
+correct an off-screen position. Unknown dimensions therefore keep the
+initial size on Wayland. A subsequent decode, next/previous navigation,
+filter change, manual resize or window-state change cannot trigger another
+automatic growth for that opening. Existing toolbar minimum size takes
+precedence on exceptionally small work areas.
+
+Window-scoped standard Copy, Save, Save As and Close shortcuts and Ctrl+R
+(clockwise rotation) invoke the existing toolbar/save actions rather than
+duplicating transfer or clipboard policy. Copy/rotation are image-only.
+Existing F/F11, Esc, arrow navigation, wheel and Ctrl+zoom bindings remain.
+The tests cover opening geometry, metadata before first show, navigation
+and manual-resize cancellation, and shortcut routing with toolbar focus.
+Native Wayland placement still needs interactive verification.
+
 ## Remaining
 - Replace bounded resident-run snapshot with a pageable conversation-wide media source; preserve logical identity across history prepend, avoid loading all post bodies and avoid unbounded memory.
 - Refresh active filtered selections as transfers change without jumping away from the current item; expose offline/partial availability and wire settings persistence.
