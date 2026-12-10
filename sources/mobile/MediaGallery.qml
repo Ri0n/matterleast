@@ -70,7 +70,7 @@ Popup {
                     required property int index
                     readonly property var file: gallery.files[index]
                     readonly property var transfer: pageLoader.item ? pageLoader.item.transferSource : null
-                    readonly property bool imageGestureActive: pageLoader.item && !!pageLoader.item.imageGestureActive
+                    readonly property bool imageGestureActive: !!pageLoader.item && !!pageLoader.item.imageGestureActive
                     Loader {
                         id: pageLoader
                         anchors.fill: parent
@@ -88,8 +88,11 @@ Popup {
                             property point offset: Qt.point(0, 0)
                             readonly property bool imageGestureActive: pinch.active || zoom > 1.01
                             function boundOffset(value, factor) {
-                                const limitX = Math.max(0, (width * factor - width) / 2)
-                                const limitY = Math.max(0, (height * factor - height) / 2)
+                                const size = fullImage.imageSize
+                                const fit = size.width > 0 && size.height > 0
+                                    ? Math.min(width / size.width, height / size.height) : 1
+                                const limitX = Math.max(0, (size.width * fit * factor - width) / 2)
+                                const limitY = Math.max(0, (size.height * fit * factor - height) / 2)
                                 return Qt.point(Math.max(-limitX, Math.min(limitX, value.x)),
                                                 Math.max(-limitY, Math.min(limitY, value.y)))
                             }
@@ -101,12 +104,9 @@ Popup {
                             onHeightChanged: offset = boundOffset(offset, zoom)
                             MobileAttachmentImage {
                                 id: fullImage
-                                width: imageViewport.width
-                                height: imageViewport.height
-                                x: imageViewport.offset.x
-                                y: imageViewport.offset.y
-                                scale: imageViewport.zoom
-                                transformOrigin: Item.Center
+                                anchors.fill: parent
+                                viewScale: imageViewport.zoom
+                                viewOffset: imageViewport.offset
                                 service: gallery.service
                                 fileId: page.file ? page.file.id : ""
                                 allowOriginal: !!page.file && page.file.allowOriginal
