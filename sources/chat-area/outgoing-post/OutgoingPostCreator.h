@@ -136,7 +136,6 @@ public slots:
 signals:
 	void postEditFinished ();
     void previewAttachmentsChanged();
-    void messageScheduled();
 
 protected:
     bool event(QEvent* event) override;
