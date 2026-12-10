@@ -118,6 +118,14 @@
      <property name="rightMargin"><number>0</number></property>
      <property name="bottomMargin"><number>0</number></property>
      <item>
+      <widget class="QPushButton" name="scheduledIndicator">
+       <property name="visible"><bool>false</bool></property>
+       <property name="flat"><bool>true</bool></property>
+       <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+       <property name="text"><string/></property>
+      </widget>
+     </item>
+     <item>
       <layout class="QHBoxLayout" name="composerLayout">
        <property name="spacing"><number>4</number></property>
        <property name="leftMargin"><number>0</number></property>
