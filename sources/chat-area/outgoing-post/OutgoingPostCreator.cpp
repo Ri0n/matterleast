@@ -704,8 +704,9 @@ void OutgoingPostCreator::submitComposer(qint64 scheduledAt)
 #endif
     if (scheduledAt && (outgoingPostData || postToEdit
         || !backend->postCreator().scheduledPostsAvailable() || scheduledAt <= QDateTime::currentMSecsSinceEpoch()
-        || toPlainText().trimmed().startsWith(QLatin1Char('/'))))
+        || toPlainText().trimmed().startsWith(QLatin1Char('/')))) {
         return;
+    }
 	if (outgoingPostData) {
 		if (!sendFailed) {
 			qCInfo(lcUploadTrace)
@@ -783,8 +784,12 @@ void OutgoingPostCreator::submitComposer(qint64 scheduledAt)
 	outgoingPostData = std::make_unique<OutgoingPostData>();
     outgoingPostData->scheduledAt = scheduledAt;
     if (scheduledAt) {
+        const QPointer<OutgoingPostCreator> guard(this);
+        const auto generation = sessionGeneration_;
         if (draftSaveTimer) draftSaveTimer->stop();
         savePersistentDraftNow();
+        if (!guard || !backend || !channel || !outgoingPostData || sessionGeneration_ != generation)
+            return;
     }
     outgoingPostData->draft = draftSession.snapshot();
     outgoingPostData->draft.message = message;
