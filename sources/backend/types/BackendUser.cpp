@@ -104,6 +104,9 @@ void BackendUser::updateFrom (const BackendUser& other, QString& resultString)
 	CHECK_AND_UPDATE_PROPERTY (last_password_update);
 	CHECK_AND_UPDATE_PROPERTY (last_picture_update);
 	CHECK_AND_UPDATE_PROPERTY (locale);
+    timezone.automaticTimezone = other.timezone.automaticTimezone;
+    timezone.manualTimezone = other.timezone.manualTimezone;
+    timezone.useAutomaticTimezone = other.timezone.useAutomaticTimezone;
 	CHECK_AND_UPDATE_PROPERTY (update_at);
 
     const auto& before = props.customStatus;

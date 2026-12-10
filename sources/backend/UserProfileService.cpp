@@ -203,6 +203,91 @@ void UserProfileService::ensureUserByUsername(
         }));
 }
 
+QVariantList UserProfileService::profileAttributes(const QJsonArray& fields, const QJsonObject& values)
+{
+    struct Row { double order; QVariantMap data; };
+    QVector<Row> rows;
+    for (const auto& entry : fields) {
+        const auto field = entry.toObject();
+        const auto id = field.value(QStringLiteral("id")).toString();
+        const auto attrs = field.value(QStringLiteral("attrs")).toObject();
+        const auto visibility = attrs.value(QStringLiteral("visibility")).toString();
+        if (id.isEmpty() || field.value(QStringLiteral("delete_at")).toDouble() != 0
+            || visibility == QLatin1String("hidden"))
+            continue;
+        auto label = attrs.value(QStringLiteral("display_name")).toString();
+        if (label.isEmpty())
+            label = field.value(QStringLiteral("name")).toString();
+        if (label.isEmpty())
+            continue;
+        const auto raw = values.value(id);
+        const auto type = field.value(QStringLiteral("type")).toString();
+        const auto options = attrs.value(QStringLiteral("options")).toArray();
+        const bool selectable = type == QLatin1String("select") || type == QLatin1String("multiselect")
+            || type == QLatin1String("ranked") || type == QLatin1String("hierarchical");
+        const auto display = [&options, selectable](const QJsonValue& value) {
+            if (!value.isString())
+                return QString();
+            const auto text = value.toString();
+            if (selectable) {
+                for (const auto& item : options) {
+                    const auto option = item.toObject();
+                    if (option.value(QStringLiteral("id")).toString() == text)
+                        return option.value(QStringLiteral("name")).toString();
+                }
+            }
+            return text;
+        };
+        QStringList items;
+        if (raw.isArray()) {
+            for (const auto& value : raw.toArray()) {
+                const auto text = display(value);
+                if (!text.isEmpty()) items.append(text);
+            }
+        } else {
+            const auto text = display(raw);
+            if (!text.isEmpty()) items.append(text);
+        }
+        if (items.isEmpty() && visibility != QLatin1String("always"))
+            continue;
+        rows.append({attrs.value(QStringLiteral("sort_order")).toDouble(),
+            {{QStringLiteral("label"), label}, {QStringLiteral("value"), items.join(QStringLiteral(", "))},
+             {QStringLiteral("type"), type}}});
+    }
+    std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.order < b.order; });
+    QVariantList result;
+    for (const auto& row : rows)
+        result.append(row.data);
+    return result;
+}
+
+void UserProfileService::retrieveProfileAttributes(const QString& userId,
+                                                   std::function<void(QVariantList)> callback)
+{
+    if (userId.isEmpty() || backend.networkSession().retired())
+        return;
+    const auto generation = _profileGeneration;
+    NetworkRequest fields(backend.networkSession(), QStringLiteral("custom_profile_attributes/fields"));
+    httpConnector.get(fields, HttpResponseCallback(
+        [this, generation, userId, callback = std::move(callback)](QVariant status, const QJsonDocument& doc) {
+            if (generation != _profileGeneration || backend.networkSession().retired())
+                return;
+            if (status.toInt() != QNetworkReply::NoError || !doc.isArray() || doc.array().isEmpty()) {
+                if (callback) callback({});
+                return;
+            }
+            NetworkRequest request(backend.networkSession(), QStringLiteral("users/")
+                + QString::fromLatin1(QUrl::toPercentEncoding(userId)) + QStringLiteral("/custom_profile_attributes"));
+            httpConnector.get(request, HttpResponseCallback(
+                [this, generation, fields = doc.array(), callback](QVariant valueStatus, const QJsonDocument& values) {
+                    if (generation != _profileGeneration || backend.networkSession().retired() || !callback)
+                        return;
+                    callback(valueStatus.toInt() == QNetworkReply::NoError && values.isObject()
+                        ? profileAttributes(fields, values.object()) : QVariantList{});
+                }));
+        }));
+}
+
 void UserProfileService::ensureUsers(const QStringList& userIds,
                                      std::function<void()> callback)
 {

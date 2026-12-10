@@ -13,8 +13,12 @@
 #include <QSet>
 #include <QStringList>
 #include <QVector>
+#include <QVariantList>
 
 #include "backend/HTTPConnector.h"
+
+class QJsonArray;
+class QJsonObject;
 
 namespace Mattermost {
 
@@ -72,6 +76,9 @@ public:
     /** Resolve an exact Mattermost username, using cache first and then the server. */
     void ensureUserByUsername(const QString& username,
                               std::function<void(const BackendUser*)> callback = {});
+    // Optional, authenticated profile attributes; loaded only for an opened profile.
+    void retrieveProfileAttributes(const QString& userId, std::function<void(QVariantList)> callback);
+    static QVariantList profileAttributes(const QJsonArray& fields, const QJsonObject& values);
     void ensureUsers(const QStringList& userIds,
                      std::function<void()> callback = {});
     void ensureStatuses(const QStringList& userIds,

@@ -216,6 +216,7 @@ public:
     UserProfileModel* profileModel() { return &_profileModel; }
     Q_INVOKABLE QString ownProfileId() const;
     Q_INVOKABLE bool openUserProfile(const QString& account, const QString& user);
+    Q_INVOKABLE bool copyProfileUsername(const QString& account, const QString& user);
     quint64 mentionRevision() const { return _mentionRevision; }
     Q_INVOKABLE QVariantMap mentionGroups(const QString& channel, quint64 revision) const;
     Q_INVOKABLE void openMentionLink(const QString& channel, const QString& link);

@@ -588,6 +588,16 @@ bool MobileController::openUserProfile(const QString& account, const QString& us
     return true;
 }
 
+bool MobileController::copyProfileUsername(const QString& account, const QString& user)
+{
+    const auto* owner = _profileModel.account();
+    const auto* profile = _profileModel.user();
+    if (!owner || owner->id() != account || !profile || profile->id != user || profile->username.isEmpty())
+        return false;
+    QGuiApplication::clipboard()->setText(QLatin1Char('@') + profile->username);
+    return true;
+}
+
 QVariantMap MobileController::mentionGroups(const QString& channelId, quint64 revision) const
 {
     Q_UNUSED(revision);
