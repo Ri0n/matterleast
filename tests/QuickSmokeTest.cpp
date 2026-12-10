@@ -1456,6 +1456,38 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            // Narrow viewports must not stretch the strip or move its menu.
+            auto* formatScroll = chatPage->findChild<QQuickItem*>(QStringLiteral("composerFormattingScroll"));
+            auto* formatMenuButton = chatPage->findChild<QQuickItem*>(QStringLiteral("composerFormattingMenuButton"));
+            auto* formatMenu = chatPage->findChild<QObject*>(QStringLiteral("composerFormattingMenu"));
+            const int toolbarTestWidth = mainWindow->width();
+            for (const int width : {240, 320, 400}) {
+                mainWindow->resize(width, mainWindow->height());
+                if (!formatScroll || !formatMenuButton || !formatMenu || !waitFor([&] {
+                    return formattingToolbar->isVisible()
+                        && qAbs(formattingToolbar->height() - 40) < 1
+                        && qAbs(formatScroll->height() - formattingToolbar->height()) < 1
+                        && qAbs(formatMenuButton->height() - formattingToolbar->height()) < 1
+                        && qAbs(formatMenuButton->x() + formatMenuButton->width() - formattingToolbar->width()) < 1
+                        && qAbs(formatScroll->width() - formatMenuButton->x()) < 1
+                        && formatScroll->property("contentWidth").toReal() > formatScroll->width();
+                })) {
+                    qWarning() << "Composer smoke: formatting strip overflows at width" << width;
+                    app.exit(1);
+                    return;
+                }
+                const auto end = formatScroll->property("contentWidth").toReal() - formatScroll->width();
+                if (!formatScroll->setProperty("contentX", end)
+                    || qAbs(formatScroll->property("contentX").toReal() - end) > 1
+                    || qAbs(formatMenuButton->x() + formatMenuButton->width() - formattingToolbar->width()) > 1
+                    || formatMenu->property("count").toInt() != 12) {
+                    qWarning("Composer smoke: formatting scroll or complete menu unavailable");
+                    app.exit(1);
+                    return;
+                }
+                formatScroll->setProperty("contentX", 0);
+            }
+            mainWindow->resize(toolbarTestWidth, mainWindow->height());
             chatItem->forceActiveFocus();
             if (formattingToolbar->isVisible()) {
                 qWarning("Composer smoke: formatting toolbar must hide when editor loses focus");
