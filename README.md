@@ -150,6 +150,9 @@ application settings. An unavailable or locked keyring never triggers a
 plaintext fallback for new tokens. Existing settings copies, backups or
 filesystem snapshots are not securely wiped by this migration.
 
+For help with missing or locked Linux keyrings, including AppImage on XFCE,
+see the [Frequently asked questions](docs/faq.md).
+
 ## Locked crypto dependencies
 
 `dependencies.lock.json` is the single source of the QCA and QtKeychain
