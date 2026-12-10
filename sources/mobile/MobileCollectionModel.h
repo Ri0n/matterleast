@@ -25,6 +25,10 @@ class MobileCollectionModel final : public QAbstractListModel
     Q_PROPERTY(bool failed READ failed NOTIFY changed)
     Q_PROPERTY(bool canLoad READ canLoad NOTIFY changed)
     Q_PROPERTY(bool online READ online NOTIFY changed)
+    Q_PROPERTY(bool scheduledAvailable READ scheduledAvailable NOTIFY changed)
+    Q_PROPERTY(QVariantList scheduledRows READ scheduledRows NOTIFY scheduledChanged)
+    Q_PROPERTY(bool scheduledBusy READ scheduledBusy NOTIFY scheduledChanged)
+    Q_PROPERTY(QString scheduledError READ scheduledError NOTIFY scheduledChanged)
 public:
     enum Mode { None, Saved, Drafts, RecentMentions, Search, Pinned };
     Q_ENUM(Mode)
@@ -38,6 +42,15 @@ public:
     bool failed() const { return _failed; }
     bool canLoad() const;
     bool online() const;
+    bool scheduledAvailable() const;
+    QVariantList scheduledRows() const { return _scheduledRows; }
+    bool scheduledBusy() const { return _scheduledBusy; }
+    QString scheduledError() const { return _scheduledError; }
+    Q_INVOKABLE void openScheduled();
+    Q_INVOKABLE void closeScheduled();
+    Q_INVOKABLE void reloadScheduled();
+    Q_INVOKABLE bool editScheduled(const QString& id, const QString& message, const QString& choice);
+    Q_INVOKABLE bool cancelScheduled(const QString& id);
     int rowCount(const QModelIndex& parent = {}) const override;
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
@@ -55,6 +68,8 @@ public:
     bool removeSaved(const QString& key);
 private:
     void bindSession(Backend* session);
+    QVariantMap scheduledEntry(const QString& id) const;
+    void finishScheduledMutation(bool success, const QString& error);
     void appendPosts(const QVector<QJsonObject>& raw);
     void refreshDrafts();
     void refreshPinnedRows();
@@ -68,6 +83,11 @@ private:
     std::unique_ptr<PostCollectionPager> _pager;
     std::unique_ptr<QObject> _connections;
     QMetaObject::Connection _flagConnection;
+    QMetaObject::Connection _scheduledConnection, _scheduledAvailability;
+    QVariantList _scheduledRows;
+    QString _scheduledError;
+    quint64 _scheduledGeneration = 0;
+    bool _scheduledOpen = false, _scheduledBusy = false, _scheduledDirty = false;
     QVector<QVariantMap> _rows;
     QString _terms;
     bool _failed = false;
@@ -77,5 +97,7 @@ private:
     bool _pinnedLoading = false;
 signals:
     void changed();
+    void scheduledChanged();
+    void scheduledMutationFinished(bool success);
 };
 }
