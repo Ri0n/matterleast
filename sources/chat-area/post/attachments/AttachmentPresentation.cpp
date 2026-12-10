@@ -6,6 +6,7 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QProcess>
 #include <QUrl>
 #include <QDebug>
@@ -57,7 +58,12 @@ void revealFile(const QString& path)
     // Launching host dbus-send from an AppImage can inherit incompatible
     // library paths; a successful process launch is not a successful reveal.
     auto bus = QDBusConnection::sessionBus();
-    if (bus.isConnected()) {
+    // FileManager1's StartupId is also an activation credential on Wayland.
+    // Qt does not expose its token request through a portable public API.
+    // Let QDesktopServices perform the user-initiated activation there,
+    // rather than successfully selecting a file in an unfocused window.
+    const bool wayland = QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
+    if (bus.isConnected() && !wayland) {
         auto message = QDBusMessage::createMethodCall(
             QStringLiteral("org.freedesktop.FileManager1"),
             QStringLiteral("/org/freedesktop/FileManager1"),
