@@ -760,6 +760,35 @@ int i;
 #endif
     }
 
+    void fencedCodeUsesExplicitChatFontSize()
+    {
+        auto* option = MLOptions::instance()->optionObject<QString>(
+            CHAT_FONT, QApplication::font().toString());
+        struct Restore {
+            MLOptionObject* option;
+            QString value;
+            ~Restore() { option->setValue(value); }
+        } restore { option, option->value().toString() };
+
+        QFont chat = QApplication::font();
+        chat.setPointSizeF(9.5);
+        option->setValue(chat.toString());
+        MessageContentWidget widget;
+        widget.setMessage(QStringLiteral("Text\n\n```cpp\nint value;\n```"));
+        showAndSettle(widget);
+        auto* editor = widget.findChild<QPlainTextEdit*>(QStringLiteral("messageCodeBlock"));
+        QVERIFY(editor);
+        QCOMPARE(editor->font().pointSizeF(), chat.pointSizeF());
+        QCOMPARE(editor->document()->defaultFont().pointSizeF(), chat.pointSizeF());
+
+        chat.setPixelSize(13);
+        option->setValue(chat.toString());
+        editor = widget.findChild<QPlainTextEdit*>(QStringLiteral("messageCodeBlock"));
+        QVERIFY(editor);
+        QCOMPARE(editor->font().pixelSize(), chat.pixelSize());
+        QCOMPARE(editor->document()->defaultFont().pixelSize(), chat.pixelSize());
+    }
+
     void markdownHeadingAndCodeScaleWithChatText()
     {
         auto* fontOption = MLOptions::instance()->optionObject<QString>(
