@@ -3,6 +3,9 @@ Status: implementation in progress; B6.1 major parity paths implemented, CI/devi
 
 ## Existing / preserve
 Core controllers from A2–A8, desktop plugins and ABI unchanged. [Calls architecture](../calls-architecture.md), [plugins](../plugins.md), [agent AI](../agent-thread-ai.md). Calls not required for first usable APK (maintainer decision). Do not port desktop windows or enable arbitrary native plugins on Android.
+## Current feedback fixes
+The image gallery supports two-finger zoom around the gesture centroid and bounded one-finger panning when zoomed; normal page swipes resume at fit scale. Paint from the decoded raster rather than enlarging the viewport texture. Tap the team title when multiple teams are available to select an account/team pair through the same guarded controller path as swiping. The shared composer completion adds emoji shortcodes; Android supports suggestion taps and hardware Tab. Device gesture acceptance remains pending.
+
 ## Target and sequence
 B6.1 parity matrix for saved/drafts/search/recent mentions, categories, membership, profiles/status, polls, forwarding, settings, emoji and server dialogs. Build independent QML pages with shared controllers and existing command APIs; mark unsupported capabilities explicitly.
 B6.2 Calls feasibility: audit existing GStreamer provider, signaling, account-aware user lookup, Android native packaging/toolchain, audio focus/routes, mic/camera/screen permissions. Decide reuse or separate provider with actual evidence; UI independent of desktop CallsWindow, explicit bundled allowlist if feasible. No required Calls dependency in basic APK.
