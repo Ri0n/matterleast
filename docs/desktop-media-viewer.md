@@ -32,7 +32,14 @@ saving nor revealing changes the clipboard. Ctrl+S and the context menu
 remain Save As, allowing another copy. If the saved file disappears, the
 toolbar falls back to Save As. The reveal implementation is shared with
 ordinary attachment cards: native file selection on Windows/macOS and
-FileManager1.ShowItems with a directory fallback on Linux.
+asynchronous QtDBus FileManager1.ShowItems with a directory fallback on X11.
+Do not spawn a host dbus-send from a bundled application. On Wayland use
+QDesktopServices directly to open the containing directory with Qt's desktop
+activation support; an empty FileManager1 StartupId can leave the manager
+behind the viewer even if the method succeeds. Highlighting the file on
+Wayland is not guaranteed without a portable public activation-token API.
+Log D-Bus failures and rejected directory-open requests. Native desktop
+activation must be checked interactively.
 
 Window-scoped standard Copy, Save and Close shortcuts and Ctrl+R
 (clockwise rotation) invoke the existing toolbar/save actions rather than
