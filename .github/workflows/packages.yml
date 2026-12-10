@@ -774,10 +774,25 @@ jobs:
           }
           exit $testExit
 
+      - name: Post author grouping regression (captured first run)
+        run: |
+          # Match ordinary Windows CI: native GUI QtTest, not the offscreen
+          # CTest environment, and retain the actual first-run diagnostics.
+          $log = Join-Path $PWD 'post-author-grouping-first-run.txt'
+          & ./build/tests/post-author-grouping-test.exe -o "$log,txt"
+          $testExit = $LASTEXITCODE
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Error "QtTest did not produce post author grouping diagnostics."
+            exit 1
+          }
+          exit $testExit
+
       - name: Unit tests
         run: |
-          # Thread tabs have been run directly with durable QtTest output.
-          ctest --test-dir build --output-on-failure -E "^thread-tabs-integration-test$"
+          # Both GUI tests above already ran once with visible diagnostics.
+          ctest --test-dir build --output-on-failure -E "^(thread-tabs-integration-test|post-author-grouping-test)$"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify Windows executable metadata
