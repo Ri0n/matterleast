@@ -104,11 +104,7 @@ MobileController::MobileController(AccountManager& manager)
             if (_account && account == accountId())
                 openChannel(channel);
         });
-    connect(this, &MobileController::channelChanged, this, [this] {
-        if (_channel && _account && _account->backend())
-            _account->backend()->postCreator().ensureScheduledSummary();
-        emit scheduledCountChanged();
-    });
+    connect(this, &MobileController::channelChanged, this, &MobileController::scheduledCountChanged);
     connect(&_quoteModel, &ComposerQuoteModel::changed, this, &MobileController::draftChanged);
     connect(&_threadFollow, &ThreadFollowModel::changed, this, &MobileController::threadFollowChanged);
     connect(&_threadFollow, &ThreadFollowModel::failed, this,
@@ -2070,6 +2066,8 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     if (bookmark && restoreBookmark)
         restoreViewportBookmark(*bookmark);
     refreshComposerQuote();
+    if (_account && _account->backend())
+        _account->backend()->postCreator().ensureScheduledSummary();
     emit channelChanged();
     emit draftChanged();
     emit accountChanged();
