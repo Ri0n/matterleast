@@ -634,6 +634,7 @@ private:
         view_.total = visible_.size();
         view_.revision = generation;
         view_.path = service_->localFilePath(file.id);
+        view_.imageSize = file.imageSize;
         const QPointer<AttachmentGallerySource> guard(this);
         const QPointer<AttachmentService> service(service_);
 #if BUILD_MULTIMEDIA
