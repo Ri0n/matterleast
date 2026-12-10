@@ -2738,7 +2738,8 @@ QVariantMap MobileController::composerCompletion(const QString& text, int cursor
                 {QStringLiteral("token"), candidate.insertText}, {QStringLiteral("detail"), candidate.detailText}});
     }
     return {{QStringLiteral("start"), range.queryStart}, {QStringLiteral("end"), range.queryEnd},
-        {QStringLiteral("rows"), rows}, {QStringLiteral("context"), context}};
+        {QStringLiteral("rows"), rows}, {QStringLiteral("context"), context},
+        {QStringLiteral("appendSpace"), trigger != QLatin1String(":")}};
 }
 
 void MobileController::cancelComposerCompletion(const QString& context)
