@@ -50,6 +50,13 @@ Item {
             text: qsTr("Retry")
             onClicked: page.collection.refresh()
         }
+        Button {
+            visible: page.collection.scheduledAvailable
+            text: qsTr("Scheduled")
+            Layout.alignment: Qt.AlignRight
+            Layout.rightMargin: 8
+            onClicked: { scheduledPopup.editingId = ""; scheduledPopup.deleteId = ""; scheduledPopup.open(); page.collection.openScheduled() }
+        }
         ListView {
             id: results
             Layout.fillWidth: true
@@ -126,6 +133,145 @@ Item {
             visible: page.collection.canLoad
             text: qsTr("Load more")
             onClicked: page.collection.loadMore()
+        }
+    }
+    Popup {
+        id: scheduledPopup
+        objectName: "scheduledPostsPopup"
+        popupType: Popup.Item
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(480, parent.width - 20)
+        height: Math.min(620, parent.height - 24)
+        modal: true
+        focus: true
+        property BackLayer backLayer: BackLayer { surface: scheduledPopup }
+        property string editingId: ""
+        property string deleteId: ""
+        onClosed: page.collection.closeScheduled()
+        background: Rectangle { color: MobileTheme.surface; radius: 12; border.color: MobileTheme.divider }
+        Connections {
+            target: page.collection
+            function onChanged() {
+                if (scheduledPopup.opened && !page.collection.scheduledAvailable)
+                    scheduledPopup.close()
+            }
+            function onScheduledMutationFinished(success) {
+                if (success) {
+                    scheduledPopup.editingId = ""
+                    scheduledPopup.deleteId = ""
+                }
+            }
+        }
+        contentItem: ColumnLayout {
+            Label { Layout.fillWidth: true; text: qsTr("Scheduled messages"); font.bold: true; font.pixelSize: 20 }
+            Label {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: page.collection.scheduledError
+                wrapMode: Text.Wrap
+                color: MobileTheme.primaryText
+            }
+            BusyIndicator {
+                Layout.alignment: Qt.AlignHCenter
+                running: page.collection.scheduledBusy
+                visible: running
+                Layout.preferredHeight: 32
+            }
+            ListView {
+                id: scheduledList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                visible: !scheduledPopup.editingId.length && !scheduledPopup.deleteId.length
+                model: page.collection.scheduledRows
+                spacing: 8
+                delegate: ColumnLayout {
+                    required property var modelData
+                    width: scheduledList.width
+                    Label { Layout.fillWidth: true; text: modelData.originLabel + " · " + modelData.timeLabel; wrapMode: Text.Wrap; font.bold: true }
+                    Label {
+                        Layout.fillWidth: true
+                        text: String(modelData.message || "")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: text.length > 0
+                        text: modelData.error_code ? qsTr("Failed: %1").arg(modelData.error_code) : ""
+                        wrapMode: Text.Wrap
+                    }
+                    RowLayout {
+                        Button {
+                            enabled: !page.collection.scheduledBusy
+                            text: qsTr("Edit…")
+                            onClicked: {
+                                scheduledPopup.editingId = String(modelData.id)
+                                scheduledText.text = String(modelData.message || "")
+                                scheduledTime.reset(Number(modelData.scheduled_at))
+                            }
+                        }
+                        Button {
+                            enabled: !page.collection.scheduledBusy
+                            text: qsTr("Cancel message…")
+                            onClicked: scheduledPopup.deleteId = String(modelData.id)
+                        }
+                    }
+                }
+                ScrollBar.vertical: ScrollBar {}
+            }
+            Label {
+                visible: scheduledList.visible && !page.collection.scheduledBusy
+                    && !page.collection.scheduledRows.length && !page.collection.scheduledError.length
+                text: qsTr("No scheduled messages")
+            }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: scheduledPopup.editingId.length > 0
+                clip: true
+                contentWidth: availableWidth
+                ColumnLayout {
+                    width: parent.width
+                    TextArea {
+                        id: scheduledText
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 100
+                        wrapMode: TextEdit.Wrap
+                        readOnly: page.collection.scheduledBusy
+                    }
+                    PostTimePanel {
+                        id: scheduledTime
+                        Layout.fillWidth: true
+                        enabled: !page.collection.scheduledBusy
+                        schedule: true
+                        onCancelled: scheduledPopup.editingId = ""
+                        onChosen: function(value) {
+                            if (!page.collection.editScheduled(scheduledPopup.editingId, scheduledText.text, value))
+                                error = qsTr("Choose a valid future time.")
+                        }
+                    }
+                }
+            }
+            ColumnLayout {
+                visible: scheduledPopup.deleteId.length > 0
+                Label { Layout.fillWidth: true; text: qsTr("Delete this scheduled message?"); wrapMode: Text.Wrap }
+                RowLayout {
+                    Button { text: qsTr("Back"); enabled: !page.collection.scheduledBusy; onClicked: scheduledPopup.deleteId = "" }
+                    Button {
+                        text: qsTr("Delete")
+                        enabled: !page.collection.scheduledBusy
+                        onClicked: page.collection.cancelScheduled(scheduledPopup.deleteId)
+                    }
+                }
+                Item { Layout.fillHeight: true }
+            }
+            Button {
+                Layout.alignment: Qt.AlignRight
+                text: qsTr("Close")
+                onClicked: scheduledPopup.close()
+            }
         }
     }
     Menu {
