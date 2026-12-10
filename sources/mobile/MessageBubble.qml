@@ -66,6 +66,8 @@ Item {
     property string timestamp: ""
     property string fullTimestamp: ""
     property bool edited: false
+    property string priority: ""
+    readonly property bool hasPriority: priority === "important" || priority === "urgent"
     property bool fullTimestampVisible: false
     onFullTimestampChanged: fullTimestampVisible = false
     property bool pending: false
@@ -126,6 +128,7 @@ Item {
                         Math.max(88, Number(root.markdownProjection.naturalWidth || 0) + 2 * inset,
                                  (root.showAuthor ? Math.ceil(senderMetrics.advanceWidth) : 0)
                                      + (root.edited ? editIndicator.width + (root.showAuthor ? 4 : 0) : 0) + 2 * inset,
+                                 root.hasPriority ? priorityLabel.implicitWidth + 2 * inset + 10 : 0,
                                  footerRow.implicitWidth + 2 * inset,
                                  root.quote.id || root.previews.length > 0 || root.forwarded.length > 0 ? 220 + 2 * inset : 0,
                                  root.attachments.length > 0 || root.structured.length > 0 || root.poll.options || root.ktalk.link || root.callAction.length > 0 ? 260 + 2 * inset : 0,
@@ -190,6 +193,19 @@ Item {
                     Accessible.role: Accessible.StaticText
                     Accessible.name: qsTr("Edited")
                 }
+            }
+            Text {
+                id: priorityLabel
+                objectName: "messagePriorityLabel"
+                width: parent.width
+                visible: root.hasPriority
+                text: root.priority === "urgent" ? qsTr("Urgent") : qsTr("Important")
+                color: root.priority === "urgent"
+                    ? (MobileTheme.dark ? "#ff8585" : "#b42318") : MobileTheme.senderText
+                font.bold: true
+                font.pixelSize: Math.max(11, body.font.pixelSize - 2)
+                elide: Text.ElideRight
+                horizontalAlignment: root.outgoing ? Text.AlignRight : Text.AlignLeft
             }
             Text {
                 width: parent.width
