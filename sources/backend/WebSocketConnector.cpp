@@ -530,6 +530,7 @@ void WebSocketConnector::open (const QString& urlString, const QString& authToke
         if (valid && maxMembers > 0) {
             d->typingMaxMembers = maxMembers;
         }
+        emit clientConfigReceived(config);
         d->endpointUrl = websocketEndpoint(d->apiBaseUrl, config);
 		LOG_DEBUG("Mattermost WebSocket endpoint resolved to "
 		          << d->endpointUrl.toString(QUrl::RemovePassword));
