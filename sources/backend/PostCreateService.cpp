@@ -4,6 +4,11 @@
 
 #include <QDebug>
 #include <QDateTime>
+#include <QVersionNumber>
+#include <memory>
+#include "DraftStore.h"
+#include "AttachmentUploadService.h"
+#include "PostProps.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkReply>
@@ -137,7 +142,7 @@ void PostCreateService::remindPost(const QString& postId, qint64 targetSeconds,
         if (callback) callback(false, QObject::tr("Invalid reminder time or disconnected account."));
         return;
     }
-    const NetworkRequest request(backend.networkSession(),
+    NetworkRequest request(backend.networkSession(),
         QStringLiteral("users/%1/posts/%2/reminder").arg(user->id, postId));
     const QJsonObject payload{{QStringLiteral("target_time"), double(targetSeconds)}};
     httpConnector.post(request, QByteArrayCreator(payload), HttpResponseCallback(
@@ -150,6 +155,208 @@ void PostCreateService::remindPost(const QString& postId, qint64 targetSeconds,
                 if (error.isEmpty()) error = QObject::tr("Could not set reminder: %1").arg(reply.errorString());
             }
             if (callback) callback(ok, error);
+        }));
+}
+
+namespace {
+bool httpOk(const QNetworkReply& reply)
+{
+    const int code = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    return reply.error() == QNetworkReply::NoError && code >= 200 && code < 300;
+}
+QString mutationError(const QJsonObject& response, const QNetworkReply& reply)
+{
+    const auto message = response.value(QStringLiteral("message")).toString();
+    return message.isEmpty() ? reply.errorString() : message;
+}
+bool advertisedTrue(const QJsonObject& object, const QString& key)
+{
+    const auto value = object.value(key);
+    return value.toBool() || value.toString() == QLatin1String("true");
+}
+}
+
+void PostCreateService::refreshScheduledAvailability()
+{
+    const auto generation = ++scheduledAvailabilityGeneration_;
+    const QPointer<PostCreateService> guard(this);
+    NetworkRequest config(backend.networkSession(), QStringLiteral("config/client?format=old"));
+    httpConnector.get(config, HttpResponseCallback([guard, generation](const QJsonDocument& doc, const QNetworkReply& reply) {
+        if (!guard || generation != guard->scheduledAvailabilityGeneration_)
+            return;
+        const auto apply = [guard, generation](bool available) {
+            if (!guard || generation != guard->scheduledAvailabilityGeneration_ || guard->scheduledAvailable_ == available)
+                return;
+            guard->scheduledAvailable_ = available;
+            emit guard->backend.scheduledPostsAvailabilityChanged();
+        };
+        if (!httpOk(reply) || !advertisedTrue(doc.object(), QStringLiteral("ScheduledPosts"))) {
+            apply(false);
+            return;
+        }
+        NetworkRequest license(guard->backend.networkSession(), QStringLiteral("license/client?format=old"));
+        guard->httpConnector.get(license, HttpResponseCallback([apply](const QJsonDocument& license, const QNetworkReply& reply) {
+            apply(httpOk(reply) && advertisedTrue(license.object(), QStringLiteral("IsLicensed")));
+        }));
+    }));
+}
+
+void PostCreateService::schedulePost(BackendChannel& channel, const DraftEntry& draft,
+    const QList<PendingAttachment>& attachments, qint64 targetMillis, const QJsonObject& metadata,
+    MutationCallback callback)
+{
+    if (!scheduledAvailable_ || !backend.loggedIn() || backend.networkSession().retired()
+        || &channel.storage != &backend.getStorage() || draft.channelId != channel.id
+        || targetMillis <= QDateTime::currentMSecsSinceEpoch()
+        || (draft.message.trimmed().isEmpty() && attachments.isEmpty())
+        || draft.message.trimmed().startsWith(QLatin1Char('/'))) {
+        if (callback) callback(false, QObject::tr("Scheduling is unavailable for this message or time."));
+        return;
+    }
+    QString message = draft.message;
+    QJsonObject props;
+    if (!draft.replyToPostId.isEmpty()) {
+        props.insert(PostProps::ReplyToPostId, draft.replyToPostId);
+        if (const auto* quoted = channel.postIdToPost.value(draft.replyToPostId, nullptr))
+            message.prepend(QuotedReplyFormat::buildFallback(quoted->id, quoted->getDisplayAuthorName(),
+                                                           quoted->message, !quoted->files.empty()));
+    }
+    const QPointer<PostCreateService> guard(this);
+    const QString channelId = channel.id, rootId = draft.rootId;
+    auto& uploads = backend.attachmentUploads();
+    QSet<QString> existingUploads;
+    for (const auto& item : attachments)
+        if (!item.uploadId.isEmpty()) existingUploads.insert(item.uploadId);
+    uploads.resolveBatch(channel, attachments, *this,
+        [guard, channelId, rootId, targetMillis, message, props, metadata, existingUploads,
+         callback = std::move(callback)](QList<PendingAttachment> resolved, QString error) mutable {
+        if (!guard) return;
+        QList<QString> ids;
+        for (const auto& item : resolved) {
+            if (!existingUploads.contains(item.uploadId))
+                guard->backend.attachmentUploads().release(item.uploadId);
+            if (item.fileId.isEmpty() && error.isEmpty())
+                error = QObject::tr("Attachment upload failed.");
+            ids.append(item.fileId);
+        }
+        QString wire;
+        if (error.isEmpty() && !LocalAttachmentMarkdown::resolveForDelivery(message, ids, wire, error)) {
+            if (error.isEmpty()) error = QObject::tr("Invalid attachment reference.");
+        }
+        if (error.isEmpty() && targetMillis <= QDateTime::currentMSecsSinceEpoch())
+            error = QObject::tr("The scheduled time has passed.");
+        if (!error.isEmpty()) {
+            if (callback) callback(false, error);
+            return;
+        }
+        QJsonArray files;
+        for (const auto& id : ids) files.append(id);
+        QJsonObject json{{QStringLiteral("channel_id"), channelId}, {QStringLiteral("root_id"), rootId},
+                         {QStringLiteral("message"), wire}, {QStringLiteral("file_ids"), files},
+                         {QStringLiteral("props"), props}, {QStringLiteral("scheduled_at"), double(targetMillis)}};
+        if (rootId.isEmpty() && !metadata.isEmpty()) {
+            json.insert(QStringLiteral("metadata"), metadata);
+            // ScheduledPost embeds Draft, which stores priority separately.
+            if (metadata.value(QStringLiteral("priority")).isObject())
+                json.insert(QStringLiteral("priority"), metadata.value(QStringLiteral("priority")));
+        }
+        NetworkRequest request(guard->backend.networkSession(), QStringLiteral("posts/schedule"));
+        guard->httpConnector.post(request, QByteArrayCreator(json), HttpResponseCallback(
+            [guard, callback = std::move(callback)](const QJsonDocument& doc, const QNetworkReply& reply) {
+                const bool ok = guard && httpOk(reply) && !doc.object().value(QStringLiteral("id")).toString().isEmpty();
+                if (ok) emit guard->backend.scheduledPostsChanged();
+                if (callback) callback(ok, ok ? QString() : QObject::tr("Scheduling not confirmed. Check Scheduled before retrying. %1")
+                                      .arg(mutationError(doc.object(), reply)));
+            }));
+    });
+}
+
+void PostCreateService::retrieveScheduledPosts(ScheduledListCallback callback)
+{
+    if (!callback) return;
+    if (!scheduledAvailable_) {
+        callback({}, QObject::tr("Scheduled messages are not available."));
+        return;
+    }
+    QStringList teams;
+    for (const auto& item : backend.getStorage().teams)
+        if (!item.second.delete_at) teams.append(item.first);
+    if (teams.isEmpty()) {
+        callback({}, QObject::tr("No team is available for scheduled message retrieval."));
+        return;
+    }
+    struct Fetch {
+        int remaining = 0;
+        QHash<QString, QJsonObject> rows;
+        QString error;
+        ScheduledListCallback callback;
+    };
+    auto state = std::make_shared<Fetch>();
+    state->remaining = teams.size();
+    state->callback = std::move(callback);
+    for (int i = 0; i < teams.size(); ++i) {
+        NetworkRequest request(backend.networkSession(), QStringLiteral("posts/scheduled/team/%1?includeDirectChannels=%2")
+                               .arg(teams.at(i), i == 0 ? QStringLiteral("true") : QStringLiteral("false")));
+        httpConnector.get(request, HttpResponseCallback([state](const QJsonDocument& doc, const QNetworkReply& reply) {
+            if (!httpOk(reply) || !doc.isObject()) {
+                if (state->error.isEmpty()) state->error = mutationError(doc.object(), reply);
+            } else {
+                const auto buckets = doc.object();
+                for (auto it = buckets.begin(); it != buckets.end(); ++it)
+                    for (const auto& item : it.value().toArray()) {
+                        const auto post = item.toObject();
+                        const auto id = post.value(QStringLiteral("id")).toString();
+                        if (!id.isEmpty()) state->rows.insert(id, post);
+                    }
+            }
+            if (--state->remaining) return;
+            auto rows = state->rows.values();
+            std::sort(rows.begin(), rows.end(), [](const QJsonObject& a, const QJsonObject& b) {
+                const auto time = [](const QJsonObject& p) { return p.value(QStringLiteral("scheduled_at")).toDouble(); };
+                return time(a) == time(b) ? a.value(QStringLiteral("id")).toString() < b.value(QStringLiteral("id")).toString() : time(a) < time(b);
+            });
+            QJsonArray result;
+            for (const auto& row : rows) result.append(row);
+            state->callback(result, state->error);
+        }));
+    }
+}
+
+void PostCreateService::updateScheduledPost(QJsonObject post, const QString& message, qint64 targetMillis,
+                                            MutationCallback callback)
+{
+    const auto id = post.value(QStringLiteral("id")).toString();
+    if (!scheduledAvailable_ || id.isEmpty() || targetMillis <= QDateTime::currentMSecsSinceEpoch()
+        || message.trimmed().startsWith(QLatin1Char('/'))
+        || (message.trimmed().isEmpty() && post.value(QStringLiteral("file_ids")).toArray().isEmpty())) {
+        if (callback) callback(false, QObject::tr("Invalid scheduled message or time."));
+        return;
+    }
+    post.insert(QStringLiteral("message"), message);
+    post.insert(QStringLiteral("scheduled_at"), double(targetMillis));
+    NetworkRequest request(backend.networkSession(), QStringLiteral("posts/schedule/") + id);
+    const QPointer<PostCreateService> guard(this);
+    httpConnector.put(request, QByteArrayCreator(post), HttpResponseCallback(
+        [guard, id, callback = std::move(callback)](const QJsonDocument& doc, const QNetworkReply& reply) {
+            const bool ok = guard && httpOk(reply) && doc.object().value(QStringLiteral("id")).toString() == id;
+            if (ok) emit guard->backend.scheduledPostsChanged();
+            if (callback) callback(ok, ok ? QString() : mutationError(doc.object(), reply));
+        }));
+}
+
+void PostCreateService::deleteScheduledPost(const QString& id, MutationCallback callback)
+{
+    if (!scheduledAvailable_ || id.isEmpty()) {
+        if (callback) callback(false, QObject::tr("Scheduled message is unavailable."));
+        return;
+    }
+    NetworkRequest request(backend.networkSession(), QStringLiteral("posts/schedule/") + id);
+    const QPointer<PostCreateService> guard(this);
+    httpConnector.del(request, QByteArrayCreator(QJsonObject{}), HttpResponseCallback(
+        [guard, callback = std::move(callback)](const QJsonDocument& doc, const QNetworkReply& reply) {
+            const bool ok = guard && httpOk(reply);
+            if (ok) emit guard->backend.scheduledPostsChanged();
+            if (callback) callback(ok, ok ? QString() : mutationError(doc.object(), reply));
         }));
 }
 
