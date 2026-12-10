@@ -143,10 +143,12 @@ bool ComposerDraftSession::schedule(PostCreateService& service, BackendChannel& 
     // Commit the editor snapshot before the async upload/REST path. If a
     // newer local or remote draft wins while in flight, preserve it.
     const QPointer<ComposerDraftSession> guard(this);
-    if (!update(entry) || !guard || !drafts || !matches(entry))
+    const QPointer<PostCreateService> serviceGuard(&service);
+    const QPointer<BackendChannel> channelGuard(&channel);
+    if (!update(entry) || !guard || !drafts || !serviceGuard || !channelGuard || !matches(entry))
         return false;
     const auto submitted = snapshot();
-    service.schedulePost(channel, submitted, attachments, targetMillis, metadata,
+    serviceGuard->schedulePost(*channelGuard, submitted, attachments, targetMillis, metadata,
         [drafts, submitted, callback = std::move(callback)](bool success, const QString& error) {
             if (success && drafts) {
                 DraftEntry current;
