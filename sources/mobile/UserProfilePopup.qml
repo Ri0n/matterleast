@@ -61,6 +61,9 @@ Popup {
             return
         account = owner
         user = id
+        usernameCopied = false
+        copyFeedback.stop()
+        profileScroll.contentItem.contentY = 0
         request = ""
         submitting = false
         editingStatus = false
@@ -181,122 +184,259 @@ Popup {
         request = String(++serial)
         profileModel.requestConversation(request)
     }
-    anchors.centerIn: parent
-    width: Math.min(360, parent.width - 24)
-    height: Math.min(parent.height - 24, profileContent.implicitHeight + 24)
-    padding: 12
+    readonly property bool narrow: parent && parent.width < 600
+    readonly property color presenceColor: profile.presence === "online" ? "#57c987"
+        : profile.presence === "away" ? "#dfb55b"
+        : profile.presence === "dnd" ? "#dc6b70" : "#8497a3"
+    readonly property string presenceLabel: profile.presence === "online" ? qsTr("Online")
+        : profile.presence === "away" ? qsTr("Away")
+        : profile.presence === "dnd" ? qsTr("Do not disturb")
+        : profile.presence === "offline" ? qsTr("Offline") : qsTr("Unknown availability")
+    property int clockRevision: 0
+    property bool usernameCopied: false
+    readonly property string localTime: {
+        const revision = profileModel.revision
+        const minute = clockRevision
+        return profileModel.localTime()
+    }
+    Timer {
+        interval: 15000
+        repeat: true
+        running: popup.visible
+        onTriggered: ++popup.clockRevision
+    }
+    Timer {
+        id: copyFeedback
+        interval: 1600
+        onTriggered: popup.usernameCopied = false
+    }
+    x: parent ? Math.round((parent.width - width) / 2) : 0
+    y: parent ? (narrow ? parent.height - height - 8 : Math.round((parent.height - height) / 2)) : 0
+    width: parent ? Math.min(480, parent.width - 16) : 0
+    height: parent ? Math.min(parent.height - 16, shell.implicitHeight + 2 * padding) : 0
+    padding: 16
     modal: true
     focus: true
+    closePolicy: submitting ? Popup.NoAutoClose : Popup.CloseOnPressOutside
     background: Rectangle {
-        radius: 14
+        radius: 20
         color: MobileTheme.surface
         border.color: MobileTheme.divider
         border.width: 1
     }
-    contentItem: ScrollView {
-        contentWidth: availableWidth
-        ColumnLayout {
-            id: profileContent
-            width: parent.width
-            spacing: 10
-            Label {
-                Layout.fillWidth: true
-                text: qsTr("Profile")
-                font.pixelSize: 20
-                font.bold: true
-            }
+    contentItem: ColumnLayout {
+        id: shell
+        spacing: 12
+        RowLayout {
+            Layout.fillWidth: true
             Label {
                 Layout.fillWidth: true
                 text: String(popup.controller.serverDetails(popup.account).alias || "")
                 color: MobileTheme.secondaryText
+                font.pixelSize: 12
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
+                horizontalAlignment: Text.AlignRight
             }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
+            ToolButton {
+                Layout.preferredWidth: 44
+                Layout.preferredHeight: 44
+                text: "×"
+                font.pixelSize: 26
+                Accessible.name: qsTr("Close profile")
+                enabled: !popup.submitting
+                onClicked: popup.close()
+                background: Rectangle {
+                    radius: 22
+                    color: parent.down ? MobileTheme.divider : MobileTheme.surface
+                    border.color: MobileTheme.divider
+                }
+            }
+        }
+        ScrollView {
+            id: profileScroll
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.preferredHeight: profileContent.implicitHeight
+            Layout.minimumHeight: 0
+            clip: true
+            contentWidth: availableWidth
+            contentHeight: profileContent.implicitHeight
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ColumnLayout {
+                id: profileContent
+                width: profileScroll.availableWidth
+                spacing: 14
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 14
+                    Rectangle {
+                        Layout.preferredWidth: 88
+                        Layout.preferredHeight: 88
+                        Layout.alignment: Qt.AlignTop
+                        radius: 44
+                        color: MobileTheme.avatarPlaceholder
+                        Text {
+                            anchors.centerIn: parent
+                            visible: picture.status !== Image.Ready
+                            text: String(popup.profile.name || "?").charAt(0).toUpperCase()
+                            font.pixelSize: 32
+                            color: MobileTheme.primaryText
+                        }
+                        Image {
+                            id: picture
+                            anchors.fill: parent
+                            source: popup.visible ? popup.controller.accountAvatarSource(popup.account, popup.user,
+                                popup.controller.avatarRevision) : ""
+                            sourceSize: Qt.size(176, 176)
+                            fillMode: Image.PreserveAspectFit
+                        }
+                        Rectangle {
+                            visible: !!popup.profile.presence
+                            width: 21
+                            height: 21
+                            radius: width / 2
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            border.width: 3
+                            border.color: MobileTheme.surface
+                            color: popup.presenceColor
+                        }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: 4
+                        Label {
+                            Layout.fillWidth: true
+                            text: String(popup.profile.name || popup.user)
+                            textFormat: Text.PlainText
+                            color: MobileTheme.primaryText
+                            font.pixelSize: 22
+                            font.bold: true
+                            wrapMode: Text.Wrap
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            visible: !!popup.profile.username
+                            spacing: 2
+                            Label {
+                                Layout.maximumWidth: Math.max(0, parent.width - copyUsername.width - 4)
+                                text: "@" + String(popup.profile.username || "")
+                                textFormat: Text.PlainText
+                                color: MobileTheme.secondaryText
+                                font.pixelSize: 15
+                                elide: Text.ElideRight
+                            }
+                            ToolButton {
+                                id: copyUsername
+                                objectName: "profileCopyUsername"
+                                Layout.preferredWidth: 40
+                                Layout.preferredHeight: 40
+                                icon.source: popup.usernameCopied
+                                    ? "qrc:/sidebar-icons/text-check.svg" : "qrc:/sidebar-icons/copy.svg"
+                                icon.color: MobileTheme.secondaryText
+                                Accessible.name: popup.usernameCopied ? qsTr("Copied") : qsTr("Copy username")
+                                onClicked: {
+                                    popup.usernameCopied = popup.controller.copyProfileUsername(popup.account, popup.user)
+                                    if (popup.usernameCopied) copyFeedback.restart()
+                                }
+                            }
+                        }
+                        Rectangle {
+                            visible: !!popup.profile.id
+                            Layout.preferredWidth: Math.min(parent.width, availability.implicitWidth + 20)
+                            Layout.preferredHeight: availability.implicitHeight + 10
+                            radius: height / 2
+                            color: Qt.tint(MobileTheme.surface, Qt.rgba(popup.presenceColor.r,
+                                popup.presenceColor.g, popup.presenceColor.b, 0.13))
+                            Label {
+                                id: availability
+                                anchors.centerIn: parent
+                                width: Math.min(implicitWidth, parent.width - 16)
+                                text: popup.presenceLabel
+                                color: MobileTheme.primaryText
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: !popup.profile.id
+                    text: qsTr("Profile is not available yet.")
+                    wrapMode: Text.Wrap
+                }
                 Rectangle {
-                    Layout.preferredWidth: 64
-                    Layout.preferredHeight: 64
-                    radius: 32
-                    color: MobileTheme.avatarPlaceholder
-                    Text {
-                        anchors.centerIn: parent
-                        visible: picture.status !== Image.Ready
-                        text: String(popup.profile.name || "?").charAt(0).toUpperCase()
-                        font.pixelSize: 24
-                        color: MobileTheme.primaryText
-                    }
-                    Image {
-                        id: picture
-                        anchors.fill: parent
-                        source: popup.visible ? popup.controller.accountAvatarSource(popup.account, popup.user,
-                            popup.controller.avatarRevision) : ""
-                        sourceSize: Qt.size(144, 144)
-                        fillMode: Image.PreserveAspectFit
+                    Layout.fillWidth: true
+                    visible: !!popup.profile.emoji || !!popup.profile.statusText
+                    implicitHeight: customStatus.implicitHeight + 20
+                    radius: 12
+                    color: Qt.tint(MobileTheme.surface, Qt.rgba(MobileTheme.accent.r,
+                        MobileTheme.accent.g, MobileTheme.accent.b, 0.10))
+                    RowLayout {
+                        id: customStatus
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.margins: 10
+                        spacing: 8
+                        EmojiGlyph {
+                            visible: !!popup.profile.emoji
+                            presentation: visible ? popup.controller.emojiPresentation(String(popup.profile.emoji),
+                                popup.controller.emojiRevision) : ({})
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            visible: !!popup.profile.statusText
+                            text: String(popup.profile.statusText || "")
+                            textFormat: Text.PlainText
+                            color: MobileTheme.primaryText
+                            wrapMode: Text.Wrap
+                        }
                     }
                 }
-                ColumnLayout {
+                Rectangle {
                     Layout.fillWidth: true
-                    Label {
+                    Layout.preferredHeight: 1
+                    color: MobileTheme.divider
+                    visible: !!popup.profile.id
+                }
+                Repeater {
+                    model: [
+                        {label: qsTr("Nickname"), value: popup.profile.nickname || ""},
+                        {label: qsTr("Position"), value: popup.profile.position || ""},
+                        {label: qsTr("Email"), value: popup.profile.email || ""}
+                    ].filter(row => row.value).concat(popup.profile.attributes || []).concat(
+                        popup.localTime ? [{label: qsTr("Local time"), value: popup.localTime}] : [])
+                    ColumnLayout {
+                        required property var modelData
                         Layout.fillWidth: true
-                        text: String(popup.profile.name || popup.user)
-                        textFormat: Text.PlainText
-                        font.pixelSize: 18
-                        font.bold: true
-                        wrapMode: Text.Wrap
+                        spacing: 3
+                        Label {
+                            Layout.fillWidth: true
+                            text: String(modelData.label || "")
+                            textFormat: Text.PlainText
+                            color: MobileTheme.secondaryText
+                            font.pixelSize: 12
+                            wrapMode: Text.Wrap
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: String(modelData.value || "—")
+                            textFormat: Text.PlainText
+                            color: MobileTheme.primaryText
+                            font.pixelSize: 15
+                            wrapMode: Text.Wrap
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 1
+                            Layout.topMargin: 7
+                            color: MobileTheme.divider
+                        }
                     }
-                    Label {
-                        Layout.fillWidth: true
-                        visible: !!popup.profile.username
-                        text: "@" + String(popup.profile.username || "")
-                        textFormat: Text.PlainText
-                        color: MobileTheme.secondaryText
-                        wrapMode: Text.Wrap
-                    }
                 }
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: !popup.profile.id
-                text: qsTr("Profile is not available yet.")
-                wrapMode: Text.Wrap
-            }
-            Repeater {
-                model: [popup.profile.nickname || "", popup.profile.position || "", popup.profile.email || ""]
-                Label {
-                    required property string modelData
-                    Layout.fillWidth: true
-                    visible: modelData.length > 0
-                    text: modelData
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                visible: !!popup.profile.emoji || !!popup.profile.statusText
-                EmojiGlyph {
-                    visible: !!popup.profile.emoji
-                    presentation: visible ? popup.controller.emojiPresentation(String(popup.profile.emoji),
-                        popup.controller.emojiRevision) : ({})
-                }
-                Label {
-                    Layout.fillWidth: true
-                    text: String(popup.profile.statusText || "")
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                }
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: !!popup.profile.id
-                text: popup.profile.presence === "online" ? qsTr("Online")
-                    : popup.profile.presence === "away" ? qsTr("Away")
-                    : popup.profile.presence === "dnd" ? qsTr("Do not disturb")
-                    : popup.profile.presence === "offline" ? qsTr("Offline") : qsTr("Unknown availability")
-                color: MobileTheme.secondaryText
-            }
             Repeater {
                 model: [{value: "online", label: qsTr("Online")}, {value: "away", label: qsTr("Away")},
                     {value: "dnd", label: qsTr("Do not disturb")}, {value: "offline", label: qsTr("Offline")}]
@@ -461,30 +601,37 @@ Popup {
                 text: qsTr("Clear custom status")
                 onClicked: popup.saveStatus(true)
             }
-            Button {
-                Layout.fillWidth: true
-                visible: !!popup.profile.id && !popup.editingStatus
-                enabled: !!popup.profile.canOpenConversation && !popup.submitting
-                text: popup.profile.own ? qsTr("Personal") : qsTr("Message")
-                onClicked: popup.openConversation()
             }
-            BusyIndicator {
-                Layout.alignment: Qt.AlignHCenter
-                running: popup.submitting
-                visible: running
+        }
+        BusyIndicator {
+            Layout.alignment: Qt.AlignHCenter
+            running: popup.submitting
+            visible: running
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: popup.error.length > 0
+            text: popup.error
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
+        Button {
+            objectName: "profileMessageButton"
+            Layout.fillWidth: true
+            Layout.preferredHeight: 48
+            visible: !!popup.profile.id && !popup.editingStatus
+            enabled: !!popup.profile.canOpenConversation && !popup.submitting
+            text: popup.profile.own ? qsTr("Personal") : qsTr("Message")
+            font.bold: true
+            icon.source: "qrc:/sidebar-icons/message-balloon.svg"
+            icon.color: MobileTheme.accentText
+            palette.buttonText: MobileTheme.accentText
+            background: Rectangle {
+                radius: 12
+                color: parent.enabled ? (parent.down ? Qt.darker(MobileTheme.accent, 1.2) : MobileTheme.accent)
+                    : MobileTheme.divider
             }
-            Label {
-                Layout.fillWidth: true
-                visible: popup.error.length > 0
-                text: popup.error
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-            }
-            Button {
-                Layout.alignment: Qt.AlignRight
-                text: qsTr("Close")
-                onClicked: popup.close()
-            }
+            onClicked: popup.openConversation()
         }
     }
 }

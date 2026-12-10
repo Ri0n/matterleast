@@ -18,3 +18,7 @@ an older status response for the same user.
 temporary HTTP failure, and ordering when presence changes during a fetch.
 
 - A late or renamed DM peer updates the canonical normalized channel display name in `Storage::addUser()` and emits the existing channel update signal. A header waiting for `profileResolved` also refreshes its label even when the peer object was already bound. The existing late-peer recovery test covers both name resolution and rename (#508).
+
+## Profile attributes
+
+Opened profiles may request the optional `GET /custom_profile_attributes/fields` and `GET /users/{id}/custom_profile_attributes` endpoints. The shared profile service joins the server's field IDs, honors hidden/always visibility and sort order, and uses the display label where provided. Values are plain text; known select option IDs are resolved from inline metadata. The shared view model holds only the currently observed user's result, drops it on close/session rotation, and fences late replies by the session and observer context. Missing or unsupported endpoints do not prevent rendering the ordinary profile. The local time is computed from the user's reported timezone, never from the viewer's timezone. Unknown timezones are omitted. No requests are issued by timeline delegates solely to populate these fields.

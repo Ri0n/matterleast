@@ -126,12 +126,14 @@ void UserProfileModel::bindSession()
         ++_generation;
         cancelConversation();
         _session.clear();
+        _attributes.clear();
         refresh();
     });
     connect(session.data(), &QObject::destroyed, context, [this] {
         ++_generation;
         cancelConversation();
         _session.clear();
+        _attributes.clear();
         refresh();
     });
     auto& service = UserProfileService::instance(*session);

@@ -389,7 +389,8 @@ ApplicationWindow {
     }
     UserProfilePopup {
         id: profilePopup
-        parent: Overlay.overlay
+        // Size against the safe content rectangle, not the system-bar overlay.
+        parent: window.contentItem
         controller: window.controller
     }
     Connections {

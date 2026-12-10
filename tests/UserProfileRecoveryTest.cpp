@@ -108,6 +108,28 @@ class UserProfileRecoveryTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void customProfileFieldsRespectServerVisibilityAndOrder()
+    {
+        const QJsonArray fields{
+            QJsonObject{{"id", "b"}, {"name", "division"}, {"attrs", QJsonObject{{"display_name", "Division"}, {"sort_order", 2}}}},
+            QJsonObject{{"id", "a"}, {"name", "Location"}, {"attrs", QJsonObject{{"sort_order", 1}}}},
+            QJsonObject{{"id", "hidden"}, {"name", "Hidden"}, {"attrs", QJsonObject{{"visibility", "hidden"}}}},
+            QJsonObject{{"id", "always"}, {"name", "Always"}, {"attrs", QJsonObject{{"visibility", "always"}, {"sort_order", 3}}}},
+            QJsonObject{{"id", "empty"}, {"name", "Empty"}},
+            QJsonObject{{"id", "selection"}, {"name", "Selection"}, {"type", "multiselect"},
+                {"attrs", QJsonObject{{"sort_order", 4}, {"options", QJsonArray{
+                    QJsonObject{{"id", "x"}, {"name", "One"}}, QJsonObject{{"id", "y"}, {"name", "Two"}}}}}}}
+        };
+        const auto rows = UserProfileService::profileAttributes(fields,
+            QJsonObject{{"a", "City"}, {"b", "Engineering"}, {"hidden", "Private"},
+                {"selection", QJsonArray{"x", "y"}}});
+        QCOMPARE(rows.size(), 4);
+        QCOMPARE(rows.at(0).toMap().value("label").toString(), QStringLiteral("Location"));
+        QCOMPARE(rows.at(1).toMap().value("label").toString(), QStringLiteral("Division"));
+        QCOMPARE(rows.at(2).toMap().value("value").toString(), QString());
+        QCOMPARE(rows.at(3).toMap().value("value").toString(), QStringLiteral("One, Two"));
+    }
+
     void encodedAvatarBudgetUsesLeastRecentlyDemandedPayload()
     {
         Storage storage;

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Sergei Ilinykh
 // SPDX-License-Identifier: MIT
 #include <QGuiApplication>
+#include <QClipboard>
 #include <QQuickItem>
 #include <QFont>
 #include "settings-form/SettingsForm.h"
@@ -1723,6 +1724,9 @@ QuickLongList {
             if (!waitFor([&] { return profilePopup->property("visible").toBool(); })
                 || profilePopup->property("account").toString() != QStringLiteral("b")
                 || profilePopup->property("user").toString() != QStringLiteral("smoke-user")
+                || !controller.copyProfileUsername(QStringLiteral("b"), QStringLiteral("smoke-user"))
+                || controller.copyProfileUsername(QStringLiteral("a"), QStringLiteral("smoke-user"))
+                || QGuiApplication::clipboard()->text() != QStringLiteral("@smoke-user")
                 || !controller.channelId().isEmpty() || !pressBack()
                 || !waitFor([&] { return !profilePopup->property("visible").toBool(); })) {
                 qWarning("Mention smoke: offline profile link from a collection lost its account or destination");
