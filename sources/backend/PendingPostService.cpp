@@ -65,6 +65,11 @@ PendingPostService::PendingPostService(Storage& accountStorage, DraftService& dr
 {
 }
 
+bool PendingPostService::isSchedulingDraft(const QString& key) const
+{
+    return backend && backend->postCreator().isSchedulingDraft(key);
+}
+
 void PendingPostService::setBackend(Backend* session)
 {
     if (backend == session) {
