@@ -16,6 +16,8 @@ namespace Mattermost {
 class Backend;
 class BackendChannel;
 class BackendPost;
+struct DraftEntry;
+struct PendingAttachment;
 struct BackendNewPollData;
 
 /**
@@ -53,6 +55,15 @@ public:
     using ResultCallback = std::function<void(bool)>;
     using MutationCallback = std::function<void(bool, const QString&)>;
     void remindPost(const QString& postId, qint64 targetSeconds, MutationCallback callback);
+    bool scheduledPostsAvailable() const { return scheduledAvailable_; }
+    void refreshScheduledAvailability();
+    void schedulePost(BackendChannel& channel, const DraftEntry& draft,
+                      const QList<PendingAttachment>& attachments, qint64 targetMillis,
+                      const QJsonObject& metadata, MutationCallback callback);
+    using ScheduledListCallback = std::function<void(const QJsonArray&, const QString&)>;
+    void retrieveScheduledPosts(ScheduledListCallback callback);
+    void updateScheduledPost(QJsonObject post, const QString& message, qint64 targetMillis, MutationCallback callback);
+    void deleteScheduledPost(const QString& id, MutationCallback callback);
 
     static PostCreateService& instance(Backend& backend);
 
@@ -142,6 +153,8 @@ private:
     Backend& backend;
     HTTPConnector& httpConnector;
     QSet<QString> activePolls_;
+    bool scheduledAvailable_ = false;
+    quint64 scheduledAvailabilityGeneration_ = 0;
 };
 
 } // namespace Mattermost
