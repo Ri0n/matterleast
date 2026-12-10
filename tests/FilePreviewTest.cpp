@@ -3,6 +3,9 @@
 #include <QCursor>
 #include <QScreen>
 #include <QImage>
+#include <QFile>
+#include <QHash>
+#include <QTemporaryDir>
 #include <QLabel>
 #include <QKeySequence>
 #include <QToolButton>
@@ -37,6 +40,7 @@ public:
         view.revision = loading ? 1 : 2;
         view.state = loading ? State::Loading : State::Ready;
         view.imageSize = metadataSize;
+        view.path = savedPaths.value(index);
         if (!loading) {
             const QSize imageSize = varyingSizes
                 ? (index == 0 ? QSize(80, 50) : index == 1 ? QSize(1200, 600) : QSize(1800, 1400))
@@ -51,6 +55,7 @@ public:
     bool loading = false;
     bool varyingSizes = false;
     QSize metadataSize;
+    QHash<int, QString> savedPaths;
 };
 }
 
@@ -195,6 +200,49 @@ private slots:
         QTest::keyClick(copy, Qt::Key(copyKey & ~int(Qt::KeyboardModifierMask)),
                        Qt::KeyboardModifiers(copyKey & int(Qt::KeyboardModifierMask)));
         QCOMPARE(QGuiApplication::clipboard()->image().size(), QSize(600, 1200));
+    }
+
+    void savedFileReplacesToolbarSaveWithoutChangingClipboard()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(QStringLiteral("1.png"));
+        MediaViewer viewer({}, QString());
+        auto* source = new TestSource;
+        viewer.setNavigationSource(source);
+        viewer.show();
+        QApplication::processEvents();
+        auto* button = viewer.findChild<QToolButton*>(QStringLiteral("mediaSave"));
+        auto* next = viewer.findChild<QToolButton*>(QStringLiteral("mediaNext"));
+        auto* previous = viewer.findChild<QToolButton*>(QStringLiteral("mediaPrevious"));
+        QVERIFY(button && next && previous);
+        const QString saveLabel = button->accessibleName();
+        QGuiApplication::clipboard()->setText(QStringLiteral("unchanged"));
+        button->click();
+        QCOMPARE(source->saves, 1);
+        QCOMPARE(button->accessibleName(), saveLabel);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        source->savedPaths.insert(1, path);
+        source->publish();
+        QCOMPARE(button->accessibleName(), MediaViewer::tr("Show in file manager"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("unchanged"));
+
+        // An asynchronous save of the old selection must not affect the next.
+        next->click();
+        QCOMPARE(button->accessibleName(), saveLabel);
+        source->publish();
+        QCOMPARE(button->accessibleName(), saveLabel);
+        previous->click();
+        QCOMPARE(button->accessibleName(), MediaViewer::tr("Show in file manager"));
+
+        // A removed destination falls back to saving, not a stale reveal.
+        QVERIFY(QFile::remove(path));
+        button->click();
+        QCOMPARE(source->saves, 2);
+        QCOMPARE(button->accessibleName(), saveLabel);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("unchanged"));
     }
 
     void fitZoomAndNavigation()
