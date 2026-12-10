@@ -252,7 +252,7 @@ private slots:
         QTRY_VERIFY(!continuation->isHidden());
         const int compact = editor->height();
         QVERIFY(editor->document()->blockCount() >= 30);
-        QCOMPARE(continuation->text(), MessageContentWidget::tr("%n more line(s)", nullptr,
+        QCOMPARE(continuation->text(), MessageContentWidget::tr("%n more lines", nullptr,
             editor->document()->blockCount() - 12));
         QVERIFY(editor->viewport()->geometry().contains(continuation->geometry()));
         const QSize beforeHover = widget.sizeHint();
