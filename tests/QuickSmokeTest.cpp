@@ -654,6 +654,30 @@ QuickLongList {
             }
             smokeBubble->setProperty("outgoing", false);
             smokeBubble->setProperty("edited", false);
+            auto* priorityLabel = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messagePriorityLabel"));
+            if (!priorityLabel || priorityLabel->isVisible()
+                || !smokeBubble->setProperty("priority", QStringLiteral("important"))
+                || !priorityLabel->isVisible()
+                || priorityLabel->property("text").toString() != QStringLiteral("Important")) {
+                qWarning("Important message marker smoke failed");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("outgoing", true);
+            smokeBubble->setProperty("priority", QStringLiteral("urgent"));
+            if (!priorityLabel->isVisible()
+                || priorityLabel->property("text").toString() != QStringLiteral("Urgent")) {
+                qWarning("Outgoing urgent message marker smoke failed");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("priority", QString());
+            smokeBubble->setProperty("outgoing", false);
+            if (priorityLabel->isVisible()) {
+                qWarning("Ordinary message must not show a priority marker");
+                app.exit(1);
+                return;
+            }
             smokeBubble->setProperty("replyCount", 0);
             smokeBubble->setProperty("reactions", QVariantList{});
             if (!thread->isVisible() || !thread->property("text").toString().isEmpty()
