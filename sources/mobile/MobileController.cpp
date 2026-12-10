@@ -2964,8 +2964,11 @@ void MobileController::openConversationScheduled()
     if (!scheduledPostsAvailable() || !_channel || !scheduledCount()) return;
     const auto channel = channelId();
     const auto root = _rootId;
+    const QPointer<Account> origin(_account);
+    const QPointer<MobileController> guard(this);
     openCollection(MobileCollectionModel::Drafts);
-    _collection.openScheduledFor(channel, root);
+    if (guard && origin && guard->_account == origin && guard->_collection.mode() == MobileCollectionModel::Drafts)
+        guard->_collection.openScheduledFor(channel, root);
 }
 
 bool MobileController::scheduling() const
