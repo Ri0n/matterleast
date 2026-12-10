@@ -1079,7 +1079,7 @@ QuickLongList {
                 const auto find = [&](auto&& self, const QModelIndex& parent) -> bool {
                     for (int i = 0; i < model->rowCount(parent); ++i) {
                         const auto index = model->index(i, 0, parent);
-                        if (index.data(IdRole).toString() == id || self(self, index))
+                        if (index.data(Mattermost::SidebarItem::IdRole).toString() == id || self(self, index))
                             return true;
                     }
                     return false;
