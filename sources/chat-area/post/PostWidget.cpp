@@ -52,6 +52,10 @@
 #include <QLoggingCategory>
 #include <QLocale>
 #include <QMenu>
+#include <QMessageBox>
+#include <QVersionNumber>
+#include "backend/PostCreateService.h"
+#include "widgets/PostTimeMenu.h"
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QMoveEvent>
@@ -1838,6 +1842,23 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
             session()->setPostSaved(post.id, !saved);
         }
     });
+
+    if (!post.isDeleted && !post.id.isEmpty()
+        && QVersionNumber::fromString(session()->serverVersion()) >= QVersionNumber(7, 2)) {
+        auto* reminder = menu.addMenu(tr("Remind me"));
+        const QPointer<Backend> origin(session());
+        const QString postId = post.id;
+        PostTimeMenu::populate(*reminder, false, this, [guard = QPointer<PostWidget>(this), origin, postId](QDateTime when) {
+            if (!guard || !origin || guard->session() != origin || guard->post.isDeleted)
+                return;
+            origin->postCreator().remindPost(postId, when.toSecsSinceEpoch(),
+                [guard, origin](bool success, const QString& error) {
+                    if (!success && guard && origin && guard->session() == origin)
+                        QMessageBox::warning(guard, guard->tr("Reminder failed"), error);
+                    // Success is confirmed by the server's ephemeral post.
+                });
+        });
+    }
 
     const bool pinned = post.is_pinned;
     QAction* pinAction = menu.addAction(
