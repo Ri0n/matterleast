@@ -918,7 +918,8 @@ void OutgoingPostCreator::sendPost()
                 }
                 guard->resetMessagePriority();
                 guard->finishSend();
-                if (guard) guard->setStatusLabelText(guard->tr("Message scheduled."));
+                if (guard && guard->sessionGeneration_ == generation)
+                    emit guard->messageScheduled();
             });
         if (!admitted && guard && outgoingPostData.get() == sending)
             failBeforeAdmission(tr("Scheduling is unavailable. Draft retained."));
