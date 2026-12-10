@@ -7,9 +7,18 @@
 #include <QCalendarWidget>
 #include <QComboBox>
 #include <QDate>
+#include <QDateTimeEdit>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QJsonArray>
+#include "backend/PostCreateService.h"
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLocale>
 #include <QMenu>
 #include <QPalette>
 #include <QPointer>
@@ -38,6 +47,140 @@
 #include "widgets/InteractiveTextEdit.h"
 
 namespace Mattermost {
+namespace {
+
+// The list is a server entity view, not a timeline or a collection of
+// synthetic BackendPosts. No local read state or outbox identity is created.
+void openScheduledDialog(Backend& backend, QWidget* parent)
+{
+    auto* dialog = new QDialog(parent);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(QObject::tr("Scheduled messages"));
+    dialog->resize(580, 420);
+    auto* layout = new QVBoxLayout(dialog);
+    auto* list = new QListWidget(dialog);
+    list->setWordWrap(true);
+    layout->addWidget(list, 1);
+    auto* status = new QLabel(dialog);
+    status->setTextFormat(Qt::PlainText);
+    status->setWordWrap(true);
+    layout->addWidget(status);
+    auto* buttons = new QHBoxLayout;
+    auto* edit = new QPushButton(QObject::tr("Edit…"), dialog);
+    auto* remove = new QPushButton(QObject::tr("Cancel message…"), dialog);
+    auto* close = new QPushButton(QObject::tr("Close"), dialog);
+    buttons->addWidget(edit);
+    buttons->addWidget(remove);
+    buttons->addStretch();
+    buttons->addWidget(close);
+    layout->addLayout(buttons);
+    const QPointer<QDialog> guard(dialog);
+    const QPointer<Backend> origin(&backend);
+    const auto syncButtons = [list, edit, remove] {
+        edit->setEnabled(list->isEnabled() && list->currentItem());
+        remove->setEnabled(edit->isEnabled());
+    };
+    const auto selected = [list] {
+        return list->currentItem()
+            ? QJsonObject::fromVariantMap(list->currentItem()->data(Qt::UserRole).toMap()) : QJsonObject{};
+    };
+    auto* timer = new QTimer(dialog);
+    timer->setSingleShot(true);
+    timer->setInterval(80);
+    const auto refresh = [guard, origin, list, status, selected, syncButtons] {
+        if (!guard || !origin) return;
+        const auto id = selected().value(QStringLiteral("id")).toString();
+        list->setEnabled(false);
+        syncButtons();
+        status->setText(QObject::tr("Loading scheduled messages…"));
+        origin->postCreator().retrieveScheduledPosts([guard, origin, list, status, id, syncButtons](
+            const QJsonArray& rows, const QString& error) {
+            if (!guard || !origin) return;
+            list->clear();
+            for (const auto& value : rows) {
+                const auto post = value.toObject();
+                const auto channelId = post.value(QStringLiteral("channel_id")).toString();
+                const auto* channel = origin->getStorage().getChannelById(channelId);
+                const auto time = QDateTime::fromMSecsSinceEpoch(qint64(post.value(QStringLiteral("scheduled_at")).toDouble()));
+                QString label = (channel ? channel->display_name : channelId) + QStringLiteral(" · ")
+                    + QLocale().toString(time, QLocale::ShortFormat) + QLatin1Char('\n')
+                    + post.value(QStringLiteral("message")).toString();
+                const auto errorCode = post.value(QStringLiteral("error_code")).toString();
+                if (!errorCode.isEmpty()) label += QStringLiteral("\n") + QObject::tr("Failed: %1").arg(errorCode);
+                auto* item = new QListWidgetItem(label, list);
+                item->setData(Qt::UserRole, post.toVariantMap());
+                if (post.value(QStringLiteral("id")).toString() == id) list->setCurrentItem(item);
+            }
+            list->setEnabled(true);
+            if (!list->currentItem() && list->count()) list->setCurrentRow(0);
+            status->setText(!error.isEmpty() ? error : rows.isEmpty() ? QObject::tr("No scheduled messages") : QString());
+            syncButtons();
+        });
+    };
+    QObject::connect(timer, &QTimer::timeout, dialog, refresh);
+    QObject::connect(&backend, &Backend::scheduledPostsChanged, dialog, [timer] { timer->start(); });
+    QObject::connect(&backend, &Backend::sessionEnding, dialog, &QDialog::close);
+    QObject::connect(list, &QListWidget::currentItemChanged, dialog, syncButtons);
+    QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::close);
+    QObject::connect(remove, &QPushButton::clicked, dialog, [guard, origin, selected, status, timer] {
+        const auto id = selected().value(QStringLiteral("id")).toString();
+        if (!guard || !origin || id.isEmpty()) return;
+        if (QMessageBox::question(guard, QObject::tr("Cancel scheduled message"),
+                QObject::tr("Delete this scheduled message?")) != QMessageBox::Yes || !guard || !origin)
+            return;
+        origin->postCreator().deleteScheduledPost(id, [guard, status, timer](bool ok, const QString& error) {
+            if (!guard) return;
+            if (ok) timer->start();
+            else status->setText(error);
+        });
+    });
+    QObject::connect(edit, &QPushButton::clicked, dialog, [guard, origin, selected] {
+        if (!guard || !origin) return;
+        const auto post = selected();
+        if (post.isEmpty()) return;
+        auto* editor = new QDialog(guard);
+        editor->setAttribute(Qt::WA_DeleteOnClose);
+        editor->setWindowTitle(QObject::tr("Edit scheduled message"));
+        auto* form = new QVBoxLayout(editor);
+        auto* text = new QPlainTextEdit(post.value(QStringLiteral("message")).toString(), editor);
+        form->addWidget(text);
+        auto* when = new QDateTimeEdit(QDateTime::fromMSecsSinceEpoch(qint64(post.value(QStringLiteral("scheduled_at")).toDouble())), editor);
+        when->setCalendarPopup(true);
+        when->setMinimumDateTime(QDateTime::currentDateTime());
+        form->addWidget(when);
+        auto* errorLabel = new QLabel(editor);
+        errorLabel->setTextFormat(Qt::PlainText);
+        errorLabel->setWordWrap(true);
+        form->addWidget(errorLabel);
+        auto* actions = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, editor);
+        form->addWidget(actions);
+        const QPointer<QDialog> editing(editor);
+        QObject::connect(actions, &QDialogButtonBox::rejected, editor, &QDialog::reject);
+        QObject::connect(actions, &QDialogButtonBox::accepted, editor, [editing, origin, post, text, when, actions, errorLabel] {
+            if (!editing || !origin) return;
+            actions->setEnabled(false);
+            text->setReadOnly(true);
+            when->setEnabled(false);
+            origin->postCreator().updateScheduledPost(post, text->toPlainText(), when->dateTime().toMSecsSinceEpoch(),
+                [editing, actions, text, when, errorLabel](bool ok, const QString& error) {
+                    if (!editing) return;
+                    if (ok) editing->accept();
+                    else {
+                        actions->setEnabled(true);
+                        text->setReadOnly(false);
+                        when->setEnabled(true);
+                        errorLabel->setText(error);
+                    }
+                });
+        });
+        editor->open();
+    });
+    syncButtons();
+    dialog->open();
+    refresh();
+}
+
+} // namespace
 
 class PostCollectionView::CollectionList final : public PostListWidget
 {
@@ -137,6 +280,14 @@ void PostCollectionView::bindSession(Backend* session)
             connect(session, &Backend::onFlaggedPostChanged, sessionConnections_,
                     [this](const QString& id, bool flagged) { handleFlaggedPostChanged(id, flagged); });
     }
+    if (auto* scheduled = findChild<QPushButton*>(QStringLiteral("scheduledPostsButton"))) {
+        const auto update = [this, scheduled] {
+            scheduled->setVisible(session_ && session_->postCreator().scheduledPostsAvailable());
+        };
+        if (session)
+            connect(session, &Backend::scheduledPostsAvailabilityChanged, sessionConnections_, update);
+        update();
+    }
     _pager.sessionChanged(session != nullptr);
     emit networkAvailabilityChanged(session != nullptr);
     updateStatus();
@@ -191,6 +342,16 @@ void PostCollectionView::buildUi()
     _titleLabel->setFont(titleFont);
     header->addWidget(_titleLabel);
     header->addStretch();
+    if (mode == Mode::Drafts) {
+        auto* scheduled = new QPushButton(tr("Scheduled"), this);
+        scheduled->setObjectName(QStringLiteral("scheduledPostsButton"));
+        scheduled->setVisible(false);
+        header->addWidget(scheduled);
+        connect(scheduled, &QPushButton::clicked, this, [this] {
+            if (session_ && session_->postCreator().scheduledPostsAvailable())
+                openScheduledDialog(*session_, this);
+        });
+    }
 
     if (mode == Mode::Saved || mode == Mode::Drafts
         || mode == Mode::RecentMentions) {
