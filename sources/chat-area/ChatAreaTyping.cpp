@@ -10,7 +10,6 @@
 #include <QPropertyAnimation>
 #include <QScrollBar>
 #include <QTextEdit>
-#include <QTimer>
 
 #include "backend/Backend.h"
 #include "backend/Storage.h"
@@ -24,17 +23,6 @@ void ChatArea::setupTypingOverlay()
 {
     auto* viewport = ui->listWidget->viewport();
     _typingToast = new TypingIndicatorToast(viewport);
-    _confirmationToast = new TypingIndicatorToast(viewport, TypingIndicatorToast::Kind::Confirmation);
-    _confirmationTimer = new QTimer(this);
-    _confirmationTimer->setSingleShot(true);
-    _confirmationTimer->setInterval(3000);
-    connect(_confirmationTimer, &QTimer::timeout, this, &ChatArea::hideConfirmationOverlay);
-    connect(ui->outgoingPostCreator, &OutgoingPostCreator::messageScheduled, this, [this] {
-        if (!isVisible() || !ui->listWidget->isVisible()) return;
-        _confirmationToast->setMessage(tr("Message scheduled."));
-        _confirmationTimer->start();
-        positionConfirmationOverlay();
-    });
     _typingOpacity = new QGraphicsOpacityEffect(_typingToast);
     _typingOpacity->setOpacity(0.0);
     _typingToast->setGraphicsEffect(_typingOpacity);
@@ -68,28 +56,6 @@ void ChatArea::setupTypingOverlay()
         }
     });
     positionTypingOverlay();
-}
-
-void ChatArea::positionConfirmationOverlay()
-{
-    if (!_confirmationToast || !_confirmationTimer->isActive()) return;
-    auto* viewport = ui->listWidget->viewport();
-    const int available = viewport->width() - 24;
-    if (available < 92 || viewport->height() < 90 || !viewport->isVisible()) {
-        _confirmationToast->hide();
-        return;
-    }
-    const int width = std::min(available, _confirmationToast->preferredWidth());
-    // Keep the typing indicator's top-right lane free.
-    _confirmationToast->setGeometry((viewport->width() - width) / 2, 48, width, 36);
-    _confirmationToast->show();
-    _confirmationToast->raise();
-}
-
-void ChatArea::hideConfirmationOverlay()
-{
-    if (_confirmationTimer) _confirmationTimer->stop();
-    if (_confirmationToast) _confirmationToast->hide();
 }
 
 void ChatArea::positionTypingOverlay()
