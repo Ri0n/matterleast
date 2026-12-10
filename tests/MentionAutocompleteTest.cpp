@@ -8,6 +8,7 @@
 #include "backend/types/BackendUser.h"
 #include "chat-area/outgoing-post/MentionAutocomplete.h"
 #include "widgets/TextCompletionRange.h"
+#include "backend/emoji/EmojiInfo.h"
 
 using namespace Mattermost;
 
@@ -67,6 +68,20 @@ private slots:
         QCOMPARE(range.query, QStringLiteral("ali"));
         QCOMPARE(text.mid(range.queryStart, range.queryEnd - range.queryStart), QStringLiteral("aliXce"));
         QVERIFY(!textCompletionRange(QStringLiteral("email@example"), 13, {QStringLiteral("@")}).valid());
+    }
+
+    void emojiCompletionPreservesPunctuationAndUsesCanonicalNames()
+    {
+        const QStringList prefixes{QStringLiteral(":")};
+        const QString input = QStringLiteral(":thinking_face:,");
+        const auto range = textCompletionRange(input, 6, prefixes);
+        QVERIFY(range.valid());
+        QCOMPARE(range.query, QStringLiteral("think"));
+        QCOMPARE(input.mid(range.queryStart, range.queryEnd - range.queryStart), QStringLiteral("thinking_face:"));
+        QVERIFY(!textCompletionRange(input, input.size() - 1, prefixes).valid());
+        const auto names = EmojiInfo::matchingNames(QStringLiteral("think"), 25);
+        QVERIFY(names.contains(QStringLiteral("thinking_face")));
+        QVERIFY(EmojiInfo::matchingNames(QStringLiteral("think"), 1).size() <= 1);
     }
 
     void matchingUsesMattermostStylePrefixes()
