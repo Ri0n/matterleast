@@ -32,8 +32,9 @@ struct AppearancePalette {
         }
         if (scheme == QLatin1String("twilight")) {
             return {
-                QColor("#302B40"), QColor("#302B40"), QColor("#3B334E"), QColor("#F0E9FA"), QColor("#F0E9FA"), QColor("#B6A7CC"), QColor("#9284A8"), QColor("#D0BCEF"), QColor("#765A9C"), QColor("#ffffff"), QColor("#544762"), QColor("#C1A8E4"),
-                {QColor("#252132"), QColor("#40394F"), QColor("#574775"), 0.16}
+                QColor("#17212B"), QColor("#17212B"), QColor("#242F3D"), QColor("#E5EDF4"), QColor("#E5EDF4"), QColor("#BCCBD8"), QColor("#B5C5D4"), QColor("#85C9FF"), QColor("#3675AA"), QColor("#ffffff"), QColor("#405365"), QColor("#5EB5F7"),
+                // Cool dark-blue surfaces, with a flat non-black conversation background.
+                {QColor("#0E1621"), QColor("#182533"), QColor("#2B5278"), 0.0}
             };
         }
         if (scheme == QLatin1String("lagoon")) {
