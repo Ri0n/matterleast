@@ -8,6 +8,13 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QUrl>
+#include <QDebug>
+#ifdef MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#endif
 #include <QMimeDatabase>
 #include <QMimeType>
 #include <QStyle>
@@ -45,34 +52,36 @@ void revealFile(const QString& path)
     if (QProcess::startDetached(QStringLiteral("open"),
                                 {QStringLiteral("-R"), absolutePath}))
         return;
-#else
-    // FileManager1 highlights the file rather than just opening its directory.
-    // A launched dbus-send is not proof that the desktop supports ShowItems.
-    auto* request = new QProcess(QApplication::instance());
-    const auto fallback = [file] {
-        QDesktopServices::openUrl(QUrl::fromLocalFile(file.absolutePath()));
-    };
-    QObject::connect(request, &QProcess::errorOccurred, request,
-                     [request, fallback](QProcess::ProcessError error) {
-        if (error != QProcess::FailedToStart) return;
-        fallback();
-        request->deleteLater();
-    });
-    QObject::connect(request, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), request,
-                     [request, fallback](int code, QProcess::ExitStatus status) {
-        if (code != 0 || status != QProcess::NormalExit) fallback();
-        request->deleteLater();
-    });
-    request->start(QStringLiteral("dbus-send"),
-        {QStringLiteral("--session"), QStringLiteral("--dest=org.freedesktop.FileManager1"),
-         QStringLiteral("--print-reply"), QStringLiteral("--reply-timeout=2000"),
-         QStringLiteral("/org/freedesktop/FileManager1"),
-         QStringLiteral("org.freedesktop.FileManager1.ShowItems"),
-         QStringLiteral("array:string:") + QUrl::fromLocalFile(absolutePath).toString(QUrl::FullyEncoded),
-         QStringLiteral("string:")});
-    return;
+#elif defined(MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS)
+    // Use the application's own session bus and a typed array of URIs.
+    // Launching host dbus-send from an AppImage can inherit incompatible
+    // library paths; a successful process launch is not a successful reveal.
+    auto bus = QDBusConnection::sessionBus();
+    if (bus.isConnected()) {
+        auto message = QDBusMessage::createMethodCall(
+            QStringLiteral("org.freedesktop.FileManager1"),
+            QStringLiteral("/org/freedesktop/FileManager1"),
+            QStringLiteral("org.freedesktop.FileManager1"),
+            QStringLiteral("ShowItems"));
+        message << QStringList{QUrl::fromLocalFile(absolutePath).toString(QUrl::FullyEncoded)}
+                << QString();
+        auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(message, 2000),
+                                                    QCoreApplication::instance());
+        QObject::connect(watcher, &QDBusPendingCallWatcher::finished, watcher,
+                         [directory = file.absolutePath()](QDBusPendingCallWatcher* completed) {
+            const QDBusPendingReply<> reply = *completed;
+            if (reply.isError()) {
+                qWarning().noquote() << "FileManager1.ShowItems:" << reply.error().message();
+                if (!QDesktopServices::openUrl(QUrl::fromLocalFile(directory)))
+                    qWarning().noquote() << "Could not open attachment directory:" << directory;
+            }
+            completed->deleteLater();
+        });
+        return;
+    }
 #endif
-    QDesktopServices::openUrl(QUrl::fromLocalFile(file.absolutePath()));
+    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(file.absolutePath())))
+        qWarning().noquote() << "Could not open attachment directory:" << file.absolutePath();
 }
 
 } // namespace Mattermost::AttachmentPresentation
