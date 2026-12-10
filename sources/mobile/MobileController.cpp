@@ -25,6 +25,8 @@
 #include "backend/FollowingModel.h"
 #include "backend/PostRepository.h"
 #include "backend/PostCreateService.h"
+#include "application/PostTimeChoice.h"
+#include <QVersionNumber>
 #include "chat-area/QuotedReplyFormat.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "chat-area/outgoing-post/ComposerMarkdown.h"
@@ -3474,6 +3476,7 @@ QVariantMap MobileController::postActionDetails(const QString& key) const
     return {{QStringLiteral("context"), postActionContext()},
             {QStringLiteral("online"), online},
             {QStringLiteral("own"), post->isOwnPost()},
+            {QStringLiteral("reminder"), online && QVersionNumber::fromString(_account->backend()->serverVersion()) >= QVersionNumber(7, 2)},
             {QStringLiteral("message"), QuotedReplyFormat::stripFallback(post->message)},
             {QStringLiteral("saved"), online && _account->backend()->isPostFlagged(key)},
             {QStringLiteral("pinned"), post->is_pinned},
@@ -3516,6 +3519,17 @@ bool MobileController::performPostAction(const QString& key, const QString& cont
         const auto link = PostPermalinkService::redirectPermalink(*backend, key);
         if (link.isEmpty()) return false;
         QGuiApplication::clipboard()->setText(link);
+    } else if (action == QLatin1String("remind")) {
+        const auto when = PostTimeChoice::resolve(value);
+        if (!when.isValid() || when <= QDateTime::currentDateTime())
+            return false;
+        const QPointer<MobileController> guard(this);
+        const QPointer<Backend> session(backend);
+        backend->postCreator().remindPost(key, when.toSecsSinceEpoch(),
+            [guard, session, context](bool success, const QString& error) {
+                if (guard && guard->conversationRequestCurrent(session.data(), context) && !success)
+                    guard->setConversationNotice(error);
+            });
     } else if (action == QLatin1String("save")) {
         backend->setPostSaved(key, !backend->isPostFlagged(key));
     } else if (action == QLatin1String("pin")) {
