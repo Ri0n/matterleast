@@ -636,6 +636,24 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            auto* editMarker = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageEditedIndicator"));
+            if (!editMarker || editMarker->isVisible()) {
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("edited", true);
+            if (!editMarker->isVisible() || stamp->property("text").toString() != QStringLiteral("12:00")) {
+                qWarning("Edited message marker smoke failed");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("outgoing", true);
+            if (!editMarker->isVisible()) {
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("outgoing", false);
+            smokeBubble->setProperty("edited", false);
             smokeBubble->setProperty("replyCount", 0);
             smokeBubble->setProperty("reactions", QVariantList{});
             if (!thread->isVisible() || !thread->property("text").toString().isEmpty()

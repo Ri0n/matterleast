@@ -210,6 +210,33 @@ private slots:
             timestamp, locale));
     }
 
+    void editMarkerTracksAuthoritativePostEdits()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
+        const auto timestamp = localMs(QDate(2026, 11, 4), QTime(9, 45));
+        auto postOwner = std::make_shared<BackendPost>(makePost(backend.getStorage(),
+            QStringLiteral("eeeeeeeeeeeeeeeeeeeeeeeeee"), QStringLiteral("user"), timestamp));
+        auto& post = *postOwner;
+        PostWidget widget(account, post, nullptr, nullptr);
+        QVERIFY(!widget.findChild<QLabel*>(QStringLiteral("postEditedIndicator")));
+        post.update_at = timestamp + 1000;
+        widget.setEdited(post.message);
+        QVERIFY(!widget.findChild<QLabel*>(QStringLiteral("postEditedIndicator")));
+        post.edit_at = timestamp + 2000;
+        widget.setEdited(post.message);
+        auto* marker = widget.findChild<QLabel*>(QStringLiteral("postEditedIndicator"));
+        QVERIFY(marker);
+        QVERIFY(!marker->isHidden());
+        QVERIFY(marker->toolTip().contains(PostTimestampPresentation::fullTimestamp(post.edit_at)));
+        PostWidget reopened(account, post, nullptr, nullptr);
+        auto* restored = reopened.findChild<QLabel*>(QStringLiteral("postEditedIndicator"));
+        QVERIFY(restored);
+        QVERIFY(!restored->isHidden());
+        widget.markAsDeleted();
+        QVERIFY(marker->isHidden());
+    }
+
     void dayDividerIsPresentationOnlyAndCanBeReclassified()
     {
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));

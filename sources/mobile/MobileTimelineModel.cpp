@@ -565,7 +565,7 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
             {QStringLiteral("timestamp"), PostTimestampPresentation::absoluteTime(static_cast<qint64>(post->create_at))},
             {QStringLiteral("fullTimestamp"), PostTimestampPresentation::fullTimestamp(static_cast<qint64>(post->create_at))},
 
-            {QStringLiteral("edited"), post->edit_at != 0}};
+            {QStringLiteral("edited"), !post->isDeleted && post->edit_at != 0}};
 }
 
 QVariantMap MobileTimelineModel::payloadAt(int index) const

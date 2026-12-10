@@ -112,6 +112,7 @@
 #include "ui/AvatarUtils.h"
 #include "ui/BusyIndicator.h"
 #include "ui/IconUtils.h"
+#include "ui/SvgRasterCache.h"
 #include "ui/EmojiFont.h"
 #include "ui/UserStatusEmoji.h"
 #include "ui_PostWidget.h"
@@ -1203,7 +1204,8 @@ void PostWidget::updateDayBoundaryTheme()
 void PostWidget::setAuthorRunContinuation(bool continuation)
 {
     requestedAuthorRunContinuation_ = continuation;
-    continuation = continuation && !bubbleTheme_;
+    // An edited message needs its own header for the persistent edit marker.
+    continuation = continuation && !bubbleTheme_ && !post.edit_at;
     if (authorRunContinuation_ == continuation) {
         return;
     }
@@ -1421,6 +1423,36 @@ void PostWidget::updateTimestampPresentation()
     }
 }
 
+void PostWidget::updateEditedIndicator()
+{
+    if (!post.edit_at || post.isDeleted) {
+        if (editedIndicator_)
+            editedIndicator_->hide();
+        return;
+    }
+    if (!editedIndicator_) {
+        editedIndicator_ = new QLabel(ui->postBody);
+        editedIndicator_->setObjectName(QStringLiteral("postEditedIndicator"));
+        editedIndicator_->setAlignment(Qt::AlignCenter);
+        editedIndicator_->setAccessibleName(tr("Edited"));
+        ui->horizontalLayout->insertWidget(ui->horizontalLayout->indexOf(ui->time) + 1,
+                                           editedIndicator_, 0, Qt::AlignVCenter);
+    }
+    const int size = qMax(10, QFontMetrics(ui->time->font()).height());
+    auto pixmap = SvgRasterCache::instance().raster(QStringLiteral(":/icons/edit"),
+                                                   QSize(size, size), devicePixelRatioF());
+    if (!pixmap.isNull()) {
+        QPainter painter(&pixmap);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        painter.fillRect(QRectF(0, 0, size, size), ui->time->palette().color(QPalette::WindowText));
+    }
+    editedIndicator_->setPixmap(pixmap);
+    editedIndicator_->setFixedSize(size, size);
+    editedIndicator_->setToolTip(tr("Edited: %1").arg(
+        PostTimestampPresentation::fullTimestamp(static_cast<qint64>(post.edit_at))));
+    editedIndicator_->show();
+}
+
 void PostWidget::updateTimestampPalette()
 {
     QColor muted = palette().color(QPalette::WindowText);
@@ -1430,6 +1462,7 @@ void PostWidget::updateTimestampPalette()
     timePalette.setColor(QPalette::WindowText, muted);
     timePalette.setColor(QPalette::Text, muted);
     ui->time->setPalette(timePalette);
+    updateEditedIndicator();
 
     if (continuationTime_) {
         QColor continuationMuted = palette().color(QPalette::WindowText);
@@ -2228,6 +2261,9 @@ void PostWidget::refreshCallActions()
 
 void PostWidget::setEdited(const QString& message)
 {
+    setAuthorRunContinuation(requestedAuthorRunContinuation_);
+    updateEditedIndicator();
+    updateBubbleWidth();
 	messageContent->setMessage(displayMessage(post, message));
     refreshCallActions();
     refreshForwardedInfo();
@@ -2713,6 +2749,7 @@ void PostWidget::openThreadWindow()
 void PostWidget::markAsDeleted()
 {
 	post.isDeleted = true;
+    updateEditedIndicator();
     refreshForwardedInfo();
     // A deleted post no longer admits local ephemeral invite actions. An
     // in-flight permission reply must not recreate a button for its tombstone.
