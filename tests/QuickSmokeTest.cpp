@@ -43,6 +43,8 @@
 #include "mobile/MobileImageLayout.h"
 #include "graphics/AppearancePalette.h"
 #include <QTextDocument>
+#include <QTextCursor>
+#include <QTextCharFormat>
 #include <QTemporaryFile>
 #include <QTemporaryDir>
 #include <QTcpServer>
