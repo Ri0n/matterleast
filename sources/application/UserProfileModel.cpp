@@ -2,6 +2,8 @@
 #include "UserProfileModel.h"
 
 #include <QDateTime>
+#include <QTimeZone>
+#include <QLocale>
 #include "backend/Account.h"
 #include "backend/Backend.h"
 #include "backend/Storage.h"
@@ -59,6 +61,7 @@ void UserProfileModel::clear()
     _session.clear();
     _observed.clear();
     _userId.clear();
+    _attributes.clear();
     refresh();
 }
 
@@ -110,6 +113,7 @@ void UserProfileModel::bindSession()
     delete _sessionContext;
     _sessionContext = nullptr;
     _session = _owner ? _owner->backend() : nullptr;
+    _attributes.clear();
     refresh();
     if (!_session || _session->networkSession().retired())
         return;
@@ -122,18 +126,26 @@ void UserProfileModel::bindSession()
         ++_generation;
         cancelConversation();
         _session.clear();
+        _attributes.clear();
         refresh();
     });
     connect(session.data(), &QObject::destroyed, context, [this] {
         ++_generation;
         cancelConversation();
         _session.clear();
+        _attributes.clear();
         refresh();
     });
     auto& service = UserProfileService::instance(*session);
     connect(&service, &UserProfileService::profileResolved, context,
         [this](const QString& id) { if (id == _userId && online()) observeUser(); });
     const auto id = _userId;
+    service.retrieveProfileAttributes(id, [guard, contextGuard, session, id](QVariantList rows) {
+        if (!guard || !contextGuard || !session || guard->_session != session || guard->_userId != id)
+            return;
+        guard->_attributes = std::move(rows);
+        guard->refresh();
+    });
     service.ensureUser(id, [guard, contextGuard, session, id](const BackendUser*) {
         if (!guard || !contextGuard || !session || guard->_session != session || guard->_userId != id)
             return;
@@ -141,6 +153,24 @@ void UserProfileModel::bindSession()
         if (guard && contextGuard && session && guard->_session == session)
             UserProfileService::instance(*session).ensureStatuses({id});
     });
+}
+
+QString UserProfileModel::localTime() const
+{
+    const auto* profile = user();
+    if (!profile)
+        return {};
+    const auto& timezone = profile->timezone;
+    const auto zoneId = timezone.useAutomaticTimezone ? timezone.automaticTimezone : timezone.manualTimezone;
+    const QTimeZone zone(zoneId.toUtf8());
+    if (!zone.isValid())
+        return {};
+    const auto now = QDateTime::currentDateTimeUtc().toTimeZone(zone);
+    const int offset = now.offsetFromUtc();
+    const int minutes = qAbs(offset) / 60;
+    const auto utc = QStringLiteral("UTC%1%2:%3").arg(offset < 0 ? QLatin1Char('-') : QLatin1Char('+'))
+        .arg(minutes / 60, 2, 10, QLatin1Char('0')).arg(minutes % 60, 2, 10, QLatin1Char('0'));
+    return QLocale().toString(now.time(), QLocale::ShortFormat) + QStringLiteral(" (") + utc + QLatin1Char(')');
 }
 
 QVariantMap UserProfileModel::details() const
@@ -153,6 +183,7 @@ QVariantMap UserProfileModel::details() const
     return {{"id", profile->id}, {"name", profile->getDisplayName()},
         {"username", profile->username}, {"nickname", profile->nickname},
         {"position", profile->position}, {"email", profile->email},
+        {"attributes", _attributes},
         {"presence", profile->status}, {"emoji", UserCustomStatus::name(*profile)},
         {"statusText", UserCustomStatus::text(*profile)},
         {"duration", expired ? QString() : custom.duration},

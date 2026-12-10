@@ -289,6 +289,7 @@ set_tests_properties(message-formatter-test PROPERTIES ENVIRONMENT "QT_QPA_PLATF
 
 add_executable(user-mention-linkifier-test
     UserMentionLinkifierTest.cpp
+    "${CMAKE_SOURCE_DIR}/sources/chat-area/post/UserMentionLinkifier.cpp"
 )
 
 target_include_directories(user-mention-linkifier-test
@@ -299,7 +300,7 @@ target_include_directories(user-mention-linkifier-test
 target_link_libraries(user-mention-linkifier-test
     PRIVATE
         Qt${QT_VERSION_MAJOR}::Test
-        Qt${QT_VERSION_MAJOR}::Widgets
+        Qt${QT_VERSION_MAJOR}::Gui
 )
 
 add_test(NAME user-mention-linkifier-test COMMAND user-mention-linkifier-test)

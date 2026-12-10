@@ -536,6 +536,7 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
     }
     const auto meeting = KTalkService::meeting(body);
     return {{QStringLiteral("message"), text},
+            {QStringLiteral("channel"), post->channel_id},
             {QStringLiteral("ktalk"), !meeting.link.isEmpty()
                 ? QVariantMap{{QStringLiteral("link"), meeting.link.toString()},
                               {QStringLiteral("topic"), meeting.topic},

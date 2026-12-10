@@ -93,3 +93,20 @@ emoji font; custom emoji images use a 48px extent rather than the regular
 16px reaction-size presentation. Mixed emoji + message and text-only statuses
 retain the original font and icon size. Changes in custom status always reset
 from the label's original font so switching statuses never compounds scaling.
+
+## Android profile status row
+
+The self-profile exposes the custom status directly in the header: tap the
+status or the empty Set a status placeholder to open the existing editor in
+place, and tap the trailing X to clear an existing emoji-only or text status.
+No separate set/clear buttons remain below the profile fields. Other users'
+status rows are read-only and omitted when empty. Offline self profiles keep
+the status visible but disable mutations; submission uses the existing
+server-confirmed UserProfileModel path. Back/Cancel preserves the saved value.
+
+Ordinary availability uses the header pill as its only self-profile control.
+Tapping it opens a BackLayer-aware menu with Online, Away, Do not disturb,
+and Offline; a check icon indicates the server-confirmed current value.
+Other profiles and disconnected self profiles do not open the menu. The
+username and copy action use independent layout slots: the label may elide
+but the 44px copy target never overlaps it, even at narrow phone widths.

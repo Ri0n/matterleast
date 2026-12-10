@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Sergei Ilinykh
 // SPDX-License-Identifier: MIT
 #include <QGuiApplication>
+#include <QClipboard>
 #include <QQuickItem>
 #include <QFont>
 #include "settings-form/SettingsForm.h"
@@ -43,6 +44,8 @@
 #include "mobile/MobileImageLayout.h"
 #include "graphics/AppearancePalette.h"
 #include <QTextDocument>
+#include <QTextCursor>
+#include <QTextCharFormat>
 #include <QTemporaryFile>
 #include <QTemporaryDir>
 #include <QTcpServer>
@@ -158,6 +161,25 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
     if (!tagHtml.contains(QStringLiteral("mattermost-hashtag:/testing"))
         || tagHtml.contains(QStringLiteral("mattermost-hashtag:/code")))
         return 1;
+    const auto mentionsHtml = markdown.render(
+        QStringLiteral("@login.name. @DEV @here @all @channel `@inline` [@explicit](https://example.org) mail@example.org\n\n```\n@fenced\n```"),
+        app.font(), QColor(Qt::white), QColor(Qt::cyan),
+        {{QStringLiteral("dev"), QStringLiteral("group-id")}});
+    rendered.setHtml(mentionsHtml);
+    const auto special = rendered.find(QStringLiteral("@here")).charFormat();
+    if (!mentionsHtml.contains(QStringLiteral("mattermost-user:///login.name"))
+        || !mentionsHtml.contains(QStringLiteral("mattermost-group:///group-id"))
+        || mentionsHtml.contains(QStringLiteral("mattermost-user:///login.name."))
+        || mentionsHtml.contains(QStringLiteral("mattermost-user:///inline"))
+        || mentionsHtml.contains(QStringLiteral("mattermost-user:///fenced"))
+        || mentionsHtml.contains(QStringLiteral("mattermost-user:///explicit"))
+        || mentionsHtml.contains(QStringLiteral("mattermost-user:///example.org"))
+        || mentionsHtml.contains(QStringLiteral("mattermost-user:///here"))
+        || special.isAnchor() || special.background().style() == Qt::NoBrush
+        || markdown.openLink(QStringLiteral("mattermost-user:///login.name"))) {
+        qWarning("Mention smoke: shared recognition, special highlight or safe link dispatch failed");
+        return 1;
+    }
     Mattermost::MobileImageLayout imageLayout;
     const QVariantList media {
         QVariantMap{{"id", "a"}, {"name", "Landscape"}, {"width", 800}, {"height", 600}, {"video", false}},
@@ -1689,10 +1711,79 @@ QuickLongList {
             }
             pinnedChannel->addPinnedPosts(QJsonArray{QStringLiteral("pin-smoke")}, QJsonObject{
                 {"pin-smoke", QJsonObject{{"id", "pin-smoke"}, {"channel_id", "smoke-one"},
-                                          {"user_id", "smoke-user"}, {"message", "pinned"}}}});
+                                          {"user_id", "smoke-user"}, {"message", "@smoke-user"}}}});
             controller.openPinnedPosts();
             if (controller.collection()->rowCount() != 1 || !controller.channelId().isEmpty()) {
                 qWarning("Pinned collection smoke: missing cached pin");
+                app.exit(1);
+                return;
+            }
+            auto* profilePopup = window->findChild<QObject*>(QStringLiteral("userProfilePopup"));
+            if (!profilePopup) { app.exit(1); return; }
+            controller.openMentionLink(QStringLiteral("smoke-one"), QStringLiteral("mattermost-user:///smoke-user"));
+            if (!waitFor([&] { return profilePopup->property("visible").toBool(); })
+                || profilePopup->property("account").toString() != QStringLiteral("b")
+                || profilePopup->property("user").toString() != QStringLiteral("smoke-user")
+                || !controller.copyProfileUsername(QStringLiteral("b"), QStringLiteral("smoke-user"))
+                || controller.copyProfileUsername(QStringLiteral("a"), QStringLiteral("smoke-user"))
+                || QGuiApplication::clipboard()->text() != QStringLiteral("@smoke-user")
+                || !controller.channelId().isEmpty() || !pressBack()
+                || !waitFor([&] { return !profilePopup->property("visible").toBool(); })) {
+                qWarning("Mention smoke: offline profile link from a collection lost its account or destination");
+                app.exit(1);
+                return;
+            }
+            controller.openMentionLink(QStringLiteral("smoke-one"), QStringLiteral("mattermost-user:///smoke-user"));
+            if (!waitFor([&] { return profilePopup->property("visible").toBool(); })) {
+                app.exit(1);
+                return;
+            }
+            // Check the actual layout at both the ordinary phone size and a narrow
+            // viewport with a long valid Mattermost username. The copy target
+            // must never overlap the handle or escape its row.
+            auto* usernameRow = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileUsernameRow"));
+            auto* usernameLabel = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileUsernameLabel"));
+            auto* copyButton = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileCopyUsername"));
+            auto* presenceButton = profilePopup->findChild<QQuickItem*>(QStringLiteral("profilePresenceButton"));
+            auto* presenceMenu = profilePopup->findChild<QObject*>(QStringLiteral("profilePresenceMenu"));
+            auto* profileUser = storage.getUserById(QStringLiteral("smoke-user"));
+            if (!usernameRow || !usernameLabel || !copyButton || !presenceButton || !presenceMenu || !profileUser) {
+                qWarning("Profile smoke: missing header controls");
+                app.exit(1);
+                return;
+            }
+            const auto headerFits = [&] {
+                return usernameRow->width() > 0 && usernameLabel->width() > 0
+                    && copyButton->width() >= 44 && usernameLabel->x() >= -0.5
+                    && usernameLabel->x() + usernameLabel->width() <= copyButton->x() + 0.5
+                    && copyButton->x() + copyButton->width() <= usernameRow->width() + 0.5;
+            };
+            const auto originalUsername = profileUser->username;
+            const auto originalWidth = mainWindow->width();
+            const bool normalFits = waitFor(headerFits);
+            profileUser->username = QStringLiteral("long.username-12345678");
+            emit profileUser->onStatusChanged();
+            mainWindow->resize(320, mainWindow->height());
+            const bool narrowFits = waitFor([&] {
+                return usernameLabel->property("text").toString() == QStringLiteral("@long.username-12345678")
+                    && usernameRow->width() < 220 && headerFits();
+            });
+            mainWindow->resize(originalWidth, mainWindow->height());
+            profileUser->username = originalUsername;
+            emit profileUser->onStatusChanged();
+            if (!normalFits || !narrowFits || presenceButton->isEnabled()
+                || presenceMenu->property("visible").toBool()) {
+                qWarning("Profile smoke: username/copy overlap or editable offline presence");
+                app.exit(1);
+                return;
+            }
+            auto* statusRow = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileCustomStatusRow"));
+            auto* statusEdit = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileEditCustomStatus"));
+            auto* statusClear = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileClearCustomStatus"));
+            if (!statusRow || !statusEdit || !statusClear || !statusRow->isVisible()
+                || statusEdit->isEnabled() || statusClear->isVisible() || !pressBack()
+                || !waitFor([&] { return !profilePopup->property("visible").toBool(); })) {
+                qWarning("Profile smoke: empty offline self status must show a read-only placeholder without clear action");
                 app.exit(1);
                 return;
             }

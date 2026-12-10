@@ -43,6 +43,7 @@ public:
     Q_INVOKABLE QString profileExpiry(const QString& localDateTime) const;
     Q_INVOKABLE void requestConversation(const QString& request);
     Q_INVOKABLE void cancelConversation();
+    Q_INVOKABLE QString localTime() const;
 
     // Shared own-status submission policy, also used by the desktop editor.
     static void applyCustomStatus(Backend& session, const BackendUserCustomStatus& status, Result done);
@@ -67,6 +68,7 @@ private:
     QPointer<BackendUser> _observed;
     QObject* _sessionContext = nullptr;
     QString _userId;
+    QVariantList _attributes;
     quint64 _revision = 0;
     quint64 _generation = 0;
     quint64 _conversationGeneration = 0;

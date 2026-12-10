@@ -31,7 +31,8 @@ namespace Mattermost {
 BackendTimeZone::BackendTimeZone (const QJsonObject& jsonObject)
 :automaticTimezone (jsonObject.value("automaticTimezone").toString())
 ,manualTimezone (jsonObject.value("manualTimezone").toString())
-,useAutomaticTimezone (jsonObject.value("useAutomaticTimezone").toBool())
+,useAutomaticTimezone (jsonObject.value("useAutomaticTimezone").toBool()
+    || jsonObject.value("useAutomaticTimezone").toString() == QLatin1String("true"))
 {
 }
 

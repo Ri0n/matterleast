@@ -46,6 +46,7 @@ public:
     QVariantList candidates() const;
     QString error() const { return _error; }
     void open(Account& owner);
+    bool openMention(Account& owner, const MentionGroup& group);
     Q_INVOKABLE void clear();
     Q_INVOKABLE void searchGroups(const QString& query);
     Q_INVOKABLE bool openGroup(const QString& id);
@@ -60,6 +61,7 @@ signals:
     void changed();
     void saved();
 private:
+    bool bindOwner(Account& owner);
     void fetchGroups();
     void fetchUsers();
     void reset();
@@ -75,5 +77,6 @@ private:
     QMap<QString, MentionGroupMember> _members, _candidates;
     QSet<QString> _confirmed;
     bool _editing = false, _membersReady = false, _loading = false, _saving = false;
+    bool _mentionOnly = false;
 };
 }

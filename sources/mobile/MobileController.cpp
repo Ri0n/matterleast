@@ -53,6 +53,7 @@
 #include "backend/PendingPostService.h"
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
+#include "backend/MentionGroupService.h"
 #include "backend/ServerUiService.h"
 #include "backend/KTalkService.h"
 #include <QDesktopServices>
@@ -585,6 +586,76 @@ bool MobileController::openUserProfile(const QString& account, const QString& us
         return false;
     _profileModel.open(*_account, user);
     return true;
+}
+
+bool MobileController::copyProfileUsername(const QString& account, const QString& user)
+{
+    const auto* owner = _profileModel.account();
+    const auto* profile = _profileModel.user();
+    if (!owner || owner->id() != account || !profile || profile->id != user || profile->username.isEmpty())
+        return false;
+    QGuiApplication::clipboard()->setText(QLatin1Char('@') + profile->username);
+    return true;
+}
+
+QVariantMap MobileController::mentionGroups(const QString& channelId, quint64 revision) const
+{
+    Q_UNUSED(revision);
+    QVariantMap result;
+    const auto* channel = _account ? _account->storage()->getChannelById(channelId) : nullptr;
+    if (!channel || !channel->team || !_account->backend())
+        return result;
+    const auto groups = MentionGroupService::instance(*_account->backend()).mentionIds(channel->team->id);
+    for (auto it = groups.cbegin(); it != groups.cend(); ++it)
+        result.insert(it.key(), it.value());
+    return result;
+}
+
+void MobileController::openMentionLink(const QString& channelId, const QString& link)
+{
+    if (!_account)
+        return;
+    const auto* channel = _account->storage()->getChannelById(channelId);
+    if (!channel || (_channel && _channel != channel)
+        || (!_channel && _collection.mode() == MobileCollectionModel::None))
+        return;
+    const QUrl url(link, QUrl::StrictMode);
+    const auto value = url.path().mid(1);
+    if (!url.isValid() || !url.host().isEmpty() || !url.path().startsWith(QLatin1Char('/'))
+        || value.isEmpty() || value.contains(QLatin1Char('/')) || url.hasQuery() || url.hasFragment())
+        return;
+    auto* session = _account->backend();
+    if (url.scheme() == QLatin1String("mattermost-group")) {
+        if (!session || !channel->team || _manager.isRetiring(session))
+            return;
+        const auto* group = MentionGroupService::instance(*session).groupById(channel->team->id, value);
+        if (group && _userGroups.openMention(*_account, *group))
+            emit mentionGroupRequested();
+        return;
+    }
+    if (url.scheme() != QLatin1String("mattermost-user"))
+        return;
+    if (!session || _manager.isRetiring(session)) {
+        for (const auto& entry : _account->storage()->getAllUsers()) {
+            const auto& user = entry.second;
+            if (user.username.compare(value, Qt::CaseInsensitive) == 0) {
+                emit mentionProfileRequested(accountId(), user.id);
+                break;
+            }
+        }
+        return;
+    }
+    const QPointer<MobileController> guard(this);
+    const QPointer<Backend> transport(session);
+    const auto generation = _navigationGeneration;
+    UserProfileService::instance(*session).ensureUserByUsername(value,
+        [guard, transport, generation](const BackendUser* user) {
+            if (guard && transport && user && guard->_account
+                && guard->_account->backend() == transport.data()
+                && guard->_navigationGeneration == generation
+                && !guard->_manager.isRetiring(transport.data()))
+                emit guard->mentionProfileRequested(guard->accountId(), user->id);
+        });
 }
 
 QObject* MobileController::attachmentService() const
@@ -2267,8 +2338,11 @@ void MobileController::openCollectionWithTerms(int mode, const QString& terms)
 void MobileController::closeCollection()
 {
     cancelPendingNavigation();
-    if (_collection.mode() != MobileCollectionModel::None)
+    if (_collection.mode() != MobileCollectionModel::None) {
+        ++_navigationGeneration;
+        _userGroups.clear();
         _collection.clear();
+    }
 }
 
 void MobileController::activateCollectionEntry(const QString& key)
@@ -3301,13 +3375,21 @@ void MobileController::bindServerUi()
     clearPostActions();
     disconnect(_serverDialogConnection);
     disconnect(_ktalkAvailabilityConnection);
+    disconnect(_mentionGroupsConnection);
     if (_serverUiSession)
         ServerUiService::instance(*_serverUiSession).unregisterEphemeralPostHandler(this);
     _serverUiSession = session;
+    ++_mentionRevision;
+    emit mentionsChanged();
     if (!session) {
         emit ktalkChanged();
         return;
     }
+    _mentionGroupsConnection = connect(&MentionGroupService::instance(*session),
+        &MentionGroupService::groupsChanged, this, [this] {
+            ++_mentionRevision;
+            emit mentionsChanged();
+        });
     auto& ktalk = KTalkService::instance(*session);
     _ktalkAvailabilityConnection = connect(&ktalk, &KTalkService::availabilityChanged,
         this, &MobileController::ktalkChanged);

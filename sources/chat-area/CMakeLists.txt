@@ -51,7 +51,6 @@ if(TARGET matterleast-widgets)
         "${CMAKE_CURRENT_SOURCE_DIR}/post/PostWidgetProfile.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/post/ThreadSummaryWidget.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/post/UserMentionChannelNames.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/post/UserMentionLinkifier.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/post/attachments/AttachedBinaryFile.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/post/attachments/AttachedImageFile.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/post/attachments/AttachedVideoFile.cpp"
