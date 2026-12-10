@@ -146,6 +146,10 @@ PostCreateService::PostCreateService(Backend& sourceBackend)
             ensureScheduledSummary();
         }
     });
+    connect(&backend, &Backend::onAllTeamChannelsPopulated, this, [this] {
+        if (scheduledSummaryWanted_ && !scheduledSummaryLoaded_)
+            ensureScheduledSummary();
+    });
     // Backend already forwards errors from the shared network transport.
     connect(&backend, &Backend::sessionEnding, this, [this] {
         ++scheduledAvailabilityGeneration_;
