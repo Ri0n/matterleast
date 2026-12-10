@@ -466,6 +466,7 @@ signals:
     void serverVersionChanged();
     void scheduledPostsAvailabilityChanged();
     void scheduledPostsChanged();
+    void scheduledSummaryChanged();
     void schedulingDraftChanged();
     void userTyping(const QString& channelId, const QString& parentId, const QString& userId, int lifetimeMs);
     void userPosted(const QString& channelId, const QString& parentId, const QString& userId);
