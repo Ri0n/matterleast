@@ -138,11 +138,11 @@ void ComposerDraftSession::discard()
 }
 
 bool ComposerDraftSession::schedule(PostCreateService& service, BackendChannel& channel, DraftEntry entry,
-    const QList<PendingAttachment>& attachments, qint64 targetMillis, const QJsonObject& metadata,
+    QList<PendingAttachment> attachments, qint64 targetMillis, QJsonObject metadata,
     std::function<void(bool, const QString&)> callback)
 {
-    if (!matches(entry) || entry.channelId != channel.id || !service.scheduledPostsAvailable()
-        || service.isSchedulingDraft(entry.key()))
+    if (!matches(entry) || !_drafts->ownsStorage(channel.storage) || entry.channelId != channel.id
+        || !service.scheduledPostsAvailable() || service.isSchedulingDraft(entry.key()))
         return false;
     const auto previous = snapshot();
     if (previous.updateAt != entry.updateAt
@@ -158,6 +158,9 @@ bool ComposerDraftSession::schedule(PostCreateService& service, BackendChannel& 
     if (!update(entry) || !guard || !drafts || !serviceGuard || !channelGuard || !matches(entry))
         return false;
     const auto submitted = snapshot();
+    if (submitted.message != entry.message || submitted.replyToPostId != entry.replyToPostId
+        || submitted.attachmentPaths != entry.attachmentPaths || submitted.key() != entry.key())
+        return false;
     serviceGuard->schedulePost(*channelGuard, submitted, attachments, targetMillis, metadata,
         [drafts, submitted, callback = std::move(callback)](bool success, const QString& error) {
             if (success && drafts) {
