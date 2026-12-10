@@ -48,8 +48,8 @@ public:
     void setMessage(const QString& message);
     void clear();
     QString selectedText() const;
-    static int bubbleTextWidth(const QFont& font);
-    int bubbleWidthHint() const;
+    static int bubbleTextWidth(const QFont& font, const QPaintDevice* device, int columns);
+    int bubbleWidthHint(int limit) const;
     void clearSelection();
 
 signals:
