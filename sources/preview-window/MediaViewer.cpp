@@ -467,11 +467,13 @@ void MediaViewer::fitOpeningImage()
         return; // Never shrink the existing window or upscale small images.
     const QSize target(qMin(cap.width(), qRound(base.width() * factor)),
                        qMin(cap.height(), qRound(base.height() * factor)));
-    const QPoint center = frameGeometry().center();
+    const bool positionable = isVisible()
+        && !QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
+    const QPoint center = positionable ? frameGeometry().center() : QPoint();
     resize(target);
-    if (isVisible()) {
-        // Grow around the old center where possible, and keep the entire
-        // decorated window on the same screen. Wayland may ignore moves.
+    if (positionable) {
+        // Grow around the old center where possible and keep the decorated
+        // window on the same screen. XDG shell owns top-level placement.
         const QSize frameSize = frameGeometry().size();
         const QPoint topLeft(
             qBound(available.left(), center.x() - frameSize.width() / 2,
