@@ -1216,7 +1216,7 @@ void PostWidget::updateBubbleWidth()
     }
     if (widthChanged || alignmentChanged) {
         ui->postRootLayout->invalidate();
-        ui->horizontalLayout_2->activate();
+        ui->postRootLayout->activate();
         positionHoverActions();
         update();
     }
