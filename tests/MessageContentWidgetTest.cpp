@@ -33,6 +33,7 @@
 #include "Settings.h"
 #include "backend/emoji/EmojiRegistry.h"
 #include "chat-area/post/MessageContentWidget.h"
+#include "chat-area/post/MessageFormatter.h"
 #include "options/MLOptions.h"
 
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
@@ -413,6 +414,19 @@ private slots:
 #endif
 #else
         QSKIP("Markdown code spans need Qt 5.14 or newer");
+#endif
+    }
+
+    void emojiShortcodesRemainLiteralInMarkdownCode()
+    {
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+        QTextDocument document;
+        MessageFormatter::buildMarkdownDocument(document,
+            QStringLiteral("Outside :thinking_face: and `:thinking_face:`\n\n```\n:thinking_face:\n```"));
+        const QString text = document.toPlainText();
+        QCOMPARE(text.count(QStringLiteral(":thinking_face:")), 2);
+#else
+        QSKIP("Markdown requires Qt 5.14 or newer");
 #endif
     }
 

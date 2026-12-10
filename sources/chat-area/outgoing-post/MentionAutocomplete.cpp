@@ -6,6 +6,9 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QSet>
+#include <QTimer>
+#include "backend/CustomEmojiService.h"
+#include "backend/emoji/EmojiRegistry.h"
 #include "backend/Account.h"
 #include "backend/Backend.h"
 #include "backend/Storage.h"
@@ -107,6 +110,11 @@ ComposerAutocomplete::ComposerAutocomplete(Account& account, BackendChannel& cha
         if (_changed)
             _changed();
     });
+    connect(&account.emojiRegistry(), &EmojiRegistry::customEmojiAdded, this, [this](const QString& name) {
+        if (_trigger == QLatin1String(":") && !_query.isEmpty()
+            && name.startsWith(_query, Qt::CaseInsensitive) && _changed)
+            _changed();
+    });
     bindSession();
 }
 
@@ -165,7 +173,13 @@ void ComposerAutocomplete::setQuery(const QString& trigger, const QString& query
         return guard && transport && guard->_channel && guard->session() == transport.data()
             && guard->_generation == generation;
     };
-    if (trigger == QLatin1String("@")) {
+    if (trigger == QLatin1String(":")) {
+        if (query.size() >= 2)
+            QTimer::singleShot(300, this, [guard, valid, transport, query] {
+                if (valid())
+                    CustomEmojiService::instance(*transport).searchEmojis(query);
+            });
+    } else if (trigger == QLatin1String("@")) {
         const QString channelTeamId = _channel->team ? _channel->team->id : QString();
         const QString userChannelId = channelTeamId.isEmpty() ? QString() : _channel->id;
         UserProfileService::instance(*transport).autocompleteUsers(query, channelTeamId,
@@ -211,6 +225,12 @@ QVector<ComposerCompletionCandidate> ComposerAutocomplete::candidates(const QStr
     if (!_channel)
         return {};
     const auto query = trigger == _trigger ? _query : QString();
+    if (trigger == QLatin1String(":") && _account) {
+        QVector<ComposerCompletionCandidate> result;
+        for (const auto& name : _account->emojiRegistry().matchingNames(query, 25))
+            result.append({QStringLiteral(":%1:").arg(name), name + QLatin1Char(':'), {}, {}});
+        return result;
+    }
     if (trigger == QLatin1String("@"))
         return mentionCandidates(query);
     if (trigger == QLatin1String("~"))

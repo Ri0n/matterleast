@@ -12,6 +12,8 @@ This document contains repository-wide workflow rules that are useful to contrib
 
 ## CI and packaging
 
+Native runtime packages recommend Qt-major-matched Adwaita style and Wayland integration (DEB also recommends the GTK platform theme). These are weak runtime dependencies, not SDK requirements or forced theme selection. AppImage remains independent of host Qt style plugins.
+
 Commit/PR CI is primarily a compatibility gate, with these build/test targets:
 
 - Ubuntu 22.04 with distribution Qt 5.15.3.

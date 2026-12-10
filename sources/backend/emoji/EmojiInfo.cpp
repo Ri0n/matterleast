@@ -152,6 +152,29 @@ QVector<Emoji> EmojiInfo::skinToneVariantsByName(const QString& emojiName)
     return variants;
 }
 
+QStringList EmojiInfo::matchingNames(const QString& prefix, int limit)
+{
+    if (prefix.isEmpty() || limit <= 0)
+        return {};
+    // Build a name-only index once. Do not allocate Emoji presentations or
+    // walk the whole catalog for every keystroke.
+    static const QStringList names = [] {
+        QStringList result;
+        for (int category = 0; category < EmojiCategory::COUNT; ++category)
+            for (const auto& emoji : getAllBuiltInEmojis(category, EmojiSkinTone::none))
+                result.append(emoji.name);
+        result.removeDuplicates();
+        std::sort(result.begin(), result.end());
+        return result;
+    }();
+    const QString query = prefix.toLower();
+    QStringList result;
+    auto it = std::lower_bound(names.cbegin(), names.cend(), query);
+    for (; it != names.cend() && it->startsWith(query) && result.size() < limit; ++it)
+        result.append(*it);
+    return result;
+}
+
 QString EmojiInfo::builtInNameForUnicode(const QString& glyph)
 {
     static const QHash<QString, QString> names = [] {

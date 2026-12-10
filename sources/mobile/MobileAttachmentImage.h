@@ -19,6 +19,9 @@ class MobileAttachmentImage : public QQuickPaintedItem
     Q_PROPERTY(bool fullSize READ fullSize WRITE setFullSize NOTIFY fullSizeChanged)
     Q_PROPERTY(bool allowOriginal READ allowOriginal WRITE setAllowOriginal NOTIFY allowOriginalChanged)
     Q_PROPERTY(bool ready READ ready NOTIFY statusChanged)
+    Q_PROPERTY(QSize imageSize READ imageSize NOTIFY statusChanged)
+    Q_PROPERTY(qreal viewScale READ viewScale WRITE setViewScale NOTIFY viewChanged)
+    Q_PROPERTY(QPointF viewOffset READ viewOffset WRITE setViewOffset NOTIFY viewChanged)
     Q_PROPERTY(bool loading READ loading NOTIFY statusChanged)
 public:
     explicit MobileAttachmentImage(QQuickItem* parent = nullptr);
@@ -33,6 +36,11 @@ public:
     bool allowOriginal() const { return _allowOriginal; }
     void setAllowOriginal(bool);
     bool ready() const { return !_image.isNull(); }
+    QSize imageSize() const { return _image.size(); }
+    qreal viewScale() const { return _viewScale; }
+    QPointF viewOffset() const { return _viewOffset; }
+    void setViewScale(qreal value);
+    void setViewOffset(const QPointF& value);
     bool loading() const { return _loading; }
     void paint(QPainter*) override;
 signals:
@@ -42,6 +50,7 @@ signals:
     void fullSizeChanged();
     void allowOriginalChanged();
     void statusChanged();
+    void viewChanged();
 private:
     enum Stage { Original, Preview, Thumbnail, Local };
     void reset();
@@ -52,6 +61,8 @@ private:
     QString _fileId;
     QUrl _localFile;
     QImage _image;
+    qreal _viewScale = 1;
+    QPointF _viewOffset;
     quint64 _generation = 0;
     bool _scheduled = false;
     bool _loading = false;

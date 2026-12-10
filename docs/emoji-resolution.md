@@ -8,6 +8,9 @@ are immutable process-wide data in `EmojiInfo`; runtime custom emoji are
 account-scoped cache entries in `EmojiRegistry`. There is no numeric runtime
 emoji identity.
 
+## Composer completion
+The existing shared composer autocomplete accepts colon-prefixed emoji names. A bounded immutable sorted built-in name index and account-local custom registry supply prefix matches; remote custom search is deferred and fenced by the active query. Tab completes locally even before popup debounce, and the completion range retains adjacent punctuation. Markdown code spans and fenced blocks preserve literal shortcodes instead of resolving or downloading emoji.
+
 ## Lazy custom emoji sources
 
 MatterLeast does not enumerate or eagerly download the server custom-emoji

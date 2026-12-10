@@ -45,6 +45,7 @@ public:
 
     // Canonical built-in name for an exact Unicode grapheme; empty if unknown.
     static QString builtInNameForUnicode(const QString& glyph);
+    static QStringList matchingNames(const QString& prefix, int limit);
 
     static QVector<Emoji> getAllBuiltInEmojis(
         uint32_t category, uint32_t skinTone);

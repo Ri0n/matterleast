@@ -778,10 +778,17 @@ void replaceEmojisInDocument(QTextDocument& document, EmojiRegistry* registry)
     QList<EmojiReplacement> replacements;
 
     for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
+        const auto format = block.blockFormat();
+        if (format.nonBreakableLines() || format.hasProperty(QTextFormat::BlockCodeFence)
+            || format.hasProperty(QTextFormat::BlockCodeLanguage))
+            continue;
         const QString blockText = block.text();
         QRegularExpressionMatchIterator matches = emojiExpression.globalMatch(blockText);
         while (matches.hasNext()) {
             const QRegularExpressionMatch match = matches.next();
+            if (rangeAlreadyFormattedAsLinkOrCode(document, block.position() + int(match.capturedStart()),
+                                                  int(match.capturedLength())))
+                continue;
             const auto emoji = registry
                 ? registry->resolveByName(match.captured(1))
                 : EmojiInfo::resolveBuiltInByName(match.captured(1));

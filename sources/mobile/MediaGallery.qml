@@ -62,7 +62,7 @@ Popup {
             anchors.bottom: parent.bottom
             anchors.top: toolbar.bottom
             clip: true
-            interactive: gallery.files.length > 1
+            interactive: gallery.files.length > 1 && !(currentItem && currentItem.imageGestureActive)
             Repeater {
                 model: gallery.files.length
                 delegate: Item {
@@ -70,6 +70,7 @@ Popup {
                     required property int index
                     readonly property var file: gallery.files[index]
                     readonly property var transfer: pageLoader.item ? pageLoader.item.transferSource : null
+                    readonly property bool imageGestureActive: !!pageLoader.item && !!pageLoader.item.imageGestureActive
                     Loader {
                         id: pageLoader
                         anchors.fill: parent
@@ -80,14 +81,86 @@ Popup {
                     Component {
                         id: imagePage
                         Item {
+                            id: imageViewport
+                            clip: true
                             property var transferSource: null
+                            property real zoom: 1
+                            property point offset: Qt.point(0, 0)
+                            readonly property bool imageGestureActive: pinch.active || zoom > 1.01
+                            function boundOffset(value, factor) {
+                                const size = fullImage.imageSize
+                                const fit = size.width > 0 && size.height > 0
+                                    ? Math.min(width / size.width, height / size.height) : 1
+                                const limitX = Math.max(0, (size.width * fit * factor - width) / 2)
+                                const limitY = Math.max(0, (size.height * fit * factor - height) / 2)
+                                return Qt.point(Math.max(-limitX, Math.min(limitX, value.x)),
+                                                Math.max(-limitY, Math.min(limitY, value.y)))
+                            }
+                            function resetZoom() {
+                                zoom = 1
+                                offset = Qt.point(0, 0)
+                            }
+                            onWidthChanged: offset = boundOffset(offset, zoom)
+                            onHeightChanged: offset = boundOffset(offset, zoom)
                             MobileAttachmentImage {
                                 id: fullImage
                                 anchors.fill: parent
+                                viewScale: imageViewport.zoom
+                                viewOffset: imageViewport.offset
                                 service: gallery.service
                                 fileId: page.file ? page.file.id : ""
                                 allowOriginal: !!page.file && page.file.allowOriginal
                                 fullSize: true
+                            }
+                            PinchHandler {
+                                id: pinch
+                                target: null
+                                enabled: fullImage.ready
+                                minimumPointCount: 2
+                                maximumPointCount: 2
+                                rotationAxis.enabled: false
+                                grabPermissions: PointerHandler.CanTakeOverFromAnything
+                                    | PointerHandler.ApprovesTakeOverByAnything
+                                property real startZoom: 1
+                                property point startOffset: Qt.point(0, 0)
+                                property point startCenter: Qt.point(0, 0)
+                                onActiveChanged: {
+                                    if (active) {
+                                        startZoom = imageViewport.zoom
+                                        startOffset = imageViewport.offset
+                                        startCenter = centroid.position
+                                    } else if (imageViewport.zoom < 1.01) {
+                                        imageViewport.resetZoom()
+                                    }
+                                }
+                                function applyPinch() {
+                                    if (!active) return
+                                    const next = Math.max(1, Math.min(5, startZoom * activeScale))
+                                    const ratio = next / startZoom
+                                    const cx = imageViewport.width / 2
+                                    const cy = imageViewport.height / 2
+                                    imageViewport.zoom = next
+                                    imageViewport.offset = imageViewport.boundOffset(Qt.point(
+                                        centroid.position.x - cx - (startCenter.x - cx - startOffset.x) * ratio,
+                                        centroid.position.y - cy - (startCenter.y - cy - startOffset.y) * ratio), next)
+                                }
+                                onActiveScaleChanged: applyPinch()
+                                onActiveTranslationChanged: applyPinch()
+                            }
+                            DragHandler {
+                                target: null
+                                enabled: fullImage.ready && imageViewport.zoom > 1.01 && !pinch.active
+                                maximumPointCount: 1
+                                property point startOffset
+                                onActiveChanged: if (active) startOffset = imageViewport.offset
+                                onActiveTranslationChanged: if (active)
+                                    imageViewport.offset = imageViewport.boundOffset(Qt.point(
+                                        startOffset.x + activeTranslation.x,
+                                        startOffset.y + activeTranslation.y), imageViewport.zoom)
+                            }
+                            TapHandler {
+                                enabled: fullImage.ready
+                                onDoubleTapped: imageViewport.resetZoom()
                             }
                             Label {
                                 anchors.centerIn: parent

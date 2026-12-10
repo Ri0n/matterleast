@@ -274,9 +274,11 @@ void ChatArea::setupComposerUi()
     auto* autocomplete = new ComposerAutocomplete(account_, channel, teamContextId(),
         [editor] { editor->refreshCompletions(); }, editor);
     QVector<InteractiveTextEdit::CompletionRule> rules;
-    for (const auto& trigger : {QStringLiteral("@"), QStringLiteral("~")}) {
+    for (const auto& trigger : {QStringLiteral("@"), QStringLiteral("~"), QStringLiteral(":")}) {
         InteractiveTextEdit::CompletionRule rule;
         rule.prefix = trigger;
+        if (trigger == QLatin1String(":"))
+            rule.appendSpace = false;
         rule.queryChanged = [autocomplete, trigger](const QString& query) {
             autocomplete->setQuery(trigger, query);
         };

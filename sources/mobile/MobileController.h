@@ -140,6 +140,8 @@ public:
     int sidebarTeamCount() const;
     int sidebarTeamPosition() const;
     Q_INVOKABLE bool switchSidebarTeam(bool forward);
+    Q_INVOKABLE QVariantList sidebarTeamChoices() const;
+    Q_INVOKABLE bool selectSidebarTeam(const QString& account, const QString& team);
     Q_INVOKABLE QVariantMap sidebarTeamTarget() const;
     QAbstractItemModel* collection() { return &_collection; }
     QAbstractItemModel* directory() { return &_directory; }
