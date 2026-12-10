@@ -1177,6 +1177,27 @@ bool MobileController::switchSidebarTeam(bool forward)
     if (index < 0)
         return false;
     const auto target = keys.at(index);
+    return selectSidebarTeam(target.first, target.second);
+}
+
+QVariantList MobileController::sidebarTeamChoices() const
+{
+    QVariantList result;
+    for (const auto& key : sidebarTeamKeys()) {
+        result.append(QVariantMap{{"account", key.first}, {"team", key.second},
+            {"title", sidebarTeamTitleForKey(key)}, {"selected", key == _sidebarProxy.selectedTeam()}});
+    }
+    return result;
+}
+
+bool MobileController::selectSidebarTeam(const QString& account, const QString& team)
+{
+    if (!_account || _channel || _collection.mode() != MobileCollectionModel::None
+        || _queueMode != 0 || busy() || voiceBusy() || importingFiles())
+        return false;
+    const MobileSidebarProxy::TeamKey target{account, team};
+    if (!sidebarTeamKeys().contains(target) || target == _sidebarProxy.selectedTeam())
+        return false;
     saveHistoryLocation();
     if (target.first != accountId() && !bindVisibleAccount(target.first))
         return false;
