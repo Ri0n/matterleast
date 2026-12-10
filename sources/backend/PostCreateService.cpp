@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include <QDebug>
+#include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkReply>
@@ -125,6 +126,31 @@ PostCreateService::PostCreateService(Backend& sourceBackend)
     , httpConnector(sourceBackend.httpTransport())
 {
     // Backend already forwards errors from the shared network transport.
+}
+
+void PostCreateService::remindPost(const QString& postId, qint64 targetSeconds,
+                                   MutationCallback callback)
+{
+    const auto* user = backend.getStorage().loginUser;
+    if (!backend.loggedIn() || !user || postId.isEmpty()
+        || targetSeconds <= QDateTime::currentSecsSinceEpoch()) {
+        if (callback) callback(false, QObject::tr("Invalid reminder time or disconnected account."));
+        return;
+    }
+    const NetworkRequest request(backend.networkSession(),
+        QStringLiteral("users/%1/posts/%2/reminder").arg(user->id, postId));
+    const QJsonObject payload{{QStringLiteral("target_time"), double(targetSeconds)}};
+    httpConnector.post(request, QByteArrayCreator(payload), HttpResponseCallback(
+        [callback = std::move(callback)](QVariant status, QByteArray response, const QNetworkReply& reply) {
+            const int code = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const bool ok = status.toInt() == QNetworkReply::NoError && code >= 200 && code < 300;
+            QString error;
+            if (!ok) {
+                error = QJsonDocument::fromJson(response).object().value(QStringLiteral("message")).toString();
+                if (error.isEmpty()) error = QObject::tr("Could not set reminder: %1").arg(reply.errorString());
+            }
+            if (callback) callback(ok, error);
+        }));
 }
 
 void PostCreateService::createPost(BackendChannel& channel,
