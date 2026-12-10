@@ -1,6 +1,13 @@
 #include <QApplication>
+#include <QClipboard>
+#include <QCursor>
+#include <QScreen>
 #include <QImage>
+#include <QFile>
+#include <QHash>
+#include <QTemporaryDir>
 #include <QLabel>
+#include <QKeySequence>
 #include <QToolButton>
 #include <QWheelEvent>
 #include <QtTest>
@@ -12,6 +19,12 @@ class TestSource final : public MediaNavigationSource
 {
 public:
     void start() override { publish(); }
+    bool saveAs(QWidget*) override { ++saves; return true; }
+    void complete()
+    {
+        loading = false;
+        publish();
+    }
     void adjacent(int direction) override
     {
         index = qBound(0, index + direction, 2);
@@ -24,12 +37,25 @@ public:
         view.name = view.key + QStringLiteral(".png");
         view.index = index + 1;
         view.total = 3;
-        view.revision = 1;
-        view.image = QImage(1200, 600, QImage::Format_RGB32);
-        view.image.fill(Qt::white);
+        view.revision = loading ? 1 : 2;
+        view.state = loading ? State::Loading : State::Ready;
+        view.imageSize = metadataSize;
+        view.path = savedPaths.value(index);
+        if (!loading) {
+            const QSize imageSize = varyingSizes
+                ? (index == 0 ? QSize(80, 50) : index == 1 ? QSize(1200, 600) : QSize(1800, 1400))
+                : QSize(1200, 600);
+            view.image = QImage(imageSize, QImage::Format_RGB32);
+            view.image.fill(Qt::white);
+        }
         emit changed(view);
     }
     int index = 1;
+    int saves = 0;
+    bool loading = false;
+    bool varyingSizes = false;
+    QSize metadataSize;
+    QHash<int, QString> savedPaths;
 };
 }
 
@@ -37,6 +63,188 @@ class FilePreviewTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void openingImageGrowsWithoutChangingAspectRatio()
+    {
+        struct Restore {
+            ~Restore() { MediaViewer::setSizePersistence({}, {}); }
+        } restore;
+        const QSize base(240, 180);
+        MediaViewer::setSizePersistence([base] { return base; }, {});
+        QImage small(80, 50, QImage::Format_RGB32);
+        MediaViewer smallViewer(small);
+        QCOMPARE(smallViewer.size(), base);
+        QImage large(1600, 1200, QImage::Format_RGB32);
+        MediaViewer largeViewer(large);
+        const QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
+        if (!screen)
+            screen = QGuiApplication::primaryScreen();
+        QVERIFY(screen);
+        const QSize work = screen->availableGeometry().size();
+        const QSize cap(int(work.width() * 0.75), int(work.height() * 0.75));
+        if (cap.width() > base.width() && cap.height() > base.height()) {
+            QVERIFY(largeViewer.width() > base.width());
+            QVERIFY(largeViewer.height() > base.height());
+            QVERIFY(largeViewer.width() <= cap.width());
+            QVERIFY(largeViewer.height() <= cap.height());
+            QVERIFY(qAbs(qreal(largeViewer.width()) / largeViewer.height()
+                         - qreal(base.width()) / base.height()) < 0.02);
+        }
+    }
+
+    void knownImageDimensionsFitBeforeFirstShow()
+    {
+        MediaViewer viewer({}, QString());
+        auto* source = new TestSource;
+        source->loading = true;
+        source->metadataSize = QSize(2400, 1600);
+        viewer.setNavigationSource(source);
+        QVERIFY(!viewer.isVisible());
+        const QSize initial = viewer.size();
+        QVERIFY(initial.width() >= 680);
+        const QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
+        if (!screen)
+            screen = QGuiApplication::primaryScreen();
+        QVERIFY(screen);
+        const QSize cap = screen->availableGeometry().size() * 0.75;
+        if (cap.width() > 680 && cap.height() > 360)
+            QVERIFY(initial.width() > 680 && initial.height() > 360);
+        viewer.show();
+        QApplication::processEvents();
+        const QSize shown = viewer.size();
+        source->complete();
+        QCOMPARE(viewer.size(), shown);
+    }
+
+    void firstGalleryImageOnlyMayResize()
+    {
+        MediaViewer viewer({}, QString());
+        auto* source = new TestSource;
+        source->loading = true;
+        source->varyingSizes = true;
+        viewer.setNavigationSource(source);
+        viewer.show();
+        QApplication::processEvents();
+        const QSize base = viewer.size();
+        source->complete();
+        QApplication::processEvents();
+        const QSize initial = viewer.size();
+        QVERIFY(initial.width() >= base.width() && initial.height() >= base.height());
+        if (initial != base) {
+            QVERIFY(qAbs(qreal(initial.width()) / initial.height()
+                         - qreal(base.width()) / base.height()) < 0.02);
+        }
+        auto* next = viewer.findChild<QToolButton*>(QStringLiteral("mediaNext"));
+        auto* previous = viewer.findChild<QToolButton*>(QStringLiteral("mediaPrevious"));
+        QVERIFY(next && previous);
+        next->click();
+        QCOMPARE(viewer.size(), initial);
+        previous->click();
+        previous->click();
+        QCOMPARE(viewer.size(), initial);
+    }
+
+    void pendingOpeningFitRespectsUserResizeAndNavigation()
+    {
+        MediaViewer viewer({}, QString());
+        auto* source = new TestSource;
+        source->loading = true;
+        viewer.setNavigationSource(source);
+        viewer.show();
+        QApplication::processEvents();
+        viewer.resize(viewer.width() + 30, viewer.height() + 20);
+        QApplication::processEvents();
+        const QSize manual = viewer.size();
+        source->complete();
+        QCOMPARE(viewer.size(), manual);
+
+        auto* pending = new TestSource;
+        pending->loading = true;
+        viewer.setNavigationSource(pending);
+        auto* next = viewer.findChild<QToolButton*>(QStringLiteral("mediaNext"));
+        QVERIFY(next && next->isEnabled());
+        const QSize beforeNavigation = viewer.size();
+        next->click();
+        pending->complete();
+        QCOMPARE(viewer.size(), beforeNavigation);
+    }
+
+    void shortcutsUseExistingActionsWithToolbarFocus()
+    {
+        MediaViewer viewer({}, QString());
+        auto* source = new TestSource;
+        viewer.setNavigationSource(source);
+        viewer.show();
+        viewer.activateWindow();
+        auto* copy = viewer.findChild<QToolButton*>(QStringLiteral("mediaCopy"));
+        QVERIFY(copy && copy->isEnabled());
+        copy->setFocus();
+        QTRY_VERIFY(viewer.isActiveWindow());
+        QGuiApplication::clipboard()->clear();
+        const int copyKey = QKeySequence(QKeySequence::Copy)[0]
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+            .toCombined()
+#endif
+            ;
+        const int saveKey = QKeySequence(QKeySequence::Save)[0]
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+            .toCombined()
+#endif
+            ;
+        QTest::keyClick(copy, Qt::Key(copyKey & ~int(Qt::KeyboardModifierMask)),
+                       Qt::KeyboardModifiers(copyKey & int(Qt::KeyboardModifierMask)));
+        QCOMPARE(QGuiApplication::clipboard()->image().size(), QSize(1200, 600));
+        QTest::keyClick(copy, Qt::Key(saveKey & ~int(Qt::KeyboardModifierMask)),
+                       Qt::KeyboardModifiers(saveKey & int(Qt::KeyboardModifierMask)));
+        QCOMPARE(source->saves, 1);
+        QTest::keyClick(copy, Qt::Key_R, Qt::ControlModifier);
+        QTest::keyClick(copy, Qt::Key(copyKey & ~int(Qt::KeyboardModifierMask)),
+                       Qt::KeyboardModifiers(copyKey & int(Qt::KeyboardModifierMask)));
+        QCOMPARE(QGuiApplication::clipboard()->image().size(), QSize(600, 1200));
+    }
+
+    void savedFileReplacesToolbarSaveWithoutChangingClipboard()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(QStringLiteral("1.png"));
+        MediaViewer viewer({}, QString());
+        auto* source = new TestSource;
+        viewer.setNavigationSource(source);
+        viewer.show();
+        QApplication::processEvents();
+        auto* button = viewer.findChild<QToolButton*>(QStringLiteral("mediaSave"));
+        auto* next = viewer.findChild<QToolButton*>(QStringLiteral("mediaNext"));
+        auto* previous = viewer.findChild<QToolButton*>(QStringLiteral("mediaPrevious"));
+        QVERIFY(button && next && previous);
+        const QString saveLabel = button->accessibleName();
+        QGuiApplication::clipboard()->setText(QStringLiteral("unchanged"));
+        button->click();
+        QCOMPARE(source->saves, 1);
+        QCOMPARE(button->accessibleName(), saveLabel);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        source->savedPaths.insert(1, path);
+        source->publish();
+        QCOMPARE(button->accessibleName(), MediaViewer::tr("Show in file manager"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("unchanged"));
+
+        // An asynchronous save of the old selection must not affect the next.
+        next->click();
+        QCOMPARE(button->accessibleName(), saveLabel);
+        source->publish();
+        QCOMPARE(button->accessibleName(), saveLabel);
+        previous->click();
+        QCOMPARE(button->accessibleName(), MediaViewer::tr("Show in file manager"));
+
+        // A removed destination falls back to saving, not a stale reveal.
+        QVERIFY(QFile::remove(path));
+        button->click();
+        QCOMPARE(source->saves, 2);
+        QCOMPARE(button->accessibleName(), saveLabel);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("unchanged"));
+    }
+
     void fitZoomAndNavigation()
     {
         MediaViewer viewer({}, QString());

@@ -36,6 +36,7 @@ public:
     struct View {
         QString                                                    key, name, path, error;
         QImage                                                     image;
+        QSize                                                      imageSize; // Optional original dimensions before decode.
         quint64                                                    revision = 0, index = 0, total = 0;
         int                                                        progressPercent = -1; // Unknown/indeterminate.
         State                                                      state      = State::Ready;
@@ -124,10 +125,12 @@ private:
     void    updatePanCursor();
     bool    showAdjacentImage(int step);
     void    setImage(const QImage &image, const QString &fileName);
+    void    fitOpeningImage(const QSize &imageSize);
     void    saveWindowSize() const;
     void    bringToFront();
     QString currentFilePath() const;
     void    showInFolder();
+    void    updateSaveButton();
     void    saveImageAs();
     void    zoomBy(qreal factor);
     void    resetTemporaryZoom();
@@ -154,6 +157,7 @@ private:
     bool                            suppressPlaybackRelease_ = false;
     QString                         currentKey_;
     quint64                         currentRevision_   = 0;
+    QSize                           openingFitSize_; // Valid only for the explicitly opened image.
     bool                            navigationPending_ = false;
     bool                            quietLoading_ = false;
     bool                            temporaryZoom_     = false;

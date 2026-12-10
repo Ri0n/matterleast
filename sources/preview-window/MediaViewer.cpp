@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "MediaViewer.h"
+#include "chat-area/post/attachments/AttachmentPresentation.h"
 #include <QDesktopServices>
 #include <QUrl>
 
@@ -43,6 +44,7 @@
 #include <QVBoxLayout>
 #include <QWheelEvent>
 #include <QWindow>
+#include <QtMath>
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -61,6 +63,7 @@ bool insideVisibleWidget(const QWidget *widget, const QPoint &global)
 
 constexpr int   Margin   = 16;
 constexpr qreal ZoomStep = 1.2;
+constexpr qreal OpeningScreenFraction = 0.75;
 
 MediaViewer::SizeLoader imageViewerSizeLoader;
 MediaViewer::SizeSaver  imageViewerSizeSaver;
@@ -282,6 +285,10 @@ void MediaViewer::showImage(const QImage &image, const QString &fileName, MediaN
     if (MediaViewer *viewer = currentMediaViewer()) {
         viewer->setImage(image, fileName);
         viewer->setNavigationSource(source);
+        if (!source && !fullscreen) {
+            viewer->openingFitSize_ = viewer->size();
+            viewer->fitOpeningImage(image.size());
+        }
         if (fullscreen)
             viewer->showFullScreen();
         viewer->bringToFront();
@@ -313,8 +320,8 @@ MediaViewer::MediaViewer(const QImage &image, const QString &fileName, QWidget *
     if (!screen)
         screen = QGuiApplication::primaryScreen();
     const QSize available = screen ? screen->availableGeometry().size() : QSize(1024, 768);
-    const QSize cap(qMax(minimumWidth(), qRound(available.width() * 0.90)),
-                    qMax(minimumHeight(), qRound(available.height() * 0.90)));
+    const QSize cap(qMax(minimumWidth(), qRound(available.width() * OpeningScreenFraction)),
+                    qMax(minimumHeight(), qRound(available.height() * OpeningScreenFraction)));
     QSize       windowSize(qBound(minimumWidth(), image_.width() + 2 * Margin, cap.width()),
                            qBound(minimumHeight(), image_.height() + 2 * Margin, cap.height()));
     if (imageViewerSizeLoader) {
@@ -325,6 +332,10 @@ MediaViewer::MediaViewer(const QImage &image, const QString &fileName, QWidget *
     resize(windowSize.expandedTo(minimumSize()));
 
     setImage(image, fileName);
+    if (!image_.isNull()) {
+        openingFitSize_ = size();
+        fitOpeningImage(image.size());
+    }
 
     if (auto *app = QCoreApplication::instance())
         connect(app, &QCoreApplication::aboutToQuit, this, &MediaViewer::saveWindowSize);
@@ -351,6 +362,9 @@ void MediaViewer::setImage(const QImage &image, const QString &fileName)
     currentFilePath_ = fileInfo.isAbsolute() ? fileInfo.absoluteFilePath() : QString();
     setWindowTitle(currentFileName_.isEmpty() ? tr("Image") : currentFileName_);
     resetTemporaryZoom();
+    for (const auto name : { "mediaCopy", "mediaRotate" })
+        controls_->findChild<QToolButton *>(name)->setEnabled(!image_.isNull());
+    updateSaveButton();
     update();
 }
 
@@ -360,6 +374,7 @@ void MediaViewer::setNavigationSource(MediaNavigationSource *source)
         return;
     navigationPending_ = false;
     quietLoading_ = false;
+    openingFitSize_ = {};
     delete navigationSource_.data();
     navigationSource_ = source;
     currentKey_.clear();
@@ -415,6 +430,9 @@ void MediaViewer::setNavigationSource(MediaNavigationSource *source)
         setMinimumSize(680, 360);
         resize(size().expandedTo(minimumSize()));
         controls_->setGeometry(0, 0, width(), controls_->sizeHint().height());
+        // The explicitly opened attachment may be decoded asynchronously.
+        // Retain the initial geometry, not the sizes of later gallery items.
+        openingFitSize_ = size();
         applyFilter();
         source->start();
     }
@@ -429,6 +447,54 @@ QRect MediaViewer::contentRect() const
     if (controls_ && !controls_->isHidden() && !isFullScreen())
         area.setTop(controls_->height());
     return area;
+}
+
+void MediaViewer::fitOpeningImage(const QSize &imageSize)
+{
+    if (!openingFitSize_.isValid() || imageSize.isEmpty())
+        return;
+    const QSize base = std::exchange(openingFitSize_, QSize());
+    // A manual resize or a window-state change while decoding takes priority.
+    if (size() != base || isFullScreen() || isMaximized() || isMinimized())
+        return;
+
+    // Once mapped, XDG shell does not let us move the window back inside the
+    // work area. Prefer known attachment dimensions before showing it; if
+    // unavailable, retain the initial geometry on Wayland.
+    const bool wayland = QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
+    if (isVisible() && wayland)
+        return;
+    const QScreen *screen = isVisible() && windowHandle() ? windowHandle()->screen()
+                                                          : QGuiApplication::screenAt(QCursor::pos());
+    if (!screen)
+        screen = QGuiApplication::primaryScreen();
+    const QRect available = screen ? screen->availableGeometry() : QRect(0, 0, 1024, 768);
+    const QSize cap(qFloor(available.width() * OpeningScreenFraction),
+                    qFloor(available.height() * OpeningScreenFraction));
+    const QSize chrome = base - contentRect().size() + QSize(2 * Margin, 2 * Margin);
+    const qreal needed = qMax((qreal(imageSize.width()) + chrome.width()) / base.width(),
+                              (qreal(imageSize.height()) + chrome.height()) / base.height());
+    const qreal allowed = qMin(qreal(cap.width()) / base.width(),
+                               qreal(cap.height()) / base.height());
+    const qreal factor = qMin(needed, allowed);
+    if (factor <= 1.0)
+        return; // Never shrink the existing window or upscale small images.
+    const QSize target(qMin(cap.width(), qRound(base.width() * factor)),
+                       qMin(cap.height(), qRound(base.height() * factor)));
+    const bool positionable = isVisible() && !wayland;
+    const QPoint center = positionable ? frameGeometry().center() : QPoint();
+    resize(target);
+    if (positionable) {
+        // Grow around the old center where possible and keep the decorated
+        // window on the same screen. XDG shell owns top-level placement.
+        const QSize frameSize = frameGeometry().size();
+        const QPoint topLeft(
+            qBound(available.left(), center.x() - frameSize.width() / 2,
+                   qMax(available.left(), available.right() - frameSize.width() + 1)),
+            qBound(available.top(), center.y() - frameSize.height() / 2,
+                   qMax(available.top(), available.bottom() - frameSize.height() + 1)));
+        move(pos() + topLeft - frameGeometry().topLeft());
+    }
 }
 
 void MediaViewer::setupControls()
@@ -525,15 +591,41 @@ void MediaViewer::setupControls()
         update();
     });
     rotate->setIcon(QIcon::fromTheme(QStringLiteral("object-rotate-right"), rotateClockwiseIcon(palette())));
-    actionButton("mediaCopy", tr("Copy image"), { "edit-copy" }, QStyle::SP_FileIcon, [this] {
+    auto *copy = actionButton("mediaCopy", tr("Copy image"), { "edit-copy" }, QStyle::SP_FileIcon, [this] {
         if (!image_.isNull())
             QGuiApplication::clipboard()->setImage(image_);
     });
     actionButton("mediaSave", tr("Save as…"), { "document-save-as", "document-save" },
-                 QStyle::SP_DialogSaveButton, [this] { saveImageAs(); });
+                 QStyle::SP_DialogSaveButton, [this] {
+        if (currentFilePath().isEmpty()) {
+            updateSaveButton();
+            saveImageAs();
+        } else {
+            showInFolder();
+        }
+    });
     auto *full = actionButton("mediaFullscreen", tr("Full screen"), { "view-fullscreen" },
                               QStyle::SP_TitleBarMaxButton, [this] { toggleFullscreen(); });
     full->setIcon(QIcon::fromTheme(QStringLiteral("view-fullscreen"), fullscreenArrowsIcon(palette(), false)));
+    // Window-scoped shortcuts also work when focus is in the toolbar or the
+    // video controls. Route them through the existing actions and enablement.
+    const auto shortcutFor = [this](QToolButton *button, const QKeySequence &sequence) {
+        auto *shortcut = new QShortcut(sequence, this);
+        shortcut->setContext(Qt::WindowShortcut);
+        shortcut->setAutoRepeat(false);
+        connect(shortcut, &QShortcut::activated, button, &QToolButton::click);
+        button->setToolTip(button->toolTip() + QStringLiteral(" (%1)").arg(sequence.toString(QKeySequence::NativeText)));
+    };
+    shortcutFor(copy, QKeySequence(QKeySequence::Copy));
+    // Ctrl+S remains Save As even when the toolbar slot reveals a saved file.
+    auto *saveShortcut = new QShortcut(QKeySequence(QKeySequence::Save), this);
+    saveShortcut->setAutoRepeat(false);
+    connect(saveShortcut, &QShortcut::activated, this, &MediaViewer::saveImageAs);
+    shortcutFor(rotate, QKeySequence(Qt::CTRL | Qt::Key_R));
+    full->setToolTip(full->toolTip() + QStringLiteral(" (F11)"));
+    auto *closeWindow = new QShortcut(QKeySequence(QKeySequence::Close), this);
+    closeWindow->setAutoRepeat(false);
+    connect(closeWindow, &QShortcut::activated, this, &QWidget::close);
     controls_->hide();
     trackActivityWidget(controls_);
     fullscreenIdleTimer_ = new QTimer(this);
@@ -854,6 +946,8 @@ void MediaViewer::applyFilter(bool persist)
 {
     if (!navigationSource_)
         return;
+    if (persist)
+        openingFitSize_ = {}; // User changed the selection/filter while loading.
     MediaFilter filter;
     filter.types        = 0;
     filter.availability = 0;
@@ -871,6 +965,8 @@ void MediaViewer::applyView(const MediaNavigationSource::View &view)
 {
     navigationPending_ = view.navigating;
     const bool mediaChanged = currentKey_ != view.key;
+    if (mediaChanged && !currentKey_.isEmpty())
+        openingFitSize_ = {};
     if (mediaChanged) {
         if (video_) {
             releaseVideo();
@@ -888,8 +984,18 @@ void MediaViewer::applyView(const MediaNavigationSource::View &view)
         setImage(view.image, view.name);
         currentRevision_ = view.revision;
     }
+    if (view.video || view.state == MediaNavigationSource::State::Empty) {
+        openingFitSize_ = {};
+    } else if (!view.imageSize.isEmpty()) {
+        // Loading is published synchronously by the attachment source before
+        // the new window is shown; no decode or extra request is needed.
+        fitOpeningImage(view.imageSize);
+    } else if (view.state == MediaNavigationSource::State::Ready && !image_.isNull()) {
+        fitOpeningImage(image_.size());
+    }
     currentFileName_ = view.name;
     currentFilePath_ = view.path;
+    updateSaveButton();
     setWindowTitle(view.name.isEmpty() ? tr("Media") : view.name);
     position_->setText(QStringLiteral("%1 / %2").arg(view.index).arg(view.total));
     const bool loading = view.state == MediaNavigationSource::State::Loading;
@@ -962,18 +1068,38 @@ void MediaViewer::bringToFront()
         window->requestActivate();
 }
 
-QString MediaViewer::currentFilePath() const { return currentFilePath_; }
+QString MediaViewer::currentFilePath() const
+{
+    return !currentFilePath_.isEmpty() && QFileInfo(currentFilePath_).isFile()
+        ? currentFilePath_ : QString();
+}
+
+void MediaViewer::updateSaveButton()
+{
+    auto *button = controls_->findChild<QToolButton *>(QStringLiteral("mediaSave"));
+    if (!button)
+        return;
+    const bool reveal = !currentFilePath().isEmpty();
+    const QString label = reveal ? tr("Show in file manager") : tr("Save as…");
+    button->setIcon(reveal ? style()->standardIcon(QStyle::SP_DirOpenIcon)
+                           : themedIcon({ "document-save-as", "document-save" }, style(), QStyle::SP_DialogSaveButton));
+    button->setToolTip(reveal ? label : label + QStringLiteral(" (%1)")
+        .arg(QKeySequence(QKeySequence::Save).toString(QKeySequence::NativeText)));
+    button->setAccessibleName(label);
+    button->setEnabled(reveal || !image_.isNull() || (navigationSource_ && !currentKey_.isEmpty()));
+}
 
 void MediaViewer::showInFolder()
 {
-    const QString path = currentFilePath();
-    if (!path.isEmpty())
-        QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
+    Mattermost::AttachmentPresentation::revealFile(currentFilePath());
+    updateSaveButton();
 }
 
 void MediaViewer::saveImageAs()
 {
     if (navigationSource_ && navigationSource_->saveAs(this))
+        return;
+    if (image_.isNull())
         return;
     QString currentName = currentFileName_.isEmpty() ? QStringLiteral("image.png") : currentFileName_;
     if (QFileInfo(currentName).suffix().isEmpty())
@@ -1005,6 +1131,8 @@ void MediaViewer::saveImageAs()
         QMessageBox::warning(this, tr("Error"), tr("Could not save the image."));
         return;
     }
+    currentFilePath_ = QFileInfo(path).absoluteFilePath();
+    updateSaveButton();
     if (imageViewerSavePathSaver)
         imageViewerSavePathSaver(path);
 }
@@ -1014,9 +1142,9 @@ void MediaViewer::contextMenuEvent(QContextMenuEvent *event)
     QMenu menu(this);
 
     const QString filePath     = currentFilePath();
-    auto         *showInFolder = menu.addAction(tr("Show in folder"));
+    auto         *showInFolder = menu.addAction(tr("Show in file manager"));
     showInFolder->setObjectName(QStringLiteral("imageViewerShowInFolder"));
-    showInFolder->setEnabled(!filePath.isEmpty() && QFileInfo(filePath).dir().exists());
+    showInFolder->setEnabled(!filePath.isEmpty());
     connect(showInFolder, &QAction::triggered, this, &MediaViewer::showInFolder);
 
     auto *copyImage = menu.addAction(tr("Copy image"));
@@ -1026,6 +1154,7 @@ void MediaViewer::contextMenuEvent(QContextMenuEvent *event)
 
     auto *saveAs = menu.addAction(tr("Save as..."));
     saveAs->setObjectName(QStringLiteral("imageViewerSaveAs"));
+    saveAs->setEnabled(!image_.isNull() || (navigationSource_ && !currentKey_.isEmpty()));
     connect(saveAs, &QAction::triggered, this, &MediaViewer::saveImageAs);
 
     menu.exec(event->globalPos());
@@ -1036,6 +1165,7 @@ bool MediaViewer::showAdjacentImage(int step)
 {
     if (!navigationSource_ || step == 0)
         return false;
+    openingFitSize_ = {}; // Even queued navigation must not resize the window.
     if (navigationPending_)
         return navigationSource_->enqueueAdjacent(step);
     navigationPending_ = true;
@@ -1267,6 +1397,8 @@ void MediaViewer::closeEvent(QCloseEvent *event)
 void MediaViewer::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
+    if (openingFitSize_.isValid() && event->size() != openingFitSize_)
+        openingFitSize_ = {};
     if (controls_)
         controls_->setGeometry(0, 0, width(), controls_->sizeHint().height());
     if (video_) {
@@ -1286,7 +1418,10 @@ void MediaViewer::moveEvent(QMoveEvent *event)
 void MediaViewer::changeEvent(QEvent *event)
 {
     QWidget::changeEvent(event);
+    if (event->type() == QEvent::ActivationChange && isActiveWindow() && controls_)
+        updateSaveButton();
     if (event->type() == QEvent::WindowStateChange) {
+        openingFitSize_ = {};
         resetTemporaryZoom();
         updateFullscreenUi();
     }

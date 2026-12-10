@@ -524,6 +524,14 @@ public:
         };
         connect(&service, &AttachmentService::accountDataCleared, this, closeViewer);
         connect(&service, &QObject::destroyed, this, closeViewer);
+        connect(&service, &AttachmentService::localFileSaved, this, [this](const QString& fileId) {
+            if (!service_ || view_.key != fileId) return;
+            const QString path = service_->localFilePath(fileId);
+            if (view_.path == path) return;
+            view_.path = path;
+            // A path update is not a new decoded image or selection.
+            emit changed(view_);
+        });
     }
 
     void start() override
@@ -634,6 +642,7 @@ private:
         view_.total = visible_.size();
         view_.revision = generation;
         view_.path = service_->localFilePath(file.id);
+        view_.imageSize = file.imageSize;
         const QPointer<AttachmentGallerySource> guard(this);
         const QPointer<AttachmentService> service(service_);
 #if BUILD_MULTIMEDIA

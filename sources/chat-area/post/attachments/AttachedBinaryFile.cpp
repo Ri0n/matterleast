@@ -29,7 +29,6 @@
 #include <QStandardPaths>
 #include <QClipboard>
 #include <QGuiApplication>
-#include <QProcess>
 #include <QStyle>
 #include <QToolButton>
 #include <QHBoxLayout>
@@ -81,29 +80,7 @@ AttachedBinaryFile::AttachedBinaryFile(AttachmentService& attachments, const Bac
     revealButton->setEnabled(false);
     ui->horizontalLayout_3->insertWidget(2, revealButton);
     connect(revealButton, &QToolButton::clicked, this, [this] {
-        if (downloadedPath.isEmpty() || !QFileInfo::exists(downloadedPath)) return;
-        const QString absolutePath = QFileInfo(downloadedPath).absoluteFilePath();
-#ifdef Q_OS_WIN
-        if (QProcess::startDetached(QStringLiteral("explorer.exe"),
-                                    {QStringLiteral("/select,") + QDir::toNativeSeparators(absolutePath)}))
-            return;
-#elif defined(Q_OS_MACOS)
-        if (QProcess::startDetached(QStringLiteral("open"),
-                                    {QStringLiteral("-R"), absolutePath}))
-            return;
-#else
-        // Freedesktop FileManager1 asks the desktop file manager to highlight the file.
-        const QString fileUri = QUrl::fromLocalFile(absolutePath).toString(QUrl::FullyEncoded);
-        if (QProcess::startDetached(QStringLiteral("dbus-send"),
-                {QStringLiteral("--session"), QStringLiteral("--dest=org.freedesktop.FileManager1"),
-                 QStringLiteral("--type=method_call"),
-                 QStringLiteral("/org/freedesktop/FileManager1"),
-                 QStringLiteral("org.freedesktop.FileManager1.ShowItems"),
-                 QStringLiteral("array:string:") + fileUri,
-                 QStringLiteral("string:")}))
-            return;
-#endif
-        QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(absolutePath).absolutePath()));
+        AttachmentPresentation::revealFile(downloadedPath);
     });
     auto* cancelButton = new QToolButton(this);
     cancelButton->setIcon(style()->standardIcon(QStyle::SP_DialogCancelButton));

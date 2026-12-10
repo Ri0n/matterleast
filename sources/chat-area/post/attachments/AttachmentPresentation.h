@@ -11,5 +11,6 @@ struct FilePresentation {
 };
 
 FilePresentation describeFile(const QString& fileName);
+void revealFile(const QString& path);
 
 } // namespace Mattermost::AttachmentPresentation
