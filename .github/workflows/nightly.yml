@@ -1,14 +1,17 @@
 name: Nightly release
 # Include the source commit in the run title so published packages can be
 # distinguished from earlier nightly builds during updater tests.
-run-name: Nightly packaging from ${{ github.sha }}
+run-name: ${{ inputs.run_id && format('Nightly publication from Packages run {0}', inputs.run_id) || format('Nightly packaging from {0}', github.sha) }}
 
-# The first merge of this new publication layout bootstraps the rolling release.
+# Publication is scheduled or explicitly requested; editing this workflow
+# must not start another package build during a reuse operation.
 on:
-  push:
-    branches: [master]
-    paths: ['.github/workflows/nightly.yml']
   workflow_dispatch:
+    inputs:
+      run_id:
+        description: Optional successful manual nightly Packages run ID (reuse without rebuilding)
+        required: false
+        type: string
   schedule:
     - cron: '23 1 * * *'
 
@@ -28,8 +31,23 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       build_id: ${{ steps.identity.outputs.build_id }}
+      source_sha: ${{ steps.source.outputs.source_sha }}
+      run_id: ${{ steps.source.outputs.run_id }}
     steps:
       - uses: actions/checkout@v7
+      - name: Validate package source
+        id: source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$SOURCE_RUN" ]]; then
+            python3 scripts/nightly-package-source.py run "$SOURCE_RUN" >> "$GITHUB_OUTPUT"
+          else
+            echo "source_sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          fi
       - name: Resolve latest stable version for CMake
         id: stable
         shell: bash
@@ -46,6 +64,7 @@ jobs:
         with:
           version: ${{ steps.stable.outputs.tag }}
       - name: Create unique build identity, not a GitHub Release
+        if: ${{ !inputs.run_id }}
         id: identity
         shell: bash
         run: |
@@ -57,6 +76,7 @@ jobs:
   packages:
     name: Build and test nightly packages
     needs: identity
+    if: ${{ !inputs.run_id }}
     uses: ./.github/workflows/packages.yml
     with:
       version: ${{ needs.identity.outputs.version }}
@@ -66,23 +86,40 @@ jobs:
   publish:
     name: Stage packages, verify digests, then promote pointer
     needs: [identity, packages]
+    if: ${{ !cancelled() && needs.identity.result == 'success' && (needs.packages.result == 'success' || (needs.identity.outputs.run_id != '' && needs.packages.result == 'skipped')) }}
     runs-on: ubuntu-latest
+    outputs:
+      build_id: ${{ steps.embedded.outputs.build_id }}
     permissions:
       actions: read
       contents: write
     steps:
       - uses: actions/checkout@v7
-      - name: Download artifacts from this workflow run
+      - name: Download artifacts from the selected package run
         uses: actions/download-artifact@v7
         with:
           pattern: matterleast-*
           path: release-assets
           merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.identity.outputs.run_id || github.run_id }}
+      - name: Verify actual Windows nightly identity
+        id: embedded
+        shell: bash
+        env:
+          VERSION: ${{ needs.identity.outputs.version }}
+          SOURCE_SHA: ${{ needs.identity.outputs.source_sha }}
+          EXPECTED_ID: ${{ needs.identity.outputs.build_id }}
+        run: |
+          set -euo pipefail
+          python3 scripts/nightly-package-source.py asset \
+            "release-assets/matterleast-${VERSION}-windows-x64-portable.zip" \
+            "$VERSION" "$SOURCE_SHA" --expected "$EXPECTED_ID" >> "$GITHUB_OUTPUT"
       - name: Validate and rename the complete package set
         shell: bash
         env:
           VERSION: ${{ needs.identity.outputs.version }}
-          BUILD_ID: ${{ needs.identity.outputs.build_id }}
+          BUILD_ID: ${{ steps.embedded.outputs.build_id }}
         run: |
           set -euo pipefail
           expected=(
@@ -106,7 +143,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILD_ID: ${{ needs.identity.outputs.build_id }}
+          BUILD_ID: ${{ steps.embedded.outputs.build_id }}
           VERSION: ${{ needs.identity.outputs.version }}
         run: |
           set -euo pipefail
@@ -221,13 +258,14 @@ jobs:
   verify:
     name: Verify published nightly pointer and its ZIP
     needs: [identity, publish]
+    if: ${{ !cancelled() && needs.identity.result == 'success' && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Read back actual GitHub published assets
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILD_ID: ${{ needs.identity.outputs.build_id }}
+          BUILD_ID: ${{ needs.publish.outputs.build_id }}
           VERSION: ${{ needs.identity.outputs.version }}
           UPDATE_SIGNING_PRIVATE_KEY_PEM: ${{ secrets.MATTERLEAST_UPDATE_SIGNING_PRIVATE_KEY_PEM }}
         run: |
@@ -303,6 +341,7 @@ jobs:
   cleanup:
     name: Prune old packages and expired legacy nightly releases
     needs: verify
+    if: ${{ !cancelled() && needs.verify.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
