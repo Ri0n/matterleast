@@ -161,6 +161,15 @@ const QMap<QString, void(*)(WebSocketConnector&, const QJsonObject&, const QJson
     {"preference_changed",  handler<PreferenceChangedEvent>},
     {"preferences_changed", handler<PreferencesChangedEvent>},
     {"preferences_deleted", handler<PreferencesDeletedEvent>},
+    {"scheduled_post_created", [] (WebSocketConnector& conn, const QJsonObject&, const QJsonObject&) {
+        conn.eventHandler.handleScheduledPostEvent();
+    }},
+    {"scheduled_post_updated", [] (WebSocketConnector& conn, const QJsonObject&, const QJsonObject&) {
+        conn.eventHandler.handleScheduledPostEvent();
+    }},
+    {"scheduled_post_deleted", [] (WebSocketConnector& conn, const QJsonObject&, const QJsonObject&) {
+        conn.eventHandler.handleScheduledPostEvent();
+    }},
     {"draft_created", [] (WebSocketConnector& conn,
                            const QJsonObject& data,
                            const QJsonObject&) {
@@ -201,7 +210,7 @@ bool printEvent (const QString& name)
             name == "preferences_deleted" ||
             name == "draft_created" ||
             name == "draft_updated" ||
-            name == "draft_deleted"
+            name == "draft_deleted" || name.startsWith(QLatin1String("scheduled_post_"))
 	) {
 		return false;
 	}
