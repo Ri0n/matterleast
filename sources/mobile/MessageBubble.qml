@@ -65,6 +65,7 @@ Item {
     readonly property real avatarGap: 3
     property string timestamp: ""
     property string fullTimestamp: ""
+    property bool edited: false
     property bool fullTimestampVisible: false
     onFullTimestampChanged: fullTimestampVisible = false
     property bool pending: false
@@ -123,7 +124,8 @@ Item {
         y: 3
         width: Math.min(Math.max(0, root.width - root.avatarSize - root.avatarGap - 2 * root.sideMargin),
                         Math.max(88, Number(root.markdownProjection.naturalWidth || 0) + 2 * inset,
-                                 root.showAuthor ? Math.ceil(senderMetrics.advanceWidth) + 2 * inset : 0,
+                                 (root.showAuthor ? Math.ceil(senderMetrics.advanceWidth) : 0)
+                                     + (root.edited ? editIndicator.width + (root.showAuthor ? 4 : 0) : 0) + 2 * inset,
                                  footerRow.implicitWidth + 2 * inset,
                                  root.quote.id || root.previews.length > 0 || root.forwarded.length > 0 ? 220 + 2 * inset : 0,
                                  root.attachments.length > 0 || root.structured.length > 0 || root.poll.options || root.ktalk.link || root.callAction.length > 0 ? 260 + 2 * inset : 0,
@@ -151,15 +153,43 @@ Item {
             y: bubble.inset
             width: Math.max(0, bubble.width - 2 * bubble.inset)
             spacing: 4
-            Text {
-                id: senderName
-                visible: root.showAuthor
+            Row {
                 width: parent.width
-                text: root.author
-                textFormat: Text.PlainText
-                elide: Text.ElideRight
-                font.bold: true
-                color: MobileTheme.senderText
+                visible: root.showAuthor || root.edited
+                layoutDirection: root.showAuthor ? Qt.LeftToRight : Qt.RightToLeft
+                spacing: 4
+                Text {
+                    id: senderName
+                    visible: root.showAuthor
+                    width: Math.min(implicitWidth, Math.max(0, parent.width
+                        - (root.edited ? editIndicator.width + parent.spacing : 0)))
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.author
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.bold: true
+                    color: MobileTheme.senderText
+                }
+                ToolButton {
+                    id: editIndicator
+                    objectName: "messageEditedIndicator"
+                    visible: root.edited
+                    enabled: false
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.max(12, Math.round(body.font.pixelSize * 0.85))
+                    height: width
+                    padding: 0
+                    focusPolicy: Qt.NoFocus
+                    display: AbstractButton.IconOnly
+                    icon.source: "qrc:/sidebar-icons/edit.svg"
+                    icon.width: width
+                    icon.height: height
+                    icon.color: MobileTheme.secondaryText
+                    background: null
+                    contentItem.opacity: 1
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: qsTr("Edited")
+                }
             }
             Text {
                 width: parent.width

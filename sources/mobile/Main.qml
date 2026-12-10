@@ -2352,9 +2352,9 @@ ApplicationWindow {
                         onProfileRequested: profilePopup.showProfile(window.controller.accountId, rowData.authorId)
                         avatarSource: window.controller.avatarSource(rowData.authorId, rowData.avatarDigest,
                                                                      window.controller.avatarRevision)
-                        timestamp: rowData.timestamp + (rowData.edited ? " · " + qsTr("edited") : "")
-                        fullTimestamp: rowData.fullTimestamp ? rowData.fullTimestamp
-                            + (rowData.edited ? " · " + qsTr("edited") : "") : ""
+                        timestamp: rowData.timestamp
+                        fullTimestamp: rowData.fullTimestamp || ""
+                        edited: !!rowData.edited
                         delivery: rowData.delivery
                         failed: rowData.failed
                         onRetryRequested: window.controller.retryPost(rowKey)

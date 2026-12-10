@@ -228,6 +228,7 @@ private:
     PostListWidget* postListWidget() const;
     void updateTimestampPresentation();
     void updateTimestampPalette();
+    void updateEditedIndicator();
     void applyChatTheme(const QString& theme);
     void updateBubbleWidth();
     void rebuildPostRow(bool trailing);
@@ -303,6 +304,7 @@ private:
     QPushButton*                       saveAffordance_ = nullptr;
     QPushButton*                       moreAffordance_ = nullptr;
     QLabel*                            continuationTime_ = nullptr;
+    QLabel*                            editedIndicator_ = nullptr;
     QLabel*                            statusEmojiLabel_ = nullptr;
     QLabel*                            forwardedInfoLabel_ = nullptr;
     QString                            requestedForwardedAuthorId_;
