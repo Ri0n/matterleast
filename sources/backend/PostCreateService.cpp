@@ -224,7 +224,7 @@ void PostCreateService::schedulePost(BackendChannel& channel, const DraftEntry& 
     }
     activeSchedules_.insert(key);
     const QPointer<PostCreateService> self(this);
-    const auto complete = [self, key, callback = std::move(callback)](bool success, const QString& error) {
+    const MutationCallback complete = [self, key, callback = std::move(callback)](bool success, const QString& error) {
         if (self) self->activeSchedules_.remove(key);
         if (callback) callback(success, error);
     };
