@@ -180,6 +180,7 @@ private:
     void bindSession(Backend* session);
     void setSessionViewVisible(Backend* session, bool visible);
     void bindComposerSession(QObject& context);
+    void refreshScheduledIndicator();
     void refreshThreadFollowButton();
     void refreshCallButton();
 	void refreshHeaderActionIcons();
