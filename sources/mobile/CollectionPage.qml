@@ -55,7 +55,7 @@ Item {
             text: qsTr("Scheduled")
             Layout.alignment: Qt.AlignRight
             Layout.rightMargin: 8
-            onClicked: { scheduledPopup.editingId = ""; scheduledPopup.deleteId = ""; scheduledPopup.open(); page.collection.openScheduled() }
+            onClicked: page.collection.openScheduled()
         }
         ListView {
             id: results
@@ -149,6 +149,14 @@ Item {
         property BackLayer backLayer: BackLayer { surface: scheduledPopup }
         property string editingId: ""
         property string deleteId: ""
+        function syncOpen() {
+            if (page.collection.scheduledOpen && !visible) {
+                editingId = ""
+                deleteId = ""
+                open()
+            }
+        }
+        Component.onCompleted: syncOpen()
         onClosed: page.collection.closeScheduled()
         background: Rectangle { color: MobileTheme.surface; radius: 12; border.color: MobileTheme.divider }
         Connections {
@@ -157,6 +165,7 @@ Item {
                 if (scheduledPopup.opened && !page.collection.scheduledAvailable)
                     scheduledPopup.close()
             }
+            function onScheduledChanged() { scheduledPopup.syncOpen() }
             function onScheduledMutationFinished(success) {
                 if (success) {
                     scheduledPopup.editingId = ""
