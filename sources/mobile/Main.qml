@@ -1023,9 +1023,11 @@ ApplicationWindow {
                         choices = window.controller.sidebarTeamChoices()
                         if (choices.length > 1) open()
                     }
-                    Repeater {
+                    Instantiator {
                         model: teamMenu.choices
-                        MenuItem {
+                        onObjectAdded: function(index, object) { teamMenu.insertItem(index, object) }
+                        onObjectRemoved: function(index, object) { teamMenu.removeItem(object) }
+                        delegate: MenuItem {
                             required property var modelData
                             text: modelData.title
                             checkable: true
@@ -2917,8 +2919,9 @@ ApplicationWindow {
                                 return
                             initialized = false
                             remove(state.start, state.end)
-                            insert(state.start, token + " ")
-                            cursorPosition = state.start + token.length + 1
+                            const replacement = token + (state.appendSpace ? " " : "")
+                            insert(state.start, replacement)
+                            cursorPosition = state.start + replacement.length
                             initialized = true
                             completionState = ({})
                             window.controller.cancelComposerCompletion(loadedDestination)
@@ -2926,6 +2929,15 @@ ApplicationWindow {
                             window.controller.saveDraft(text, loadedDestination)
                             savingDraft = false
                             forceActiveFocus()
+                        }
+                        Keys.onTabPressed: function(event) {
+                            if (inputMethodComposing || selectionStart !== selectionEnd)
+                                return
+                            const state = window.controller.composerCompletion(text, cursorPosition, loadedDestination)
+                            if (state.rows && state.rows.length > 0) {
+                                acceptCompletion(String(state.rows[0].token))
+                                event.accepted = true
+                            }
                         }
                         Timer {
                             id: completionTimer
