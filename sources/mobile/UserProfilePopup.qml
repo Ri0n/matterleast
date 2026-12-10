@@ -50,6 +50,8 @@ Popup {
         {value: "date_and_time", label: qsTr("Date and time")}
     ]
     readonly property var profile: profileModel.details
+    readonly property bool hasCustomStatus: !!profile.emoji || !!profile.statusText
+    readonly property bool canEditStatus: !!profile.own && !!profile.online && !submitting
     onProfileChanged: {
         if (submitting && !profile.online) {
             submitting = false
@@ -141,6 +143,8 @@ Popup {
         durationBox.currentIndex = selected >= 0 ? selected : 0
     }
     function editStatus() {
+        if (!canEditStatus || editingStatus)
+            return
         applyStatus({emoji: profile.emoji, text: profile.statusText, duration: profile.duration, expiry: profile.expiry})
         error = ""
         recentStatuses = []
@@ -151,7 +155,7 @@ Popup {
         if (!profile.own || !profile.online || submitting)
             return
         error = ""
-        const empty = !statusEmoji.trim().length && !statusField.text.trim().length
+        const empty = clear || (!statusEmoji.trim().length && !statusField.text.trim().length)
         const duration = clear || empty ? "" : durations[Math.max(0, durationBox.currentIndex)].value
         const expiry = duration !== "date_and_time" ? ""
             : originalExpiry.length && dateField.text.trim() === statusExpiry ? originalExpiry
@@ -368,33 +372,201 @@ Popup {
                     wrapMode: Text.Wrap
                 }
                 Rectangle {
+                    objectName: "profileCustomStatusRow"
                     Layout.fillWidth: true
-                    visible: !!popup.profile.emoji || !!popup.profile.statusText
-                    implicitHeight: customStatus.implicitHeight + 20
+                    visible: !popup.editingStatus && (popup.hasCustomStatus || !!popup.profile.own)
+                    implicitHeight: statusRow.implicitHeight + 8
                     radius: 12
                     color: Qt.tint(MobileTheme.surface, Qt.rgba(MobileTheme.accent.r,
                         MobileTheme.accent.g, MobileTheme.accent.b, 0.10))
                     RowLayout {
-                        id: customStatus
+                        id: statusRow
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        anchors.margins: 10
-                        spacing: 8
-                        EmojiGlyph {
-                            visible: !!popup.profile.emoji
-                            presentation: visible ? popup.controller.emojiPresentation(String(popup.profile.emoji),
-                                popup.controller.emojiRevision) : ({})
-                        }
-                        Label {
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 4
+                        spacing: 4
+                        ItemDelegate {
+                            objectName: "profileEditCustomStatus"
                             Layout.fillWidth: true
-                            visible: !!popup.profile.statusText
-                            text: String(popup.profile.statusText || "")
-                            textFormat: Text.PlainText
-                            color: MobileTheme.primaryText
-                            wrapMode: Text.Wrap
+                            Layout.minimumWidth: 0
+                            Layout.minimumHeight: 44
+                            enabled: popup.canEditStatus
+                            Accessible.name: popup.hasCustomStatus ? qsTr("Edit custom status") : qsTr("Set a status")
+                            padding: 4
+                            background: Rectangle {
+                                radius: 8
+                                color: parent.down ? MobileTheme.divider : "transparent"
+                            }
+                            contentItem: RowLayout {
+                                spacing: 8
+                                EmojiGlyph {
+                                    visible: !!popup.profile.emoji
+                                    presentation: visible ? popup.controller.emojiPresentation(String(popup.profile.emoji),
+                                        popup.controller.emojiRevision) : ({})
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    visible: !!popup.profile.statusText || !popup.hasCustomStatus
+                                    text: popup.hasCustomStatus ? String(popup.profile.statusText || "") : qsTr("Set a status")
+                                    textFormat: Text.PlainText
+                                    color: popup.hasCustomStatus ? MobileTheme.primaryText : MobileTheme.secondaryText
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                            onClicked: popup.editStatus()
+                        }
+                        ToolButton {
+                            objectName: "profileClearCustomStatus"
+                            visible: !!popup.profile.own && popup.hasCustomStatus
+                            enabled: popup.canEditStatus
+                            Layout.preferredWidth: 44
+                            Layout.preferredHeight: 44
+                            text: "×"
+                            font.pixelSize: 22
+                            Accessible.name: qsTr("Clear custom status")
+                            onClicked: {
+                                if (popup.canEditStatus && popup.hasCustomStatus)
+                                    popup.saveStatus(true)
+                            }
                         }
                     }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: popup.editingStatus && !popup.choosingEmoji
+                    enabled: !!popup.profile.online && !popup.submitting
+                    RowLayout {
+                        Layout.fillWidth: true
+                        ToolButton {
+                            Layout.preferredWidth: 48
+                            Layout.preferredHeight: 48
+                            Accessible.name: qsTr("Choose emoji")
+                            contentItem: EmojiGlyph {
+                                presentation: popup.controller.emojiPresentation(popup.statusEmoji || "slightly_smiling_face",
+                                    popup.controller.emojiRevision)
+                            }
+                            onClicked: popup.choosingEmoji = true
+                        }
+                        TextField {
+                            id: statusField
+                        objectName: "profileStatusField"
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            maximumLength: 100
+                            placeholderText: qsTr("Set a status")
+                        }
+                        ToolButton {
+                            visible: popup.statusEmoji.length > 0
+                            text: "×"
+                            Accessible.name: qsTr("Remove emoji")
+                            onClicked: popup.statusEmoji = ""
+                        }
+                    }
+                    BackComboBox {
+                        id: durationBox
+                        Layout.fillWidth: true
+                        textRole: "label"
+                        model: popup.durations
+                    }
+                    TextField {
+                        id: dateField
+                        Layout.fillWidth: true
+                        visible: durationBox.currentIndex === popup.durations.length - 1
+                        placeholderText: qsTr("YYYY-MM-DD HH:mm (local)")
+                        inputMethodHints: Qt.ImhNoPredictiveText
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: popup.recentStatuses.length > 0
+                        text: qsTr("Recent")
+                        font.bold: true
+                    }
+                    Repeater {
+                        model: popup.recentStatuses
+                        RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            ItemDelegate {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                contentItem: RowLayout {
+                                    EmojiGlyph {
+                                        presentation: popup.controller.emojiPresentation(String(modelData.emoji || ""),
+                                            popup.controller.emojiRevision)
+                                    }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: String(modelData.text || "")
+                                        textFormat: Text.PlainText
+                                        wrapMode: Text.Wrap
+                                    }
+                                }
+                                onClicked: popup.applyStatus(modelData)
+                            }
+                            ToolButton {
+                                icon.source: "qrc:/sidebar-icons/trash.svg"
+                                icon.color: MobileTheme.secondaryText
+                                Accessible.name: qsTr("Remove recent status")
+                                onClicked: popup.removeRecent(modelData)
+                            }
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: popup.filteredSuggestions.length > 0
+                        text: qsTr("Suggestions")
+                        font.bold: true
+                    }
+                    Repeater {
+                        model: popup.filteredSuggestions
+                        ItemDelegate {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            contentItem: RowLayout {
+                                EmojiGlyph {
+                                    presentation: popup.controller.emojiPresentation(String(modelData.emoji || ""),
+                                        popup.controller.emojiRevision)
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: String(modelData.text || "")
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                            onClicked: popup.applyStatus(modelData)
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Button {
+                            Layout.fillWidth: true
+                            text: qsTr("Cancel")
+                            onClicked: {
+                                popup.editingStatus = false
+                                popup.historyRequest = ""
+                            }
+                        }
+                        Button {
+                            Layout.fillWidth: true
+                            text: qsTr("Save")
+                            onClicked: popup.saveStatus(false)
+                        }
+                    }
+                }
+                MobileEmojiPicker {
+                    Layout.fillWidth: true
+                    controller: popup.controller
+                    visible: popup.editingStatus && popup.choosingEmoji
+                    active: popup.visible && visible
+                    onPicked: function(name) {
+                        popup.statusEmoji = name
+                        popup.choosingEmoji = false
+                    }
+                    onCancelled: popup.choosingEmoji = false
                 }
                 Rectangle {
                     Layout.fillWidth: true
@@ -453,153 +625,6 @@ Popup {
                     checked: popup.profile.presence === modelData.value
                     onClicked: popup.setAvailability(modelData.value)
                 }
-            }
-            Button {
-                Layout.fillWidth: true
-                visible: !!popup.profile.own && !popup.editingStatus
-                enabled: !!popup.profile.online && !popup.submitting
-                text: qsTr("Set custom status")
-                onClicked: popup.editStatus()
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                visible: popup.editingStatus && !popup.choosingEmoji
-                enabled: !!popup.profile.online && !popup.submitting
-                RowLayout {
-                    Layout.fillWidth: true
-                    ToolButton {
-                        Layout.preferredWidth: 48
-                        Layout.preferredHeight: 48
-                        Accessible.name: qsTr("Choose emoji")
-                        contentItem: EmojiGlyph {
-                            presentation: popup.controller.emojiPresentation(popup.statusEmoji || "slightly_smiling_face",
-                                popup.controller.emojiRevision)
-                        }
-                        onClicked: popup.choosingEmoji = true
-                    }
-                    TextField {
-                        id: statusField
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        maximumLength: 100
-                        placeholderText: qsTr("Set a status")
-                    }
-                    ToolButton {
-                        visible: popup.statusEmoji.length > 0
-                        text: "×"
-                        Accessible.name: qsTr("Remove emoji")
-                        onClicked: popup.statusEmoji = ""
-                    }
-                }
-                BackComboBox {
-                    id: durationBox
-                    Layout.fillWidth: true
-                    textRole: "label"
-                    model: popup.durations
-                }
-                TextField {
-                    id: dateField
-                    Layout.fillWidth: true
-                    visible: durationBox.currentIndex === popup.durations.length - 1
-                    placeholderText: qsTr("YYYY-MM-DD HH:mm (local)")
-                    inputMethodHints: Qt.ImhNoPredictiveText
-                }
-                Label {
-                    Layout.fillWidth: true
-                    visible: popup.recentStatuses.length > 0
-                    text: qsTr("Recent")
-                    font.bold: true
-                }
-                Repeater {
-                    model: popup.recentStatuses
-                    RowLayout {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        ItemDelegate {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            contentItem: RowLayout {
-                                EmojiGlyph {
-                                    presentation: popup.controller.emojiPresentation(String(modelData.emoji || ""),
-                                        popup.controller.emojiRevision)
-                                }
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: String(modelData.text || "")
-                                    textFormat: Text.PlainText
-                                    wrapMode: Text.Wrap
-                                }
-                            }
-                            onClicked: popup.applyStatus(modelData)
-                        }
-                        ToolButton {
-                            icon.source: "qrc:/sidebar-icons/trash.svg"
-                            icon.color: MobileTheme.secondaryText
-                            Accessible.name: qsTr("Remove recent status")
-                            onClicked: popup.removeRecent(modelData)
-                        }
-                    }
-                }
-                Label {
-                    Layout.fillWidth: true
-                    visible: popup.filteredSuggestions.length > 0
-                    text: qsTr("Suggestions")
-                    font.bold: true
-                }
-                Repeater {
-                    model: popup.filteredSuggestions
-                    ItemDelegate {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        contentItem: RowLayout {
-                            EmojiGlyph {
-                                presentation: popup.controller.emojiPresentation(String(modelData.emoji || ""),
-                                    popup.controller.emojiRevision)
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                text: String(modelData.text || "")
-                                textFormat: Text.PlainText
-                                wrapMode: Text.Wrap
-                            }
-                        }
-                        onClicked: popup.applyStatus(modelData)
-                    }
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    Button {
-                        Layout.fillWidth: true
-                        text: qsTr("Cancel")
-                        onClicked: {
-                            popup.editingStatus = false
-                            popup.historyRequest = ""
-                        }
-                    }
-                    Button {
-                        Layout.fillWidth: true
-                        text: qsTr("Save")
-                        onClicked: popup.saveStatus(false)
-                    }
-                }
-            }
-            MobileEmojiPicker {
-                Layout.fillWidth: true
-                controller: popup.controller
-                visible: popup.editingStatus && popup.choosingEmoji
-                active: popup.visible && visible
-                onPicked: function(name) {
-                    popup.statusEmoji = name
-                    popup.choosingEmoji = false
-                }
-                onCancelled: popup.choosingEmoji = false
-            }
-            Button {
-                Layout.fillWidth: true
-                visible: !!popup.profile.own && (!!popup.profile.emoji || !!popup.profile.statusText) && !popup.editingStatus
-                enabled: !!popup.profile.online && !popup.submitting
-                text: qsTr("Clear custom status")
-                onClicked: popup.saveStatus(true)
             }
             }
         }

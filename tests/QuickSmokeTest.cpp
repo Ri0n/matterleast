@@ -1733,6 +1733,21 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            controller.openMentionLink(QStringLiteral("smoke-one"), QStringLiteral("mattermost-user:///smoke-user"));
+            if (!waitFor([&] { return profilePopup->property("visible").toBool(); })) {
+                app.exit(1);
+                return;
+            }
+            auto* statusRow = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileCustomStatusRow"));
+            auto* statusEdit = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileEditCustomStatus"));
+            auto* statusClear = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileClearCustomStatus"));
+            if (!statusRow || !statusEdit || !statusClear || !statusRow->isVisible()
+                || statusEdit->isEnabled() || statusClear->isVisible() || !pressBack()
+                || !waitFor([&] { return !profilePopup->property("visible").toBool(); })) {
+                qWarning("Profile smoke: empty offline self status must show a read-only placeholder without clear action");
+                app.exit(1);
+                return;
+            }
             controller.back();
             if (!verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("**bold**"))) {
                 qWarning("Pinned collection smoke: did not restore conversation draft");
