@@ -470,6 +470,15 @@ void InteractiveTextEdit::keyPressEvent(QKeyEvent* event)
     completionDelayTimer.stop();
     completionMayOpen = false;
 
+    // An explicit Tab should also complete a token before the popup debounce
+    // has elapsed (especially useful for locally indexed emoji).
+    if (!completionPopupVisible() && event->key() == Qt::Key_Tab
+        && event->modifiers() == Qt::NoModifier) {
+        const auto active = activeCompletion();
+        if (active.isValid() && completionRules.at(active.ruleIndex).prefix == QLatin1String(":"))
+            refreshCompletion();
+    }
+
     if (completionPopupVisible()) {
         switch (event->key()) {
         case Qt::Key_Up:
