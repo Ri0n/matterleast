@@ -43,6 +43,9 @@
 #include "backend/FollowingModel.h"
 #include "backend/ConversationsManager.h"
 #include "backend/PendingPostService.h"
+#include "backend/PostCreateService.h"
+#include "backend/types/BackendChannel.h"
+#include "application/PostTimeChoice.h"
 #include "backend/DraftService.h"
 #include "chat-area/ChannelPostSource.h"
 #include "chat-area/ChatArea.h"
@@ -82,6 +85,72 @@ private slots:
         QCoreApplication::setOrganizationName(QStringLiteral("matterleast-tests"));
         QCoreApplication::setApplicationName(QStringLiteral("backend-multi-server-login-test"));
         QStandardPaths::setTestModeEnabled(true);
+    }
+
+    void nativeRemindersAndScheduledPosts()
+    {
+        FakeMattermostServer server("schedule-user");
+        server.scheduledFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("schedule-token")),
+                             [&](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        auto& service = backend.postCreator();
+        QTRY_VERIFY(service.scheduledPostsAvailable());
+        QVERIFY(server.licenseRequests > 0);
+
+        const qint64 seconds = QDateTime::currentSecsSinceEpoch() + 3600;
+        bool done = false, ok = false;
+        service.remindPost(QStringLiteral("post-id"), seconds,
+                           [&](bool success, const QString&) { ok = success; done = true; });
+        QTRY_VERIFY(done);
+        QVERIFY(ok);
+        QCOMPARE(server.reminderRequests.size(), 1);
+        QVERIFY(server.reminderRequests.first().startsWith("POST /api/v4/users/schedule-user/posts/post-id/reminder "));
+        QCOMPARE(server.reminderPayloads.first().value("target_time").toVariant().toLongLong(), seconds);
+        checkCookies(server.reminderCookies, "schedule-token", "other-token");
+
+        BackendChannel channel(backend.getStorage(), QJsonObject{{"id", "channel-id"}, {"type", "O"}});
+        DraftEntry draft;
+        draft.channelId = channel.id;
+        draft.message = QStringLiteral("Scheduled content");
+        const qint64 millis = seconds * 1000;
+        const QJsonObject metadata{{"priority", QJsonObject{{"priority", "important"},
+                                                           {"requested_ack", true}}}};
+        server.rejectScheduled = true;
+        done = false;
+        service.schedulePost(channel, draft, {}, millis, metadata,
+                             [&](bool success, const QString&) { ok = success; done = true; });
+        QTRY_VERIFY(done);
+        QVERIFY(!ok);
+        server.rejectScheduled = false;
+        done = false;
+        service.schedulePost(channel, draft, {}, millis, metadata,
+                             [&](bool success, const QString&) { ok = success; done = true; });
+        QTRY_VERIFY(done);
+        QVERIFY(ok);
+        QCOMPARE(server.scheduledCreates.size(), 2);
+        const auto payload = server.scheduledCreates.last();
+        QCOMPARE(payload.value("scheduled_at").toVariant().toLongLong(), millis);
+        QCOMPARE(payload.value("channel_id").toString(), channel.id);
+        QCOMPARE(payload.value("message").toString(), draft.message);
+        QCOMPARE(payload.value("priority").toObject().value("requested_ack").toBool(), true);
+        QVERIFY(payload.value("priority").toObject().value("persistent_notifications").isBool());
+        QVERIFY(server.postCreates.isEmpty());
+        checkCookies(server.scheduledCookies, "schedule-token", "other-token");
+    }
+
+    void postTimePresets()
+    {
+        const QDateTime now(QDate(2026, 12, 11), QTime(22, 30), Qt::UTC);
+        QCOMPARE(PostTimeChoice::resolve(QStringLiteral("30m"), now), now.addSecs(1800));
+        QCOMPARE(PostTimeChoice::resolve(QStringLiteral("tomorrow"), now),
+                 QDateTime(QDate(2026, 12, 12), QTime(9, 0), Qt::UTC));
+        QCOMPARE(PostTimeChoice::resolve(QStringLiteral("monday"), now),
+                 QDateTime(QDate(2026, 12, 14), QTime(9, 0), Qt::UTC));
+        QVERIFY(!PostTimeChoice::resolve(QStringLiteral("2026-02-30T09:00"), now).isValid());
     }
 
     void serverDialogsRetainActionContextAndRequireBothEvents()
