@@ -13,15 +13,17 @@
 
 namespace Mattermost {
 
-// Viewport child, never a row or a layout item. Its round frame, accent dots
-// and subtle shadow deliberately distinguish typing from message bubbles.
+// Viewport child, never a row or a layout item. The shared round frame
+// distinguishes transient conversation notices from message bubbles.
 class TypingIndicatorToast final : public QWidget
 {
 public:
-    explicit TypingIndicatorToast(QWidget* viewport)
-        : QWidget(viewport)
+    enum class Kind { Typing, Confirmation };
+    explicit TypingIndicatorToast(QWidget* viewport, Kind kind = Kind::Typing)
+        : QWidget(viewport), _kind(kind)
     {
-        setObjectName(QStringLiteral("typingIndicatorToast"));
+        setObjectName(kind == Kind::Typing ? QStringLiteral("typingIndicatorToast")
+                                           : QStringLiteral("conversationConfirmationToast"));
         setAttribute(Qt::WA_TransparentForMouseEvents);
         setAttribute(Qt::WA_TranslucentBackground);
         setFocusPolicy(Qt::NoFocus);
@@ -34,6 +36,7 @@ public:
             return;
         }
         _message = std::move(message);
+        setAccessibleName(_message);
         update();
     }
 
@@ -73,8 +76,14 @@ protected:
         painter.setPen(Qt::NoPen);
         painter.setBrush(palette().color(QPalette::Highlight));
         const qreal centerY = panel.center().y();
-        for (int i = 0; i < 3; ++i) {
-            painter.drawEllipse(QPointF(16 + i * 6, centerY), 1.6, 1.6);
+        if (_kind == Kind::Typing) {
+            for (int i = 0; i < 3; ++i)
+                painter.drawEllipse(QPointF(16 + i * 6, centerY), 1.6, 1.6);
+        } else {
+            painter.setPen(QPen(palette().color(QPalette::Highlight), 2.2,
+                                Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter.drawLine(QPointF(16, centerY), QPointF(20, centerY + 4));
+            painter.drawLine(QPointF(20, centerY + 4), QPointF(28, centerY - 4));
         }
 
         painter.setPen(palette().color(QPalette::WindowText));
@@ -85,6 +94,7 @@ protected:
     }
 
 private:
+    const Kind _kind;
     QString _message;
 };
 
