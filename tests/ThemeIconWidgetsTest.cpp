@@ -132,13 +132,15 @@ private slots:
             }
             QVERIFY2(contrast(p.accentText, p.accent) >= 4.5, qPrintable(name));
             if (name == QLatin1String("twilight")) {
-                QCOMPARE(p.chat.background, QColor(Qt::black));
                 QCOMPARE(p.chat.patternOpacity, qreal(0));
-                QVERIFY(p.window.lightness() <= 32);
-                QVERIFY(p.header.lightness() <= 40);
-                QVERIFY(p.chat.incoming.lightness() <= 40);
-                QVERIFY(p.chat.outgoing.lightness() <= 64);
-                QVERIFY(p.chat.incoming != p.chat.outgoing);
+                QVERIFY(p.chat.background.lightness() > 0);
+                QVERIFY(p.chat.background.lightness() < p.window.lightness());
+                QVERIFY(p.chat.background.lightness() < p.chat.incoming.lightness());
+                QVERIFY(p.chat.incoming.lightness() < p.chat.outgoing.lightness());
+                QVERIFY(p.chat.outgoing.lightness() < 128);
+                for (const auto& bg : {p.window, p.header, p.chat.background, p.chat.incoming, p.chat.outgoing}) {
+                    QVERIFY(bg.blue() > bg.red());
+                }
                 for (const auto& bg : {p.window, p.header, p.chat.background, p.chat.incoming, p.chat.outgoing}) {
                     QVERIFY(contrast(p.text, bg) >= 4.5);
                     QVERIFY(contrast(p.link, bg) >= 4.5);
