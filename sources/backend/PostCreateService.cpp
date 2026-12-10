@@ -131,6 +131,14 @@ PostCreateService::PostCreateService(Backend& sourceBackend)
     , httpConnector(sourceBackend.httpTransport())
 {
     // Backend already forwards errors from the shared network transport.
+    connect(&backend, &Backend::sessionEnding, this, [this] {
+        ++scheduledAvailabilityGeneration_;
+        activeSchedules_.clear();
+        if (scheduledAvailable_) {
+            scheduledAvailable_ = false;
+            emit backend.scheduledPostsAvailabilityChanged();
+        }
+    });
 }
 
 void PostCreateService::remindPost(const QString& postId, qint64 targetSeconds,
