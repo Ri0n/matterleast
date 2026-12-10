@@ -2478,6 +2478,23 @@ ApplicationWindow {
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
             }
+            Button {
+                objectName: "conversationScheduledIndicator"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.preferredHeight: 36
+                Layout.maximumHeight: 36
+                visible: window.controller.scheduledCount > 0
+                focusPolicy: Qt.NoFocus
+                icon.source: Qt.resolvedUrl("icons/clock.svg")
+                icon.width: 18
+                icon.height: 18
+                icon.color: MobileTheme.senderText
+                text: qsTr("%n scheduled message(s)", "", window.controller.scheduledCount)
+                palette.buttonText: MobileTheme.senderText
+                background: Rectangle { color: MobileTheme.headerBackground; radius: 6 }
+                onClicked: window.controller.openConversationScheduled()
+            }
             RowLayout {
                 Layout.fillWidth: true
                 Layout.leftMargin: 12
