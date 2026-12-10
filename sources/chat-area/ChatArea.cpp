@@ -48,6 +48,8 @@
 #include "options/MLOptions.h"
 #include "backend/Backend.h"
 #include "backend/PostRepository.h"
+#include "backend/PostCreateService.h"
+#include <QPushButton>
 #include "backend/MentionGroupService.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
@@ -122,6 +124,10 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContex
     ui->listWidget->configure(account_, *this);
     setupHeaderUi();
     setupComposerUi();
+    connect(ui->scheduledIndicator, &QPushButton::clicked, this, [this] {
+        if (auto* transport = session(); transport && transport->postCreator().scheduledPostsAvailable())
+            PostCollectionView::showScheduled(*transport, this, channel.id, root_id);
+    });
     setupTypingOverlay();
 
     ui->outgoingPostCreator->init(account_, channel, *ui->listWidget,
@@ -172,6 +178,10 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
     ui->listWidget->configure(account_, *this);
     setupHeaderUi();
     setupComposerUi();
+    connect(ui->scheduledIndicator, &QPushButton::clicked, this, [this] {
+        if (auto* transport = session(); transport && transport->postCreator().scheduledPostsAvailable())
+            PostCollectionView::showScheduled(*transport, this, channel.id, root_id);
+    });
     setupTypingOverlay();
 
     ui->outgoingPostCreator->init(account_, channel, *ui->listWidget,
@@ -470,6 +480,7 @@ void ChatArea::bindSession(Backend* transport)
     delete sessionConnections_;
     sessionConnections_ = nullptr;
     session_ = transport;
+    refreshScheduledIndicator();
 
     // Member management is session-bound. Pinned presentation keeps the
     // account-owned channel and cached rows while its actions are rebound.
@@ -492,6 +503,8 @@ void ChatArea::bindSession(Backend* transport)
     connect(transport, &Backend::sessionEnding, context, [this] { bindSession(nullptr); });
     connect(transport, &QObject::destroyed, context, [this] { bindSession(nullptr); });
     bindComposerSession(*context);
+    connect(transport, &Backend::scheduledSummaryChanged, context, [this] { refreshScheduledIndicator(); });
+    connect(transport, &Backend::scheduledPostsAvailabilityChanged, context, [this] { refreshScheduledIndicator(); });
     if (isVisible()) setSessionViewVisible(transport, true);
     if (!isThread) {
         if (channel.type == BackendChannel::directChannel) {
@@ -998,8 +1011,18 @@ void ChatArea::updatePinnedPostsButton()
     ui->pinnedPostsButton->show();
 }
 
+void ChatArea::refreshScheduledIndicator()
+{
+    auto* transport = session();
+    const int count = transport ? transport->postCreator().scheduledCount(channel.id, root_id) : 0;
+    ui->scheduledIndicator->setText(tr("%n scheduled message(s)", nullptr, count));
+    ui->scheduledIndicator->setVisible(count > 0);
+}
+
 void ChatArea::setSessionViewVisible(Backend* transport, bool visible)
 {
+    if (transport && visible)
+        transport->postCreator().ensureScheduledSummary();
     if (postSource) {
         auto* source = postSource->authoritativeSource();
         source->setTypingRequested(transport && visible);
