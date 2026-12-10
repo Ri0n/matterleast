@@ -158,6 +158,25 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
     if (!tagHtml.contains(QStringLiteral("mattermost-hashtag:/testing"))
         || tagHtml.contains(QStringLiteral("mattermost-hashtag:/code")))
         return 1;
+    const auto mentionsHtml = markdown.render(
+        QStringLiteral("@login.name. @DEV @here @all @channel `@inline` [@explicit](https://example.org) mail@example.org\n\n```\n@fenced\n```"),
+        app.font(), QColor(Qt::white), QColor(Qt::cyan),
+        {{QStringLiteral("dev"), QStringLiteral("group-id")}});
+    rendered.setHtml(mentionsHtml);
+    const auto special = rendered.find(QStringLiteral("@here")).charFormat();
+    if (!mentionsHtml.contains(QStringLiteral("mattermost-user:///login.name"))
+        || !mentionsHtml.contains(QStringLiteral("mattermost-group:///group-id"))
+        || mentionsHtml.contains(QStringLiteral("mattermost-user:///login.name."))
+        || mentionsHtml.contains(QStringLiteral("mattermost-user:///inline"))
+        || mentionsHtml.contains(QStringLiteral("mattermost-user:///fenced"))
+        || mentionsHtml.contains(QStringLiteral("mattermost-user:///explicit"))
+        || mentionsHtml.contains(QStringLiteral("mattermost-user:///example.org"))
+        || mentionsHtml.contains(QStringLiteral("mattermost-user:///here"))
+        || special.isAnchor() || special.background().style() == Qt::NoBrush
+        || markdown.openLink(QStringLiteral("mattermost-user:///login.name"))) {
+        qWarning("Mention smoke: shared recognition, special highlight or safe link dispatch failed");
+        return 1;
+    }
     Mattermost::MobileImageLayout imageLayout;
     const QVariantList media {
         QVariantMap{{"id", "a"}, {"name", "Landscape"}, {"width", 800}, {"height", 600}, {"video", false}},
@@ -1689,10 +1708,22 @@ QuickLongList {
             }
             pinnedChannel->addPinnedPosts(QJsonArray{QStringLiteral("pin-smoke")}, QJsonObject{
                 {"pin-smoke", QJsonObject{{"id", "pin-smoke"}, {"channel_id", "smoke-one"},
-                                          {"user_id", "smoke-user"}, {"message", "pinned"}}}});
+                                          {"user_id", "smoke-user"}, {"message", "@smoke-user"}}}});
             controller.openPinnedPosts();
             if (controller.collection()->rowCount() != 1 || !controller.channelId().isEmpty()) {
                 qWarning("Pinned collection smoke: missing cached pin");
+                app.exit(1);
+                return;
+            }
+            auto* profilePopup = window->findChild<QObject*>(QStringLiteral("userProfilePopup"));
+            if (!profilePopup) { app.exit(1); return; }
+            controller.openMentionLink(QStringLiteral("smoke-one"), QStringLiteral("mattermost-user:///smoke-user"));
+            if (!waitFor([&] { return profilePopup->property("visible").toBool(); })
+                || profilePopup->property("account").toString() != QStringLiteral("b")
+                || profilePopup->property("user").toString() != QStringLiteral("smoke-user")
+                || !controller.channelId().isEmpty() || !pressBack()
+                || !waitFor([&] { return !profilePopup->property("visible").toBool(); })) {
+                qWarning("Mention smoke: offline profile link from a collection lost its account or destination");
                 app.exit(1);
                 return;
             }

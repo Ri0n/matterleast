@@ -29,7 +29,7 @@ void linkify(QTextDocument& document,
              const QString& teamName = QString());
 
 // Shared QtGui renderer: the frontend supplies the actual message palette.
-void linkify(QTextDocument& document, const QPalette& palette,
+void linkifyWithPalette(QTextDocument& document, const QPalette& palette,
              const QHash<QString, QString>& groupMentionIds = {},
              const QString& teamName = QString());
 

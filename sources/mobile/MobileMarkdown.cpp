@@ -46,7 +46,7 @@ QVariantMap projectImages(const QString& message, int mediaCount,
         QHash<QString, QString> groups;
         for (auto it = groupMentionIds->cbegin(); it != groupMentionIds->cend(); ++it)
             groups.insert(it.key(), it.value().toString());
-        UserMentionLinkifier::linkify(document, palette, groups);
+        UserMentionLinkifier::linkifyWithPalette(document, palette, groups);
     }
 
     // Inspect the parsed document, never regex-match Markdown code examples.

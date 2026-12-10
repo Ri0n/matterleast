@@ -167,8 +167,11 @@ void MobileCollectionModel::bindSession(Backend* session)
     if (_mode == Pinned) {
         ++_pinnedGeneration;
         _pinnedLoading = false;
-        if (session) refresh();
-        else emit changed();
+        if (session) {
+            if (_pinnedChannel && _pinnedChannel->team)
+                MentionGroupService::instance(*session).ensureTeamGroups(_pinnedChannel->team->id);
+            refresh();
+        } else emit changed();
         return;
     }
     if (session && _mode == Saved) {

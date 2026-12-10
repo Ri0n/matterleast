@@ -96,7 +96,7 @@ QTextCharFormat specialMentionFormat(const QPalette& palette)
 
 } // namespace
 
-void linkify(QTextDocument& document, const QPalette& palette,
+void linkifyWithPalette(QTextDocument& document, const QPalette& palette,
              const QHash<QString, QString>& groupMentionIds,
              const QString& teamName)
 {
@@ -110,6 +110,14 @@ void linkify(QTextDocument& document, const QPalette& palette,
 
     QList<Replacement> replacements;
     for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
+        const auto blockFormat = block.blockFormat();
+        if (blockFormat.nonBreakableLines()
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+            || blockFormat.hasProperty(QTextFormat::BlockCodeFence)
+            || blockFormat.hasProperty(QTextFormat::BlockCodeLanguage)
+#endif
+            )
+            continue;
         const QString blockText = block.text();
         QRegularExpressionMatchIterator matches = mentionExpression().globalMatch(blockText);
         while (matches.hasNext()) {

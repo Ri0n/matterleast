@@ -2328,8 +2328,11 @@ void MobileController::openCollectionWithTerms(int mode, const QString& terms)
 void MobileController::closeCollection()
 {
     cancelPendingNavigation();
-    if (_collection.mode() != MobileCollectionModel::None)
+    if (_collection.mode() != MobileCollectionModel::None) {
+        ++_navigationGeneration;
+        _userGroups.clear();
         _collection.clear();
+    }
 }
 
 void MobileController::activateCollectionEntry(const QString& key)

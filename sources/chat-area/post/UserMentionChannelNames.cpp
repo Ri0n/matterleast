@@ -39,7 +39,7 @@ void linkify(QTextDocument& document, const QHash<QString, QString>& groupMentio
              const QString& teamName)
 {
     const auto* widget = qobject_cast<const QWidget*>(document.parent());
-    linkify(document, widget ? widget->palette() : QApplication::palette(), groupMentionIds, teamName);
+    linkifyWithPalette(document, widget ? widget->palette() : QApplication::palette(), groupMentionIds, teamName);
 }
 
 void resolveChannelDisplayNames(QTextDocument& document, Backend& backend,
