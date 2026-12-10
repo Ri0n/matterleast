@@ -1,4 +1,6 @@
 """Validate the Windows release/rolling-nightly identity contract without Qt."""
+import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -60,6 +62,42 @@ class WindowsInstallIdentityTests(unittest.TestCase):
             "-DMATTERLEAST_UPDATE_DEFAULT_CHANNEL=stable",
             "-DMATTERLEAST_INSTALL_ID=ci-20261028-203000-a",
         ], False))
+
+    @unittest.skipUnless(shutil.which("bash"), "Bash is required")
+    def test_package_workflow_identity_resolution(self):
+        sha = "0123456789abcdef0123456789abcdef01234567"
+        supplied = "nightly-20261028-185307-a743adbc1dfb"
+        env = dict(os.environ, GITHUB_REPOSITORY="owner/repo", GITHUB_SHA=sha,
+                   GITHUB_EVENT_NAME="workflow_dispatch",
+                   GITHUB_WORKFLOW_REF="owner/repo/.github/workflows/packages.yml@refs/heads/master")
+        output = self.dir / "github-output"
+        env["GITHUB_OUTPUT"] = str(output)
+
+        def resolve(channel, ident="", workflow=None, success=True):
+            output.write_text("", encoding="utf-8")
+            current = dict(env, PACKAGE_UPDATE_CHANNEL=channel, PACKAGE_INSTALL_ID=ident)
+            if workflow:
+                current["GITHUB_WORKFLOW_REF"] = workflow
+            proc = subprocess.run(["bash", str(ROOT / "scripts/resolve-package-install-id.sh")],
+                                  env=current, capture_output=True, text=True, timeout=15)
+            if not success:
+                self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                self.assertEqual(output.read_text(encoding="utf-8"), "")
+                return
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            line = output.read_text(encoding="utf-8").strip()
+            self.assertTrue(line.startswith("install_id="))
+            return line.split("=", 1)[1]
+
+        self.assertEqual(resolve("stable"), "")
+        manual = resolve("nightly")
+        self.assertRegex(manual, r"^nightly-[0-9]{8}-[0-9]{6}-" + re.escape(sha[:12]) + "$")
+        self.assertEqual(self.configure(["-DMATTERLEAST_UPDATE_DEFAULT_CHANNEL=nightly",
+                                         "-DMATTERLEAST_INSTALL_ID=" + manual]), manual)
+        publisher = "owner/repo/.github/workflows/nightly.yml@refs/heads/master"
+        self.assertEqual(resolve("nightly", supplied, publisher), supplied)
+        resolve("nightly", workflow=publisher, success=False)
+        resolve("nightly", "bad\\nvalue", success=False)
 
     def test_nightly_without_identity_fails(self):
         output = self.configure([

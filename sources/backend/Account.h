@@ -14,6 +14,12 @@
 #include "workspaces/AccountConnectionState.h"
 #include "workspaces/WorkspaceLayout.h"
 
+// Account's own MOC precedes AccountManager's MOC in the aggregate TU.
+// Complete the sessionChanged pointer type before Qt's metatype probe.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+Q_MOC_INCLUDE("backend/Backend.h")
+#endif
+
 namespace Mattermost {
 class Backend;
 class BackendLoginData;
