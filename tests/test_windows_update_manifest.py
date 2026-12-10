@@ -3,12 +3,17 @@ import hashlib
 import importlib.util
 import tempfile
 import unittest
+from zipfile import ZipFile
 from pathlib import Path
 
 FILE = Path(__file__).resolve().parents[1] / "scripts" / "make-windows-update-manifest.py"
 SPEC = importlib.util.spec_from_file_location("manifest", FILE)
 MANIFEST = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MANIFEST)
+SOURCE_SPEC = importlib.util.spec_from_file_location(
+    "nightly_source", FILE.with_name("nightly-package-source.py"))
+SOURCE = importlib.util.module_from_spec(SOURCE_SPEC)
+SOURCE_SPEC.loader.exec_module(SOURCE)
 
 ID1 = "nightly-20261016-120000-abc1234"
 ID2 = "nightly-20261017-010000-abc5678"
@@ -24,6 +29,53 @@ class WindowsUpdateManifestTests(unittest.TestCase):
     def nightly_asset(self, build_id=ID1):
         return self.asset.rename(self.asset.with_name(
             f"matterleast-1.9-{build_id}-windows-x64-portable.zip"))
+
+    def test_reused_nightly_identity_comes_from_zip(self):
+        sha = "abc1234" + "0" * 33
+        def write_zip(identity):
+            with ZipFile(self.asset, "w") as archive:
+                archive.writestr("MatterLeast/MatterLeastLauncher.exe", "launcher")
+                root = f"MatterLeast/versions/{identity}/MatterLeast/bin/"
+                archive.writestr(root + "matterleast.exe", "runtime")
+                archive.writestr(root + "MatterLeastUpdater.exe", "updater")
+
+        write_zip(ID1)
+        self.assertEqual(SOURCE.embedded_identity(self.asset, "1.9", sha), ID1)
+        for version, source, expected in [("1.8", sha, ""), ("1.9", "f" * 40, ""),
+                                          ("1.9", sha, ID2)]:
+            with self.assertRaises(ValueError):
+                SOURCE.embedded_identity(self.asset, version, source, expected)
+        write_zip("v1.9")
+        with self.assertRaises(ValueError):
+            SOURCE.embedded_identity(self.asset, "1.9", sha)
+
+    def test_reused_run_must_be_successful_and_merged(self):
+        repo, sha, master, merged = "owner/repo", "a" * 40, "b" * 40, "c" * 40
+        run = dict(path=".github/workflows/packages.yml", event="workflow_dispatch",
+                   status="completed", conclusion="success", head_sha=sha,
+                   repository={"full_name": repo}, head_repository={"full_name": repo})
+        responses = {
+            f"repos/{repo}/compare/{sha}...{master}": {"status": "diverged"},
+            f"repos/{repo}/compare/{merged}...{master}": {"status": "ahead"},
+            f"repos/{repo}/commits/{sha}/pulls": [
+                {"merged_at": "2026-12-10", "merge_commit_sha": merged,
+                 "base": {"ref": "master"}, "head": {"sha": sha}}],
+            f"repos/{repo}/commits/{sha}": {"commit": {"tree": {"sha": "tree"}}},
+            f"repos/{repo}/commits/{merged}": {"commit": {"tree": {"sha": "tree"}}},
+        }
+        self.assertEqual(SOURCE.validate_run(run, repo, master, responses.__getitem__), sha)
+        for bad in (dict(run, conclusion="failure"), dict(run, event="pull_request"),
+                    dict(run, head_repository={"full_name": "fork/repo"})):
+            with self.assertRaises(ValueError):
+                SOURCE.validate_run(bad, repo, master, responses.__getitem__)
+        responses[f"repos/{repo}/commits/{merged}"]["commit"]["tree"]["sha"] = "different"
+        with self.assertRaises(ValueError):
+            SOURCE.validate_run(run, repo, master, responses.__getitem__)
+        responses[f"repos/{repo}/commits/{sha}/pulls"][0]["merged_at"] = None
+        with self.assertRaises(ValueError):
+            SOURCE.validate_run(run, repo, master, responses.__getitem__)
+        responses[f"repos/{repo}/compare/{sha}...{master}"]["status"] = "ahead"
+        self.assertEqual(SOURCE.validate_run(run, repo, master, responses.__getitem__), sha)
 
     def test_stable_bytes_and_url(self):
         m = MANIFEST.make_manifest("stable", "v1.9", self.asset)
