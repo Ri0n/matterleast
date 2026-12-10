@@ -2300,6 +2300,7 @@ void MobileController::closeChannel(bool flush)
     _quoteModel.clear();
     _draftSession.clear();
     ++_composerRevision;
+    emit schedulingChanged();
     resetComposerPriority();
     _timeline.setSource(nullptr);
     _channel.clear();
@@ -2941,9 +2942,70 @@ void MobileController::clearDraftQuote(const QString& context)
     updateComposerDraft(entry);
 }
 
+bool MobileController::scheduledPostsAvailable() const
+{
+    return _account && _account->backend() && _account->backend()->postCreator().scheduledPostsAvailable();
+}
+
+bool MobileController::scheduling() const
+{
+    return !_schedulingContext.isEmpty() && _schedulingContext == composerContext();
+}
+
+bool MobileController::scheduleMessage(const QString& message, const QString& context, const QString& choice)
+{
+    const auto when = PostTimeChoice::resolve(choice);
+    if (!canSend() || !scheduledPostsAvailable() || scheduling() || _importThread || voiceBusy()
+        || context != composerContext() || !when.isValid() || when <= QDateTime::currentDateTime()
+        || message.trimmed().startsWith(QLatin1Char('/')))
+        return false;
+    auto entry = _draftSession.snapshot();
+    entry.message = message;
+    if (message.trimmed().isEmpty() && entry.attachmentPaths.isEmpty())
+        return false;
+    QList<PendingAttachment> attachments;
+    for (const auto& path : entry.attachmentPaths)
+        attachments.append(PendingAttachment{{}, path, {}});
+    const QPointer<MobileController> guard(this);
+    const QPointer<Backend> origin(_account->backend());
+    _schedulingContext = context;
+    emit schedulingChanged();
+    if (!guard || !origin || context != composerContext())
+        return false;
+    const bool admitted = _draftSession.schedule(origin->postCreator(), *_channel, entry, attachments,
+        when.toMSecsSinceEpoch(), _composerPriority.metadata(),
+        [guard, origin, context, recovered = entry.isRecovered()](bool success, const QString& error) {
+            if (!guard || !origin || guard->_schedulingContext != context)
+                return;
+            guard->_schedulingContext.clear();
+            emit guard->schedulingChanged();
+            if (!guard || !guard->_account || guard->_account->backend() != origin || context != guard->composerContext())
+                return;
+            if (!success) {
+                guard->setConversationNotice(error);
+                return;
+            }
+            guard->resetComposerPriority();
+            if (!guard || context != guard->composerContext()) return;
+            if (recovered && guard->_draftSession.snapshot().message.isEmpty()
+                && guard->_draftSession.snapshot().attachmentPaths.isEmpty())
+                guard->finishRecoveredDraft(context);
+            else {
+                guard->refreshComposerQuote();
+                emit guard->draftChanged();
+            }
+            if (guard) guard->setConversationNotice(guard->tr("Message scheduled."));
+        });
+    if (!admitted && guard && _schedulingContext == context) {
+        _schedulingContext.clear();
+        emit schedulingChanged();
+    }
+    return admitted;
+}
+
 bool MobileController::send(const QString& message, const QString& context)
 {
-    if (!canSend() || _importThread || voiceBusy() || context != composerContext())
+    if (!canSend() || scheduling() || _importThread || voiceBusy() || context != composerContext())
         return false;
     auto entry = _draftSession.snapshot();
     entry.message = message;
@@ -3399,6 +3461,11 @@ void MobileController::bindServerUi()
     clearPostActions();
     disconnect(_serverDialogConnection);
     disconnect(_ktalkAvailabilityConnection);
+    disconnect(_scheduledAvailabilityConnection);
+    if (!_schedulingContext.isEmpty()) {
+        _schedulingContext.clear();
+        emit schedulingChanged();
+    }
     disconnect(_mentionGroupsConnection);
     if (_serverUiSession)
         ServerUiService::instance(*_serverUiSession).unregisterEphemeralPostHandler(this);
@@ -3414,6 +3481,8 @@ void MobileController::bindServerUi()
             ++_mentionRevision;
             emit mentionsChanged();
         });
+    _scheduledAvailabilityConnection = connect(session, &Backend::scheduledPostsAvailabilityChanged,
+        this, &MobileController::accountChanged);
     auto& ktalk = KTalkService::instance(*session);
     _ktalkAvailabilityConnection = connect(&ktalk, &KTalkService::availabilityChanged,
         this, &MobileController::ktalkChanged);
