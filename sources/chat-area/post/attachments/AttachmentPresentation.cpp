@@ -9,6 +9,7 @@
 #include <QGuiApplication>
 #include <QTimer>
 #include <QProcess>
+#include <QPointer>
 #include <QUrl>
 #include <QDebug>
 #ifdef MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS
@@ -86,7 +87,14 @@ void revealFile(const QString& path)
             // Opening a directory alone may restore an unrelated selection.
             // Once the viewer loses activation, send the exact file URI.
             // A bounded timeout covers desktops that do not report focus loss.
+            // Supersede an older reveal that has not sent its selection yet.
+            static QPointer<QTimer> pending;
+            if (pending) {
+                pending->stop();
+                pending->deleteLater();
+            }
             auto* timer = new QTimer(QCoreApplication::instance());
+            pending = timer;
             timer->setSingleShot(true);
             QObject::connect(timer, &QTimer::timeout, timer, [timer, select] {
                 timer->stop();
