@@ -30,6 +30,7 @@
 #include <QMetaObject>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPolygonF>
 #include <QPalette>
 #include <QPlainTextEdit>
 #include <QPointer>
@@ -758,6 +759,8 @@ public:
         setObjectName(QStringLiteral("messageCodeBlock"));
         setProperty("codeLanguage", language);
         setReadOnly(true);
+        setUndoRedoEnabled(false);
+        setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
         setLineWrapMode(QPlainTextEdit::NoWrap);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
         setVerticalScrollBarPolicy(standalone_ ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
@@ -885,10 +888,10 @@ private:
             const qreal first = expanded ? 7.0 : 4.0;
             const qreal second = expanded ? 9.0 : 12.0;
             const qreal direction = expanded ? -1.0 : 1.0;
-            painter.drawPolyline(QPolygonF{QPointF(4, first + direction * 3),
-                QPointF(8, first - direction), QPointF(12, first + direction * 3)});
-            painter.drawPolyline(QPolygonF{QPointF(4, second - direction * 3),
-                QPointF(8, second + direction), QPointF(12, second - direction * 3)});
+            painter.drawPolyline(QPolygonF() << QPointF(4, first + direction * 3)
+                << QPointF(8, first - direction) << QPointF(12, first + direction * 3));
+            painter.drawPolyline(QPolygonF() << QPointF(4, second - direction * 3)
+                << QPointF(8, second + direction) << QPointF(12, second - direction * 3));
             painter.end();
             icon.addPixmap(pixmap);
         }
@@ -929,17 +932,19 @@ private:
         toolsLayout_->setContentsMargins(2, 2, 2, 2);
         toolsLayout_->setSpacing(1);
         if (!standalone_) {
-            expandButton_ = addTool(QStringLiteral("codeBlockExpand"), tr("Show more"));
+            expandButton_ = addTool(QStringLiteral("codeBlockExpand"), MessageContentWidget::tr("Show more"));
             expandButton_->setCheckable(true);
             connect(expandButton_, &QToolButton::toggled, this, &CodeBlockEdit::setExpanded);
             updateExpandIcon();
-            openButton_ = addTool(QStringLiteral("codeBlockOpen"), tr("Open in window"),
+            openButton_ = addTool(QStringLiteral("codeBlockOpen"), MessageContentWidget::tr("Open in window"),
                                   QStringLiteral(":/icons/open-in-new-tab"));
             connect(openButton_, &QToolButton::clicked, this, &CodeBlockEdit::openInWindow);
         }
-        optionsButton_ = addTool(QStringLiteral("codeBlockOptions"), tr("Code options"),
+        optionsButton_ = addTool(QStringLiteral("codeBlockOptions"), MessageContentWidget::tr("Code options"),
                                  QStringLiteral(":/icons/more-horizontal"));
         auto* menu = new QMenu(optionsButton_);
+        // Keep the menu nonempty before its first lazy population.
+        menu->addAction(MessageContentWidget::tr("Code options"))->setEnabled(false);
         optionsButton_->setMenu(menu);
         optionsButton_->setPopupMode(QToolButton::InstantPopup);
         connect(menu, &QMenu::aboutToShow, this, [this, menu] {
@@ -950,7 +955,7 @@ private:
             menuOpen_ = false;
             QTimer::singleShot(0, this, [this] { setToolsHovered(tools_->underMouse()); });
         });
-        copyButton_ = addTool(QStringLiteral("codeBlockCopy"), tr("Copy code"));
+        copyButton_ = addTool(QStringLiteral("codeBlockCopy"), MessageContentWidget::tr("Copy code"));
         connect(copyButton_, &QToolButton::clicked, this, [this] {
             QApplication::clipboard()->setText(toPlainText());
         });
@@ -966,7 +971,7 @@ private:
         if (!expandButton_)
             return;
         expandButton_->setIcon(expandIcon(expanded_));
-        const QString tooltip = expanded_ ? tr("Show less") : tr("Show more");
+        const QString tooltip = expanded_ ? MessageContentWidget::tr("Show less") : MessageContentWidget::tr("Show more");
         expandButton_->setToolTip(tooltip);
         expandButton_->setAccessibleName(tooltip);
     }
@@ -976,8 +981,11 @@ private:
         if (!tools_)
             return;
         toolsHovered_ = hovered;
-        copyButton_->setIcon(IconUtils::tintedSymbolicIcon(
-            QStringLiteral(":/icons/copy"), toolInk(!hovered)));
+        static const QIcon normalCopy = IconUtils::tintedSymbolicIcon(
+            QStringLiteral(":/icons/copy"), toolInk());
+        static const QIcon dimCopy = IconUtils::tintedSymbolicIcon(
+            QStringLiteral(":/icons/copy"), toolInk(true));
+        copyButton_->setIcon(hovered ? normalCopy : dimCopy);
         positionTools();
     }
 
@@ -994,7 +1002,7 @@ private:
         optionsButton_->setVisible(toolsHovered_);
         toolsLayout_->activate();
         tools_->resize(toolsLayout_->sizeHint());
-        tools_->move(area.right() - tools_->width() - 2, area.top() + 2);
+        tools_->move(std::max(area.left(), area.right() - tools_->width() - 2), area.top() + 2);
         tools_->raise();
     }
 
@@ -1059,19 +1067,19 @@ private:
         // buttons or imposing a minimum bubble width.
         if (!standalone_) {
             if (canExpand_)
-                connect(menu.addAction(expanded_ ? tr("Show less") : tr("Show more")),
+                connect(menu.addAction(expanded_ ? MessageContentWidget::tr("Show less") : MessageContentWidget::tr("Show more")),
                         &QAction::triggered, this, [this] { expandButton_->setChecked(!expanded_); });
-            connect(menu.addAction(tr("Open in window")), &QAction::triggered, this, &CodeBlockEdit::openInWindow);
+            connect(menu.addAction(MessageContentWidget::tr("Open in window")), &QAction::triggered, this, &CodeBlockEdit::openInWindow);
             menu.addSeparator();
         }
-        auto* wrap = menu.addAction(tr("Wrap long lines"));
+        auto* wrap = menu.addAction(MessageContentWidget::tr("Wrap long lines"));
         wrap->setCheckable(true);
         wrap->setChecked(lineWrapMode() != QPlainTextEdit::NoWrap);
         connect(wrap, &QAction::toggled, this, [this](bool enabled) {
             setLineWrapMode(enabled ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
             scheduleHeightUpdate();
         });
-        auto* languages = menu.addMenu(tr("Syntax highlighting"));
+        auto* languages = menu.addMenu(MessageContentWidget::tr("Syntax highlighting"));
         const QStringList choices{QString(), QStringLiteral("cpp"), QStringLiteral("c"),
             QStringLiteral("python"), QStringLiteral("javascript"), QStringLiteral("typescript"),
             QStringLiteral("bash"), QStringLiteral("json"), QStringLiteral("xml"),
@@ -1082,7 +1090,7 @@ private:
             QStringLiteral("lua"), QStringLiteral("asm"), QStringLiteral("rhai"),
             QStringLiteral("v"), QStringLiteral("vex")};
         for (const auto& choice : choices) {
-            auto* action = languages->addAction(choice.isEmpty() ? tr("Plain text") : choice);
+            auto* action = languages->addAction(choice.isEmpty() ? MessageContentWidget::tr("Plain text") : choice);
             action->setCheckable(true);
             action->setChecked(sourceLanguageForName(choice) == sourceLanguageForName(language_));
             connect(action, &QAction::triggered, this, [this, choice] {
@@ -1094,7 +1102,7 @@ private:
         }
         const auto syntax = sourceLanguageForName(language_);
         if (syntax == SourceLanguage::CodeJSON || syntax == SourceLanguage::CodeXML) {
-            auto* format = menu.addAction(formatted_ ? tr("Show original") : tr("Format for reading"));
+            auto* format = menu.addAction(formatted_ ? MessageContentWidget::tr("Show original") : MessageContentWidget::tr("Format for reading"));
             format->setEnabled(formatted_ || !formattedCode().isEmpty());
             connect(format, &QAction::triggered, this, [this] { setFormatted(!formatted_); });
         }
@@ -1104,7 +1112,7 @@ private:
     {
         auto* dialog = new QDialog(window());
         dialog->setAttribute(Qt::WA_DeleteOnClose);
-        dialog->setWindowTitle(language_.isEmpty() ? tr("Code") : tr("Code — %1").arg(language_));
+        dialog->setWindowTitle(language_.isEmpty() ? MessageContentWidget::tr("Code") : MessageContentWidget::tr("Code — %1").arg(language_));
         auto* layout = new QVBoxLayout(dialog);
         auto* view = new CodeBlockEdit(originalCode_, language_, {}, dialog, true);
         view->setFont(font());
@@ -1136,7 +1144,8 @@ private:
             fullLineCount = 0;
             for (auto block = document()->begin(); block.isValid(); block = block.next()) {
                 document()->documentLayout()->blockBoundingRect(block);
-                fullLineCount += std::max(1, block.layout()->lineCount());
+                const auto* textLayout = block.layout();
+                fullLineCount += textLayout ? std::max(1, textLayout->lineCount()) : 1;
                 if (!expanded_ && fullLineCount > previewLines)
                     break;
             }
