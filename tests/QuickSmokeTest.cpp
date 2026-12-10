@@ -1738,6 +1738,45 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            // Check the actual layout at both the ordinary phone size and a narrow
+            // viewport with a long valid Mattermost username. The copy target
+            // must never overlap the handle or escape its row.
+            auto* usernameRow = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileUsernameRow"));
+            auto* usernameLabel = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileUsernameLabel"));
+            auto* copyButton = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileCopyUsername"));
+            auto* presenceButton = profilePopup->findChild<QQuickItem*>(QStringLiteral("profilePresenceButton"));
+            auto* presenceMenu = profilePopup->findChild<QObject*>(QStringLiteral("profilePresenceMenu"));
+            auto* profileUser = storage.getUserById(QStringLiteral("smoke-user"));
+            if (!usernameRow || !usernameLabel || !copyButton || !presenceButton || !presenceMenu || !profileUser) {
+                qWarning("Profile smoke: missing header controls");
+                app.exit(1);
+                return;
+            }
+            const auto headerFits = [&] {
+                return usernameRow->width() > 0 && usernameLabel->width() > 0
+                    && copyButton->width() >= 44 && usernameLabel->x() >= -0.5
+                    && usernameLabel->x() + usernameLabel->width() <= copyButton->x() + 0.5
+                    && copyButton->x() + copyButton->width() <= usernameRow->width() + 0.5;
+            };
+            const auto originalUsername = profileUser->username;
+            const auto originalWidth = mainWindow->width();
+            const bool normalFits = waitFor(headerFits);
+            profileUser->username = QStringLiteral("long.username-12345678");
+            emit profileUser->onStatusChanged();
+            mainWindow->resize(320, mainWindow->height());
+            const bool narrowFits = waitFor([&] {
+                return usernameLabel->property("text").toString() == QStringLiteral("@long.username-12345678")
+                    && usernameRow->width() < 220 && headerFits();
+            });
+            mainWindow->resize(originalWidth, mainWindow->height());
+            profileUser->username = originalUsername;
+            emit profileUser->onStatusChanged();
+            if (!normalFits || !narrowFits || presenceButton->isEnabled()
+                || presenceMenu->property("visible").toBool()) {
+                qWarning("Profile smoke: username/copy overlap or editable offline presence");
+                app.exit(1);
+                return;
+            }
             auto* statusRow = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileCustomStatusRow"));
             auto* statusEdit = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileEditCustomStatus"));
             auto* statusClear = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileClearCustomStatus"));

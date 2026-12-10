@@ -103,3 +103,10 @@ No separate set/clear buttons remain below the profile fields. Other users'
 status rows are read-only and omitted when empty. Offline self profiles keep
 the status visible but disable mutations; submission uses the existing
 server-confirmed UserProfileModel path. Back/Cancel preserves the saved value.
+
+Ordinary availability uses the header pill as its only self-profile control.
+Tapping it opens a BackLayer-aware menu with Online, Away, Do not disturb,
+and Offline; a check icon indicates the server-confirmed current value.
+Other profiles and disconnected self profiles do not open the menu. The
+username and copy action use independent layout slots: the label may elide
+but the 44px copy target never overlaps it, even at narrow phone widths.

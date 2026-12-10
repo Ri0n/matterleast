@@ -52,6 +52,7 @@ Popup {
     readonly property var profile: profileModel.details
     readonly property bool hasCustomStatus: !!profile.emoji || !!profile.statusText
     readonly property bool canEditStatus: !!profile.own && !!profile.online && !submitting
+    onCanEditStatusChanged: if (!canEditStatus) presenceMenu.close()
     onProfileChanged: {
         if (submitting && !profile.online) {
             submitting = false
@@ -74,6 +75,7 @@ Popup {
         open()
     }
     onAboutToHide: {
+        presenceMenu.close()
         profileModel.clear()
         request = ""
         historyRequest = ""
@@ -321,11 +323,18 @@ Popup {
                             wrapMode: Text.Wrap
                         }
                         RowLayout {
+                            id: usernameRow
+                            objectName: "profileUsernameRow"
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             visible: !!popup.profile.username
-                            spacing: 2
+                            spacing: 4
                             Label {
-                                Layout.maximumWidth: Math.max(0, parent.width - copyUsername.width - 4)
+                                objectName: "profileUsernameLabel"
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.preferredWidth: implicitWidth
+                                Layout.maximumWidth: implicitWidth
                                 text: "@" + String(popup.profile.username || "")
                                 textFormat: Text.PlainText
                                 color: MobileTheme.secondaryText
@@ -335,8 +344,10 @@ Popup {
                             ToolButton {
                                 id: copyUsername
                                 objectName: "profileCopyUsername"
-                                Layout.preferredWidth: 40
-                                Layout.preferredHeight: 40
+                                Layout.minimumWidth: 44
+                                Layout.preferredWidth: 44
+                                Layout.maximumWidth: 44
+                                Layout.preferredHeight: 44
                                 icon.source: popup.usernameCopied
                                     ? "qrc:/sidebar-icons/text-check.svg" : "qrc:/sidebar-icons/copy.svg"
                                 icon.color: MobileTheme.secondaryText
@@ -346,21 +357,99 @@ Popup {
                                     if (popup.usernameCopied) copyFeedback.restart()
                                 }
                             }
+                            Item {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.preferredWidth: 0
+                            }
                         }
-                        Rectangle {
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             visible: !!popup.profile.id
-                            Layout.preferredWidth: Math.min(parent.width, availability.implicitWidth + 20)
-                            Layout.preferredHeight: availability.implicitHeight + 10
-                            radius: height / 2
-                            color: Qt.tint(MobileTheme.surface, Qt.rgba(popup.presenceColor.r,
-                                popup.presenceColor.g, popup.presenceColor.b, 0.13))
-                            Label {
-                                id: availability
-                                anchors.centerIn: parent
-                                width: Math.min(implicitWidth, parent.width - 16)
+                            Button {
+                                id: presenceButton
+                                objectName: "profilePresenceButton"
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.preferredWidth: implicitWidth
+                                Layout.maximumWidth: implicitWidth
+                                Layout.preferredHeight: popup.profile.own ? 44 : implicitHeight
+                                enabled: popup.canEditStatus && !popup.editingStatus
                                 text: popup.presenceLabel
-                                color: MobileTheme.primaryText
-                                elide: Text.ElideRight
+                                Accessible.name: popup.profile.own ? qsTr("Change availability") + ": " + text : text
+                                leftPadding: 10
+                                rightPadding: 10
+                                topPadding: 5
+                                bottomPadding: 5
+                                contentItem: RowLayout {
+                                    spacing: 6
+                                    Label {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: presenceButton.text
+                                        color: MobileTheme.primaryText
+                                        elide: Text.ElideRight
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+                                    Image {
+                                        visible: !!popup.profile.own
+                                        Layout.preferredWidth: 14
+                                        Layout.preferredHeight: 14
+                                        source: Qt.resolvedUrl("icons/down.svg")
+                                    }
+                                }
+                                background: Rectangle {
+                                    radius: height / 2
+                                    color: presenceButton.down ? MobileTheme.divider
+                                        : Qt.tint(MobileTheme.surface, Qt.rgba(popup.presenceColor.r,
+                                            popup.presenceColor.g, popup.presenceColor.b, 0.13))
+                                }
+                                onClicked: if (popup.canEditStatus && !popup.editingStatus) presenceMenu.open()
+                                Menu {
+                                    id: presenceMenu
+                                    objectName: "profilePresenceMenu"
+                                    property BackLayer backLayer: BackLayer { surface: presenceMenu }
+                                    popupType: Popup.Item
+                                    width: Math.min(240, popup.width - 2 * popup.padding)
+                                    y: presenceButton.height + 4
+                                    margins: 8
+                                    padding: 6
+                                    background: Rectangle {
+                                        radius: 12
+                                        color: MobileTheme.surface
+                                        border.color: MobileTheme.divider
+                                    }
+                                    MenuItem {
+                                        text: qsTr("Online")
+                                        icon.source: popup.profile.presence === "online" ? Qt.resolvedUrl("icons/check.svg") : ""
+                                        icon.color: MobileTheme.accent
+                                        onTriggered: popup.setAvailability("online")
+                                    }
+                                    MenuItem {
+                                        text: qsTr("Away")
+                                        icon.source: popup.profile.presence === "away" ? Qt.resolvedUrl("icons/check.svg") : ""
+                                        icon.color: MobileTheme.accent
+                                        onTriggered: popup.setAvailability("away")
+                                    }
+                                    MenuItem {
+                                        text: qsTr("Do not disturb")
+                                        icon.source: popup.profile.presence === "dnd" ? Qt.resolvedUrl("icons/check.svg") : ""
+                                        icon.color: MobileTheme.accent
+                                        onTriggered: popup.setAvailability("dnd")
+                                    }
+                                    MenuItem {
+                                        text: qsTr("Offline")
+                                        icon.source: popup.profile.presence === "offline" ? Qt.resolvedUrl("icons/check.svg") : ""
+                                        icon.color: MobileTheme.accent
+                                        onTriggered: popup.setAvailability("offline")
+                                    }
+                                }
+                            }
+                            Item {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.preferredWidth: 0
                             }
                         }
                     }
@@ -452,7 +541,7 @@ Popup {
                         }
                         TextField {
                             id: statusField
-                        objectName: "profileStatusField"
+                            objectName: "profileStatusField"
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             maximumLength: 100
@@ -609,23 +698,6 @@ Popup {
                         }
                     }
                 }
-            Repeater {
-                model: [{value: "online", label: qsTr("Online")}, {value: "away", label: qsTr("Away")},
-                    {value: "dnd", label: qsTr("Do not disturb")}, {value: "offline", label: qsTr("Offline")}]
-                RadioButton {
-                    id: presenceOption
-                    required property var modelData
-                    Layout.fillWidth: true
-                    visible: !!popup.profile.own && !popup.editingStatus
-                    enabled: !!popup.profile.online && !popup.submitting
-                    text: modelData.label
-                    // The backend-confirmed profile remains authoritative.
-                    autoExclusive: false
-                    checkable: false
-                    checked: popup.profile.presence === modelData.value
-                    onClicked: popup.setAvailability(modelData.value)
-                }
-            }
             }
         }
         BusyIndicator {
