@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "MediaViewer.h"
+#include "chat-area/post/attachments/AttachmentPresentation.h"
 #include <QDesktopServices>
 #include <QUrl>
 
@@ -363,6 +364,7 @@ void MediaViewer::setImage(const QImage &image, const QString &fileName)
     resetTemporaryZoom();
     for (const auto name : { "mediaCopy", "mediaRotate" })
         controls_->findChild<QToolButton *>(name)->setEnabled(!image_.isNull());
+    updateSaveButton();
     update();
 }
 
@@ -593,8 +595,15 @@ void MediaViewer::setupControls()
         if (!image_.isNull())
             QGuiApplication::clipboard()->setImage(image_);
     });
-    auto *save = actionButton("mediaSave", tr("Save as…"), { "document-save-as", "document-save" },
-                 QStyle::SP_DialogSaveButton, [this] { saveImageAs(); });
+    actionButton("mediaSave", tr("Save as…"), { "document-save-as", "document-save" },
+                 QStyle::SP_DialogSaveButton, [this] {
+        if (currentFilePath().isEmpty()) {
+            updateSaveButton();
+            saveImageAs();
+        } else {
+            showInFolder();
+        }
+    });
     auto *full = actionButton("mediaFullscreen", tr("Full screen"), { "view-fullscreen" },
                               QStyle::SP_TitleBarMaxButton, [this] { toggleFullscreen(); });
     full->setIcon(QIcon::fromTheme(QStringLiteral("view-fullscreen"), fullscreenArrowsIcon(palette(), false)));
@@ -608,7 +617,10 @@ void MediaViewer::setupControls()
         button->setToolTip(button->toolTip() + QStringLiteral(" (%1)").arg(sequence.toString(QKeySequence::NativeText)));
     };
     shortcutFor(copy, QKeySequence(QKeySequence::Copy));
-    shortcutFor(save, QKeySequence(QKeySequence::Save));
+    // Ctrl+S remains Save As even when the toolbar slot reveals a saved file.
+    auto *saveShortcut = new QShortcut(QKeySequence(QKeySequence::Save), this);
+    saveShortcut->setAutoRepeat(false);
+    connect(saveShortcut, &QShortcut::activated, this, &MediaViewer::saveImageAs);
     shortcutFor(rotate, QKeySequence(Qt::CTRL | Qt::Key_R));
     full->setToolTip(full->toolTip() + QStringLiteral(" (F11)"));
     auto *closeWindow = new QShortcut(QKeySequence(QKeySequence::Close), this);
@@ -983,6 +995,7 @@ void MediaViewer::applyView(const MediaNavigationSource::View &view)
     }
     currentFileName_ = view.name;
     currentFilePath_ = view.path;
+    updateSaveButton();
     setWindowTitle(view.name.isEmpty() ? tr("Media") : view.name);
     position_->setText(QStringLiteral("%1 / %2").arg(view.index).arg(view.total));
     const bool loading = view.state == MediaNavigationSource::State::Loading;
@@ -1055,13 +1068,31 @@ void MediaViewer::bringToFront()
         window->requestActivate();
 }
 
-QString MediaViewer::currentFilePath() const { return currentFilePath_; }
+QString MediaViewer::currentFilePath() const
+{
+    return !currentFilePath_.isEmpty() && QFileInfo(currentFilePath_).isFile()
+        ? currentFilePath_ : QString();
+}
+
+void MediaViewer::updateSaveButton()
+{
+    auto *button = controls_->findChild<QToolButton *>(QStringLiteral("mediaSave"));
+    if (!button)
+        return;
+    const bool reveal = !currentFilePath().isEmpty();
+    const QString label = reveal ? tr("Show in file manager") : tr("Save as…");
+    button->setIcon(reveal ? style()->standardIcon(QStyle::SP_DirOpenIcon)
+                           : themedIcon({ "document-save-as", "document-save" }, style(), QStyle::SP_DialogSaveButton));
+    button->setToolTip(reveal ? label : label + QStringLiteral(" (%1)")
+        .arg(QKeySequence(QKeySequence::Save).toString(QKeySequence::NativeText)));
+    button->setAccessibleName(label);
+    button->setEnabled(reveal || !image_.isNull() || (navigationSource_ && !currentKey_.isEmpty()));
+}
 
 void MediaViewer::showInFolder()
 {
-    const QString path = currentFilePath();
-    if (!path.isEmpty())
-        QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
+    Mattermost::AttachmentPresentation::revealFile(currentFilePath());
+    updateSaveButton();
 }
 
 void MediaViewer::saveImageAs()
@@ -1100,6 +1131,8 @@ void MediaViewer::saveImageAs()
         QMessageBox::warning(this, tr("Error"), tr("Could not save the image."));
         return;
     }
+    currentFilePath_ = QFileInfo(path).absoluteFilePath();
+    updateSaveButton();
     if (imageViewerSavePathSaver)
         imageViewerSavePathSaver(path);
 }
@@ -1109,9 +1142,9 @@ void MediaViewer::contextMenuEvent(QContextMenuEvent *event)
     QMenu menu(this);
 
     const QString filePath     = currentFilePath();
-    auto         *showInFolder = menu.addAction(tr("Show in folder"));
+    auto         *showInFolder = menu.addAction(tr("Show in file manager"));
     showInFolder->setObjectName(QStringLiteral("imageViewerShowInFolder"));
-    showInFolder->setEnabled(!filePath.isEmpty() && QFileInfo(filePath).dir().exists());
+    showInFolder->setEnabled(!filePath.isEmpty());
     connect(showInFolder, &QAction::triggered, this, &MediaViewer::showInFolder);
 
     auto *copyImage = menu.addAction(tr("Copy image"));
@@ -1121,6 +1154,7 @@ void MediaViewer::contextMenuEvent(QContextMenuEvent *event)
 
     auto *saveAs = menu.addAction(tr("Save as..."));
     saveAs->setObjectName(QStringLiteral("imageViewerSaveAs"));
+    saveAs->setEnabled(!image_.isNull() || (navigationSource_ && !currentKey_.isEmpty()));
     connect(saveAs, &QAction::triggered, this, &MediaViewer::saveImageAs);
 
     menu.exec(event->globalPos());
@@ -1384,6 +1418,8 @@ void MediaViewer::moveEvent(QMoveEvent *event)
 void MediaViewer::changeEvent(QEvent *event)
 {
     QWidget::changeEvent(event);
+    if (event->type() == QEvent::ActivationChange && isActiveWindow() && controls_)
+        updateSaveButton();
     if (event->type() == QEvent::WindowStateChange) {
         openingFitSize_ = {};
         resetTemporaryZoom();
