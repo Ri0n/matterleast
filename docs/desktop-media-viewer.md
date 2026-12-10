@@ -23,7 +23,7 @@ filter change, manual resize or window-state change cannot trigger another
 automatic growth for that opening. Existing toolbar minimum size takes
 precedence on exceptionally small work areas.
 
-Window-scoped standard Copy, Save, Save As and Close shortcuts and Ctrl+R
+Window-scoped standard Copy, Save and Close shortcuts and Ctrl+R
 (clockwise rotation) invoke the existing toolbar/save actions rather than
 duplicating transfer or clipboard policy. Copy/rotation are image-only.
 Existing F/F11, Esc, arrow navigation, wheel and Ctrl+zoom bindings remain.
