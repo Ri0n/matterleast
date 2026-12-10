@@ -168,6 +168,19 @@ Popup {
             id: content
             width: popup.availableWidth
             spacing: 4
+            PostTimePanel {
+                id: reminderPanel
+                width: parent.width
+                visible: popup.mode === "remind"
+                onCancelled: popup.mode = "actions"
+                onChosen: function(value) {
+                    if (!popup.sameConversation()) { popup.close(); return }
+                    if (popup.controller.performPostAction(popup.key, popup.details.context, "remind", value))
+                        popup.close()
+                    else
+                        error = qsTr("Choose a future date and time.")
+                }
+            }
             Column {
                 width: parent.width
                 visible: popup.mode === "actions"
@@ -224,6 +237,12 @@ Popup {
                     text: popup.details.saved ? qsTr("Remove from saved") : qsTr("Save message")
                     icon.source: "qrc:/sidebar-icons/bookmark.svg"
                     onClicked: popup.invoke("save")
+                }
+                ActionRow {
+                    visible: popup.details.reminder === true
+                    text: qsTr("Remind me")
+                    icon.source: "qrc:/sidebar-icons/clock.svg"
+                    onClicked: { reminderPanel.reset(); popup.mode = "remind" }
                 }
                 ActionRow {
                     visible: popup.details.online === true
