@@ -36,6 +36,7 @@ public:
         view.total = 3;
         view.revision = loading ? 1 : 2;
         view.state = loading ? State::Loading : State::Ready;
+        view.imageSize = metadataSize;
         if (!loading) {
             const QSize imageSize = varyingSizes
                 ? (index == 0 ? QSize(80, 50) : index == 1 ? QSize(1200, 600) : QSize(1800, 1400))
@@ -49,6 +50,7 @@ public:
     int saves = 0;
     bool loading = false;
     bool varyingSizes = false;
+    QSize metadataSize;
 };
 }
 
@@ -82,6 +84,30 @@ private slots:
             QVERIFY(qAbs(qreal(largeViewer.width()) / largeViewer.height()
                          - qreal(base.width()) / base.height()) < 0.02);
         }
+    }
+
+    void knownImageDimensionsFitBeforeFirstShow()
+    {
+        MediaViewer viewer({}, QString());
+        auto* source = new TestSource;
+        source->loading = true;
+        source->metadataSize = QSize(2400, 1600);
+        viewer.setNavigationSource(source);
+        QVERIFY(!viewer.isVisible());
+        const QSize initial = viewer.size();
+        QVERIFY(initial.width() >= 680);
+        const QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
+        if (!screen)
+            screen = QGuiApplication::primaryScreen();
+        QVERIFY(screen);
+        const QSize cap = screen->availableGeometry().size() * 0.75;
+        if (cap.width() > 680 && cap.height() > 360)
+            QVERIFY(initial.width() > 680 && initial.height() > 360);
+        viewer.show();
+        QApplication::processEvents();
+        const QSize shown = viewer.size();
+        source->complete();
+        QCOMPARE(viewer.size(), shown);
     }
 
     void firstGalleryImageOnlyMayResize()
