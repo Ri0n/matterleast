@@ -191,6 +191,8 @@ private:
 	void setupComposerUi();
     void setupTypingOverlay();
     void positionTypingOverlay();
+    void positionConfirmationOverlay();
+    void hideConfirmationOverlay();
     void updateTypingOverlay();
     void setTypingOverlayVisible(bool visible, bool immediate = false);
 	void focusComposer();
@@ -226,6 +228,8 @@ private:
     int defaultOuterLeftMargin = 0;
     int defaultOuterRightMargin = 0;
     TypingIndicatorToast* _typingToast = nullptr;
+    TypingIndicatorToast* _confirmationToast = nullptr;
+    QTimer* _confirmationTimer = nullptr;
     QGraphicsOpacityEffect* _typingOpacity = nullptr;
     QPropertyAnimation* _typingFade = nullptr;
     bool _typingVisibleDesired = false;
