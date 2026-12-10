@@ -65,6 +65,8 @@ public:
 signals:
     void sessionChanged();
     void accountDataCleared();
+    // Emitted only after a valid user-owned destination has been recorded.
+    void localFileSaved(const QString& fileId);
     void mediaMetadataChanged(const QString& fileId, const QVariantMap& fields);
 
 private:
