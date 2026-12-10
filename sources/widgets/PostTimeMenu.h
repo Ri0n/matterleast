@@ -5,6 +5,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QMenu>
+#include <QPointer>
 #include <QVBoxLayout>
 #include <functional>
 #include "application/PostTimeChoice.h"
@@ -30,7 +31,7 @@ inline void populate(QMenu& menu, bool schedule, QObject* receiver,
     menu.addSeparator();
     menu.addAction(QObject::tr("Custom date and time…"), receiver, [receiver, chosen] {
         QPointer<QObject> guard(receiver);
-        QDialog dialog(qobject_cast<QWidget*>(receiver));
+        QDialog dialog; // The virtualized receiver may disappear during exec().
         dialog.setWindowTitle(QObject::tr("Choose date and time"));
         auto* layout = new QVBoxLayout(&dialog);
         auto* time = new QDateTimeEdit(QDateTime::currentDateTime().addSecs(3600), &dialog);
