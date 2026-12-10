@@ -241,7 +241,7 @@ Popup {
                 ActionRow {
                     visible: popup.details.reminder === true
                     text: qsTr("Remind me")
-                    icon.source: "qrc:/sidebar-icons/clock.svg"
+                    icon.source: Qt.resolvedUrl("icons/clock.svg")
                     onClicked: { reminderPanel.reset(); popup.mode = "remind" }
                 }
                 ActionRow {
