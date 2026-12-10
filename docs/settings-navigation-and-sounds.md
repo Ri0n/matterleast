@@ -27,3 +27,11 @@ sound controls tracked in #516. Build and visual validation pending.
 
 The desktop section list uses the live QPalette::AlternateBase background
 role for its viewport, separating it from the page without hardcoded colors.
+
+Desktop form sections use native QGroupBox frames for named sections on
+multi-field pages (including the three distinct Cache subsystems). A standalone
+single setting does not receive a redundant frame. The renderer synchronizes
+label columns and integer widths across group layouts, preserving native font
+and style metrics and left-aligned compact editors. Layout invalidation and
+form updates recompute widths; no fixed pixel width is imposed on numeric
+fields. Quick layout and settings semantics are unchanged.
