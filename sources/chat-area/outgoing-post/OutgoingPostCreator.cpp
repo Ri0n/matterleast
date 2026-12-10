@@ -782,6 +782,10 @@ void OutgoingPostCreator::submitComposer(qint64 scheduledAt)
 
 	outgoingPostData = std::make_unique<OutgoingPostData>();
     outgoingPostData->scheduledAt = scheduledAt;
+    if (scheduledAt) {
+        if (draftSaveTimer) draftSaveTimer->stop();
+        savePersistentDraftNow();
+    }
     outgoingPostData->draft = draftSession.snapshot();
     outgoingPostData->draft.message = message;
 	outgoingPostData->postToEdit = postToEdit;
