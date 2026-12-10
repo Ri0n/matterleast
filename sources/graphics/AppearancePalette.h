@@ -32,8 +32,9 @@ struct AppearancePalette {
         }
         if (scheme == QLatin1String("twilight")) {
             return {
-                QColor("#302B40"), QColor("#302B40"), QColor("#3B334E"), QColor("#F0E9FA"), QColor("#F0E9FA"), QColor("#B6A7CC"), QColor("#9284A8"), QColor("#D0BCEF"), QColor("#765A9C"), QColor("#ffffff"), QColor("#544762"), QColor("#C1A8E4"),
-                {QColor("#252132"), QColor("#40394F"), QColor("#574775"), 0.16}
+                QColor("#151319"), QColor("#151319"), QColor("#1D1A22"), QColor("#F0E9FA"), QColor("#F0E9FA"), QColor("#B6A7CC"), QColor("#A49AB5"), QColor("#D0BCEF"), QColor("#765A9C"), QColor("#ffffff"), QColor("#49434F"), QColor("#C1A8E4"),
+                // OLED-friendly black conversation background; keep the violet accent.
+                {QColor("#000000"), QColor("#211E26"), QColor("#352B45"), 0.0}
             };
         }
         if (scheme == QLatin1String("lagoon")) {
