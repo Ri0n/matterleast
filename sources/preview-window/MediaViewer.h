@@ -36,6 +36,7 @@ public:
     struct View {
         QString                                                    key, name, path, error;
         QImage                                                     image;
+        QSize                                                      imageSize; // Optional original dimensions before decode.
         quint64                                                    revision = 0, index = 0, total = 0;
         int                                                        progressPercent = -1; // Unknown/indeterminate.
         State                                                      state      = State::Ready;
@@ -124,7 +125,7 @@ private:
     void    updatePanCursor();
     bool    showAdjacentImage(int step);
     void    setImage(const QImage &image, const QString &fileName);
-    void    fitOpeningImage();
+    void    fitOpeningImage(const QSize &imageSize);
     void    saveWindowSize() const;
     void    bringToFront();
     QString currentFilePath() const;
