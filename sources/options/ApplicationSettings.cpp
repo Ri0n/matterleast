@@ -160,6 +160,12 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
              {"choices", QVariantList{
                 QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Modern"))}, {"value", QStringLiteral("modern")}},
                 QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Bubble"))}, {"value", QStringLiteral("bubble")}}}}});
+        integer(CHAT_BUBBLE_COLUMNS, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum bubble width"),
+            CHAT_BUBBLE_COLUMNS_DEFAULT, CHAT_BUBBLE_COLUMNS_MIN, CHAT_BUBBLE_COLUMNS_MAX,
+            QT_TRANSLATE_NOOP("ApplicationSettings", " characters"),
+            {{"objectName", "bubbleColumns"}, {"preview", true},
+             {"enabledKey", QString::fromLatin1(CHAT_THEME)}, {"enabledValue", QStringLiteral("bubble")},
+             {"hideWhenDisabled", true}});
     }
     add(THREAD_RELATIVE_TIMESTAMPS, QT_TRANSLATE_NOOP("ApplicationSettings", "Time in threads"), "choice", THREAD_RELATIVE_TIMESTAMPS_DEFAULT,
         {{"objectName", "threadTimestampFormat"}, {"choices", QVariantList{
