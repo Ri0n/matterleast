@@ -30,6 +30,27 @@ inline TextCompletionRange textCompletionRange(const QString& text, int cursor,
             continue;
         const int offset = exclusion + int(prefix.size());
         int end = cursor;
+        if (prefix == QLatin1String(":")) {
+            const auto isNameChar = [](QChar ch) {
+                return (ch >= QLatin1Char('a') && ch <= QLatin1Char('z'))
+                    || (ch >= QLatin1Char('A') && ch <= QLatin1Char('Z'))
+                    || (ch >= QLatin1Char('0') && ch <= QLatin1Char('9'))
+                    || ch == QLatin1Char('_') || ch == QLatin1Char('-') || ch == QLatin1Char('+');
+            };
+            const QString query = typed.mid(offset);
+            if (exclusion || query.isEmpty())
+                continue;
+            bool valid = true;
+            for (const auto ch : query)
+                if (!isNameChar(ch)) { valid = false; break; }
+            if (!valid)
+                continue;
+            while (end < text.size() && isNameChar(text.at(end)))
+                ++end;
+            if (end < text.size() && text.at(end) == QLatin1Char(':'))
+                ++end;
+            return {i, start + offset, end, query};
+        }
         while (end < text.size() && !text.at(end).isSpace())
             ++end;
         return {i, start + offset, end, typed.mid(offset)};
