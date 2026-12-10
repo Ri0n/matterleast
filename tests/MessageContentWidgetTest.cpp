@@ -2,7 +2,12 @@
 
 #include <cmath>
 
+#include <QAbstractButton>
 #include <QApplication>
+#include <QAction>
+#include <QClipboard>
+#include <QEnterEvent>
+#include <QMenu>
 #include <QAbstractTextDocumentLayout>
 #include <QFontMetrics>
 #include <QFontDatabase>
@@ -159,6 +164,80 @@ private slots:
     }
 
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+    void codeOverlayDoesNotAffectLayoutAndCopiesFullSource()
+    {
+        MessageContentWidget widget;
+        const QString code = QStringLiteral("int value = 42;\n").repeated(30).trimmed();
+        widget.setMessage(QStringLiteral("```cpp\n") + code + QStringLiteral("\n```"));
+        showAndSettle(widget, QSize(400, 300));
+        auto* editor = widget.findChild<QPlainTextEdit*>(QStringLiteral("messageCodeBlock"));
+        auto* tools = widget.findChild<QWidget*>(QStringLiteral("codeBlockActions"));
+        auto* copy = widget.findChild<QToolButton*>(QStringLiteral("codeBlockCopy"));
+        auto* open = widget.findChild<QToolButton*>(QStringLiteral("codeBlockOpen"));
+        auto* options = widget.findChild<QToolButton*>(QStringLiteral("codeBlockOptions"));
+        auto* expand = widget.findChild<QToolButton*>(QStringLiteral("codeBlockExpand"));
+        QVERIFY(editor && tools && copy && open && options && expand);
+        QCOMPARE(tools->parentWidget(), editor);
+        // Simulate leaving the overlay to avoid depending on the native pointer.
+        QEvent leave(QEvent::Leave);
+        QCoreApplication::sendEvent(tools, &leave);
+        QVERIFY(!copy->isHidden());
+        QVERIFY(open->isHidden() && options->isHidden() && expand->isHidden());
+        const auto before = widget.sizeHint();
+        const auto editorSize = editor->size();
+        QSignalSpy changes(&widget, &MessageContentWidget::dimensionsChanged);
+        QEnterEvent enter(QPointF(5, 5), QPointF(5, 5), QPointF(5, 5));
+        QCoreApplication::sendEvent(tools, &enter);
+        QVERIFY(!open->isHidden() && !options->isHidden() && !expand->isHidden());
+        QCOMPARE(widget.sizeHint(), before);
+        QCOMPARE(editor->size(), editorSize);
+        QCOMPARE(changes.count(), 0);
+        copy->click();
+        QCOMPARE(QApplication::clipboard()->text(), editor->toPlainText());
+        QVERIFY(QApplication::clipboard()->text().contains(QStringLiteral("int value")));
+        QVERIFY(editor->document()->blockCount() >= 30);
+        QCOMPARE(editor->toPlainText().trimmed(), code);
+        QCoreApplication::sendEvent(tools, &leave);
+        QVERIFY(open->isHidden() && expand->isHidden());
+        QCOMPARE(widget.sizeHint(), before);
+    }
+
+    void codeOptionsFormatAndRestoreSource()
+    {
+        MessageContentWidget widget;
+        const QString original = QStringLiteral("{\"items\":[1,2,3]}");
+        widget.setMessage(QStringLiteral("```json\n") + original + QStringLiteral("\n```"));
+        showAndSettle(widget, QSize(400, 300));
+        auto* editor = widget.findChild<QPlainTextEdit*>(QStringLiteral("messageCodeBlock"));
+        auto* options = widget.findChild<QToolButton*>(QStringLiteral("codeBlockOptions"));
+        QVERIFY(editor && options && options->menu());
+        const QString source = editor->toPlainText();
+        auto* menu = options->menu();
+        // Populate on demand, without invoking a native popup in offscreen CI.
+        menu->aboutToShow();
+        auto actionByText = [menu](const QString& name) -> QAction* {
+            for (auto* action : menu->actions())
+                if (action->text() == name)
+                    return action;
+            return nullptr;
+        };
+        auto* format = actionByText(MessageContentWidget::tr("Format for reading"));
+        QVERIFY(format && format->isEnabled());
+        format->trigger();
+        QVERIFY(editor->toPlainText().contains(QLatin1Char('\n')));
+        menu->aboutToHide();
+        menu->aboutToShow();
+        auto* restore = actionByText(MessageContentWidget::tr("Show original"));
+        QVERIFY(restore);
+        restore->trigger();
+        QCOMPARE(editor->toPlainText(), source);
+        auto* wrap = actionByText(MessageContentWidget::tr("Wrap long lines"));
+        QVERIFY(wrap && wrap->isCheckable());
+        wrap->trigger();
+        QCOMPARE(editor->lineWrapMode(), QPlainTextEdit::WidgetWidth);
+        menu->aboutToHide();
+    }
+
     void longCodeCanExpandWithoutVerticalScrolling()
     {
         MessageContentWidget widget;
@@ -168,15 +247,33 @@ private slots:
         auto* editor = widget.findChild<QPlainTextEdit*>(QStringLiteral("messageCodeBlock"));
         auto* more = widget.findChild<QToolButton*>(QStringLiteral("codeBlockExpand"));
         auto* open = widget.findChild<QToolButton*>(QStringLiteral("codeBlockOpen"));
-        QVERIFY(editor && more && open);
+        auto* continuation = widget.findChild<QAbstractButton*>(QStringLiteral("codeBlockContinuation"));
+        QVERIFY(editor && more && open && continuation);
+        QTRY_VERIFY(!continuation->isHidden());
         const int compact = editor->height();
         QVERIFY(editor->document()->blockCount() >= 30);
+        QCOMPARE(continuation->text(), MessageContentWidget::tr("%n more lines", nullptr,
+            editor->document()->blockCount() - 12));
+        QVERIFY(editor->viewport()->geometry().contains(continuation->geometry()));
+        const QSize beforeHover = widget.sizeHint();
+        QEnterEvent enter(QPointF(5, 5), QPointF(5, 5), QPointF(5, 5));
+        QCoreApplication::sendEvent(continuation, &enter);
+        QCOMPARE(widget.sizeHint(), beforeHover);
         editor->verticalScrollBar()->setValue(editor->verticalScrollBar()->maximum());
         QCOMPARE(editor->verticalScrollBar()->value(), 0);
-        more->click();
+        continuation->click();
         QTRY_VERIFY(editor->height() > compact);
+        QVERIFY(continuation->isHidden());
+        QVERIFY(more->isChecked());
         more->click();
         QTRY_COMPARE(editor->height(), compact);
+        QVERIFY(!continuation->isHidden());
+
+        widget.setMessage(QStringLiteral("```cpp\nint value = 42;\n```"));
+        showAndSettle(widget, QSize(300, 200));
+        continuation = widget.findChild<QAbstractButton*>(QStringLiteral("codeBlockContinuation"));
+        QVERIFY(continuation);
+        QVERIFY(continuation->isHidden());
     }
 #endif
 
@@ -680,6 +777,35 @@ int i;
 #else
         QSKIP("Fenced code blocks require Qt 5.14 or newer");
 #endif
+    }
+
+    void fencedCodeUsesExplicitChatFontSize()
+    {
+        auto* option = MLOptions::instance()->optionObject<QString>(
+            CHAT_FONT, QApplication::font().toString());
+        struct Restore {
+            MLOptionObject* option;
+            QString value;
+            ~Restore() { option->setValue(value); }
+        } restore { option, option->value().toString() };
+
+        QFont chat = QApplication::font();
+        chat.setPointSizeF(9.5);
+        option->setValue(chat.toString());
+        MessageContentWidget widget;
+        widget.setMessage(QStringLiteral("Text\n\n```cpp\nint value;\n```"));
+        showAndSettle(widget);
+        auto* editor = widget.findChild<QPlainTextEdit*>(QStringLiteral("messageCodeBlock"));
+        QVERIFY(editor);
+        QCOMPARE(editor->font().pointSizeF(), chat.pointSizeF());
+        QCOMPARE(editor->document()->defaultFont().pointSizeF(), chat.pointSizeF());
+
+        chat.setPixelSize(13);
+        option->setValue(chat.toString());
+        editor = widget.findChild<QPlainTextEdit*>(QStringLiteral("messageCodeBlock"));
+        QVERIFY(editor);
+        QCOMPARE(editor->font().pixelSize(), chat.pixelSize());
+        QCOMPARE(editor->document()->defaultFont().pixelSize(), chat.pixelSize());
     }
 
     void markdownHeadingAndCodeScaleWithChatText()

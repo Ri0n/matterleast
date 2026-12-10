@@ -609,9 +609,23 @@ jobs:
           }
           exit $testExit
 
+      - name: Message content and code overlay regression (captured first run)
+        shell: pwsh
+        run: |
+          $log = Join-Path $PWD 'message-content-first-run.txt'
+          & ./build/tests/message-content-widget-test.exe -o "$log,txt"
+          $testExit = $LASTEXITCODE
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Error "QtTest did not produce message content diagnostics."
+            exit 1
+          }
+          exit $testExit
+
       - name: Unit tests
         # Tests above already ran exactly once with visible QtTest assertions.
-        run: ctest --test-dir build --verbose --output-on-failure -E "^(thread-post-source-integration-test|thread-tabs-integration-test|login-bootstrap-test|windows-update-feedback-test|channel-post-source-hidden-history-test|channel-member-invite-test|channel-header-text-label-test|user-profile-recovery-test|post-author-grouping-test|application-startup-test)$"
+        run: ctest --test-dir build --verbose --output-on-failure -E "^(thread-post-source-integration-test|thread-tabs-integration-test|login-bootstrap-test|windows-update-feedback-test|channel-post-source-hidden-history-test|channel-member-invite-test|channel-header-text-label-test|user-profile-recovery-test|post-author-grouping-test|application-startup-test|message-content-widget-test)$"
 
       - name: Build portable Windows ZIP for PR testing
         shell: pwsh

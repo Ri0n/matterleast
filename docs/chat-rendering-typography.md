@@ -130,12 +130,30 @@ the existing post geometry path, without replacing the post or resetting its
 source. Wrapped prose ignores wheel events and pins its hidden vertical scroll
 position to zero, including during Qt cursor and document layout updates.
 
-Fenced code previews show at most 12 lines initially, expand/collapse in place,
-and retain horizontal scrolling for long code lines. Vertical wheel events
-belong to the timeline; the independent read-only code viewer has both axes,
-the same font and syntax highlighting, and is owned by the top-level
-conversation window rather than a virtualized post. These code controls
-apply to both desktop chat themes. Android QML is unchanged.
+Fenced code editors take the chat font size explicitly (preserving point or
+pixel units), independently of QPlainTextEdit class/style font inheritance.
+The code font setting overrides the monospaced family, not the size.
+Fenced code previews show at most 12 visual lines initially, expand/collapse
+in place, and retain horizontal scrolling for long code lines by default.
+Vertical wheel events belong to the timeline; the independent read-only code
+viewer has both axes, the same font and local presentation options, and is
+owned by the top-level conversation window rather than a virtualized post.
+The editor owns an overlay in its top-right corner: idle shows only a dim
+copy icon, hovering exposes the remaining tools without adding a layout item,
+header, footer or viewport inset. Narrow code blocks retain actions in the
+options menu instead of forcing a minimum width. Copy uses the complete
+displayed text, not just its visible excerpt. The options menu supports word
+wrap, local syntax selection and reversible JSON/XML pretty printing (bounded
+input, XML DTD rejected). The original source remains unchanged; no execution
+action or plugin authority is introduced. A collapsed block with hidden text
+also overlays its last two visual lines with a palette-colored fade and a
+clickable down chevron. Hover reveals the remaining line count; with word wrap
+enabled this counts source lines that are wholly or partly hidden, avoiding
+layout of the full collapsed document. The overlay excludes the horizontal
+scrollbar and reserves no layout space; expanding hides it entirely. These controls apply to both desktop
+chat themes and the detached viewer. Android QML is unchanged.
+Tests cover unchanged editor/post size on overlay hover, complete copy,
+format/restore and the existing expand/collapse and scroll invariants.
 Regression coverage checks that measurement emits no live document size change,
 the scroll position remains zero, changing the setting updates an existing
 post and code preview expansion is reversible. SUSE/Qt 6.12.1 manual validation
