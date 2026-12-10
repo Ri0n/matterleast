@@ -11,9 +11,12 @@ Item {
     property string author: ""
     property var media: []
     property string postId: ""
+    property string channelId: ""
+    readonly property var mentionGroups: emojiController
+        ? emojiController.mentionGroups(channelId, emojiController.mentionRevision) : ({})
     readonly property bool imagePreviewsVisible: MobileTheme.automaticImagePreviews
     readonly property var markdownProjection: MobileMarkdown.project(callAction.length > 0 ? "" : message, media, body.font,
-        MobileTheme.primaryText, MobileTheme.senderText)
+        MobileTheme.primaryText, MobileTheme.senderText, mentionGroups)
     readonly property var galleryMedia: markdownProjection.remaining.map(function(index) { return media[index] })
     property var attachments: []
     property var quote: ({})
@@ -33,7 +36,10 @@ Item {
     function activateLink(link) {
         if (link.startsWith("mattermost-hashtag:"))
             hashtagActivated(link)
-        else
+        else if (link.startsWith("mattermost-user:") || link.startsWith("mattermost-group:")) {
+            if (emojiController)
+                emojiController.openMentionLink(channelId, link)
+        } else
             MobileMarkdown.openLink(link)
     }
     signal fileActivated(var file)
@@ -281,7 +287,7 @@ Item {
                     width: parent.width
                     visible: !!root.poll.text
                     text: MobileMarkdown.render(String(root.poll.text || ""), font,
-                        MobileTheme.primaryText, MobileTheme.senderText)
+                        MobileTheme.primaryText, MobileTheme.senderText, root.mentionGroups)
                     textFormat: Text.RichText
                     color: MobileTheme.primaryText
                     wrapMode: Text.Wrap
@@ -335,7 +341,7 @@ Item {
                         visible: !!structuredCard.modelData.pretext
                         textFormat: Text.RichText
                         text: MobileMarkdown.render(String(structuredCard.modelData.pretext || ""), font,
-                            MobileTheme.primaryText, MobileTheme.senderText)
+                            MobileTheme.primaryText, MobileTheme.senderText, root.mentionGroups)
                         color: MobileTheme.primaryText
                         wrapMode: Text.Wrap
                         onLinkActivated: function(link) { root.activateLink(link) }
@@ -361,7 +367,7 @@ Item {
                                 width: parent.width
                                 textFormat: Text.RichText
                                 text: MobileMarkdown.render(String(structuredCard.modelData.markdown || ""), font,
-                                    MobileTheme.primaryText, MobileTheme.senderText)
+                                    MobileTheme.primaryText, MobileTheme.senderText, root.mentionGroups)
                                 color: MobileTheme.primaryText
                                 wrapMode: Text.Wrap
                                 onLinkActivated: function(link) { root.activateLink(link) }

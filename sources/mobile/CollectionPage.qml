@@ -77,6 +77,7 @@ Item {
                     width: result.width
                     height: implicitHeight
                     postId: String(result.rowData.key || "")
+                    channelId: String(result.rowData.channel || "")
                     outgoing: !!result.rowData.outgoing
                     message: String(result.rowData.message || "")
                     author: String(result.rowData.author || "")

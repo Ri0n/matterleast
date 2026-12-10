@@ -3,6 +3,8 @@
 #include "MobileTimelineModel.h"
 #include "backend/Account.h"
 #include "backend/Backend.h"
+#include "backend/MentionGroupService.h"
+#include "backend/types/BackendTeam.h"
 #include "backend/DraftService.h"
 #include "backend/PostCollectionPager.h"
 #include "backend/Storage.h"
@@ -283,13 +285,20 @@ void MobileCollectionModel::appendPosts(const QVector<QJsonObject>& raw)
     if (!_account)
         return;
     QVector<QVariantMap> rows;
+    QSet<QString> teams;
     rows.reserve(raw.size());
     for (const auto& object : raw) {
         BackendPost post(object, *_account->storage());
         if (post.id.isEmpty()) continue;
         auto row = postRow(post);
         rows.append(row);
+        const auto* channel = _account->storage()->getChannelById(post.channel_id);
+        if (channel && channel->team)
+            teams.insert(channel->team->id);
     }
+    if (_session)
+        for (const auto& team : teams)
+            MentionGroupService::instance(*_session).ensureTeamGroups(team);
     if (rows.isEmpty()) return;
     const int first = int(_rows.size());
     beginInsertRows({}, first, first + int(rows.size()) - 1);

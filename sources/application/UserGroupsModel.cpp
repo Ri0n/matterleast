@@ -43,7 +43,8 @@ bool UserGroupsModel::active() const
 
 bool UserGroupsModel::canEdit() const
 {
-    return active() && _editing && _membersReady && (newGroup() || (_group.isCustom() && !_group.isArchived()));
+    return active() && _editing && !_mentionOnly && _membersReady
+        && (newGroup() || (_group.isCustom() && !_group.isArchived()));
 }
 
 QVariantList UserGroupsModel::groups() const
@@ -104,7 +105,7 @@ void UserGroupsModel::reset()
     _groups.clear();
     _query.clear();
     _error.clear();
-    _loading = _saving = false;
+    _loading = _saving = _mentionOnly = false;
 }
 
 void UserGroupsModel::clear()
@@ -113,14 +114,14 @@ void UserGroupsModel::clear()
     emit changed();
 }
 
-void UserGroupsModel::open(Account& owner)
+bool UserGroupsModel::bindOwner(Account& owner)
 {
     reset();
     _owner = &owner;
     _session = owner.backend();
     if (!active()) {
         clear();
-        return;
+        return false;
     }
     connect(&owner, &Account::stateChanged, this, [this] { if (!active()) clear(); });
     connect(&owner, &Account::sessionChanged, this, [this](Backend*) { if (!active()) clear(); });
@@ -128,7 +129,24 @@ void UserGroupsModel::open(Account& owner)
     connect(&owner, &QObject::destroyed, this, &UserGroupsModel::clear);
     connect(_session.data(), &QObject::destroyed, this, &UserGroupsModel::clear);
     connect(_session.data(), &Backend::sessionEnding, this, &UserGroupsModel::clear);
-    searchGroups({});
+    return true;
+}
+
+void UserGroupsModel::open(Account& owner)
+{
+    if (bindOwner(owner))
+        searchGroups({});
+}
+
+bool UserGroupsModel::openMention(Account& owner, const MentionGroup& group)
+{
+    if (group.id.isEmpty() || !bindOwner(owner))
+        return false;
+    _mentionOnly = true;
+    _group = group;
+    _editing = true;
+    loadMembers();
+    return true;
 }
 
 void UserGroupsModel::searchGroups(const QString& query)

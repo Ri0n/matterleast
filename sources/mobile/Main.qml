@@ -392,6 +392,11 @@ ApplicationWindow {
         parent: Overlay.overlay
         controller: window.controller
     }
+    Connections {
+        target: window.controller
+        function onMentionProfileRequested(account, user) { profilePopup.showProfile(account, user) }
+        function onMentionGroupRequested() { userGroupsPopup.showMention() }
+    }
     DirectoryPopup {
         id: directoryPopup
         parent: Overlay.overlay
@@ -2296,6 +2301,7 @@ ApplicationWindow {
                         width: history.width
                         y: rowTop
                         postId: rowKey
+                        channelId: String(rowData.channel || "")
                         outgoing: rowData.outgoing
                         message: rowData.message
                         media: rowData.media || []

@@ -111,6 +111,7 @@ class MobileController final : public QObject
     Q_PROPERTY(QObject* profileModel READ profileModel CONSTANT)
     Q_PROPERTY(QObject* interactiveDialog READ interactiveDialog CONSTANT)
     Q_PROPERTY(quint64 emojiRevision READ emojiRevision NOTIFY emojisChanged)
+    Q_PROPERTY(quint64 mentionRevision READ mentionRevision NOTIFY mentionsChanged)
     Q_PROPERTY(QObject* attachmentService READ attachmentService NOTIFY accountChanged)
 public:
     explicit MobileController(AccountManager& manager);
@@ -215,6 +216,9 @@ public:
     UserProfileModel* profileModel() { return &_profileModel; }
     Q_INVOKABLE QString ownProfileId() const;
     Q_INVOKABLE bool openUserProfile(const QString& account, const QString& user);
+    quint64 mentionRevision() const { return _mentionRevision; }
+    Q_INVOKABLE QVariantMap mentionGroups(const QString& channel, quint64 revision) const;
+    Q_INVOKABLE void openMentionLink(const QString& channel, const QString& link);
     quint64 emojiRevision() const { return _emojiRevision; }
     Q_INVOKABLE int defaultEmojiSkinTone() const;
     Q_INVOKABLE int defaultEmojiGender() const;
@@ -326,6 +330,9 @@ signals:
     void teamJoinFinished(const QString& request, bool success, const QString& error);
     void sidebarCategoryActionFinished(const QString& request, bool success, const QString& error);
     void emojisChanged();
+    void mentionsChanged();
+    void mentionProfileRequested(const QString& account, const QString& user);
+    void mentionGroupRequested();
     void typingChanged();
     void queueChanged();
     void queueCountsChanged();
@@ -428,6 +435,7 @@ private:
     QTimer _conversationNoticeTimer;
     QMetaObject::Connection _serverDialogConnection;
     QMetaObject::Connection _ktalkAvailabilityConnection;
+    QMetaObject::Connection _mentionGroupsConnection;
     InteractiveDialogModel _interactiveDialog;
     QPointer<Account> _account;
     QPointer<BackendChannel> _channel;
@@ -457,6 +465,7 @@ private:
     quint64 _avatarRevision = 0;
     UserProfileModel _profileModel;
     quint64 _emojiRevision = 0;
+    quint64 _mentionRevision = 0;
     std::optional<PostCreateService::ForwardSource> _forwardSource;
     QPointer<Backend> _forwardSession;
     QString _forwardContext;

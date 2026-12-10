@@ -11,6 +11,7 @@ Popup {
     readonly property var groupsModel: controller.userGroups
     property var accounts: []
     property bool mentionEdited: false
+    property bool mentionOnly: false
     property BackLayer backLayer: BackLayer {
         surface: popup
         dismiss: function() { popup.back() }
@@ -18,12 +19,20 @@ Popup {
     function back() {
         if (groupsModel.saving)
             return
-        if (groupsModel.editing)
+        if (mentionOnly)
+            close()
+        else if (groupsModel.editing)
             groupsModel.back()
         else
             close()
     }
+    function showMention() {
+        mentionOnly = true
+        loadFields()
+        open()
+    }
     function showGroups() {
+        mentionOnly = false
         accounts = controller.pickerAccounts()
         groupSearch.text = ""
         accountBox.currentIndex = accounts.findIndex(item => item.id === controller.accountId)
@@ -42,6 +51,7 @@ Popup {
     onClosed: {
         groupsModel.clear()
         accounts = []
+        mentionOnly = false
     }
     anchors.centerIn: parent
     width: Math.min(540, parent.width - 24)
@@ -160,7 +170,7 @@ Popup {
             Label {
                 Layout.fillWidth: true
                 visible: popup.groupsModel.membersReady && !popup.groupsModel.canEdit
-                text: qsTr("Directory-backed or archived groups are read-only.")
+                text: popup.mentionOnly ? qsTr("Group members") : qsTr("Directory-backed or archived groups are read-only.")
                 wrapMode: Text.Wrap
             }
             Label {
