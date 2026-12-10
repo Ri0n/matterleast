@@ -23,6 +23,17 @@ filter change, manual resize or window-state change cannot trigger another
 automatic growth for that opening. Existing toolbar minimum size takes
 precedence on exceptionally small work areas.
 
+The save toolbar slot changes to Show in file manager when the selected
+attachment has a registered, existing user-owned destination. The
+account-scoped AttachmentService publishes successful saved-file registration;
+the gallery refreshes only its matching selection without advancing the
+image revision. HTTP/decoder cache paths do not count as user saves. Neither
+saving nor revealing changes the clipboard. Ctrl+S and the context menu
+remain Save As, allowing another copy. If the saved file disappears, the
+toolbar falls back to Save As. The reveal implementation is shared with
+ordinary attachment cards: native file selection on Windows/macOS and
+FileManager1.ShowItems with a directory fallback on Linux.
+
 Window-scoped standard Copy, Save and Close shortcuts and Ctrl+R
 (clockwise rotation) invoke the existing toolbar/save actions rather than
 duplicating transfer or clipboard policy. Copy/rotation are image-only.
