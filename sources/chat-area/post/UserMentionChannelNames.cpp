@@ -1,5 +1,7 @@
 #include "UserMentionLinkifier.h"
 
+#include <QApplication>
+#include <QWidget>
 #include <QPointer>
 #include <QSet>
 #include <QTextBlock>
@@ -31,6 +33,14 @@ QString pendingSlug(const QTextFragment& fragment, const QString& prefix)
 }
 
 } // namespace
+
+// Widgets adapter: preserve the per-document widget palette.
+void linkify(QTextDocument& document, const QHash<QString, QString>& groupMentionIds,
+             const QString& teamName)
+{
+    const auto* widget = qobject_cast<const QWidget*>(document.parent());
+    linkify(document, widget ? widget->palette() : QApplication::palette(), groupMentionIds, teamName);
+}
 
 void resolveChannelDisplayNames(QTextDocument& document, Backend& backend,
                                 const QString& teamName, QObject* owner,

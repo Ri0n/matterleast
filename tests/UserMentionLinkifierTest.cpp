@@ -1,5 +1,6 @@
 #include <QtTest/QtTest>
 
+#include <QPalette>
 #include <QTextCharFormat>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -30,7 +31,7 @@ void UserMentionLinkifierTest::channelReferenceLinksToTeamRoute()
     QTextDocument document;
     document.setPlainText(QStringLiteral("See ~roadmap"));
 
-    UserMentionLinkifier::linkify(document, {}, QStringLiteral("acme"));
+    UserMentionLinkifier::linkify(document, QPalette(), {}, QStringLiteral("acme"));
 
     const QTextCursor link = document.find(QStringLiteral("~roadmap"));
     QVERIFY(!link.isNull());
@@ -44,7 +45,7 @@ void UserMentionLinkifierTest::channelReferenceWithoutTeamRemainsPlain()
     QTextDocument document;
     document.setPlainText(QStringLiteral("See ~roadmap"));
 
-    UserMentionLinkifier::linkify(document);
+    UserMentionLinkifier::linkify(document, QPalette());
 
     const QTextCursor link = document.find(QStringLiteral("~roadmap"));
     QVERIFY(!link.isNull());
@@ -62,7 +63,7 @@ void UserMentionLinkifierTest::channelReferenceInCodeRemainsPlain()
     codeFormat.setFontFixedPitch(true);
     code.mergeCharFormat(codeFormat);
 
-    UserMentionLinkifier::linkify(document, {}, QStringLiteral("acme"));
+    UserMentionLinkifier::linkify(document, QPalette(), {}, QStringLiteral("acme"));
 
     const QTextCursor link = document.find(QStringLiteral("~roadmap"));
     QVERIFY(!link.isNull());
@@ -74,7 +75,7 @@ void UserMentionLinkifierTest::dottedUsernamesLinkImmediatelyWithoutTrailingPunc
     QTextDocument document;
     document.setPlainText(QStringLiteral("From @login.name to @second.user."));
 
-    UserMentionLinkifier::linkify(document);
+    UserMentionLinkifier::linkify(document, QPalette());
 
     for (const QString& username : {QStringLiteral("login.name"),
                                     QStringLiteral("second.user")}) {
@@ -96,7 +97,7 @@ void UserMentionLinkifierTest::mentionFollowingExistingLinkIsNotSuppressed()
     QTextDocument document;
     document.setHtml(QStringLiteral(
         "<a href=\"https://example.org\">site</a> @login.name"));
-    UserMentionLinkifier::linkify(document);
+    UserMentionLinkifier::linkify(document, QPalette());
 
     QTextCursor cursor = document.find(QStringLiteral("@login.name"));
     QVERIFY(!cursor.isNull());

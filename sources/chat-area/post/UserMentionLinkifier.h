@@ -17,6 +17,7 @@
 #include <functional>
 
 class QObject;
+class QPalette;
 class QTextDocument;
 
 namespace Mattermost {
@@ -24,6 +25,11 @@ class Backend;
 namespace UserMentionLinkifier {
 
 void linkify(QTextDocument& document,
+             const QHash<QString, QString>& groupMentionIds = {},
+             const QString& teamName = QString());
+
+// Shared QtGui renderer: the frontend supplies the actual message palette.
+void linkify(QTextDocument& document, const QPalette& palette,
              const QHash<QString, QString>& groupMentionIds = {},
              const QString& teamName = QString());
 

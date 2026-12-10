@@ -3,6 +3,8 @@
 #include "MobileMarkdown.h"
 
 #include <QDesktopServices>
+#include <QPalette>
+#include "chat-area/post/UserMentionLinkifier.h"
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -20,20 +22,32 @@
 namespace Mattermost {
 
 QString MobileMarkdown::render(const QString& message, const QFont& font,
-                               const QColor& textColor, const QColor& linkColor) const
+                               const QColor& textColor, const QColor& linkColor,
+                               const QVariantMap& groupMentionIds) const
 {
-    return project(message, {}, font, textColor, linkColor).value(QStringLiteral("html")).toString();
+    return project(message, {}, font, textColor, linkColor, groupMentionIds).value(QStringLiteral("html")).toString();
 }
 
 namespace {
 
 QVariantMap projectImages(const QString& message, int mediaCount,
     const std::function<int(const QString&)>& resolve, const QFont& font,
-    const QColor& textColor, const QColor& linkColor)
+    const QColor& textColor, const QColor& linkColor,
+    const QVariantMap* groupMentionIds = nullptr)
 {
     QTextDocument document;
     document.setDefaultFont(font);
     MessageFormatter::buildMarkdownDocument(document, message, nullptr, textColor);
+    if (groupMentionIds) {
+        QPalette palette;
+        palette.setColor(QPalette::Text, textColor);
+        palette.setColor(QPalette::Link, linkColor);
+        palette.setColor(QPalette::Highlight, linkColor);
+        QHash<QString, QString> groups;
+        for (auto it = groupMentionIds->cbegin(); it != groupMentionIds->cend(); ++it)
+            groups.insert(it.key(), it.value().toString());
+        UserMentionLinkifier::linkify(document, palette, groups);
+    }
 
     // Inspect the parsed document, never regex-match Markdown code examples.
     // All other image sources become alt text; no RichText item sees an img
@@ -131,7 +145,7 @@ QVariantMap projectImages(const QString& message, int mediaCount,
 
 QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& media,
                                     const QFont& font, const QColor& textColor,
-                                    const QColor& linkColor) const
+                                    const QColor& linkColor, const QVariantMap& groupMentionIds) const
 {
     QHash<QString, int> allowed;
     for (int index = 0; index < media.size(); ++index) {
@@ -142,7 +156,7 @@ QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& 
     }
     return projectImages(message, int(media.size()), [&allowed](const QString& source) {
         return allowed.value(MessageFormatter::attachmentFileIdForImageSource(source), -1);
-    }, font, textColor, linkColor);
+    }, font, textColor, linkColor, &groupMentionIds);
 }
 
 QVariantMap MobileMarkdown::projectDraft(const QString& message, const QVariantList& imageFlags,

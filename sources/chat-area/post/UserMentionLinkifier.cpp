@@ -2,14 +2,12 @@
 
 #include <algorithm>
 
-#include <QApplication>
 #include <QPalette>
 #include <QRegularExpression>
 #include <QTextBlock>
 #include <QTextCharFormat>
 #include <QTextCursor>
 #include <QTextDocument>
-#include <QWidget>
 
 
 namespace Mattermost {
@@ -71,14 +69,6 @@ bool rangeAlreadyLinkedOrCode(QTextDocument& document, int position, int length)
     return false;
 }
 
-QPalette documentPalette(const QTextDocument& document)
-{
-    if (const auto* widget = qobject_cast<const QWidget*>(document.parent())) {
-        return widget->palette();
-    }
-    return QApplication::palette();
-}
-
 QTextCharFormat clickableMentionFormat(const QPalette& palette, const QString& href)
 {
     QTextCharFormat format;
@@ -106,7 +96,7 @@ QTextCharFormat specialMentionFormat(const QPalette& palette)
 
 } // namespace
 
-void linkify(QTextDocument& document,
+void linkify(QTextDocument& document, const QPalette& palette,
              const QHash<QString, QString>& groupMentionIds,
              const QString& teamName)
 {
@@ -164,7 +154,6 @@ void linkify(QTextDocument& document,
         return lhs.position > rhs.position;
     });
 
-    const QPalette palette = documentPalette(document);
     for (const Replacement& replacement : replacements) {
         QTextCursor cursor(&document);
         cursor.setPosition(replacement.position);
