@@ -184,6 +184,7 @@ private:
 	bool isCreatingPost ();
 	bool isWaitingForPostServerResponse ();
 
+	void submitComposer(qint64 scheduledAt = 0);
 	void startSendPostSequence ();
 	void prepareAndSendPost ();
 	void sendPost ();
