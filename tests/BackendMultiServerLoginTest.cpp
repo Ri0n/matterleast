@@ -129,7 +129,13 @@ private slots:
         done = false;
         service.schedulePost(channel, draft, {}, millis, metadata,
                              [&](bool success, const QString&) { ok = success; done = true; });
+        QVERIFY(service.isSchedulingDraft(draft.key()));
+        bool duplicateRejected = false;
+        service.schedulePost(channel, draft, {}, millis, metadata,
+                             [&](bool success, const QString&) { duplicateRejected = !success; });
+        QVERIFY(duplicateRejected);
         QTRY_VERIFY(done);
+        QVERIFY(!service.isSchedulingDraft(draft.key()));
         QVERIFY(ok);
         QCOMPARE(server.scheduledCreates.size(), 2);
         const auto payload = server.scheduledCreates.last();
@@ -144,12 +150,12 @@ private slots:
 
     void postTimePresets()
     {
-        const QDateTime now(QDate(2026, 12, 11), QTime(22, 30), Qt::UTC);
+        const QDateTime now(QDate(2026, 12, 11), QTime(22, 30), QTimeZone::utc());
         QCOMPARE(PostTimeChoice::resolve(QStringLiteral("30m"), now), now.addSecs(1800));
         QCOMPARE(PostTimeChoice::resolve(QStringLiteral("tomorrow"), now),
-                 QDateTime(QDate(2026, 12, 12), QTime(9, 0), Qt::UTC));
+                 QDateTime(QDate(2026, 12, 12), QTime(9, 0), QTimeZone::utc()));
         QCOMPARE(PostTimeChoice::resolve(QStringLiteral("monday"), now),
-                 QDateTime(QDate(2026, 12, 14), QTime(9, 0), Qt::UTC));
+                 QDateTime(QDate(2026, 12, 14), QTime(9, 0), QTimeZone::utc()));
         QVERIFY(!PostTimeChoice::resolve(QStringLiteral("2026-02-30T09:00"), now).isValid());
     }
 
