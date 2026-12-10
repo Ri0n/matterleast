@@ -213,6 +213,17 @@ void PostCreateService::schedulePost(BackendChannel& channel, const DraftEntry& 
         if (callback) callback(false, QObject::tr("Scheduling is unavailable for this message or time."));
         return;
     }
+    const QString key = draft.key();
+    if (activeSchedules_.contains(key)) {
+        if (callback) callback(false, QObject::tr("Scheduling is already in progress."));
+        return;
+    }
+    activeSchedules_.insert(key);
+    const QPointer<PostCreateService> self(this);
+    const auto complete = [self, key, callback = std::move(callback)](bool success, const QString& error) {
+        if (self) self->activeSchedules_.remove(key);
+        if (callback) callback(success, error);
+    };
     QString message = draft.message;
     QJsonObject props;
     if (!draft.replyToPostId.isEmpty()) {
@@ -229,7 +240,7 @@ void PostCreateService::schedulePost(BackendChannel& channel, const DraftEntry& 
         if (!item.uploadId.isEmpty()) existingUploads.insert(item.uploadId);
     uploads.resolveBatch(channel, attachments, *this,
         [guard, channelId, rootId, targetMillis, message, props, metadata, existingUploads,
-         callback = std::move(callback)](QList<PendingAttachment> resolved, QString error) mutable {
+         callback = complete](QList<PendingAttachment> resolved, QString error) mutable {
         if (!guard) return;
         QList<QString> ids;
         for (const auto& item : resolved) {
@@ -257,8 +268,12 @@ void PostCreateService::schedulePost(BackendChannel& channel, const DraftEntry& 
         if (rootId.isEmpty() && !metadata.isEmpty()) {
             json.insert(QStringLiteral("metadata"), metadata);
             // ScheduledPost embeds Draft, which stores priority separately.
-            if (metadata.value(QStringLiteral("priority")).isObject())
-                json.insert(QStringLiteral("priority"), metadata.value(QStringLiteral("priority")));
+            if (metadata.value(QStringLiteral("priority")).isObject()) {
+                auto priority = metadata.value(QStringLiteral("priority")).toObject();
+                if (!priority.contains(QStringLiteral("persistent_notifications")))
+                    priority.insert(QStringLiteral("persistent_notifications"), false);
+                json.insert(QStringLiteral("priority"), priority);
+            }
         }
         NetworkRequest request(guard->backend.networkSession(), QStringLiteral("posts/schedule"));
         guard->httpConnector.post(request, QByteArrayCreator(json), HttpResponseCallback(
