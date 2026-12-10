@@ -1,0 +1,87 @@
+name: Android release backfill
+
+# The branch requests one APK for an existing immutable stable release.
+on:
+  create:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: matterleast-android-backfill-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    if: github.event.ref_type == 'branch' && startsWith(github.event.ref, 'release-android/')
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.source.outputs.tag }}
+      version: ${{ steps.source.outputs.version }}
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Validate existing release and resolve immutable tag
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/master | cut -f1)" = "$GITHUB_SHA"
+          tag="${GITHUB_REF_NAME#release-android/}"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          sha="$(git rev-parse "refs/tags/$tag^{commit}")"
+          version="${tag#v}"
+          name="matterleast-$version-android-arm64.apk"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets \
+            | jq -e --arg name "$name" '.isDraft == false and .isPrerelease == false and ([.assets[].name] | index($name) == null)'
+          printf 'tag=%s\nversion=%s\nsha=%s\n' "$tag" "$version" "$sha" >> "$GITHUB_OUTPUT"
+
+  android:
+    needs: resolve
+    uses: ./.github/workflows/android-debug.yml
+    secrets: inherit
+    with:
+      version: ${{ needs.resolve.outputs.version }}
+      source_ref: ${{ needs.resolve.outputs.sha }}
+      package_release: true
+
+  publish:
+    needs: [resolve, android]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v7
+        with:
+          name: matterleast-android-arm64-release
+          path: apk
+      - name: Attach only the missing verified APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          SOURCE_SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --tags origin
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$SOURCE_SHA"
+          name="matterleast-$VERSION-android-arm64.apk"
+          test -s "apk/$name"
+          test "$(find apk -type f | wc -l)" -eq 1
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets \
+            | jq -e --arg name "$name" '.isDraft == false and .isPrerelease == false and ([.assets[].name] | index($name) == null)'
+          gh release upload "$TAG" "apk/$name" --repo "$GITHUB_REPOSITORY"
+          digest="sha256:$(sha256sum "apk/$name" | cut -d' ' -f1)"
+          size="$(stat -c %s "apk/$name")"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+            | jq -e --arg name "$name" --arg digest "$digest" --argjson size "$size" \
+                '[.assets[] | select(.name == $name and .digest == $digest and .size == $size)] | length == 1'

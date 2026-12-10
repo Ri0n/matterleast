@@ -21,7 +21,7 @@ SUFFIXES = frozenset((
     "ubuntu-26.04-amd64.deb", "ubuntu-26.04-amd64-dbgsym.deb", "ubuntu-26.04-amd64-dev.deb",
     "debian-13-amd64.deb", "debian-13-amd64-dbgsym.deb", "debian-13-amd64-dev.deb",
     "fedora-44-x86_64.rpm", "fedora-44-x86_64-devel.rpm", "linux-x86_64.AppImage",
-    "windows-x64-installer.exe", "windows-x64-portable.zip",
+    "windows-x64-installer.exe", "windows-x64-portable.zip", "android-arm64.apk",
 ))
 
 

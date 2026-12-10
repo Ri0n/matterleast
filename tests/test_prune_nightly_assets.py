@@ -48,6 +48,15 @@ class PruningTests(unittest.TestCase):
         self.assertEqual(plan["asset_ids"], [100, 101])
         self.assertEqual(plan["retained_build_ids"], list(reversed(IDS[-3:])))
 
+    def test_prunes_android_assets_with_their_build(self):
+        data = release()
+        data["assets"] += [
+            {"id": 300 + i, "name": f"matterleast-1.9-{build}-android-arm64.apk"}
+            for i, build in enumerate(IDS)
+        ]
+        plan = PRUNE.plan_cleanup(data, pointer(), [], NOW)
+        self.assertEqual(plan["asset_ids"], [100, 101, 300, 301])
+
     def test_keep_older_current_build(self):
         plan = PRUNE.plan_cleanup(release(), pointer(IDS[0]), [], NOW)
         self.assertNotIn(100, plan["asset_ids"])

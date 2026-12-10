@@ -104,7 +104,7 @@ Stable schema-1 example:
 
 **Do not create a GitHub Release for each nightly build.** The sole mutable
 updates-nightly prerelease carries windows-x64.json **and** the packaged
-nightly assets (Windows ZIP and installer, Linux packages, debug packages).
+nightly assets (Windows ZIP and installer, Linux packages, debug packages, Android ARM64 APK).
 
 - Each package has a unique build identity in its filename:
   matterleast-1.9-nightly-20261017-012300-abcdef123456-windows-x64-portable.zip
@@ -150,16 +150,16 @@ repository and be on master, or be the exact final head of a merged master PR
 with the same complete tree as its squash merge. The Windows ZIP must have the
 latest stable numeric version and contain exactly one nightly runtime whose
 buildId names the original source SHA. The workflow keeps that ID rather than
-generating a new one; the package matrix is skipped. All 17 package files,
+generating a new one; the package matrix is skipped. All 18 package files,
 release asset digests, signing, stale-pointer checks and retention remain
 mandatory. A failed, expired, unmerged, stable or mismatched run is rejected.
 Changing nightly.yml no longer triggers an automatic publication/build.
 
-1. Check every package and rename all 17 using the unique buildId; never
+1. Check every package and rename all 18 using the unique buildId; never
    clobber package assets already published for another build.
 2. Retrieve the currently published manifest and reject non-monotonic
    buildId promotion. An old build must not overwrite a newer pointer.
-3. Upload all 17 uniquely named packages to updates-nightly.
+3. Upload all 18 uniquely named packages to updates-nightly.
 4. **Verify every uploaded asset size and GitHub-reported SHA-256** against
    the local build. Abort without touching the pointer on any failure.
 5. Upload windows-x64.json **last**. GitHub's --clobber replaces the
