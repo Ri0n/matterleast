@@ -157,11 +157,26 @@ void MobileAttachmentImage::decoded(Stage stage, quint64 generation, QImage imag
     update();
     emit statusChanged();
 }
+void MobileAttachmentImage::setViewScale(qreal value)
+{
+    if (qFuzzyCompare(_viewScale, value)) return;
+    _viewScale = value;
+    update();
+    emit viewChanged();
+}
+void MobileAttachmentImage::setViewOffset(const QPointF& value)
+{
+    if (_viewOffset == value) return;
+    _viewOffset = value;
+    update();
+    emit viewChanged();
+}
 void MobileAttachmentImage::paint(QPainter* painter)
 {
     if (_image.isNull()) return;
-    const QSizeF size = QSizeF(_image.size()).scaled(boundingRect().size(), Qt::KeepAspectRatio);
-    const QRectF target((width()-size.width())/2, (height()-size.height())/2, size.width(), size.height());
+    const QSizeF size = QSizeF(_image.size()).scaled(boundingRect().size(), Qt::KeepAspectRatio) * _viewScale;
+    const QRectF target((width()-size.width())/2 + _viewOffset.x(),
+                        (height()-size.height())/2 + _viewOffset.y(), size.width(), size.height());
     painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
     painter->drawImage(target, _image);
 }
