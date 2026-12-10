@@ -119,11 +119,11 @@ Named color schemes (Nordic, Forest, Twilight, Lagoon, Sandstone, Lavender)
 share sidebar/composer chrome, distinct chat backgrounds, and coordinated
 incoming/outgoing fills. Palette and chat layout remain independent. Both
 frontends consume the same palette definitions; no QML layout changes.
-Twilight uses a pure black conversation background without wallpaper, near-black
-violet-gray chrome and darker distinct incoming/outgoing fills. Its violet
-accent and existing scheme identifier are retained. The shared palette tests
-guard black background, suppressed pattern and readable text/link/muted colors;
-other schemes and the system mapping remain unchanged.
+Twilight uses a cool dark-blue, non-black conversation background without
+wallpaper, matching blue-gray chrome and distinct blue incoming/outgoing fills.
+The existing scheme identifier is retained. The shared palette tests guard
+the relative surface brightness, blue tint, suppressed pattern and readable
+text/link/muted colors; other schemes and the system mapping remain unchanged.
 Markdown lists retain native hanging indents and vertical spacing. Sequential
 pasted inline-code number markers beginning at 1 are interpreted as a list;
 isolated inline code and fenced code are unchanged. HTTP(S) anchors receive
