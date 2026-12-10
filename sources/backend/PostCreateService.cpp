@@ -133,7 +133,10 @@ PostCreateService::PostCreateService(Backend& sourceBackend)
     // Backend already forwards errors from the shared network transport.
     connect(&backend, &Backend::sessionEnding, this, [this] {
         ++scheduledAvailabilityGeneration_;
+        const bool hadSchedules = !activeSchedules_.isEmpty();
         activeSchedules_.clear();
+        if (hadSchedules)
+            emit backend.schedulingDraftChanged();
         if (scheduledAvailable_) {
             scheduledAvailable_ = false;
             emit backend.scheduledPostsAvailabilityChanged();
@@ -224,9 +227,12 @@ void PostCreateService::schedulePost(BackendChannel& channel, const DraftEntry& 
     }
     activeSchedules_.insert(key);
     const QPointer<PostCreateService> self(this);
+    // Keep the key locked until the acknowledgement has consumed the exact
+    // draft. A synchronous draft observer must not admit a duplicate send.
     const MutationCallback complete = [self, key, callback = std::move(callback)](bool success, const QString& error) {
-        if (self) self->activeSchedules_.remove(key);
         if (callback) callback(success, error);
+        if (self && self->activeSchedules_.remove(key))
+            emit self->backend.schedulingDraftChanged();
     };
     QString message = draft.message;
     QJsonObject props;
@@ -242,6 +248,11 @@ void PostCreateService::schedulePost(BackendChannel& channel, const DraftEntry& 
     QSet<QString> existingUploads;
     for (const auto& item : attachments)
         if (!item.uploadId.isEmpty()) existingUploads.insert(item.uploadId);
+    // Queue the presentation notification: admission must not be interrupted
+    // by a synchronous observer switching accounts or destroying its editor.
+    QTimer::singleShot(0, this, [self] {
+        if (self) emit self->backend.schedulingDraftChanged();
+    });
     uploads.resolveBatch(channel, attachments, *this,
         [guard, channelId, rootId, targetMillis, message, props, metadata, existingUploads,
          callback = complete](QList<PendingAttachment> resolved, QString error) mutable {
