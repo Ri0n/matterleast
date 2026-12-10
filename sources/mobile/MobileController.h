@@ -101,6 +101,7 @@ class MobileController final : public QObject
     Q_PROPERTY(bool canSend READ canSend NOTIFY accountChanged)
     Q_PROPERTY(bool scheduledPostsAvailable READ scheduledPostsAvailable NOTIFY accountChanged)
     Q_PROPERTY(bool scheduling READ scheduling NOTIFY schedulingChanged)
+    Q_PROPERTY(int scheduledCount READ scheduledCount NOTIFY scheduledCountChanged)
     Q_PROPERTY(bool ktalkAvailable READ ktalkAvailable NOTIFY ktalkChanged)
     Q_PROPERTY(QVariantMap composerDraft READ composerDraft NOTIFY draftChanged)
     Q_PROPERTY(QVariantMap composerPriority READ composerPriority NOTIFY composerPriorityChanged)
@@ -202,6 +203,8 @@ public:
     bool busy() const { return _busy; }
     bool canSend() const;
     bool scheduledPostsAvailable() const;
+    int scheduledCount() const;
+    Q_INVOKABLE void openConversationScheduled();
     bool scheduling() const;
     Q_INVOKABLE bool scheduleMessage(const QString& message, const QString& context, const QString& choice);
     bool ktalkAvailable() const;
@@ -327,6 +330,7 @@ signals:
     void loginSucceeded();
     void draftChanged();
     void schedulingChanged();
+    void scheduledCountChanged();
     void composerPriorityChanged();
     void composerCompletionsChanged();
     void importingFilesChanged();
@@ -445,6 +449,7 @@ private:
     QMetaObject::Connection _serverDialogConnection;
     QMetaObject::Connection _ktalkAvailabilityConnection;
     QMetaObject::Connection _scheduledAvailabilityConnection;
+    QMetaObject::Connection _scheduledSummaryConnection;
     QMetaObject::Connection _schedulingDraftConnection;
     QString _schedulingContext;
     QMetaObject::Connection _mentionGroupsConnection;
