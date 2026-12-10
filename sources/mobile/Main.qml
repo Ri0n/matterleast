@@ -867,8 +867,11 @@ ApplicationWindow {
                         + (window.controller.sidebarTeamCount > 1
                             ? "  ·  " + window.controller.sidebarTeamPosition + "/" + window.controller.sidebarTeamCount : "")
                     : window.controller.accountId.length > 0 ? qsTr("Conversations") : qsTr("Servers")
-                Accessible.role: Accessible.StaticText
+                Accessible.role: window.teamTitleVisible && window.controller.sidebarTeamCount > 1
+                    ? Accessible.Button : Accessible.StaticText
                 Accessible.name: text
+                Accessible.onPressAction: if (window.teamTitleVisible && window.controller.sidebarTeamCount > 1)
+                    teamMenu.openChoices()
                 readonly property bool previousAvailable: window.historyGestureAvailable
                     && (window.teamTitleVisible ? window.controller.sidebarTeamCount > 1
                         : window.controller.canHistoryBack)
@@ -1001,10 +1004,34 @@ ApplicationWindow {
                 TapHandler {
                     enabled: !navigationTitle.swiping && window.teamTitleVisible && window.historyGestureAvailable
                     gesturePolicy: TapHandler.DragThreshold
+                    onTapped: if (window.controller.sidebarTeamCount > 1) teamMenu.openChoices()
                     onLongPressed: {
                         const target = window.controller.sidebarTeamTarget()
                         if (target.account)
                             categoryPopup.showTarget(target)
+                    }
+                }
+                Menu {
+                    id: teamMenu
+                    objectName: "sidebarTeamMenu"
+                    popupType: Popup.Item
+                    property BackLayer backLayer: BackLayer { surface: teamMenu }
+                    property var choices: []
+                    x: Math.max(0, (navigationTitle.width - width) / 2)
+                    y: navigationTitle.height
+                    function openChoices() {
+                        choices = window.controller.sidebarTeamChoices()
+                        if (choices.length > 1) open()
+                    }
+                    Repeater {
+                        model: teamMenu.choices
+                        MenuItem {
+                            required property var modelData
+                            text: modelData.title
+                            checkable: true
+                            checked: modelData.selected
+                            onTriggered: window.controller.selectSidebarTeam(modelData.account, modelData.team)
+                        }
                     }
                 }
                 TapHandler {
