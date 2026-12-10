@@ -130,3 +130,17 @@ publication request; re-run the failed workflow if necessary.
 Manual `Packages` dispatch with the nightly channel and no explicit install ID generates a UTC/commit-based nightly identity once in the Windows job. Both configuration and staged runtime verification consume that same output. The publishing `Nightly release` workflow remains responsible for its buildId and must pass it explicitly; a missing publisher identity is still rejected. Stable package identity and the strict CMake policy are unchanged. Fedora 44 exposes Qt metatype probes on incomplete QObject pointer types in combined MOC translation units; declare `Q_MOC_INCLUDE` on the actual signal-owning header, before another MOC can complete that type, rather than suppressing GCC diagnostics. Regression verification: existing Windows identity tests extended; full Windows/Fedora package rerun pending.
 
 Windows release packaging now runs post-author-grouping-test directly with the same native QtTest environment and first-run log capture as Windows commit CI, excluding only that already-run test from the subsequent CTest invocation. The two December 10 package failures had no assertion output under CTest's offscreen setup; the specific failed assertion is not known. Do not treat a successful rerun as proof of its root cause. Preserve the behavioral tests and the first invocation's exit code.
+
+### Operator APK with additional CA certificates
+
+Android APK manual dispatch accepts extra_ca=true, Release, an explicit numeric
+version and an optional source_ref (for example source_ref=v3.0, version=3.0).
+Set the repository Actions secret MATTERLEAST_EXTRA_CA_PEM to a PEM certificate
+bundle (public CA certificates only, never a private key). This is a separate
+opt-in artifact matterleast-VERSION-android-arm64-extra-ca.apk, signed with the
+existing project key and retaining its package ID. It does not enter official
+stable/nightly packaging or alter the system trust store. The extra trust is
+application-wide for Qt TLS; native Android WebView trust is separate. Keep
+hostname and TLS verification enabled. No certificates are committed to the
+repository. Standard builds receive an empty MATTERLEAST_EXTRA_CA_CERTIFICATES.
+Missing/invalid bundle or incompatible Debug/Firebase selection fails explicitly.

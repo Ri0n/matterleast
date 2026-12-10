@@ -19,6 +19,14 @@ on:
         description: 'Publish a signed APK using the operator Firebase Android client resources'
         type: boolean
         default: false
+      extra_ca:
+        description: 'Opt-in APK with the operator-supplied additional trusted CA bundle'
+        type: boolean
+        default: false
+      source_ref:
+        description: 'Optional source tag or commit (e.g. v3.0); leave empty for selected branch'
+        type: string
+        default: ''
   workflow_call:
     inputs:
       version:
@@ -133,6 +141,29 @@ jobs:
           git -C android-openssl sparse-checkout set ssl_3/arm64-v8a
           git -C android-openssl fetch --depth=1 --filter=blob:none origin "$openssl_commit"
           git -C android-openssl checkout --detach FETCH_HEAD
+      - name: Prepare opt-in additional CA bundle
+        if: github.event_name == 'workflow_dispatch' && inputs.extra_ca
+        env:
+          EXTRA_CA_PEM: ${{ secrets.MATTERLEAST_EXTRA_CA_PEM }}
+          FIREBASE_APK: ${{ inputs.firebase_apk }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "$FIREBASE_APK" == true || "$ANDROID_BUILD_TYPE" != Release || "$VERSION" == 0.0.0 ]]; then
+            echo "::error::Extra CA APK requires Release, an explicit version, and no Firebase variant"
+            exit 1
+          fi
+          : "${EXTRA_CA_PEM:?Set repository secret MATTERLEAST_EXTRA_CA_PEM to the PEM CA bundle}"
+          umask 077
+          bundle="$RUNNER_TEMP/matterleast-extra-ca.pem"
+          printf '%s\n' "$EXTRA_CA_PEM" > "$bundle"
+          openssl crl2pkcs7 -nocrl -certfile "$bundle" -out /dev/null
+          count=$(grep -c '^-----BEGIN CERTIFICATE-----' "$bundle")
+          test "$count" -gt 0
+          # Qt parses the PEM bundle and adds the certificates to its trust
+          # configuration; standard APKs never receive this CMake input.
+          echo "MATTERLEAST_CI_EXTRA_CA_FILE=$bundle" >> "$GITHUB_ENV"
+          echo "Additional CA certificates: $count"
       - name: Configure Android app
         env:
           ANDROID_NDK_ROOT: ${{ steps.sdk-ndk.outputs.ndk-path }}
@@ -147,6 +178,7 @@ jobs:
             -DQT_ANDROID_DEPLOYMENT_TYPE="$ANDROID_BUILD_TYPE" -DQT_ANDROID_SIGN_APK=OFF \
             -DANDROID_PLATFORM=android-28 \
             -DMATTERLEAST_ANDROID_OPENSSL_DIR="$PWD/android-openssl" \
+            -DMATTERLEAST_EXTRA_CA_CERTIFICATES="${MATTERLEAST_CI_EXTRA_CA_FILE:-}" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DBUILD_TESTING=OFF
       - name: Compile native Android app
@@ -195,12 +227,14 @@ jobs:
         run: |
           set -euo pipefail
           name="matterleast-android-arm64-$ANDROID_APK_VARIANT.apk"
-          if [[ "$PACKAGE_RELEASE" == true ]]; then
+          if [[ -n "${MATTERLEAST_CI_EXTRA_CA_FILE:-}" ]]; then
+            name="matterleast-$PACKAGE_VERSION-android-arm64-extra-ca.apk"
+          elif [[ "$PACKAGE_RELEASE" == true ]]; then
             name="matterleast-$PACKAGE_VERSION-android-arm64.apk"
           fi
           output="dist/$name"
           bash .github/scripts/sign-android-apk.sh "$ANDROID_APK_FILE" "$output"
-          if [[ "$PACKAGE_RELEASE" == true ]]; then
+          if [[ "$PACKAGE_RELEASE" == true || -n "${MATTERLEAST_CI_EXTRA_CA_FILE:-}" ]]; then
             aapt=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -type f -name aapt -print | sort -V | tail -1)
             "$aapt" dump badging "$output" > "$RUNNER_TEMP/apk-badging.txt"
             grep -F "package: name='io.github.ri0n.matterleast'" "$RUNNER_TEMP/apk-badging.txt"
@@ -211,7 +245,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && !(github.event_name == 'workflow_dispatch' && inputs.firebase_apk)
         with:
-          name: matterleast-android-arm64-${{ env.ANDROID_APK_VARIANT }}
+          name: matterleast-android-arm64-${{ env.ANDROID_APK_VARIANT }}${{ inputs.extra_ca && '-extra-ca' || '' }}
           path: ${{ steps.signed.outputs.path }}
           compression-level: 0
           if-no-files-found: error
@@ -219,7 +253,7 @@ jobs:
       # Compile the optional transport only when its implementation/build
       # wiring changes, after publishing the normal installable APK.
       - name: Compile opt-in Firebase variant
-        if: ${{ !inputs.package_release && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') }}
+        if: ${{ !inputs.package_release && !inputs.extra_ca && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') }}
         env:
           FCM_CLIENT_RESOURCES: ${{ github.event_name == 'workflow_dispatch' && inputs.firebase_apk && secrets.MATTERLEAST_FCM_RESOURCES_XML || '' }}
           PUBLISH_FCM: ${{ github.event_name == 'workflow_dispatch' && inputs.firebase_apk }}
@@ -294,7 +328,7 @@ jobs:
           if-no-files-found: error
 
   quick-startup:
-    if: ${{ !inputs.package_release }}
+    if: ${{ !inputs.package_release && !inputs.extra_ca }}
     name: Qt Quick startup / Linux
     runs-on: ubuntu-24.04
     env:
