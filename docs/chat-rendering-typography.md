@@ -130,6 +130,9 @@ the existing post geometry path, without replacing the post or resetting its
 source. Wrapped prose ignores wheel events and pins its hidden vertical scroll
 position to zero, including during Qt cursor and document layout updates.
 
+Fenced code editors take the chat font size explicitly (preserving point or
+pixel units), independently of QPlainTextEdit class/style font inheritance.
+The code font setting overrides the monospaced family, not the size.
 Fenced code previews show at most 12 visual lines initially, expand/collapse
 in place, and retain horizontal scrolling for long code lines by default.
 Vertical wheel events belong to the timeline; the independent read-only code
