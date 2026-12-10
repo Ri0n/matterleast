@@ -51,7 +51,7 @@ namespace {
 
 // The list is a server entity view, not a timeline or a collection of
 // synthetic BackendPosts. No local read state or outbox identity is created.
-void openScheduledDialog(Backend& backend, QWidget* parent)
+void openScheduledDialog(Backend& backend, QWidget* parent, const QString& filterChannel, const QString& filterRoot)
 {
     auto* dialog = new QDialog(parent);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
@@ -87,19 +87,22 @@ void openScheduledDialog(Backend& backend, QWidget* parent)
     auto* timer = new QTimer(dialog);
     timer->setSingleShot(true);
     timer->setInterval(80);
-    const auto refresh = [guard, origin, list, status, selected, syncButtons] {
+    const auto refresh = [guard, origin, list, status, selected, syncButtons, filterChannel, filterRoot] {
         if (!guard || !origin) return;
         const auto id = selected().value(QStringLiteral("id")).toString();
         list->setEnabled(false);
         syncButtons();
         status->setText(QObject::tr("Loading scheduled messages…"));
-        origin->postCreator().retrieveScheduledPosts([guard, origin, list, status, id, syncButtons](
+        origin->postCreator().retrieveScheduledPosts([guard, origin, list, status, id, syncButtons, filterChannel, filterRoot](
             const QJsonArray& rows, const QString& error) {
             if (!guard || !origin) return;
             list->clear();
             for (const auto& value : rows) {
                 const auto post = value.toObject();
                 const auto channelId = post.value(QStringLiteral("channel_id")).toString();
+                if ((!filterChannel.isEmpty() && channelId != filterChannel)
+                    || (!filterRoot.isEmpty() && post.value(QStringLiteral("root_id")).toString() != filterRoot))
+                    continue;
                 const auto* channel = origin->getStorage().getChannelById(channelId);
                 const auto time = QDateTime::fromMSecsSinceEpoch(qint64(post.value(QStringLiteral("scheduled_at")).toDouble()));
                 QString label = (channel ? channel->display_name : channelId) + QStringLiteral(" · ")
@@ -113,7 +116,7 @@ void openScheduledDialog(Backend& backend, QWidget* parent)
             }
             list->setEnabled(true);
             if (!list->currentItem() && list->count()) list->setCurrentRow(0);
-            status->setText(!error.isEmpty() ? error : rows.isEmpty() ? QObject::tr("No scheduled messages") : QString());
+            status->setText(!error.isEmpty() ? error : !list->count() ? QObject::tr("No scheduled messages") : QString());
             syncButtons();
         });
     };
@@ -181,6 +184,11 @@ void openScheduledDialog(Backend& backend, QWidget* parent)
 }
 
 } // namespace
+
+void PostCollectionView::showScheduled(Backend& backend, QWidget* parent, const QString& channel, const QString& root)
+{
+    openScheduledDialog(backend, parent, channel, root);
+}
 
 class PostCollectionView::CollectionList final : public PostListWidget
 {
@@ -349,7 +357,7 @@ void PostCollectionView::buildUi()
         header->addWidget(scheduled);
         connect(scheduled, &QPushButton::clicked, this, [this] {
             if (session_ && session_->postCreator().scheduledPostsAvailable())
-                openScheduledDialog(*session_, this);
+                showScheduled(*session_, this);
         });
     }
 
