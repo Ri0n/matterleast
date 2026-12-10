@@ -81,6 +81,7 @@ jobs:
     name: Build release packages
     needs: version
     uses: ./.github/workflows/packages.yml
+    secrets: inherit
     with:
       version: ${{ needs.version.outputs.version }}
 
@@ -143,6 +144,7 @@ jobs:
             "matterleast-${VERSION}-linux-x86_64.AppImage"
             "matterleast-${VERSION}-windows-x64-installer.exe"
             "matterleast-${VERSION}-windows-x64-portable.zip"
+            "matterleast-${VERSION}-android-arm64.apk"
             "matterleast-${VERSION}-source.tar.gz"
           )
           for asset in "${expected[@]}"; do
