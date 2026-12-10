@@ -46,3 +46,12 @@ Once per desktop startup, under the existing single-instance lock and before acc
 ### Durable picker imports
 
 Mobile copies selected files (including Android content-provider paths through QFile) in a cancellable worker into application-local `imported-attachments/<uuid>/<filename>` storage. The filename is one sanitized component and UUID directory isolates duplicate names. QSaveFile publishes a complete copy only; the worker never touches Account, Backend or editor objects. Completion is fenced by composer identity and merges into the latest draft; navigation/recovered-editor switching invalidates stale work. Shared managed-file cleanup and startup reference-aware pruning recognize imports, so an outbox/draft reference keeps them across restart. The host outbox fixture covers import bytes/name, cancellation, handoff cleanup and referenced/unreferenced pruning. Device provider behavior still needs acceptance.
+
+### Native reminders and scheduled messages (#558, #559)
+
+- Post actions share the authenticated PostCreateService reminder request (Unix seconds); the server owns delivery and confirmation.
+- Scheduled submission uses the same attachment preparation and composer snapshot as immediate submission, but never enters the ordinary pending-post outbox. The server owns delivery (Unix milliseconds). Clear only the acknowledged, unchanged draft; preserve it on failure or ambiguous response.
+- The authenticated client config and license determine scheduling availability independently for each account. Unsupported servers retain ordinary send and reminder behavior.
+- Widgets expose scheduling through the existing Send button context menu; Quick exposes a fixed trailing clock and moves message priority from the conversation menu to the composer formatting toolbar.
+- Drafts exposes a server-backed Scheduled dialog for reviewing, rescheduling, editing text, and cancellation. Existing scheduled file IDs, thread and priority properties are preserved. Refresh on scheduled-post events and realtime recovery. No recurring schedule creation or send-now emulation.
+- Validation: loopback REST and time-preset tests added; CI and a licensed Mattermost server / physical Android acceptance remain to be verified.
