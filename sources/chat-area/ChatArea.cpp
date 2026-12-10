@@ -126,7 +126,7 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContex
     setupComposerUi();
     connect(ui->scheduledIndicator, &QPushButton::clicked, this, [this] {
         if (auto* transport = session(); transport && transport->postCreator().scheduledPostsAvailable())
-            PostCollectionView::showScheduled(*transport, this, channel.id, root_id);
+            PostCollectionView::showScheduled(*transport, this, this->channel.id, root_id);
     });
     setupTypingOverlay();
 
@@ -180,7 +180,7 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
     setupComposerUi();
     connect(ui->scheduledIndicator, &QPushButton::clicked, this, [this] {
         if (auto* transport = session(); transport && transport->postCreator().scheduledPostsAvailable())
-            PostCollectionView::showScheduled(*transport, this, channel.id, root_id);
+            PostCollectionView::showScheduled(*transport, this, this->channel.id, root_id);
     });
     setupTypingOverlay();
 
