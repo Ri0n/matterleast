@@ -70,6 +70,7 @@ can be very verbose on active servers.
 
 | Category | Default | Use |
 | --- | --- | --- |
+| `mattermost.chat.bubble` | warning | Desktop Bubble requested and resolved font, DPI, device pixel ratio, row width, natural/capped/target/actual width (no message content or account IDs) |
 | `mattermost.account.restore` | info | Account state transitions, profile admission, retirement, credential restoration and skipped connection attempts |
 | `mattermost.upload` | warning | Attachment selection, multipart transport, upload progress, HTTP response, returned `file_id`, and handoff to post creation |
 | `mattermost.following` | warning | Following/Attention thread queries, pagination, merge statistics, unread state |
