@@ -2723,7 +2723,7 @@ QVariantMap MobileController::composerCompletion(const QString& text, int cursor
 {
     if (!_autocomplete || context != composerContext())
         return {};
-    const QStringList triggers{QStringLiteral("@"), QStringLiteral("~")};
+    const QStringList triggers{QStringLiteral("@"), QStringLiteral("~"), QStringLiteral(":")};
     const auto range = textCompletionRange(text, cursor, triggers);
     if (!range.valid()) {
         cancelComposerCompletion(context);
