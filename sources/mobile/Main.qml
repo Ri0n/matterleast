@@ -2750,7 +2750,7 @@ ApplicationWindow {
                 visible: editor.activeFocus && keyboardVisible
                 Layout.fillWidth: true
                 Layout.preferredHeight: 40
-                enabled: !window.controller.voiceBusy
+                enabled: !window.controller.voiceBusy && !window.controller.scheduling
                 spacing: 0
                 Flickable {
                 Layout.fillWidth: true
@@ -2821,6 +2821,50 @@ ApplicationWindow {
                     checked: String(window.controller.composerPriority.value || "").length > 0
                     Accessible.name: qsTr("Message priority")
                     onClicked: priorityPopup.showEditor()
+                }
+                ComposerActionButton {
+                    objectName: "scheduleMessageAction"
+                    Layout.preferredWidth: 40
+                    Layout.preferredHeight: 40
+                    visible: window.controller.scheduledPostsAvailable
+                    enabled: window.controller.canSend && !window.controller.importingFiles
+                        && sendButton.hasContent && !editor.text.trim().startsWith("/")
+                    icon.source: Qt.resolvedUrl("icons/clock.svg")
+                    Accessible.name: qsTr("Schedule message")
+                    onClicked: {
+                        schedulePopup.destination = editor.loadedDestination
+                        schedulePanel.reset()
+                        schedulePopup.open()
+                    }
+                }
+            }
+            Popup {
+                id: schedulePopup
+                objectName: "scheduleMessagePopup"
+                parent: Overlay.overlay
+                anchors.centerIn: parent
+                width: Math.min(340, parent.width - 24)
+                padding: 16
+                modal: true
+                focus: true
+                popupType: Popup.Item
+                property BackLayer backLayer: BackLayer { surface: schedulePopup }
+                property string destination: ""
+                background: Rectangle { color: MobileTheme.surface; radius: 14; border.color: MobileTheme.divider }
+                contentItem: PostTimePanel {
+                    id: schedulePanel
+                    schedule: true
+                    onCancelled: schedulePopup.close()
+                    onChosen: function(value) {
+                        if (schedulePopup.destination !== editor.loadedDestination) {
+                            schedulePopup.close()
+                            return
+                        }
+                        if (window.controller.scheduleMessage(editor.text, schedulePopup.destination, value))
+                            schedulePopup.close()
+                        else
+                            error = qsTr("Choose a future time for a valid message.")
+                    }
                 }
             }
             FileDialog {
@@ -3002,7 +3046,7 @@ ApplicationWindow {
                                 editor.scheduleCompletion()
                             }
                         }
-                        readOnly: window.controller.voiceBusy
+                        readOnly: window.controller.voiceBusy || window.controller.scheduling
                         placeholderText: window.controller.rootId.length ? qsTr("Reply") : qsTr("Message")
                         placeholderTextColor: MobileTheme.placeholderText
                         font: MobileTheme.customChatFont ? MobileTheme.chatFont : Qt.font({pixelSize: 16})
@@ -3061,7 +3105,8 @@ ApplicationWindow {
                             + (priority === "urgent" ? " · " + qsTr("Urgent")
                                 : priority === "important" ? " · " + qsTr("Important") : "")
                         enabled: recordGesture.holding || (recordGesture.locked && window.controller.voiceRecording)
-                            || (window.controller.canSend && !window.controller.importingFiles && !window.controller.voiceBusy)
+                            || (window.controller.canSend && !window.controller.importingFiles && !window.controller.voiceBusy
+                                && !window.controller.scheduling)
                         down: recordGesture.holding || pressed
                         onClicked: {
                             if (recordGesture.locked && window.controller.voiceRecording)
@@ -3075,7 +3120,7 @@ ApplicationWindow {
                         anchors.fill: parent
                         z: 1
                         available: window.controller.canSend && !sendButton.hasContent
-                            && !window.controller.importingFiles && !window.controller.voiceBusy
+                            && !window.controller.importingFiles && !window.controller.voiceBusy && !window.controller.scheduling
                         recording: window.controller.voiceRecording
                         onStartRequested: window.controller.startVoice(editor.loadedDestination)
                         onFinishRequested: function(send) { window.controller.finishVoice(send) }
