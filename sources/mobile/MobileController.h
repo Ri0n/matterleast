@@ -99,6 +99,8 @@ class MobileController final : public QObject
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
     Q_PROPERTY(QVariantMap notification READ notification NOTIFY notificationChanged)
     Q_PROPERTY(bool canSend READ canSend NOTIFY accountChanged)
+    Q_PROPERTY(bool scheduledPostsAvailable READ scheduledPostsAvailable NOTIFY accountChanged)
+    Q_PROPERTY(bool scheduling READ scheduling NOTIFY schedulingChanged)
     Q_PROPERTY(bool ktalkAvailable READ ktalkAvailable NOTIFY ktalkChanged)
     Q_PROPERTY(QVariantMap composerDraft READ composerDraft NOTIFY draftChanged)
     Q_PROPERTY(QVariantMap composerPriority READ composerPriority NOTIFY composerPriorityChanged)
@@ -199,6 +201,9 @@ public:
     Q_INVOKABLE QVariantMap pollDefinition(const QString& key, const QString& context) const;
     bool busy() const { return _busy; }
     bool canSend() const;
+    bool scheduledPostsAvailable() const;
+    bool scheduling() const;
+    Q_INVOKABLE bool scheduleMessage(const QString& message, const QString& context, const QString& choice);
     bool ktalkAvailable() const;
     Q_INVOKABLE bool startKTalk(const QString& context, bool callEveryone);
     Q_INVOKABLE void openKTalkMeeting(const QUrl& url);
@@ -321,6 +326,7 @@ signals:
     void notificationChanged();
     void loginSucceeded();
     void draftChanged();
+    void schedulingChanged();
     void composerPriorityChanged();
     void composerCompletionsChanged();
     void importingFilesChanged();
@@ -438,6 +444,8 @@ private:
     QTimer _conversationNoticeTimer;
     QMetaObject::Connection _serverDialogConnection;
     QMetaObject::Connection _ktalkAvailabilityConnection;
+    QMetaObject::Connection _scheduledAvailabilityConnection;
+    QString _schedulingContext;
     QMetaObject::Connection _mentionGroupsConnection;
     InteractiveDialogModel _interactiveDialog;
     QPointer<Account> _account;
