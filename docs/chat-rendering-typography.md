@@ -157,3 +157,5 @@ signal, shared with the thread action. Bubble theme admits clicks only inside th
 body geometry, excluding the surrounding row, avatar and date chip. Text selection,
 double-click, links and interactive controls retain their own event handling;
 collection activation and clicks inside a thread keep their previous semantics.
+
+PostAuthorGroupingTest keeps author-run boundaries, theme switching and widget identity, complete poll option labels, declared layout spacing, reaction click delivery and snapshot lifetime. Remove fragile rendered geometry assertions (single-pixel bubble alignment thresholds, font-derived exact widths, absolute poll dimensions and mapped avatar gaps); native font metrics, DPI and style geometry are not a cross-platform regression contract. Actual visual layout remains a device/manual acceptance item. No production layout change.
