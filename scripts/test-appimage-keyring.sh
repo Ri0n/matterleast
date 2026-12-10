@@ -30,6 +30,8 @@ timeout 60s dbus-run-session -- bash -ec '
     }
     # Assert what was actually initialized, not just what files are present.
     for soname in libsecret-1.so.0 libglib-2.0.so.0 libgobject-2.0.so.0 libgio-2.0.so.0; do
-        grep -F "calling init: $1/usr/lib/$soname" "$2/loader.log"
+        loaded=$(sed -n "s/.*calling init: //p" "$2/loader.log" | grep -F "/$soname" | head -n 1)
+        test "$(realpath "$loaded")" = "$(realpath "$1/usr/lib/$soname")"
+        echo "$soname: $loaded"
     done
 ' -- "$root" "$work"
