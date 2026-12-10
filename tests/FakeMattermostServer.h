@@ -103,6 +103,9 @@ public:
                         } else {
                             body = QByteArrayLiteral(R"({"status":"OK"})");
                         }
+                    } else if (scheduledFixture && requestLine.startsWith("GET /api/v4/posts/scheduled/team/")) {
+                        ++scheduledListRequests;
+                        body = QJsonDocument(QJsonObject{{QStringLiteral("team"), scheduledListRows}}).toJson(QJsonDocument::Compact);
                     } else if (scheduledFixture && requestLine.startsWith("GET /api/v4/license/client?format=old ")) {
                         ++licenseRequests;
                         body = QJsonDocument(QJsonObject{{QStringLiteral("IsLicensed"),
@@ -466,6 +469,8 @@ public:
     int licenseRequests = 0;
     QList<QByteArray> reminderRequests, reminderCookies, scheduledCookies;
     QList<QJsonObject> reminderPayloads, scheduledCreates;
+    QJsonArray scheduledListRows;
+    int scheduledListRequests = 0;
     bool categoryFixture = false;
     bool holdFirstCategoryOrder = false;
     bool rejectCategoryOrder = false;
