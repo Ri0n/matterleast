@@ -229,6 +229,7 @@ private:
     void updateTimestampPresentation();
     void updateTimestampPalette();
     void updateEditedIndicator();
+    void updatePriorityIndicator();
     void applyChatTheme(const QString& theme);
     void updateBubbleWidth();
     void rebuildPostRow(bool trailing);
@@ -305,6 +306,7 @@ private:
     QPushButton*                       moreAffordance_ = nullptr;
     QLabel*                            continuationTime_ = nullptr;
     QLabel*                            editedIndicator_ = nullptr;
+    QLabel*                            priorityIndicator_ = nullptr;
     QLabel*                            statusEmojiLabel_ = nullptr;
     QLabel*                            forwardedInfoLabel_ = nullptr;
     QString                            requestedForwardedAuthorId_;
