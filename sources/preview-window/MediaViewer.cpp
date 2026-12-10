@@ -611,9 +611,6 @@ void MediaViewer::setupControls()
     shortcutFor(save, QKeySequence(QKeySequence::Save));
     shortcutFor(rotate, QKeySequence(Qt::CTRL | Qt::Key_R));
     full->setToolTip(full->toolTip() + QStringLiteral(" (F11)"));
-    auto *saveAs = new QShortcut(QKeySequence(QKeySequence::SaveAs), this);
-    saveAs->setAutoRepeat(false);
-    connect(saveAs, &QShortcut::activated, save, &QToolButton::click);
     auto *closeWindow = new QShortcut(QKeySequence(QKeySequence::Close), this);
     closeWindow->setAutoRepeat(false);
     connect(closeWindow, &QShortcut::activated, this, &QWidget::close);
