@@ -3,6 +3,7 @@
 #include <functional>
 
 #include <QJsonObject>
+#include <QJsonArray>
 #include <QNetworkReply>
 #include <QList>
 #include <QObject>
@@ -56,7 +57,7 @@ public:
     using MutationCallback = std::function<void(bool, const QString&)>;
     void remindPost(const QString& postId, qint64 targetSeconds, MutationCallback callback);
     bool scheduledPostsAvailable() const { return scheduledAvailable_; }
-    void refreshScheduledAvailability();
+    void applyScheduledConfig(const QJsonObject& config);
     void schedulePost(BackendChannel& channel, const DraftEntry& draft,
                       const QList<PendingAttachment>& attachments, qint64 targetMillis,
                       const QJsonObject& metadata, MutationCallback callback);
