@@ -11,6 +11,11 @@
 #include <QtMath>
 #include <QComboBox>
 #include <QGridLayout>
+#include <QGroupBox>
+#include <QVBoxLayout>
+#include <QEvent>
+#include <QStyle>
+#include <QVector>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QPushButton>
@@ -34,37 +39,93 @@ QLabel* plainLabel(const QString& text, QWidget* parent)
     return label;
 }
 
+// Native group boxes need separate layouts, but their editor columns belong
+// to the page, not to the individual group. Recompute natural widths when
+// Qt invalidates the layout (including live font and style changes).
+class SettingsPage final : public QWidget {
+public:
+    using QWidget::QWidget;
+
+    QVector<QGridLayout*> grids;
+    QVector<QLabel*> titles;
+    QVector<QSpinBox*> integers;
+
+    void alignColumns()
+    {
+        int titleWidth = 0, integerWidth = 0;
+        for (const auto* title : titles)
+            titleWidth = qMax(titleWidth, title->sizeHint().width());
+        for (const auto* edit : integers)
+            integerWidth = qMax(integerWidth, edit->sizeHint().width());
+
+        const auto spacing = style()->pixelMetric(QStyle::PM_LayoutHorizontalSpacing, nullptr, this);
+        int left = 0, right = 0;
+        for (const auto* grid : grids) {
+            if (qobject_cast<QGroupBox*>(grid->parentWidget())) {
+                const auto frame = grid->parentWidget()->contentsMargins();
+                const auto margin = grid->contentsMargins();
+                left = qMax(left, frame.left() + margin.left());
+                right = qMax(right, frame.right() + margin.right());
+            }
+        }
+        for (auto* grid : grids) {
+            if (!qobject_cast<QGroupBox*>(grid->parentWidget()))
+                grid->setContentsMargins(left, 0, right, 0);
+            grid->setHorizontalSpacing(spacing >= 0 ? spacing : 6);
+            grid->setColumnMinimumWidth(0, titleWidth);
+        }
+        for (auto* edit : integers) {
+            if (edit->minimumWidth() != integerWidth)
+                edit->setMinimumWidth(integerWidth);
+        }
+    }
+
+protected:
+    bool event(QEvent* event) override
+    {
+        if (event->type() == QEvent::LayoutRequest)
+            alignColumns();
+        return QWidget::event(event);
+    }
+};
+
 }
 
 QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
 {
-    auto* panel = new QWidget(parent);
-    // One grid per page: all labels and controls share the same columns.
-    // A dedicated final row absorbs extra height, not individual fields.
-    auto* rows = new QGridLayout(panel);
-    rows->setContentsMargins(0, 0, 0, 0);
-    rows->setColumnStretch(1, 1);
+    auto* panel = new SettingsPage(parent);
+    auto* sections = new QVBoxLayout(panel);
+    sections->setContentsMargins(0, 0, 0, 0);
+    // Keep descriptor order, including the ungrouped beginning of Appearance.
+    QVariantList fields;
+    for (const auto& entry : form.fields()) {
+        if (entry.toMap().value("page").toString() == page)
+            fields.append(entry);
+    }
+    QGridLayout* rows = nullptr;
     QString group;
     int index = 0;
-    for (const auto& entry : form.fields()) {
+    for (const auto& entry : fields) {
         const auto descriptor = entry.toMap();
-        if (descriptor.value("page").toString() != page)
-            continue;
         const auto key = descriptor.value("key").toString();
         const auto title = descriptor.value("title").toString();
         const auto type = descriptor.value("type").toString();
         const auto section = descriptor.value("group").toString();
-        if (section != group) {
+        if (!rows || section != group) {
             group = section;
-            if (!group.isEmpty()) {
-                auto* heading = plainLabel(group, panel);
-                auto font = heading->font();
-                font.setBold(true);
-                heading->setFont(font);
-                if (index)
-                    rows->setRowMinimumHeight(index++, qMax(2, panel->fontMetrics().height() / 3));
-                rows->addWidget(heading, index++, 0, 1, 2);
-            }
+            // Do not frame a whole page containing only one option.
+            // On a multi-field page even a one-field named section may
+            // distinguish a real subsystem (e.g. attachment vs post cache).
+            QWidget* container = !group.isEmpty() && fields.size() > 1
+                ? static_cast<QWidget*>(new QGroupBox(group, panel))
+                : new QWidget(panel);
+            rows = new QGridLayout(container);
+            if (!qobject_cast<QGroupBox*>(container))
+                rows->setContentsMargins(0, 0, 0, 0);
+            rows->setColumnStretch(1, 1);
+            sections->addWidget(container);
+            panel->grids.append(rows);
+            index = 0;
         }
         QWidget* control = nullptr;
         if (type == QLatin1String("boolean")) {
@@ -85,6 +146,7 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             edit->setSingleStep(qMax(1, descriptor.value("step", 1).toInt()));
             edit->setSuffix(descriptor.value("suffix").toString());
             edit->setAccelerated(true);
+            panel->integers.append(edit);
             const auto sync = [&form, key, edit] {
                 const QSignalBlocker blocker(edit);
                 edit->setMaximum(form.maximum(key));
@@ -226,8 +288,10 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             control->setObjectName(descriptor.value("objectName", key).toString());
         const bool boolean = type == QLatin1String("boolean");
         QLabel* label = boolean ? nullptr : plainLabel(title, panel);
-        if (label)
+        if (label) {
             label->setBuddy(control);
+            panel->titles.append(label);
+        }
 
         QWidget* controlCell = control;
         const auto description = descriptor.value("description").toString();
@@ -263,11 +327,12 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             }
         }
         if (label)
-            rows->addWidget(label, index, 0, Qt::AlignTop);
-        // Short values do not need a full-width editor; paths remain stretchy.
-        const bool stretchControl = type == QLatin1String("string");
+            rows->addWidget(label, index, 0, Qt::AlignVCenter);
+        // Short values remain compact; paths and composite font controls
+        // use the available editor column. Labels align vertically to edits.
+        const bool stretchControl = type == QLatin1String("string") || type == QLatin1String("font");
         rows->addWidget(controlCell, index++, boolean ? 0 : 1, 1, boolean ? 2 : 1,
-                        stretchControl ? Qt::AlignTop : Qt::AlignLeft | Qt::AlignTop);
+                        stretchControl ? Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter);
         const bool hideWhenDisabled = descriptor.value("hideWhenDisabled").toBool();
         const auto syncEnabled = [&form, key, control, controlCell, label, help, hideWhenDisabled] {
             const bool enabled = form.enabled(key);
@@ -284,7 +349,9 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
         QObject::connect(&form, &Form::valuesChanged, control, syncEnabled);
         syncEnabled();
     }
-    rows->setRowStretch(index, 1);
+    sections->addStretch(1);
+    panel->alignColumns();
+    QObject::connect(&form, &Form::valuesChanged, panel, [panel] { panel->alignColumns(); });
     return panel;
 }
 

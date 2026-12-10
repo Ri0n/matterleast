@@ -23,3 +23,10 @@ Copy the MIT license notice from LICENSES/MIT.txt when redistributing this modul
   to SettingsFormView. The application owns its font consumers.
 - The form has no application, account, MLOptions, QML engine or plugin API
   dependency. Keep application descriptors/adapters outside this directory.
+
+The Widgets renderer uses native group boxes for named sections on multi-field
+pages. A page with only one field is left unframed. Groups share the page's
+natural label width and standalone integer editor width; ungrouped sections
+use the same horizontal inset. Layout invalidation updates those metrics after
+font/style changes, and a final stretch keeps sections at the top. The Quick
+renderer continues to use the same field descriptors without Widgets styling.

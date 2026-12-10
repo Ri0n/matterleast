@@ -1,5 +1,6 @@
 #include <QtTest>
 #include <QLabel>
+#include <QGroupBox>
 #include <QComboBox>
 #include <QToolButton>
 #include <QCheckBox>
@@ -253,6 +254,47 @@ private slots:
         editor->setFont(font);
         scroll.resize(470, 260);
         verify();
+    }
+
+    void cacheSectionsShareEditorGeometry()
+    {
+        ApplicationSettingsFeatures features;
+        features.desktop = true;
+        std::unique_ptr<SettingsForm::Form> form(createApplicationSettings(nullptr, features));
+        QScrollArea scroll;
+        scroll.setWidgetResizable(true);
+        auto* page = SettingsForm::renderWidgets(*form, QStringLiteral("cache"));
+        scroll.setWidget(page);
+        scroll.resize(650, 700);
+        scroll.show();
+        const auto boxes = page->findChildren<QGroupBox*>();
+        QCOMPARE(boxes.size(), 3);
+        QCOMPARE(boxes.at(0)->title(), QStringLiteral("Attachment files"));
+        QCOMPARE(boxes.at(1)->title(), QStringLiteral("Post cache on disk"));
+        QCOMPARE(boxes.at(2)->title(), QStringLiteral("Post cache in memory"));
+        const auto edits = page->findChildren<QSpinBox*>();
+        QCOMPARE(edits.size(), 11);
+        const auto aligned = [&] {
+            const int x = edits.first()->mapTo(page, QPoint()).x();
+            const int width = edits.first()->width();
+            for (auto* edit : edits) {
+                if (edit->mapTo(page, QPoint()).x() != x || edit->width() != width
+                    || width < edit->sizeHint().width())
+                    return false;
+            }
+            return true;
+        };
+        QTRY_VERIFY(aligned());
+        auto font = page->font();
+        font.setPointSize(18);
+        page->setFont(font);
+        scroll.resize(530, 550);
+        QTRY_VERIFY(aligned());
+
+        SettingsForm::Form single({QVariantMap{{"key", "one"}, {"title", "One"},
+            {"type", "boolean"}, {"group", "Single option"}, {"default", false}}}, {}, {});
+        std::unique_ptr<QWidget> singlePage(SettingsForm::renderWidgets(single, QString()));
+        QVERIFY(singlePage->findChildren<QGroupBox*>().isEmpty());
     }
 
     void importedSizesOutsideNormalRangeRemainEditable()
