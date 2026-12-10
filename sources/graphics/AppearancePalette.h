@@ -33,8 +33,8 @@ struct AppearancePalette {
         if (scheme == QLatin1String("twilight")) {
             return {
                 QColor("#17212B"), QColor("#17212B"), QColor("#242F3D"), QColor("#E5EDF4"), QColor("#E5EDF4"), QColor("#BCCBD8"), QColor("#B5C5D4"), QColor("#85C9FF"), QColor("#3675AA"), QColor("#ffffff"), QColor("#405365"), QColor("#5EB5F7"),
-                // Cool dark-blue surfaces, with a flat non-black conversation background.
-                {QColor("#0E1621"), QColor("#182533"), QColor("#2B5278"), 0.0}
+                // Cool dark-blue surfaces retain the shared chat wallpaper.
+                {QColor("#0E1621"), QColor("#182533"), QColor("#2B5278"), 0.16}
             };
         }
         if (scheme == QLatin1String("lagoon")) {

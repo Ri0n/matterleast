@@ -115,6 +115,71 @@ class MessageContentWidgetTest : public QObject
     Q_OBJECT
 
 private slots:
+    void bubbleMeasurementDoesNotRelayoutDisplayedDocument()
+    {
+        MessageContentWidget widget;
+        widget.setMessage(QStringLiteral("Mixed text and **bold text**. Съешь ещё этих мягких французских булок. ").repeated(8));
+        showAndSettle(widget, QSize(300, 800));
+        auto* browser = widget.findChild<QTextBrowser*>(QStringLiteral("messageRichText"));
+        QVERIFY(browser);
+        const auto oldWidth = browser->document()->textWidth();
+        const auto oldHeight = browser->document()->size().height();
+        QSignalSpy layoutChanges(browser->document()->documentLayout(),
+                                 &QAbstractTextDocumentLayout::documentSizeChanged);
+        const int narrow = MessageContentWidget::bubbleTextWidth(widget.font(), &widget, 40);
+        const int wide = MessageContentWidget::bubbleTextWidth(widget.font(), &widget, 100);
+        QVERIFY(wide > narrow);
+        const int first = widget.bubbleWidthHint(narrow);
+        QVERIFY(first > 0 && first <= narrow);
+        const int second = widget.bubbleWidthHint(wide);
+        QVERIFY(second > first && second <= wide);
+        QCOMPARE(widget.bubbleWidthHint(narrow), first);
+        QCOMPARE(browser->document()->textWidth(), oldWidth);
+        QCOMPARE(browser->document()->size().height(), oldHeight);
+        QCOMPARE(layoutChanges.count(), 0);
+    }
+
+    void wrappedProseCannotScrollIndependently()
+    {
+        MessageContentWidget widget;
+        widget.setMessage(QStringLiteral("One two three four five six seven eight. ").repeated(20));
+        showAndSettle(widget, QSize(240, 200));
+        auto* browser = widget.findChild<QTextBrowser*>(QStringLiteral("messageRichText"));
+        QVERIFY(browser);
+        // Force the condition Qt can temporarily enter while a row is reflowing.
+        auto* bar = browser->verticalScrollBar();
+        bar->setRange(0, 100);
+        bar->setValue(40);
+        QCOMPARE(bar->value(), 0);
+        QWheelEvent wheel(QPointF(10, 10), QPointF(browser->viewport()->mapToGlobal(QPoint(10, 10))),
+                          QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier,
+                          Qt::NoScrollPhase, false);
+        QApplication::sendEvent(browser->viewport(), &wheel);
+        QCOMPARE(bar->value(), 0);
+    }
+
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+    void longCodeCanExpandWithoutVerticalScrolling()
+    {
+        MessageContentWidget widget;
+        widget.setMessage(QStringLiteral("```cpp\n") + QStringLiteral("int value = 42;\n").repeated(30)
+                          + QStringLiteral("```"));
+        showAndSettle(widget, QSize(300, 200));
+        auto* editor = widget.findChild<QPlainTextEdit*>(QStringLiteral("messageCodeBlock"));
+        auto* more = widget.findChild<QToolButton*>(QStringLiteral("codeBlockExpand"));
+        auto* open = widget.findChild<QToolButton*>(QStringLiteral("codeBlockOpen"));
+        QVERIFY(editor && more && open);
+        const int compact = editor->height();
+        QVERIFY(editor->document()->blockCount() >= 30);
+        editor->verticalScrollBar()->setValue(editor->verticalScrollBar()->maximum());
+        QCOMPARE(editor->verticalScrollBar()->value(), 0);
+        more->click();
+        QTRY_VERIFY(editor->height() > compact);
+        more->click();
+        QTRY_COMPARE(editor->height(), compact);
+    }
+#endif
+
     void hiddenInlineImageDoesNotRequestPreview()
     {
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)

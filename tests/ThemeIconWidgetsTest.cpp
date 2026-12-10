@@ -131,8 +131,9 @@ private slots:
                 QVERIFY2(contrast(p.link, bg) >= 4.5, qPrintable(name));
             }
             QVERIFY2(contrast(p.accentText, p.accent) >= 4.5, qPrintable(name));
+            // Color scheme changes must not disable the Bubble wallpaper.
+            QVERIFY2(p.chat.patternOpacity > 0 && p.chat.patternOpacity <= 1, qPrintable(name));
             if (name == QLatin1String("twilight")) {
-                QCOMPARE(p.chat.patternOpacity, qreal(0));
                 QVERIFY(p.chat.background.lightness() > 0);
                 QVERIFY(p.chat.background.lightness() < p.window.lightness());
                 QVERIFY(p.chat.background.lightness() < p.chat.incoming.lightness());

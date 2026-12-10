@@ -48,6 +48,8 @@
 #include <QEvent>
 #include <QFrame>
 #include <QFontMetrics>
+#include <QFontInfo>
+#include <QLoggingCategory>
 #include <QLocale>
 #include <QMenu>
 #include <QMimeData>
@@ -118,6 +120,9 @@
 #include "ui_PostWidget.h"
 
 namespace Mattermost {
+
+Q_LOGGING_CATEGORY(bubbleGeometryLog, "mattermost.chat.bubble", QtWarningMsg)
+
 
 namespace {
 
@@ -649,6 +654,12 @@ PostWidget::PostWidget(Account& account,
         CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
     connect(theme, &MLOptionObject::changed, presentationConnections_,
             [this](const QVariant& value) { applyChatTheme(value.toString()); });
+    auto* columns = MLOptions::instance()->optionObject<int>(
+        CHAT_BUBBLE_COLUMNS, CHAT_BUBBLE_COLUMNS_DEFAULT);
+    connect(columns, &MLOptionObject::changed, presentationConnections_, [this] {
+        if (bubbleTheme_)
+            emit dimensionsChanged();
+    });
     applyChatTheme(theme->value().toString());
     auto* scheme = MLOptions::instance()->optionObject<QString>(APPEARANCE_SCHEME, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
     connect(scheme, &MLOptionObject::changed, presentationConnections_, [this] { refreshBubbleColors(); });
@@ -1109,7 +1120,11 @@ void PostWidget::rebuildPostRow(bool trailing)
 int PostWidget::bubbleMaximumWidth() const
 {
     const auto padding = ui->verticalLayout->contentsMargins();
-    return MessageContentWidget::bubbleTextWidth(chatFont_) + padding.left() + padding.right();
+    const int columns = std::clamp(MLOptions::instance()->optionObject<int>(
+        CHAT_BUBBLE_COLUMNS, CHAT_BUBBLE_COLUMNS_DEFAULT)->value().toInt(),
+        CHAT_BUBBLE_COLUMNS_MIN, CHAT_BUBBLE_COLUMNS_MAX);
+    return MessageContentWidget::bubbleTextWidth(chatFont_, this, columns)
+        + padding.left() + padding.right();
 }
 
 void PostWidget::refreshBubbleColors()
@@ -1166,7 +1181,7 @@ void PostWidget::updateBubbleWidth()
         rebuildPostRow(trailing);
     const int limit = std::max(1, std::min({available, maximum,
                                            width() * 85 / 100}));
-    int natural = std::max(messageContent->bubbleWidthHint() + horizontalPadding,
+    int natural = std::max(messageContent->bubbleWidthHint(std::max(1, maximum - horizontalPadding)) + horizontalPadding,
                            ui->verticalLayout->sizeHint().width());
     // Rich cards are not ordinary prose. Give them the full font-relative
     // reading width, including bot cards installed outside messageContent.
@@ -1178,10 +1193,30 @@ void PostWidget::updateBubbleWidth()
         || !blocks.toArray().isEmpty() || !blocks.toObject().isEmpty())
         natural = limit;
     const int target = std::min(limit, std::max(1, natural));
-    if (ui->postBody->maximumWidth() != target)
+    const bool widthChanged = ui->postBody->maximumWidth() != target;
+    if (widthChanged)
         ui->postBody->setMaximumWidth(target);
-    if (alignmentChanged) {
-        ui->horizontalLayout_2->activate();
+    if ((widthChanged || alignmentChanged) && bubbleGeometryLog().isDebugEnabled()) {
+        // Inspect the actual geometry after Qt's parent layout has settled.
+        // Log only font/geometry metadata, never message content or identity.
+        QTimer::singleShot(0, this, [this, maximum, natural, available, target] {
+            if (!bubbleTheme_ || !presentationActive())
+                return;
+            const QFontInfo resolved(QFont(chatFont_, this));
+            qCDebug(bubbleGeometryLog) << "BUBBLE_GEOMETRY"
+                << "requestedFont" << chatFont_.toString()
+                << "resolvedFamily" << resolved.family()
+                << "resolvedPixelSize" << resolved.pixelSize()
+                << "dpi" << logicalDpiX() << logicalDpiY()
+                << "dpr" << devicePixelRatioF()
+                << "row" << width() << "available" << available
+                << "cap" << maximum << "natural" << natural
+                << "target" << target << "actual" << ui->postBody->width();
+        });
+    }
+    if (widthChanged || alignmentChanged) {
+        ui->postRootLayout->invalidate();
+        ui->postRootLayout->activate();
         positionHoverActions();
         update();
     }

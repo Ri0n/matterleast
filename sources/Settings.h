@@ -69,6 +69,10 @@ static constexpr const char* APPEARANCE_SYSTEM_LIGHT_SCHEME = "appearance/system
 static constexpr const char* APPEARANCE_SYSTEM_DARK_SCHEME = "appearance/systemDarkScheme";
 static constexpr const char* CHAT_THEME = "appearance/chatTheme";
 static constexpr const char* CHAT_THEME_DEFAULT = "modern";
+static constexpr const char* CHAT_BUBBLE_COLUMNS = "appearance/bubbleColumns";
+static constexpr int CHAT_BUBBLE_COLUMNS_DEFAULT = 60;
+static constexpr int CHAT_BUBBLE_COLUMNS_MIN = 20;
+static constexpr int CHAT_BUBBLE_COLUMNS_MAX = 160;
 static constexpr const char* CHAT_FONT = "font.chat";
 static constexpr const char* INTERFACE_FONT = "font.interface";
 // Family only. Empty uses the platform's installed system fixed font;

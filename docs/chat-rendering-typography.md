@@ -92,7 +92,7 @@ on the right, palette-derived rounded background and centered date chips. No
 new post source, model, fetch or renderer/plugin ABI is introduced. Each Bubble
 post has its own header; the source's author-run decision is retained and
 restored on return to Modern. The existing dimensionsChanged/LongList geometry
-path is used. Inline text width is measured lazily on the existing document,
+path is used. Inline text width is measured lazily on an isolated document clone,
 with a bounded width and cached result; rich cards use a conservative width.
 The existing MIT chat wallpaper is tiled behind the list in Bubble, with a
 palette-tinted cached pixmap shared by lists. The Android QML layout is
@@ -100,7 +100,7 @@ unchanged. Desktop visual and CI acceptance pending; precise rich-card sizing
 remains follow-up polish.
 
 - Bubble follow-up: the width policy also measures bot/webhook structured cards
-  and gives rich content the full reading width: 60 average characters of the
+  and gives rich content the full reading width: the configured number of representative characters of the
   current chat font plus horizontal padding, capped by the viewport. Short
   prose keeps its measured natural width. Font changes recalculate the cap. When
   the row is wider than twice the font-relative maximum bubble width (including
@@ -115,15 +115,42 @@ remains follow-up polish.
   tracking and actions). Existing grouping and image context-menu tests cover
   the regressions; CI/device verification pending.
 
+### Bubble sizing and inline scroll
+
+The desktop Bubble width setting is a reading-width estimate in characters
+(20–160, default 60), visible only for Bubble in Appearance. It uses
+horizontalAdvance of mixed Latin/Cyrillic prose with the configured chat font
+and the row's paint device, not averageCharWidth. The viewport/available width
+and author header still constrain individual bubbles. Short prose retains its
+natural width; rich content uses the reading cap. Measuring natural width
+must never resize the live QTextDocument: use a temporary document clone,
+bind its layout to the actual viewport, fully lay it out and cache the result
+by cap/DPI until content or image resources change. Width changes go through
+the existing post geometry path, without replacing the post or resetting its
+source. Wrapped prose ignores wheel events and pins its hidden vertical scroll
+position to zero, including during Qt cursor and document layout updates.
+
+Fenced code previews show at most 12 lines initially, expand/collapse in place,
+and retain horizontal scrolling for long code lines. Vertical wheel events
+belong to the timeline; the independent read-only code viewer has both axes,
+the same font and syntax highlighting, and is owned by the top-level
+conversation window rather than a virtualized post. These code controls
+apply to both desktop chat themes. Android QML is unchanged.
+Regression coverage checks that measurement emits no live document size change,
+the scroll position remains zero, changing the setting updates an existing
+post and code preview expansion is reversible. SUSE/Qt 6.12.1 manual validation
+remains pending.
+
 Named color schemes (Nordic, Forest, Twilight, Lagoon, Sandstone, Lavender)
 share sidebar/composer chrome, distinct chat backgrounds, and coordinated
 incoming/outgoing fills. Palette and chat layout remain independent. Both
 frontends consume the same palette definitions; no QML layout changes.
-Twilight uses a cool dark-blue, non-black conversation background without
-wallpaper, matching blue-gray chrome and distinct blue incoming/outgoing fills.
-The existing scheme identifier is retained. The shared palette tests guard
-the relative surface brightness, blue tint, suppressed pattern and readable
-text/link/muted colors; other schemes and the system mapping remain unchanged.
+Twilight uses a cool dark-blue, non-black conversation background with the
+existing wallpaper at its original opacity (0.16), matching blue-gray chrome
+and distinct blue incoming/outgoing fills. The existing scheme identifier is
+retained. The shared palette tests guard relative surface brightness, blue tint,
+nonzero wallpaper opacity and readable text/link/muted colors; other schemes
+and the system mapping remain unchanged.
 Markdown lists retain native hanging indents and vertical spacing. Sequential
 pasted inline-code number markers beginning at 1 are interpreted as a list;
 isolated inline code and fenced code are unchanged. HTTP(S) anchors receive

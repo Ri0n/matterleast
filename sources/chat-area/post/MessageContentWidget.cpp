@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -10,6 +11,9 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QEvent>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QToolButton>
 #include <QFontDatabase>
 #include <QFontMetrics>
 #include <QHBoxLayout>
@@ -274,6 +278,18 @@ public:
         viewport()->setAutoFillBackground(false);
         document()->setDocumentMargin(0);
         applyWrapMode();
+        // A hidden scrollbar still scrolls when Qt ensures cursor visibility
+        // or relayouts a document. The timeline owns vertical scrolling.
+        connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int value) {
+            if (value != 0)
+                verticalScrollBar()->setValue(0);
+        });
+        connect(document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged,
+                this, [this](const QSizeF&) { scheduleHeightUpdate(); });
+        connect(document(), &QTextDocument::contentsChanged, this, [this] {
+            naturalWidth_ = -1;
+            scheduleHeightUpdate();
+        });
     }
 
     void setLinkDragHandler(std::function<void(const QString&)> handler)
@@ -327,17 +343,24 @@ public:
     }
 #endif
 
-    int bubbleWidthHint()
+    int bubbleWidthHint(int limit)
     {
-        if (naturalWidth_ < 0) {
-            // Only Bubble asks for this measurement. Keep the actual document
-            // and its resources; restore the wrapping width before returning.
-            auto* doc = document();
-            const qreal oldWidth = doc->textWidth();
-            const int limit = MessageContentWidget::bubbleTextWidth(doc->defaultFont());
-            doc->setTextWidth(limit);
-            naturalWidth_ = std::min(limit, static_cast<int>(std::ceil(doc->idealWidth())));
-            doc->setTextWidth(oldWidth);
+        // Measure on a short-lived copy only when content or the reading
+        // width/device changes. The displayed document and selection never
+        // experience an artificial resize or scroll during measurement.
+        const int dpiX = viewport()->logicalDpiX();
+        const int dpiY = viewport()->logicalDpiY();
+        if (naturalWidth_ < 0 || measuredLimit_ != limit
+            || measuredDpiX_ != dpiX || measuredDpiY_ != dpiY) {
+            std::unique_ptr<QTextDocument> measurement(document()->clone());
+            measurement->documentLayout()->setPaintDevice(viewport());
+            measurement->setTextWidth(limit);
+            // Force the complete layout before querying the ideal width.
+            measurement->documentLayout()->documentSize();
+            naturalWidth_ = std::min(limit, static_cast<int>(std::ceil(measurement->idealWidth())));
+            measuredLimit_ = limit;
+            measuredDpiX_ = dpiX;
+            measuredDpiY_ = dpiY;
         }
         return naturalWidth_;
     }
@@ -353,6 +376,12 @@ public:
     }
 
 protected:
+    void wheelEvent(QWheelEvent* event) override
+    {
+        verticalScrollBar()->setValue(0);
+        event->ignore();
+    }
+
     void mousePressEvent(QMouseEvent* event) override
     {
         dragLink.clear();
@@ -433,7 +462,13 @@ private:
 
     void scheduleHeightUpdate()
     {
-        QTimer::singleShot(0, this, [this] { updateDocumentHeight(); });
+        if (heightUpdatePending_)
+            return;
+        heightUpdatePending_ = true;
+        QTimer::singleShot(0, this, [this] {
+            heightUpdatePending_ = false;
+            updateDocumentHeight();
+        });
     }
 
     void updateDocumentHeight()
@@ -443,7 +478,8 @@ private:
         }
 
         updatingHeight = true;
-        document()->setTextWidth(viewport()->width());
+        if (document()->textWidth() != viewport()->width())
+            document()->setTextWidth(viewport()->width());
         const int documentHeight =
             static_cast<int>(std::ceil(document()->size().height()));
         int wantedHeight = std::max(
@@ -454,6 +490,7 @@ private:
                 heightChanged();
             }
         }
+        verticalScrollBar()->setValue(0);
         updatingHeight = false;
     }
 
@@ -463,7 +500,11 @@ private:
     QPoint dragStartPosition;
     bool dragConsumed = false;
     bool updatingHeight = false;
+    bool heightUpdatePending_ = false;
     int naturalWidth_ = -1;
+    int measuredLimit_ = -1;
+    int measuredDpiX_ = -1;
+    int measuredDpiY_ = -1;
     EmojiRegistry* _emojiRegistry = nullptr;
 };
 
@@ -697,17 +738,24 @@ public:
     CodeBlockEdit(const QString& code,
                   const QString& language,
                   std::function<void()> heightChanged,
-                  QWidget* parent = nullptr)
+                  QWidget* parent = nullptr, bool standalone = false)
         : QPlainTextEdit(parent)
         , heightChanged(std::move(heightChanged))
+        , standalone_(standalone)
     {
         setObjectName(QStringLiteral("messageCodeBlock"));
         setProperty("codeLanguage", language);
         setReadOnly(true);
         setLineWrapMode(QPlainTextEdit::NoWrap);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-        setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        setVerticalScrollBarPolicy(standalone_ ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
+        setSizePolicy(QSizePolicy::Ignored, standalone_ ? QSizePolicy::Expanding : QSizePolicy::Fixed);
+        if (!standalone_) {
+            connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int value) {
+                if (value != 0)
+                    verticalScrollBar()->setValue(0);
+            });
+        }
         setMinimumWidth(0);
         setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
         QFont codeFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
@@ -748,17 +796,36 @@ public:
         scheduleHeightUpdate();
     }
 
+    static constexpr int previewLines = 12;
+
+    void setExpanded(bool expanded)
+    {
+        expanded_ = expanded;
+        updateDocumentHeight();
+    }
+
     QSize sizeHint() const override
     {
-        return QSize(0, height());
+        return standalone_ ? QPlainTextEdit::sizeHint() : QSize(0, height());
     }
 
     QSize minimumSizeHint() const override
     {
-        return QSize(0, std::max(1, fontMetrics().height()));
+        return standalone_ ? QPlainTextEdit::minimumSizeHint()
+                           : QSize(0, std::max(1, fontMetrics().height()));
     }
 
 protected:
+    void wheelEvent(QWheelEvent* event) override
+    {
+        if (standalone_ || event->angleDelta().x() || event->pixelDelta().x()
+            || (event->modifiers() & Qt::ShiftModifier)) {
+            QPlainTextEdit::wheelEvent(event);
+            return;
+        }
+        event->ignore();
+    }
+
     void mouseReleaseEvent(QMouseEvent* event) override
     {
         QPlainTextEdit::mouseReleaseEvent(event);
@@ -776,13 +843,17 @@ protected:
 private:
     void scheduleHeightUpdate()
     {
-        QTimer::singleShot(0, this, [this] { updateDocumentHeight(); });
+        if (!standalone_)
+            QTimer::singleShot(0, this, [this] { updateDocumentHeight(); });
     }
 
     void updateDocumentHeight()
     {
+        if (standalone_)
+            return;
         const int lineHeight = fontMetrics().lineSpacing();
-        const int lineCount = std::max(1, document()->blockCount());
+        const int fullLineCount = std::max(1, document()->blockCount());
+        const int lineCount = expanded_ ? fullLineCount : std::min(fullLineCount, previewLines);
         const int documentMargins =
             static_cast<int>(std::ceil(document()->documentMargin() * 2.0));
         const int scrollBarHeight = horizontalScrollBar()->maximum() > horizontalScrollBar()->minimum()
@@ -801,6 +872,8 @@ private:
     }
 
     std::function<void()> heightChanged;
+    bool standalone_ = false;
+    bool expanded_ = false;
 };
 
 bool isCodeBlock(const QTextBlock& block)
@@ -1065,22 +1138,27 @@ QString MessageContentWidget::selectedText() const
     return selections.join(QLatin1Char('\n'));
 }
 
-int MessageContentWidget::bubbleTextWidth(const QFont& font)
+int MessageContentWidget::bubbleTextWidth(const QFont& font, const QPaintDevice* device,
+                                         int columns)
 {
-    constexpr int maxTextColumns = 60;
-    return std::max(1, static_cast<int>(std::ceil(
-        QFontMetricsF(font).averageCharWidth() * maxTextColumns)));
+    // Mixed-case Latin and Cyrillic prose, including spaces. Do not depend
+    // on the font's OS/2 average-width metric (which can be unrepresentative).
+    static const QString sample = QStringLiteral(
+        "The quick brown fox jumps over the lazy dog. Съешь ещё этих мягких французских булок.");
+    const QFontMetricsF metrics(font, device);
+    const qreal advance = metrics.horizontalAdvance(sample);
+    return std::max(1, static_cast<int>(std::ceil(advance * columns / sample.size())));
 }
 
-int MessageContentWidget::bubbleWidthHint() const
+int MessageContentWidget::bubbleWidthHint(int limit) const
 {
     int width = 0;
     for (int i = 0; i < contentLayout->count(); ++i) {
         auto* widget = contentLayout->itemAt(i)->widget();
         if (auto* prose = dynamic_cast<WrappedRichText*>(widget))
-            width = std::max(width, prose->bubbleWidthHint());
+            width = std::max(width, prose->bubbleWidthHint(limit));
         else if (widget)
-            width = std::max(width, bubbleTextWidth(font())); // Quotes and code use the full text width.
+            width = std::max(width, limit); // Quotes and code use the full text width.
     }
     return width;
 }
@@ -1344,8 +1422,52 @@ void MessageContentWidget::addMarkdownContent(const QString& message)
 
 void MessageContentWidget::addCodeBlock(const QString& code, const QString& language)
 {
-    contentLayout->addWidget(new CodeBlockEdit(
-        code, language, [this] { scheduleDimensionsChanged(); }, this));
+    auto* container = new QWidget(this);
+    auto* layout = new QVBoxLayout(container);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(2);
+    auto* editor = new CodeBlockEdit(
+        code, language, [this] { scheduleDimensionsChanged(); }, container);
+    layout->addWidget(editor);
+
+    auto* controls = new QHBoxLayout;
+    controls->setContentsMargins(0, 0, 0, 0);
+    if (editor->document()->blockCount() > CodeBlockEdit::previewLines) {
+        auto* expand = new QToolButton(container);
+        expand->setObjectName(QStringLiteral("codeBlockExpand"));
+        expand->setAutoRaise(true);
+        expand->setText(tr("Show more…"));
+        expand->setCheckable(true);
+        connect(expand, &QToolButton::toggled, editor, [editor, expand](bool expanded) {
+            editor->setExpanded(expanded);
+            expand->setText(expanded ? tr("Show less") : tr("Show more…"));
+        });
+        controls->addWidget(expand);
+    }
+    controls->addStretch();
+    auto* open = new QToolButton(container);
+    open->setObjectName(QStringLiteral("codeBlockOpen"));
+    open->setAutoRaise(true);
+    open->setText(tr("Open in window"));
+    connect(open, &QToolButton::clicked, editor, [editor, language] {
+        // The viewer must survive eviction of the virtualized row.
+        auto* dialog = new QDialog(editor->window());
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setWindowTitle(language.isEmpty() ? tr("Code") : tr("Code — %1").arg(language));
+        auto* viewLayout = new QVBoxLayout(dialog);
+        auto* view = new CodeBlockEdit(editor->toPlainText(), language, {}, dialog, true);
+        view->setFont(editor->font());
+        view->document()->setDefaultFont(editor->document()->defaultFont());
+        viewLayout->addWidget(view, 1);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
+        connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+        viewLayout->addWidget(buttons);
+        dialog->resize(800, 500);
+        dialog->show();
+    });
+    controls->addWidget(open);
+    layout->addLayout(controls);
+    contentLayout->addWidget(container);
 }
 #endif
 
