@@ -130,9 +130,29 @@ PostCreateService::PostCreateService(Backend& sourceBackend)
     , backend(sourceBackend)
     , httpConnector(sourceBackend.httpTransport())
 {
+    // One server-owned summary serves every composer in this session.
+    connect(&backend, &Backend::scheduledPostsChanged, this, [this] {
+        ++scheduledSummaryGeneration_;
+        scheduledSummaryLoaded_ = false;
+        if (scheduledSummaryWanted_) ensureScheduledSummary();
+    });
+    connect(&backend, &Backend::scheduledPostsAvailabilityChanged, this, [this] {
+        ++scheduledSummaryGeneration_;
+        scheduledSummaryLoaded_ = false;
+        if (!scheduledAvailable_) {
+            scheduledCounts_.clear();
+            emit backend.scheduledSummaryChanged();
+        } else if (scheduledSummaryWanted_) {
+            ensureScheduledSummary();
+        }
+    });
     // Backend already forwards errors from the shared network transport.
     connect(&backend, &Backend::sessionEnding, this, [this] {
         ++scheduledAvailabilityGeneration_;
+        scheduledSummaryWanted_ = false;
+        ++scheduledSummaryGeneration_;
+        scheduledSummaryLoaded_ = false;
+        scheduledCounts_.clear();
         const bool hadSchedules = !activeSchedules_.isEmpty();
         activeSchedules_.clear();
         if (hadSchedules)
@@ -298,6 +318,47 @@ void PostCreateService::schedulePost(BackendChannel& channel, const DraftEntry& 
                 if (callback) callback(ok, ok ? QString() : QObject::tr("Scheduling not confirmed. Check Scheduled before retrying. %1")
                                       .arg(mutationError(doc.object(), reply)));
             }));
+    });
+}
+
+int PostCreateService::scheduledCount(const QString& channelId, const QString& rootId) const
+{
+    if (!scheduledAvailable_ || channelId.isEmpty()) return 0;
+    return scheduledCounts_.value(channelId + QLatin1Char('/') + rootId);
+}
+
+void PostCreateService::ensureScheduledSummary()
+{
+    scheduledSummaryWanted_ = true;
+    if (!scheduledAvailable_ || scheduledSummaryLoaded_ || scheduledSummaryFetching_
+        || backend.networkSession().retired()) return;
+    scheduledSummaryFetching_ = true;
+    const auto generation = scheduledSummaryGeneration_;
+    const QPointer<PostCreateService> guard(this);
+    retrieveScheduledPosts([guard, generation](const QJsonArray& rows, const QString& error) {
+        if (!guard) return;
+        guard->scheduledSummaryFetching_ = false;
+        if (generation != guard->scheduledSummaryGeneration_) {
+            if (guard->scheduledSummaryWanted_) guard->ensureScheduledSummary();
+            return;
+        }
+        QHash<QString, int> counts;
+        // Partial results must not be mistaken for a complete server snapshot.
+        if (error.isEmpty()) {
+            for (const auto& value : rows) {
+                const auto post = value.toObject();
+                const auto channel = post.value(QStringLiteral("channel_id")).toString();
+                const auto root = post.value(QStringLiteral("root_id")).toString();
+                if (channel.isEmpty()) continue;
+                ++counts[channel + QLatin1Char('/')];
+                if (!root.isEmpty()) ++counts[channel + QLatin1Char('/') + root];
+            }
+        }
+        guard->scheduledSummaryLoaded_ = error.isEmpty();
+        if (guard->scheduledCounts_ != counts) {
+            guard->scheduledCounts_ = std::move(counts);
+            emit guard->backend.scheduledSummaryChanged();
+        }
     });
 }
 
