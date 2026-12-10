@@ -27,6 +27,8 @@
 #include <QImage>
 #include <QThread>
 #include "backend/AccountManager.h"
+#include "backend/ConversationsManager.h"
+#include "backend/SidebarTeamState.h"
 #include "backend/Backend.h"
 #include "backend/Storage.h"
 #include "channel-tree/SidebarItem.h"
@@ -1041,6 +1043,55 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            // Test actual result membership, not just opening the header field.
+            const auto searchTeamId = QStringLiteral("live-filter-team");
+            auto* searchTeam = storage.addTeam(QJsonObject{{"id", searchTeamId},
+                {"name", "live-filter"}, {"display_name", "Live filter"}});
+            if (!searchTeam) { app.exit(1); return; }
+            const auto firstId = QStringLiteral("live-filter-first");
+            const auto secondId = QStringLiteral("live-filter-second");
+            if (!storage.addChannel(*searchTeam, QJsonObject{{"id", firstId}, {"type", "O"},
+                    {"team_id", searchTeamId}, {"name", "first"}, {"display_name", "First project"}})
+                || !storage.addChannel(*searchTeam, QJsonObject{{"id", secondId}, {"type", "P"},
+                    {"team_id", searchTeamId}, {"name", "second"}, {"display_name", "Second project"}})) {
+                app.exit(1);
+                return;
+            }
+            Mattermost::SidebarCategory channels;
+            channels.id = QStringLiteral("live-filter-channels");
+            channels.teamId = searchTeamId;
+            channels.type = QStringLiteral("channels");
+            channels.displayName = QStringLiteral("Channels");
+            channels.channelIds = {firstId, secondId};
+            Mattermost::SidebarCategory directs;
+            directs.id = QStringLiteral("live-filter-directs");
+            directs.teamId = searchTeamId;
+            directs.type = QStringLiteral("direct_messages");
+            directs.displayName = QStringLiteral("Direct messages");
+            directs.channelIds = {QStringLiteral("smoke-one"), QStringLiteral("smoke-two")};
+            Mattermost::SidebarTeamState searchState;
+            searchState.order = {channels.id, directs.id};
+            searchState.categories.insert(channels.id, channels);
+            searchState.categories.insert(directs.id, directs);
+            account->conversations().applyLocalTeamState(searchTeamId, searchState);
+            const auto containsRow = [&](const QString& id) {
+                const auto* model = controller.sidebar();
+                const auto find = [&](auto&& self, const QModelIndex& parent) -> bool {
+                    for (int i = 0; i < model->rowCount(parent); ++i) {
+                        const auto index = model->index(i, 0, parent);
+                        if (index.data(IdRole).toString() == id || self(self, index))
+                            return true;
+                    }
+                    return false;
+                };
+                return find(find, controller.sidebarTeamRootIndex());
+            };
+            if (!waitFor([&] { return controller.sidebarTeamRootIndex().isValid()
+                    && containsRow(firstId) && containsRow(secondId); })) {
+                qWarning("Channel filter smoke: fixture rows not visible");
+                app.exit(1);
+                return;
+            }
             if (!headerActions || !headerActions->isVisible() || !searchAction
                 || !filter || filter->isVisible() || !filterButton || !filterButton->isVisible()
                 || !backButton || !navigationTitle || !navigationTitle->isVisible()
@@ -1055,11 +1106,29 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            if (!waitFor([&] { return containsRow(firstId) && !containsRow(secondId); })
+                || !filter->setProperty("text", QStringLiteral(" SECOND "))
+                || !waitFor([&] { return !containsRow(firstId) && containsRow(secondId); })
+                || !filter->setProperty("text", QStringLiteral("nonexistent-filter-xyz"))
+                || !waitFor([&] { return controller.sidebarTeamRootIndex().isValid()
+                    && !containsRow(firstId) && !containsRow(secondId)
+                    && !containsRow(channels.id) && !containsRow(directs.id); })
+                || !filter->setProperty("text", QStringLiteral("first"))
+                || !waitFor([&] { return containsRow(firstId) && !containsRow(secondId); })) {
+                qWarning("Channel filter smoke: live typing, case-insensitive match or empty categories failed");
+                app.exit(1);
+                return;
+            }
             window->setProperty("keyboardVisible", true);
             if (!pressBack() || filter->isVisible() || !filter->property("text").toString().isEmpty()
                 || !navigationTitle->isVisible() || controller.accountId() != QStringLiteral("b")
                 || !headerActions->isVisible() || !filterButton->isVisible()) {
                 qWarning("Channel filter smoke: Back must close search before navigation or IME");
+                app.exit(1);
+                return;
+            }
+            if (!waitFor([&] { return containsRow(firstId) && containsRow(secondId); })) {
+                qWarning("Channel filter smoke: clearing search must restore the full sidebar");
                 app.exit(1);
                 return;
             }
@@ -1092,6 +1161,7 @@ QuickLongList {
                 return;
             }
             controller.back();
+            storage.eraseTeam(searchTeamId);
             auto* groupsAction = window->findChild<QObject*>(QStringLiteral("userGroupsAction"));
             auto* groupsPopup = window->findChild<QObject*>(QStringLiteral("userGroupsPopup"));
             controller.openUserGroups(QStringLiteral("b"));
