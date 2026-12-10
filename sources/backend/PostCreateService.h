@@ -51,6 +51,8 @@ public:
     using PostCallback = std::function<void(BackendPost*)>;
     using CreatePostCallback = std::function<void(CreatePostResult)>;
     using ResultCallback = std::function<void(bool)>;
+    using MutationCallback = std::function<void(bool, const QString&)>;
+    void remindPost(const QString& postId, qint64 targetSeconds, MutationCallback callback);
 
     static PostCreateService& instance(Backend& backend);
 
