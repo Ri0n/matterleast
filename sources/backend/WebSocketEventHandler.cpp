@@ -119,6 +119,11 @@ void WebSocketEventHandler::handlePostUnreadEvent(
     emit backend.serverPostUnread(channelId, data);
 }
 
+void WebSocketEventHandler::handleScheduledPostEvent()
+{
+    emit backend.scheduledPostsChanged();
+}
+
 void WebSocketEventHandler::handleDraftEvent(
     const QJsonObject& data,
     bool deleted)
