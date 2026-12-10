@@ -26,6 +26,7 @@ class MobileCollectionModel final : public QAbstractListModel
     Q_PROPERTY(bool canLoad READ canLoad NOTIFY changed)
     Q_PROPERTY(bool online READ online NOTIFY changed)
     Q_PROPERTY(bool scheduledAvailable READ scheduledAvailable NOTIFY changed)
+    Q_PROPERTY(bool scheduledOpen READ scheduledOpen NOTIFY scheduledChanged)
     Q_PROPERTY(QVariantList scheduledRows READ scheduledRows NOTIFY scheduledChanged)
     Q_PROPERTY(bool scheduledBusy READ scheduledBusy NOTIFY scheduledChanged)
     Q_PROPERTY(QString scheduledError READ scheduledError NOTIFY scheduledChanged)
@@ -43,6 +44,8 @@ public:
     bool canLoad() const;
     bool online() const;
     bool scheduledAvailable() const;
+    bool scheduledOpen() const { return _scheduledOpen; }
+    void openScheduledFor(const QString& channel, const QString& root);
     QVariantList scheduledRows() const { return _scheduledRows; }
     bool scheduledBusy() const { return _scheduledBusy; }
     QString scheduledError() const { return _scheduledError; }
@@ -85,6 +88,7 @@ private:
     QMetaObject::Connection _flagConnection;
     QMetaObject::Connection _scheduledConnection, _scheduledAvailability;
     QVariantList _scheduledRows;
+    QString _scheduledChannel, _scheduledRoot;
     QString _scheduledError;
     quint64 _scheduledGeneration = 0;
     bool _scheduledOpen = false, _scheduledBusy = false, _scheduledDirty = false;
