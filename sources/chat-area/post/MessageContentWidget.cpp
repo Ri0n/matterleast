@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -274,6 +275,18 @@ public:
         viewport()->setAutoFillBackground(false);
         document()->setDocumentMargin(0);
         applyWrapMode();
+        // A hidden scrollbar still scrolls when Qt ensures cursor visibility
+        // or relayouts a document. The timeline owns vertical scrolling.
+        connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int value) {
+            if (value != 0)
+                verticalScrollBar()->setValue(0);
+        });
+        connect(document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged,
+                this, [this](const QSizeF&) { scheduleHeightUpdate(); });
+        connect(document(), &QTextDocument::contentsChanged, this, [this] {
+            naturalWidth_ = -1;
+            scheduleHeightUpdate();
+        });
     }
 
     void setLinkDragHandler(std::function<void(const QString&)> handler)
@@ -327,17 +340,24 @@ public:
     }
 #endif
 
-    int bubbleWidthHint()
+    int bubbleWidthHint(int limit)
     {
-        if (naturalWidth_ < 0) {
-            // Only Bubble asks for this measurement. Keep the actual document
-            // and its resources; restore the wrapping width before returning.
-            auto* doc = document();
-            const qreal oldWidth = doc->textWidth();
-            const int limit = MessageContentWidget::bubbleTextWidth(doc->defaultFont());
-            doc->setTextWidth(limit);
-            naturalWidth_ = std::min(limit, static_cast<int>(std::ceil(doc->idealWidth())));
-            doc->setTextWidth(oldWidth);
+        // Measure on a short-lived copy only when content or the reading
+        // width/device changes. The displayed document and selection never
+        // experience an artificial resize or scroll during measurement.
+        const int dpiX = viewport()->logicalDpiX();
+        const int dpiY = viewport()->logicalDpiY();
+        if (naturalWidth_ < 0 || measuredLimit_ != limit
+            || measuredDpiX_ != dpiX || measuredDpiY_ != dpiY) {
+            std::unique_ptr<QTextDocument> measurement(document()->clone());
+            measurement->documentLayout()->setPaintDevice(viewport());
+            measurement->setTextWidth(limit);
+            // Force the complete layout before querying the ideal width.
+            measurement->documentLayout()->documentSize();
+            naturalWidth_ = std::min(limit, static_cast<int>(std::ceil(measurement->idealWidth())));
+            measuredLimit_ = limit;
+            measuredDpiX_ = dpiX;
+            measuredDpiY_ = dpiY;
         }
         return naturalWidth_;
     }
@@ -353,6 +373,12 @@ public:
     }
 
 protected:
+    void wheelEvent(QWheelEvent* event) override
+    {
+        verticalScrollBar()->setValue(0);
+        event->ignore();
+    }
+
     void mousePressEvent(QMouseEvent* event) override
     {
         dragLink.clear();
@@ -433,7 +459,13 @@ private:
 
     void scheduleHeightUpdate()
     {
-        QTimer::singleShot(0, this, [this] { updateDocumentHeight(); });
+        if (heightUpdatePending_)
+            return;
+        heightUpdatePending_ = true;
+        QTimer::singleShot(0, this, [this] {
+            heightUpdatePending_ = false;
+            updateDocumentHeight();
+        });
     }
 
     void updateDocumentHeight()
@@ -443,7 +475,8 @@ private:
         }
 
         updatingHeight = true;
-        document()->setTextWidth(viewport()->width());
+        if (document()->textWidth() != viewport()->width())
+            document()->setTextWidth(viewport()->width());
         const int documentHeight =
             static_cast<int>(std::ceil(document()->size().height()));
         int wantedHeight = std::max(
@@ -454,6 +487,7 @@ private:
                 heightChanged();
             }
         }
+        verticalScrollBar()->setValue(0);
         updatingHeight = false;
     }
 
@@ -463,7 +497,11 @@ private:
     QPoint dragStartPosition;
     bool dragConsumed = false;
     bool updatingHeight = false;
+    bool heightUpdatePending_ = false;
     int naturalWidth_ = -1;
+    int measuredLimit_ = -1;
+    int measuredDpiX_ = -1;
+    int measuredDpiY_ = -1;
     EmojiRegistry* _emojiRegistry = nullptr;
 };
 
@@ -1065,22 +1103,27 @@ QString MessageContentWidget::selectedText() const
     return selections.join(QLatin1Char('\n'));
 }
 
-int MessageContentWidget::bubbleTextWidth(const QFont& font)
+int MessageContentWidget::bubbleTextWidth(const QFont& font, const QPaintDevice* device,
+                                         int columns)
 {
-    constexpr int maxTextColumns = 60;
-    return std::max(1, static_cast<int>(std::ceil(
-        QFontMetricsF(font).averageCharWidth() * maxTextColumns)));
+    // Mixed-case Latin and Cyrillic prose, including spaces. Do not depend
+    // on the font's OS/2 average-width metric (which can be unrepresentative).
+    static const QString sample = QStringLiteral(
+        "The quick brown fox jumps over the lazy dog. Съешь ещё этих мягких французских булок.");
+    const QFontMetricsF metrics(font, device);
+    const qreal advance = metrics.horizontalAdvance(sample);
+    return std::max(1, static_cast<int>(std::ceil(advance * columns / sample.size())));
 }
 
-int MessageContentWidget::bubbleWidthHint() const
+int MessageContentWidget::bubbleWidthHint(int limit) const
 {
     int width = 0;
     for (int i = 0; i < contentLayout->count(); ++i) {
         auto* widget = contentLayout->itemAt(i)->widget();
         if (auto* prose = dynamic_cast<WrappedRichText*>(widget))
-            width = std::max(width, prose->bubbleWidthHint());
+            width = std::max(width, prose->bubbleWidthHint(limit));
         else if (widget)
-            width = std::max(width, bubbleTextWidth(font())); // Quotes and code use the full text width.
+            width = std::max(width, limit); // Quotes and code use the full text width.
     }
     return width;
 }
