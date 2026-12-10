@@ -54,7 +54,7 @@ void readKey(QObject* context, const QString& entryKey,
             callback(SessionTokenStore::ReadStatus::NotFound, {});
         } else {
             qWarning() << "Unable to read saved MatterLeast session from keyring:"
-                       << static_cast<int>(finished->error());
+                       << static_cast<int>(finished->error()) << finished->errorString();
             callback(SessionTokenStore::ReadStatus::Unavailable, {});
         }
     });
@@ -158,7 +158,7 @@ void SessionTokenStore::write(QObject* context, const QString& server,
         const bool success = finished->error() == QKeychain::NoError;
         if (!success) {
             qWarning() << "Could not persist MatterLeast session to keyring:"
-                       << static_cast<int>(finished->error());
+                       << static_cast<int>(finished->error()) << finished->errorString();
         }
         if (callback) callback(success);
     });
