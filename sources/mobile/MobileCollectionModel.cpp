@@ -86,7 +86,14 @@ bool MobileCollectionModel::scheduledAvailable() const
 
 void MobileCollectionModel::openScheduled()
 {
+    openScheduledFor({}, {});
+}
+
+void MobileCollectionModel::openScheduledFor(const QString& channel, const QString& root)
+{
     if (!scheduledAvailable()) return;
+    _scheduledChannel = channel;
+    _scheduledRoot = root;
     _scheduledOpen = true;
     reloadScheduled();
 }
@@ -96,6 +103,8 @@ void MobileCollectionModel::closeScheduled()
     ++_scheduledGeneration;
     _scheduledOpen = _scheduledBusy = _scheduledDirty = false;
     _scheduledRows.clear();
+    _scheduledChannel.clear();
+    _scheduledRoot.clear();
     _scheduledError.clear();
     emit scheduledChanged();
 }
@@ -118,6 +127,12 @@ void MobileCollectionModel::reloadScheduled()
             guard->_scheduledRows.clear();
             for (const auto& value : rows) {
                 const auto post = value.toObject();
+                if (!guard->_scheduledChannel.isEmpty()
+                    && post.value(QStringLiteral("channel_id")).toString() != guard->_scheduledChannel)
+                    continue;
+                if (!guard->_scheduledRoot.isEmpty()
+                    && post.value(QStringLiteral("root_id")).toString() != guard->_scheduledRoot)
+                    continue;
                 auto row = post.toVariantMap();
                 row.insert(QStringLiteral("originLabel"), guard->origin(post.value("channel_id").toString(),
                                                                         post.value("root_id").toString()));
