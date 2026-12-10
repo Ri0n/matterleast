@@ -105,6 +105,22 @@ QVector<Emoji> EmojiRegistry::getAllEmojis(
     return result;
 }
 
+QStringList EmojiRegistry::matchingNames(const QString& prefix, int limit) const
+{
+    auto result = EmojiInfo::matchingNames(prefix, limit);
+    if (prefix.isEmpty() || result.size() >= limit)
+        return result;
+    auto names = _customEmojiPathsByName.keys();
+    std::sort(names.begin(), names.end());
+    for (const auto& name : names) {
+        if (name.startsWith(prefix, Qt::CaseInsensitive))
+            result.append(name);
+        if (result.size() >= limit)
+            break;
+    }
+    return result;
+}
+
 void EmojiRegistry::addCustomEmoji(
     const QString& emojiName, const QString& emojiPath)
 {
