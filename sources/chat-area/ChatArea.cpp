@@ -50,6 +50,8 @@
 #include "backend/PostRepository.h"
 #include "backend/PostCreateService.h"
 #include <QPushButton>
+#include <QGraphicsOpacityEffect>
+#include <QPropertyAnimation>
 #include "backend/MentionGroupService.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
@@ -262,11 +264,9 @@ bool ChatArea::eventFilter(QObject* watched, QEvent* event)
         && watched == ui->listWidget->viewport()) {
         if (event->type() == QEvent::Resize) {
             positionTypingOverlay();
-            positionConfirmationOverlay();
         } else if (event->type() == QEvent::Show) {
             updateTypingOverlay();
         } else if (event->type() == QEvent::Hide) {
-            hideConfirmationOverlay();
             setTypingOverlayVisible(false, true);
         }
     }
@@ -479,7 +479,6 @@ void ChatArea::bindSession(Backend* transport)
 {
     if (session_ == transport && chatActionsMenu && (transport || !sessionConnections_)) return;
     setSessionViewVisible(session_.data(), false);
-    hideConfirmationOverlay();
     delete sessionConnections_;
     sessionConnections_ = nullptr;
     session_ = transport;
@@ -1018,8 +1017,33 @@ void ChatArea::refreshScheduledIndicator()
 {
     auto* transport = session();
     const int count = transport ? transport->postCreator().scheduledCount(channel.id, root_id) : 0;
-    ui->scheduledIndicator->setText(tr("%n scheduled message(s)", nullptr, count));
-    ui->scheduledIndicator->setVisible(count > 0);
+    auto* indicator = ui->scheduledIndicator;
+    const bool increased = count > scheduledIndicatorCount_;
+    if (count == scheduledIndicatorCount_ && indicator->isHidden() == (count == 0))
+        return;
+    scheduledIndicatorCount_ = count;
+    indicator->setText(tr("%n scheduled message(s)", nullptr, count));
+    indicator->setVisible(count > 0);
+    if (!count) {
+        indicator->setGraphicsEffect(nullptr);
+        return;
+    }
+    if (!increased || !indicator->isVisible())
+        return;
+
+    // A single short pulse confirms an increase without another notification
+    // or any geometry change. The count itself comes from the server summary.
+    auto* effect = new QGraphicsOpacityEffect(indicator);
+    indicator->setGraphicsEffect(effect);
+    auto* animation = new QPropertyAnimation(effect, "opacity", effect);
+    animation->setDuration(450);
+    animation->setStartValue(1.0);
+    animation->setKeyValueAt(0.3, 0.4);
+    animation->setEndValue(1.0);
+    connect(animation, &QPropertyAnimation::finished, effect, [effect] {
+        effect->setEnabled(false);
+    });
+    animation->start(QAbstractAnimation::DeleteWhenStopped);
 }
 
 void ChatArea::setSessionViewVisible(Backend* transport, bool visible)
@@ -1054,7 +1078,6 @@ void ChatArea::onDeactivate()
 {
     // Notify navigation before sidebar selection detaches our measured view.
     setSessionViewVisible(session(), false);
-    hideConfirmationOverlay();
     setTypingOverlayVisible(false, true);
     emit aboutToDeactivate();
 
