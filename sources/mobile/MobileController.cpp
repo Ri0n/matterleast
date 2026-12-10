@@ -1958,6 +1958,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     _channel = channel;
     _rootId = rootId;
     _draftSession.bind(_account->drafts(), channel->id, rootId);
+    emit schedulingChanged();
     _channelViewId = _manager.activeViewId();
     auto* view = _manager.viewSession(_channelViewId);
     std::optional<NavigationTabsModel::ViewportAnchor> bookmark;
@@ -2535,7 +2536,7 @@ bool MobileController::setComposerPriority(const QString& context, const QString
                                             bool requestedAck, bool persistentNotifications)
 {
     if (!canSend() || !_rootId.isEmpty() || context != composerContext()
-        || voiceBusy() || importingFiles() || !PostPriority::valid(priority))
+        || voiceBusy() || scheduling() || importingFiles() || !PostPriority::valid(priority))
         return false;
     const PostPriority next{priority, !priority.isEmpty() && requestedAck,
                             priority == QLatin1String("urgent") && persistentNotifications};
@@ -2600,6 +2601,7 @@ void MobileController::finishRecoveredDraft(const QString& context)
 void MobileController::resetComposerInteraction()
 {
     ++_composerRevision;
+    emit schedulingChanged();
     cancelVoice();
     if (_importThread)
         _importThread->requestInterruption();
@@ -2816,7 +2818,8 @@ void MobileController::saveDraft(const QString& message, const QString& context)
 
 bool MobileController::addDraftFiles(const QList<QUrl>& urls, const QString& context)
 {
-    if (!_channel || !_account || context != composerContext() || _importThread || voiceBusy() || urls.isEmpty())
+    if (!_channel || !_account || context != composerContext() || _importThread || voiceBusy()
+        || scheduling() || urls.isEmpty())
         return false;
     QStringList sources;
     for (const auto& url : urls) {
@@ -2923,7 +2926,7 @@ QVariantMap MobileController::makeInlineAttachment(const QString& text, int star
 
 void MobileController::removeDraftFile(int index, const QString& path, const QString& context)
 {
-    if (context != composerContext() || !_channel)
+    if (context != composerContext() || !_channel || scheduling())
         return;
     auto entry = _draftSession.snapshot();
     if (index < 0 || index >= entry.attachmentPaths.size() || entry.attachmentPaths.at(index) != path)
@@ -2935,7 +2938,7 @@ void MobileController::removeDraftFile(int index, const QString& path, const QSt
 
 void MobileController::clearDraftQuote(const QString& context)
 {
-    if (context != composerContext() || !_channel)
+    if (context != composerContext() || !_channel || scheduling())
         return;
     auto entry = _draftSession.snapshot();
     entry.replyToPostId.clear();
@@ -2949,7 +2952,9 @@ bool MobileController::scheduledPostsAvailable() const
 
 bool MobileController::scheduling() const
 {
-    return !_schedulingContext.isEmpty() && _schedulingContext == composerContext();
+    return (!_schedulingContext.isEmpty() && _schedulingContext == composerContext())
+        || (_draftSession.active() && _account && _account->backend()
+            && _account->backend()->postCreator().isSchedulingDraft(_draftSession.key()));
 }
 
 bool MobileController::scheduleMessage(const QString& message, const QString& context, const QString& choice)
@@ -3462,6 +3467,7 @@ void MobileController::bindServerUi()
     disconnect(_serverDialogConnection);
     disconnect(_ktalkAvailabilityConnection);
     disconnect(_scheduledAvailabilityConnection);
+    disconnect(_schedulingDraftConnection);
     if (!_schedulingContext.isEmpty()) {
         _schedulingContext.clear();
         emit schedulingChanged();
@@ -3483,6 +3489,8 @@ void MobileController::bindServerUi()
         });
     _scheduledAvailabilityConnection = connect(session, &Backend::scheduledPostsAvailabilityChanged,
         this, &MobileController::accountChanged);
+    _schedulingDraftConnection = connect(session, &Backend::schedulingDraftChanged,
+        this, &MobileController::schedulingChanged);
     auto& ktalk = KTalkService::instance(*session);
     _ktalkAvailabilityConnection = connect(&ktalk, &KTalkService::availabilityChanged,
         this, &MobileController::ktalkChanged);
