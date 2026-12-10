@@ -343,9 +343,12 @@ bool AttachmentUploadService::retry(const QString& uploadId)
 
 void AttachmentUploadService::release(const QString& uploadId)
 {
-    if (!uploadId.isEmpty()) {
-        uploads.remove(uploadId);
-    }
+    auto it = uploads.find(uploadId);
+    if (it == uploads.end()) return;
+    // A composer can disappear while its server-side scheduling operation
+    // still waits for these exact uploads. A batch retains the staged record.
+    if (it->batchHolds) it->releasePending = true;
+    else uploads.erase(it);
 }
 
 void AttachmentUploadService::resolveBatch(
@@ -365,21 +368,35 @@ void AttachmentUploadService::resolveBatch(
     const QPointer<BackendChannel> channelGuard(&channel);
     auto pending = std::make_shared<QList<PendingAttachment>>(std::move(attachments));
     auto completion = std::make_shared<BatchCallback>(std::move(callback));
-    const auto finish = [guard, pending, completion](const QString& error) {
+    auto held = std::make_shared<QSet<QString>>();
+    const auto releaseHolds = [this, held, pending] {
+        for (const auto& attachment : *pending) {
+            if (!held->remove(attachment.uploadId)) continue;
+            auto it = uploads.find(attachment.uploadId);
+            if (it == uploads.end() || it->path != attachment.path || !it->batchHolds)
+                continue;
+            if (--it->batchHolds == 0 && it->releasePending)
+                uploads.erase(it);
+        }
+    };
+    const auto finish = [guard, pending, completion, releaseHolds](const QString& error) {
         if (!guard || !*completion)
             return;
         auto done = std::move(*completion);
         *completion = {};
         guard->deleteLater();
+        releaseHolds();
         done(*pending, error);
     };
-    connect(&receiver, &QObject::destroyed, observer, [guard, completion] {
+    connect(&receiver, &QObject::destroyed, observer, [guard, completion, releaseHolds] {
         *completion = {};
+        releaseHolds();
         if (guard)
             guard->deleteLater();
     });
-    connect(&backend, &Backend::sessionEnding, observer, [guard, completion] {
+    connect(&backend, &Backend::sessionEnding, observer, [guard, completion, releaseHolds] {
         *completion = {};
+        releaseHolds();
         if (guard)
             guard->deleteLater();
     });
@@ -424,6 +441,13 @@ void AttachmentUploadService::resolveBatch(
             attachment.uploadId = stage(channel, attachment.path, attachment.uploadId);
         else if (existing->state == AttachmentUploadState::Failed)
             retry(attachment.uploadId);
+        if (!guard || !*completion) return;
+        auto it = uploads.find(attachment.uploadId);
+        if (it != uploads.end() && it->channelId == channel.id && it->path == attachment.path
+            && !held->contains(attachment.uploadId)) {
+            ++it->batchHolds;
+            held->insert(attachment.uploadId);
+        }
     }
     QTimer::singleShot(0, observer, evaluate);
 }
