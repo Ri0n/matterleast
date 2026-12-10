@@ -154,6 +154,7 @@ private:
     HTTPConnector& httpConnector;
     QSet<QString> activePolls_;
     bool scheduledAvailable_ = false;
+    QSet<QString> activeSchedules_;
     quint64 scheduledAvailabilityGeneration_ = 0;
 };
 
