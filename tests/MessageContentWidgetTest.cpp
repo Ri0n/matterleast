@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QAction>
 #include <QClipboard>
@@ -246,15 +247,33 @@ private slots:
         auto* editor = widget.findChild<QPlainTextEdit*>(QStringLiteral("messageCodeBlock"));
         auto* more = widget.findChild<QToolButton*>(QStringLiteral("codeBlockExpand"));
         auto* open = widget.findChild<QToolButton*>(QStringLiteral("codeBlockOpen"));
-        QVERIFY(editor && more && open);
+        auto* continuation = widget.findChild<QAbstractButton*>(QStringLiteral("codeBlockContinuation"));
+        QVERIFY(editor && more && open && continuation);
+        QTRY_VERIFY(!continuation->isHidden());
         const int compact = editor->height();
         QVERIFY(editor->document()->blockCount() >= 30);
+        QCOMPARE(continuation->text(), MessageContentWidget::tr("%n more line(s)", nullptr,
+            editor->document()->blockCount() - 12));
+        QVERIFY(editor->viewport()->geometry().contains(continuation->geometry()));
+        const QSize beforeHover = widget.sizeHint();
+        QEnterEvent enter(QPointF(5, 5), QPointF(5, 5), QPointF(5, 5));
+        QCoreApplication::sendEvent(continuation, &enter);
+        QCOMPARE(widget.sizeHint(), beforeHover);
         editor->verticalScrollBar()->setValue(editor->verticalScrollBar()->maximum());
         QCOMPARE(editor->verticalScrollBar()->value(), 0);
-        more->click();
+        continuation->click();
         QTRY_VERIFY(editor->height() > compact);
+        QVERIFY(continuation->isHidden());
+        QVERIFY(more->isChecked());
         more->click();
         QTRY_COMPARE(editor->height(), compact);
+        QVERIFY(!continuation->isHidden());
+
+        widget.setMessage(QStringLiteral("```cpp\nint value = 42;\n```"));
+        showAndSettle(widget, QSize(300, 200));
+        continuation = widget.findChild<QAbstractButton*>(QStringLiteral("codeBlockContinuation"));
+        QVERIFY(continuation);
+        QVERIFY(continuation->isHidden());
     }
 #endif
 
