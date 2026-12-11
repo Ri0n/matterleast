@@ -12,6 +12,8 @@
 
 ## Unified Activity sidebar
 
+- [x] Desktop channel labels and symbolic glyphs use Mattermost's foreground opacity: read 64%, unread/mentioned 100%, muted multiplier 40%. Keep selection contrast and DM avatars/presence unchanged. Light/dark rendering regression coverage added; CI and visual verification pending.
+
 - [x] Add opt-in tray/Activity comparison traces for contributing entries, View scope, excluded destinations and badge aggregate; count only resolvable non-thread destinations in both projections, without changing read authority.
 - [x] Queue a coalesced replay when Activity refresh is requested during reconciliation. Add two-account regression coverage for an update during count notification.
 - [x] Desktop loading indicator derives from LongListCore pending item reservations, not paired view signals; preserve delayed display and clear on cancellation, source reset, or synchronous completion. Regression test covers synchronous completion and clearing the list.

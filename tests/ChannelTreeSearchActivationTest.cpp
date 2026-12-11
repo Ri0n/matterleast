@@ -27,16 +27,22 @@ class ChannelTreeSearchActivationTest : public QObject
 private slots:
     void searchFavoriteActionIsInsideEditor()
     {
-        WorkspaceLayout layout;
-        layout.accounts = {{"favorite-editor", "Example account"}};
-        layout.profiles = {{"profile", "Example profile", {"favorite-editor"}}};
-        layout.views = {{"view", "profile", "Example view", {"favorite-editor"}}};
-        layout.activeViewId = "view";
+        // Saving a bookmark requires a registered account in the persisted
+        // catalog, not merely a temporary Account with a test session.
         AccountManager accountManager;
+        WorkspaceLayout layout;
+        const QString accountId = QStringLiteral("favorite-editor");
+        const QString profileId = QStringLiteral("profile-a");
+        const QString viewId = QStringLiteral("view-a");
+        layout.accounts = {{accountId, QStringLiteral("Account A")}};
+        layout.profiles = {{profileId, QStringLiteral("Profile A"), {accountId}}};
+        layout.views = {{viewId, profileId, QStringLiteral("View A"), {accountId}}};
+        layout.activeViewId = viewId;
         QVERIFY(accountManager.load(layout.toJson()));
-        auto& account = *accountManager.account("favorite-editor");
-        auto backendSession = AccountTestSession::create(account);
-        PostCollectionView view(account, PostCollectionView::Mode::Search);
+        auto* account = accountManager.account(accountId);
+        QVERIFY(account);
+        QVERIFY(account->record());
+        PostCollectionView view(*account, PostCollectionView::Mode::Search);
         view.resize(640, 480);
         view.show();
         auto* editor = view.findChild<QTextEdit*>(QStringLiteral("messageSearchEdit"));
@@ -50,7 +56,7 @@ private slots:
         QVERIFY(star->geometry().left() > editor->viewport()->geometry().right());
         QVERIFY(qAbs(star->geometry().center().y() - editor->viewport()->geometry().center().y()) <= 1);
         QCOMPARE(star->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/star-outline"));
-        QVERIFY(account.saveSearch({}, QStringLiteral("from:user"), QStringLiteral("Example")));
+        QVERIFY(account->saveSearch({}, QStringLiteral("from:user"), QStringLiteral("Example")));
         QCOMPARE(star->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/star-filled"));
         view.resize(440, 480);
         QCoreApplication::processEvents();
