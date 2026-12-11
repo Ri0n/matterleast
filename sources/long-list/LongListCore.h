@@ -92,6 +92,7 @@ public:
     Range takeMissingRange(const Range& desired);
     void clearPendingRequest(int first, int last);
     void clearPendingRequests();
+    bool hasPendingRequests() const { return pendingItemCount != 0; }
     bool takeAvailabilityProgress();
     bool shouldSyncAfterCompletion(const Range& visible);
 
@@ -195,6 +196,7 @@ private:
     QBitArray measured;
     QBitArray available;
     QBitArray pendingRequest;
+    int pendingItemCount = 0;
     bool availabilityProgress = false;
     Range lastSynchronizedViewportRange;
     struct ViewportLock {
