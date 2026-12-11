@@ -97,6 +97,32 @@ private slots:
         check(&attention);
     }
 
+    void mergedActivityReplaysRefreshDuringCountNotification()
+    {
+        AccountManager manager;
+        auto& first = AccountTestSession::createAccount(manager, QStringLiteral("a"));
+        auto& second = AccountTestSession::createAccount(manager, QStringLiteral("b"));
+        auto firstSession = AccountTestSession::create(first);
+        auto secondSession = AccountTestSession::create(second);
+        for (auto* account : {&first, &second}) {
+            account->storage()->addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+            QVERIFY(account->storage()->addGroupChannel(QJsonObject {
+                {"id", "channel"}, {"type", "G"}, {"display_name", "Channel A"}}));
+        }
+        ChannelQuickList view;
+        view.setUnreadFilters({false, false, false});
+        view.setAccounts({{"a", &first}, {"b", &second}});
+        QSignalSpy counts(&view, &ChannelQuickList::attentionCountChanged);
+        connect(&view, &ChannelQuickList::attentionCountChanged, &view, [&](uint32_t count) {
+            if (count == 1)
+                second.following().markPostUnread("channel", "thread-b", "post-b", 2000);
+        });
+        first.following().markPostUnread("channel", "thread-a", "post-a", 1000);
+        QTRY_COMPARE(view.topLevelItemCount(), 2);
+        QVERIFY(!counts.isEmpty());
+        QCOMPARE(counts.last().first().toUInt(), uint(2));
+    }
+
     void contextMenuStillTargetsPointedFollowingRow()
     {
         AccountManager manager;
