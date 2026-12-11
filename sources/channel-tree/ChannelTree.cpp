@@ -299,7 +299,8 @@ bool ChannelTree::setVisibleAccountRoots(const QStringList& accountIds,
         setNodeExpanded(row, !SidebarChannelSources::branchCollapsed(_accountManager, *row));
     }
     for (auto* team : roots.teams)
-        setNodeHidden(team, !accountVisible(team->data(ItemAccountIdRole).toString()));
+        setNodeHidden(team, !teamRootVisible(team->data(ItemAccountIdRole).toString(),
+            team->data(ItemTeamIdRole).toString()));
 
     auto* selected = itemFromIndex(selectedIndex);
     bool stillVisible = selected && selected->ownerModel() == sidebarModel();
@@ -324,12 +325,43 @@ bool ChannelTree::setVisibleAccountRoots(const QStringList& accountIds,
     return true;
 }
 
+bool ChannelTree::teamRootVisible(const QString& accountId, const QString& teamId) const
+{
+    return accountVisible(accountId) && (_visibleAccountRootIds.size() < 2
+        || selectedTeamForAccount(accountId).isEmpty()
+        || selectedTeamForAccount(accountId) == teamId);
+}
+
+bool ChannelTree::setSelectedTeamForAccount(const QString& accountId, const QString& teamId)
+{
+    if (sidebarDragActive || !accountVisible(accountId)
+        || !sidebarModel()->teamRows().contains({accountId, teamId}))
+        return false;
+    _selectedTeams.insert(accountId, teamId);
+    if (_visibleAccountRootIds.size() < 2)
+        return true;
+    const QScopedValueRollback<bool> rendering(renderingSidebar, true);
+    const QSignalBlocker blocker(this);
+    for (auto it = sidebarModel()->teamRows().cbegin(); it != sidebarModel()->teamRows().cend(); ++it) {
+        if (it.key().first == accountId)
+            setNodeHidden(it.value(), it.key().second != teamId);
+    }
+    for (auto* node = currentItem(); node; node = node->parentNode()) {
+        if (isNodeHidden(node)) {
+            setCurrentItem(nullptr, 0, QItemSelectionModel::Clear);
+            break;
+        }
+    }
+    return true;
+}
+
 void ChannelTree::attachTeamToAccountRoot(SidebarTreeNode* team)
 {
     if (!team || team->data(ItemKindRole).toInt() != TeamItemKind)
         return;
     attachSidebarTeamToAccountRoot(*sidebarModel(), *team);
-    setNodeHidden(team, !accountVisible(team->data(ItemAccountIdRole).toString()));
+    setNodeHidden(team, !teamRootVisible(team->data(ItemAccountIdRole).toString(),
+        team->data(ItemTeamIdRole).toString()));
 }
 
 bool ChannelTree::registerAccount(Account& account)
@@ -476,7 +508,7 @@ void ChannelTree::addTeam (Backend& backend, BackendTeam& team)
         setNodeExpanded(teamList, !SidebarChannelSources::branchCollapsed(_accountManager, *teamList));
         header()->setSectionResizeMode(0, QHeaderView::Stretch);
     }
-    setNodeHidden(teamList, !accountVisible(key.first));
+    setNodeHidden(teamList, !teamRootVisible(key.first, key.second));
 
     _sources.observeTeam(key.first, team);
 
@@ -1010,6 +1042,15 @@ QString ChannelTree::selectChannelForAccount(const QString& channelID, const QSt
 
     if (it != sidebarModel()->channelRows().cend() && !it.value().isEmpty()) {
         item = it.value().front();
+        if (_visibleAccountRootIds.size() > 1) {
+            const QString selected = selectedTeamForAccount(key.first);
+            for (auto* candidate : it.value()) {
+                if (candidate && candidate->data(ItemTeamIdRole).toString() == selected) {
+                    item = candidate;
+                    break;
+                }
+            }
+        }
         if (owner) {
             if (auto* root = itemFromIndex(rootIndex()); root && backendForRow(root) == owner) {
                 const QString teamId = root->data(ItemTeamIdRole).toString();
@@ -1062,7 +1103,9 @@ QString ChannelTree::selectChannelForAccount(const QString& channelID, const QSt
 
     // Reflect semantic navigation without triggering another activation.
     // A missing or filtered-out row is a valid state for an open conversation.
-    if (item && isNodeHidden(item)) item = nullptr;
+    for (auto* ancestor = item; ancestor; ancestor = ancestor->parentNode()) {
+        if (isNodeHidden(ancestor)) { item = nullptr; break; }
+    }
     const QString teamId = item ? item->data(ItemTeamIdRole).toString() : QString();
     const QScopedValueRollback<bool> projecting(renderingSidebar, true);
     setCurrentItem(item, 0, item ? QItemSelectionModel::ClearAndSelect : QItemSelectionModel::Clear);
@@ -1134,6 +1177,14 @@ QString ChannelTree::teamContextFor(const BackendChannel& channel, const QString
                 if (!teamId.isEmpty())
                     return teamId;
             }
+        }
+    }
+    if (_visibleAccountRootIds.size() > 1) {
+        for (const auto& id : _visibleAccountRootIds) {
+            auto* account = accountForId(id);
+            const QString selected = selectedTeamForAccount(id);
+            if (account && account->storage() == &storage && storage.getTeamById(selected))
+                return selected;
         }
     }
     // A merged DM/GM row has no team of its own. Choose a team from its
