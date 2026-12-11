@@ -50,6 +50,7 @@ class QMoveEvent;
 class QPaintEvent;
 class QPropertyAnimation;
 class QResizeEvent;
+class QSpacerItem;
 class QTimer;
 
 namespace Ui {
@@ -291,7 +292,8 @@ private:
     QHBoxLayout*                        engagementLayout_ = nullptr;
     QCheckBox*                         wholeMessageCheck_ = nullptr;
     BusyIndicatorWidget*               pendingDeliveryIndicator_ = nullptr;
-    bool                               _pendingIndicatorOverlay = false;
+    QSpacerItem*                       pendingHeaderStretch_ = nullptr;
+    QSpacerItem*                       pendingHeaderGap_ = nullptr;
     QWidget*                           pendingDeliveryRow_ = nullptr;
     QWidget*                           ephemeralMentionRow_ = nullptr;
     QLabel*                            ephemeralMentionLabel_ = nullptr;

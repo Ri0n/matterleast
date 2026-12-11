@@ -33,3 +33,5 @@
 - [x] Trim leading/trailing Unicode whitespace from emphasis edit ranges (bold, italic, strike) on both frontends; preserve all original whitespace and internal content, no-op for whitespace-only selections, retain empty-selection typing and code formatting behavior. Regression coverage added; CI pending.
 
 - [x] Drafts sidebar row: account-wide count of non-deleted draft entries (including attachment-only and recovered drafts), bold with count when nonzero on desktop and Android. Live targeted model updates via DraftService; no full tree rebuild or copied/sorted draft list. Regression coverage for count changes across team occurrences; CI pending.
+
+- [x] Desktop Bubble pending delivery: share receipt gutter, font-relative slot size and overlay position with confirmed posts; remove pending-only header items in Bubble. Preserve Modern header/continuation behavior and failure actions. Regression coverage added; CI and visual validation pending.
