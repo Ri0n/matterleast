@@ -114,10 +114,12 @@
 ## Android daily-workflow parity (#502)
 
 - [x] Establish UI quality requirements in AGENTS.md; consolidate channel property and topic writes into a shared acknowledged changed-field PATCH.
-- [ ] Android properties editor and scoped sidebar actions, oversized paste, unread entry separator, local attachment preview/progress, channel links, CI and physical device acceptance.
+- [ ] Run CI and physical-device acceptance; verify native paste/IME behavior, full wire length validation for every edit/schedule path, and teamless channel mentions where applicable.
 
-- [x] Android channel properties editor (name/topic/purpose), aligned fields, theme icons and fixed Save/Cancel footer. Use exact account/channel target from header or sidebar; preserve unedited fields and keep input on failure. Sidebar member/profile/search and category creation+move implemented; invitations from member directory use its own account/channel. Direct invitation shortcut and device acceptance pending.
+- [x] Android channel properties editor (name/topic/purpose), aligned fields, theme icons and fixed Save/Cancel footer. Use exact account/channel target from header or sidebar; preserve unedited fields and keep input on failure. Sidebar member/profile/search and category creation+move implemented; invitations from member directory use its own account/channel. Direct invitation shortcut checks server permissions before opening the scoped picker; device acceptance pending.
 
 - [x] Android bulk insertion uses shared PostLengthPolicy and managed pasted-text storage, preserves prior draft/selection and validates ordinary/scheduled composer length. Unread separator is bound to an authoritative semantic post ID, outside the bubble and without an extra source row; manual unread repositions it. Native IME and visual acceptance pending.
 
 - [x] Reuse account-owned local attachment registration and existing asynchronous raster/video/file viewers; expose per-file upload progress and waiting-for-post-confirmation labels from the shared outbox, show compact progress on media and file cards. Enable team-qualified channel links through the shared linkifier/router. Cross-account profile popup and Message action use the selected account. Teamless channel links remain undefined.
+
+- [x] Extend channel PATCH and Quick smoke tests for changed properties, unread divider geometry and durable oversized paste. CI pending.
