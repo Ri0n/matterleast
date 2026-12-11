@@ -50,6 +50,7 @@
 #include "application/ScheduledPostPresentation.h"
 #include "backend/DraftService.h"
 #include "chat-area/ChannelPostSource.h"
+#include "chat-area/ThreadPostSource.h"
 #include "chat-area/ChatArea.h"
 #include "chat-area/OutboxPostSource.h"
 #include "chat-area/post/PostPermalinkService.h"
@@ -87,6 +88,57 @@ private slots:
         QCoreApplication::setOrganizationName(QStringLiteral("matterleast-tests"));
         QCoreApplication::setApplicationName(QStringLiteral("backend-multi-server-login-test"));
         QStandardPaths::setTestModeEnabled(true);
+    }
+
+    void typingResolvesUnknownProfilesWithoutRevivingActivity()
+    {
+        FakeMattermostServer server("typing-user");
+        server.typingProfileFixture = true;
+        const QString first = QStringLiteral("typing-stranger");
+        const QString late = QStringLiteral("typing-late");
+        server.typingProfiles.insert(first, QJsonObject{{"id", first}, {"username", "alice"}});
+        server.typingProfiles.insert(late, QJsonObject{{"id", late}, {"username", "bob"}});
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("typing-local"));
+        bool ready = false;
+        fixture.backend.login(credentials(server, QStringLiteral("typing-token")),
+            [&](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+
+        auto& storage = fixture.backend.getStorage();
+        auto* channel = storage.addGroupChannel(QJsonObject{{"id", "typing-channel"}, {"type", "G"}, {"name", "group"}});
+        QVERIFY(channel);
+        ChannelPostSource source(fixture.account.posts(), *channel);
+        ThreadPostSource thread(fixture.account.posts(), *channel, QStringLiteral("unrelated-thread"));
+        source.setTypingRequested(true);
+        thread.setTypingRequested(true);
+        QSignalSpy updates(&source, &AbstractPostSource::typingChanged);
+        QSignalSpy threadUpdates(&thread, &AbstractPostSource::typingChanged);
+        QVERIFY(!storage.getUserById(first));
+
+        fixture.backend.noteUserTyping(channel->id, {}, first);
+        fixture.backend.noteUserTyping(channel->id, {}, first);
+        QCOMPARE(source.typingUsers(), QStringList{first});
+        QCOMPARE(updates.count(), 1);
+        QTRY_VERIFY(storage.getUserById(first));
+        QTRY_COMPARE(updates.count(), 2);
+        QCOMPARE(storage.getUserById(first)->username, QStringLiteral("alice"));
+        QCOMPARE(threadUpdates.count(), 0);
+        int requests = 0;
+        for (const auto& batch : server.typingProfileBatches)
+            if (batch.contains(QJsonValue(first))) ++requests;
+        QCOMPARE(requests, 1);
+
+        fixture.backend.noteUserPosted(channel->id, {}, first);
+        QVERIFY(source.typingUsers().isEmpty());
+        fixture.backend.noteUserTyping(channel->id, {}, late);
+        QCOMPARE(source.typingUsers(), QStringList{late});
+        fixture.backend.noteUserPosted(channel->id, {}, late);
+        const int before = updates.count();
+        QTRY_VERIFY(storage.getUserById(late));
+        QCOMPARE(updates.count(), before);
+        QVERIFY(source.typingUsers().isEmpty());
+        QVERIFY(thread.typingUsers().isEmpty());
     }
 
     void nativeReadReceipts()
