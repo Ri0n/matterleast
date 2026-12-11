@@ -41,6 +41,7 @@
 #include <QMessageBox>
 #include <QMenu>
 #include <QDateTime>
+#include <utility>
 #include "widgets/PostTimeMenu.h"
 #include <QMouseEvent>
 #include <QMimeData>
@@ -411,13 +412,27 @@ void OutgoingPostCreator::init(Account& account,
     sendButton->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(sendButton, &QWidget::customContextMenuRequested, this, [this](const QPoint& position) {
         if (!backend || !backend->postCreator().scheduledPostsAvailable() || outgoingPostData
-            || isEditingPost() || (toPlainText().trimmed().isEmpty() && !attachmentList)
+            || scheduledEditBusy_ || (isEditingPost() && !isScheduledEditing())
+            || (toPlainText().trimmed().isEmpty() && !attachmentList
+                && scheduledEdit_.value(QStringLiteral("file_ids")).toArray().isEmpty())
             || toPlainText().trimmed().startsWith(QLatin1Char('/')))
             return;
         QMenu menu;
         const QPointer<OutgoingPostCreator> guard(this);
         const QPointer<Backend> origin(backend);
         const auto generation = sessionGeneration_;
+        if (isScheduledEditing()) {
+            auto* now = menu.addAction(tr("Send now"));
+            connect(now, &QAction::triggered, this, [guard, origin, generation] {
+                if (!guard || !origin || guard->backend != origin || guard->sessionGeneration_ != generation)
+                    return;
+                if (QMessageBox::question(guard, guard->tr("Send now"),
+                        guard->tr("Send this message immediately? The scheduled copy will then be deleted."))
+                    == QMessageBox::Yes && guard)
+                    guard->submitScheduledEdit(0, true);
+            });
+            menu.addSeparator();
+        }
         PostTimeMenu::populate(menu, true, this, [guard, origin, generation](QDateTime when) {
             if (guard && origin && guard->backend == origin && guard->sessionGeneration_ == generation)
                 guard->submitComposer(when.toMSecsSinceEpoch());
@@ -469,6 +484,10 @@ void OutgoingPostCreator::init(Account& account,
 		if (outgoingPostData) {
 			return;
 		}
+        if (isScheduledEditing()) {
+            cancelScheduledEdit();
+            return;
+        }
         if (isEditingPost()) {
             cancelPostEdit();
             return;
@@ -530,6 +549,11 @@ void OutgoingPostCreator::bindSession(Backend* session)
     sessionEndingConnection_ = {};
     sessionDestroyedConnection_ = {};
     backend = session;
+    if (isScheduledEditing()) {
+        scheduledEditBusy_ = false;
+        setReadOnly(false);
+        cancelScheduledEdit();
+    }
     if (embeddedEmojiPicker)
         embeddedEmojiPicker->setContext(_emojiRegistry.data(), session);
     if (!session) {
@@ -609,9 +633,88 @@ void OutgoingPostCreator::onAttachButtonClick()
 	createAttachmentList(files);
 }
 
+bool OutgoingPostCreator::beginScheduledEdit(const QJsonObject& post)
+{
+    if (!backend || !channel || outgoingPostData || isEditingPost()
+        || !backend->postCreator().scheduledPostsAvailable()
+        || post.value(QStringLiteral("id")).toString().isEmpty()
+        || post.value(QStringLiteral("channel_id")).toString() != channel->id
+        || post.value(QStringLiteral("root_id")).toString() != root_id
+        || !channel->storage.loginUser
+        || post.value(QStringLiteral("user_id")).toString() != channel->storage.loginUser->id)
+        return false;
+#ifdef MATTERLEAST_VOICE_RECORDING
+    if (voiceRecorder_ && (voiceRecorder_->active() || voiceRecorder_->finishing()))
+        return false;
+#endif
+    flushPersistentDraft();
+    scheduledPreviousDraftKey_ = draftSession.key();
+    scheduledEdit_ = post;
+    suppressDraftPersistence = true;
+    releaseComposerAttachmentUploads();
+    if (attachmentList) {
+        attachmentParent->removeWidget(attachmentList);
+        delete attachmentList;
+        attachmentList = nullptr;
+    }
+    setProperty(PostProps::ReplyToPostId, QString());
+    setPlainText(post.value(QStringLiteral("message")).toString());
+    suppressDraftPersistence = false;
+    setEditingVisual(true);
+    emit scheduledEditChanged();
+    setFocus();
+    moveCursor(QTextCursor::End);
+    return true;
+}
+
+QDateTime OutgoingPostCreator::scheduledEditTime() const
+{
+    return isScheduledEditing() ? QDateTime::fromMSecsSinceEpoch(
+        qint64(scheduledEdit_.value(QStringLiteral("scheduled_at")).toDouble())) : QDateTime{};
+}
+
+void OutgoingPostCreator::cancelScheduledEdit()
+{
+    if (!isScheduledEditing() || scheduledEditBusy_) return;
+    suppressDraftPersistence = true;
+    clear();
+    scheduledEdit_ = {};
+    const auto previous = std::exchange(scheduledPreviousDraftKey_, QString());
+    setEditingVisual(false);
+    suppressDraftPersistence = false;
+    emit scheduledEditChanged();
+    restorePersistentDraft(previous);
+}
+
+void OutgoingPostCreator::submitScheduledEdit(qint64 time, bool sendNow)
+{
+    if (!isScheduledEditing() || scheduledEditBusy_ || !backend) return;
+    const auto post = scheduledEdit_;
+    const auto message = toPlainText();
+    if (!time) time = scheduledEditTime().toMSecsSinceEpoch();
+    const auto generation = sessionGeneration_;
+    const QPointer<OutgoingPostCreator> guard(this);
+    scheduledEditBusy_ = true;
+    setReadOnly(true);
+    updateSendButtonState();
+    const auto done = [guard, generation](bool success, const QString& error) {
+        if (!guard || guard->sessionGeneration_ != generation) return;
+        guard->scheduledEditBusy_ = false;
+        guard->setReadOnly(false);
+        if (success) guard->cancelScheduledEdit();
+        if (guard && !error.isEmpty())
+            QMessageBox::warning(guard, guard->tr("Scheduled message"), error);
+        if (guard) guard->updateSendButtonState();
+    };
+    if (sendNow)
+        backend->postCreator().sendScheduledPostNow(post, message, done);
+    else
+        backend->postCreator().updateScheduledPost(post, message, time, done);
+}
+
 void OutgoingPostCreator::postEditInitiated(BackendPost& post)
 {
-	if (!repository_ || isCreatingPost()) {
+	if (!repository_ || isCreatingPost() || isScheduledEditing()) {
 		qDebug() << "Post edit unavailable or already creating post";
 		emit postEditFinished();
 		return;
@@ -680,7 +783,7 @@ void OutgoingPostCreator::setEditingVisual(bool editing)
 
 bool OutgoingPostCreator::isEditingPost() const
 {
-	return postToEdit
+	return isScheduledEditing() || postToEdit
 		|| (outgoingPostData && outgoingPostData->postToEdit);
 }
 
@@ -691,6 +794,10 @@ void OutgoingPostCreator::sendPostButtonAction()
 
 void OutgoingPostCreator::submitComposer(qint64 scheduledAt)
 {
+    if (isScheduledEditing()) {
+        submitScheduledEdit(scheduledAt);
+        return;
+    }
     // Sending still requires a session. Leave the draft and any retry
     // snapshot intact when the transport is absent.
     if (!backend || !channel) {
@@ -1123,6 +1230,7 @@ QList<OutgoingAttachmentItem> OutgoingPostCreator::previewAttachments() const
 
 void OutgoingPostCreator::createAttachmentList(QStringList& files)
 {
+    if (isScheduledEditing()) return;
 	if (!attachmentList) {
 		attachmentList = new OutgoingAttachmentList(this);
 		attachmentParent->insertWidget(0, attachmentList);
@@ -1308,7 +1416,7 @@ void OutgoingPostCreator::updateSendButtonState()
     }
 #endif
 
-	attachButton->setDisabled(outgoingPostData != nullptr);
+	attachButton->setDisabled(outgoingPostData != nullptr || isScheduledEditing());
 	if (!outgoingPostData) {
 		attachButton->setToolTip(tr("Add"));
 	} else {
@@ -1326,6 +1434,11 @@ void OutgoingPostCreator::updateSendButtonState()
         }
 #endif
     }
+    if (isScheduledEditing()) {
+        sendButtonEnabled = backend && !scheduledEditBusy_
+            && (!toPlainText().trimmed().isEmpty() || !scheduledEdit_.value(QStringLiteral("file_ids")).toArray().isEmpty());
+        tooltipText = tr("Save scheduled message · Esc to cancel");
+    }
 	sendButton->setDisabled(!sendButtonEnabled);
 	sendButton->setToolTip(tooltipText);
 }
@@ -1335,7 +1448,7 @@ bool OutgoingPostCreator::canOfferVoiceRecording() const
 {
     return backend && VoiceRecordingPolicy::canOfferMicrophone(
         !toPlainText().isEmpty(), attachmentList != nullptr,
-        postToEdit != nullptr, outgoingPostData != nullptr)
+        isEditingPost(), outgoingPostData != nullptr)
         && !(voiceRecorder_ && (voiceRecorder_->active()
                                 || voiceRecorder_->finishing()));
 }
