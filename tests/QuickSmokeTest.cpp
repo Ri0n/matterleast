@@ -688,14 +688,20 @@ QuickLongList {
             }
             smokeBubble->setProperty("outgoing", true);
             smokeBubble->setProperty("receipt", 1);
-            if (!receipt->isVisible() || !QQmlProperty::read(receipt, QStringLiteral("icon.source")).toUrl().path().endsWith("/receipt-sent.svg")
+            if (!receipt->isVisible() || !(receipt->width() > 0) || !(receipt->height() >= 7)
+                || !(QQmlProperty::read(receipt, QStringLiteral("icon.width")).toInt() > 0)
+                || !(QQmlProperty::read(receipt, QStringLiteral("icon.height")).toInt() >= 7)
+                || !QQmlProperty::read(receipt, QStringLiteral("icon.source")).toUrl().path().endsWith("/receipt-sent.svg")
                 || QQmlProperty::read(stamp, QStringLiteral("anchors.rightMargin")).toReal() != -5) {
                 qWarning("Sent receipt smoke failed");
                 app.exit(1);
                 return;
             }
             smokeBubble->setProperty("receipt", 2);
-            if (!receipt->isVisible() || !QQmlProperty::read(receipt, QStringLiteral("icon.source")).toUrl().path().endsWith("/receipt-read.svg")) {
+            if (!receipt->isVisible() || !(receipt->width() > 0) || !(receipt->height() >= 7)
+                || !(QQmlProperty::read(receipt, QStringLiteral("icon.width")).toInt() > 0)
+                || !(QQmlProperty::read(receipt, QStringLiteral("icon.height")).toInt() >= 7)
+                || !QQmlProperty::read(receipt, QStringLiteral("icon.source")).toUrl().path().endsWith("/receipt-read.svg")) {
                 qWarning("Read receipt smoke failed");
                 app.exit(1);
                 return;

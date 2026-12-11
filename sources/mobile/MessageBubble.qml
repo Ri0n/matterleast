@@ -707,7 +707,11 @@ Item {
                     enabled: root.fullTimestamp.length > 0
                     text: (root.fullTimestampVisible && root.fullTimestamp.length ? root.fullTimestamp : root.timestamp)
                         + (root.delivery.length > 0 ? " · " + root.delivery : "")
-                    readonly property int receiptHeight: Math.max(7, Math.round((receiptFontMetrics.xHeight + receiptFontMetrics.capHeight) / 2))
+                    // FontMetrics.capHeight is a C++ API name, not a QML
+                    // property. Use a flat capital's ink height on all Qt 6
+                    // versions (capitalHeight only exists since Qt 6.9).
+                    readonly property int receiptHeight: Math.max(7, Math.round(
+                        (receiptFontMetrics.xHeight + receiptFontMetrics.tightBoundingRect("H").height) / 2))
                     readonly property int receiptWidth: Math.round(receiptHeight * 1.62)
                     FontMetrics { id: receiptFontMetrics; font: footer.font }
                     readonly property string receiptDescription: root.receiptReaders.length
