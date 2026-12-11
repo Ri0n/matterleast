@@ -2382,6 +2382,8 @@ ApplicationWindow {
                         fullTimestamp: rowData.fullTimestamp || ""
                         edited: !!rowData.edited
                         priority: String(rowData.priority || "")
+                        receipt: Number(rowData.receipt || 0)
+                        receiptReaders: rowData.receiptReaders || []
                         delivery: rowData.delivery
                         failed: rowData.failed
                         onRetryRequested: window.controller.retryPost(rowKey)

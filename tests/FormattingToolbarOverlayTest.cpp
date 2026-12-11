@@ -72,8 +72,8 @@ private slots:
         QVERIFY(overlay.panel()->isVisible());
 
         const auto assertAnchored = [&] {
-            // QRect::bottom() is inclusive. The intended gap is 3 pixels.
-            QTRY_COMPARE(overlay.panel()->geometry().bottom() + 4,
+            // QRect::bottom() is inclusive: the two surfaces touch.
+            QTRY_COMPARE(overlay.panel()->geometry().bottom() + 1,
                          footer->geometry().top());
             QVERIFY(overlay.panel()->geometry().bottom()
                     < editor->mapTo(&host, QPoint()).y());
@@ -106,6 +106,75 @@ private slots:
         delete attachments;
         QApplication::processEvents();
         assertAnchored();
+    }
+
+    void pinnedPanelReservesSpaceUntilExplicitlyHidden()
+    {
+        QWidget host;
+        host.resize(520, 480);
+        auto* root = new QVBoxLayout(&host);
+        root->setContentsMargins(0, 0, 0, 0);
+        root->setSpacing(0);
+        auto* log = new QWidget(&host);
+        root->addWidget(log, 1);
+        auto* dock = new QVBoxLayout;
+        dock->setSpacing(0);
+        root->addLayout(dock);
+        auto* footer = new QVBoxLayout;
+        footer->setSpacing(0);
+        dock->addLayout(footer);
+        auto* toolbar = new QWidget(&host);
+        auto* controls = new QHBoxLayout(toolbar);
+        controls->setContentsMargins(0, 0, 0, 0);
+        auto* action = new QPushButton(toolbar);
+        action->setFixedSize(30, 30);
+        controls->addWidget(action);
+        footer->addWidget(toolbar);
+        auto* editor = new QWidget(&host);
+        editor->setFixedHeight(40);
+        footer->addWidget(editor);
+        FormattingToolbarOverlay overlay(host, *editor, *toolbar, *footer);
+        auto* pin = new QPushButton(overlay.panel());
+        pin->setFixedSize(30, 30);
+        overlay.installPin(*pin, *dock);
+
+        host.show();
+        QApplication::processEvents();
+        const int originalHeight = log->height();
+        overlay.setPreferredVisible(true);
+        overlay.setPinned(true);
+        QTRY_VERIFY(overlay.panel()->isVisible());
+        QTRY_COMPARE(log->height(), originalHeight - overlay.panel()->height());
+        QTRY_COMPARE(overlay.panel()->geometry().bottom() + 1, footer->geometry().top());
+
+        // Focus loss and native-window leave cannot hide a pinned panel.
+        overlay.setExpanded(false);
+        QEvent leave(QEvent::Leave);
+        QApplication::sendEvent(&host, &leave);
+        QTest::qWait(200);
+        QVERIFY(overlay.panel()->isVisible());
+
+        // The same preference changed by Ctrl+Down/Up controls visibility,
+        // not placement, even if the editor does not currently have focus.
+        overlay.setPreferredVisible(false);
+        QTRY_VERIFY(overlay.panel()->isHidden());
+        QTRY_COMPARE(log->height(), originalHeight);
+        overlay.setPreferredVisible(true);
+        QTRY_VERIFY(overlay.panel()->isVisible());
+        QTRY_COMPARE(log->height(), originalHeight - overlay.panel()->height());
+
+        auto* attachments = new QWidget(&host);
+        attachments->setFixedHeight(50);
+        footer->insertWidget(0, attachments);
+        QTRY_COMPARE(overlay.panel()->geometry().bottom() + 1, attachments->y());
+        overlay.setPinned(false);
+        QTRY_VERIFY(overlay.panel()->isHidden());
+        QTRY_COMPARE(log->height(), originalHeight - attachments->height());
+        overlay.setExpanded(true);
+        QEvent enter(QEvent::Enter);
+        QApplication::sendEvent(editor, &enter);
+        QTRY_VERIFY(overlay.panel()->isVisible());
+        QTRY_COMPARE(log->height(), originalHeight - attachments->height());
     }
 
     void previewExpandsUpwardAndTracksGrowingEditor()
@@ -156,7 +225,7 @@ private slots:
         QVERIFY(overlay.panel()->height() > collapsedHeight);
         QCOMPARE(log->height(), logHeight);
         QTRY_COMPARE(editor->mapTo(&host, QPoint()).y()
-                         - overlay.panel()->geometry().bottom(), 4);
+                         - overlay.panel()->geometry().bottom(), 1);
 
         const int originalEditorTop = editor->mapTo(&host, QPoint()).y();
         const int growth = 124 - 36;
@@ -169,7 +238,7 @@ private slots:
         QApplication::processEvents();
         QTRY_VERIFY(editor->mapTo(&host, QPoint()).y() < originalEditorTop);
         QTRY_COMPARE(editor->mapTo(&host, QPoint()).y()
-                         - overlay.panel()->geometry().bottom(), 4);
+                         - overlay.panel()->geometry().bottom(), 1);
         QCOMPARE(log->height(), logHeight - growth);
         overlay.setPreviewVisible(false);
         QApplication::processEvents();

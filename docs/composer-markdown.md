@@ -6,11 +6,11 @@ The text visible in `MessageTextEditWidget` is the same text used by drafts, pos
 
 ## Formatting toolbar
 
-The toolbar appears above the composer while the editor has focus. Its persistent *show on focus* preference is stored in `composer/formattingToolbarVisible` through `MLOptions`.
+The desktop formatting panel has independent persistent visibility (`composer/formattingToolbarVisible`) and pinning (`composer/formattingToolbarPinned`) preferences through `MLOptions`. Pinned is the default; the pin button is the rightmost control, after the preview toggle.
 
 - `Ctrl/Cmd+Up` enables the toolbar preference and shows it.
 - `Ctrl/Cmd+Down` disables the preference and hides it.
-- Losing focus hides the current toolbar without changing the preference.
+- Losing focus hides the floating toolbar without changing the preference. A pinned toolbar remains visible regardless of focus and pointer position, until explicitly hidden. Ctrl/Cmd+Up and Down never change pinning.
 - The editor context menu exposes **Show formatting toolbar** / **Hide formatting toolbar**.
 
 The toolbar inserts these Markdown primitives:
@@ -26,10 +26,10 @@ The toolbar inserts these Markdown primitives:
 - link: `[label](https://...)`
 - image: starts the normal Mattermost attachment upload immediately and inserts an inline Markdown image reference tied to that attachment
 
-Conventional shortcuts are handled at the editor layer where practical: `Ctrl/Cmd+B`, `Ctrl/Cmd+I`, `Ctrl/Cmd+K`, and `Ctrl/Cmd+Shift+X`. Completion-popup navigation keeps priority over ordinary editor navigation.
+The desktop editor handles `Ctrl/Cmd+B` (bold), `Ctrl/Cmd+I` (italic), `Ctrl/Cmd+K` (link), `Ctrl/Cmd+Shift+X` (strike), `Ctrl/Cmd+Alt+C` (inline code), and `Ctrl/Cmd+Shift+C` (fenced code block). The last two have distinct toolbar tooltips. The same shortcut matcher reserves these chords and toolbar visibility shortcuts at Qt's ShortcutOverride stage, then applies them once on KeyPress; it does not reserve ordinary Copy or unrelated window navigation shortcuts. Completion-popup behavior retains priority over formatting and ordinary editor navigation. Regression tests cover selected single/multiline text, undo, a competing window shortcut and ordinary Copy.
 
-The toolbar is an overlay attached to `ChatArea`, not a row in `composerInputLayout`.
-It appears immediately above the editor only when the editor has focus AND
+In floating mode the toolbar is an overlay attached to `ChatArea`, not a row in `composerInputLayout`.
+It appears immediately above the footer only when the editor has focus AND
 the mouse is over the input or the toolbar itself. Keyboard-only focus does not
 open a mouse-only toolbar. The panel stays visible while the pointer travels
 over its buttons; a short 75 ms leave grace period bridges the editor/panel gap.
@@ -48,7 +48,9 @@ the composer height or the log viewport height**. This avoids a repeated
 viewport re-layout/re-anchor when switching between reading and typing.
 
 `FormattingToolbarOverlay` owns detachment, the animation, and positioning.
-Its position follows the top edge of the entire composer footer layout,
+Pinning inserts the same panel into a zero-spacing outer footer layout above the entire original footer, so new attachment rows cannot appear above it. Only a visible pinned panel reserves vertical space and reduces the log viewport. It does not animate viewport height or run the hover watchdog. Unpinning restores the original floating policy. Both modes have no vertical gap to the footer.
+
+In floating mode its position follows the top edge of the entire composer footer layout,
 including the dynamically inserted **Files to attach** list. Tracking
 `LayoutRequest` and performing a coalesced refresh after layout activation
 prevents the first few lines from being hidden or moving irregularly as the
@@ -60,11 +62,11 @@ list without losing the panel.
 
 ### Live Markdown preview
 
-The eye button remains pinned to the right edge of the floating formatting bar, even when formatting actions wrap. It toggles a scrollable preview directly above the buttons; closing the preview leaves the editor text and cursor untouched. The preview is part of the same overlay, not a footer layout row, so showing or hiding it does not change the chat log viewport.
+The eye and pin buttons remain at the right edge of the formatting bar, even when formatting actions wrap. The eye toggles a scrollable preview directly above the buttons; closing the preview leaves the editor text and cursor untouched. The preview follows the panel's placement: floating does not change the log viewport, pinned reserves the actual preview height.
 
 The preview uses the ordinary `MessageContentWidget` renderer (including quotes and fenced code), with text changes coalesced by a short debounce. A staged image reference such as `matterleast-attachment:<id>@<index>` is temporarily mapped to the renderer's usual `/api/v4/files/<id>` image URL. Its bytes are resolved from the *local* path of that outgoing attachment: nothing is uploaded again just to display the preview. Clipboard images are already written as temporary PNG files by the composer. Since plain clipboard paste creates an attachment rather than inserting Markdown, the preview also appends a visual representation of any image attachment not explicitly referenced inline.
 
-The preview is height-bounded and scrollable, and the entire floating panel tracks the whole footer's top edge as the editor or attachment list expands. Geometry is rechecked after the parent layout has completed, preventing the toolbar from covering newly entered multiline text or the files waiting to be sent.
+The preview is height-bounded and scrollable, and the floating panel tracks the whole footer's top edge as the editor or attachment list expands. Geometry is rechecked after the parent layout has completed, preventing the toolbar from covering newly entered multiline text or the files waiting to be sent.
 
 ### Toolbar sizing and narrow windows
 

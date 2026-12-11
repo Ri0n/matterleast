@@ -9,6 +9,9 @@
 #include <QListView>
 #include <QMimeData>
 #include <QPushButton>
+#include <QShortcut>
+#include <QVBoxLayout>
+#include <QClipboard>
 #include <QTimer>
 
 #include <functional>
@@ -211,6 +214,76 @@ private slots:
         QCOMPARE(editor.textCursor().selectedText(), QStringLiteral("world"));
     }
 
+    void formattingKeyboardShortcuts_data()
+    {
+        QTest::addColumn<int>("key");
+        QTest::addColumn<int>("modifiers");
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("bold") << int(Qt::Key_B) << int(Qt::ControlModifier)
+            << QStringLiteral("text") << QStringLiteral("**text**");
+        QTest::newRow("italic") << int(Qt::Key_I) << int(Qt::ControlModifier)
+            << QStringLiteral("text") << QStringLiteral("_text_");
+        QTest::newRow("strike") << int(Qt::Key_X) << int(Qt::ControlModifier | Qt::ShiftModifier)
+            << QStringLiteral("text") << QStringLiteral("~~text~~");
+        QTest::newRow("inline") << int(Qt::Key_C) << int(Qt::ControlModifier | Qt::AltModifier)
+            << QStringLiteral("text") << QStringLiteral("`text`");
+        QTest::newRow("fenced-single-line") << int(Qt::Key_C) << int(Qt::ControlModifier | Qt::ShiftModifier)
+            << QStringLiteral("code") << QStringLiteral("```\ncode\n```");
+        QTest::newRow("fenced-multiline") << int(Qt::Key_C) << int(Qt::ControlModifier | Qt::ShiftModifier)
+            << QStringLiteral("one\ntwo") << QStringLiteral("```\none\ntwo\n```");
+    }
+
+    void formattingKeyboardShortcuts()
+    {
+        QFETCH(int, key);
+        QFETCH(int, modifiers);
+        QFETCH(QString, input);
+        QFETCH(QString, expected);
+        MessageTextEditWidget editor;
+        editor.show();
+        editor.setFocus();
+        editor.setPlainText(input);
+        selectDocument(editor);
+
+        QTest::keyClick(&editor, Qt::Key(key), Qt::KeyboardModifiers(modifiers));
+        QCOMPARE(editor.toPlainText(), expected);
+        QString selected = editor.textCursor().selectedText();
+        selected.replace(QChar::ParagraphSeparator, QLatin1Char('\n'));
+        QCOMPARE(selected, input);
+        editor.undo();
+        QCOMPARE(editor.toPlainText(), input);
+    }
+
+    void editorReservesFormattingShortcutButNotOrdinaryCopy()
+    {
+        QWidget host;
+        auto* layout = new QVBoxLayout(&host);
+        auto* editor = new MessageTextEditWidget(&host);
+        layout->addWidget(editor);
+        QShortcut competing(QKeySequence(QStringLiteral("Ctrl+Shift+C")), &host);
+        QSignalSpy activated(&competing, &QShortcut::activated);
+        host.show();
+        editor->setFocus();
+        QApplication::processEvents();
+        editor->setPlainText(QStringLiteral("code"));
+        selectDocument(*editor);
+
+        QKeyEvent overrideEvent(QEvent::ShortcutOverride, Qt::Key_C,
+                                Qt::ControlModifier | Qt::ShiftModifier);
+        overrideEvent.ignore();
+        QApplication::sendEvent(editor, &overrideEvent);
+        QVERIFY(overrideEvent.isAccepted());
+        QCOMPARE(editor->toPlainText(), QStringLiteral("code"));
+        QTest::keyClick(editor, Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(activated.count(), 0);
+        QCOMPARE(editor->toPlainText(), QStringLiteral("```\ncode\n```"));
+
+        QTest::keyClick(editor, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("code"));
+        QCOMPARE(editor->toPlainText(), QStringLiteral("```\ncode\n```"));
+    }
+
     void prefixOnFirstBlankLineDoesNotSkipIt()
     {
         MessageTextEditWidget editor;
@@ -397,6 +470,36 @@ private slots:
         QVERIFY(editor.toPlainText().size() > QStringLiteral("first").size());
 
         sendWithCtrlEnter->setValue(previous);
+    }
+
+    void formattingShortcutsChangeVisibilityWithoutChangingPin()
+    {
+        auto* visible = MLOptions::instance()->optionObject<bool>(
+            COMPOSER_FORMATTING_TOOLBAR_VISIBLE, COMPOSER_FORMATTING_TOOLBAR_VISIBLE_DEFAULT);
+        auto* pinned = MLOptions::instance()->optionObject<bool>(
+            COMPOSER_FORMATTING_TOOLBAR_PINNED, COMPOSER_FORMATTING_TOOLBAR_PINNED_DEFAULT);
+        const bool oldVisible = visible->value().toBool();
+        const bool oldPinned = pinned->value().toBool();
+        MessageTextEditWidget editor;
+        editor.show();
+        editor.setFocus();
+        QApplication::processEvents();
+
+        pinned->setValue(true);
+        visible->setValue(true);
+        QTest::keyClick(&editor, Qt::Key_Down, Qt::ControlModifier);
+        const bool hidden = !visible->value().toBool();
+        const bool stillPinnedAfterHide = pinned->value().toBool();
+        QTest::keyClick(&editor, Qt::Key_Up, Qt::ControlModifier);
+        const bool shown = visible->value().toBool();
+        const bool stillPinnedAfterShow = pinned->value().toBool();
+
+        visible->setValue(oldVisible);
+        pinned->setValue(oldPinned);
+        QVERIFY(hidden);
+        QVERIFY(shown);
+        QVERIFY(stillPinnedAfterHide);
+        QVERIFY(stillPinnedAfterShow);
     }
 
     void completesAtMentionWithoutReplacingSurroundingMessage()

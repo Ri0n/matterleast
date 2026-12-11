@@ -25,6 +25,7 @@
 #include "backend/FollowingModel.h"
 #include "backend/PostRepository.h"
 #include "backend/PostCreateService.h"
+#include "backend/ReadReceiptService.h"
 #include "application/PostTimeChoice.h"
 #include <QVersionNumber>
 #include "chat-area/QuotedReplyFormat.h"
@@ -2011,6 +2012,12 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     auto* source = _account->createPostSource(*channel, _rootId, _timeline);
     qCDebug(lcMobileOpen) << "OPEN_SOURCE" << id << "elapsedMs="
         << (elapsed.isValid() ? elapsed.elapsed() : 0);
+    if (auto* transport = _account->backend()) {
+        _timeline.bindReadReceipts(&transport->readReceipts());
+        transport->readReceipts().refreshDirect(channel->id);
+    } else {
+        _timeline.bindReadReceipts(nullptr);
+    }
     _timeline.setSource(source, &_account->posts(), _account->storage()->loginUser
         ? _account->storage()->loginUser->id : QString(), _account->storage());
     if (source) {
@@ -3157,7 +3164,8 @@ QString MobileController::typingText() const
     QStringList names;
     for (const auto& id : _timeline.source()->authoritativeSource()->typingUsers()) {
         const auto* user = _account->storage()->getUserById(id);
-        names.append(user ? user->getDisplayName() : id.left(8));
+        const auto name = user ? user->getDisplayName() : QString();
+        names.append(name.isEmpty() ? tr("Someone") : name);
     }
     if (names.isEmpty()) return {};
     if (names.size() == 1) return tr("%1 is typing…").arg(names.first());
@@ -3573,6 +3581,7 @@ void MobileController::bindServerUi()
     disconnect(_ktalkAvailabilityConnection);
     disconnect(_scheduledAvailabilityConnection);
     disconnect(_scheduledSummaryConnection);
+    disconnect(_receiptRecoveryConnection);
     disconnect(_schedulingDraftConnection);
     if (!_schedulingContext.isEmpty()) {
         _schedulingContext.clear();
@@ -3582,6 +3591,14 @@ void MobileController::bindServerUi()
     if (_serverUiSession)
         ServerUiService::instance(*_serverUiSession).unregisterEphemeralPostHandler(this);
     _serverUiSession = session;
+    _timeline.bindReadReceipts(session ? &session->readReceipts() : nullptr);
+    if (session) {
+        if (_channel) session->readReceipts().refreshDirect(_channel->id);
+        _receiptRecoveryConnection = connect(session, &Backend::onRealtimeRecovered, this, [this] {
+            if (_channel && _account && _account->backend())
+                _account->backend()->readReceipts().refreshDirect(_channel->id);
+        }, Qt::QueuedConnection);
+    }
     if (!_scheduledEdit.isEmpty()) cancelScheduledEdit();
     emit scheduledCountChanged();
     ++_mentionRevision;

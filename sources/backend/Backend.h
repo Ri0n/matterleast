@@ -58,6 +58,7 @@ struct BackendNewPollData;
 
 class AttachmentUploadService;
 class PostCreateService;
+class ReadReceiptService;
 
 class Backend: public QObject
 {
@@ -357,6 +358,7 @@ public:
     HTTPConnector& httpTransport() { return httpConnector; }
     AttachmentUploadService& attachmentUploads();
     PostCreateService& postCreator();
+    ReadReceiptService& readReceipts();
     NetworkSessionContext& networkSession() { return _networkSession; }
     const NetworkSessionContext& networkSession() const { return _networkSession; }
     const QString& serverDomain() const { return loginData.domain; }
@@ -469,6 +471,7 @@ signals:
     void scheduledSummaryChanged();
     void schedulingDraftChanged();
     void userTyping(const QString& channelId, const QString& parentId, const QString& userId, int lifetimeMs);
+    void typingUserResolved(const QString& channelId, const QString& userId);
     void userPosted(const QString& channelId, const QString& parentId, const QString& userId);
     void serverEphemeralPost(const QJsonObject& post);
     void serverInteractiveDialog(const QJsonObject& dialog, const QString& url,
@@ -506,6 +509,7 @@ private:
     Storage&                         storage;
     QPointer<AttachmentUploadService> _attachmentUploads;
     QPointer<PostCreateService>       _postCreator;
+    QPointer<ReadReceiptService>       _readReceipts;
     ServerDialogsMap				serverDialogsMap;
 
     HTTPConnector 					httpConnector;
@@ -515,6 +519,7 @@ private:
     RequestTracker					requestTracker;
     QSet<QString> _flaggedPostIds;
     QHash<QString, qint64> _lastTypingSentMs;
+    QHash<QString, QSet<QString>> _typingProfileRequests;
     QElapsedTimer _typingClock;
     QTimer _savedLoginRetryTimer;
     std::function<void(const QString&)> _savedLoginCompletion;

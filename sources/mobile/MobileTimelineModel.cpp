@@ -18,6 +18,7 @@
 #include "chat-area/post/PostTimestampPresentation.h"
 
 #include "backend/PendingPostService.h"
+#include "backend/ReadReceiptService.h"
 #include "backend/types/BackendPost.h"
 #include "backend/types/BackendPoll.h"
 #include "chat-area/OutboxPostSource.h"
@@ -383,6 +384,15 @@ void MobileTimelineModel::observeVisibleEdges(bool active)
     }
     if (!newest)
         return;
+    if (_readReceipts) {
+        for (int row : indices) {
+            if (!_source->isAuthoritativeRow(row)) continue;
+            const auto* visible = _source->postAt(row);
+            if (visible && _source->isPostPositionAuthoritative(visible->id)
+                && lowerEdgeVisible(visible->id, row))
+                _readReceipts->observeRead(*visible);
+        }
+    }
     // Inspect the unread boundary before advancing the observed high-water
     // mark. Only a real, measured lower edge can arm the next-click shortcut.
     const int firstUnread = _source->firstUnreadIndex(unreadCount(), _observedReadId, _firstUnreadId);
@@ -431,6 +441,17 @@ void MobileTimelineModel::loadEarlier()
 void MobileTimelineModel::retryDemand()
 {
     _geometry.invalidateViewportSync();
+    scheduleRefresh();
+}
+
+void MobileTimelineModel::bindReadReceipts(ReadReceiptService* service)
+{
+    if (_readReceipts == service) return;
+    disconnect(_receiptConnection);
+    _readReceipts = service;
+    if (service)
+        _receiptConnection = connect(service, &ReadReceiptService::changed, this,
+            [this](const QString&) { scheduleRefresh(); });
     scheduleRefresh();
 }
 
@@ -575,6 +596,16 @@ QVariantMap MobileTimelineModel::payloadAt(int index) const
     if (!post)
         return {};
     auto result = postPayload(*post, _loginUserId, _storage);
+    if (_source->isAuthoritativeRow(index) && post->isOwnPost() && ReadReceiptService::eligible(*post)) {
+        if (_readReceipts) _readReceipts->watchOwn(*post);
+        result.insert(QStringLiteral("receipt"), _readReceipts ? _readReceipts->status(*post) : 1);
+        QStringList names;
+        if (_readReceipts && _storage) {
+            for (const auto& reader : _readReceipts->readers(*post))
+                names.append(_storage->getUserDisplayNameByUserId(reader));
+        }
+        result.insert(QStringLiteral("receiptReaders"), names);
+    }
     if (relativeThreadTimestamps())
         result.insert(QStringLiteral("timestamp"),
             PostTimestampPresentation::threadRelativeTime(static_cast<qint64>(post->create_at)));

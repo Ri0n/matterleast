@@ -95,6 +95,7 @@
 #include "attachments/PostAttachmentList.h"
 #include "attachments/PostPoll.h"
 #include "backend/Backend.h"
+#include "backend/ReadReceiptService.h"
 #include "backend/MentionGroupService.h"
 #include "backend/PostProps.h"
 #include "backend/PostRepository.h"
@@ -689,6 +690,7 @@ void PostWidget::bindSession(Backend* transport)
     delete sessionConnections_;
     sessionConnections_ = nullptr;
     session_ = transport;
+    updateReceiptIndicator();
     refreshCallActions();
     if (reactionAffordance_) reactionAffordance_->setEnabled(transport != nullptr);
     if (saveAffordance_) {
@@ -702,6 +704,19 @@ void PostWidget::bindSession(Backend* transport)
     emit networkActionsChanged();
     if (!transport) return;
     sessionConnections_ = new QObject(this);
+    if (presentationMode_ == PresentationMode::Interactive) {
+        auto& receipts = transport->readReceipts();
+        connect(&receipts, &ReadReceiptService::changed, sessionConnections_,
+            [this](const QString& channelId) {
+                if (channelId.isEmpty() || channelId == post.channel_id) {
+                    if (channelId.isEmpty()) {
+                        if (auto* transport = session()) transport->readReceipts().watchOwn(post);
+                    }
+                    updateReceiptIndicator();
+                }
+            });
+        receipts.watchOwn(post);
+    }
     connect(transport, &Backend::sessionEnding, sessionConnections_,
             [this] { bindSession(nullptr); });
     connect(transport, &QObject::destroyed, sessionConnections_,
@@ -842,6 +857,8 @@ void PostWidget::changeEvent(QEvent* event)
 
 bool PostWidget::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == ui->postBody && event && event->type() == QEvent::Resize)
+        updateContinuationChrome(hoverActionsWanted_);
     if (scheduledActions_ && watched == ui->time && event
         && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease
             || event->type() == QEvent::MouseButtonDblClick)) {
@@ -1067,13 +1084,7 @@ void PostWidget::setHovered(bool hovered, bool immediate)
         animateHoverActions(false);
     }
 
-    if (continuationTime_) {
-        continuationTime_->setVisible(
-            hovered_ && authorRunContinuation_ && !wholeMessageSelectionMode_);
-        if (continuationTime_->isVisible()) {
-            continuationTime_->raise();
-        }
-    }
+    updateContinuationChrome(hovered_ && !wholeMessageSelectionMode_);
 }
 
 void PostWidget::applyChatTheme(const QString& theme)
@@ -1097,6 +1108,7 @@ void PostWidget::applyChatTheme(const QString& theme)
         const QSignalBlocker blocker(this);
         setAuthorRunContinuation(requestedAuthorRunContinuation_);
     }
+    updateReceiptIndicator();
     updateDayBoundaryTheme();
     updateBubbleWidth();
     row->invalidate();
@@ -1139,7 +1151,7 @@ int PostWidget::bubbleMaximumWidth() const
         CHAT_BUBBLE_COLUMNS, CHAT_BUBBLE_COLUMNS_DEFAULT)->value().toInt(),
         CHAT_BUBBLE_COLUMNS_MIN, CHAT_BUBBLE_COLUMNS_MAX);
     return MessageContentWidget::bubbleTextWidth(chatFont_, this, columns)
-        + padding.left() + padding.right();
+        + 2 * padding.left();
 }
 
 void PostWidget::refreshBubbleColors()
@@ -1159,6 +1171,8 @@ void PostWidget::refreshBubbleColors()
         bubbleIncomingColor_ = mix(palette().color(QPalette::Text), 0.055);
         bubbleOutgoingColor_ = mix(palette().color(QPalette::Highlight), 0.20);
     }
+    if (receiptIndicator_)
+        updateReceiptIndicator();
     update();
 }
 
@@ -1300,10 +1314,8 @@ void PostWidget::setAuthorRunContinuation(bool continuation)
         updateAuthorAvatar();
     }
 
-    if (continuationTime_) {
-        continuationTime_->setVisible(
-            continuation && hovered_ && !wholeMessageSelectionMode_);
-    }
+    updateReceiptIndicator();
+    updateContinuationChrome(hovered_ && !wholeMessageSelectionMode_);
 
     positionHoverActions();
     ui->horizontalLayout_2->invalidate();
@@ -1421,12 +1433,7 @@ void PostWidget::animateHoverActions(bool visible, bool immediate)
         && !wholeMessageSelectionMode_ && !post.isDeleted;
     hoverActionsWanted_ = visible;
 
-    if (continuationTime_) {
-        continuationTime_->setVisible(visible && authorRunContinuation_);
-        if (continuationTime_->isVisible()) {
-            continuationTime_->raise();
-        }
-    }
+    updateContinuationChrome(visible);
 
     if (auto* list = postListWidget()) {
         list->showPostHoverActions(*this, visible, immediate);
@@ -1488,8 +1495,10 @@ void PostWidget::updateTimestampPresentation()
         continuationTime_->setText(
             PostTimestampPresentation::absoluteTime(timestamp, locale));
         continuationTime_->setToolTip(fullTimestamp);
-        continuationTime_->setFixedWidth(48);
+        updateContinuationChrome(hoverActionsWanted_);
     }
+    if (receiptIndicator_)
+        updateReceiptIndicator();
 }
 
 void PostWidget::updateEditedIndicator()
@@ -1538,7 +1547,8 @@ void PostWidget::updatePriorityIndicator()
     }
     const bool urgent = post.priority == QLatin1String("urgent");
     const auto label = urgent ? tr("Urgent") : tr("Important");
-    priorityIndicator_->setText(label);
+    priorityIndicator_->setText(urgent ? QStringLiteral("!!") : QStringLiteral("!"));
+    priorityIndicator_->setToolTip(label);
     priorityIndicator_->setAccessibleName(label);
     auto font = ui->time->font();
     font.setBold(true);
@@ -1549,6 +1559,120 @@ void PostWidget::updatePriorityIndicator()
         ? QColor(dark ? "#ff8585" : "#b42318") : palette().color(QPalette::WindowText));
     priorityIndicator_->setPalette(colors);
     priorityIndicator_->show();
+}
+
+void PostWidget::updateReceiptIndicator()
+{
+    if (presentationMode_ != PresentationMode::Interactive || !post.isOwnPost()
+        || !ReadReceiptService::eligible(post)) {
+        if (receiptIndicator_) receiptIndicator_->hide();
+        if (bubbleTheme_ && ui->verticalLayout->contentsMargins().right() != 10) {
+            ui->verticalLayout->setContentsMargins(10, 6, 10, 6);
+            updateGeometry();
+            emit dimensionsChanged();
+        }
+        updateContinuationChrome(hoverActionsWanted_);
+        return;
+    }
+    if (!receiptIndicator_) {
+        receiptIndicator_ = new QLabel(ui->postBody);
+        receiptIndicator_->setObjectName(QStringLiteral("postReceiptIndicator"));
+        receiptIndicator_->setTextFormat(Qt::PlainText);
+        ui->postBody->installEventFilter(this);
+    }
+    // Bubble receipts occupy a reserved trailing gutter, not an extra row.
+    // Modern continuations keep using the avatar gutter.
+    if (bubbleTheme_ || authorRunContinuation_) {
+        ui->horizontalLayout->removeWidget(receiptIndicator_);
+        QWidget* parent = bubbleTheme_ ? ui->postBody : this;
+        if (receiptIndicator_->parentWidget() != parent)
+            receiptIndicator_->setParent(parent);
+    } else if (ui->horizontalLayout->indexOf(receiptIndicator_) < 0) {
+        receiptIndicator_->setParent(ui->postBody);
+        ui->horizontalLayout->insertWidget(ui->horizontalLayout->indexOf(ui->time) + 1,
+                                           receiptIndicator_, 0, Qt::AlignVCenter);
+    }
+    receiptIndicator_->setAlignment(bubbleTheme_ ? Qt::AlignRight | Qt::AlignVCenter
+                                                 : Qt::AlignLeft | Qt::AlignVCenter);
+    auto* transport = session();
+    const auto state = transport ? transport->readReceipts().status(post) : 1;
+    const auto ids = transport ? transport->readReceipts().readers(post) : QStringList{};
+    QStringList names;
+    for (const auto& id : ids) names.append(storage().getUserDisplayNameByUserId(id));
+    const auto description = !names.isEmpty() ? tr("Read by: %1").arg(names.join(QStringLiteral(", ")))
+        : state == 2 ? tr("Conversation viewed by recipient") : tr("Accepted by server");
+    receiptIndicator_->setProperty("receiptState", state);
+    receiptIndicator_->setFont(ui->time->font());
+    receiptIndicator_->setToolTip(authorRunContinuation_
+        ? ui->time->toolTip() + QLatin1Char('\n') + description : description);
+    receiptIndicator_->setAccessibleName(description);
+    auto colors = ui->time->palette();
+    const QColor background = bubbleTheme_ && bubbleOutgoingColor_.isValid()
+        ? bubbleOutgoingColor_ : palette().color(QPalette::Window);
+    const QColor preferred = state == 2 ? palette().color(QPalette::Link)
+        : palette().color(QPalette::WindowText);
+    colors.setColor(QPalette::WindowText, AppearancePalette::receiptColor(preferred, background));
+    receiptIndicator_->setPalette(colors);
+    // Psi's native DeliveryIndicator geometry, shared as SVG with Quick.
+    // Keep the full double-check slot stable when the receipt changes.
+    const QFontMetrics metrics(ui->time->font());
+    const int markHeight = qMax(7, qRound((metrics.xHeight() + metrics.capHeight()) / 2.0));
+    const int readWidth = qRound(markHeight * 1.62);
+    const int markWidth = state == 2 ? readWidth : qRound(markHeight * 1.17);
+    auto pixmap = SvgRasterCache::instance().raster(
+        state == 2 ? QStringLiteral(":/icons/receipt-read") : QStringLiteral(":/icons/receipt-sent"),
+        QSize(markWidth, markHeight), devicePixelRatioF());
+    if (!pixmap.isNull()) {
+        QPainter painter(&pixmap);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        painter.fillRect(QRectF(0, 0, markWidth, markHeight), colors.color(QPalette::WindowText));
+    }
+    receiptIndicator_->setPixmap(pixmap);
+    receiptIndicator_->setFixedSize(readWidth, markHeight);
+    receiptIndicator_->show();
+    if (bubbleTheme_) {
+        const int rightPadding = qMax(10, 6 + receiptIndicator_->width() + 4);
+        if (ui->verticalLayout->contentsMargins().right() != rightPadding) {
+            ui->verticalLayout->setContentsMargins(10, 6, rightPadding, 6);
+            updateGeometry();
+            emit dimensionsChanged();
+        }
+    }
+    updateContinuationChrome(hoverActionsWanted_);
+}
+
+void PostWidget::updateContinuationChrome(bool showTime)
+{
+    if (bubbleTheme_ && receiptIndicator_ && !receiptIndicator_->isHidden()
+        && receiptIndicator_->parentWidget() == ui->postBody) {
+        const int inset = ui->verticalLayout->contentsMargins().bottom();
+        receiptIndicator_->adjustSize();
+        receiptIndicator_->move(qMax(0, ui->postBody->width() - inset - receiptIndicator_->width()),
+                                qMax(0, ui->postBody->height() - inset - receiptIndicator_->height()));
+        receiptIndicator_->raise();
+    }
+    if (!continuationTime_) return;
+    const int top = dayBoundaryWidget_ && !dayBoundaryWidget_->isHidden()
+        ? dayBoundaryWidget_->sizeHint().height() : 0;
+    const int gutter = ui->authorAvatar->width();
+    int clockWidth = gutter;
+    if (authorRunContinuation_ && receiptIndicator_ && !receiptIndicator_->isHidden()
+        && receiptIndicator_->parentWidget() == this) {
+        const int width = receiptIndicator_->width();
+        clockWidth = qMax(0, gutter - width - 2);
+        receiptIndicator_->adjustSize();
+        receiptIndicator_->move(normalRowMargins_.left() + gutter - width, top);
+        receiptIndicator_->raise();
+    }
+    continuationTime_->setFixedWidth(clockWidth);
+    continuationTime_->move(normalRowMargins_.left(), top);
+    // Some locale clocks do not fit next to the persistent receipt. In that
+    // case its tooltip exposes the complete time without covering message text.
+    const bool fits = QFontMetrics(continuationTime_->font())
+        .horizontalAdvance(continuationTime_->text()) <= clockWidth;
+    continuationTime_->setVisible(showTime && authorRunContinuation_
+        && !wholeMessageSelectionMode_ && fits);
+    if (!continuationTime_->isHidden()) continuationTime_->raise();
 }
 
 void PostWidget::updateTimestampPalette()
@@ -1562,6 +1686,7 @@ void PostWidget::updateTimestampPalette()
     ui->time->setPalette(timePalette);
     updateEditedIndicator();
     updatePriorityIndicator();
+    updateReceiptIndicator();
 
     if (continuationTime_) {
         QColor continuationMuted = palette().color(QPalette::WindowText);
@@ -1637,9 +1762,7 @@ void PostWidget::positionHoverActions()
     // itself. Anchor floating actions to the actual message, below the date.
     const int contentTop = dayBoundaryWidget_ && !dayBoundaryWidget_->isHidden()
         ? dayBoundaryWidget_->sizeHint().height() : 0;
-    if (continuationTime_) {
-        continuationTime_->move(normalRowMargins_.left(), contentTop);
-    }
+    updateContinuationChrome(hoverActionsWanted_);
 
     if (_pendingIndicatorOverlay && pendingDeliveryIndicator_) {
         // Overlay geometry does not participate in the continuation's
@@ -2380,6 +2503,7 @@ void PostWidget::setEdited(const QString& message)
     setAuthorRunContinuation(requestedAuthorRunContinuation_);
     updateEditedIndicator();
     updatePriorityIndicator();
+    updateReceiptIndicator();
     updateBubbleWidth();
 	messageContent->setMessage(displayMessage(post, message));
     refreshCallActions();
@@ -2868,6 +2992,7 @@ void PostWidget::markAsDeleted()
 	post.isDeleted = true;
     updateEditedIndicator();
     updatePriorityIndicator();
+    updateReceiptIndicator();
     refreshForwardedInfo();
     // A deleted post no longer admits local ephemeral invite actions. An
     // in-flight permission reply must not recreate a button for its tombstone.

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <cmath>
+#include <algorithm>
+
 #include <QColor>
 #include <QPalette>
 #include <QString>
@@ -71,6 +74,45 @@ struct AppearancePalette {
             QColor("#3b6578"),
             {QColor("#152532"), QColor("#2b3e4d"), QColor("#215d75"), 0.18}
         };
+    }
+
+    static qreal contrastRatio(const QColor& first, const QColor& second)
+    {
+        const auto luminance = [](const QColor& color) {
+            const auto linear = [](qreal value) {
+                return value <= 0.04045 ? value / 12.92
+                    : std::pow((value + 0.055) / 1.055, 2.4);
+            };
+            return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF())
+                + 0.0722 * linear(color.blueF());
+        };
+        const auto a = luminance(first);
+        const auto b = luminance(second);
+        return (std::max(a, b) + 0.05) / (std::min(a, b) + 0.05);
+    }
+
+    // Small, thin receipt marks need a foreground color, not the background
+    // accent used for selected buttons. Preserve the preferred hue whenever
+    // possible and adjust it only enough to contrast with the actual bubble.
+    static QColor receiptColor(QColor preferred, const QColor& background)
+    {
+        preferred.setAlpha(255);
+        constexpr qreal minimumContrast = 4.5;
+        if (contrastRatio(preferred, background) >= minimumContrast)
+            return preferred;
+        const QColor white(Qt::white), black(Qt::black);
+        const QColor target = contrastRatio(white, background) > contrastRatio(black, background)
+            ? white : black;
+        for (int i = 1; i < 32; ++i) {
+            const qreal amount = i / 32.0;
+            const QColor adjusted = QColor::fromRgbF(
+                preferred.redF() * (1 - amount) + target.redF() * amount,
+                preferred.greenF() * (1 - amount) + target.greenF() * amount,
+                preferred.blueF() * (1 - amount) + target.blueF() * amount);
+            if (contrastRatio(adjusted, background) >= minimumContrast)
+                return adjusted;
+        }
+        return target;
     }
 
     QPalette widgetPalette() const

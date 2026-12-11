@@ -111,6 +111,13 @@
     </widget>
    </item>
    <item>
+    <layout class="QVBoxLayout" name="composerPanelLayout">
+     <property name="spacing"><number>0</number></property>
+     <property name="leftMargin"><number>0</number></property>
+     <property name="topMargin"><number>0</number></property>
+     <property name="rightMargin"><number>0</number></property>
+     <property name="bottomMargin"><number>0</number></property>
+     <item>
     <layout class="QVBoxLayout" name="footerLayout">
      <property name="spacing"><number>0</number></property>
      <property name="leftMargin"><number>0</number></property>
@@ -158,7 +165,7 @@
         <widget class="QWidget" name="composerInputContainer">
          <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Preferred"><horstretch>1</horstretch><verstretch>0</verstretch></sizepolicy></property>
          <layout class="QVBoxLayout" name="composerInputLayout">
-          <property name="spacing"><number>2</number></property>
+          <property name="spacing"><number>0</number></property>
           <property name="leftMargin"><number>0</number></property>
           <property name="topMargin"><number>0</number></property>
           <property name="rightMargin"><number>0</number></property>
@@ -178,8 +185,8 @@
              <item><widget class="Mattermost::ThemeIconButton" name="formatStrikeButton"><property name="minimumSize"><size><width>26</width><height>26</height></size></property><property name="maximumSize"><size><width>26</width><height>26</height></size></property><property name="font"><font><strikeout>true</strikeout></font></property><property name="focusPolicy"><enum>Qt::NoFocus</enum></property><property name="iconSize"><size><width>20</width><height>20</height></size></property><property name="toolTip"><string>Strikethrough (Ctrl+Shift+X)</string></property><property name="text"><string>S</string></property></widget></item>
              <item><widget class="Mattermost::ThemeIconButton" name="formatLinkButton"><property name="minimumSize"><size><width>28</width><height>26</height></size></property><property name="maximumSize"><size><width>28</width><height>26</height></size></property><property name="focusPolicy"><enum>Qt::NoFocus</enum></property><property name="iconSize"><size><width>20</width><height>20</height></size></property><property name="toolTip"><string>Link (Ctrl+K)</string></property><property name="text"><string/></property></widget></item>
              <item><widget class="Mattermost::ThemeIconButton" name="formatImageButton"><property name="minimumSize"><size><width>28</width><height>26</height></size></property><property name="maximumSize"><size><width>28</width><height>26</height></size></property><property name="focusPolicy"><enum>Qt::NoFocus</enum></property><property name="iconSize"><size><width>20</width><height>20</height></size></property><property name="toolTip"><string>Insert image</string></property><property name="text"><string/></property></widget></item>
-             <item><widget class="Mattermost::ThemeIconButton" name="formatInlineCodeButton"><property name="minimumSize"><size><width>30</width><height>26</height></size></property><property name="maximumSize"><size><width>30</width><height>26</height></size></property><property name="focusPolicy"><enum>Qt::NoFocus</enum></property><property name="iconSize"><size><width>20</width><height>20</height></size></property><property name="toolTip"><string>Inline code</string></property><property name="text"><string>&lt;/&gt;</string></property></widget></item>
-             <item><widget class="Mattermost::ThemeIconButton" name="formatCodeBlockButton"><property name="minimumSize"><size><width>30</width><height>26</height></size></property><property name="maximumSize"><size><width>30</width><height>26</height></size></property><property name="focusPolicy"><enum>Qt::NoFocus</enum></property><property name="iconSize"><size><width>20</width><height>20</height></size></property><property name="toolTip"><string>Code block</string></property><property name="text"><string>```</string></property></widget></item>
+             <item><widget class="Mattermost::ThemeIconButton" name="formatInlineCodeButton"><property name="minimumSize"><size><width>30</width><height>26</height></size></property><property name="maximumSize"><size><width>30</width><height>26</height></size></property><property name="focusPolicy"><enum>Qt::NoFocus</enum></property><property name="iconSize"><size><width>20</width><height>20</height></size></property><property name="toolTip"><string>Inline code (Ctrl+Alt+C)</string></property><property name="text"><string>&lt;/&gt;</string></property></widget></item>
+             <item><widget class="Mattermost::ThemeIconButton" name="formatCodeBlockButton"><property name="minimumSize"><size><width>30</width><height>26</height></size></property><property name="maximumSize"><size><width>30</width><height>26</height></size></property><property name="focusPolicy"><enum>Qt::NoFocus</enum></property><property name="iconSize"><size><width>20</width><height>20</height></size></property><property name="toolTip"><string>Code block (Ctrl+Shift+C)</string></property><property name="text"><string>```</string></property></widget></item>
              <item><widget class="Mattermost::ThemeIconButton" name="formatQuoteButton"><property name="minimumSize"><size><width>26</width><height>26</height></size></property><property name="maximumSize"><size><width>26</width><height>26</height></size></property><property name="focusPolicy"><enum>Qt::NoFocus</enum></property><property name="iconSize"><size><width>20</width><height>20</height></size></property><property name="toolTip"><string>Quote</string></property><property name="text"><string>❝</string></property></widget></item>
              <item><widget class="Mattermost::ThemeIconButton" name="formatBulletListButton"><property name="minimumSize"><size><width>28</width><height>26</height></size></property><property name="maximumSize"><size><width>28</width><height>26</height></size></property><property name="focusPolicy"><enum>Qt::NoFocus</enum></property><property name="iconSize"><size><width>20</width><height>20</height></size></property><property name="toolTip"><string>Bulleted list</string></property><property name="text"><string/></property></widget></item>
              <item><widget class="Mattermost::ThemeIconButton" name="formatNumberedListButton"><property name="minimumSize"><size><width>28</width><height>26</height></size></property><property name="maximumSize"><size><width>28</width><height>26</height></size></property><property name="focusPolicy"><enum>Qt::NoFocus</enum></property><property name="iconSize"><size><width>20</width><height>20</height></size></property><property name="toolTip"><string>Numbered list</string></property><property name="text"><string/></property></widget></item>
@@ -213,6 +220,8 @@
         </widget>
        </item>
       </layout>
+     </item>
+    </layout>
      </item>
     </layout>
    </item>

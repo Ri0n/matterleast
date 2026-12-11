@@ -837,7 +837,7 @@ if(TARGET matterleast-widgets)
 endif()
 
 if(TARGET matterleast-widgets)
-    add_executable(post-author-grouping-test PostAuthorGroupingTest.cpp)
+    add_executable(post-author-grouping-test PostAuthorGroupingTest.cpp "${CMAKE_SOURCE_DIR}/resource.qrc")
     target_link_libraries(post-author-grouping-test PRIVATE matterleast-widgets Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME post-author-grouping-test COMMAND post-author-grouping-test)
     set_tests_properties(post-author-grouping-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

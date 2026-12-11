@@ -76,6 +76,8 @@ Item {
     signal scheduledDeleteRequested()
     onFullTimestampChanged: fullTimestampVisible = false
     property bool pending: false
+    property int receipt: 0
+    property var receiptReaders: []
     property string delivery: pending ? qsTr("Sending…") : ""
     property bool failed: false
     signal retryRequested()
@@ -123,6 +125,8 @@ Item {
         text: footer.text
         font: footer.font
     }
+    readonly property real timestampWidth: Math.ceil(timestampMetrics.advanceWidth)
+        + (root.receipt > 0 ? footer.receiptWidth + 4 : 0)
     Rectangle {
         id: bubble
         readonly property real inset: 12
@@ -132,8 +136,9 @@ Item {
         width: Math.min(Math.max(0, root.width - root.avatarSize - root.avatarGap - 2 * root.sideMargin),
                         Math.max(88, Number(root.markdownProjection.naturalWidth || 0) + 2 * inset,
                                  (root.showAuthor ? Math.ceil(senderMetrics.advanceWidth) : 0)
-                                     + (root.edited ? editIndicator.width + (root.showAuthor ? 4 : 0) : 0) + 2 * inset,
-                                 root.hasPriority ? priorityLabel.implicitWidth + 2 * inset + 10 : 0,
+                                     + (root.edited ? editIndicator.width + (root.showAuthor ? 4 : 0) : 0)
+                                     + (root.hasPriority ? priorityLabel.width + (root.showAuthor || root.edited ? 4 : 0) : 0)
+                                     + 2 * inset,
                                  footerRow.implicitWidth + 2 * inset,
                                  root.quote.id || root.previews.length > 0 || root.forwarded.length > 0 ? 220 + 2 * inset : 0,
                                  root.attachments.length > 0 || root.structured.length > 0 || root.poll.options || root.ktalk.link || root.callAction.length > 0 ? 260 + 2 * inset : 0,
@@ -163,14 +168,15 @@ Item {
             spacing: 4
             Row {
                 width: parent.width
-                visible: root.showAuthor || root.edited
+                visible: root.showAuthor || root.edited || root.hasPriority
                 layoutDirection: root.showAuthor ? Qt.LeftToRight : Qt.RightToLeft
                 spacing: 4
                 Text {
                     id: senderName
                     visible: root.showAuthor
                     width: Math.min(implicitWidth, Math.max(0, parent.width
-                        - (root.edited ? editIndicator.width + parent.spacing : 0)))
+                        - (root.edited ? editIndicator.width + parent.spacing : 0)
+                        - (root.hasPriority ? priorityLabel.width + parent.spacing : 0)))
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.author
                     textFormat: Text.PlainText
@@ -198,19 +204,36 @@ Item {
                     Accessible.role: Accessible.StaticText
                     Accessible.name: qsTr("Edited")
                 }
-            }
-            Text {
-                id: priorityLabel
-                objectName: "messagePriorityLabel"
-                width: parent.width
-                visible: root.hasPriority
-                text: root.priority === "urgent" ? qsTr("Urgent") : qsTr("Important")
-                color: root.priority === "urgent"
-                    ? (MobileTheme.dark ? "#ff8585" : "#b42318") : MobileTheme.senderText
-                font.bold: true
-                font.pixelSize: Math.max(11, body.font.pixelSize - 2)
-                elide: Text.ElideRight
-                horizontalAlignment: root.outgoing ? Text.AlignRight : Text.AlignLeft
+                ToolButton {
+                    id: priorityLabel
+                    objectName: "messagePriorityLabel"
+                    visible: root.hasPriority
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.ceil(priorityGlyph.implicitWidth)
+                    height: priorityGlyph.implicitHeight
+                    padding: 0
+                    focusPolicy: Qt.NoFocus
+                    text: root.priority === "urgent" ? "!!" : "!"
+                    readonly property string description: root.priority === "urgent"
+                        ? qsTr("Urgent") : qsTr("Important")
+                    font.bold: true
+                    font.pixelSize: Math.max(11, body.font.pixelSize - 2)
+                    background: null
+                    contentItem: Text {
+                        id: priorityGlyph
+                        text: priorityLabel.text
+                        font: priorityLabel.font
+                        color: root.priority === "urgent"
+                            ? (MobileTheme.dark ? "#ff8585" : "#b42318") : MobileTheme.senderText
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    Accessible.name: description
+                    ToolTip.text: description
+                    ToolTip.visible: hovered || pressed
+                    ToolTip.delay: 400
+                    onClicked: ToolTip.show(description, 1500)
+                }
             }
             Text {
                 width: parent.width
@@ -542,7 +565,7 @@ Item {
                         + (root.reactionInteractive ? 1 : 0) + (root.scheduledDeleteAvailable ? 1 : 0) - 1) * gap
                 visible: hasActions || footer.visible
                 width: parent.width
-                implicitWidth: actionWidth + (footer.visible ? Math.ceil(timestampMetrics.advanceWidth) + (hasActions ? 6 : 0) : 0)
+                implicitWidth: actionWidth + (footer.visible ? root.timestampWidth + (hasActions ? 6 : 0) : 0)
                 implicitHeight: Math.max(reactionFlow.visible ? reactionFlow.implicitHeight : 0,
                                          footer.visible ? footer.implicitHeight : 0)
                 height: implicitHeight
@@ -668,10 +691,11 @@ Item {
                 ToolButton {
                     id: footer
                     objectName: "messageTimestamp"
-                    visible: root.timestamp.length > 0 || root.delivery.length > 0
+                    visible: root.timestamp.length > 0 || root.delivery.length > 0 || root.receipt > 0
                     anchors.right: parent.right
+                    anchors.rightMargin: root.receipt > 0 ? bubble.bottomInset - bubble.inset : 0
                     anchors.bottom: parent.bottom
-                    width: Math.min(Math.ceil(timestampMetrics.advanceWidth), Math.max(0, parent.width -
+                    width: Math.min(root.timestampWidth, Math.max(0, parent.width -
                         (footerRow.hasActions ? Math.min(parent.width * 0.6,
                             (root.threadAvailable ? threadButton.width + footerRow.gap : 0)
                             + (root.reactionInteractive ? addReactionButton.width : 0)
@@ -683,17 +707,61 @@ Item {
                     enabled: root.fullTimestamp.length > 0
                     text: (root.fullTimestampVisible && root.fullTimestamp.length ? root.fullTimestamp : root.timestamp)
                         + (root.delivery.length > 0 ? " · " + root.delivery : "")
-                    Accessible.name: root.fullTimestamp.length ? root.fullTimestamp : text
+                    // FontMetrics.capHeight is a C++ API name, not a QML
+                    // property. Use a flat capital's ink height on all Qt 6
+                    // versions (capitalHeight only exists since Qt 6.9).
+                    readonly property int receiptHeight: Math.max(7, Math.round(
+                        (receiptFontMetrics.xHeight + receiptFontMetrics.tightBoundingRect("H").height) / 2))
+                    readonly property int receiptWidth: Math.round(receiptHeight * 1.62)
+                    FontMetrics { id: receiptFontMetrics; font: footer.font }
+                    readonly property string receiptDescription: root.receiptReaders.length
+                        ? qsTr("Read by: %1").arg(root.receiptReaders.join(", "))
+                        : root.receipt === 2 ? qsTr("Conversation viewed by recipient")
+                        : root.receipt === 1 ? qsTr("Accepted by server") : ""
+                    Accessible.name: (root.fullTimestamp.length ? root.fullTimestamp : text)
+                        + (receiptDescription.length ? " · " + receiptDescription : "")
+                    ToolTip.visible: root.receipt > 0 && (hovered || pressed)
+                    ToolTip.text: receiptDescription
+                    ToolTip.delay: 400
                     font.pixelSize: Math.max(10, body.font.pixelSize * 0.8)
                     background: Rectangle { color: "transparent" }
-                    contentItem: Text {
-                        text: footer.text
-                        textFormat: Text.PlainText
-                        font: footer.font
-                        color: MobileTheme.secondaryText
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignBottom
-                        wrapMode: Text.Wrap
+                    contentItem: RowLayout {
+                        spacing: 4
+                        Text {
+                            Layout.fillWidth: true
+                            text: footer.text
+                            textFormat: Text.PlainText
+                            font: footer.font
+                            color: MobileTheme.secondaryText
+                            horizontalAlignment: Text.AlignRight
+                            verticalAlignment: Text.AlignBottom
+                            wrapMode: Text.Wrap
+                        }
+                        Item {
+                            visible: root.receipt > 0
+                            Layout.minimumWidth: footer.receiptWidth
+                            Layout.preferredWidth: footer.receiptWidth
+                            Layout.preferredHeight: footer.receiptHeight
+                            Layout.alignment: Qt.AlignRight | Qt.AlignBottom
+                            ToolButton {
+                                objectName: "messageReceiptIndicator"
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                width: root.receipt === 2 ? footer.receiptWidth : Math.round(footer.receiptHeight * 1.17)
+                                height: footer.receiptHeight
+                                padding: 0
+                                focusPolicy: Qt.NoFocus
+                                icon.source: root.receipt === 2 ? "qrc:/sidebar-icons/receipt-read.svg"
+                                    : "qrc:/sidebar-icons/receipt-sent.svg"
+                                icon.width: width
+                                icon.height: height
+                                icon.color: MobileAppearance.receiptColor(
+                                    root.receipt === 2 ? MobileTheme.senderText : MobileTheme.secondaryText,
+                                    bubble.color)
+                                background: Item {}
+                                onClicked: footer.clicked()
+                            }
+                        }
                     }
                     onClicked: {
                         if (root.scheduledTimestamp) root.timestampActivated()

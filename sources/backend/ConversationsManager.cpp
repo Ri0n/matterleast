@@ -17,6 +17,7 @@
 #include <QTimer>
 
 #include "backend/Backend.h"
+#include "backend/ReadReceiptService.h"
 #include "backend/DeletedUnreadPostPolicy.h"
 #include "backend/NetworkRequest.h"
 #include "backend/SidebarCategoryOrderPolicy.h"
@@ -1087,6 +1088,8 @@ void ConversationsManager::checkpointChannelRead(
                 if (backend) backend->markChannelAsViewed(*channel);
             }
         }
+        if (success && backend && !pending.fullReadRequested)
+            backend->readReceipts().notifyDirect(channelId);
         if (callback) {
             callback(success);
         }

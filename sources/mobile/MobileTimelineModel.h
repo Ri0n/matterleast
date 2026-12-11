@@ -19,6 +19,7 @@
 #include "long-list/VirtualListModel.h"
 
 namespace Mattermost {
+class ReadReceiptService;
 
 class Storage;
 
@@ -41,6 +42,7 @@ public:
     void setSource(AbstractPostSource* source, PostRepository* repository = nullptr,
                    const QString& loginUserId = {}, const Storage* storage = nullptr);
     void contentChanged();
+    void bindReadReceipts(ReadReceiptService* service);
     static QVariantMap postPayload(const BackendPost& post, const QString& loginUserId = {},
                                    const Storage* storage = nullptr);
     AbstractPostSource* source() const { return _source.data(); }
@@ -85,6 +87,8 @@ private:
     QPointer<PostRepository> _repository;
     QString _loginUserId;
     const Storage* _storage = nullptr;
+    QPointer<ReadReceiptService> _readReceipts;
+    QMetaObject::Connection _receiptConnection;
     std::map<QString, PostResidencyLease> _leases;
     quint64 _serverUnreadCount = 0;
     QString _firstUnreadId;

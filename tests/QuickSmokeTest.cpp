@@ -658,7 +658,8 @@ QuickLongList {
             if (!priorityLabel || priorityLabel->isVisible()
                 || !smokeBubble->setProperty("priority", QStringLiteral("important"))
                 || !priorityLabel->isVisible()
-                || priorityLabel->property("text").toString() != QStringLiteral("Important")) {
+                || priorityLabel->property("text").toString() != QStringLiteral("!")
+                || priorityLabel->property("description").toString() != QStringLiteral("Important")) {
                 qWarning("Important message marker smoke failed");
                 app.exit(1);
                 return;
@@ -666,7 +667,8 @@ QuickLongList {
             smokeBubble->setProperty("outgoing", true);
             smokeBubble->setProperty("priority", QStringLiteral("urgent"));
             if (!priorityLabel->isVisible()
-                || priorityLabel->property("text").toString() != QStringLiteral("Urgent")) {
+                || priorityLabel->property("text").toString() != QStringLiteral("!!")
+                || priorityLabel->property("description").toString() != QStringLiteral("Urgent")) {
                 qWarning("Outgoing urgent message marker smoke failed");
                 app.exit(1);
                 return;
@@ -678,6 +680,34 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            auto* receipt = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageReceiptIndicator"));
+            if (!receipt || receipt->isVisible()) {
+                qWarning("Message receipt must be hidden without an authoritative status");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("outgoing", true);
+            smokeBubble->setProperty("receipt", 1);
+            if (!receipt->isVisible() || !(receipt->width() > 0) || !(receipt->height() >= 7)
+                || !(QQmlProperty::read(receipt, QStringLiteral("icon.width")).toInt() > 0)
+                || !(QQmlProperty::read(receipt, QStringLiteral("icon.height")).toInt() >= 7)
+                || !QQmlProperty::read(receipt, QStringLiteral("icon.source")).toUrl().path().endsWith("/receipt-sent.svg")
+                || QQmlProperty::read(stamp, QStringLiteral("anchors.rightMargin")).toReal() != -5) {
+                qWarning("Sent receipt smoke failed");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("receipt", 2);
+            if (!receipt->isVisible() || !(receipt->width() > 0) || !(receipt->height() >= 7)
+                || !(QQmlProperty::read(receipt, QStringLiteral("icon.width")).toInt() > 0)
+                || !(QQmlProperty::read(receipt, QStringLiteral("icon.height")).toInt() >= 7)
+                || !QQmlProperty::read(receipt, QStringLiteral("icon.source")).toUrl().path().endsWith("/receipt-read.svg")) {
+                qWarning("Read receipt smoke failed");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("receipt", 0);
+            smokeBubble->setProperty("outgoing", false);
             smokeBubble->setProperty("replyCount", 0);
             smokeBubble->setProperty("reactions", QVariantList{});
             if (!thread->isVisible() || !thread->property("text").toString().isEmpty()
@@ -1661,7 +1691,8 @@ QuickLongList {
             account->drafts().updateDraft(QStringLiteral("smoke-one"), {}, {}, {});
             // Repeater owns its delegates independently of their visual parent.
             auto* priorityAction = findVisual(chatItem, QStringLiteral("messagePriorityAction"));
-            auto* priorityPopup = chatPage->findChild<QObject*>(QStringLiteral("messagePriorityPopup"));
+            // The popup belongs to the application shell, not the loaded chat page.
+            auto* priorityPopup = window->findChild<QObject*>(QStringLiteral("messagePriorityPopup"));
             const bool priorityAccepted = controller.setComposerPriority(firstContext, QStringLiteral("urgent"), true, true);
             if (!priorityAction || !priorityPopup || priorityAction->isEnabled()
                 || priorityAccepted || !controller.composerPriority().value("value").toString().isEmpty()) {

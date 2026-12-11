@@ -12,6 +12,7 @@
 #include <QScopeGuard>
 
 #include "Settings.h"
+#include "graphics/AppearancePalette.h"
 #include "options/MLOptions.h"
 #include "backend/Backend.h"
 #include "backend/Storage.h"
@@ -431,6 +432,24 @@ private slots:
         QCOMPARE(buttons.at(0)->text(), QStringLiteral("Short answer"));
     }
 
+    void receiptColorsContrastWithBubbleSurfaces()
+    {
+        for (const auto& scheme : {"default", "twilight", "nordic", "forest",
+                                   "lagoon", "sandstone", "lavender", "light"}) {
+            const auto palette = AppearancePalette::forScheme(QString::fromLatin1(scheme));
+            for (const auto& background : {palette.window, palette.chat.incoming, palette.chat.outgoing}) {
+                for (const auto& preferred : {palette.link, palette.text, palette.muted}) {
+                    const auto color = AppearancePalette::receiptColor(preferred, background);
+                    QVERIFY(AppearancePalette::contrastRatio(color, background) >= 4.5);
+                    QCOMPARE(color.alpha(), 255);
+                }
+            }
+        }
+        const auto twilight = AppearancePalette::forScheme(QStringLiteral("twilight"));
+        QCOMPARE(AppearancePalette::receiptColor(twilight.link, twilight.chat.outgoing), twilight.link);
+        QVERIFY(AppearancePalette::receiptColor(twilight.accent, twilight.chat.outgoing) != twilight.accent);
+    }
+
     void desktopChatThemePreservesExistingMessage()
     {
         auto* option = MLOptions::instance()->optionObject<QString>(
@@ -458,14 +477,34 @@ private slots:
         auto* inBody = incoming.findChild<QWidget*>(QStringLiteral("postBody"));
         QVERIFY(outBody && inBody);
         QVERIFY(outgoing.authorRunContinuation());
+        auto* receipt = outgoing.findChild<QLabel*>(QStringLiteral("postReceiptIndicator"));
+        auto* header = outgoing.findChild<QHBoxLayout*>(QStringLiteral("horizontalLayout"));
+        QVERIFY(receipt && header);
+        QCOMPARE(receipt->property("receiptState").toInt(), 1);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        QVERIFY(!receipt->pixmap().isNull());
+#else
+        QVERIFY(!receipt->pixmap(Qt::ReturnByValue).isNull());
+#endif
+        QVERIFY(!receipt->isHidden());
+        QCOMPARE(receipt->parentWidget(), &outgoing);
+        QCOMPARE(header->indexOf(receipt), -1);
+        QVERIFY(!incoming.findChild<QLabel*>(QStringLiteral("postReceiptIndicator")));
 
         option->setValue(QStringLiteral("bubble"));
         QVERIFY(!outgoing.authorRunContinuation());
+        QCOMPARE(receipt->parentWidget(), outBody);
+        QCOMPARE(header->indexOf(receipt), -1);
+        QVERIFY(receipt->alignment().testFlag(Qt::AlignRight));
+        QVERIFY(outBody->layout()->contentsMargins().right() >=
+            outBody->layout()->contentsMargins().bottom() + receipt->width());
         QCOMPARE(outgoing.findChild<QWidget*>(QStringLiteral("postBody")), outBody);
         QCOMPARE(incoming.findChild<QWidget*>(QStringLiteral("postBody")), inBody);
 
         option->setValue(QStringLiteral("modern"));
         QVERIFY(outgoing.authorRunContinuation());
+        QCOMPARE(receipt->parentWidget(), &outgoing);
+        QCOMPARE(header->indexOf(receipt), -1);
         QCOMPARE(outgoing.findChild<QWidget*>(QStringLiteral("postBody")), outBody);
         QCOMPARE(incoming.findChild<QWidget*>(QStringLiteral("postBody")), inBody);
         QCOMPARE(outBody->maximumWidth(), QWIDGETSIZE_MAX);
