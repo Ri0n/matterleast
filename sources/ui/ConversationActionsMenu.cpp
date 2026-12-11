@@ -207,8 +207,9 @@ QString ConversationActionsMenu::channelWebUrl(Backend& backend,
 
 void ConversationActionsMenu::populate(
     QMenu& menu, Account& account, const QString& channelId,
-    const QString& teamId, QWidget* dialogParent, bool thread)
+    const QString& teamId, QWidget* dialogParent, const QString& rootId)
 {
+    const bool thread = !rootId.isEmpty();
     auto* session = account.backend();
     if (!session) return;
     Backend& backend = *session;
@@ -265,28 +266,26 @@ void ConversationActionsMenu::populate(
             }
         }
     });
+    const auto destinationLink = [backendPtr, activeChannel, resolveTeam, rootId] {
+        const auto* channel = activeChannel();
+        return channel ? ConversationReference::destinationWebUrl(
+            *backendPtr, *channel, resolveTeam(), rootId) : QString();
+    };
     QAction* copyLink = addAction(
         menu, QStringLiteral("copyConversationLinkAction"),
-        QObject::tr("Copy link to chat"), QStringLiteral(":/icons/link"),
-        [backendPtr, activeChannel, resolveTeam] {
-        if (const BackendChannel* channel = activeChannel()) {
-            const QString link =
-                ConversationActionsMenu::channelWebUrl(
-                    *backendPtr, *channel, resolveTeam());
-            if (!link.isEmpty()) {
-                QApplication::clipboard()->setText(link);
-            }
-        }
+        thread ? QObject::tr("Copy link to thread") : QObject::tr("Copy link to chat"),
+        QStringLiteral(":/icons/link"), [destinationLink] {
+        const QString link = destinationLink();
+        if (!link.isEmpty())
+            QApplication::clipboard()->setText(link);
     });
     QObject::connect(&menu, &QMenu::aboutToShow, &menu,
-                     [copyReference, copyLink, activeChannel, backendPtr, resolveTeam] {
+                     [copyReference, copyLink, activeChannel, backendPtr, destinationLink] {
         const BackendChannel* channel = activeChannel();
         const QString reference = channel
             ? ConversationReference::copyText(*backendPtr, *channel) : QString();
         copyReference->setVisible(!reference.isEmpty());
-        copyLink->setEnabled(channel
-            && !ConversationActionsMenu::channelWebUrl(
-                *backendPtr, *channel, resolveTeam()).isEmpty());
+        copyLink->setEnabled(!destinationLink().isEmpty());
     });
 
     if (thread) {

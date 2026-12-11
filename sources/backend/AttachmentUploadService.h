@@ -36,6 +36,8 @@ struct AttachmentUpload
     qint64 bytesSent = 0;
     qint64 bytesTotal = 0;
     int progressPercent = -1;
+    qint64 sourceSize = -1;
+    QDateTime sourceModified;
     AttachmentUploadState state = AttachmentUploadState::Uploading;
     quint64 generation = 0;
     int batchHolds = 0;
@@ -59,6 +61,9 @@ public:
     // App-generated local files have a durable location, independent of
     // the lifetime of a particular editor or transport.
     static QString newClipboardFilePath();
+    // Store oversized pasted text in the same durable attachment store as
+    // imported documents. Empty result means no file was admitted.
+    static QString storePastedText(const QString& text, QString& error);
     // Copy a picker-provided local file (including Qt's Android content
     // file engine) to an app-owned path, preserving the visible filename.
     // May block on provider I/O; call off the GUI thread.

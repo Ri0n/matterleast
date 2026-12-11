@@ -36,6 +36,7 @@ public:
     bool ownsStorage(const Storage& value) const { return &storage == &value; }
 
     QVector<DraftEntry> drafts();
+    int draftCount();
     bool findDraft(const QString& channelId, const QString& rootId,
                    DraftEntry& draft);
     bool findDraftByKey(const QString& key, DraftEntry& draft);

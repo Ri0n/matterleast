@@ -9,6 +9,7 @@ ColumnLayout {
     objectName: "inlineAudioPlayer"
     required property var file
     property var service: null
+    property string uploadLabel: ""
     property var session: null
     property bool localSelected: false
     readonly property bool selected: session ? session.activePlayer === root : localSelected
@@ -72,19 +73,30 @@ ColumnLayout {
         elide: Text.ElideMiddle
         color: MobileTheme.primaryText
     }
-    MediaTransportControls {
+    RowLayout {
         Layout.fillWidth: true
-        compact: true
-        knownDuration: root.cachedDuration
-        knownPosition: root.resumePosition
-        playback: playerLoader.item ? playerLoader.item.playback : null
-        loading: root.selected && (!playerLoader.item
-            || (!playerLoader.item.transfer.error.length
-                && !String(playerLoader.item.transfer.source).length))
-        requestable: root.playable
-        saveAvailable: root.playable
-        onPlayRequested: root.requestPlay()
-        onSaveRequested: root.saveRequested()
+        MediaTransportControls {
+            Layout.fillWidth: true
+            compact: true
+            knownDuration: root.cachedDuration
+            knownPosition: root.resumePosition
+            playback: playerLoader.item ? playerLoader.item.playback : null
+            loading: root.selected && (!playerLoader.item
+                || (!playerLoader.item.transfer.error.length
+                    && !String(playerLoader.item.transfer.source).length))
+            requestable: root.playable
+            saveAvailable: root.playable
+            onPlayRequested: root.requestPlay()
+            onSaveRequested: root.saveRequested()
+        }
+        Label {
+            visible: text.length > 0
+            text: root.uploadLabel
+            Layout.maximumWidth: root.width / 3
+            elide: Text.ElideRight
+            color: MobileTheme.secondaryText
+            font.pixelSize: 12
+        }
     }
     Label {
         Layout.fillWidth: true

@@ -18,6 +18,7 @@
 #include "backend/AttachmentService.h"
 #include "backend/CustomEmojiService.h"
 #include "backend/emoji/EmojiInfo.h"
+#include "backend/emoji/ClassicSmiley.h"
 #include "reactions/ReactionUsageTracker.h"
 #include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
@@ -521,7 +522,8 @@ void MobileController::copyChannelLink()
 {
     if (!canSend())
         return;
-    const auto link = ConversationReference::webUrl(*_account->backend(), *_channel, _composerTeamContext);
+    const auto link = ConversationReference::destinationWebUrl(
+        *_account->backend(), *_channel, _composerTeamContext, _rootId);
     if (!link.isEmpty())
         QGuiApplication::clipboard()->setText(link);
 }
@@ -545,8 +547,8 @@ QVariantMap MobileController::conversationMenuState() const
     const auto* state = _account->conversations().teamState(team);
     const auto* category = state ? state->categoryForChannel(channelId()) : nullptr;
     return {{"context", postActionContext()}, {"direct", direct}, {"group", group}, {"teamChannel", teamChannel},
-        {"copyLink", canSend() && !ConversationReference::webUrl(*_account->backend(),
-            *_channel, team).isEmpty()},
+        {"copyLink", canSend() && !ConversationReference::destinationWebUrl(*_account->backend(),
+            *_channel, team, _rootId).isEmpty()},
         {"favorite", !thread && !favoriteTeamContext().isEmpty()},
         {"isFavorite", !thread && !favoriteTeamContext().isEmpty()
             && _account->conversations().isChannelFavorite(*_channel, favoriteTeamContext())},
@@ -2425,7 +2427,10 @@ bool MobileController::removeSavedEntry(const QString& key)
 
 void MobileController::setQueueMode(int mode)
 {
-    if (mode < 0 || mode > 2 || _queueMode == mode)
+    // Old navigation snapshots may still contain the retired Attention mode.
+    if (mode == 2)
+        mode = 1;
+    if (mode < 0 || mode > 1 || _queueMode == mode)
         return;
     if (_pendingNavigation.kind == NavigationTarget::Queue)
         cancelPendingNavigation();
@@ -2461,18 +2466,12 @@ void MobileController::refreshQueue()
     const auto unread = _account
         ? _queueSources.projectUnread(_unreadFilters, {}, nullptr, _queueMode == 1)
         : SidebarQueueSources::Projection{};
-    const auto attention = _account
-        ? _queueSources.projectAttention({}, nullptr, _queueMode == 2)
-        : SidebarQueueSources::Projection{};
-    if (_unreadQueueCount != unread.count || _attentionQueueCount != attention.count) {
+    if (_unreadQueueCount != unread.count) {
         _unreadQueueCount = unread.count;
-        _attentionQueueCount = attention.count;
         emit queueCountsChanged();
     }
     if (_queueMode == 1)
         _queueSources.reconcile(unread);
-    else if (_queueMode == 2)
-        _queueSources.reconcile(attention);
     else
         _queueSources.reconcile({});
 }
@@ -2491,12 +2490,14 @@ void MobileController::activateQueueEntry(const QString& account, const QString&
     if (!_visibleAccountIds.contains(account) || !_queueMode || channel.isEmpty())
         return;
     bool present = false;
+    bool unread = false;
     for (int i = 0; i < _queueModel.rowCount(); ++i) {
         const auto index = _queueModel.index(i, 0);
         if (index.data(SidebarItem::AccountIdRole).toString() == account
             && index.data(SidebarItem::ChannelIdRole).toString() == channel
             && index.data(SidebarItem::ThreadIdRole).toString() == thread) {
             present = true;
+            unread = index.data(SidebarItem::UnreadRole).toBool();
             break;
         }
     }
@@ -2509,6 +2510,11 @@ void MobileController::activateQueueEntry(const QString& account, const QString&
     if (!bindVisibleAccount(account))
         return;
     const auto* modelEntry = _account->following().findEntry(channel, thread);
+    if (!modelEntry && thread.isEmpty() && !unread) {
+        cancelPendingNavigation();
+        _account->navigation().openChannel(channel);
+        return;
+    }
     FollowingModel::Entry entry;
     if (modelEntry)
         entry = *modelEntry;
@@ -2811,6 +2817,71 @@ QString MobileController::composerEmoji(const QString& name, const QString& cont
         || !_account->emojiRegistry().resolveByName(name))
         return {};
     return QStringLiteral(" :%1: ").arg(name);
+}
+
+
+QVariantMap MobileController::composerClassicSmiley(const QString& text, int cursor,
+                                                   const QString& context) const
+{
+    if (!_channel || context != composerContext() || cursor <= 0 || cursor > text.size()
+        || !MLOptions::instance()->value<bool>(EMOJI_CONVERT_CLASSIC, EMOJI_CONVERT_CLASSIC_DEFAULT))
+        return {};
+    const auto match = ClassicSmiley::typed(text, cursor, text.at(cursor - 1));
+    if (!match.valid())
+        return {};
+    const auto emoji = EmojiInfo::resolveBuiltInByName(match.name);
+    if (!emoji || emoji->unicodeString.isEmpty() || emoji->unicodeString.contains(QLatin1String("<img")))
+        return {};
+    return {{QStringLiteral("start"), match.start}, {QStringLiteral("end"), match.start + match.length},
+            {QStringLiteral("glyph"), emoji->unicodeString}, {QStringLiteral("name"), match.name},
+            {QStringLiteral("alias"), text.mid(match.start, match.length)}};
+}
+
+QVariantMap MobileController::composerClassicLoad(const QString& markdown) const
+{
+    QVariantList marks;
+    QString visible;
+    int copied = 0;
+    if (MLOptions::instance()->value<bool>(
+            EMOJI_CONVERT_CLASSIC, EMOJI_CONVERT_CLASSIC_DEFAULT)) {
+        for (const auto& match : ClassicSmiley::shortcodes(markdown)) {
+            const auto emoji = EmojiInfo::resolveBuiltInByName(match.name);
+            if (!emoji || emoji->unicodeString.isEmpty()
+                || emoji->unicodeString.contains(QLatin1String("<img")))
+                continue;
+            visible += markdown.mid(copied, match.start - copied);
+            marks.append(QVariantMap{{QStringLiteral("start"), int(visible.size())},
+                {QStringLiteral("glyph"), emoji->unicodeString}, {QStringLiteral("name"), match.name}});
+            visible += emoji->unicodeString;
+            copied = match.start + match.length;
+        }
+    }
+    visible += markdown.mid(copied);
+    return {{QStringLiteral("text"), visible}, {QStringLiteral("marks"), marks}};
+}
+
+QString MobileController::composerClassicWireText(const QString& text, const QVariantList& marks) const
+{
+    QString result;
+    int copied = 0;
+    for (const auto& value : marks) {
+        const auto mark = value.toMap();
+        const int start = mark.value(QStringLiteral("start")).toInt();
+        const QString glyph = mark.value(QStringLiteral("glyph")).toString();
+        const QString name = mark.value(QStringLiteral("name")).toString();
+        if (start < copied || glyph.isEmpty() || start > text.size()
+            || glyph.size() > text.size() - start || text.mid(start, glyph.size()) != glyph)
+            continue;
+        const auto emoji = EmojiInfo::resolveBuiltInByName(name);
+        if (!emoji || emoji->unicodeString != glyph
+            || ClassicSmiley::protectedContext(text, start))
+            continue;
+        result += text.mid(copied, start - copied);
+        result += QStringLiteral(":%1:").arg(name);
+        copied = start + int(glyph.size());
+    }
+    result += text.mid(copied);
+    return result;
 }
 
 QVariantMap MobileController::formatComposer(const QString& text, int start, int end,

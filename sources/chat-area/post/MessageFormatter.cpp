@@ -18,6 +18,9 @@
 #include <QTextFormat>
 
 #include "backend/emoji/EmojiInfo.h"
+#include "backend/emoji/ClassicSmiley.h"
+#include "Settings.h"
+#include "options/MLOptions.h"
 #include "backend/emoji/EmojiRegistry.h"
 
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
@@ -573,8 +576,27 @@ void restoreQt5InlineCodeFont(QTextDocument& document, const QString& markdown,
     codeFont.setFontFixedPitch(true);
     codeFont.setBackground(background);
 
-    int searchFrom = 0;
+    // Use a second parse with unique placeholders inside code spans to
+    // recover their actual positions. Searching for the code text itself
+    // can accidentally style identical prose that precedes the span.
+    QString prefix = QStringLiteral("MLInlineCodeMarker");
+    while (markdown.contains(prefix) || plain.contains(prefix))
+        prefix += QLatin1Char('X');
+    struct Span {
+        int start;
+        int length;
+        QString content;
+        QString marker;
+    };
+    QVector<Span> spans;
     for (int i = 0; i < markdown.size();) {
+        if (i == 0 || markdown.at(i - 1) == QLatin1Char('\n')) {
+            const int fenceEnd = fencedBlockEnd(markdown, i);
+            if (fenceEnd != -1) {
+                i = fenceEnd;
+                continue;
+            }
+        }
         if (markdown.at(i) == QLatin1Char('\\')
             && i + 1 < markdown.size()) {
             i += 2;
@@ -629,18 +651,39 @@ void restoreQt5InlineCodeFont(QTextDocument& document, const QString& markdown,
             && !content.trimmed().isEmpty()) {
             content = content.mid(1, content.size() - 2);
         }
-        if (!content.isEmpty()) {
-            const int start = plain.indexOf(content, searchFrom);
-            if (start >= 0) {
-                QTextCursor cursor(&document);
-                cursor.setPosition(start);
-                cursor.setPosition(start + content.size(), QTextCursor::KeepAnchor);
-                // Preserve the foreground and other character formatting.
-                cursor.mergeCharFormat(codeFont);
-                searchFrom = start + content.size();
-            }
-        }
+        if (!content.isEmpty())
+            spans.push_back({i, closing - i, content,
+                             prefix + QString::number(spans.size()) + QLatin1Char('Z')});
         i = closing + tickCount;
+    }
+    if (spans.isEmpty())
+        return;
+    QString marked = markdown;
+    for (auto it = spans.crbegin(); it != spans.crend(); ++it)
+        marked.replace(it->start, it->length, it->marker);
+    QTextDocument probe;
+    QTextDocument::MarkdownFeatures features(QTextDocument::MarkdownDialectGitHub);
+    features.setFlag(QTextDocument::MarkdownNoHTML);
+    probe.setMarkdown(preserveUserLineBreaks(marked), features);
+    QString reconstructed = probe.toPlainText();
+    QVector<QPair<int, int>> ranges;
+    int searchFrom = 0;
+    for (const auto& span : spans) {
+        const int start = reconstructed.indexOf(span.marker, searchFrom);
+        if (start < 0)
+            return;
+        reconstructed.replace(start, span.marker.size(), span.content);
+        ranges.push_back({start, span.content.size()});
+        searchFrom = start + span.content.size();
+    }
+    // A malformed or ambiguous Markdown span must not format unrelated text.
+    if (reconstructed != plain)
+        return;
+    for (const auto& range : ranges) {
+        QTextCursor cursor(&document);
+        cursor.setPosition(range.first);
+        cursor.setPosition(range.first + range.second, QTextCursor::KeepAnchor);
+        cursor.mergeCharFormat(codeFont);
     }
 }
 #endif
@@ -772,10 +815,16 @@ bool customEmojiImageFormat(const Emoji& emoji, QTextImageFormat& imageFormat)
     return true;
 }
 
-void replaceEmojisInDocument(QTextDocument& document, EmojiRegistry* registry)
+void replaceEmojisInDocument(QTextDocument& document, EmojiRegistry* registry,
+                             const QString& source)
 {
     static const QRegularExpression emojiExpression(QStringLiteral(R"(:([^:\s]+):)"));
     QList<EmojiReplacement> replacements;
+    const bool renderClassic = MLOptions::instance()->optionObject<bool>(
+        EMOJI_RENDER_CLASSIC, EMOJI_RENDER_CLASSIC_DEFAULT)->value().toBool();
+    // Markdown consumes backslash escapes; avoid interpreting escaped
+    // emoticons until the raw-to-rendered position mapping is available.
+    const bool allowClassic = renderClassic && !source.contains(QLatin1Char('\\'));
 
     for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
         const auto format = block.blockFormat();
@@ -783,6 +832,7 @@ void replaceEmojisInDocument(QTextDocument& document, EmojiRegistry* registry)
             || format.hasProperty(QTextFormat::BlockCodeLanguage))
             continue;
         const QString blockText = block.text();
+        const int firstReplacement = int(replacements.size());
         QRegularExpressionMatchIterator matches = emojiExpression.globalMatch(blockText);
         while (matches.hasNext()) {
             const QRegularExpressionMatch match = matches.next();
@@ -802,6 +852,29 @@ void replaceEmojisInDocument(QTextDocument& document, EmojiRegistry* registry)
                 *emoji,
                 match.captured(0),
             });
+        }
+        if (!allowClassic)
+            continue;
+        const int namedEnd = int(replacements.size());
+        for (const auto& match : ClassicSmiley::matches(blockText)) {
+            const int position = block.position() + match.start;
+            if (rangeAlreadyFormattedAsLinkOrCode(document, position, match.length))
+                continue;
+            bool overlaps = false;
+            for (int i = firstReplacement; i < namedEnd; ++i) {
+                const auto& replacement = replacements.at(i);
+                if (replacement.position < position + match.length
+                    && position < replacement.position + replacement.length) {
+                    overlaps = true;
+                    break;
+                }
+            }
+            if (overlaps)
+                continue;
+            const auto emoji = EmojiInfo::resolveBuiltInByName(match.name);
+            if (emoji)
+                replacements.push_back({position, match.length, *emoji,
+                    blockText.mid(match.start, match.length)});
         }
     }
 
@@ -1060,7 +1133,7 @@ void buildMarkdownDocument(QTextDocument& document, const QString& text,
 
     // Emoji are applied after Markdown parsing. Custom emoji are inserted as
     // QTextImageFormat objects, so enabling raw user HTML is unnecessary.
-    replaceEmojisInDocument(document, registry);
+    replaceEmojisInDocument(document, registry, text);
     applyUnicodeEmojiToolTips(document);
     separateLargeImages(document);
     applyLinkToolTips(document);

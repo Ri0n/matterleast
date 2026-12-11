@@ -29,6 +29,7 @@ public:
         QVector<Row> rows;
         uint32_t count = 0;
         bool attentionMode = false;
+        uint32_t attentionCount = 0;
     };
 
     SidebarQueueSources(QObject* parent, SidebarTreeModel& model,

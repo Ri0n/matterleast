@@ -98,7 +98,8 @@ public:
     bool lockNavigationToPost(const QString& postId,
                               Alignment alignment = Alignment::Center,
                               int quietPeriodMs = 2000,
-                              std::optional<SemanticViewportBookmark> semanticBookmark = std::nullopt);
+                              std::optional<SemanticViewportBookmark> semanticBookmark = std::nullopt,
+                              bool markUnreadEntry = false);
     void clearNavigationLock();
 
     /** Composer up-arrow action; no QListWidgetItem leaks through this API. */
@@ -138,6 +139,8 @@ private:
     bool navigateToUnreadEdge();
     void finalizeUnreadEdgeTarget();
     void reconcileUnreadTarget(bool remapped = false);
+    void setUnreadBoundaryPost(const QString& postId);
+    void captureUnreadEntryBoundary();
     void queueReadProgress(const BackendPost& post, int index);
     void flushReadProgress();
     void applyAuthorRunPresentation(int index, PostWidget& widget);
@@ -179,6 +182,9 @@ private:
 
     QString navigationPostId;
     QString pendingHighlightPostId;
+    QString unreadBoundaryPostId_;
+    QString unreadNavigationTarget_;
+    bool unreadBoundaryEntryPending_ = true;
     int navigationLogicalIndex = -1;
     Alignment navigationAlignment = Alignment::Center;
     std::optional<SemanticViewportBookmark> _navigationSemanticBookmark;

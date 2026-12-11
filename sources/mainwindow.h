@@ -42,7 +42,6 @@ class QToolButton;
 
 namespace Mattermost {
 
-class AttentionList;
 class ChatArea;
 class Backend;
 class BackendChannel;
@@ -186,7 +185,6 @@ private:
 #endif
 	QToolButton*						unreadFilterButton = nullptr;
 	ChannelQuickList*					recentChannels = nullptr;
-	AttentionList*						attentionList = nullptr;
     QPointer<PostCollectionView>         searchMessagesPage;
 	QString								retainedUnreadFilterChannelId;
     quint64                             semanticNavigationGeneration = 0;

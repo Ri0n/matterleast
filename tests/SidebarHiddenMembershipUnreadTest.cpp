@@ -363,6 +363,12 @@ private slots:
         QCOMPARE(countRows(attention, SidebarItem::Thread), 1);
         QCOMPARE(countRows(unread, SidebarItem::Channel), 1);
         QCOMPARE(countRows(unread, SidebarItem::Thread), 1);
+        QCOMPARE(unread.topLevelItem(0)->data(SidebarItem::KindRole).toInt(),
+                 int(SidebarItem::Thread));
+        unread.setUnreadFilters({false, false, false});
+        QCOMPARE(countRows(unread, SidebarItem::Thread), 1);
+        QCOMPARE(countRows(unread, SidebarItem::Channel), 0);
+        unread.setUnreadFilters({true, true, false});
 
         // Once the mention is acknowledged, no mention-specific Attention
         // entry remains, but a separate unread channel post still exists.
@@ -451,6 +457,40 @@ private slots:
         sidebar.markChannelViewedLocally(*channel);
         QVERIFY(!sidebar.isChannelUnread(*channel));
         QCOMPARE(countRows(false), 0);
+    }
+
+    void readDirectConversationsStaySortedByLastMessage()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("fixture"));
+        auto& [manager, account, session, backend] = fixture;
+        QVERIFY(makeChannel(backend));
+        auto& storage = backend.getStorage();
+        auto* older = storage.addGroupChannel(QJsonObject{
+            {"id", "older-group"}, {"type", "G"}, {"name", "older"},
+            {"display_name", "Older"}, {"last_post_at", 1000}});
+        auto* newer = storage.addGroupChannel(QJsonObject{
+            {"id", "newer-group"}, {"type", "G"}, {"name", "newer"},
+            {"display_name", "Newer"}, {"last_post_at", 2000}});
+        QVERIFY(older && newer);
+        auto& sidebar = account.conversations();
+        sidebar.markChannelViewedLocally(*older);
+        sidebar.markChannelViewedLocally(*newer);
+
+        ChannelQuickList unread;
+        unread.initialize(account);
+        auto rowFor = [&unread](const QString& id) {
+            for (int i = 0; i < unread.topLevelItemCount(); ++i) {
+                if (unread.topLevelItem(i)->data(SidebarItem::ChannelIdRole).toString() == id)
+                    return i;
+            }
+            return -1;
+        };
+        QVERIFY(rowFor(newer->id) >= 0);
+        QVERIFY(rowFor(older->id) > rowFor(newer->id));
+        QVERIFY(!unread.topLevelItem(rowFor(newer->id))->data(SidebarItem::UnreadRole).toBool());
+        unread.releaseSelectionRetention();
+        unread.refresh();
+        QVERIFY(rowFor(older->id) > rowFor(newer->id));
     }
 
     void meaningfulSystemChangeIsNotSuppressed()

@@ -105,6 +105,11 @@ SidebarTreeNode* sidebarPersonalRow(SidebarTreeNode& team)
     return findVirtualChild(&team, SidebarItem::PersonalDestination);
 }
 
+SidebarTreeNode* sidebarDraftsRow(SidebarTreeNode& team)
+{
+    return findVirtualChild(&team, SidebarItem::DraftsDestination);
+}
+
 SidebarTreeNode* insertSidebarChannel(SidebarTreeNode& parent, const QString& accountId,
                                       const QString& teamId, const QString& channelId,
                                       const SidebarChannelData& data)
@@ -157,6 +162,8 @@ SidebarTeamReconcileResult reconcileSidebarTeam(
                 & ~(Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled | Qt::ItemIsEditable));
         }
         row->setText(input.destinationLabels.value(destination));
+        if (destination == SidebarItem::DraftsDestination)
+            row->setData(SidebarItem::DraftCountRole, input.draftCount);
         if (destination == SidebarItem::PersonalDestination) {
             row->setData(SidebarItem::ChannelTypeRole, input.personalChannelType);
             row->setData(SidebarItem::ChannelIdRole, input.personalChannelId);

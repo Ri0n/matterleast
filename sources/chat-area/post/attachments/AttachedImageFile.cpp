@@ -34,6 +34,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QImage>
+#include <QImageReader>
 #include <QLayout>
 #include <QMouseEvent>
 #include <QPainter>
@@ -208,6 +209,29 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
     // SVG filter graphs were the source of the old multi-second GUI stalls.
     if (isSvg) {
         showPreviewFallback();
+        return;
+    }
+    const auto localPath = attachments.localFilePath(fileId);
+    if (!localPath.isEmpty()) {
+        // Keep disk I/O and image decoding off the GUI thread; ask the decoder
+        // for a bounded inline raster rather than allocating the full image.
+        showPreviewFallback(false);
+        QThreadPool::globalInstance()->start(QRunnable::create([localPath, self, maxSize = QSize(1920, 1920)] {
+            QImageReader reader(localPath);
+            reader.setDecideFormatFromContent(true);
+            if (reader.format().toLower().startsWith("svg"))
+                return; // Preserve the server-side SVG rasterization boundary.
+            reader.setAutoTransform(true);
+            const QSize size = reader.size();
+            if (size.isValid() && (size.width() > maxSize.width() || size.height() > maxSize.height()))
+                reader.setScaledSize(size.scaled(maxSize, Qt::KeepAspectRatio));
+            const auto image = reader.read();
+            if (auto* app = QCoreApplication::instance())
+                QMetaObject::invokeMethod(app, [self, image] {
+                    if (self && !image.isNull())
+                        self->setPreviewPixmap(QPixmap::fromImage(image));
+                }, Qt::QueuedConnection);
+        }));
         return;
     }
     const auto requestPreview = [this, self, requestThumbnailFallback] {

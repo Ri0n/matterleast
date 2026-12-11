@@ -146,6 +146,36 @@ QString AttachmentUploadService::newClipboardFilePath()
         + QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".png"));
 }
 
+QString AttachmentUploadService::storePastedText(const QString& text, QString& error)
+{
+    error.clear();
+    const QString root = localAttachmentDirectory(ImportedDirectory);
+    const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    if (root.isEmpty() || QFileInfo(root).isSymLink()
+        || !QDir().mkpath(root) || !QDir(root).mkdir(id)) {
+        error = tr("Could not create local attachment storage");
+        return {};
+    }
+    const QString directory = QDir(root).filePath(id);
+    const QString path = QDir(directory).filePath(QStringLiteral("pasted-text.txt"));
+    bool stored = false;
+    {
+        QSaveFile output(path);
+        const auto utf8 = text.toUtf8();
+        if (output.open(QIODevice::WriteOnly)
+            && output.write(utf8) == utf8.size() && output.commit()) {
+            stored = true;
+        } else {
+            error = output.errorString();
+        }
+    }
+    if (!stored) {
+        QDir().rmdir(directory);
+        return {};
+    }
+    return path;
+}
+
 QString AttachmentUploadService::importLocalFile(const QString& source, QString& error,
                                                 const std::function<bool()>& keepGoing)
 {
@@ -478,6 +508,9 @@ void AttachmentUploadService::start(const QString& uploadId)
     it->progressPercent = -1;
     const quint64 generation = it->generation = ++nextGeneration;
     const QString path = it->path;
+    const QFileInfo sourceInfo(path);
+    it->sourceSize = sourceInfo.isFile() ? sourceInfo.size() : -1;
+    it->sourceModified = sourceInfo.lastModified();
     qCInfo(lcUploadTrace).nospace()
         << "ATTACHMENT_UPLOAD_START id=" << uploadId
         << " generation=" << generation
@@ -504,9 +537,9 @@ void AttachmentUploadService::start(const QString& uploadId)
             current->state = fileId.isEmpty()
                 ? AttachmentUploadState::Failed
                 : AttachmentUploadState::Ready;
-            if (current->state == AttachmentUploadState::Ready
-                && current->bytesTotal > 0) {
-                current->bytesSent = current->bytesTotal;
+            if (current->state == AttachmentUploadState::Ready) {
+                if (current->bytesTotal > 0)
+                    current->bytesSent = current->bytesTotal;
                 current->progressPercent = 100;
             }
             if (current->state == AttachmentUploadState::Ready) {

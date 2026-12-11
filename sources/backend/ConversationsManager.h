@@ -17,6 +17,7 @@
 #include <QVector>
 
 #include "backend/ChannelActivityTracker.h"
+#include "backend/PostLengthPolicy.h"
 #include "backend/SidebarTeamState.h"
 #include "backend/HTTPConnector.h"
 
@@ -126,6 +127,7 @@ public:
     void retrieveChannelMemberships(std::function<void()> callback = {});
     void retrieveChannelPreferences(std::function<void()> callback = {});
     void retrieveClientConfig(std::function<void()> callback = {});
+    int maxPostSize() const { return maxPostSize_; }
     void setChannelMuted(BackendChannel& channel, bool muted,
                          std::function<void(bool)> callback = {});
 
@@ -229,6 +231,7 @@ private:
     bool preferencesLoading = false;
     bool preferencesLoaded = false;
 
+    int maxPostSize_ = PostLengthPolicy::FallbackMaxPostSize;
     QString collapsedThreadsConfig;
     bool hasCollapsedThreadsPreference = false;
     bool collapsedThreadsPreference = false;

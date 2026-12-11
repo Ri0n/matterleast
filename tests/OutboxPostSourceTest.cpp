@@ -158,6 +158,9 @@ private slots:
             PendingPostService::stateText(
                 PendingPostState::Uploading, 0, 0, QString()),
             QStringLiteral("Uploading attachment…"));
+        QCOMPARE(PendingPostService::stateText(
+            PendingPostState::Uploading, 0, 0, QString(), 100),
+            QStringLiteral("Waiting for server…"));
     }
 
     void sharedComposerDraftIdentityAndTransientQuote()
@@ -835,6 +838,13 @@ private slots:
                  QStringLiteral("/tmp/example.png"));
         QCOMPARE(pending->attachments.first().fileId,
                  QStringLiteral("file-id"));
+        QVERIFY(pending->snapshot);
+        QCOMPARE(pending->snapshot->files.size(), size_t(1));
+        QCOMPARE(pending->snapshot->files.front().name, QStringLiteral("example.png"));
+        QCOMPARE(pending->snapshot->files.front().mimeType, QStringLiteral("image/png"));
+        QCOMPARE(pending->snapshot->files.front().id,
+                 PendingPostService::attachmentPresentationId(*pending, 0));
+        QVERIFY(pending->snapshot->files.front().id != attachment.fileId);
 
         QVERIFY(service.cancel(pendingId));
     }

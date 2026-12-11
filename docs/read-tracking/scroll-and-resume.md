@@ -152,3 +152,22 @@ A confirmed manual-unread marker is committed in FollowingModel (session-generat
 ### Shared unread-edge shortcut
 
 Widgets and Quick share `UnreadEdgeShortcut`: observing the actual lower edge of the first unread authoritative post arms the next arrow click to jump to the live edge. An upward scroll or a reset of read observation clears the shortcut. A blocked manual-unread gate prevents skipping the boundary. Quick distinguishes viewport-originated upward movement from model-originated geometry corrections and retains its existing authoritative lower-edge read acknowledgement, including at the live edge. Repeated clicks on an unmeasured row do not consume it. Covered by the existing MobileTimelineTest; CI and device confirmation pending.
+
+### Desktop unread entry boundary
+
+On entering a visible timeline, ChatLogWidget snapshots the first unread
+authoritative post ID before visibility can advance the read cursor. Explicit
+unread entry navigation can establish the same boundary before positioning.
+A full-width Unread line replaces the navigation flash on that row. It stays
+at that ID while reading and survives virtualization. Hiding the timeline
+(e.g. switching tabs) or replacing the source clears the presentation
+boundary; re-entry snapshots the then-current unread state, leaving the line
+absent when nothing is unread. For this snapshot the account's newer local
+read-through cursor takes precedence over a stale unread count while server
+acknowledgement is outstanding. Window activation alone does not reset it.
+The unread edge arrow may establish a boundary when none exists. A different
+permalink still uses the ordinary navigation highlight. The separator belongs to the
+outer PostWidget layout after the date header and before the message body;
+it is not a source row and does not alter read acknowledgement, indices, or
+server requests. A Modern author run starts anew at the marker. Desktop only;
+Quick parity and device acceptance remain follow-up work.

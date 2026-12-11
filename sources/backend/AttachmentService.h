@@ -49,6 +49,8 @@ public:
     // Only user-owned destinations are recorded; missing/modified files are
     // rejected at lookup, and entries are scoped to this account.
     void rememberLocalFile(const QString& fileId, const QString& path);
+    static bool isLocalOnlyFileId(const QString& fileId)
+    { return fileId.startsWith(QLatin1String("local-pending-")); }
     // preferredPath is used when a media decoder reopens an earlier saved
     // location after another copy of the same attachment was saved.
     QString localFilePath(const QString& fileId, qint64 expectedSize = -1,

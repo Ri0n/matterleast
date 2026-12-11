@@ -27,7 +27,6 @@
 #include "backend/ChannelUnreadPostSelection.h"
 #include "LoginResponsePolicy.h"
 
-#include <iostream>
 #include <memory>
 #include <utility>
 #include <limits>
@@ -899,8 +898,6 @@ void Backend::retrieveUser (const QString & userID, std::function<void(const Bac
 
 		LOG_DEBUG ("retrieveUser reply");
 
-		QString jsonString = doc.toJson(QJsonDocument::Indented);
-		//std::cout << "get users reply: " << statusCode.toInt() << std::endl;
 
 		BackendUser *user = storage.addUser (doc.object());
 		callback (*user);
@@ -1041,9 +1038,6 @@ void Backend::retrieveTotalUsersCount (std::function<void(uint32_t)> callback)
 
 		LOG_DEBUG ("getTotalUsersCount reply");
 
-		QString jsonString = doc.toJson(QJsonDocument::Indented);
-		std::cout << jsonString.toStdString() << std::endl;
-
 		storage.totalUsersCount = doc.object().value("total_users_count").toInt();
 		callback (storage.totalUsersCount);
 	}));
@@ -1073,10 +1067,6 @@ void Backend::retrieveAllUsers ()
 
 			LOG_DEBUG ("retrieveAllUsers reply");
 
-#if 0
-			QString jsonString = doc.toJson(QJsonDocument::Indented);
-			std::cout << jsonString.toStdString() << std::endl;
-#endif
 
 			QVector<QString> userIds;
 			userIds.reserve (usersPerPage);
@@ -1092,15 +1082,6 @@ void Backend::retrieveAllUsers ()
 			LOG_DEBUG ("Page " << page << " (" << *obtainedPages << " of " << totalPages
 			           << "): users count: " << doc.array().size()
 			           << " (total: " << storage.users.size() << ")");
-		#if 0
-			for (auto& user: users) {
-				std::cout << user.id.toStdString() << " "
-						<< user.first_name.toStdString() <<	" "
-						<< user.last_name.toStdString() <<	" "
-						<< user.username.toStdString() <<	" "
-						<< std::endl;
-			}
-		#endif
 
 			++*obtainedPages;
 			if (*obtainedPages == totalPages) {
@@ -1162,11 +1143,7 @@ void Backend::retrieveAllPublicTeams ()
     LOG_DEBUG ("retrieveOwnTeams request");
 
     httpConnector.get (request, HttpResponseCallback ([] (const QJsonDocument& doc) {
-    	LOG_DEBUG ("retrieveAllPublicTeams reply");
-#if 1
-		QString jsonString = doc.toJson(QJsonDocument::Indented);
-		std::cout << jsonString.toStdString() << std::endl;
-#endif
+        LOG_DEBUG ("retrieveAllPublicTeams reply: " << doc.array().size() << " teams");
     }));
 }
 
@@ -1178,10 +1155,7 @@ void Backend::retrieveTeam (QString teamID)
 
     httpConnector.get (request, HttpResponseCallback ([this] (const QJsonDocument& doc) {
 
-#if 1
-		QString jsonString = doc.toJson(QJsonDocument::Indented);
-		std::cout << "get team reply: " <<  jsonString.toStdString() << std::endl;
-#endif
+        LOG_DEBUG ("retrieveTeam reply");
 
 		auto object = doc.object();
 		BackendTeam *team = storage.addTeam (doc.object());
@@ -1392,10 +1366,6 @@ void Backend::retrieveTeamMembers (BackendTeam& team, int page)
 
 	httpConnector.get(request, HttpResponseCallback ([this, &team, page] (const QJsonDocument& doc) {
 
-#if 0
-		QString jsonString = doc.toJson(QJsonDocument::Indented);
-		std::cout << "retrieveTeamMembers reply: " <<  jsonString.toStdString() << std::endl;
-#endif
 		auto root = doc.array();
 		for (const auto &itemRef: std::as_const(root)) {
 			team.addMember (storage, itemRef.toObject());
@@ -1424,10 +1394,6 @@ void Backend::retrieveTeamMember (BackendTeam& team, const BackendUser& user)
 
 	httpConnector.get (request, HttpResponseCallback ([this, &team, &user, trackedEntry](const QJsonDocument& doc) {
 
-#if 0
-		QString jsonString = doc.toJson(QJsonDocument::Indented);
-		std::cout << "retrieveTeamMember reply: " <<  jsonString.toStdString() << std::endl;
-#endif
 		team.addMember (storage, doc.object());
 		requestTracker.eraseEntry (trackedEntry);
 		emit (team.onUserAdded (user));
@@ -1610,10 +1576,6 @@ void Backend::retrieveChannelPosts (BackendChannel& channel, int page, int perPa
 
 		//LOG_DEBUG ("retrieveChannelPosts reply for " << channel.display_name << " (" << channel.id << ")");
 
-#if 0
-		QString jsonString = doc.toJson(QJsonDocument::Indented);
-		std::cout << jsonString.toStdString() << std::endl;
-#endif
 
 		QJsonObject root = doc.object();
 		channel.addPosts (root.value("order").toArray(), root.value("posts").toObject());
@@ -1659,10 +1621,6 @@ void Backend::retrieveChannelOlderPosts (BackendChannel& channel, int perPage)
 
 		LOG_DEBUG ("retrieveChannelOlderPosts reply for " << channel.display_name << " (" << channel.id << ") - since " << channel.posts.front()->id);
 
-#if 0
-		QString jsonString = doc.toJson(QJsonDocument::Indented);
-		std::cout << jsonString.toStdString() << std::endl;
-#endif
 
 		QJsonObject root = doc.object();
 		channel.prependPosts (root.value("order").toArray(), root.value("posts").toObject());
@@ -1721,10 +1679,6 @@ void Backend::retrieveChannelMember (BackendChannel& channel, const BackendUser&
 
 	httpConnector.get (request, HttpResponseCallback ([this, &channel, &user, trackedEntry](const QJsonDocument& doc) {
 
-#if 0
-		QString jsonString = doc.toJson(QJsonDocument::Indented);
-		std::cout << "retrieveChannelMember reply: " <<  jsonString.toStdString() << std::endl;
-#endif
 		channel.addMember (storage, doc.object());
 		requestTracker.eraseEntry (trackedEntry);
 		emit (channel.onUserAdded (user));
@@ -1778,8 +1732,7 @@ void Backend::editChannelProperties (BackendChannel& channel, const BackendChann
 		{"header", newProperties.header},
 	};
 
-	QString jsonString = QJsonDocument(json).toJson(QJsonDocument::Indented);
-	std::cout << jsonString.toStdString() << std::endl;
+    LOG_DEBUG ("editChannelProperties request");
 
 	QByteArray data (QJsonDocument (json).toJson(QJsonDocument::Compact));
 
@@ -1787,11 +1740,6 @@ void Backend::editChannelProperties (BackendChannel& channel, const BackendChann
 	request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
 
 	httpConnector.put (request, data, HttpResponseCallback ([](QVariant, QByteArray) {
-#if 0
-	QJsonDocument doc = QJsonDocument::fromJson(data);
-	QString jsonString = doc.toJson(QJsonDocument::Indented);
-	std::cout << "editChannelProperties" << jsonString.toStdString() << std::endl;
-#endif
 
 	}));
 }
@@ -2464,12 +2412,6 @@ void Backend::addUserToTeam (const BackendTeam& team, const QString& userID)
 	NetworkRequest request (_networkSession, "teams/" + team.id + "/members");
 
 	httpConnector.post (request, json, HttpResponseCallback ([](QVariant, QByteArray) {
-#if 0
-		QJsonDocument doc = QJsonDocument::fromJson(data);
-
-		QString jsonString = doc.toJson(QJsonDocument::Indented);
-		std::cout << jsonString.toStdString() << std::endl;
-#endif
 
 	}));
 }

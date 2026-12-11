@@ -289,6 +289,9 @@ void ChatLogWidget::setSource(AbstractPostSource* sourceInstance)
     cancelMessageSelection();
     // A reused list must not accept a late completion from its old source.
     _attentionFlashLifetime = std::make_unique<AttentionFlashLifetime>();
+    unreadBoundaryPostId_.clear();
+    unreadNavigationTarget_.clear();
+    unreadBoundaryEntryPending_ = true;
     manualUnreadGate_.clear();
     manualUnreadTail_ = false;
     unreadEdgeShortcut_.reset();
@@ -579,6 +582,12 @@ void ChatLogWidget::highlightPost(const QString& postId)
     if (!postSource || postId.isEmpty()) {
         return;
     }
+    if (postId == unreadNavigationTarget_) {
+        // A fixed unread boundary replaces the transient navigation flash.
+        if (pendingHighlightPostId == postId)
+            pendingHighlightPostId.clear();
+        return;
+    }
 
     const int index = postSource->indexOfPost(postId);
     if (index >= 0 && !postSource->isAuthoritativeRow(index)) {
@@ -673,6 +682,16 @@ void ChatLogWidget::refreshReadState()
 
 bool ChatLogWidget::event(QEvent* event)
 {
+    // Tab/page changes hide the actual timeline, including retained thread
+    // views whose source is not detached. Window activation alone is not a
+    // new entry, nor is a spontaneous window-system hide (e.g. minimize).
+    if (event->type() == QEvent::Hide && !event->spontaneous()) {
+        unreadBoundaryEntryPending_ = true;
+        unreadNavigationTarget_.clear();
+        setUnreadBoundaryPost({});
+    } else if (event->type() == QEvent::Show && !event->spontaneous()) {
+        scheduleReadCursorUpdate();
+    }
     if (event->type() == OverlayScrollToEndEvent::eventType()
         && navigateToUnreadEdge()) {
         event->accept();
@@ -765,7 +784,11 @@ void ChatLogWidget::finalizeUnreadEdgeTarget()
         || !postSource->isAuthoritativeRow(index)) {
         return;
     }
-    const Alignment alignment = widget->height() > viewport()->height()
+    if (unreadBoundaryPostId_.isEmpty()) {
+        unreadBoundaryEntryPending_ = false;
+        setUnreadBoundaryPost(post->id);
+    }
+    const Alignment alignment = widget->sizeHint().height() > viewport()->height()
         ? Alignment::Top : Alignment::Bottom;
     if (lockNavigationToPost(post->id, alignment, 0)) {
         pendingUnreadIndex_ = -1;
@@ -794,7 +817,8 @@ void ChatLogWidget::reconcileUnreadTarget(bool remapped)
 bool ChatLogWidget::lockNavigationToPost(const QString& postId,
                                          Alignment alignment,
                                          int quietPeriodMs,
-                                         std::optional<SemanticViewportBookmark> semanticBookmark)
+                                         std::optional<SemanticViewportBookmark> semanticBookmark,
+                                         bool markUnreadEntry)
 {
     if (!postSource || postId.isEmpty()) {
         clearNavigationLock();
@@ -823,6 +847,15 @@ bool ChatLogWidget::lockNavigationToPost(const QString& postId,
     navigationQuietPeriodMs = std::max(0, quietPeriodMs);
     navigationLockPending = true;
     navigationRecenterPending = false;
+    unreadNavigationTarget_.clear();
+    if (markUnreadEntry && postSource->isAuthoritativeRow(index)) {
+        if (unreadBoundaryEntryPending_ && index == firstUnreadEdgeIndex()) {
+            unreadBoundaryEntryPending_ = false;
+            setUnreadBoundaryPost(postId);
+        }
+        if (postId == unreadBoundaryPostId_)
+            unreadNavigationTarget_ = postId;
+    }
 
     // First move the correct logical identity into the materialization window.
     // At this point its height may still be the generic 96px estimate. The real
@@ -898,6 +931,56 @@ void ChatLogWidget::scheduleNavigationFinalize()
     });
 }
 
+void ChatLogWidget::captureUnreadEntryBoundary()
+{
+    if (!unreadBoundaryEntryPending_ || !isVisible() || !postSource
+        || !following_ || !conversations_ || !chatArea)
+        return;
+    // A retained/reopened timeline can have a newer semantic read-through
+    // cursor in Following than this particular viewport. In particular, CRT
+    // unread counts may still reflect the old server snapshot until the
+    // read acknowledgement completes. Do not reconstruct a false boundary
+    // from that count alone.
+    const auto* entry = following_->findEntry(
+        chatArea->getChannel().id, chatArea->isThread ? chatArea->root_id : QString());
+    QString readThrough = observedReadPostId_;
+    if (entry && entry->hasLocalProgress()
+        && (entry->readThroughCreateAt > observedReadAt_
+            || (entry->readThroughCreateAt == observedReadAt_
+                && entry->readThroughPostId > observedReadPostId_)
+            || readThrough.isEmpty())) {
+        readThrough = entry->readThroughPostId;
+    }
+    const auto count = postSource->unreadCountAfter(unreadEdgeCount(), readThrough);
+    if (!count) {
+        unreadBoundaryEntryPending_ = false;
+        return;
+    }
+    const int index = postSource->firstUnreadIndex(
+        count, readThrough, entry ? entry->firstUnreadPostId : QString());
+    if (index < 0 || !postSource->isAuthoritativeRow(index))
+        return;
+    const auto postId = postSource->postIdAt(index);
+    if (postId.isEmpty())
+        return; // Wait for the authoritative identity, not a provisional slot.
+    unreadBoundaryEntryPending_ = false;
+    setUnreadBoundaryPost(postId);
+}
+
+void ChatLogWidget::setUnreadBoundaryPost(const QString& postId)
+{
+    if (unreadBoundaryPostId_ == postId)
+        return;
+    const auto previous = unreadBoundaryPostId_;
+    unreadBoundaryPostId_ = postId;
+    // Only the old/new boundary rows need a geometry update. Offscreen
+    // rows recover the marker from the semantic ID on materialization.
+    for (const auto& id : {previous, postId}) {
+        if (auto* widget = findPost(id))
+            applyAuthorRunPresentation(postSource->indexOfPost(id), *widget);
+    }
+}
+
 void ChatLogWidget::applyAuthorRunPresentation(int index, PostWidget& widget)
 {
     const BackendPost* previous = postSource ? postSource->previousAvailablePost(index) : nullptr;
@@ -907,8 +990,12 @@ void ChatLogWidget::applyAuthorRunPresentation(int index, PostWidget& widget)
         boundary = PostDateBoundaryPresentation::boundaryDate(widget.post, previous, index == 0);
     }
     widget.setDayBoundary(boundary);
+    const bool unreadBoundary = postSource && !unreadBoundaryPostId_.isEmpty()
+        && widget.post.id == unreadBoundaryPostId_ && postSource->isAuthoritativeRow(index);
+    widget.setUnreadBoundary(unreadBoundary);
     const auto* current = previous ? postSource->postAt(index) : nullptr;
-    widget.setAuthorRunContinuation(current && PostAuthorRunPolicy::continues(*previous, *current));
+    widget.setAuthorRunContinuation(!unreadBoundary && current
+        && PostAuthorRunPolicy::continues(*previous, *current));
 }
 
 void ChatLogWidget::refreshMaterializedAuthorRuns()
@@ -954,6 +1041,9 @@ void ChatLogWidget::scheduleReadCursorUpdate()
 
 void ChatLogWidget::updateReadCursorFromVisibility()
 {
+    // Snapshot the entry boundary before visibility can consume its unread
+    // state. This also covers a reopened thread retaining its old source.
+    captureUnreadEntryBoundary();
     if (!following_ || !conversations_ || !chatArea || !postSource || !chatArea->isVisible()
         || !chatArea->isActiveWindow()
         || !chatArea->property("sessionBookmark").toString().isEmpty()) {
@@ -1490,6 +1580,7 @@ void ChatLogWidget::applyPendingPresentation(PostWidget& widget, const PendingPo
         return;
     const QString pendingId = pending.pendingPostId;
     const QPointer<PendingPostService> service = outbox_;
+    widget.setPendingAttachmentLabels(service->attachmentUploadLabels(pending));
     widget.setPendingDeliveryPresentation(
         PendingPostService::stateText(pending.state, pending.attemptCount,
             pending.interveningPostCount, pending.failureText,

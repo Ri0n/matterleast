@@ -67,7 +67,8 @@ void ApplicationStartup::start()
         if (accounts().empty()) {
             if (result == MigrationManager::Result::Unavailable)
                 emit migrationFailed(MigrationError::Unavailable);
-            // No implicit login; an empty catalog is a usable application state.
+            else
+                emit firstAccountRequired();
             return;
         }
         // Restore all accounts in the active profile, not only the visible view.

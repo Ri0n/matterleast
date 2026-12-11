@@ -2,10 +2,15 @@
 
 
 #include "channel-tree/ChannelTree.h"
+#include "channel-tree/ChannelIcons.h"
+#include <QApplication>
+#include <QImage>
+#include <QScopeGuard>
 #include "channel-tree/ChannelItemDelegate.h"
 #include "backend/Backend.h"
 #include "AccountTestSession.h"
 #include "backend/ConversationsManager.h"
+#include "backend/DraftService.h"
 #include <QJsonObject>
 #include <QMenu>
 #include <QTimer>
@@ -15,6 +20,7 @@
 #include "backend/types/BackendTeam.h"
 #include "backend/types/BackendUser.h"
 #include "channel-tree/SidebarItem.h"
+#include "channel-tree/SidebarTeamReconcile.h"
 
 using namespace Mattermost;
 
@@ -37,6 +43,82 @@ class ChannelTreeAccountIdentityTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void draftCountUpdatesEveryTeamOfTheOwningAccount()
+    {
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("draft-counter"));
+        auto session = AccountTestSession::create(account);
+        account.storage()->addUser({{"id", "self"}, {"username", "self"}}, true);
+        SidebarChannelSources sources;
+        SidebarTreeModel model;
+        sources.bindActivity(model);
+        QVERIFY(sources.attach(account, *session));
+
+        auto makeTeam = [&](const QString& id) {
+            auto* team = model.rootNode()->appendChild();
+            team->setData(SidebarItem::KindRole, SidebarItem::Team);
+            team->setData(SidebarItem::AccountIdRole, account.id());
+            team->setData(SidebarItem::IdRole, id);
+            team->setData(SidebarItem::TeamIdRole, id);
+            sources.reconcileTeam(account.id(), *team, {}, false, nullptr, {});
+            return sidebarDraftsRow(*team);
+        };
+        auto* first = makeTeam(QStringLiteral("one"));
+        auto* second = makeTeam(QStringLiteral("two"));
+        QVERIFY(first && second);
+        auto& drafts = account.drafts();
+        const auto channel = QStringLiteral("draft-counter-channel");
+        const auto thread = QStringLiteral("draft-counter-thread");
+        drafts.removeDraft(channel, {});
+        drafts.removeDraft(channel, thread);
+        const int baseline = drafts.draftCount();
+        const auto verify = [&](int count) {
+            QCOMPARE(first->data(SidebarItem::DraftCountRole).toInt(), count);
+            QCOMPARE(second->data(SidebarItem::DraftCountRole).toInt(), count);
+        };
+        verify(baseline);
+        drafts.updateDraft(channel, {}, QStringLiteral("draft"), {});
+        verify(baseline + 1);
+        drafts.updateDraft(channel, {}, QStringLiteral("edited draft"), {});
+        verify(baseline + 1);
+        drafts.updateDraft(channel, thread, {}, {}, {QStringLiteral("/attachment.txt")});
+        verify(baseline + 2);
+        drafts.removeDraft(channel, {});
+        verify(baseline + 1);
+        drafts.removeDraft(channel, thread);
+        verify(baseline);
+    }
+
+    void publicAndGroupIconsUsePaletteNotSystemTheme()
+    {
+        const auto old = QApplication::palette();
+        const auto restore = qScopeGuard([&] { QApplication::setPalette(old); });
+        for (const QColor& foreground : {QColor("#202020"), QColor("#eeeeee")}) {
+            auto palette = old;
+            palette.setColor(QPalette::Text, foreground);
+            QApplication::setPalette(palette);
+            const auto group = ChannelIcons::conversation(BackendChannel::groupChannel);
+            const auto channel = ChannelIcons::conversation(BackendChannel::publicChannel);
+            const auto image = group.pixmap(24, 24).toImage();
+            QVERIFY(!image.isNull());
+            QCOMPARE(image, channel.pixmap(24, 24).toImage());
+            int ink = 0;
+            for (int y = 0; y < image.height(); ++y) {
+                for (int x = 0; x < image.width(); ++x) {
+                    const auto pixel = image.pixelColor(x, y);
+                    if (pixel.alpha() < 200)
+                        continue;
+                    ++ink;
+                    QVERIFY(qAbs(pixel.red() - foreground.red()) <= 2);
+                    QVERIFY(qAbs(pixel.green() - foreground.green()) <= 2);
+                    QVERIFY(qAbs(pixel.blue() - foreground.blue()) <= 2);
+                }
+            }
+            QVERIFY(ink > 10);
+            QCOMPARE(image.pixelColor(0, 0).alpha(), 0);
+        }
+    }
+
     void categoryDelegatePreservesAccountForMenuAndAction()
     {
         ChannelTree tree;

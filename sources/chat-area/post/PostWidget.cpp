@@ -418,22 +418,11 @@ PostWidget::PostWidget(Account& account,
     if (presentationMode_ == PresentationMode::Pending) {
         pendingDeliveryIndicator_ = new BusyIndicatorWidget(this);
         pendingDeliveryIndicator_->setObjectName(QStringLiteral("pendingDeliveryIndicator"));
-        pendingDeliveryIndicator_->setFixedSize(
-            12, ReactionChipStyle::chipHeight(chatFont_));
         pendingDeliveryIndicator_->setToolTip(tr("Sending"));
         pendingDeliveryIndicator_->setAccessibleName(tr("Message is sending"));
-
-        // Use the same right-side utility slot that authoritative root posts
-        // use for ThreadSummaryWidget. A pending post has no server post ID yet,
-        // so it cannot expose the thread action itself, but delivery state
-        // belongs in that utility area rather than expanding the author name.
-        ui->time->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
-        ui->horizontalLayout->insertStretch(1, 1);
-        ui->horizontalLayout->insertWidget(
-            2, pendingDeliveryIndicator_, 0, Qt::AlignVCenter);
-        const int indicatorTimeGap =
-            ui->time->fontMetrics().averageCharWidth();
-        ui->horizontalLayout->insertSpacing(3, indicatorTimeGap);
+        ui->postBody->installEventFilter(this);
+        updateReceiptIndicator();
+        pendingDeliveryIndicator_->setAnimating(true);
     }
 
     updateAuthorNameColor(ui->authorName, post.isOwnPost(), palette());
@@ -993,9 +982,8 @@ void PostWidget::paintEvent(QPaintEvent* event)
     selected.setAlpha(34);
     QPainter painter(this);
     QRect selectedArea = rect();
-    // The date divider is not part of the selected message chrome.
-    if (dayBoundaryWidget_ && !dayBoundaryWidget_->isHidden())
-        selectedArea.setTop(dayBoundaryWidget_->sizeHint().height());
+    // Separators are not part of the selected message chrome.
+    selectedArea.setTop(presentationHeaderHeight());
     painter.fillRect(selectedArea, selected);
 }
 
@@ -1276,25 +1264,6 @@ void PostWidget::setAuthorRunContinuation(bool continuation)
 
     authorRunContinuation_ = continuation;
 
-    if (pendingDeliveryIndicator_) {
-        // A continuation has no author header, but the sending spinner used
-        // to keep that header layout one chip-height tall. On confirmation
-        // the authoritative continuation has no spinner and text jumped up.
-        // Keep the pending indicator visible as an overlay, not a layout row.
-        if (continuation && !_pendingIndicatorOverlay) {
-            ui->horizontalLayout->removeWidget(pendingDeliveryIndicator_);
-            pendingDeliveryIndicator_->setParent(this);
-            _pendingIndicatorOverlay = true;
-            pendingDeliveryIndicator_->show();
-        } else if (!continuation && _pendingIndicatorOverlay) {
-            ui->horizontalLayout->insertWidget(
-                2, pendingDeliveryIndicator_, 0, Qt::AlignVCenter);
-            _pendingIndicatorOverlay = false;
-            pendingDeliveryIndicator_->show();
-        }
-    }
-
-
     // Keep the avatar gutter width stable so body text never jumps horizontally,
     // but collapse all repeated author-header height for continuation rows.
     ui->authorAvatar->setFixedHeight(continuation ? 0 : 48);
@@ -1368,6 +1337,55 @@ void PostWidget::setDayBoundary(const QDate& day)
 
     dayBoundaryLabel_->setText(PostDateBoundaryPresentation::label(day));
     dayBoundaryWidget_->setVisible(day.isValid());
+    ui->postRootLayout->invalidate();
+    positionHoverActions();
+    updateGeometry();
+    emit dimensionsChanged();
+}
+
+int PostWidget::presentationHeaderHeight() const
+{
+    int height = 0;
+    for (auto* divider : {dayBoundaryWidget_, unreadBoundaryWidget_}) {
+        if (divider && !divider->isHidden())
+            height += divider->sizeHint().height();
+    }
+    return height;
+}
+
+void PostWidget::setUnreadBoundary(bool visible)
+{
+    if (!unreadBoundaryWidget_ && !visible)
+        return;
+    if (unreadBoundaryWidget_ && visible == !unreadBoundaryWidget_->isHidden())
+        return;
+    if (!unreadBoundaryWidget_) {
+        unreadBoundaryWidget_ = new QWidget(this);
+        unreadBoundaryWidget_->setObjectName(QStringLiteral("postUnreadBoundary"));
+        auto* layout = new QHBoxLayout(unreadBoundaryWidget_);
+        layout->setContentsMargins(12, 6, 12, 6);
+        layout->setSpacing(10);
+        const auto addRule = [&] {
+            auto* rule = new QWidget(unreadBoundaryWidget_);
+            rule->setFixedHeight(1);
+            rule->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+            rule->setBackgroundRole(QPalette::Link);
+            rule->setAutoFillBackground(true);
+            layout->addWidget(rule, 1);
+        };
+        addRule();
+        unreadBoundaryLabel_ = new QLabel(tr("Unread"), unreadBoundaryWidget_);
+        unreadBoundaryLabel_->setObjectName(QStringLiteral("postUnreadBoundaryLabel"));
+        unreadBoundaryLabel_->setFont(chatFont_);
+        unreadBoundaryLabel_->setForegroundRole(QPalette::Link);
+        unreadBoundaryLabel_->setAlignment(Qt::AlignCenter);
+        layout->addWidget(unreadBoundaryLabel_);
+        addRule();
+        // The date (if any) precedes the unread line; both are outside
+        // the body and are measured as part of the existing semantic row.
+        ui->postRootLayout->insertWidget(dayBoundaryWidget_ ? 1 : 0, unreadBoundaryWidget_);
+    }
+    unreadBoundaryWidget_->setVisible(visible);
     ui->postRootLayout->invalidate();
     positionHoverActions();
     updateGeometry();
@@ -1563,14 +1581,56 @@ void PostWidget::updatePriorityIndicator()
 
 void PostWidget::updateReceiptIndicator()
 {
-    if (presentationMode_ != PresentationMode::Interactive || !post.isOwnPost()
-        || !ReadReceiptService::eligible(post)) {
-        if (receiptIndicator_) receiptIndicator_->hide();
-        if (bubbleTheme_ && ui->verticalLayout->contentsMargins().right() != 10) {
-            ui->verticalLayout->setContentsMargins(10, 6, 10, 6);
+    const QFontMetrics metrics(ui->time->font());
+    const int markHeight = qMax(7, qRound((metrics.xHeight() + metrics.capHeight()) / 2.0));
+    const int readWidth = qRound(markHeight * 1.62);
+    const auto reserveBubbleSlot = [this](int width) {
+        const int padding = width ? qMax(10, 6 + width + 4) : 10;
+        if (bubbleTheme_ && ui->verticalLayout->contentsMargins().right() != padding) {
+            ui->verticalLayout->setContentsMargins(10, 6, padding, 6);
             updateGeometry();
             emit dimensionsChanged();
         }
+    };
+    if (presentationMode_ == PresentationMode::Pending) {
+        if (!pendingDeliveryIndicator_)
+            return;
+        auto* indicator = pendingDeliveryIndicator_;
+        auto* header = ui->horizontalLayout;
+        const bool inHeader = !bubbleTheme_ && !authorRunContinuation_;
+        if (!inHeader && pendingHeaderStretch_) {
+            header->removeWidget(indicator);
+            header->removeItem(pendingHeaderStretch_);
+            delete pendingHeaderStretch_;
+            pendingHeaderStretch_ = nullptr;
+            header->removeItem(pendingHeaderGap_);
+            delete pendingHeaderGap_;
+            pendingHeaderGap_ = nullptr;
+        }
+        auto* parent = bubbleTheme_ || inHeader ? ui->postBody : this;
+        if (indicator->parentWidget() != parent) {
+            indicator->setParent(parent);
+            indicator->setVisible(indicator->isAnimating());
+        }
+        if (inHeader && !pendingHeaderStretch_) {
+            header->insertStretch(1, 1);
+            pendingHeaderStretch_ = header->itemAt(1)->spacerItem();
+            header->insertWidget(2, indicator, 0, Qt::AlignVCenter);
+            header->insertSpacing(3, ui->time->fontMetrics().averageCharWidth());
+            pendingHeaderGap_ = header->itemAt(3)->spacerItem();
+        }
+        // Pending and confirmed Bubble posts reserve the very same
+        // double-check slot, including when a failed spinner is hidden.
+        indicator->setFixedSize(bubbleTheme_ ? QSize(readWidth, markHeight)
+                                            : QSize(12, ReactionChipStyle::chipHeight(chatFont_)));
+        reserveBubbleSlot(readWidth);
+        updateContinuationChrome(hoverActionsWanted_);
+        return;
+    }
+    if (presentationMode_ != PresentationMode::Interactive || !post.isOwnPost()
+        || !ReadReceiptService::eligible(post)) {
+        if (receiptIndicator_) receiptIndicator_->hide();
+        reserveBubbleSlot(0);
         updateContinuationChrome(hoverActionsWanted_);
         return;
     }
@@ -1615,9 +1675,6 @@ void PostWidget::updateReceiptIndicator()
     receiptIndicator_->setPalette(colors);
     // Psi's native DeliveryIndicator geometry, shared as SVG with Quick.
     // Keep the full double-check slot stable when the receipt changes.
-    const QFontMetrics metrics(ui->time->font());
-    const int markHeight = qMax(7, qRound((metrics.xHeight() + metrics.capHeight()) / 2.0));
-    const int readWidth = qRound(markHeight * 1.62);
     const int markWidth = state == 2 ? readWidth : qRound(markHeight * 1.17);
     auto pixmap = SvgRasterCache::instance().raster(
         state == 2 ? QStringLiteral(":/icons/receipt-read") : QStringLiteral(":/icons/receipt-sent"),
@@ -1630,30 +1687,22 @@ void PostWidget::updateReceiptIndicator()
     receiptIndicator_->setPixmap(pixmap);
     receiptIndicator_->setFixedSize(readWidth, markHeight);
     receiptIndicator_->show();
-    if (bubbleTheme_) {
-        const int rightPadding = qMax(10, 6 + receiptIndicator_->width() + 4);
-        if (ui->verticalLayout->contentsMargins().right() != rightPadding) {
-            ui->verticalLayout->setContentsMargins(10, 6, rightPadding, 6);
-            updateGeometry();
-            emit dimensionsChanged();
-        }
-    }
+    reserveBubbleSlot(readWidth);
     updateContinuationChrome(hoverActionsWanted_);
 }
 
 void PostWidget::updateContinuationChrome(bool showTime)
 {
-    if (bubbleTheme_ && receiptIndicator_ && !receiptIndicator_->isHidden()
-        && receiptIndicator_->parentWidget() == ui->postBody) {
+    QWidget* delivery = pendingDeliveryIndicator_
+        ? static_cast<QWidget*>(pendingDeliveryIndicator_) : receiptIndicator_;
+    if (bubbleTheme_ && delivery && delivery->parentWidget() == ui->postBody) {
         const int inset = ui->verticalLayout->contentsMargins().bottom();
-        receiptIndicator_->adjustSize();
-        receiptIndicator_->move(qMax(0, ui->postBody->width() - inset - receiptIndicator_->width()),
-                                qMax(0, ui->postBody->height() - inset - receiptIndicator_->height()));
-        receiptIndicator_->raise();
+        delivery->move(qMax(0, ui->postBody->width() - inset - delivery->width()),
+                       qMax(0, ui->postBody->height() - inset - delivery->height()));
+        delivery->raise();
     }
     if (!continuationTime_) return;
-    const int top = dayBoundaryWidget_ && !dayBoundaryWidget_->isHidden()
-        ? dayBoundaryWidget_->sizeHint().height() : 0;
+    const int top = presentationHeaderHeight();
     const int gutter = ui->authorAvatar->width();
     int clockWidth = gutter;
     if (authorRunContinuation_ && receiptIndicator_ && !receiptIndicator_->isHidden()
@@ -1758,13 +1807,11 @@ void PostWidget::updateHoverActionsPalette()
 
 void PostWidget::positionHoverActions()
 {
-    // The date header is a presentation adornment, not part of the post
-    // itself. Anchor floating actions to the actual message, below the date.
-    const int contentTop = dayBoundaryWidget_ && !dayBoundaryWidget_->isHidden()
-        ? dayBoundaryWidget_->sizeHint().height() : 0;
+    // Anchor floating actions to the message, below its presentation dividers.
+    const int contentTop = presentationHeaderHeight();
     updateContinuationChrome(hoverActionsWanted_);
 
-    if (_pendingIndicatorOverlay && pendingDeliveryIndicator_) {
+    if (!bubbleTheme_ && authorRunContinuation_ && pendingDeliveryIndicator_) {
         // Overlay geometry does not participate in the continuation's
         // sizeHint; its status and animation remain visible during delivery.
         pendingDeliveryIndicator_->move(
@@ -2028,7 +2075,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
 
     if (!post.isDeleted && !post.id.isEmpty()
         && QVersionNumber::fromString(session()->serverVersion()) >= QVersionNumber(7, 2)) {
-        auto* reminder = menu.addMenu(tr("Remind me"));
+        auto* reminder = menu.addMenu(icon(QStringLiteral(":/icons/clock")), tr("Remind me"));
         const QPointer<Backend> origin(session());
         const QString postId = post.id;
         PostTimeMenu::populate(*reminder, false, this, [guard = QPointer<PostWidget>(this), origin, postId](QDateTime when) {
@@ -2293,6 +2340,12 @@ void PostWidget::inviteEphemeralMentionedUsers()
     }
 }
 
+void PostWidget::setPendingAttachmentLabels(const QHash<QString, QString>& labels)
+{
+    if (presentationMode_ == PresentationMode::Pending && attachments)
+        attachments->setUploadLabels(labels);
+}
+
 void PostWidget::setPendingDeliveryPresentation(
     const QString& statusText,
     bool failed,
@@ -2312,9 +2365,9 @@ void PostWidget::setPendingDeliveryPresentation(
         pendingDeliveryIndicator_->setAnimating(!failed);
     }
 
-    // Normal pending states are represented entirely inside the existing
-    // author header row, so Sending/Queued/RetryWait/Blocked cannot change the
-    // PostWidget height. A textual row appears only when user action is needed.
+    // Normal pending states use existing status chrome: the Bubble receipt
+    // gutter or Modern header/overlay. A textual row appears only when user
+    // action is needed.
     if (!failed) {
         if (!pendingDeliveryRow_ || !pendingDeliveryRow_->isVisible()) {
             return;
@@ -2648,6 +2701,8 @@ void PostWidget::applyChatFont(const QString& serializedFont,
     chatFont_ = nextFont;
     if (dayBoundaryLabel_)
         dayBoundaryLabel_->setFont(chatFont_);
+    if (unreadBoundaryLabel_)
+        unreadBoundaryLabel_->setFont(chatFont_);
     if (forwardedInfoLabel_) {
         QFont forwardedFont = chatFont_;
         forwardedFont.setItalic(true);
@@ -2688,10 +2743,6 @@ void PostWidget::applyChatFont(const QString& serializedFont,
 
     if (threadSummary) {
         threadSummary->setFont(chatFont_);
-    }
-    if (pendingDeliveryIndicator_) {
-        pendingDeliveryIndicator_->setFixedHeight(
-            ReactionChipStyle::chipHeight(chatFont_));
     }
     if (reactions) {
         reactions->setFont(chatFont_);
@@ -2958,7 +3009,7 @@ void PostWidget::addThreadButton()
 bool PostWidget::containsDefaultClick(const QPoint& position) const
 {
     return bubbleTheme_ ? ui->postBody->geometry().contains(position)
-                        : rect().contains(position);
+                        : rect().contains(position) && position.y() >= presentationHeaderHeight();
 }
 
 void PostWidget::activateDefault()

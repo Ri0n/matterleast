@@ -56,6 +56,7 @@ struct OutgoingPostData;
 struct OutgoingAttachmentItem;
 
 class Account;
+class ConversationsManager;
 class ChatLogWidget;
 class DraftService;
 class PostRepository;
@@ -146,9 +147,17 @@ signals:
 protected:
     bool event(QEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dragMoveEvent(QDragMoveEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
 	void insertFromMimeData(const QMimeData* source) override;
 
 private:
+    static bool hasLocalFileUrls(const QMimeData* source);
+    bool canAttachMimeFiles() const;
+    bool attachLocalFiles(const QMimeData* source);
+    int maxPostSize() const;
+    bool attachOversizedPaste(const QString& text);
     void bindSession(Backend* session);
     void cancelScheduledEdit();
     void submitScheduledEdit(qint64 time, bool sendNow = false);
@@ -199,6 +208,7 @@ private:
 
 private:
 	QPointer<Backend>					backend;
+    QPointer<ConversationsManager> conversations_;
     QMetaObject::Connection uploadConnection_;
     QMetaObject::Connection sessionEndingConnection_;
     QMetaObject::Connection sessionDestroyedConnection_;

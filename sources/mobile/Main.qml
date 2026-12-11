@@ -657,7 +657,7 @@ ApplicationWindow {
                     HeaderActionItem {
                         objectName: "copyConversationLinkAction"
                         icon.source: "qrc:/sidebar-icons/link.svg"
-                        text: qsTr("Copy link to chat")
+                        text: conversationMenu.thread ? qsTr("Copy link to thread") : qsTr("Copy link to chat")
                         enabled: !!conversationMenu.state.copyLink
                         onTriggered: window.controller.copyChannelLink()
                     }
@@ -1533,17 +1533,16 @@ ApplicationWindow {
                     anchors.fill: parent
                     anchors.margins: 1
                     Repeater {
-                        model: [qsTr("Channels"), qsTr("Unread"), qsTr("Attention")]
+                        model: [qsTr("Channels"), qsTr("Activity")]
                         delegate: Button {
                             id: modeButton
                             required property int index
                             required property string modelData
-                            width: parent.width / 3
+                            width: parent.width / 2
                             height: parent.height
                             text: modelData
                             readonly property int entryCount: index === 1
-                                ? window.controller.unreadQueueCount : index === 2
-                                    ? window.controller.attentionQueueCount : 0
+                                ? window.controller.unreadQueueCount : 0
                             Accessible.name: entryCount > 0
                                 ? qsTr("%1 (%2)").arg(text).arg(entryCount) : text
                             highlighted: window.controller.queueMode === index
@@ -1565,20 +1564,19 @@ ApplicationWindow {
                                         elide: Text.ElideRight
                                     }
                                     Rectangle {
-                                        objectName: modeButton.index === 1 ? "unreadQueueBadge"
-                                            : modeButton.index === 2 ? "attentionQueueBadge" : ""
+                                        objectName: modeButton.index === 1 ? "unreadQueueBadge" : ""
                                         visible: modeButton.entryCount > 0
                                         Layout.preferredHeight: 20
                                         Layout.preferredWidth: Math.max(20, countLabel.implicitWidth + 10)
                                         radius: 10
-                                        color: modeButton.index === 2 ? MobileTheme.senderText : MobileTheme.accent
+                                        color: MobileTheme.accent
                                         Text {
                                             id: countLabel
                                             anchors.centerIn: parent
                                             text: modeButton.entryCount > 999 ? "999+" : String(modeButton.entryCount)
                                             font.pixelSize: 12
                                             font.bold: true
-                                            color: modeButton.index === 2 ? MobileTheme.windowBackground : MobileTheme.accentText
+                                            color: MobileTheme.accentText
                                         }
                                     }
                                 }
@@ -1589,8 +1587,8 @@ ApplicationWindow {
                                 radius: 9
                                 topLeftRadius: modeButton.index === 0 ? radius : 0
                                 bottomLeftRadius: modeButton.index === 0 ? radius : 0
-                                topRightRadius: modeButton.index === 2 ? radius : 0
-                                bottomRightRadius: modeButton.index === 2 ? radius : 0
+                                topRightRadius: modeButton.index === 1 ? radius : 0
+                                bottomRightRadius: modeButton.index === 1 ? radius : 0
                             }
                             onClicked: window.controller.setQueueMode(index)
                         }
@@ -1955,6 +1953,7 @@ ApplicationWindow {
                     required property var accountId
                     required property var unread
                     required property var mentioned
+                    required property var draftCount
                     required property var muted
                     required property var userId
                     required property var presence
@@ -2132,9 +2131,11 @@ ApplicationWindow {
                                 font.pixelSize: entry.kind === 2 ? 15 : 16
                                 Layout.alignment: Qt.AlignVCenter
                                 verticalAlignment: Text.AlignVCenter
-                                text: String(entry.display || "")
+                                text: String(entry.display || "") + (entry.destination === 3 && Number(entry.draftCount) > 0
+                                    ? " (" + String(entry.draftCount) + ")" : "")
                                 elide: Text.ElideRight
                                 font.bold: entry.section || !!entry.unread || !!entry.mentioned
+                                    || (entry.destination === 3 && Number(entry.draftCount) > 0)
                                 color: MobileTheme.sidebarTextColor(!enabled || !!entry.muted,
                                     entry.kind !== 3 || !!entry.unread || !!entry.mentioned)
                             }
@@ -2385,6 +2386,7 @@ ApplicationWindow {
                         receipt: Number(rowData.receipt || 0)
                         receiptReaders: rowData.receiptReaders || []
                         delivery: rowData.delivery
+                        uploadLabels: rowData.uploadLabels || ({})
                         failed: rowData.failed
                         onRetryRequested: window.controller.retryPost(rowKey)
                         function reportHeight() {
@@ -2983,7 +2985,7 @@ ApplicationWindow {
                                 schedulePopup.close()
                                 return
                             }
-                            if (window.controller.scheduleMessage(editor.text, schedulePopup.destination, value))
+                            if (window.controller.scheduleMessage(editor.wireText(), schedulePopup.destination, value))
                                 schedulePopup.close()
                             else
                                 error = qsTr("Choose a future time for a valid message.")
@@ -3007,7 +3009,7 @@ ApplicationWindow {
                         Item { Layout.fillWidth: true }
                         Button {
                             text: qsTr("Send now")
-                            onClicked: if (window.controller.sendScheduledNow(editor.text, schedulePopup.destination))
+                            onClicked: if (window.controller.sendScheduledNow(editor.wireText(), schedulePopup.destination))
                                 schedulePopup.close()
                         }
                     }
@@ -3093,6 +3095,139 @@ ApplicationWindow {
                         property string loadedDestination: ""
                         property var completionState: ({})
                         property bool completionDismissed: false
+                        // Marks describe only glyphs generated by classic smiley
+                        // conversion; native Unicode is never globally rewritten.
+                        property var classicMarks: []
+                        property string classicPrevious: ""
+                        property var classicLast: null
+                        property int classicRevision: 0
+                        function wireText() {
+                            return classicMarks.length
+                                ? window.controller.composerClassicWireText(text, classicMarks) : text
+                        }
+                        function saveCurrentDraft() {
+                            savingDraft = true
+                            window.controller.saveDraft(wireText(), loadedDestination)
+                            savingDraft = false
+                        }
+                        // Remap UTF-16 ranges across one edit. Explicit formatter
+                        // operations preserve marks inside their selected text.
+                        function remapClassic(start, end, replacement, command, selectionStart) {
+                            const delta = replacement.length - (end - start)
+                            const old = classicPrevious
+                            const next = []
+                            for (const mark of classicMarks) {
+                                const markEnd = mark.start + mark.glyph.length
+                                let position = -1
+                                if (markEnd <= start)
+                                    position = mark.start
+                                else if (mark.start >= end)
+                                    position = mark.start + delta
+                                else if (mark.start >= start && markEnd <= end) {
+                                    if (command === "bold" || command === "italic" || command === "strike"
+                                        || command === "code" || command === "block") {
+                                        position = selectionStart + mark.start - start
+                                    } else if (command === "quote" || command === "bullet" || command === "number") {
+                                        const line = old.substring(start, mark.start).split("\n").length - 1
+                                        let offset = 0
+                                        for (let i = 0; i <= line; ++i)
+                                            offset += command === "number" ? String(i + 1).length + 2 : 2
+                                        position = mark.start + offset
+                                    }
+                                }
+                                if (position >= 0)
+                                    next.push({start: position, glyph: mark.glyph, name: mark.name})
+                            }
+                            classicMarks = next
+                        }
+                        function classicReplace(start, end, replacement, cursor, newMark) {
+                            ++classicRevision
+                            initialized = false
+                            remapClassic(start, end, replacement, "", 0)
+                            remove(start, end)
+                            insert(start, replacement)
+                            cursorPosition = cursor
+                            if (newMark) {
+                                const next = classicMarks.concat([newMark])
+                                next.sort((a, b) => a.start - b.start)
+                                classicMarks = next
+                            }
+                            classicPrevious = text
+                            initialized = true
+                            saveCurrentDraft()
+                            scheduleCompletion()
+                        }
+                        function handleClassicChange() {
+                            const before = classicPrevious
+                            const after = text
+                            if (before === after)
+                                return
+                            const revision = ++classicRevision
+                            let start = 0
+                            while (start < before.length && start < after.length
+                                   && before.charAt(start) === after.charAt(start))
+                                ++start
+                            let oldEnd = before.length
+                            let newEnd = after.length
+                            while (oldEnd > start && newEnd > start
+                                   && before.charAt(oldEnd - 1) === after.charAt(newEnd - 1)) {
+                                --oldEnd
+                                --newEnd
+                            }
+                            const last = classicLast
+                            classicLast = null
+                            remapClassic(start, oldEnd, after.substring(start, newEnd), "", 0)
+                            classicPrevious = after
+                            // Software keyboards can send a deletion as an IME
+                            // commit rather than a Key_Backspace event.
+                            if (last && activeFocus && !inputMethodComposing
+                                && newEnd === start && oldEnd === last.end
+                                && start >= last.start && start < last.end
+                                && before.substring(last.start, last.end) === last.glyph) {
+                                Qt.callLater(function() {
+                                    if (editor.classicRevision !== revision || editor.text !== after
+                                        || editor.inputMethodComposing)
+                                        return
+                                    editor.classicReplace(last.start, start, last.alias,
+                                                          last.start + last.alias.length, null)
+                                })
+                                return
+                            }
+                            // Only an individual committed character, not a pasted
+                            // string or a selection replacement, starts conversion.
+                            if (!activeFocus || oldEnd !== start || newEnd !== start + 1)
+                                return
+                            Qt.callLater(function() {
+                                if (editor.classicRevision !== revision || editor.text !== after
+                                    || editor.inputMethodComposing || !editor.activeFocus
+                                    || editor.cursorPosition !== newEnd
+                                    || editor.selectionStart !== editor.selectionEnd)
+                                    return
+                                const edit = window.controller.composerClassicSmiley(after, newEnd,
+                                                                                      editor.loadedDestination)
+                                if (edit.start === undefined)
+                                    return
+                                const trailing = after.substring(edit.end, newEnd)
+                                const glyph = String(edit.glyph)
+                                editor.classicReplace(edit.start, edit.end, glyph,
+                                    edit.start + glyph.length + trailing.length,
+                                    {start: edit.start, glyph: glyph, name: String(edit.name)})
+                                editor.classicLast = {start: edit.start,
+                                    end: edit.start + glyph.length + trailing.length,
+                                    glyph: glyph + trailing, alias: String(edit.alias) + trailing}
+                            })
+                        }
+                        Keys.onPressed: function(event) {
+                            const last = classicLast
+                            if (event.key === Qt.Key_Backspace && last && !inputMethodComposing
+                                && selectionStart === selectionEnd && cursorPosition === last.end
+                                && text.substring(last.start, last.end) === last.glyph) {
+                                classicLast = null
+                                classicReplace(last.start, last.end, last.alias,
+                                               last.start + last.alias.length, null)
+                                event.accepted = true
+                            }
+                        }
                         function dismissCompletion() {
                             completionTimer.stop()
                             completionDismissed = true
@@ -3116,17 +3251,12 @@ ApplicationWindow {
                             if (state.context !== loadedDestination || !state.rows
                                 || !state.rows.some(row => row.token === token))
                                 return
-                            initialized = false
-                            remove(state.start, state.end)
                             const replacement = token + (state.appendSpace ? " " : "")
-                            insert(state.start, replacement)
-                            cursorPosition = state.start + replacement.length
-                            initialized = true
+                            classicLast = null
+                            classicReplace(state.start, state.end, replacement,
+                                           state.start + replacement.length, null)
                             completionState = ({})
                             window.controller.cancelComposerCompletion(loadedDestination)
-                            savingDraft = true
-                            window.controller.saveDraft(text, loadedDestination)
-                            savingDraft = false
                             forceActiveFocus()
                         }
                         Keys.onEscapePressed: function(event) {
@@ -3156,32 +3286,43 @@ ApplicationWindow {
                                 return
                             const edit = window.controller.formatComposer(text, selectionStart, selectionEnd,
                                                                           command, loadedDestination)
-                            applyEdit(edit)
+                            applyFormattedEdit(edit, command)
                         }
                         function applyEdit(edit) {
+                            applyFormattedEdit(edit, "")
+                        }
+                        function applyFormattedEdit(edit, command) {
                             if (!initialized || inputMethodComposing || edit.start === undefined)
                                 return
-                            // Suppress the intermediate deletion from autosave.
+                            // Suppress intermediate edits from autosave.
+                            ++classicRevision
+                            classicLast = null
                             initialized = false
+                            remapClassic(edit.start, edit.end, edit.replacement, command || "",
+                                         edit.selectionStart)
                             remove(edit.start, edit.end)
                             insert(edit.start, edit.replacement)
                             select(edit.selectionStart, edit.selectionEnd)
+                            classicPrevious = text
                             initialized = true
-                            savingDraft = true
-                            window.controller.saveDraft(text, loadedDestination)
-                            savingDraft = false
+                            saveCurrentDraft()
                             forceActiveFocus()
                         }
                         function reloadDraft() {
                             const state = window.controller.composerDraft
                             if (initialized && loadedDestination === state.context
-                                && text === state.message)
+                                && wireText() === state.message)
                                 return
                             initialized = false
                             completionDismissed = false
                             completionState = ({})
                             loadedDestination = state.context
-                            text = state.message || ""
+                            ++classicRevision
+                            classicLast = null
+                            const loaded = window.controller.composerClassicLoad(state.message || "")
+                            classicMarks = loaded.marks || []
+                            text = String(loaded.text || "")
+                            classicPrevious = text
                             initialized = true
                             if (state.scheduledEdit) forceActiveFocus()
                             scheduleCompletion()
@@ -3212,9 +3353,8 @@ ApplicationWindow {
                             scheduleCompletion()
                             if (initialized && loadedDestination === conversation.draftState.context
                                 && window.controller.channelId.length > 0) {
-                                savingDraft = true
-                                window.controller.saveDraft(text, loadedDestination)
-                                savingDraft = false
+                                handleClassicChange()
+                                saveCurrentDraft()
                                 if (activeFocus && text.trim().length > 0 && window.active
                                     && Qt.application.state === Qt.ApplicationActive)
                                     window.controller.publishTyping()
@@ -3261,7 +3401,7 @@ ApplicationWindow {
                         onClicked: {
                             if (recordGesture.locked && window.controller.voiceRecording)
                                 window.controller.finishVoice(true)
-                            else if (hasContent && window.controller.send(editor.text, editor.loadedDestination))
+                            else if (hasContent && window.controller.send(editor.wireText(), editor.loadedDestination))
                                 editor.reloadDraft()
                         }
                     }

@@ -71,6 +71,7 @@ public:
     bool isPendingIndex(int index) const;
     bool isPendingPostId(const QString& postId) const;
     const PendingPost* pendingPostAt(int index) const;
+    QHash<QString, QString> pendingAttachmentLabels(int index) const;
     const PendingPost* pendingPost(const QString& postId) const;
     std::shared_ptr<BackendPost> pendingSnapshotAt(int index) const;
     AbstractPostSource* wrappedSource() const override { return source.data(); }

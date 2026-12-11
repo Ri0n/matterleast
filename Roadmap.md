@@ -1,0 +1,51 @@
+# MatterLeast 3.1 integration
+
+- [x] Merge #564 (classic smileys, desktop composer and rendering).
+- [x] Merge #565 (first-run sign-in, consistent channel icons).
+- [x] Merge #566 (thread root permalink).
+- [ ] Verify combined CI and fix regressions.
+- [x] Android composer classic smiley conversion, wire serialization, draft autosave and immediate Backspace via hardware/IME deletion implemented; on-device IME and native undo still need verification.
+- [x] Restore classic-name glyph presentation in Desktop and Android drafts/editing while preserving canonical Markdown; test round-trip and native Unicode.
+- [ ] Verify native undo, complex formatting/serialization and precise escaping; refresh existing rendered messages on option change.
+- [ ] Add further user feedback fixes in this branch.
+- [ ] Merge into master only after readiness and green CI; retry 3.1 release separately.
+
+## Unified Activity sidebar
+
+- [x] Rename the former Unread tab to Activity on both frontends, including history swipe titles and count updates. Preserve unread counter semantics, stored preferences and model identifiers.
+
+- [x] Desktop: replace Attention tab with priority group in Unread, independent of additional filters; deduplicate by account and destination. Preserve attention-only desktop tray count.
+- [x] Shared model: non-interactive divider between unread and read when both groups exist. During desktop text filtering the separator is hidden.
+- [x] Android: remove Attention selector, use shared divider, update history and smoke tests.
+- [ ] Verify combined CI and device UI.
+
+- [x] Read DM/GM rows stay in the shared read group, sourced from the existing visible direct-conversation catalog (respect its history limit and hidden-conversation policy); sort by last message activity, not open time. Do not preserve read cursors or count read rows as unread. Desktop and Android open read conversations without an unread-post lookup.
+
+- [x] Desktop composer: route local file URL drops and file-manager paste to the existing attachment workflow, not QTextEdit path insertion; preserve copy-only DnD, ignore directories, and keep normal text/remote URLs in the editor. Add viewport DnD regression test; CI pending.
+
+## Post length limits
+
+- [x] Read per-account MaxPostSize from existing config/client request (legacy fallback 16383); count Unicode code points as Mattermost does. Desktop oversized paste becomes a durable UTF-8 pasted-text.txt attachment; preserve existing text and selection, fall back to normal paste if file creation fails. Validate ordinary desktop submission before sending. Unit tests cover Unicode boundaries and selection replacement.
+- [ ] Android oversized paste integration, final wire validation including quote fallback and all scheduled/edit paths, live server validation and attachment file-size checks.
+
+- [x] Use single asterisks for italic in both composer frontends; keep accepting existing underscore Markdown. No underline extension (not supported by Mattermost Markdown). Cover in-word emphasis and keyboard shortcut in regression tests.
+
+- [x] Trim leading/trailing Unicode whitespace from emphasis edit ranges (bold, italic, strike) on both frontends; preserve all original whitespace and internal content, no-op for whitespace-only selections, retain empty-selection typing and code formatting behavior. Regression coverage added; CI pending.
+
+- [x] Drafts sidebar row: account-wide count of non-deleted draft entries (including attachment-only and recovered drafts), bold with count when nonzero on desktop and Android. Live targeted model updates via DraftService; no full tree rebuild or copied/sorted draft list. Regression coverage for count changes across team occurrences; CI pending.
+
+- [x] Desktop Bubble pending delivery: share receipt gutter, font-relative slot size and overlay position with confirmed posts; remove pending-only header items in Bubble. Preserve Modern header/continuation behavior and failure actions. Regression coverage added; CI and visual validation pending.
+
+- [x] CI follow-up: use owned BackendPost test fixtures, verify the Activity read rows/divider and three-tab layout, use the nondeprecated Qt 6.12 drag event constructor, and disambiguate repeated prose/inline-code spans in the Qt 5 Markdown fallback. Full CI rerun pending.
+
+- [x] Desktop chat unread-entry marker: fixed semantic post ID, full-width separator outside bubble/date chrome, replaces first-unread navigation flash; no additional source row or read-state changes. Widget regression test added; CI and visual validation pending. Android parity not included.
+
+- [x] Unread marker lifecycle: clear on timeline departure, resnapshot on entry before viewport read observation, retain while reading; regression test for retained thread re-entry. CI pending.
+
+- [x] Fix unread separator re-entry with stale server counts: use the newer account-level semantic read-through cursor when capturing the entry boundary. Retained thread regression now explicitly verifies the stale-count precondition. CI rerun pending.
+
+- [x] Pending outgoing attachment cards and local media: stable local-only metadata, per-file upload/awaiting-response labels, original reuse on server confirmation, local image decoding off the GUI thread, existing desktop gallery/player/save paths. Tests and CI pending; Android UI parity and visual acceptance remain open.
+
+- [x] Follow-up: Quick local image decode and per-file upload labels, independent of media identities; desktop regression verifies local-only image decoding and independent overlay updates without recreating tiles. CI and device acceptance pending.
+
+- [x] Quiet application logging by default: disable Qt debug/info before both frontends initialize, preserve warning/critical/fatal and native rule overrides; opt in with MATTERLEAST_DEBUG=1 or --debug-log. Remove legacy Backend stdout JSON dumps. Reuse mobile clock SVG in desktop Remind me submenu. Logging regression tests added; CI pending.

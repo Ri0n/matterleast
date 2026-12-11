@@ -92,8 +92,10 @@ ConversationsManager& Account::conversations()
 
 PendingPostService& Account::outbox()
 {
-    if (!_outbox)
+    if (!_outbox) {
         _outbox = std::make_unique<PendingPostService>(*_storage, drafts());
+        _outbox->setAttachmentService(attachments());
+    }
     return *_outbox;
 }
 

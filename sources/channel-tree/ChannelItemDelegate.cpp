@@ -150,13 +150,18 @@ void ChannelItemDelegate::initStyleOption(QStyleOptionViewItem* option,
 
     const bool unread = index.data(SidebarItem::UnreadRole).toBool();
     const bool mentioned = index.data(SidebarItem::MentionedRole).toBool();
-    option->font.setBold(unread || mentioned);
+    option->font.setBold(unread || mentioned
+        || (isDraftsDestination(index) && index.data(SidebarItem::DraftCountRole).toInt() > 0));
 }
 
 QSize ChannelItemDelegate::sizeHint(const QStyleOptionViewItem& option,
                                     const QModelIndex& index) const
 {
     QSize hint = QStyledItemDelegate::sizeHint(option, index);
+    if (index.data(SidebarItem::QueueDividerRole).toBool()) {
+        hint.setHeight(17);
+        return hint;
+    }
     if (isTeamRow(index)) {
         hint.setHeight(0);
         return hint;
@@ -177,6 +182,14 @@ void ChannelItemDelegate::paint(QPainter* painter,
                                 const QStyleOptionViewItem& option,
                                 const QModelIndex& index) const
 {
+    if (index.data(SidebarItem::QueueDividerRole).toBool()) {
+        painter->save();
+        painter->setPen(option.palette.color(QPalette::Mid));
+        const int y = option.rect.center().y();
+        painter->drawLine(option.rect.left() + 10, y, option.rect.right() - 10, y);
+        painter->restore();
+        return;
+    }
     const auto geometry = dragGeometry(index);
     if (isTeamRow(index) || geometry.collapse >= 1.0) {
         return;
@@ -254,7 +267,10 @@ void ChannelItemDelegate::paint(QPainter* painter,
 
     QStyleOptionViewItem base(content);
     initStyleOption(&base, index);
-    const QString text = base.text;
+    QString text = base.text;
+    const int draftCount = index.data(SidebarItem::DraftCountRole).toInt();
+    if (isDraftsDestination(index) && draftCount > 0)
+        text += QStringLiteral(" (%1)").arg(draftCount);
     QIcon icon = base.icon;
     const int type = channelType(index);
     const bool selected = content.state.testFlag(QStyle::State_Selected);

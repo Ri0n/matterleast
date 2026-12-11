@@ -30,12 +30,14 @@ struct SidebarChannelData {
 void applySidebarUserData(SidebarTreeNode& row, const SidebarUserData& data);
 void applySidebarChannelData(SidebarTreeNode& row, const SidebarChannelData& data);
 SidebarTreeNode* sidebarPersonalRow(SidebarTreeNode& team);
+SidebarTreeNode* sidebarDraftsRow(SidebarTreeNode& team);
 
 struct SidebarTeamReconcileInput {
     QHash<int, QString> destinationLabels;
     QString personalChannelId;
     int personalChannelType = 0;
     SidebarUserData personalUser;
+    int draftCount = 0;
     std::function<std::optional<SidebarChannelData>(const QString&)> channel;
 };
 

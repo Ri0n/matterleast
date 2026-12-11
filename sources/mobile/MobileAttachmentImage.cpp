@@ -100,15 +100,17 @@ void MobileAttachmentImage::scheduleLoad()
     QTimer::singleShot(0, this, [this] {
         _scheduled = false;
         if (ready() || _loading) return;
-        if (!_localFile.isEmpty()) {
+        const auto path = !_localFile.isEmpty() ? _localFile.toLocalFile()
+            : _service && !_fileId.isEmpty() ? _service->localFilePath(_fileId) : QString();
+        if (!path.isEmpty()) {
             _loading = true;
             emit statusChanged();
             const auto generation = ++_generation;
-            const auto path = _localFile.toLocalFile();
+            const int maxEdge = _fullSize ? 4096 : 640;
             const QPointer<MobileAttachmentImage> guard(this);
-            QThreadPool::globalInstance()->start([guard, path, generation] {
+            QThreadPool::globalInstance()->start([guard, path, generation, maxEdge] {
                 QFile file(path);
-                auto image = file.open(QIODevice::ReadOnly) ? decodeRaster(file, 640) : QImage();
+                auto image = file.open(QIODevice::ReadOnly) ? decodeRaster(file, maxEdge) : QImage();
                 if (auto* app = QCoreApplication::instance())
                     QMetaObject::invokeMethod(app, [guard, generation, image = std::move(image)]() mutable {
                         if (guard) guard->decoded(Local, generation, std::move(image));
@@ -147,8 +149,8 @@ void MobileAttachmentImage::request(Stage stage, quint64 generation)
 }
 void MobileAttachmentImage::decoded(Stage stage, quint64 generation, QImage image)
 {
-    if (generation != _generation || (stage == Local ? _localFile.isEmpty() : !_service)) return;
-    if (image.isNull() && stage != Local && stage != Thumbnail && _service->online()) {
+    if (generation != _generation || (!_service && _localFile.isEmpty())) return;
+    if (image.isNull() && stage != Local && stage != Thumbnail && _service && _service->online()) {
         request(stage == Original ? Preview : Thumbnail, generation);
         return;
     }

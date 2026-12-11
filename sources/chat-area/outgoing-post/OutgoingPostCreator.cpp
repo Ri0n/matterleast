@@ -44,7 +44,10 @@
 #include <utility>
 #include "widgets/PostTimeMenu.h"
 #include <QMouseEvent>
+#include <algorithm>
 #include <QMimeData>
+#include <QFileInfo>
+#include <QUrl>
 #include <QPalette>
 #include <QPainter>
 #include <QPointer>
@@ -65,6 +68,8 @@
 #include "VoiceRecordingPolicy.h"
 #endif
 #include "backend/Account.h"
+#include "backend/ConversationsManager.h"
+#include "backend/PostLengthPolicy.h"
 #include "backend/Backend.h"
 #include "backend/Storage.h"
 #include "backend/emoji/EmojiRegistry.h"
@@ -370,6 +375,7 @@ void OutgoingPostCreator::init(Account& account,
                                QPushButton& sendButtonInstance)
 {
     draftSession.bind(account.drafts(), channelInstance.id, root_id);
+    conversations_ = &account.conversations();
     repository_ = &account.posts();
     outbox_ = &account.outbox();
     channel = &channelInstance;
@@ -658,7 +664,7 @@ bool OutgoingPostCreator::beginScheduledEdit(const QJsonObject& post)
         attachmentList = nullptr;
     }
     setProperty(PostProps::ReplyToPostId, QString());
-    setPlainText(post.value(QStringLiteral("message")).toString());
+    setMessageText(post.value(QStringLiteral("message")).toString());
     suppressDraftPersistence = false;
     setEditingVisual(true);
     emit scheduledEditChanged();
@@ -690,7 +696,7 @@ void OutgoingPostCreator::submitScheduledEdit(qint64 time, bool sendNow)
 {
     if (!isScheduledEditing() || scheduledEditBusy_ || !backend) return;
     const auto post = scheduledEdit_;
-    const auto message = toPlainText();
+    const auto message = messageText();
     if (!time) time = scheduledEditTime().toMSecsSinceEpoch();
     const auto generation = sessionGeneration_;
     const QPointer<OutgoingPostCreator> guard(this);
@@ -728,7 +734,7 @@ void OutgoingPostCreator::postEditInitiated(BackendPost& post)
 	setProperty(PostProps::ReplyToPostId, QString());
 	postToEdit = &post;
 	editResidencyLease = repository_->leasePost(post);
-	setPlainText(QuotedReplyFormat::stripFallback(post.message));
+	setMessageText(QuotedReplyFormat::stripFallback(post.message));
     suppressDraftPersistence = false;
 	setFocus();
 	moveCursor(QTextCursor::End);
@@ -832,7 +838,12 @@ void OutgoingPostCreator::submitComposer(qint64 scheduledAt)
 		return;
 	}
 
-	const QString message = toPlainText();
+	const QString message = messageText();
+    if (message.size() > maxPostSize() && PostLengthPolicy::runeCount(message) > maxPostSize()) {
+        setStatusLabelText(tr("Message is too long (maximum %1 characters). Shorten it or attach the text as a file.")
+                               .arg(maxPostSize()));
+        return;
+    }
 	if ((postToEdit ? message.isEmpty() : message.trimmed().isEmpty()) && !attachmentList) {
 		return;
 	}
@@ -871,7 +882,7 @@ void OutgoingPostCreator::submitComposer(qint64 scheduledAt)
 		connect(pollDialog, &QDialog::accepted, this, [this, pollDialogGuard, message] {
 			if (!pollDialogGuard || !backend || outgoingPostData || postToEdit
                 || attachmentList || !property(PostProps::ReplyToPostId).toString().isEmpty()
-                || (!toPlainText().isEmpty() && toPlainText() != message)) {
+                || (!messageText().isEmpty() && messageText() != message)) {
 				return;
 			}
 			outgoingPostData = std::make_unique<OutgoingPostData>();
@@ -1080,32 +1091,105 @@ void OutgoingPostCreator::sendPost()
     }
 }
 
+bool OutgoingPostCreator::hasLocalFileUrls(const QMimeData* source)
+{
+    if (!source || !source->hasUrls())
+        return false;
+    const auto urls = source->urls();
+    return std::any_of(urls.cbegin(), urls.cend(), [](const QUrl& url) {
+        return url.isLocalFile();
+    });
+}
+
+int OutgoingPostCreator::maxPostSize() const
+{
+    return conversations_ ? conversations_->maxPostSize() : PostLengthPolicy::FallbackMaxPostSize;
+}
+
+bool OutgoingPostCreator::canAttachMimeFiles() const
+{
+    return attachmentParent && !isReadOnly() && !outgoingPostData
+        && !isScheduledEditing();
+}
+
+bool OutgoingPostCreator::attachLocalFiles(const QMimeData* source)
+{
+    if (!canAttachMimeFiles() || !hasLocalFileUrls(source))
+        return false;
+
+    QStringList files;
+    const auto urls = source->urls();
+    for (const auto& url : urls) {
+        if (!url.isLocalFile())
+            continue;
+        const QFileInfo file(url.toLocalFile());
+        if (file.isFile() && file.isReadable())
+            files.append(file.absoluteFilePath());
+    }
+    if (files.isEmpty())
+        return false;
+
+    createAttachmentList(files);
+    return true;
+}
+
 void OutgoingPostCreator::onDragEnterEvent(QDragEnterEvent* event)
 {
-	if (event->mimeData()->hasUrls()) {
-		event->acceptProposedAction();
-	}
+    if (hasLocalFileUrls(event->mimeData()) && canAttachMimeFiles()
+        && (event->possibleActions() & Qt::CopyAction)) {
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
+    } else {
+        event->ignore();
+    }
 }
 
 void OutgoingPostCreator::onDragMoveEvent(QDragMoveEvent* event)
 {
-	if (event->mimeData()->hasUrls()) {
-		event->acceptProposedAction();
-	}
+    if (hasLocalFileUrls(event->mimeData()) && canAttachMimeFiles()
+        && (event->possibleActions() & Qt::CopyAction)) {
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
+    } else {
+        event->ignore();
+    }
 }
 
 void OutgoingPostCreator::onDropEvent(QDropEvent* event)
 {
-	if (isWaitingForPostServerResponse()) {
-		qDebug() << "Cannot attach files while sending a post";
-		return;
-	}
+    if ((event->possibleActions() & Qt::CopyAction)
+        && attachLocalFiles(event->mimeData())) {
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
+    } else {
+        event->ignore();
+    }
+}
 
-	QStringList files;
-	for (auto& url : event->mimeData()->urls()) {
-		files.push_back(url.toLocalFile());
-	}
-	createAttachmentList(files);
+// QTextEdit owns the viewport drop target. Local file URLs must bypass its
+// default text insertion; normal text and remote URLs retain editor behaviour.
+void OutgoingPostCreator::dragEnterEvent(QDragEnterEvent* event)
+{
+    if (hasLocalFileUrls(event->mimeData()))
+        onDragEnterEvent(event);
+    else
+        MessageTextEditWidget::dragEnterEvent(event);
+}
+
+void OutgoingPostCreator::dragMoveEvent(QDragMoveEvent* event)
+{
+    if (hasLocalFileUrls(event->mimeData()))
+        onDragMoveEvent(event);
+    else
+        MessageTextEditWidget::dragMoveEvent(event);
+}
+
+void OutgoingPostCreator::dropEvent(QDropEvent* event)
+{
+    if (hasLocalFileUrls(event->mimeData()))
+        onDropEvent(event);
+    else
+        MessageTextEditWidget::dropEvent(event);
 }
 
 void OutgoingPostCreator::finishSend(const QString& confirmedPostId)
@@ -1500,7 +1584,7 @@ bool OutgoingPostCreator::isCreatingPost()
 		return true;
 	}
 
-	const QString message = toPlainText();
+	const QString message = messageText();
 	return !message.isEmpty() || attachmentList;
 }
 
@@ -2173,7 +2257,7 @@ void OutgoingPostCreator::savePersistentDraftNow()
     }
 
     auto entry = draftSession.snapshot();
-    entry.message = toPlainText();
+    entry.message = messageText();
     entry.replyToPostId = property(PostProps::ReplyToPostId).toString();
     entry.attachmentPaths.clear();
     for (const auto& item : previewAttachments())
@@ -2252,7 +2336,7 @@ void OutgoingPostCreator::restorePersistentDraft(const QString& draftKey)
         }
         // Upload IDs are session/editor-scoped. Rebind restored inline markup
         // to newly staged IDs using its persisted attachment ordering.
-        setPlainText(LocalAttachmentMarkdown::rebindForEditor(draft.message, attachmentIds));
+        setMessageText(LocalAttachmentMarkdown::rebindForEditor(draft.message, attachmentIds));
         setProperty(PostProps::ReplyToPostId, draft.replyToPostId);
         moveCursor(QTextCursor::End);
     } else {

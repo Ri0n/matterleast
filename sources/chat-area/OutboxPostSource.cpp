@@ -284,6 +284,12 @@ const PendingPost* OutboxPostSource::pendingPostAt(int index) const
     return outbox.pendingPost(pendingIds.at(index - sourceCount));
 }
 
+QHash<QString, QString> OutboxPostSource::pendingAttachmentLabels(int index) const
+{
+    const auto* post = pendingPostAt(index);
+    return post ? outbox.attachmentUploadLabels(*post) : QHash<QString, QString>{};
+}
+
 const PendingPost* OutboxPostSource::pendingPost(const QString& postId) const
 {
     return isPendingPostId(postId) ? outbox.pendingPost(postId) : nullptr;

@@ -272,6 +272,52 @@ private slots:
         QCOMPARE(widget.sizeHint().height(), originalHeight);
     }
 
+    void unreadDividerIsOutsideBubbleAndIndependentOfDate()
+    {
+        auto* theme = MLOptions::instance()->optionObject<QString>(
+            CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
+        const auto saved = theme->value();
+        const auto restore = qScopeGuard([&] { theme->setValue(saved); });
+        theme->setValue(QStringLiteral("bubble"));
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
+        auto owner = std::make_shared<BackendPost>(makePost(backend.getStorage(),
+            QStringLiteral("dddddddddddddddddddddddddd"), QStringLiteral("user"),
+            localMs(QDate(2026, 11, 4), QTime(12, 0))));
+        PostWidget widget(account, *owner, nullptr, nullptr);
+        auto* body = widget.findChild<QWidget*>(QStringLiteral("postBody"));
+        QVERIFY(body);
+        QVERIFY(!widget.findChild<QWidget*>(QStringLiteral("postUnreadBoundary")));
+        widget.setDayBoundary(QDate(2026, 11, 4));
+        const int originalHeight = widget.sizeHint().height();
+        QSignalSpy changed(&widget, &PostWidget::dimensionsChanged);
+        widget.setUnreadBoundary(true);
+        auto* divider = widget.findChild<QWidget*>(QStringLiteral("postUnreadBoundary"));
+        auto* day = widget.findChild<QWidget*>(QStringLiteral("postDayBoundary"));
+        auto* caption = widget.findChild<QLabel*>(QStringLiteral("postUnreadBoundaryLabel"));
+        auto* root = widget.layout();
+        QVERIFY(divider && day && caption && root);
+        QCOMPARE(divider->parentWidget(), &widget);
+        QVERIFY(!body->isAncestorOf(divider));
+        QCOMPARE(root->indexOf(day), 0);
+        QCOMPARE(root->indexOf(divider), 1);
+        QVERIFY(!caption->text().isEmpty());
+        QVERIFY(!divider->isHidden());
+        QVERIFY(widget.sizeHint().height() > originalHeight);
+        QCOMPARE(changed.count(), 1);
+        widget.setUnreadBoundary(true);
+        QCOMPARE(changed.count(), 1);
+        widget.setUnreadBoundary(false);
+        QVERIFY(divider->isHidden());
+        QCOMPARE(widget.sizeHint().height(), originalHeight);
+        QCOMPARE(changed.count(), 2);
+        widget.setUnreadBoundary(true);
+        theme->setValue(QStringLiteral("modern"));
+        QVERIFY(!divider->isHidden());
+        QCOMPARE(root->indexOf(divider), 1);
+        QVERIFY(!widget.containsDefaultClick(QPoint(2, 1)));
+    }
+
     void dateDividerCaptionFollowsLightAndDarkPalettes()
     {
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
@@ -540,6 +586,61 @@ private slots:
         palette.setColor(QPalette::Window, QColor("#334455"));
         botWidget.setPalette(palette);
         QTRY_COMPARE(botWidget.findChildren<QWidget*>(cardName).size(), 1);
+    }
+
+    void bubblePendingUsesSameReceiptSlot()
+    {
+        auto* option = MLOptions::instance()->optionObject<QString>(
+            CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
+        const auto saved = option->value();
+        const auto restore = qScopeGuard([&] { option->setValue(saved); });
+        option->setValue(QStringLiteral("bubble"));
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
+        const QString ownId = QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu");
+        backend.getStorage().addUser(QJsonObject{
+            {QStringLiteral("id"), ownId},
+            {QStringLiteral("username"), QStringLiteral("me")}}, true);
+        const auto time = localMs(QDate(2026, 11, 4), QTime(13, 0));
+        auto local = std::make_shared<BackendPost>(makePost(
+            backend.getStorage(), QString(), ownId, time));
+        auto confirmed = std::make_shared<BackendPost>(makePost(backend.getStorage(),
+            QStringLiteral("aaaaaaaaaaaaaaaaaaaaaaaaaa"), ownId, time));
+        PostWidget pending(account, *local, nullptr, nullptr,
+                           PostWidget::PresentationMode::Pending);
+        PostWidget delivered(account, *confirmed, nullptr, nullptr);
+        auto* spinner = pending.findChild<QWidget*>(QStringLiteral("pendingDeliveryIndicator"));
+        auto* receipt = delivered.findChild<QLabel*>(QStringLiteral("postReceiptIndicator"));
+        auto* pendingBody = pending.findChild<QWidget*>(QStringLiteral("postBody"));
+        auto* deliveredBody = delivered.findChild<QWidget*>(QStringLiteral("postBody"));
+        auto* pendingHeader = pending.findChild<QHBoxLayout*>(QStringLiteral("horizontalLayout"));
+        auto* deliveredHeader = delivered.findChild<QHBoxLayout*>(QStringLiteral("horizontalLayout"));
+        QVERIFY(spinner && receipt && pendingBody && deliveredBody && pendingHeader && deliveredHeader);
+        const auto verifyBubbleSlot = [&] {
+            QCOMPARE(spinner->parentWidget(), pendingBody);
+            QCOMPARE(pendingHeader->indexOf(spinner), -1);
+            QCOMPARE(pendingHeader->count(), deliveredHeader->count());
+            QCOMPARE(spinner->size(), receipt->size());
+            QCOMPARE(pendingBody->layout()->contentsMargins(),
+                     deliveredBody->layout()->contentsMargins());
+            QCOMPARE(pendingHeader->sizeHint(), deliveredHeader->sizeHint());
+            QCOMPARE(pending.sizeHint(), delivered.sizeHint());
+        };
+        pending.setPendingDeliveryPresentation(QStringLiteral("Sending"), false, {}, {});
+        verifyBubbleSlot();
+        option->setValue(QStringLiteral("modern"));
+        QVERIFY(pendingHeader->indexOf(spinner) >= 0);
+        pending.setAuthorRunContinuation(true);
+        QCOMPARE(spinner->parentWidget(), &pending);
+        QCOMPARE(pendingHeader->indexOf(spinner), -1);
+        option->setValue(QStringLiteral("bubble"));
+        verifyBubbleSlot();
+        pending.setPendingDeliveryPresentation(QStringLiteral("Failed"), true, {}, {});
+        QVERIFY(spinner->isHidden());
+        QCOMPARE(pendingBody->layout()->contentsMargins(),
+                 deliveredBody->layout()->contentsMargins());
+        pending.setPendingDeliveryPresentation(QStringLiteral("Sending"), false, {}, {});
+        QVERIFY(!spinner->isHidden());
     }
 
     void pendingContinuationSpinnerDoesNotChangeRowHeight()

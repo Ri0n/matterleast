@@ -22,6 +22,7 @@ namespace Mattermost {
 class Backend;
 class BackendChannel;
 class DraftService;
+class AttachmentService;
 class Storage;
 
 enum class PendingPostState {
@@ -84,6 +85,7 @@ public:
                                 QObject* parent = nullptr);
     ~PendingPostService() override;
     void setBackend(Backend* backend);
+    void setAttachmentService(AttachmentService& service);
     void detachBackend(Backend& backend);
     void clear();
 
@@ -118,6 +120,8 @@ public:
     bool cancel(const QString& pendingPostId);
 
     int attachmentUploadProgress(const PendingPost& post) const;
+    QHash<QString, QString> attachmentUploadLabels(const PendingPost& post) const;
+    static QString attachmentPresentationId(const PendingPost& post, int index);
 
     static QString stateText(PendingPostState state, int attemptCount,
                              int interveningPostCount,
@@ -164,7 +168,7 @@ private:
                                qint64 retryWindowStartedAt);
     void fail(PendingPost& post, const QString& reason);
     void confirm(const QString& pendingPostId, const QString& serverPostId);
-    void remove(const QString& pendingPostId, bool startNext);
+    void remove(const QString& pendingPostId, bool startNext, bool confirmed = false);
     void handleAuthoritativePost(BackendChannel& channel,
                                  const BackendPost& post);
     void handleAttachmentUploadChanged(const QString& uploadId);
@@ -183,6 +187,7 @@ private:
     Storage& storage;
     DraftService& drafts_;
     QPointer<Backend> backend;
+    QPointer<AttachmentService> attachmentService_;
     QPointer<QObject> sessionConnections;
     bool storeLoaded = false;
     qint64 lastPendingPostTime_ = 0;

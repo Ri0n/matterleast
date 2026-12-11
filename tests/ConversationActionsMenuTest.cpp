@@ -1,6 +1,9 @@
 #include <QtTest>
 
 #include <QAction>
+#include <QApplication>
+#include <QClipboard>
+#include "navigation/ConversationReference.h"
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -133,6 +136,38 @@ private slots:
         QVERIFY(secondLink.startsWith(QStringLiteral("https://second.example.test/")));
         QCOMPARE(firstLink.mid(QStringLiteral("https://first.example.test").size()),
                  secondLink.mid(QStringLiteral("https://second.example.test").size()));
+    }
+
+    void threadCopyLinkTargetsRootWithoutLoadingIt()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("fixture"));
+        auto& [manager, account, session, backend] = fixture;
+        backend.networkSession().setHost(QStringLiteral("https://thread.example.test/"));
+        const auto channelId = QStringLiteral("general-id");
+        const auto rootId = QStringLiteral("root-post-id");
+        auto* channel = addTeamChannel(backend, channelId);
+        QVERIFY(channel);
+        const QString expected = QStringLiteral("https://thread.example.test/_redirect/pl/root-post-id");
+        QCOMPARE(ConversationReference::destinationWebUrl(backend, *channel, {}, rootId), expected);
+
+        QWidget host;
+        QMenu thread(&host);
+        ConversationActionsMenu::populate(thread, account, channelId, {}, &host, rootId);
+        emit thread.aboutToShow();
+        auto* copy = actionNamed(thread, QStringLiteral("copyConversationLinkAction"));
+        QVERIFY(copy && copy->isEnabled());
+        QCOMPARE(copy->text(), QStringLiteral("Copy link to thread"));
+        copy->trigger();
+        QCOMPARE(QApplication::clipboard()->text(), expected);
+
+        QMenu normal(&host);
+        ConversationActionsMenu::populate(normal, account, channelId, {}, &host);
+        emit normal.aboutToShow();
+        copy = actionNamed(normal, QStringLiteral("copyConversationLinkAction"));
+        QVERIFY(copy && copy->isEnabled());
+        copy->trigger();
+        QCOMPARE(QApplication::clipboard()->text(),
+                 ConversationReference::webUrl(backend, *channel));
     }
 
     void headerAndSidebarExposeExactlyTheSameActions()

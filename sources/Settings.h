@@ -87,6 +87,10 @@ static constexpr const char* EMOJI_DEFAULT_SKIN_TONE =
 static constexpr int EMOJI_DEFAULT_SKIN_TONE_DEFAULT = 0;
 static constexpr const char* EMOJI_DEFAULT_GENDER = "emoji/defaultGender";
 static constexpr int EMOJI_DEFAULT_GENDER_DEFAULT = 0;
+static constexpr const char* EMOJI_RENDER_CLASSIC = "emoji/renderClassicSmileys";
+static constexpr bool EMOJI_RENDER_CLASSIC_DEFAULT = true;
+static constexpr const char* EMOJI_CONVERT_CLASSIC = "emoji/convertClassicSmileys";
+static constexpr bool EMOJI_CONVERT_CLASSIC_DEFAULT = true;
 
 // AI is excluded at compile time by default, and separately opt-in at runtime.
 // Model selection and authentication belong to the selected ACP agent.

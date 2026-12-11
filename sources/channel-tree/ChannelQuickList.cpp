@@ -31,6 +31,7 @@
 #include "channel-tree/ChannelIcons.h"
 #include "channel-tree/ChannelItemDelegate.h"
 #include "channel-tree/FollowingActivationPolicy.h"
+#include "channel-tree/FollowingPresentation.h"
 #include "channel-tree/FollowingNavigation.h"
 #include "channel-tree/SidebarItem.h"
 #include "ui/UserStatusEmoji.h"
@@ -55,7 +56,7 @@ ChannelQuickList::ChannelQuickList(QWidget* parent)
     setIndentation(0);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setSelectionMode(QAbstractItemView::SingleSelection);
-    setUniformRowHeights(true);
+    setUniformRowHeights(false);
     setContextMenuPolicy(Qt::CustomContextMenu);
     setItemDelegate(new ChannelItemDelegate(this));
     header()->setSectionResizeMode(0, QHeaderView::Stretch);
@@ -218,13 +219,26 @@ void ChannelQuickList::activateItem(SidebarTreeNode* current)
 
     const QString channelId = current->data(SidebarItem::ChannelIdRole).toString();
     const QString threadId = current->data(SidebarItem::ThreadIdRole).toString();
-    // Only treat this row as a Following destination when that source is
-    // enabled. The same channel may be present through Channels alone.
-    const FollowingModel::Entry* modelEntry = unreadFilters_.following
-        ? model->findEntry(channelId, threadId) : nullptr;
+    // Priority entries remain navigable even when Following is filtered out.
+    const FollowingModel::Entry* modelEntry = model->findEntry(channelId, threadId);
+    if (modelEntry && !unreadFilters_.following
+        && !(modelEntry->requiresAttention()
+            && attentionMuteAllowsEntry(modelEntry->muted,
+                                        modelEntry->isThread() && !modelEntry->synthetic)))
+        modelEntry = nullptr;
     if (modelEntry) {
         retainedEntry_ = *modelEntry;
         retainedFromFollowing_ = true;
+    }
+
+    // A read DM/GM is a plain catalog destination, not an unread cursor.
+    if (!modelEntry && threadId.isEmpty()
+        && !current->data(SidebarItem::UnreadRole).toBool()) {
+        retainedEntry_.reset();
+        retainedFromFollowing_ = false;
+        lastActivatedKey_ = key;
+        account->navigation().openChannel(channelId);
+        return;
     }
 
     const FollowingModel::Entry* entry = modelEntry;
@@ -282,6 +296,8 @@ void ChannelQuickList::activateItem(SidebarTreeNode* current)
             entry->channelId,
             currentChannel ? currentChannel->id : QString(),
             repeatedActivation)) {
+        if (owner && entry->requiresAttention())
+            emit conversationAttentionReactivated(channelId, owner);
         account->navigation().openChannel(channelId);
         return;
     }
@@ -320,6 +336,10 @@ void ChannelQuickList::refresh()
     QScopedValueRollback<bool> updating(refreshing_, true);
     const auto projection = sources_.projectUnread(unreadFilters_, retainedAccountId_,
         retainedFromFollowing_ && retainedEntry_ ? &*retainedEntry_ : nullptr);
+    if (lastAttentionCount_ != projection.attentionCount) {
+        lastAttentionCount_ = projection.attentionCount;
+        emit attentionCountChanged(projection.attentionCount);
+    }
     if (lastUnreadCount_ != projection.count) {
         lastUnreadCount_ = projection.count;
         emit unreadCountChanged(projection.count);
@@ -350,7 +370,7 @@ void ChannelQuickList::refresh()
             item->setData(Qt::DecorationRole, type == BackendChannel::privateChannel
                 ? ChannelIcons::privateChannel() : ChannelIcons::channel());
         } else {
-            item->setData(Qt::DecorationRole, type == BackendChannel::directChannel ? QIcon() : ChannelIcons::groupConversation());
+            item->setData(Qt::DecorationRole, ChannelIcons::conversation(type));
         }
         if (!selectedKey.isEmpty() && item->data(SidebarQueueRows::KeyRole).toString() == selectedKey)
             restore = item;

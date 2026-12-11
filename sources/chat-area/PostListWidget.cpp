@@ -588,9 +588,7 @@ void PostListWidget::positionPostHoverActions(const PostWidget& post)
     }
 
     toolbar_->adjustSize();
-    const int contentTop = post.dayBoundaryWidget_
-        && !post.dayBoundaryWidget_->isHidden()
-        ? post.dayBoundaryWidget_->sizeHint().height() : 0;
+    const int contentTop = post.presentationHeaderHeight();
     const QPoint origin = post.mapTo(viewport(), QPoint(0, 0));
     const int maxX = std::max(0, viewport()->width() - toolbar_->width() - 4);
     const int maxY = std::max(0, viewport()->height() - toolbar_->height());

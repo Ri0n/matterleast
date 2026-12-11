@@ -209,3 +209,9 @@ double-click, links and interactive controls retain their own event handling;
 collection activation and clicks inside a thread keep their previous semantics.
 
 PostAuthorGroupingTest keeps author-run boundaries, theme switching and widget identity, complete poll option labels, declared layout spacing, reaction click delivery and snapshot lifetime. Remove fragile rendered geometry assertions (single-pixel bubble alignment thresholds, font-derived exact widths, absolute poll dimensions and mapped avatar gaps); native font metrics, DPI and style geometry are not a cross-platform regression contract. Actual visual layout remains a device/manual acceptance item. No production layout change.
+
+Bubble pending delivery uses the same font-relative double-check slot and
+reserved right padding as the confirmed receipt. The animated indicator is an
+overlay on the post body, not a header layout item; switching to Modern
+restores the header or continuation overlay. Normal pending state changes do
+not add a row; actionable failures still expose the existing retry controls.

@@ -11,6 +11,50 @@ class LoggingConfigurationTest : public QObject
     Q_OBJECT
 
 private slots:
+    void routineDiagnosticsAreOptIn()
+    {
+        // User-supplied Qt rules intentionally override application defaults.
+        if (qEnvironmentVariableIsSet("QT_LOGGING_RULES")
+            || qEnvironmentVariableIsSet("QT_LOGGING_CONF"))
+            QSKIP("Explicit Qt logging configuration");
+        QLoggingCategory appTrace("mattermost.logging.test", QtWarningMsg);
+        QLoggingCategory externalTrace("external.logging.test", QtDebugMsg);
+        configureApplicationLogging(false);
+        QVERIFY(!appTrace.isDebugEnabled());
+        QVERIFY(!appTrace.isInfoEnabled());
+        QVERIFY(appTrace.isWarningEnabled());
+        QVERIFY(appTrace.isCriticalEnabled());
+        QVERIFY(!externalTrace.isDebugEnabled());
+        QVERIFY(!externalTrace.isInfoEnabled());
+        QVERIFY(externalTrace.isWarningEnabled());
+        QVERIFY(!QLoggingCategory::defaultCategory()->isDebugEnabled());
+        QVERIFY(!QLoggingCategory::defaultCategory()->isInfoEnabled());
+        configureApplicationLogging(true);
+        QVERIFY(appTrace.isDebugEnabled());
+        QVERIFY(appTrace.isInfoEnabled());
+        QVERIFY(QLoggingCategory::defaultCategory()->isDebugEnabled());
+        QVERIFY(QLoggingCategory::defaultCategory()->isInfoEnabled());
+        QVERIFY(!externalTrace.isDebugEnabled());
+        QVERIFY(!externalTrace.isInfoEnabled());
+        configureApplicationLogging(false);
+        QVERIFY(!appTrace.isDebugEnabled());
+        QVERIFY(appTrace.isWarningEnabled());
+    }
+
+    void commandLineEnablesDiagnostics()
+    {
+        char program[] = "matterleast";
+        char flag[] = "--debug-log";
+        char separator[] = "--";
+        char* argv[] = {program, flag};
+        QVERIFY(verboseLoggingRequested(2, argv));
+        if (qEnvironmentVariableIntValue("MATTERLEAST_DEBUG") != 1) {
+            QVERIFY(!verboseLoggingRequested(1, argv));
+            char* positional[] = {program, separator, flag};
+            QVERIFY(!verboseLoggingRequested(3, positional));
+        }
+    }
+
     void allQtCategoriesGetMonotonicMillisecondTimestamps()
     {
         // QT_MESSAGE_PATTERN is an intentional user override. Qt gives it

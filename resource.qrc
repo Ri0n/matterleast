@@ -24,6 +24,7 @@
         <file alias="pin">img/pin.svg</file>
         <file alias="tab-pin">img/tab-pin.svg</file>
         <file alias="bell">img/bell.svg</file>
+        <file alias="clock">sources/mobile/icons/clock.svg</file>
         <file alias="bell-filled">img/bell-filled.svg</file>
         <file alias="emoji">img/emoji.svg</file>
         <file alias="paperclip">img/paperclip.svg</file>

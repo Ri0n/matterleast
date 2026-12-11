@@ -5,6 +5,7 @@
  */
 
 #include "DraftService.h"
+#include <utility>
 #include "LocalContentKeyStore.h"
 #include "LocalMessageCrypto.h"
 
@@ -244,6 +245,16 @@ void DraftService::ensureIdentity()
         }
     }
     _loadedLocalDrafts = true;
+}
+
+int DraftService::draftCount()
+{
+    ensureIdentity();
+    int count = 0;
+    for (const auto& entry : std::as_const(entries))
+        if (!entry.deleted)
+            ++count;
+    return count;
 }
 
 QVector<DraftEntry> DraftService::drafts()

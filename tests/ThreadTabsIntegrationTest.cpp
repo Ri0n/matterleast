@@ -28,6 +28,11 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QMimeData>
+#include "chat-area/outgoing-post/OutgoingPostCreator.h"
+#include "chat-area/outgoing-post/OutgoingAttachmentList.h"
 #include <QUrlQuery>
 
 #include "backend/Backend.h"
@@ -1149,6 +1154,70 @@ private slots:
         QCOMPARE(storage.getChannelById("retained"), retained);
         QVERIFY(storage.getChannelById("channel") == nullptr);
         // Backend may now retry with the replacement team snapshot.
+    }
+
+    void droppingFilesOnComposerAddsAttachmentsInsteadOfText()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        auto* team = storage.addTeam(QJsonObject{{"id", "team"}, {"name", "team"}});
+        QVERIFY(team);
+        auto* channel = storage.addTeamChannel(*team, QJsonObject{
+            {"id", "channel"}, {"team_id", "team"}, {"type", "O"}, {"name", "test"}});
+        QVERIFY(channel);
+
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString firstPath = directory.filePath(QStringLiteral("first file.txt"));
+        const QString secondPath = directory.filePath(QStringLiteral("second.txt"));
+        for (const auto& path : {firstPath, secondPath}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("data"), qint64(4));
+        }
+
+        ChatArea area(&account, *channel, QString(), false);
+        auto* editor = area.findChild<OutgoingPostCreator*>();
+        QVERIFY(editor);
+        editor->setPlainText(QStringLiteral("draft text"));
+        auto* viewport = editor->viewport();
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(firstPath), QUrl::fromLocalFile(secondPath)});
+        mime.setText(firstPath + QLatin1Char('\n') + secondPath);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+        QDragEnterEvent enter(QPointF(4, 4), Qt::CopyAction | Qt::MoveAction,
+#else
+        QDragEnterEvent enter(QPoint(4, 4), Qt::CopyAction | Qt::MoveAction,
+#endif
+                             &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(viewport, &enter);
+        QVERIFY(enter.isAccepted());
+        QCOMPARE(enter.dropAction(), Qt::CopyAction);
+        QDropEvent drop(QPointF(4, 4), Qt::CopyAction | Qt::MoveAction,
+                        &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(viewport, &drop);
+        QVERIFY(drop.isAccepted());
+        QCOMPARE(drop.dropAction(), Qt::CopyAction);
+        QCOMPARE(editor->toPlainText(), QStringLiteral("draft text"));
+        const auto attachments = editor->previewAttachments();
+        QCOMPARE(int(attachments.size()), 2);
+        QCOMPARE(attachments.at(0).path, firstPath);
+        QCOMPARE(attachments.at(1).path, secondPath);
+        QVERIFY(QFile::exists(firstPath));
+        QVERIFY(QFile::exists(secondPath));
+
+        QMimeData invalid;
+        invalid.setUrls({QUrl::fromLocalFile(directory.path())});
+        QDropEvent invalidDrop(QPointF(4, 4), Qt::CopyAction,
+                               &invalid, Qt::LeftButton, Qt::NoModifier);
+        editor->onDropEvent(&invalidDrop);
+        QVERIFY(!invalidDrop.isAccepted());
+        QCOMPARE(int(editor->previewAttachments().size()), 2);
     }
 
     void sidebarAndComposerMenusHaveSymbolicIcons()
@@ -3118,6 +3187,70 @@ private slots:
         QVERIFY(!account.posts().isPostLeased(channel->id, root));
     }
 
+    void unreadBoundaryResetsWhenThreadIsReentered()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
+        auto& storage = backend.getStorage();
+        storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        auto* channel = storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}});
+        QVERIFY(channel);
+        const int thread = 720;
+        auto root = post(thread);
+        root.insert("reply_count", 2);
+        channel->addPost(root);
+        auto* first = channel->addPost(post(thread, 1));
+        auto* second = channel->addPost(post(thread, 2));
+        QVERIFY(first && second);
+        auto& following = account.following();
+        following.markPostUnread(channel->id, rootId(thread), first->id, first->create_at);
+
+        ChatArea area(&account, *channel, rootId(thread), nullptr);
+        // Freeze automatic read progress using the existing bookmark gate;
+        // the test controls acknowledgement independently of window activation.
+        area.setProperty("sessionBookmark", QStringLiteral("test-bookmark"));
+        area.resize(850, 650);
+        area.show();
+        auto* list = area.findChild<ChatLogWidget*>(QStringLiteral("listWidget"));
+        QVERIFY(list);
+        const auto hasBoundary = [list](const QString& id) {
+            auto* row = list->findPost(id);
+            auto* divider = row ? row->findChild<QWidget*>(QStringLiteral("postUnreadBoundary")) : nullptr;
+            return divider && !divider->isHidden();
+        };
+        QTRY_VERIFY(hasBoundary(first->id));
+        QVERIFY(!hasBoundary(second->id));
+        QCOMPARE(list->itemCount(), 3);
+        following.observeVisiblePost(account.conversations(), *channel, rootId(thread),
+                                     *second, true, true);
+        // The teamless fixture cannot issue a CRT acknowledgement. The
+        // account's local read-through cursor is already authoritative while
+        // the unread reply count still reflects the pre-acknowledgement state.
+        const auto* readEntry = following.findEntry(channel->id, rootId(thread));
+        QVERIFY(readEntry);
+        QCOMPARE(readEntry->resumeState, FollowingModel::ResumeState::AtEnd);
+        QCOMPARE(readEntry->readThroughPostId, second->id);
+        QVERIFY(readEntry->unreadReplies > 0);
+        QCoreApplication::processEvents();
+        QVERIFY(hasBoundary(first->id));
+        QVERIFY(!hasBoundary(second->id));
+
+        area.hide();
+        QVERIFY(!hasBoundary(first->id));
+        area.show();
+        QTRY_VERIFY(list->findPost(first->id));
+        QCoreApplication::processEvents();
+        QVERIFY(!hasBoundary(first->id));
+        QVERIFY(!hasBoundary(second->id));
+
+        area.hide();
+        following.markPostUnread(channel->id, rootId(thread), second->id, second->create_at);
+        area.show();
+        QTRY_VERIFY(hasBoundary(second->id));
+        QVERIFY(!hasBoundary(first->id));
+        QCOMPARE(list->itemCount(), 3);
+    }
+
     void threadTimelineHasDaySeparatorsAndRetainsRelativeTimestamps()
     {
         auto* formatOption = MLOptions::instance()->optionObject<bool>(
@@ -3502,7 +3635,15 @@ private slots:
         const auto unreadProjection = projection.projectUnread({true, false, false}, {}, nullptr);
         QCOMPARE(unreadProjection.count, 2u);
         projection.reconcile(unreadProjection);
-        QCOMPARE(queueModel.rowCount(), 2);
+        QCOMPARE(queueModel.rowCount(), 5); // two unread threads, divider, two read conversations
+        QVERIFY(queueModel.index(2, 0).data(SidebarItem::QueueDividerRole).toBool());
+        QCOMPARE(queueModel.flags(queueModel.index(2, 0)), Qt::ItemFlags(Qt::NoItemFlags));
+        for (int i = 3; i < 5; ++i) {
+            const auto row = queueModel.index(i, 0);
+            QCOMPARE(row.data(SidebarItem::ChannelIdRole).toString(), QStringLiteral("channel"));
+            QVERIFY(row.data(SidebarItem::ThreadIdRole).toString().isEmpty());
+            QVERIFY(!row.data(SidebarItem::UnreadRole).toBool());
+        }
         QCOMPARE(queueModel.index(0, 0).data(SidebarItem::AccountIdRole).toString(), QStringLiteral("b"));
         QCOMPARE(queueModel.index(0, 0).data(SidebarItem::ThreadIdRole).toString(), QStringLiteral("same-thread"));
         const auto attentionProjection = projection.projectAttention({}, nullptr);
@@ -3516,7 +3657,7 @@ private slots:
         qRegisterMetaType<uint32_t>("uint32_t");
         QSignalSpy counts(&attention, &AttentionList::attentionCountChanged);
         attention.setAccounts({{"a", &accountA}, {"b", &accountB}});
-        QCOMPARE(list.topLevelItemCount(), 2);
+        QCOMPARE(list.topLevelItemCount(), 5);
         QCOMPARE(attention.topLevelItemCount(), 2);
         QCOMPARE(counts.last().at(0).toUInt(), 2u);
         const auto findRow = [](const SidebarTreeView& queue, const QString& account) {
@@ -3563,10 +3704,10 @@ private slots:
         QCOMPARE(attention.topLevelItemCount(), 1);
         QCOMPARE(findRow(attention, "a"), attentionA);
         QCOMPARE(counts.last().at(0).toUInt(), 1u);
-        QCOMPARE(list.topLevelItemCount(), 1);
+        QCOMPARE(list.topLevelItemCount(), 3);
         QCOMPARE(findRow(list, "a"), a);
         secondModel.markPostUnread("channel", "same-thread", "other-post", 4000);
-        QCOMPARE(list.topLevelItemCount(), 1);
+        QCOMPARE(list.topLevelItemCount(), 3);
         QCOMPARE(attention.topLevelItemCount(), 1);
     }
 

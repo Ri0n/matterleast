@@ -67,6 +67,7 @@ signals:
     void accountRemoved(const QString& accountId);
     void sessionChanged(const QString& accountId);
     void followingChanged(const QString& accountId);
+    void draftCountChanged(const QString& accountId, int count);
     void catalogReady(const QString& accountId);
     void directConversationsChanged(const QString& accountId);
     void categoriesChanged(const QString& accountId, const QString& teamId);

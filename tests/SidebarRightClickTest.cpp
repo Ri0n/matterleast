@@ -119,9 +119,12 @@ private slots:
         view.setAccounts({{"a", &first}, {"b", &second}});
         view.resize(360, 160);
         view.show();
-        QCOMPARE(view.topLevelItemCount(), 2);
+        QCOMPARE(view.topLevelItemCount(), 5);
+        QVERIFY(view.topLevelItem(2)->data(SidebarItem::QueueDividerRole).toBool());
         auto* active = view.topLevelItem(0);
         auto* target = view.topLevelItem(1);
+        QCOMPARE(active->data(SidebarItem::ThreadIdRole).toString(), QStringLiteral("same-thread"));
+        QCOMPARE(target->data(SidebarItem::ThreadIdRole).toString(), QStringLiteral("same-thread"));
         QVERIFY(active->data(SidebarItem::AccountIdRole)
                 != target->data(SidebarItem::AccountIdRole));
         Backend* expected = target->data(SidebarItem::AccountIdRole).toString() == "a"

@@ -50,6 +50,7 @@ class QMoveEvent;
 class QPaintEvent;
 class QPropertyAnimation;
 class QResizeEvent;
+class QSpacerItem;
 class QTimer;
 
 namespace Ui {
@@ -129,6 +130,7 @@ public:
     void setAuthorRunContinuation(bool continuation);
     // List-only date separator. Does not create or affect a semantic post.
     void setDayBoundary(const QDate& day);
+    void setUnreadBoundary(bool visible);
     void setShowFullTimestamp(bool enabled);
     void enableScheduledActions();
     bool authorRunContinuation() const { return authorRunContinuation_; }
@@ -185,6 +187,7 @@ public:
             && messageContent->inlineAttachmentFileIds().contains(fileId);
     }
 
+    void setPendingAttachmentLabels(const QHash<QString, QString>& labels);
     void setPendingDeliveryPresentation(const QString& statusText,
                                         bool failed,
                                         std::function<void()> retry,
@@ -244,6 +247,7 @@ private:
     bool bubbleOutgoing() const;
     int hoverAnchorRight() const;
     void updateDayBoundaryTheme();
+    int presentationHeaderHeight() const;
     bool usesRelativeTimestamp() const;
     void setAuthor(const BackendUser* user);
     void bindSession(Backend* session);
@@ -291,7 +295,8 @@ private:
     QHBoxLayout*                        engagementLayout_ = nullptr;
     QCheckBox*                         wholeMessageCheck_ = nullptr;
     BusyIndicatorWidget*               pendingDeliveryIndicator_ = nullptr;
-    bool                               _pendingIndicatorOverlay = false;
+    QSpacerItem*                       pendingHeaderStretch_ = nullptr;
+    QSpacerItem*                       pendingHeaderGap_ = nullptr;
     QWidget*                           pendingDeliveryRow_ = nullptr;
     QWidget*                           ephemeralMentionRow_ = nullptr;
     QLabel*                            ephemeralMentionLabel_ = nullptr;
@@ -320,6 +325,8 @@ private:
     QWidget*                           dayBoundaryWidget_ = nullptr;
     QLabel*                            dayBoundaryLabel_ = nullptr;
     QDate                              dayBoundaryDate_;
+    QWidget*                           unreadBoundaryWidget_ = nullptr;
+    QLabel*                            unreadBoundaryLabel_ = nullptr;
     bool                               fullTimestampVisible_ = false;
     bool                               scheduledActions_ = false;
     QGraphicsOpacityEffect*            hoverActionsOpacity_ = nullptr;

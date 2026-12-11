@@ -12,6 +12,7 @@
 #include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
 #include "backend/FollowingModel.h"
+#include "backend/DraftService.h"
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendUser.h"
@@ -109,6 +110,11 @@ bool SidebarChannelSources::admitAccount(Account& account)
         emit accountRemoved(id);
     });
     auto& sidebar = account.conversations();
+    connect(&account.drafts(), &DraftService::draftsChanged, context,
+        [this, id] {
+            if (auto* owner = this->account(id))
+                emit draftCountChanged(id, owner->drafts().draftCount());
+        });
     connect(&sidebar, &ConversationsManager::categoriesChanged, context,
         [this, id](const QString& teamId) {
             emit categoriesChanged(id, teamId);
@@ -461,6 +467,15 @@ void SidebarChannelSources::bindUserData(SidebarTreeModel& model)
 void SidebarChannelSources::bindActivity(SidebarTreeModel& model)
 {
     bindUserData(model);
+    connect(this, &SidebarChannelSources::draftCountChanged, &model,
+        [&model](const QString& id, int count) {
+            for (auto it = model.teamRows().cbegin(); it != model.teamRows().cend(); ++it) {
+                if (it.key().first != id || !it.value())
+                    continue;
+                if (auto* row = sidebarDraftsRow(*it.value()))
+                    row->setData(SidebarItem::DraftCountRole, count);
+            }
+        });
     connect(this, &SidebarChannelSources::channelChanged, &model,
         [this, &model](const QString& id, const QString& channelId) {
             auto* owner = account(id);
@@ -571,6 +586,7 @@ SidebarTeamReconcileResult SidebarChannelSources::reconcileTeam(
         });
     SidebarTeamReconcileInput input;
     input.destinationLabels = destinationLabels;
+    input.draftCount = owner->drafts().draftCount();
     input.personalChannelId = personal ? personal->id : QString();
     input.personalChannelType = BackendChannel::directChannel;
     if (storage.loginUser) {

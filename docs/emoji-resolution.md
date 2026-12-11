@@ -246,3 +246,14 @@ from the previous session may remain selectable. Embedded composer pickers
 continue to use their own chat's Backend.
 
 The image-backed built-in path classification is a single lazy immutable set shared by all EmojiRegistry instances. Only runtime name/path cache entries and their directories belong to an account.
+
+## Classic text smileys (work in progress)
+
+The common `ClassicSmiley` matcher maps aliases to Mattermost built-in names. The independent `emoji/renderClassicSmileys` option (default true) applies only to Markdown presentation after parsing, never to wire text, stored posts or drafts. Links, inline code and fenced blocks retain literal text. The first implementation conservatively skips classic conversion in messages containing backslashes because the Markdown parser consumes escapes; named shortcode handling is unchanged.
+
+- [x] Shared alias-to-name mapping and received-message rendering option with regression tests (CI pending).
+- [ ] Precise source escape handling and live refresh of already-materialized messages.
+- [x] Desktop keyboard conversion, immediate Backspace restoration, canonical shortcode serialization for send/draft and selection copy; editor tests added (CI pending).
+- [ ] Android graphical composer substitution and IME; desktop IME, draft reload presentation and rich formatting edge cases still need verification.
+
+Desktop uses an explicit QTextCharFormat property for auto-converted glyphs. Only marked glyphs serialize to `:name:`; native Unicode is unchanged. Punctuation aliases such as ` :)` convert immediately, ambiguous alphabetic/URL-like aliases wait for a typed space to avoid hijacking shortcode completion. A raw Markdown context check protects unfinished code spans and fences; automatic conversion is independent of received rendering. The persisted draft holds ordinary Markdown, not editor-only metadata.

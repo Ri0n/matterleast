@@ -8,11 +8,13 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QMimeData>
+#include "backend/PostLengthPolicy.h"
 #include <QPushButton>
 #include <QShortcut>
 #include <QVBoxLayout>
 #include <QClipboard>
 #include <QTimer>
+#include <QScopeGuard>
 
 #include <functional>
 
@@ -96,6 +98,49 @@ class MessageTextEditWidgetTest : public QObject
     Q_OBJECT
 
 private slots:
+    void typedClassicSmileysAreReversibleAndSerializeAsShortcodes()
+    {
+        auto* option = MLOptions::instance()->optionObject<bool>(
+            EMOJI_CONVERT_CLASSIC, EMOJI_CONVERT_CLASSIC_DEFAULT);
+        const auto old = option->value();
+        const auto restore = qScopeGuard([&] { option->setValue(old); });
+        option->setValue(true);
+        MessageTextEditWidget editor;
+        QTest::keyClicks(&editor, ":)");
+        QCOMPARE(editor.toPlainText(), QStringLiteral("🙂"));
+        QCOMPARE(editor.messageText(), QStringLiteral(":slightly_smiling_face:"));
+        QTest::keyClick(&editor, Qt::Key_Backspace);
+        QCOMPARE(editor.toPlainText(), QStringLiteral(":)"));
+        QCOMPARE(editor.messageText(), QStringLiteral(":)"));
+
+        editor.clear();
+        QTest::keyClicks(&editor, "hello :) there");
+        QCOMPARE(editor.messageText(), QStringLiteral("hello :slightly_smiling_face: there"));
+        selectDocument(editor);
+        editor.toggleBold();
+        QCOMPARE(editor.messageText(), QStringLiteral("**hello :slightly_smiling_face: there**"));
+
+        editor.clear();
+        QTest::keyClicks(&editor, ":smile:");
+        QCOMPARE(editor.toPlainText(), QStringLiteral(":smile:"));
+        editor.clear();
+        QTest::keyClicks(&editor, "` :)`");
+        QCOMPARE(editor.toPlainText(), QStringLiteral("` :)`"));
+        editor.setPlainText(QStringLiteral("🙂"));
+        QCOMPARE(editor.messageText(), QStringLiteral("🙂"));
+
+        const auto persisted = QStringLiteral(":slightly_smiling_face: 🙂 ` :slightly_smiling_face: `");
+        editor.setMessageText(persisted);
+        QCOMPARE(editor.toPlainText(), QStringLiteral("🙂 🙂 ` :slightly_smiling_face: `"));
+        QCOMPARE(editor.messageText(), persisted);
+        editor.setMessageText(QStringLiteral(":slightly_smiling_face::slightly_smiling_face:"));
+        QCOMPARE(editor.messageText(), QStringLiteral(":slightly_smiling_face::slightly_smiling_face:"));
+        editor.clear();
+        option->setValue(false);
+        QTest::keyClicks(&editor, ":)");
+        QCOMPARE(editor.toPlainText(), QStringLiteral(":)"));
+    }
+
     void linkDialogHasWideFieldsAndUsesSelectedText()
     {
         MessageTextEditWidget editor;
@@ -187,7 +232,11 @@ private slots:
         editor.setPlainText(QStringLiteral("hello world"));
         selectRange(editor, 6, 11);
         editor.toggleItalic();
-        QCOMPARE(editor.toPlainText(), QStringLiteral("hello _world_"));
+        QCOMPARE(editor.toPlainText(), QStringLiteral("hello *world*"));
+        editor.setPlainText(QStringLiteral("foobar"));
+        selectRange(editor, 3, 6);
+        editor.toggleItalic();
+        QCOMPARE(editor.toPlainText(), QStringLiteral("foo*bar*"));
 
         editor.setPlainText(QStringLiteral("hello world"));
         selectRange(editor, 6, 11);
@@ -198,6 +247,42 @@ private slots:
         selectRange(editor, 6, 11);
         editor.toggleInlineCode();
         QCOMPARE(editor.toPlainText(), QStringLiteral("hello `world`"));
+    }
+
+    void emphasisLeavesBoundaryWhitespaceOutsideMarkers()
+    {
+        MessageTextEditWidget editor;
+        const auto input = QStringLiteral(" \tword  with spaces\u2003 ");
+        editor.setPlainText(input);
+        selectDocument(editor);
+        QTest::keyClick(&editor, Qt::Key_I, Qt::ControlModifier);
+        QCOMPARE(editor.toPlainText(), QStringLiteral(" \t*word  with spaces*\u2003 "));
+        QCOMPARE(editor.textCursor().selectedText(), QStringLiteral("word  with spaces"));
+        editor.undo();
+        QCOMPARE(editor.toPlainText(), input);
+
+        editor.setPlainText(QStringLiteral(" hello "));
+        selectDocument(editor);
+        QTest::keyClick(&editor, Qt::Key_B, Qt::ControlModifier);
+        QCOMPARE(editor.toPlainText(), QStringLiteral(" **hello** "));
+        editor.setPlainText(QStringLiteral(" hello "));
+        selectDocument(editor);
+        QTest::keyClick(&editor, Qt::Key_X, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(editor.toPlainText(), QStringLiteral(" ~~hello~~ "));
+
+        editor.setPlainText(QStringLiteral(" \t "));
+        selectDocument(editor);
+        editor.toggleItalic();
+        QCOMPARE(editor.toPlainText(), QStringLiteral(" \t "));
+        editor.clear();
+        editor.toggleItalic();
+        QCOMPARE(editor.toPlainText(), QStringLiteral("**"));
+        QCOMPARE(editor.textCursor().position(), 1);
+
+        editor.setPlainText(QStringLiteral(" code "));
+        selectDocument(editor);
+        editor.toggleInlineCode();
+        QCOMPARE(editor.toPlainText(), QStringLiteral("` code `"));
     }
 
     void inlineCodeShortcutWrapsSelection()
@@ -223,7 +308,7 @@ private slots:
         QTest::newRow("bold") << int(Qt::Key_B) << int(Qt::ControlModifier)
             << QStringLiteral("text") << QStringLiteral("**text**");
         QTest::newRow("italic") << int(Qt::Key_I) << int(Qt::ControlModifier)
-            << QStringLiteral("text") << QStringLiteral("_text_");
+            << QStringLiteral("text") << QStringLiteral("*text*");
         QTest::newRow("strike") << int(Qt::Key_X) << int(Qt::ControlModifier | Qt::ShiftModifier)
             << QStringLiteral("text") << QStringLiteral("~~text~~");
         QTest::newRow("inline") << int(Qt::Key_C) << int(Qt::ControlModifier | Qt::AltModifier)
@@ -321,6 +406,22 @@ private slots:
         editor.toggleCodeBlock();
 
         QCOMPARE(editor.toPlainText(), QStringLiteral("```\ncode\nblock\n```"));
+    }
+
+    void postLimitCountsUnicodeCodePoints()
+    {
+        using namespace PostLengthPolicy;
+        QCOMPARE(maxPostSize(QJsonValue(QStringLiteral("262144"))), 262144);
+        QCOMPARE(maxPostSize(QJsonValue(QStringLiteral("0"))), FallbackMaxPostSize);
+        const auto emoji = QStringLiteral("🙂");
+        QCOMPARE(runeCount(emoji), qsizetype(1));
+        QCOMPARE(runeCount(QStringLiteral("Привет") + emoji), qsizetype(7));
+        QVERIFY(!pasteExceedsLimit(QString(), QString(), emoji.repeated(16383), 16383));
+        QVERIFY(pasteExceedsLimit(QString(), QString(), emoji.repeated(16384), 16383));
+        QVERIFY(!pasteExceedsLimit(QStringLiteral("abc"), QStringLiteral("bc"),
+                                   QStringLiteral("de"), 3));
+        QVERIFY(pasteExceedsLimit(QStringLiteral("abc"), QStringLiteral("b"),
+                                  QStringLiteral("de"), 3));
     }
 
     void pastedUrlWrapsSelectedLabel()

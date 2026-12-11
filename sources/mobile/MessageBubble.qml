@@ -19,6 +19,7 @@ Item {
         MobileTheme.primaryText, MobileTheme.senderText, mentionGroups)
     readonly property var galleryMedia: markdownProjection.remaining.map(function(index) { return media[index] })
     property var attachments: []
+    property var uploadLabels: ({})
     property var quote: ({})
     property var previews: []
     property var structured: []
@@ -285,6 +286,7 @@ Item {
                         id: inlineTile
                         MessageImageGrid {
                             media: [root.media[part.modelData.mediaIndex]]
+                            uploadLabels: root.uploadLabels
                             service: root.attachmentService
                             imagePreviewsVisible: root.imagePreviewsVisible
                             onMediaActivated: root.mediaActivated(part.modelData.mediaIndex)
@@ -472,6 +474,7 @@ Item {
                 objectName: "messageImageGrid"
                 width: Math.min(parent.width, 600)
                 media: root.galleryMedia
+                uploadLabels: root.uploadLabels
                 service: root.attachmentService
                 imagePreviewsVisible: root.imagePreviewsVisible
                 visible: media.length > 0
@@ -490,6 +493,7 @@ Item {
                         id: audioAttachment
                         InlineAudioPlayer {
                             file: attachment.modelData
+                            uploadLabel: String(root.uploadLabels[attachment.modelData.id] || "")
                             service: root.attachmentService
                             session: root.audioSession
                             onSaveRequested: root.fileActivated(attachment.modelData)
@@ -520,7 +524,8 @@ Item {
                                     }
                                     Label {
                                         Layout.fillWidth: true
-                                        text: qsTr("File")
+                                        text: String(root.uploadLabels[attachment.modelData.id] || qsTr("File"))
+                                        elide: Text.ElideRight
                                         color: MobileTheme.secondaryText
                                         font.pixelSize: 12
                                     }

@@ -982,8 +982,7 @@ QuickLongList {
                 return;
             }
             controller.setUnreadFilters(true, true, false);
-            // Counters must be live while Channels is selected, with neither
-            // queue materialized. The same entry contributes to both tabs.
+            // The combined unread counter remains live while Channels is selected.
             controller.setQueueMode(0);
             // Repeater delegates are visual children, not necessarily QObject
             // descendants of the window (as with inline poll options above).
@@ -991,36 +990,32 @@ QuickLongList {
             auto* unreadBadge = findVisual(modePanel, QStringLiteral("unreadQueueBadge"));
             auto* attentionBadge = findVisual(modePanel, QStringLiteral("attentionQueueBadge"));
             auto* modeFrame = findVisual(modePanel, QStringLiteral("sidebarModeFrame"));
-            if (!unreadBadge || !attentionBadge || !modeFrame || modeFrame->z() <= 0
+            if (!unreadBadge || attentionBadge || !modeFrame || modeFrame->z() <= 0
                 || QQmlProperty::read(modeFrame, QStringLiteral("border.width")).toInt() != 1) {
                 qWarning("Queue badge smoke: missing tab badges or foreground frame");
                 app.exit(1);
                 return;
             }
             const auto previousUnread = controller.unreadQueueCount();
-            const auto previousAttention = controller.attentionQueueCount();
             account->following().markPostUnread(QStringLiteral("smoke-one"), rootId, replyId, 2000);
             if (!waitFor([&] {
                     return controller.unreadQueueCount() == previousUnread + 1
-                        && controller.attentionQueueCount() == previousAttention + 1
-                        && unreadBadge->isVisible() && attentionBadge->isVisible();
+                        && unreadBadge->isVisible();
                 }) || controller.queue()->rowCount() != 0) {
                 qWarning("Queue badge smoke: counters did not update in Channels");
                 app.exit(1);
                 return;
             }
             controller.setUnreadFilters(false, false, false);
-            if (controller.unreadQueueCount() != 0 || unreadBadge->isVisible()
-                || controller.attentionQueueCount() != previousAttention + 1
-                || !attentionBadge->isVisible()) {
-                qWarning("Queue badge smoke: unread filters changed the wrong counter");
+            if (controller.unreadQueueCount() == 0 || !unreadBadge->isVisible()) {
+                qWarning("Queue badge smoke: priority entries disappeared when filters were disabled");
                 app.exit(1);
                 return;
             }
             controller.setUnreadFilters(true, true, false);
             QPointer<QQuickItem> retainedQueue(queue);
-            for (const int mode : {1, 2}) {
-                controller.setQueueMode(mode);
+            for (const bool systemBack : {true, false}) {
+                controller.setQueueMode(1);
                 account->following().markPostUnread(QStringLiteral("smoke-one"), rootId, replyId, 2000);
                 if (!waitFor([&] {
                     const auto* model = controller.queue();
@@ -1035,7 +1030,7 @@ QuickLongList {
                 }
                 controller.activateQueueEntry(QStringLiteral("b"), QStringLiteral("smoke-one"), rootId);
                 if (!waitFor([&] { return controller.rootId() == rootId; })
-                    || controller.historySwipeTitle(false) != (mode == 1 ? QStringLiteral("Unread") : QStringLiteral("Attention"))) {
+                    || controller.historySwipeTitle(false) != QStringLiteral("Activity")) {
                     qWarning("Queue history smoke: failed to open thread directly from list");
                     app.exit(1);
                     return;
@@ -1064,10 +1059,10 @@ QuickLongList {
                     return;
                 }
                 auto* headerBack = window->findChild<QQuickItem*>(QStringLiteral("headerBackButton"));
-                const bool returned = mode == 1 ? pressBack()
+                const bool returned = systemBack ? pressBack()
                     : headerBack && QMetaObject::invokeMethod(headerBack, "clicked");
                 if (!returned || !controller.channelId().isEmpty() || !controller.rootId().isEmpty()
-                    || controller.queueMode() != mode || !retainedQueue || !retainedQueue->isVisible()
+                    || controller.queueMode() != 1 || !retainedQueue || !retainedQueue->isVisible()
                     || !controller.canHistoryForward()) {
                     qWarning("Queue history smoke: Back did not restore the originating queue");
                     app.exit(1);
@@ -1722,6 +1717,21 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            // Native Unicode is never rewritten; only explicitly marked
+            // classic glyphs round-trip to the canonical stored shortcode.
+            const auto classicContext = controller.composerDraft().value("context").toString();
+            const auto classic = controller.composerClassicSmiley(QStringLiteral(":)"), 2, classicContext);
+            const auto canonicalClassic = QStringLiteral(":slightly_smiling_face: 🙂 ` :slightly_smiling_face: `");
+            const auto classicLoaded = controller.composerClassicLoad(canonicalClassic);
+            if (classic.value("glyph").toString() != QStringLiteral("🙂")
+                || classicLoaded.value("text").toString() != QStringLiteral("🙂 🙂 ` :slightly_smiling_face: `")
+                || controller.composerClassicWireText(classicLoaded.value("text").toString(),
+                       classicLoaded.value("marks").toList()) != canonicalClassic
+                || !controller.composerClassicSmiley(QStringLiteral("` :)"), 4, classicContext).isEmpty()) {
+                qWarning("Composer smoke: classic smiley conversion or round-trip failed");
+                app.exit(1);
+                return;
+            }
             // Exercise the shared completion and Markdown commands in
             // the actual Quick editor, without a mock data provider.
             if (!editor()->setProperty("text", QStringLiteral("@ch"))
@@ -1751,6 +1761,24 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            if (!editor()->setProperty("text", QStringLiteral("foobar"))
+                || !QMetaObject::invokeMethod(editor(), "select", Q_ARG(int, 3), Q_ARG(int, 6))
+                || !QMetaObject::invokeMethod(editor(), "formatMarkdown", Q_ARG(QVariant, QVariant(QStringLiteral("italic"))))
+                || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("foo*bar*"))) {
+                qWarning("Composer smoke: italic formatting within a word failed");
+                app.exit(1);
+                return;
+            }
+            if (!editor()->setProperty("text", QStringLiteral("  word  with spaces "))
+                || !QMetaObject::invokeMethod(editor(), "select", Q_ARG(int, 0), Q_ARG(int, 20))
+                || !QMetaObject::invokeMethod(editor(), "formatMarkdown", Q_ARG(QVariant, QVariant(QStringLiteral("italic"))))
+                || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("  *word  with spaces* "))) {
+                qWarning("Composer smoke: emphasis whitespace boundaries failed");
+                app.exit(1);
+                return;
+            }
+            // Preserve the draft expected by the following attachment checks.
+            editor()->setProperty("text", QStringLiteral("**bold**"));
             QTemporaryFile draftImage(QDir::tempPath() + QStringLiteral("/matterleast-inline-XXXXXX.png"));
             if (!draftImage.open()) {
                 app.exit(1);
