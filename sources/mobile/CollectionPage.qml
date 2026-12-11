@@ -263,7 +263,6 @@ Item {
                     onTimestampActivated: {
                         if (page.collection.scheduledBusy) return
                         reschedulePopup.postId = String(scheduledRow.modelData.id)
-                        reschedulePopup.message = String(scheduledRow.modelData.wire.message || "")
                         rescheduleTime.reset(Number(scheduledRow.modelData.wire.scheduled_at))
                         reschedulePopup.open()
                     }
@@ -302,7 +301,6 @@ Item {
         focus: true
         property BackLayer backLayer: BackLayer { surface: reschedulePopup }
         property string postId: ""
-        property string message: ""
         background: Rectangle { color: MobileTheme.surface; radius: 14; border.color: MobileTheme.divider }
         contentItem: PostTimePanel {
             id: rescheduleTime
@@ -310,7 +308,7 @@ Item {
             onCancelled: reschedulePopup.close()
             onChosen: function(value) {
                 scheduledPage.focusId = reschedulePopup.postId
-                if (page.collection.editScheduled(reschedulePopup.postId, reschedulePopup.message, value))
+                if (page.collection.rescheduleScheduled(reschedulePopup.postId, value))
                     reschedulePopup.close()
                 else {
                     scheduledPage.focusId = ""
