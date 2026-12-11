@@ -25,7 +25,9 @@ class SidebarItemDelegateTest : public QObject
 private:
     static QImage renderItem(SidebarItem::Kind kind, int channelType, const QString& presence,
                              bool unread = false, int destination = 0,
-                             const QColor& iconColor = {}, bool selected = false)
+                             const QColor& iconColor = {}, bool selected = false,
+                             bool muted = false, bool mentioned = false,
+                             const QColor& background = {})
     {
         QStandardItemModel model;
         auto* item = new QStandardItem(QStringLiteral("conversation"));
@@ -33,10 +35,12 @@ private:
         item->setData(channelType, SidebarItem::ChannelTypeRole);
         item->setData(presence, SidebarItem::PresenceRole);
         item->setData(unread, SidebarItem::UnreadRole);
+        item->setData(muted, SidebarItem::MutedRole);
+        item->setData(mentioned, SidebarItem::MentionedRole);
         item->setData(destination, SidebarItem::DestinationRole);
 
         QPixmap avatar(24, 24);
-        avatar.fill(Qt::black);
+        avatar.fill(iconColor.isValid() ? iconColor : QColor(Qt::black));
         item->setIcon(QIcon(avatar));
         model.appendRow(item);
 
@@ -61,7 +65,9 @@ private:
         }
 
         QImage image(option.rect.size(), QImage::Format_ARGB32_Premultiplied);
-        image.fill(Qt::transparent);
+        if (background.isValid())
+            option.palette.setColor(QPalette::Base, background);
+        image.fill(background.isValid() ? background : QColor(Qt::transparent));
         QPainter painter(&image);
         ChannelItemDelegate delegate;
         delegate.paint(&painter, option, model.index(0, 0));
@@ -94,6 +100,46 @@ private slots:
                     }
                 }
                 QVERIFY(matching > 4);
+            }
+        }
+    }
+
+    void channelOpacityMatchesMattermost()
+    {
+        struct State {
+            bool unread;
+            bool muted;
+            bool mentioned;
+            qreal opacity;
+        };
+        const State states[] = {
+            {false, false, false, 0.64},
+            {true, false, false, 1.0},
+            {false, true, false, 0.256},
+            {true, true, false, 0.4},
+            {false, false, true, 1.0},
+            {false, true, true, 0.4},
+        };
+        for (bool dark : {false, true}) {
+            const QColor foreground = dark ? QColor(240, 240, 240) : QColor(16, 16, 16);
+            const QColor background = dark ? QColor(32, 32, 32) : QColor(224, 224, 224);
+            for (const auto& state : states) {
+                const auto image = renderItem(SidebarItem::Channel,
+                    BackendChannel::publicChannel, {}, state.unread, 0,
+                    foreground, false, state.muted, state.mentioned, background);
+                const int expected = qRound(qAbs(foreground.red() - background.red()) * state.opacity);
+                int nameContrast = 0;
+                for (int y = 0; y < image.height(); ++y) {
+                    for (int x = 40; x < 195; ++x) {
+                        nameContrast = qMax(nameContrast,
+                            qAbs(qGray(image.pixel(x, y)) - background.red()));
+                    }
+                }
+                // Allow for platform font rasterization, but reject an
+                // incorrect opacity even when the palette's disabled role varies.
+                QVERIFY(qAbs(nameContrast - expected) <= 12);
+                const int iconContrast = qAbs(qGray(image.pixel(18, 16)) - background.red());
+                QVERIFY(qAbs(iconContrast - expected) <= 2);
             }
         }
     }
