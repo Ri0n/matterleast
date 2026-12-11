@@ -575,9 +575,13 @@ void PostCollectionView::buildUi()
                 this, &PostCollectionView::updateSearchFavorite);
         updateSearchFavorite();
 
-        searchAction = new QToolButton(this);
-        searchAction->setText(tr("Search"));
-        searchAction->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        searchAction = new ThemeIconButton(this);
+        searchAction->setObjectName(QStringLiteral("messageSearchAction"));
+        searchAction->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/search"));
+        searchAction->setIconSize(QSize(20, 20));
+        searchAction->setFixedSize(32, searchEdit->height());
+        searchAction->setToolTip(tr("Search"));
+        searchAction->setAccessibleName(tr("Search"));
         searchRow->addWidget(searchAction);
         controls->addLayout(searchRow);
 
@@ -631,7 +635,7 @@ void PostCollectionView::buildUi()
         syntax->setPalette(mutedPalette);
         controls->addWidget(syntax);
 
-        connect(searchAction, &QToolButton::clicked,
+        connect(searchAction, &QPushButton::clicked,
                 this, &PostCollectionView::startSearch);
     }
 

@@ -82,8 +82,13 @@ Item {
                     }
                 }
             }
-            Button {
-                text: qsTr("Search")
+            ToolButton {
+                objectName: "collectionSearchAction"
+                icon.source: "qrc:/sidebar-icons/search.svg"
+                icon.width: 22
+                icon.height: 22
+                icon.color: enabled ? MobileTheme.primaryText : MobileTheme.secondaryText
+                Accessible.name: qsTr("Search")
                 enabled: !page.collection.loading
                 onClicked: page.collection.search(search.text, String(searchScope.currentValue || ""))
             }

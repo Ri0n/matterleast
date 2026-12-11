@@ -23,6 +23,14 @@ This file is the entry point for automated coding agents working in this reposit
 - Merge ordinary code changes to `master` with GitHub squash merge. The requirement for one meaningful commit applies only to the resulting squash-merge commit on `master`, not to the commits inside the PR branch. Its title/body must describe the implemented behavior, not merely the issue number or a generic "fix".
 - Do not merge code changes until required CI is green for the code state being merged.
 
+## Symbolic icons and themes
+
+- Never display a monochrome SVG directly via a raw `QIcon(":/icons/...")` and assume Qt will recolor it. The SVG is an alpha mask, not the final color. Reuse the existing palette-aware rendering path; do not create parallel tint helpers or hardcode black/white.
+- Desktop icon-only buttons: use `ThemeIconButton` with `ThemeIconResourceProperty` and an appropriate icon size, tooltip and accessible name. Menu actions: use `IconUtils::setMenuActionIcon` and the existing palette refresh path. Elsewhere use `IconUtils::tintedSymbolicIcon` with the appropriate live palette role and update on palette/style changes; `IconUtils::symbolicIcon` is only a palette snapshot.
+- Sidebar virtual destinations: extend `ChannelItemDelegate`'s symbolic icon mapping and its existing cache so icons use the current `Text` or selected `HighlightedText` color at paint time. Do not merely set a raw DecorationRole icon on the tree node and forget its delegate. Preserve the icon's alpha and normal/selected contrast, including during live theme switching.
+- Quick: use `icon.color` bound to the corresponding MobileTheme foreground (including disabled state), or the existing `image://sidebar-icons/` provider with a live theme color for sidebar rows. Do not use an untinted Image for symbolic controls. Leave full-color avatars, emoji and application artwork alone.
+- Before submitting an icon change, inspect a neighboring implementation and verify light, dark, selected and disabled states as applicable, plus live palette changes. Add regression coverage for newly introduced rendering paths; preserve SVG rasterization via existing helpers so minimal Qt installations without the SVG image plugin remain supported.
+
 ## Refactoring and code-size discipline
 
 - Prefer removing complexity to adding abstractions. Introduce a shared class only when it eliminates actual duplicated behavior or enforces a necessary invariant; reuse existing owners and models first. Do not unify frontend-specific rendering or split files merely to reduce a class's apparent size.

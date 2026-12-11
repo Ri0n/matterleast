@@ -115,7 +115,7 @@ private:
     QLabel* statusLabel = nullptr;
     InteractiveTextEdit* searchEdit = nullptr;
     QComboBox* scopeCombo = nullptr;
-    QToolButton* searchAction = nullptr;
+    ThemeIconButton* searchAction = nullptr;
     QToolButton* favoriteSearchAction = nullptr;
     BackendChannel* pinnedChannel = nullptr;
 

@@ -395,6 +395,7 @@ add_test(NAME backend-poll-test COMMAND backend-poll-test)
 
 add_executable(sidebar-item-delegate-test
     SidebarItemDelegateTest.cpp
+    "${CMAKE_SOURCE_DIR}/resource.qrc"
     "${CMAKE_SOURCE_DIR}/sources/channel-tree/ChannelItemDelegate.cpp"
     "${CMAKE_SOURCE_DIR}/sources/ui/IconUtils.cpp"
     "${CMAKE_SOURCE_DIR}/sources/ui/TrayBadgePainter.cpp"

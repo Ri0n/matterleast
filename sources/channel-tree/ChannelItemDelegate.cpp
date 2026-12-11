@@ -50,12 +50,6 @@ bool isConversationRow(const QModelIndex& index)
         || kind == SidebarItem::VirtualDestination;
 }
 
-bool isSavedDestination(const QModelIndex& index)
-{
-    return index.data(SidebarItem::DestinationRole).toInt()
-        == SidebarItem::SavedDestination;
-}
-
 bool isDraftsDestination(const QModelIndex& index)
 {
     return index.data(SidebarItem::DestinationRole).toInt()
@@ -275,13 +269,24 @@ void ChannelItemDelegate::paint(QPainter* painter,
     const int type = channelType(index);
     const bool selected = content.state.testFlag(QStyle::State_Selected);
 
-    if (isSavedDestination(index) || isDraftsDestination(index)) {
+    QString iconPath;
+    switch (index.data(SidebarItem::DestinationRole).toInt()) {
+    case SidebarItem::SavedDestination:
+        iconPath = QStringLiteral(":/icons/bookmark");
+        break;
+    case SidebarItem::DraftsDestination:
+        iconPath = QStringLiteral(":/icons/edit");
+        break;
+    case SidebarItem::SavedSearchDestination:
+        iconPath = QStringLiteral(":/icons/search");
+        break;
+    default:
+        break;
+    }
+    if (!iconPath.isEmpty()) {
         const QColor iconColor = selected
             ? content.palette.color(QPalette::HighlightedText)
             : content.palette.color(QPalette::Text);
-        const QString iconPath = isSavedDestination(index)
-            ? QStringLiteral(":/icons/bookmark")
-            : QStringLiteral(":/icons/edit");
         icon = symbolicDestinationIcon(iconPath, iconColor);
     }
 

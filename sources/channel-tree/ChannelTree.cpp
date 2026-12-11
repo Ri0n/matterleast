@@ -766,7 +766,7 @@ void ChannelTree::decorateVirtualDestination(SidebarTreeNode& row)
         row.setData(Qt::DecorationRole, recentMentionsIcon(palette()));
         break;
     case SidebarItem::SavedSearchDestination:
-        row.setData(Qt::DecorationRole, QIcon(QStringLiteral(":/icons/search")));
+        // ChannelItemDelegate resolves the symbolic icon from the live palette.
         break;
     default:
         break;
