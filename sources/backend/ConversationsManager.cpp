@@ -17,6 +17,7 @@
 #include <QTimer>
 
 #include "backend/Backend.h"
+#include "backend/UserPreferencesSync.h"
 #include "backend/ReadReceiptService.h"
 #include "backend/DeletedUnreadPostPolicy.h"
 #include "backend/NetworkRequest.h"
@@ -75,15 +76,29 @@ void ConversationsManager::setBackend(Backend* session)
     connect(httpConnector.data(), &HTTPConnector::onHttpError,
             session, &Backend::onHttpError);
     auto* context = sessionConnections.data();
+    connect(&session->preferences(), &UserPreferencesSync::snapshotReceived, context,
+            [this](const QJsonArray& values) { applyChannelPreferences(values); });
+    connect(&session->preferences(), &UserPreferencesSync::changed, context,
+            [this, session](const QJsonArray& values, bool) {
+        if (!session->preferences().loaded())
+            return;
+        for (const auto& entry : values) {
+            const auto category = entry.toObject().value("category").toString();
+            if (category == channelApproximateViewTimeCategory || category == channelOpenTimeCategory
+                || category == displaySettingsCategory || category == sidebarSettingsCategory
+                || category == directChannelShowCategory || category == groupChannelShowCategory) {
+                applyChannelPreferences(session->preferences().snapshot());
+                return;
+            }
+        }
+    });
     connect(session, &Backend::sessionEnding, context,
             [this, session] { detachBackend(*session); });
     connect(session, &Backend::realtimeGapCatalogRecovered, context, [this] {
         activityTracker.beginMembershipEpoch();
         ++membershipRequestGeneration;
-        ++preferenceRequestGeneration;
         ++catalogSnapshotGeneration;
         membershipsLoading = false;
-        preferencesLoading = false;
         invalidateCachedReads();
     });
     connect(session, &Backend::serverChannelActivitySnapshot, context,
@@ -168,7 +183,6 @@ void ConversationsManager::detachBackend(Backend& session)
     backend.clear();
     activityTracker.beginMembershipEpoch();
     ++membershipRequestGeneration;
-    ++preferenceRequestGeneration;
     ++catalogSnapshotGeneration;
     sessionProjectionStarted = false;
     sidebarMutationGeneration.clear();
@@ -183,7 +197,6 @@ void ConversationsManager::detachBackend(Backend& session)
     membershipWaiters.clear();
     preferenceWaiters.clear();
     membershipsLoading = false;
-    preferencesLoading = false;
     _pendingDeletedUnreadChecks.clear();
     pendingReadCheckpoints_.clear();
     recentReadCheckpointIds_.clear();
@@ -213,7 +226,6 @@ void ConversationsManager::refreshAccountSnapshot()
 void ConversationsManager::clear()
 {
     ++membershipRequestGeneration;
-    ++preferenceRequestGeneration;
     ++catalogSnapshotGeneration;
     if (httpConnector) httpConnector->reset();
     mutedChannelIds.clear();
@@ -233,7 +245,6 @@ void ConversationsManager::clear()
     preferenceWaiters.clear();
     membershipsLoading = false;
     membershipsLoaded = false;
-    preferencesLoading = false;
     preferencesLoaded = false;
     collapsedThreadsConfig.clear();
     hasCollapsedThreadsPreference = false;
@@ -1300,7 +1311,6 @@ void ConversationsManager::applyChannelMemberships(const QJsonArray& memberships
 
 void ConversationsManager::finishPreferenceLoad()
 {
-    preferencesLoading = false;
     preferencesLoaded = true;
     const auto callbacks = std::move(preferenceWaiters);
     preferenceWaiters.clear();
@@ -1313,93 +1323,77 @@ void ConversationsManager::finishPreferenceLoad()
 
 void ConversationsManager::retrieveChannelPreferences(std::function<void()> callback)
 {
-    if (!backend || !httpConnector) {
+    if (!backend || !httpConnector)
         return;
-    }
     if (preferencesLoaded) {
-        if (callback) {
+        if (callback)
             callback();
-        }
         return;
     }
-    if (callback) {
+    if (callback)
         preferenceWaiters.push_back(std::move(callback));
-    }
-    if (preferencesLoading) {
-        return;
-    }
-    preferencesLoading = true;
-
     if (currentUserId().isEmpty()) {
         finishPreferenceLoad();
         return;
     }
+    if (backend->preferences().loaded())
+        applyChannelPreferences(backend->preferences().snapshot());
+    else
+        backend->preferences().ensureLoaded();
+}
 
-    NetworkRequest request(backend->networkSession(), QStringLiteral("users/") + currentUserId() + QStringLiteral("/preferences"));
-    const QPointer<QObject> context(sessionConnections);
-    httpConnector->get(request, HttpResponseCallback(
-        [this, context, generation = ++preferenceRequestGeneration](QVariant status, const QJsonDocument& doc) {
-        if (!context || generation != preferenceRequestGeneration)
-            return;
-        if (status.toInt() != QNetworkReply::NoError || !doc.isArray()) {
-            preferencesLoading = false;
-            QTimer::singleShot(5000, context.data(), [this, generation] {
-                if (generation == preferenceRequestGeneration)
-                    retrieveChannelPreferences();
-            });
-            return;
-        }
-        QMap<QString, uint64_t> approximateViewTimes;
-        QMap<QString, uint64_t> openTimes;
-        directChannelVisibility.clear();
-        groupChannelVisibility.clear();
-        visibleDirectMessagesLimit = defaultVisibleDirectMessages;
-        hasCollapsedThreadsPreference = false;
+void ConversationsManager::applyChannelPreferences(const QJsonArray& preferences)
+{
+    QMap<QString, uint64_t> approximateViewTimes;
+    QMap<QString, uint64_t> openTimes;
+    directChannelVisibility.clear();
+    groupChannelVisibility.clear();
+    visibleDirectMessagesLimit = defaultVisibleDirectMessages;
+    hasCollapsedThreadsPreference = false;
 
-        for (const auto& value : doc.array()) {
-            const QJsonObject object = value.toObject();
-            const QString category = object.value(QStringLiteral("category")).toString();
-            const QString name = object.value(QStringLiteral("name")).toString();
-            const QString preferenceValue = object.value(QStringLiteral("value")).toString();
+    for (const auto& value : preferences) {
+        const QJsonObject object = value.toObject();
+        const QString category = object.value(QStringLiteral("category")).toString();
+        const QString name = object.value(QStringLiteral("name")).toString();
+        const QString preferenceValue = object.value(QStringLiteral("value")).toString();
 
-            if (category == channelApproximateViewTimeCategory) {
-                approximateViewTimes.insert(name, preferenceValue.toULongLong());
-            } else if (category == channelOpenTimeCategory) {
-                openTimes.insert(name, preferenceValue.toULongLong());
-            } else if (category == displaySettingsCategory && name == collapsedReplyThreadsName) {
-                hasCollapsedThreadsPreference = true;
-                collapsedThreadsPreference = preferenceValue == QStringLiteral("on");
-            } else if (category == sidebarSettingsCategory && name == visibleDirectMessagesName) {
-                bool ok = false;
-                const int limit = preferenceValue.toInt(&ok);
-                if (ok && limit > 0) {
-                    visibleDirectMessagesLimit = std::min(limit, defaultVisibleDirectMessages);
-                }
-            } else if (category == directChannelShowCategory) {
-                directChannelVisibility.insert(name, preferenceValue != QStringLiteral("false"));
-            } else if (category == groupChannelShowCategory) {
-                groupChannelVisibility.insert(name, preferenceValue != QStringLiteral("false"));
+        if (category == channelApproximateViewTimeCategory) {
+            approximateViewTimes.insert(name, preferenceValue.toULongLong());
+        } else if (category == channelOpenTimeCategory) {
+            openTimes.insert(name, preferenceValue.toULongLong());
+        } else if (category == displaySettingsCategory && name == collapsedReplyThreadsName) {
+            hasCollapsedThreadsPreference = true;
+            collapsedThreadsPreference = preferenceValue == QStringLiteral("on");
+        } else if (category == sidebarSettingsCategory && name == visibleDirectMessagesName) {
+            bool ok = false;
+            const int limit = preferenceValue.toInt(&ok);
+            if (ok && limit > 0) {
+                visibleDirectMessagesLimit = std::min(limit, defaultVisibleDirectMessages);
             }
+        } else if (category == directChannelShowCategory) {
+            directChannelVisibility.insert(name, preferenceValue != QStringLiteral("false"));
+        } else if (category == groupChannelShowCategory) {
+            groupChannelVisibility.insert(name, preferenceValue != QStringLiteral("false"));
         }
+    }
 
-        QSet<QString> channelIds;
-        for (auto it = approximateViewTimes.cbegin(); it != approximateViewTimes.cend(); ++it) {
-            channelIds.insert(it.key());
-        }
-        for (auto it = openTimes.cbegin(); it != openTimes.cend(); ++it) {
-            channelIds.insert(it.key());
-        }
-        for (const QString& channelId : channelIds) {
-            activityTracker.setRecencyTimes(
-                channelId,
-                approximateViewTimes.value(channelId, 0),
-                openTimes.value(channelId, 0));
-        }
+    QSet<QString> channelIds;
+    for (auto it = approximateViewTimes.cbegin(); it != approximateViewTimes.cend(); ++it) {
+        channelIds.insert(it.key());
+    }
+    for (auto it = openTimes.cbegin(); it != openTimes.cend(); ++it) {
+        channelIds.insert(it.key());
+    }
+    for (const QString& channelId : channelIds) {
+        activityTracker.setRecencyTimes(
+            channelId,
+            approximateViewTimes.value(channelId, 0),
+            openTimes.value(channelId, 0));
+    }
 
-        updateCollapsedThreadsMode();
-        emit channelActivityReset();
-        finishPreferenceLoad();
-    }));
+    updateCollapsedThreadsMode();
+    emit channelActivityReset();
+    finishPreferenceLoad();
 }
 
 void ConversationsManager::retrieveClientConfig(std::function<void()> callback)

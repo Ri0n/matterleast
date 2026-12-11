@@ -23,6 +23,7 @@
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
 #include "backend/Backend.h"
+#include "backend/UserPreferencesSync.h"
 #include "backend/MentionGroupService.h"
 #include "application/UserGroupsModel.h"
 #include "backend/ServerUiService.h"
@@ -1712,9 +1713,10 @@ private slots:
             }
             return count;
         };
-        QTRY_COMPARE(secondPreferenceRequests(), 2);
+        QTRY_COMPARE(secondPreferenceRequests(), 1);
+        QTRY_VERIFY(second->preferences().loaded());
         second->retrieveUserPreferences();
-        QTRY_COMPARE(secondPreferenceRequests(), 3);
+        QTRY_COMPARE(secondPreferenceRequests(), 2);
         // The per-request cookie lists must include both independent tokens,
         // not a single shared last-login token.
         bool sawOne = false;
@@ -2446,6 +2448,7 @@ private slots:
         second.login(credentials(secondServer, QStringLiteral("second-token")),
                      [&](const QString& token) { secondReady = !token.isEmpty(); });
         QTRY_VERIFY(firstReady && secondReady);
+        QTRY_VERIFY(first.preferences().loaded() && second.preferences().loaded());
         QSignalSpy firstExpired(&first, &Backend::authenticationExpired);
         QSignalSpy secondExpired(&second, &Backend::authenticationExpired);
         QVERIFY(firstExpired.isValid());
@@ -2511,9 +2514,10 @@ private slots:
         QTRY_VERIFY(waitingGuard.isNull());
         QCOMPARE(sessions.registeredBackends().size(), 1);
 
-        QTRY_COMPARE(healthy.preferencesRequests, 2);
+        QTRY_COMPARE(healthy.preferencesRequests, 1);
+        QTRY_VERIFY(activeBackend->preferences().loaded());
         activeBackend->retrieveUserPreferences();
-        QTRY_COMPARE(healthy.preferencesRequests, 3);
+        QTRY_COMPARE(healthy.preferencesRequests, 2);
         checkCookies(healthy.preferenceCookies, "active-token", "stalled-token");
     }
     void sidebarWidthSurvivesPermanentWindowRestartAndHiddenShutdown()

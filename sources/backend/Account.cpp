@@ -3,6 +3,7 @@
 #include "AccountManager.h"
 #include "backend/AccountIdentity.h"
 #include "backend/Backend.h"
+#include "backend/UserPreferencesSync.h"
 #include "backend/CustomEmojiService.h"
 #include "backend/AttachmentService.h"
 #include "backend/PostRepository.h"
@@ -118,37 +119,12 @@ void Account::flushSavedSearches()
         return;
     const auto pending = config->pendingSavedSearches;
     for (auto it = pending.constBegin(); it != pending.constEnd(); ++it) {
-        const auto key = it.key();
-        if (_savedSearchWrites.contains(key))
-            continue;
-        // QJsonObject iterators can return a proxy (QJsonValueConstRef on
-        // Qt 6). Capture an owning value, not a reference into this snapshot.
         const QJsonValue value = it.value();
-        _savedSearchWrites.insert(key);
-        const BackendUserPreferences preference{WorkspaceLayout::savedSearchCategory(), key, value.toString()};
-        const auto done = [guard = QPointer<Account>(this), session, key, value](bool ok) {
-            if (!guard || guard->backend() != session)
-                return;
-            guard->_savedSearchWrites.remove(key);
-            const bool acknowledged = ok && guard->_manager._layout.acknowledgeSavedSearch(guard->id(), key, value);
-            if (acknowledged)
-                guard->_manager.persist();
-            // A newer local edit may have superseded this request. Serialize
-            // per key; do not spin on a failed unchanged write.
-            const auto* current = guard->record();
-            if (current && current->pendingSavedSearches.contains(key)
-                && current->pendingSavedSearches.value(key) != value) {
-                guard->flushSavedSearches();
-            } else if (acknowledged) {
-                // Reconcile after the write: a concurrent remote change may
-                // have arrived while the optimistic overlay masked it.
-                session->retrieveUserPreferences();
-            }
-        };
+        const BackendUserPreferences preference{WorkspaceLayout::savedSearchCategory(), it.key(), value.toString()};
         if (value.isNull())
-            session->deleteUserPreferences(preference, done);
+            session->preferences().remove(preference);
         else
-            session->updateUserPreferences(preference, done);
+            session->preferences().set(preference);
     }
 }
 
@@ -544,14 +520,21 @@ void Account::bindSessionServices(Backend* session)
 
 void Account::observeBackend(Backend* session)
 {
-    connect(session, &Backend::userPreferencesReceived, this, [this, session](const QJsonArray& preferences) {
+    auto& preferences = session->preferences();
+    connect(&preferences, &UserPreferencesSync::snapshotReceived, this, [this, session](const QJsonArray& values) {
         if (backend() == session)
-            applySavedSearchPreferences(preferences, true);
+            applySavedSearchPreferences(values, true);
     });
-    connect(session, &Backend::userPreferencesChanged, this,
-            [this, session](const QJsonArray& preferences, bool deleted) {
+    connect(&preferences, &UserPreferencesSync::changed, this,
+            [this, session](const QJsonArray& values, bool deleted) {
         if (backend() == session)
-            applySavedSearchPreferences(preferences, false, deleted);
+            applySavedSearchPreferences(values, false, deleted);
+    });
+    connect(&preferences, &UserPreferencesSync::writeFinished, this,
+            [this, session](const QString& category, const QString& key, const QJsonValue& value, bool ok) {
+        if (backend() == session && ok && category == WorkspaceLayout::savedSearchCategory()
+            && _manager._layout.acknowledgeSavedSearch(id(), key, value))
+            _manager.persist();
     });
     connect(session, &Backend::userTyping, this,
             [this, session](const QString& channelId, const QString& rootId,
@@ -698,8 +681,8 @@ void Account::retireSession()
     auto* session = _session.data();
     Q_ASSERT(session);
     _session.clear();
-    _savedSearchWrites.clear();
     emit typingReset();
+    disconnect(&session->preferences(), nullptr, this, nullptr);
     disconnect(session, nullptr, this, nullptr);
     disconnect(this, nullptr, session, nullptr);
     // End all protocol work and detach from shared Storage synchronously.

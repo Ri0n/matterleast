@@ -8,37 +8,15 @@
 #include <algorithm>
 
 #include <QDateTime>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QNetworkReply>
 #include <QPointer>
 
 #include "backend/DirectConversationSidebarPolicy.h"
 #include "backend/Backend.h"
-#include "backend/NetworkRequest.h"
+#include "backend/UserPreferencesSync.h"
 #include "backend/Storage.h"
-#include "backend/QByteArrayCreator.h"
 #include "backend/types/BackendChannel.h"
 
 namespace Mattermost {
-
-namespace {
-
-QJsonObject preference(const QString& userId,
-                       const QString& category,
-                       const QString& name,
-                       const QString& value)
-{
-    return QJsonObject {
-        {QStringLiteral("user_id"), userId},
-        {QStringLiteral("category"), category},
-        {QStringLiteral("name"), name},
-        {QStringLiteral("value"), value},
-    };
-}
-
-} // namespace
 
 void ConversationsManager::admitStoredConversation(BackendChannel& channel, bool refreshExisting)
 {
@@ -101,28 +79,15 @@ void ConversationsManager::hideDirectConversation(BackendChannel& channel,
     const auto pending = std::make_shared<bool>(false);
     pendingDirectHides.insert(id, pending);
     const QPointer<QObject> context(sessionConnections);
-    QJsonArray payload{preference(currentUserId(),
+    backend->preferences().set({
         direct ? QStringLiteral("direct_channel_show") : QStringLiteral("group_channel_show"),
-        key, QStringLiteral("false"))};
-    NetworkRequest request(backend->networkSession(), QStringLiteral("users/")
-        + currentUserId() + QStringLiteral("/preferences"));
-    httpConnector->put(request, QByteArrayCreator(payload), HttpResponseCallback(
-        [this, context, pending, id, key, direct, callback = std::move(callback)]
-        (const QJsonDocument&, const QNetworkReply& reply) {
+        key, QStringLiteral("false")},
+        [this, context, pending, id, key, direct, callback = std::move(callback)](bool ok) {
         if (!context || pendingDirectHides.value(id) != pending)
             return;
         pendingDirectHides.remove(id);
-        const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const bool ok = reply.error() == QNetworkReply::NoError && status >= 200 && status < 300;
-        if (ok) {
+        if (ok)
             (direct ? directChannelVisibility : groupChannelVisibility).insert(key, false);
-            // An older in-flight preference snapshot must not undo the confirmed write.
-            if (preferencesLoading) {
-                ++preferenceRequestGeneration;
-                preferencesLoading = false;
-                preferencesLoaded = false;
-            }
-        }
         // Activity after admission of the hide wins even if its HTTP reply is late.
         auto* live = storage_.getChannelById(id);
         if (*pending && live && (live->type == BackendChannel::directChannel
@@ -133,7 +98,7 @@ void ConversationsManager::hideDirectConversation(BackendChannel& channel,
         if (ok)
             emit channelActivityReset();
         if (callback) callback(ok);
-    }));
+    });
 }
 
 void ConversationsManager::resurfaceDirectConversation(BackendChannel& channel, uint64_t activityAt)
@@ -157,7 +122,7 @@ void ConversationsManager::resurfaceDirectConversation(BackendChannel& channel, 
         return;
     }
 
-    QJsonArray preferences;
+    QVector<BackendUserPreferences> preferences;
     if (channel.type == BackendChannel::directChannel) {
         // Storage already normalized the remote pair name to the peer ID.
         const QString peerUserId = channel.name;
@@ -170,20 +135,17 @@ void ConversationsManager::resurfaceDirectConversation(BackendChannel& channel, 
         if (!visible) {
             const uint64_t now = static_cast<uint64_t>(QDateTime::currentMSecsSinceEpoch());
             activityTracker.setOpenTime(channel.id, now);
-            preferences.push_back(preference(
-                userId, QStringLiteral("direct_channel_show"), peerUserId,
-                QStringLiteral("true")));
-            preferences.push_back(preference(
-                userId, QStringLiteral("channel_open_time"), channel.id,
-                QString::number(now)));
+            preferences.push_back({QStringLiteral("direct_channel_show"), peerUserId,
+                QStringLiteral("true")});
+            preferences.push_back({QStringLiteral("channel_open_time"), channel.id,
+                QString::number(now)});
         }
     } else {
         const bool visible = groupChannelVisibility.value(channel.id, false);
         groupChannelVisibility.insert(channel.id, true);
         if (!visible) {
-            preferences.push_back(preference(
-                userId, QStringLiteral("group_channel_show"), channel.id,
-                QStringLiteral("true")));
+            preferences.push_back({QStringLiteral("group_channel_show"), channel.id,
+                QStringLiteral("true")});
         }
     }
 
@@ -195,13 +157,7 @@ void ConversationsManager::resurfaceDirectConversation(BackendChannel& channel, 
         return;
     }
 
-    NetworkRequest request(backend->networkSession(), QStringLiteral("users/") + userId + QStringLiteral("/preferences"));
-    const QPointer<QObject> context(sessionConnections);
-    httpConnector->put(request, QByteArrayCreator(preferences),
-                      HttpResponseCallback([this, context](const QJsonDocument&, const QNetworkReply&) {
-        if (context && !preferencesLoaded)
-            retrieveChannelPreferences();
-    }));
+    backend->preferences().setMany(preferences);
 }
 
 } // namespace Mattermost

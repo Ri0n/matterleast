@@ -100,3 +100,5 @@
 - [x] Fix asynchronous preference acknowledgments capturing a Qt JSON iterator proxy instead of an owning value. Cover superseding an in-flight rename before its acknowledgment, and record the Qt proxy lifetime rule in AGENTS.md. CI and real-device retest pending.
 
 - [x] Correct account isolation regression expectations for deterministic keys (same key in distinct accounts is valid); fix MSVC shadowed-local warning. CI pending.
+
+- [x] Extract reusable session-scoped UserPreferencesSync: one REST/WS cache, coalesced reads, ordered writes, stale snapshot fencing and typed completion signals. Move bookmark wire serialization, flags and sidebar consumers onto the shared stream; retain durable bookmark policy in Account. CI pending.

@@ -59,6 +59,7 @@ struct BackendNewPollData;
 class AttachmentUploadService;
 class PostCreateService;
 class ReadReceiptService;
+class UserPreferencesSync;
 
 class Backend: public QObject
 {
@@ -108,6 +109,7 @@ public:
 
 	//get user's preferences (/users/{user_id}/preferences)
 	void retrieveUserPreferences ();
+    UserPreferencesSync& preferences() { return *_preferences; }
     bool isPostFlagged(const QString& postId) const { return _flaggedPostIds.contains(postId); }
     void setPostSaved(const QString& postId, bool saved);
 
@@ -441,8 +443,6 @@ signals:
 
     /** Emitted when the logged-in user's flagged_post preference changes. */
     void onFlaggedPostChanged (const QString& postId, bool flagged);
-    void userPreferencesReceived(const QJsonArray& preferences);
-    void userPreferencesChanged(const QJsonArray& preferences, bool deleted);
 
     void onOwnCustomStatusChanged();
     void onNetworkError (uint32_t errorNumber, const QString& errorText);
@@ -521,8 +521,7 @@ private:
     BackendLoginData				loginData;
     RequestTracker					requestTracker;
     QSet<QString> _flaggedPostIds;
-    quint64 _preferenceRevision = 0;
-    quint64 _preferenceRequest = 0;
+    std::unique_ptr<UserPreferencesSync> _preferences;
     QHash<QString, qint64> _lastTypingSentMs;
     QHash<QString, QSet<QString>> _typingProfileRequests;
     QElapsedTimer _typingClock;

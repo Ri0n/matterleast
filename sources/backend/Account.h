@@ -143,7 +143,6 @@ private:
     std::unique_ptr<AttachmentService> _attachments;
     // The only owned session. Connecting hides its unverified identity.
     QPointer<Backend> _session;
-    QSet<QString> _savedSearchWrites;
     QTimer _retryTimer;
     int _retryFailures = 0;
     bool _manuallyDisconnected = false;
