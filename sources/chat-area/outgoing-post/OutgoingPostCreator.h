@@ -26,6 +26,8 @@
 
 #include <memory>
 #include <QBoxLayout>
+#include <QJsonObject>
+#include <QDateTime>
 #include <QPointer>
 #include <QTextCursor>
 
@@ -87,6 +89,9 @@ public:
 	void setStatusLabelText (const QString& string);
 	const BackendPost* editingPost() const { return postToEdit; }
     QList<OutgoingAttachmentItem> previewAttachments() const;
+    bool beginScheduledEdit(const QJsonObject& post);
+    bool isScheduledEditing() const { return !scheduledEdit_.isEmpty(); }
+    QDateTime scheduledEditTime() const;
 
 public slots:
 	void onAttachButtonClick ();
@@ -136,6 +141,7 @@ public slots:
 signals:
 	void postEditFinished ();
     void previewAttachmentsChanged();
+    void scheduledEditChanged();
 
 protected:
     bool event(QEvent* event) override;
@@ -144,6 +150,8 @@ protected:
 
 private:
     void bindSession(Backend* session);
+    void cancelScheduledEdit();
+    void submitScheduledEdit(qint64 time, bool sendNow = false);
 	void createAttachmentList(QStringList& files);
     void startAttachmentUpload(const QString& itemId, const QString& path);
 #ifdef MATTERLEAST_VOICE_RECORDING
@@ -195,6 +203,9 @@ private:
     QMetaObject::Connection sessionEndingConnection_;
     QMetaObject::Connection sessionDestroyedConnection_;
     quint64 sessionGeneration_ = 0;
+    QJsonObject scheduledEdit_;
+    QString scheduledPreviousDraftKey_;
+    bool scheduledEditBusy_ = false;
     ComposerDraftSession                draftSession;
     QPointer<PostRepository>             repository_;
     QPointer<PendingPostService>         outbox_;
