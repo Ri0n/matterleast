@@ -314,6 +314,11 @@ void MainWindow::observeAccount(Account& account)
                 *owner, channelId, rootId, postId, contextPostIds,
                 reachedOldest, reachedNewest);
     });
+    connect(&service, &AppNavigationService::requestScheduledEdit, context,
+            [this, owner](const QJsonObject& post) {
+        if (owner)
+            NavigationUiController::instance(*this).editScheduledPost(*owner, post);
+    });
     connect(&service, &AppNavigationService::hashtagSearchRequested, context,
             [this, owner](const QString& term) {
         if (auto* session = owner ? owner->backend() : nullptr)
