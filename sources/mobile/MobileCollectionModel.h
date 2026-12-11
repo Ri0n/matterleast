@@ -27,6 +27,7 @@ class MobileCollectionModel final : public QAbstractListModel
     Q_PROPERTY(bool online READ online NOTIFY changed)
     Q_PROPERTY(bool scheduledAvailable READ scheduledAvailable NOTIFY changed)
     Q_PROPERTY(bool scheduledOpen READ scheduledOpen NOTIFY scheduledChanged)
+    Q_PROPERTY(bool scheduledScoped READ scheduledScoped NOTIFY scheduledChanged)
     Q_PROPERTY(QVariantList scheduledRows READ scheduledRows NOTIFY scheduledChanged)
     Q_PROPERTY(bool scheduledBusy READ scheduledBusy NOTIFY scheduledChanged)
     Q_PROPERTY(QString scheduledError READ scheduledError NOTIFY scheduledChanged)
@@ -45,6 +46,8 @@ public:
     bool online() const;
     bool scheduledAvailable() const;
     bool scheduledOpen() const { return _scheduledOpen; }
+    bool scheduledScoped() const { return !_scheduledChannel.isEmpty(); }
+    QVariantMap scheduledEntry(const QString& id) const;
     void openScheduledFor(const QString& channel, const QString& root);
     QVariantList scheduledRows() const { return _scheduledRows; }
     bool scheduledBusy() const { return _scheduledBusy; }
@@ -71,7 +74,6 @@ public:
     bool removeSaved(const QString& key);
 private:
     void bindSession(Backend* session);
-    QVariantMap scheduledEntry(const QString& id) const;
     void finishScheduledMutation(bool success, const QString& error);
     void appendPosts(const QVector<QJsonObject>& raw);
     void refreshDrafts();
