@@ -54,7 +54,7 @@ private:
     void refreshTeamToolbarIcons();
     void rebuildMergedToolbar();
     void refreshMergedTeams();
-    void showTeamMenu(QWidget* anchor);
+    void showTeamMenu(const QPoint& position);
     bool selectMergedTeam(const QString& accountId, const QString& teamId, bool persist);
     QStringList teamsForAccount(const QString& accountId) const;
     bool merged() const;
