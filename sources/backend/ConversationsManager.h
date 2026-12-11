@@ -183,6 +183,7 @@ private:
     void applyChannelMemberships(const QJsonArray& memberships, bool partial = false);
     void finishMembershipLoad();
     void finishPreferenceLoad();
+    void applyChannelPreferences(const QJsonArray& preferences, bool snapshot = true, bool deleted = false);
     void storeCategories(QString teamId, SidebarTeamState state,
                          std::function<void(const SidebarTeamState&)> callback,
                          std::function<void()> errorCallback, bool storeResponse);
@@ -224,11 +225,9 @@ private:
     QVector<std::function<void()>> membershipWaiters;
     QVector<std::function<void()>> preferenceWaiters;
     quint64 membershipRequestGeneration = 0;
-    quint64 preferenceRequestGeneration = 0;
     quint64 catalogSnapshotGeneration = 0;
     bool membershipsLoading = false;
     bool membershipsLoaded = false;
-    bool preferencesLoading = false;
     bool preferencesLoaded = false;
 
     int maxPostSize_ = PostLengthPolicy::FallbackMaxPostSize;

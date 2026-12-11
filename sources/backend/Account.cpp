@@ -3,6 +3,7 @@
 #include "AccountManager.h"
 #include "backend/AccountIdentity.h"
 #include "backend/Backend.h"
+#include "backend/UserPreferencesSync.h"
 #include "backend/CustomEmojiService.h"
 #include "backend/AttachmentService.h"
 #include "backend/PostRepository.h"
@@ -86,6 +87,7 @@ bool Account::saveSearch(const QString& teamId, const QString& terms, const QStr
         return false;
     _manager.persist();
     emit savedSearchesChanged();
+    flushSavedSearches();
     return true;
 }
 
@@ -95,7 +97,35 @@ bool Account::removeSavedSearch(const QString& searchId)
         return false;
     _manager.persist();
     emit savedSearchesChanged();
+    flushSavedSearches();
     return true;
+}
+
+void Account::applySavedSearchPreferences(const QJsonArray& preferences, bool snapshot, bool deleted)
+{
+    if (_manager._layout.applySavedSearchPreferences(id(), preferences, snapshot, deleted)) {
+        _manager.persist();
+        emit savedSearchesChanged();
+    }
+    if (snapshot)
+        flushSavedSearches();
+}
+
+void Account::flushSavedSearches()
+{
+    auto* session = backend();
+    const auto* config = record();
+    if (!session || !session->loggedIn() || session->networkSession().retired() || !config)
+        return;
+    const auto pending = config->pendingSavedSearches;
+    for (auto it = pending.constBegin(); it != pending.constEnd(); ++it) {
+        const QJsonValue value = it.value();
+        const BackendUserPreferences preference{WorkspaceLayout::savedSearchCategory(), it.key(), value.toString()};
+        if (value.isNull())
+            session->preferences().remove(preference);
+        else
+            session->preferences().set(preference);
+    }
 }
 
 PostRepository& Account::posts()
@@ -490,6 +520,22 @@ void Account::bindSessionServices(Backend* session)
 
 void Account::observeBackend(Backend* session)
 {
+    auto& preferences = session->preferences();
+    connect(&preferences, &UserPreferencesSync::snapshotReceived, this, [this, session](const QJsonArray& values) {
+        if (backend() == session)
+            applySavedSearchPreferences(values, true);
+    });
+    connect(&preferences, &UserPreferencesSync::changed, this,
+            [this, session](const QJsonArray& values, bool deleted) {
+        if (backend() == session)
+            applySavedSearchPreferences(values, false, deleted);
+    });
+    connect(&preferences, &UserPreferencesSync::writeFinished, this,
+            [this, session](const QString& category, const QString& key, const QJsonValue& value, bool ok) {
+        if (backend() == session && ok && category == WorkspaceLayout::savedSearchCategory()
+            && _manager._layout.acknowledgeSavedSearch(id(), key, value))
+            _manager.persist();
+    });
     connect(session, &Backend::userTyping, this,
             [this, session](const QString& channelId, const QString& rootId,
                             const QString& userId, int lifetimeMs) {
@@ -636,6 +682,7 @@ void Account::retireSession()
     Q_ASSERT(session);
     _session.clear();
     emit typingReset();
+    disconnect(&session->preferences(), nullptr, this, nullptr);
     disconnect(session, nullptr, this, nullptr);
     disconnect(this, nullptr, session, nullptr);
     // End all protocol work and detach from shared Storage synchronously.

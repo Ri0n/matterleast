@@ -23,6 +23,7 @@
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
 #include "backend/Backend.h"
+#include "backend/UserPreferencesSync.h"
 #include "backend/MentionGroupService.h"
 #include "application/UserGroupsModel.h"
 #include "backend/ServerUiService.h"
@@ -580,6 +581,118 @@ private slots:
         QCOMPARE(server.categoryWriteRequests, 4);
     }
 
+    void preferencesCoalesceReadsAndDiscardStaleSnapshots()
+    {
+        FakeMattermostServer server("preference-user");
+        const auto pref = [](const QString& value) {
+            return QJsonObject{{"user_id", "preference-user"}, {"category", "example"},
+                               {"name", "setting"}, {"value", value}};
+        };
+        server.ownPreferences = QJsonArray{pref("old")};
+        server.holdPreferenceSnapshot = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        QSignalSpy snapshots(&backend.preferences(), &UserPreferencesSync::snapshotReceived);
+        QSignalSpy changes(&backend.preferences(), &UserPreferencesSync::changed);
+        bool ready = false;
+        backend.login(credentials(server, QStringLiteral("preference-token")),
+            [&](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        QTRY_COMPARE(server.heldPreferenceSnapshots.size(), 1);
+        backend.retrieveUserPreferences();
+        backend.preferences().ensureLoaded();
+        QCOMPARE(server.preferencesRequests, 1);
+
+        server.ownPreferences = QJsonArray{pref("new")};
+        WebSocketEventHandler events(backend);
+        const auto eventData = QString::fromUtf8(QJsonDocument(server.ownPreferences).toJson(QJsonDocument::Compact));
+        events.handleEvent(PreferencesChangedEvent(QJsonObject{{"preferences", eventData}}, {}));
+        QCOMPARE(changes.count(), 1);
+        QCOMPARE(snapshots.count(), 0);
+        server.releasePreferenceSnapshots();
+        QTRY_VERIFY(backend.preferences().loaded());
+        QCOMPARE(server.preferencesRequests, 2);
+        QCOMPARE(snapshots.count(), 1);
+        QCOMPARE(backend.preferences().snapshot().first().toObject().value("value").toString(), QStringLiteral("new"));
+    }
+
+    void bookmarksUseServerPreferencesAndRecoverFailedWrites()
+    {
+        FakeMattermostServer server("bookmark-user");
+        server.bookmarkPreferenceFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        AccountManager desktop;
+        auto* first = desktop.createAccount();
+        bool firstReady = false;
+        first->login(credentials(server, QStringLiteral("desktop-token")), {},
+            [&](bool ok, const QString&) { firstReady = ok; }, Account::TokenPersistence::AlreadyStored);
+        QTRY_VERIFY(firstReady);
+        QVERIFY(first->saveSearch({}, "from:user-a", "First"));
+        // No event-loop turn between these edits: the first asynchronous
+        // acknowledgment must own its JSON value after flush returns, and
+        // must not clear the newer pending edit of the same key.
+        QVERIFY(first->saveSearch({}, "from:user-a", "Intermediate"));
+        QVERIFY(first->saveSearch({}, "from:user-a", "First"));
+        QVERIFY(first->saveSearch({}, "from:user-a", "Updated before acknowledgment"));
+        QTRY_COMPARE(server.directPreferenceWrites.size(), 2);
+        QTRY_COMPARE(server.ownPreferences.size(), 1);
+        QTRY_VERIFY(first->record()->pendingSavedSearches.isEmpty());
+        QCOMPARE(first->savedSearches().first().name, QStringLiteral("Updated before acknowledgment"));
+        const auto key = first->savedSearches().first().id;
+        QCOMPARE(key.size(), 32);
+        const auto preference = server.ownPreferences.first().toObject();
+        QCOMPARE(preference.value("user_id").toString(), QStringLiteral("bookmark-user"));
+        QCOMPARE(preference.value("category").toString(), WorkspaceLayout::savedSearchCategory());
+        QCOMPARE(preference.value("name").toString(), key);
+        QCOMPARE(QJsonDocument::fromJson(preference.value("value").toString().toUtf8())
+                     .object().value("name").toString(), QStringLiteral("Updated before acknowledgment"));
+
+        // A separate catalog (another device) reads the same server state.
+        AccountManager mobile;
+        auto* second = mobile.createAccount();
+        bool secondReady = false;
+        second->login(credentials(server, QStringLiteral("mobile-token")), {},
+            [&](bool ok, const QString&) { secondReady = ok; }, Account::TokenPersistence::AlreadyStored);
+        QTRY_VERIFY(secondReady);
+        QTRY_COMPARE(second->savedSearches().size(), 1);
+        QCOMPARE(second->savedSearches().first().id, key);
+        QCOMPARE(second->savedSearches().first().name, QStringLiteral("Updated before acknowledgment"));
+
+        QVERIFY(second->saveSearch({}, "from:user-a", "Renamed"));
+        QTRY_VERIFY(second->record()->pendingSavedSearches.isEmpty());
+        QCOMPARE(server.ownPreferences.size(), 1);
+        WebSocketEventHandler desktopEvents(*first->backend());
+        const auto update = QString::fromUtf8(QJsonDocument(server.ownPreferences).toJson(QJsonDocument::Compact));
+        desktopEvents.handleEvent(PreferencesChangedEvent(QJsonObject{{"preferences", update}}, {}));
+        QTRY_COMPARE(first->savedSearches().first().name, QStringLiteral("Renamed"));
+
+        // Reject deletion once; retain the tombstone even across serialization
+        // and a stale server snapshot. Retry on successful refresh.
+        int rejectedWrites = 0;
+        connect(second->backend(), &Backend::onNetworkError, this,
+                [&](uint32_t, const QString&) { ++rejectedWrites; });
+        server.rejectBookmarkWrites = true;
+        QVERIFY(second->removeSavedSearch(key));
+        QTRY_COMPARE(server.preferenceDeleteWrites.size(), 1);
+        QTRY_VERIFY(rejectedWrites > 0);
+        QVERIFY(second->savedSearches().isEmpty());
+        QVERIFY(second->record()->pendingSavedSearches.value(key).isNull());
+        const auto persisted = WorkspaceLayout::fromJson(mobile.layout().toJson());
+        QVERIFY(persisted);
+        QVERIFY(persisted->account(second->id())->pendingSavedSearches.contains(key));
+        server.rejectBookmarkWrites = false;
+        second->backend()->retrieveUserPreferences();
+        QTRY_VERIFY(server.ownPreferences.isEmpty());
+        QTRY_VERIFY(second->record()->pendingSavedSearches.isEmpty());
+        const auto deletion = QString::fromUtf8(QJsonDocument(QJsonArray{preference}).toJson(QJsonDocument::Compact));
+        desktopEvents.handleEvent(PreferencesDeletedEvent(QJsonObject{{"preferences", deletion}}, {}));
+        QTRY_VERIFY(first->savedSearches().isEmpty());
+
+        // A fresh authoritative read also removes a stale local cache.
+        first->backend()->retrieveUserPreferences();
+        QTRY_VERIFY(first->savedSearches().isEmpty());
+    }
+
     void directVisibilityUsesNormalizedPeerAndConfirmedPreference()
     {
         FakeMattermostServer server("visibility-user");
@@ -600,6 +713,31 @@ private slots:
         auto* group = storage->addGroupChannel(QJsonObject{{"id", "visibility-gm"}, {"type", "G"}, {"name", "group"}});
         QVERIFY(direct && group);
         QCOMPARE(direct->name, QStringLiteral("visibility-peer"));
+
+        // A complete snapshot and subsequent single-key deltas use the
+        // same projection. Removing one visibility preference must not
+        // reset another conversation's explicit hide.
+        const QJsonObject hiddenDirect{{"user_id", "visibility-user"},
+            {"category", "direct_channel_show"}, {"name", direct->name}, {"value", "false"}};
+        const QJsonObject hiddenGroup{{"user_id", "visibility-user"},
+            {"category", "group_channel_show"}, {"name", group->id}, {"value", "false"}};
+        server.ownPreferences = QJsonArray{hiddenDirect, hiddenGroup};
+        fixture.backend.retrieveUserPreferences();
+        QTRY_VERIFY(!conversations.visibleDirectConversationIds().contains(direct->id)
+                    && !conversations.visibleDirectConversationIds().contains(group->id));
+        WebSocketEventHandler events(fixture.backend);
+        const auto removePreference = [&events](const QJsonObject& preference) {
+            const auto data = QString::fromUtf8(QJsonDocument(QJsonArray{preference}).toJson(QJsonDocument::Compact));
+            events.handleEvent(PreferencesDeletedEvent(QJsonObject{{"preferences", data}}, {}));
+        };
+        server.ownPreferences = QJsonArray{hiddenGroup};
+        removePreference(hiddenDirect);
+        QVERIFY(conversations.visibleDirectConversationIds().contains(direct->id));
+        QVERIFY(!conversations.visibleDirectConversationIds().contains(group->id));
+        server.ownPreferences = {};
+        removePreference(hiddenGroup);
+        QVERIFY(conversations.visibleDirectConversationIds().contains(group->id));
+
         for (auto* channel : {direct, group}) {
             QVERIFY(conversations.canHideDirectConversation(*channel));
             QVERIFY(conversations.visibleDirectConversationIds().contains(channel->id));
@@ -1637,9 +1775,10 @@ private slots:
             }
             return count;
         };
-        QTRY_COMPARE(secondPreferenceRequests(), 2);
+        QTRY_COMPARE(secondPreferenceRequests(), 1);
+        QTRY_VERIFY(second->preferences().loaded());
         second->retrieveUserPreferences();
-        QTRY_COMPARE(secondPreferenceRequests(), 3);
+        QTRY_COMPARE(secondPreferenceRequests(), 2);
         // The per-request cookie lists must include both independent tokens,
         // not a single shared last-login token.
         bool sawOne = false;
@@ -2371,6 +2510,7 @@ private slots:
         second.login(credentials(secondServer, QStringLiteral("second-token")),
                      [&](const QString& token) { secondReady = !token.isEmpty(); });
         QTRY_VERIFY(firstReady && secondReady);
+        QTRY_VERIFY(first.preferences().loaded() && second.preferences().loaded());
         QSignalSpy firstExpired(&first, &Backend::authenticationExpired);
         QSignalSpy secondExpired(&second, &Backend::authenticationExpired);
         QVERIFY(firstExpired.isValid());
@@ -2436,9 +2576,10 @@ private slots:
         QTRY_VERIFY(waitingGuard.isNull());
         QCOMPARE(sessions.registeredBackends().size(), 1);
 
-        QTRY_COMPARE(healthy.preferencesRequests, 2);
+        QTRY_COMPARE(healthy.preferencesRequests, 1);
+        QTRY_VERIFY(activeBackend->preferences().loaded());
         activeBackend->retrieveUserPreferences();
-        QTRY_COMPARE(healthy.preferencesRequests, 3);
+        QTRY_COMPARE(healthy.preferencesRequests, 2);
         checkCookies(healthy.preferenceCookies, "active-token", "stalled-token");
     }
     void sidebarWidthSurvivesPermanentWindowRestartAndHiddenShutdown()

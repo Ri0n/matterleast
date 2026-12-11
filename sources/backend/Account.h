@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QTimer>
 
@@ -112,6 +113,8 @@ private:
     void retryNow();
     void onNetworkChanged();
     void bindSessionServices(Backend* session);
+    void flushSavedSearches();
+    void applySavedSearchPreferences(const QJsonArray& preferences, bool snapshot, bool deleted = false);
     void observeBackend(Backend* session);
     void cancelPending(AccountConnectionState nextState);
     void suspendBackend();

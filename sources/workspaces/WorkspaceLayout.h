@@ -4,6 +4,7 @@
 
 #include <QByteArray>
 #include <QJsonObject>
+#include <QJsonArray>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -20,6 +21,10 @@ public:
         QString name;
         QString terms;
         QString teamId; // Empty means all teams of the owning account.
+        bool operator==(const SavedSearch& other) const
+        {
+            return id == other.id && name == other.name && terms == other.terms && teamId == other.teamId;
+        }
     };
     struct Account {
         QString id;             // Stable local identity across restarts.
@@ -27,7 +32,8 @@ public:
         QString serverBaseUrl = {};  // Non-secret origin including installation path.
         QString serverUserId = {};   // Server-assigned account ID.
         QString loginName = {};      // Username/email for keyring lookup.
-        QVector<SavedSearch> savedSearches = {};
+        QVector<SavedSearch> savedSearches = {}; // Last known server state plus local pending changes.
+        QJsonObject pendingSavedSearches = {}; // ID -> encoded value, or null for deletion.
 
         // Imported v1 accounts have no connection metadata yet.
         bool hasConnectionIdentity() const
@@ -80,6 +86,10 @@ public:
     bool saveSearch(const QString& accountId, const QString& teamId,
                     const QString& terms, const QString& name);
     bool removeSavedSearch(const QString& accountId, const QString& searchId);
+    static QString savedSearchCategory() { return QStringLiteral("matterleast_saved_searches"); }
+    bool applySavedSearchPreferences(const QString& accountId, const QJsonArray& preferences,
+                                     bool snapshot, bool deleted = false);
+    bool acknowledgeSavedSearch(const QString& accountId, const QString& searchId, const QJsonValue& value);
     // Return no account if the origin is ambiguous anywhere in the catalog.
     const Account* uniqueAccountForServer(const QString& serverBaseUrl) const;
     QString upsertAuthenticatedAccount(const QString& serverBaseUrl,

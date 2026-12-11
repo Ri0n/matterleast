@@ -92,3 +92,21 @@
 - [x] Optically balance saved-search sidebar magnifiers at 20px inside the unchanged icon slot; enlarge the embedded star and simplify both bookmark forms to Edit bookmark / Name / Save / Delete, with compact action rows. Fix the Qt 5 CI range-loop-copy warning in the icon regression. CI pending.
 
 - [x] Center the desktop bookmark star using outline/filled SVG masks rendered by ThemeIconButton instead of font-dependent star glyph metrics; keep the editor inset and popup unchanged. CI and visual confirmation pending.
+
+## Server search bookmarks
+
+- [x] Store bookmarks in Mattermost user preferences with one deterministic key per query/team, shared Account cache and durable pending writes/deletions. No migration of the earlier local-only format. Reuse generic Backend preference fetch and WebSocket events; fence snapshots against intervening mutations and retry queued writes on reconnect. Both UI frontends unchanged.
+- [x] Add catalog regressions for identity, deterministic keys, stale snapshot/pending overlays, acknowledgments, restart tombstones and no legacy import; exercise real HTTP PUT/POST and WebSocket event handlers using two independent catalogs against the loopback fake server. Repair the desktop star test fixture to use a configured account.
+- [ ] Run CI and verify synchronization between physical devices on a real Mattermost instance.
+
+- [x] Fix asynchronous preference acknowledgments capturing a Qt JSON iterator proxy instead of an owning value. Cover superseding an in-flight rename before its acknowledgment, and record the Qt proxy lifetime rule in AGENTS.md. CI and real-device retest pending.
+
+- [x] Correct account isolation regression expectations for deterministic keys (same key in distinct accounts is valid); fix MSVC shadowed-local warning. CI pending.
+
+- [x] Extract reusable session-scoped UserPreferencesSync: one REST/WS cache, coalesced reads, ordered writes, stale snapshot fencing and typed completion signals. Move bookmark wire serialization, flags and sidebar consumers onto the shared stream; retain durable bookmark policy in Account. CI pending.
+
+- [x] Coalesce superseded unsent writes, never acknowledge a superseded key as the latest durable mutation, project sidebar changes per key, and add a held HTTP snapshot / intervening WS event regression. CI pending.
+
+- [x] Unify the sidebar's snapshot and delta preference projection; remove duplicate category decoding and temporary timestamp maps. Preserve monotonic recency, snapshot defaults and per-key deletion. Extend the sidebar integration test to verify that deleting one visibility preference does not reset another.
+
+- [x] Update headless startup isolation regression to expect one shared preference load per account and wait for completion before explicitly refreshing. Preserve authentication/cookie assertions.

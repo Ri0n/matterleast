@@ -59,6 +59,7 @@ struct BackendNewPollData;
 class AttachmentUploadService;
 class PostCreateService;
 class ReadReceiptService;
+class UserPreferencesSync;
 
 class Backend: public QObject
 {
@@ -108,11 +109,13 @@ public:
 
 	//get user's preferences (/users/{user_id}/preferences)
 	void retrieveUserPreferences ();
+    UserPreferencesSync& preferences() { return *_preferences; }
     bool isPostFlagged(const QString& postId) const { return _flaggedPostIds.contains(postId); }
     void setPostSaved(const QString& postId, bool saved);
 
-	void updateUserPreferences (const BackendUserPreferences& preferences);
-	void deleteUserPreferences (const BackendUserPreferences& preferences);
+    using PreferenceWriteResult = std::function<void(bool)>;
+    void updateUserPreferences(const BackendUserPreferences& preferences, PreferenceWriteResult callback = {});
+    void deleteUserPreferences(const BackendUserPreferences& preferences, PreferenceWriteResult callback = {});
 
     using StatusUpdateResult = std::function<void(bool success, const QString& error)>;
     // Attach a mobile push address to this authenticated session, not the account catalog.
@@ -518,6 +521,7 @@ private:
     BackendLoginData				loginData;
     RequestTracker					requestTracker;
     QSet<QString> _flaggedPostIds;
+    std::unique_ptr<UserPreferencesSync> _preferences;
     QHash<QString, qint64> _lastTypingSentMs;
     QHash<QString, QSet<QString>> _typingProfileRequests;
     QElapsedTimer _typingClock;

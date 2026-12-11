@@ -2,6 +2,7 @@
 #include "backend/AccountIdentity.h"
 
 #include <QJsonArray>
+#include <QCryptographicHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
@@ -13,6 +14,65 @@
 
 namespace Mattermost {
 namespace {
+
+// Stable content key: concurrent creation of the same query/scope on
+// different devices addresses the same preference. The label is not identity.
+QString savedSearchKey(const QString& teamId, const QString& terms)
+{
+    const auto data = QJsonDocument(QJsonArray{teamId, terms}).toJson(QJsonDocument::Compact);
+    return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex().left(32));
+}
+
+QString encodeSavedSearch(const WorkspaceLayout::SavedSearch& search)
+{
+    return QString::fromUtf8(QJsonDocument(QJsonObject{
+        {"name", search.name}, {"terms", search.terms}, {"teamId", search.teamId}
+    }).toJson(QJsonDocument::Compact));
+}
+
+bool validSavedSearchKey(const QString& key)
+{
+    if (key.size() != 32)
+        return false;
+    for (const QChar ch : key)
+        if (!((ch >= QLatin1Char('0') && ch <= QLatin1Char('9'))
+            || (ch >= QLatin1Char('a') && ch <= QLatin1Char('f'))))
+            return false;
+    return true;
+}
+
+std::optional<WorkspaceLayout::SavedSearch> decodeSavedSearch(const QString& id, const QJsonValue& value)
+{
+    if (!validSavedSearchKey(id) || !value.isString())
+        return std::nullopt;
+    const auto object = QJsonDocument::fromJson(value.toString().toUtf8()).object();
+    if (!object.value("name").isString() || !object.value("terms").isString()
+        || !object.value("teamId").isString())
+        return std::nullopt;
+    WorkspaceLayout::SavedSearch search{id, object.value("name").toString().trimmed(),
+        object.value("terms").toString().trimmed(), object.value("teamId").toString()};
+    if (search.name.isEmpty() || search.terms.isEmpty()
+        || savedSearchKey(search.teamId, search.terms) != id)
+        return std::nullopt;
+    return search;
+}
+
+void applySavedSearchValue(QVector<WorkspaceLayout::SavedSearch>& searches,
+                           const QString& key, const QJsonValue& value)
+{
+    auto decoded = decodeSavedSearch(key, value);
+    for (int i = 0; i < searches.size(); ++i) {
+        if (searches.at(i).id != key)
+            continue;
+        if (decoded)
+            searches[i] = *decoded;
+        else if (value.isNull())
+            searches.removeAt(i);
+        return;
+    }
+    if (decoded)
+        searches.append(*decoded);
+}
 
 bool reject(QString* error, const QString& reason)
 {
@@ -97,19 +157,18 @@ bool WorkspaceLayout::saveSearch(const QString& accountId, const QString& teamId
     const QString label = name.trimmed();
     if (query.isEmpty() || label.isEmpty())
         return false;
+    const SavedSearch search{savedSearchKey(teamId, query), label, query, teamId};
+    const QString value = encodeSavedSearch(search);
+    // Conservative UTF-16 bound also satisfies Mattermost's Unicode limit.
+    if (value.size() > 20000)
+        return false;
     for (auto& account : accounts) {
         if (account.id != accountId)
             continue;
-        for (auto& search : account.savedSearches) {
-            if (search.teamId == teamId && search.terms == query) {
-                if (search.name == label)
-                    return false;
-                search.name = label;
-                return true;
-            }
-        }
-        account.savedSearches.append(SavedSearch{
-            QUuid::createUuid().toString(QUuid::WithoutBraces), label, query, teamId});
+        if (account.savedSearches.contains(search))
+            return false;
+        applySavedSearchValue(account.savedSearches, search.id, value);
+        account.pendingSavedSearches.insert(search.id, value);
         return true;
     }
     return false;
@@ -123,9 +182,56 @@ bool WorkspaceLayout::removeSavedSearch(const QString& accountId, const QString&
         for (int i = 0; i < account.savedSearches.size(); ++i) {
             if (account.savedSearches.at(i).id == searchId) {
                 account.savedSearches.removeAt(i);
+                account.pendingSavedSearches.insert(searchId, QJsonValue(QJsonValue::Null));
                 return true;
             }
         }
+    }
+    return false;
+}
+
+bool WorkspaceLayout::applySavedSearchPreferences(const QString& accountId,
+                                                   const QJsonArray& preferences,
+                                                   bool snapshot, bool deleted)
+{
+    for (auto& account : accounts) {
+        if (account.id != accountId)
+            continue;
+        auto next = snapshot ? QVector<SavedSearch>{} : account.savedSearches;
+        for (const auto& entry : preferences) {
+            const auto pref = entry.toObject();
+            if (pref.value("category").toString() != savedSearchCategory()
+                || pref.value("user_id").toString() != account.serverUserId)
+                continue;
+            const auto key = pref.value("name").toString();
+            if (!validSavedSearchKey(key))
+                continue;
+            const auto value = deleted ? QJsonValue(QJsonValue::Null) : pref.value("value");
+            applySavedSearchValue(next, key, value);
+        }
+        // Pending local changes have priority until the server acknowledges
+        // that exact write. An older snapshot/echo cannot resurrect a delete.
+        for (auto it = account.pendingSavedSearches.begin(); it != account.pendingSavedSearches.end(); ++it)
+            applySavedSearchValue(next, it.key(), it.value());
+        if (next == account.savedSearches)
+            return false;
+        account.savedSearches = std::move(next);
+        return true;
+    }
+    return false;
+}
+
+bool WorkspaceLayout::acknowledgeSavedSearch(const QString& accountId, const QString& searchId,
+                                              const QJsonValue& value)
+{
+    for (auto& account : accounts) {
+        if (account.id != accountId)
+            continue;
+        if (!account.pendingSavedSearches.contains(searchId)
+            || account.pendingSavedSearches.value(searchId) != value)
+            return false;
+        account.pendingSavedSearches.remove(searchId);
+        return true;
     }
     return false;
 }
@@ -377,15 +483,15 @@ QByteArray WorkspaceLayout::toJson() const
     for (const Account& account : accounts) {
         QJsonArray searches;
         for (const auto& search : account.savedSearches)
-            searches.append(QJsonObject{{"id", search.id}, {"name", search.name},
-                                        {"terms", search.terms}, {"teamId", search.teamId}});
+            searches.append(QJsonObject{{"id", search.id}, {"value", encodeSavedSearch(search)}});
         accountArray.append(QJsonObject{
             {QStringLiteral("id"), account.id},
             {QStringLiteral("name"), account.name},
             {QStringLiteral("serverBaseUrl"), account.serverBaseUrl},
             {QStringLiteral("serverUserId"), account.serverUserId},
             {QStringLiteral("loginName"), account.loginName},
-            {QStringLiteral("savedSearches"), searches}});
+            {QStringLiteral("savedSearchCache"), searches},
+            {QStringLiteral("pendingSavedSearches"), account.pendingSavedSearches}});
     }
 
     QJsonArray profileArray;
@@ -462,21 +568,19 @@ WorkspaceLayout::fromJson(const QByteArray& json, QString* error)
             account.serverUserId = object.value(QStringLiteral("serverUserId")).toString();
             account.loginName = object.value(QStringLiteral("loginName")).toString();
         }
-        QSet<QString> searchIds;
-        for (const auto& entry : object.value(QStringLiteral("savedSearches")).toArray()) {
-            const auto search = entry.toObject();
-            SavedSearch value{search.value("id").toString(), search.value("name").toString().trimmed(),
-                              search.value("terms").toString().trimmed(), search.value("teamId").toString()};
-            if (value.id.isEmpty() || value.name.isEmpty() || value.terms.isEmpty()
-                || searchIds.contains(value.id) || !search.value("teamId").isString())
+        // No import of the earlier local-only bookmark format.
+        const auto cache = object.value(QStringLiteral("savedSearchCache")).toArray();
+        for (const auto& entry : cache) {
+            const auto cachedSearch = entry.toObject();
+            applySavedSearchValue(account.savedSearches, cachedSearch.value("id").toString(), cachedSearch.value("value"));
+        }
+        const auto pending = object.value(QStringLiteral("pendingSavedSearches")).toObject();
+        for (auto it = pending.begin(); it != pending.end(); ++it) {
+            if (!validSavedSearchKey(it.key())
+                || (!it.value().isNull() && !decodeSavedSearch(it.key(), it.value())))
                 continue;
-            bool duplicate = false;
-            for (const auto& existing : account.savedSearches)
-                duplicate = duplicate || (existing.teamId == value.teamId && existing.terms == value.terms);
-            if (!duplicate) {
-                searchIds.insert(value.id);
-                account.savedSearches.append(value);
-            }
+            account.pendingSavedSearches.insert(it.key(), it.value());
+            applySavedSearchValue(account.savedSearches, it.key(), it.value());
         }
         layout.accounts.append(account);
     }

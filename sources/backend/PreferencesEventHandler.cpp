@@ -7,28 +7,17 @@
 #include "WebSocketEventHandler.h"
 
 #include "Backend.h"
+#include "UserPreferencesSync.h"
 
 namespace Mattermost {
 
 void WebSocketEventHandler::handlePreferences(const QVector<QJsonObject>& preferences,
                                               bool deleted)
 {
-    for (const QJsonObject& preference : preferences) {
-        if (preference.value(QStringLiteral("category")).toString()
-            != QLatin1String("flagged_post")) {
-            continue;
-        }
-
-        const QString postId = preference.value(QStringLiteral("name")).toString();
-        if (postId.isEmpty()) {
-            continue;
-        }
-
-        const bool flagged = !deleted
-            && preference.value(QStringLiteral("value")).toString()
-                .compare(QLatin1String("true"), Qt::CaseInsensitive) == 0;
-        emit backend.onFlaggedPostChanged(postId, flagged);
-    }
+    QJsonArray changes;
+    for (const auto& preference : preferences)
+        changes.append(preference);
+    backend.preferences().receive(changes, deleted);
 }
 
 void WebSocketEventHandler::handleEvent(const PreferenceChangedEvent& event)

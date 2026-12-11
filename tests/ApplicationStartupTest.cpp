@@ -10,6 +10,7 @@
 #include "backend/AccountManager.h"
 #include "backend/Account.h"
 #include "backend/Backend.h"
+#include "backend/UserPreferencesSync.h"
 #include "backend/Storage.h"
 #include "backend/AttachmentService.h"
 #include "backend/ChannelReferenceService.h"
@@ -356,10 +357,10 @@ private slots:
 
         // Each Backend's preferences request must use its own server host
         // and authentication, without any ambient global HTTP identity.
-        // Backend loads flagged posts at login; the account-owned sidebar
-        // independently loads its visibility and activity preferences.
-        QTRY_COMPARE(serverOne.preferencesRequests, 2);
-        QTRY_COMPARE(serverTwo.preferencesRequests, 2);
+        // The shared synchronizer loads flags and sidebar preferences together.
+        QTRY_COMPARE(serverOne.preferencesRequests, 1);
+        QTRY_COMPARE(serverTwo.preferencesRequests, 1);
+        QTRY_VERIFY(backendOne->preferences().loaded() && backendTwo->preferences().loaded());
         QCOMPARE(serverOne.identityRequests, 1);
         QCOMPARE(serverTwo.identityRequests, 1);
         checkCookies(serverOne.identityCookies, "token-one", "token-two");
@@ -369,8 +370,8 @@ private slots:
 
         backendOne->retrieveUserPreferences();
         backendTwo->retrieveUserPreferences();
-        QTRY_COMPARE(serverOne.preferencesRequests, 3);
-        QTRY_COMPARE(serverTwo.preferencesRequests, 3);
+        QTRY_COMPARE(serverOne.preferencesRequests, 2);
+        QTRY_COMPARE(serverTwo.preferencesRequests, 2);
         checkCookies(serverOne.preferenceCookies, "token-one", "token-two");
         checkCookies(serverTwo.preferenceCookies, "token-two", "token-one");
 
