@@ -15,9 +15,42 @@
 #include <QImage>
 #include <QMimeData>
 #include <QPixmap>
+#include <memory>
+#include "OutgoingAttachmentList.h"
+#include "backend/PostLengthPolicy.h"
 #include "backend/AttachmentUploadService.h"
 
 namespace Mattermost {
+
+bool OutgoingPostCreator::attachOversizedPaste(const QString& text)
+{
+    // Do not copy the document for normal small pastes until checking the
+    // complete canonical message (including auto-converted emoji shortcodes).
+    if (text.isEmpty() || !canAttachMimeFiles())
+        return false;
+    const auto existing = messageText();
+    std::unique_ptr<QMimeData> selected;
+    if (textCursor().hasSelection())
+        selected.reset(createMimeDataFromSelection());
+    if (!PostLengthPolicy::pasteExceedsLimit(existing, selected ? selected->text() : QString(),
+                                           text, maxPostSize()))
+        return false;
+
+    if (previewAttachments().size() >= PostLengthPolicy::MaxAttachments) {
+        setStatusLabelText(tr("Cannot attach pasted text: attachment limit reached."));
+        return false; // Keep normal paste available; Send validates the limit.
+    }
+    QString error;
+    const QString path = AttachmentUploadService::storePastedText(text, error);
+    if (path.isEmpty()) {
+        setStatusLabelText(tr("Cannot attach pasted text: %1").arg(error));
+        return false;
+    }
+    QStringList files {path};
+    createAttachmentList(files);
+    setStatusLabelText(tr("Long pasted text attached as a file."));
+    return true;
+}
 
 void OutgoingPostCreator::insertFromMimeData(const QMimeData* source)
 {
@@ -29,6 +62,8 @@ void OutgoingPostCreator::insertFromMimeData(const QMimeData* source)
     }
 
     if (!source || !source->hasImage()) {
+        if (source && source->hasText() && attachOversizedPaste(source->text()))
+            return;
         MessageTextEditWidget::insertFromMimeData(source);
         return;
     }

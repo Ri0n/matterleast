@@ -20,3 +20,8 @@
 - [x] Read DM/GM rows stay in the shared read group, sourced from the existing visible direct-conversation catalog (respect its history limit and hidden-conversation policy); sort by last message activity, not open time. Do not preserve read cursors or count read rows as unread. Desktop and Android open read conversations without an unread-post lookup.
 
 - [x] Desktop composer: route local file URL drops and file-manager paste to the existing attachment workflow, not QTextEdit path insertion; preserve copy-only DnD, ignore directories, and keep normal text/remote URLs in the editor. Add viewport DnD regression test; CI pending.
+
+## Post length limits
+
+- [x] Read per-account MaxPostSize from existing config/client request (legacy fallback 16383); count Unicode code points as Mattermost does. Desktop oversized paste becomes a durable UTF-8 pasted-text.txt attachment; preserve existing text and selection, fall back to normal paste if file creation fails. Validate ordinary desktop submission before sending. Unit tests cover Unicode boundaries and selection replacement.
+- [ ] Android oversized paste integration, final wire validation including quote fallback and all scheduled/edit paths, live server validation and attachment file-size checks.

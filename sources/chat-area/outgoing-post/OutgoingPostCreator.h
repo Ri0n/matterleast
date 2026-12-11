@@ -56,6 +56,7 @@ struct OutgoingPostData;
 struct OutgoingAttachmentItem;
 
 class Account;
+class ConversationsManager;
 class ChatLogWidget;
 class DraftService;
 class PostRepository;
@@ -155,6 +156,8 @@ private:
     static bool hasLocalFileUrls(const QMimeData* source);
     bool canAttachMimeFiles() const;
     bool attachLocalFiles(const QMimeData* source);
+    int maxPostSize() const;
+    bool attachOversizedPaste(const QString& text);
     void bindSession(Backend* session);
     void cancelScheduledEdit();
     void submitScheduledEdit(qint64 time, bool sendNow = false);
@@ -205,6 +208,7 @@ private:
 
 private:
 	QPointer<Backend>					backend;
+    QPointer<ConversationsManager> conversations_;
     QMetaObject::Connection uploadConnection_;
     QMetaObject::Connection sessionEndingConnection_;
     QMetaObject::Connection sessionDestroyedConnection_;

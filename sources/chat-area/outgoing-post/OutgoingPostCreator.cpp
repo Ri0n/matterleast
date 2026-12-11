@@ -68,6 +68,8 @@
 #include "VoiceRecordingPolicy.h"
 #endif
 #include "backend/Account.h"
+#include "backend/ConversationsManager.h"
+#include "backend/PostLengthPolicy.h"
 #include "backend/Backend.h"
 #include "backend/Storage.h"
 #include "backend/emoji/EmojiRegistry.h"
@@ -373,6 +375,7 @@ void OutgoingPostCreator::init(Account& account,
                                QPushButton& sendButtonInstance)
 {
     draftSession.bind(account.drafts(), channelInstance.id, root_id);
+    conversations_ = &account.conversations();
     repository_ = &account.posts();
     outbox_ = &account.outbox();
     channel = &channelInstance;
@@ -836,6 +839,11 @@ void OutgoingPostCreator::submitComposer(qint64 scheduledAt)
 	}
 
 	const QString message = messageText();
+    if (message.size() > maxPostSize() && PostLengthPolicy::runeCount(message) > maxPostSize()) {
+        setStatusLabelText(tr("Message is too long (maximum %1 characters). Shorten it or attach the text as a file.")
+                               .arg(maxPostSize()));
+        return;
+    }
 	if ((postToEdit ? message.isEmpty() : message.trimmed().isEmpty()) && !attachmentList) {
 		return;
 	}
@@ -1091,6 +1099,11 @@ bool OutgoingPostCreator::hasLocalFileUrls(const QMimeData* source)
     return std::any_of(urls.cbegin(), urls.cend(), [](const QUrl& url) {
         return url.isLocalFile();
     });
+}
+
+int OutgoingPostCreator::maxPostSize() const
+{
+    return conversations_ ? conversations_->maxPostSize() : PostLengthPolicy::FallbackMaxPostSize;
 }
 
 bool OutgoingPostCreator::canAttachMimeFiles() const

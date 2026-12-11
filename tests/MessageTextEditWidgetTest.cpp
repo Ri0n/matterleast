@@ -8,6 +8,7 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QMimeData>
+#include "backend/PostLengthPolicy.h"
 #include <QPushButton>
 #include <QShortcut>
 #include <QVBoxLayout>
@@ -365,6 +366,22 @@ private slots:
         editor.toggleCodeBlock();
 
         QCOMPARE(editor.toPlainText(), QStringLiteral("```\ncode\nblock\n```"));
+    }
+
+    void postLimitCountsUnicodeCodePoints()
+    {
+        using namespace PostLengthPolicy;
+        QCOMPARE(maxPostSize(QJsonValue(QStringLiteral("262144"))), 262144);
+        QCOMPARE(maxPostSize(QJsonValue(QStringLiteral("0"))), FallbackMaxPostSize);
+        const auto emoji = QStringLiteral("🙂");
+        QCOMPARE(runeCount(emoji), qsizetype(1));
+        QCOMPARE(runeCount(QStringLiteral("Привет") + emoji), qsizetype(7));
+        QVERIFY(!pasteExceedsLimit(QString(), QString(), emoji.repeated(16383), 16383));
+        QVERIFY(pasteExceedsLimit(QString(), QString(), emoji.repeated(16384), 16383));
+        QVERIFY(!pasteExceedsLimit(QStringLiteral("abc"), QStringLiteral("bc"),
+                                   QStringLiteral("de"), 3));
+        QVERIFY(pasteExceedsLimit(QStringLiteral("abc"), QStringLiteral("b"),
+                                  QStringLiteral("de"), 3));
     }
 
     void pastedUrlWrapsSelectedLabel()
