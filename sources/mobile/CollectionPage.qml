@@ -213,29 +213,15 @@ Item {
                     topPadding: 8
                     bottomPadding: 4
                 }
-                RowLayout {
+                Label {
                     width: parent.width
-                    Label {
-                        Layout.fillWidth: true
-                        Layout.leftMargin: 12
-                        color: MobileTheme.senderText
-                        elide: Text.ElideRight
-                        text: !page.collection.scheduledScoped || String(scheduledRow.post.root || "").length
-                            ? String(scheduledRow.post.origin || "") : ""
-                    }
-                    ToolButton {
-                        Layout.rightMargin: 8
-                        icon.source: "qrc:/sidebar-icons/trash.svg"
-                        icon.width: 20
-                        icon.height: 20
-                        icon.color: MobileTheme.secondaryText
-                        Accessible.name: qsTr("Delete scheduled message")
-                        enabled: !page.collection.scheduledBusy
-                        onClicked: {
-                            deleteScheduledPopup.postId = String(scheduledRow.modelData.id)
-                            deleteScheduledPopup.open()
-                        }
-                    }
+                    leftPadding: 12
+                    rightPadding: 12
+                    color: MobileTheme.senderText
+                    elide: Text.ElideRight
+                    visible: text.length > 0
+                    text: !page.collection.scheduledScoped || String(scheduledRow.post.root || "").length
+                        ? String(scheduledRow.post.origin || "") : ""
                 }
                 MessageBubble {
                     width: parent.width
@@ -250,6 +236,12 @@ Item {
                     timestamp: String(scheduledRow.post.timestamp || "")
                     fullTimestamp: String(scheduledRow.post.fullTimestamp || "")
                     scheduledTimestamp: true
+                    scheduledDeleteAvailable: true
+                    scheduledDeleteEnabled: !page.collection.scheduledBusy
+                    onScheduledDeleteRequested: {
+                        deleteScheduledPopup.postId = String(scheduledRow.modelData.id)
+                        deleteScheduledPopup.open()
+                    }
                     priority: String(scheduledRow.post.priority || "")
                     media: scheduledRow.post.media || []
                     attachments: scheduledRow.post.attachments || []
