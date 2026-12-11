@@ -21,6 +21,13 @@ namespace Mattermost {
 
 void OutgoingPostCreator::insertFromMimeData(const QMimeData* source)
 {
+    // File-manager paste and drag/drop both carry text/uri-list. Prefer
+    // actual local files even if the MIME data also advertises text or images.
+    if (hasLocalFileUrls(source)) {
+        attachLocalFiles(source);
+        return;
+    }
+
     if (!source || !source->hasImage()) {
         MessageTextEditWidget::insertFromMimeData(source);
         return;

@@ -18,3 +18,5 @@
 - [ ] Verify combined CI and device UI.
 
 - [x] Read DM/GM rows stay in the shared read group, sourced from the existing visible direct-conversation catalog (respect its history limit and hidden-conversation policy); sort by last message activity, not open time. Do not preserve read cursors or count read rows as unread. Desktop and Android open read conversations without an unread-post lookup.
+
+- [x] Desktop composer: route local file URL drops and file-manager paste to the existing attachment workflow, not QTextEdit path insertion; preserve copy-only DnD, ignore directories, and keep normal text/remote URLs in the editor. Add viewport DnD regression test; CI pending.

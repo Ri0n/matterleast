@@ -28,6 +28,11 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QMimeData>
+#include "chat-area/outgoing-post/OutgoingPostCreator.h"
+#include "chat-area/outgoing-post/OutgoingAttachmentList.h"
 #include <QUrlQuery>
 
 #include "backend/Backend.h"
@@ -1149,6 +1154,66 @@ private slots:
         QCOMPARE(storage.getChannelById("retained"), retained);
         QVERIFY(storage.getChannelById("channel") == nullptr);
         // Backend may now retry with the replacement team snapshot.
+    }
+
+    void droppingFilesOnComposerAddsAttachmentsInsteadOfText()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        auto* team = storage.addTeam(QJsonObject{{"id", "team"}, {"name", "team"}});
+        QVERIFY(team);
+        auto* channel = storage.addTeamChannel(*team, QJsonObject{
+            {"id", "channel"}, {"team_id", "team"}, {"type", "O"}, {"name", "test"}});
+        QVERIFY(channel);
+
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString firstPath = directory.filePath(QStringLiteral("first file.txt"));
+        const QString secondPath = directory.filePath(QStringLiteral("second.txt"));
+        for (const auto& path : {firstPath, secondPath}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("data"), qint64(4));
+        }
+
+        ChatArea area(&account, *channel, QString(), false);
+        auto* editor = area.findChild<OutgoingPostCreator*>();
+        QVERIFY(editor);
+        editor->setPlainText(QStringLiteral("draft text"));
+        auto* viewport = editor->viewport();
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(firstPath), QUrl::fromLocalFile(secondPath)});
+        mime.setText(firstPath + QLatin1Char('\n') + secondPath);
+        QDragEnterEvent enter(QPoint(4, 4), Qt::CopyAction | Qt::MoveAction,
+                             &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(viewport, &enter);
+        QVERIFY(enter.isAccepted());
+        QCOMPARE(enter.dropAction(), Qt::CopyAction);
+        QDropEvent drop(QPointF(4, 4), Qt::CopyAction | Qt::MoveAction,
+                        &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(viewport, &drop);
+        QVERIFY(drop.isAccepted());
+        QCOMPARE(drop.dropAction(), Qt::CopyAction);
+        QCOMPARE(editor->toPlainText(), QStringLiteral("draft text"));
+        const auto attachments = editor->previewAttachments();
+        QCOMPARE(int(attachments.size()), 2);
+        QCOMPARE(attachments.at(0).path, firstPath);
+        QCOMPARE(attachments.at(1).path, secondPath);
+        QVERIFY(QFile::exists(firstPath));
+        QVERIFY(QFile::exists(secondPath));
+
+        QMimeData invalid;
+        invalid.setUrls({QUrl::fromLocalFile(directory.path())});
+        QDropEvent invalidDrop(QPointF(4, 4), Qt::CopyAction,
+                               &invalid, Qt::LeftButton, Qt::NoModifier);
+        editor->onDropEvent(&invalidDrop);
+        QVERIFY(!invalidDrop.isAccepted());
+        QCOMPARE(int(editor->previewAttachments().size()), 2);
     }
 
     void sidebarAndComposerMenusHaveSymbolicIcons()

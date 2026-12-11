@@ -44,7 +44,10 @@
 #include <utility>
 #include "widgets/PostTimeMenu.h"
 #include <QMouseEvent>
+#include <algorithm>
 #include <QMimeData>
+#include <QFileInfo>
+#include <QUrl>
 #include <QPalette>
 #include <QPainter>
 #include <QPointer>
@@ -1080,32 +1083,100 @@ void OutgoingPostCreator::sendPost()
     }
 }
 
+bool OutgoingPostCreator::hasLocalFileUrls(const QMimeData* source)
+{
+    if (!source || !source->hasUrls())
+        return false;
+    const auto urls = source->urls();
+    return std::any_of(urls.cbegin(), urls.cend(), [](const QUrl& url) {
+        return url.isLocalFile();
+    });
+}
+
+bool OutgoingPostCreator::canAttachMimeFiles() const
+{
+    return attachmentParent && !isReadOnly() && !outgoingPostData
+        && !isScheduledEditing();
+}
+
+bool OutgoingPostCreator::attachLocalFiles(const QMimeData* source)
+{
+    if (!canAttachMimeFiles() || !hasLocalFileUrls(source))
+        return false;
+
+    QStringList files;
+    const auto urls = source->urls();
+    for (const auto& url : urls) {
+        if (!url.isLocalFile())
+            continue;
+        const QFileInfo file(url.toLocalFile());
+        if (file.isFile() && file.isReadable())
+            files.append(file.absoluteFilePath());
+    }
+    if (files.isEmpty())
+        return false;
+
+    createAttachmentList(files);
+    return true;
+}
+
 void OutgoingPostCreator::onDragEnterEvent(QDragEnterEvent* event)
 {
-	if (event->mimeData()->hasUrls()) {
-		event->acceptProposedAction();
-	}
+    if (hasLocalFileUrls(event->mimeData()) && canAttachMimeFiles()
+        && (event->possibleActions() & Qt::CopyAction)) {
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
+    } else {
+        event->ignore();
+    }
 }
 
 void OutgoingPostCreator::onDragMoveEvent(QDragMoveEvent* event)
 {
-	if (event->mimeData()->hasUrls()) {
-		event->acceptProposedAction();
-	}
+    if (hasLocalFileUrls(event->mimeData()) && canAttachMimeFiles()
+        && (event->possibleActions() & Qt::CopyAction)) {
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
+    } else {
+        event->ignore();
+    }
 }
 
 void OutgoingPostCreator::onDropEvent(QDropEvent* event)
 {
-	if (isWaitingForPostServerResponse()) {
-		qDebug() << "Cannot attach files while sending a post";
-		return;
-	}
+    if ((event->possibleActions() & Qt::CopyAction)
+        && attachLocalFiles(event->mimeData())) {
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
+    } else {
+        event->ignore();
+    }
+}
 
-	QStringList files;
-	for (auto& url : event->mimeData()->urls()) {
-		files.push_back(url.toLocalFile());
-	}
-	createAttachmentList(files);
+// QTextEdit owns the viewport drop target. Local file URLs must bypass its
+// default text insertion; normal text and remote URLs retain editor behaviour.
+void OutgoingPostCreator::dragEnterEvent(QDragEnterEvent* event)
+{
+    if (hasLocalFileUrls(event->mimeData()))
+        onDragEnterEvent(event);
+    else
+        MessageTextEditWidget::dragEnterEvent(event);
+}
+
+void OutgoingPostCreator::dragMoveEvent(QDragMoveEvent* event)
+{
+    if (hasLocalFileUrls(event->mimeData()))
+        onDragMoveEvent(event);
+    else
+        MessageTextEditWidget::dragMoveEvent(event);
+}
+
+void OutgoingPostCreator::dropEvent(QDropEvent* event)
+{
+    if (hasLocalFileUrls(event->mimeData()))
+        onDropEvent(event);
+    else
+        MessageTextEditWidget::dropEvent(event);
 }
 
 void OutgoingPostCreator::finishSend(const QString& confirmedPostId)
