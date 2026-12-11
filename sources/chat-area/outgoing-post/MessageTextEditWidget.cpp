@@ -15,6 +15,9 @@
 
 #include "MessageTextEditWidget.h"
 #include "ComposerMarkdown.h"
+#include "backend/emoji/ClassicSmiley.h"
+#include "backend/emoji/EmojiInfo.h"
+#include <QTextFragment>
 
 #include <algorithm>
 #include <cmath>
@@ -52,6 +55,7 @@ namespace Mattermost {
 namespace {
 
 constexpr int ComposerMaximumHeight = 300;
+constexpr int ClassicSmileyNameProperty = QTextFormat::UserProperty + 271;
 using ComposerMarkdown::MarkdownLinkMatch;
 using ComposerMarkdown::markdownLinkAt;
 using ComposerMarkdown::escapedMarkdownLinkLabel;
@@ -264,9 +268,14 @@ void MessageTextEditWidget::wrapMarkdownSelection(const QString& before,
         cursor.selectionEnd(), before, after);
     if (!edit.valid())
         return;
+    // Insert delimiters without replacing the selected document fragments:
+    // automatic emoji keep their canonical shortcode metadata.
+    cursor.beginEditBlock();
+    cursor.setPosition(edit.end);
+    cursor.insertText(after, QTextCharFormat());
     cursor.setPosition(edit.start);
-    cursor.setPosition(edit.end, QTextCursor::KeepAnchor);
-    cursor.insertText(edit.replacement);
+    cursor.insertText(before, QTextCharFormat());
+    cursor.endEditBlock();
     cursor.setPosition(edit.selectionStart);
     cursor.setPosition(edit.selectionEnd, QTextCursor::KeepAnchor);
     setTextCursor(cursor);
@@ -280,9 +289,21 @@ void MessageTextEditWidget::prefixMarkdownLines(const QString& prefix,
         cursor.selectionEnd(), prefix, numbered);
     if (!edit.valid())
         return;
-    cursor.setPosition(edit.start);
-    cursor.setPosition(edit.end, QTextCursor::KeepAnchor);
-    cursor.insertText(edit.replacement);
+    // Prefix lines in reverse document order, retaining inline metadata.
+    QVector<int> lines;
+    auto block = document()->findBlock(edit.start);
+    while (block.isValid() && block.position() <= edit.end) {
+        lines.append(block.position());
+        block = block.next();
+    }
+    cursor.beginEditBlock();
+    for (int i = int(lines.size()) - 1; i >= 0; --i) {
+        cursor.setPosition(lines.at(i));
+        cursor.insertText(numbered ? QString::number(i + 1) + QStringLiteral(". ") : prefix,
+                          QTextCharFormat());
+    }
+    cursor.endEditBlock();
+    cursor.setPosition(edit.selectionEnd);
     setTextCursor(cursor);
 }
 
@@ -619,11 +640,119 @@ bool MessageTextEditWidget::event(QEvent* event)
     return InteractiveTextEdit::event(event);
 }
 
+QString MessageTextEditWidget::serializedRange(int start, int end) const
+{
+    // Preserve paragraph boundaries and only rewrite glyphs explicitly
+    // tagged by our conversion. Native Unicode stays as originally typed.
+    QString result;
+    const QString visible = toPlainText();
+    int copied = start;
+    for (auto block = document()->findBlock(start); block.isValid() && block.position() < end;
+         block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto fragment = it.fragment();
+            if (!fragment.isValid())
+                continue;
+            const QString name = fragment.charFormat().stringProperty(ClassicSmileyNameProperty);
+            if (name.isEmpty() || fragment.position() < start
+                || fragment.position() + fragment.length() > end)
+                continue;
+            const auto emoji = EmojiInfo::resolveBuiltInByName(name);
+            if (!emoji || fragment.text() != emoji->unicodeString)
+                continue;
+            result += visible.mid(copied, fragment.position() - copied);
+            result += QStringLiteral(":%1:").arg(name);
+            copied = fragment.position() + fragment.length();
+        }
+    }
+    result += visible.mid(copied, end - copied);
+    return result;
+}
+
+QString MessageTextEditWidget::messageText() const
+{
+    return serializedRange(0, int(toPlainText().size()));
+}
+
+QMimeData* MessageTextEditWidget::createMimeDataFromSelection() const
+{
+    auto* mime = new QMimeData;
+    const auto cursor = textCursor();
+    mime->setText(serializedRange(cursor.selectionStart(), cursor.selectionEnd()));
+    return mime;
+}
+
+void MessageTextEditWidget::convertClassicSmiley(int previousPosition, QChar typed)
+{
+    auto cursor = textCursor();
+    if (cursor.hasSelection() || cursor.position() != previousPosition + 1)
+        return;
+    const auto visible = toPlainText();
+    const auto match = ClassicSmiley::typed(visible, cursor.position(), typed);
+    if (!match.valid())
+        return;
+    const auto emoji = EmojiInfo::resolveBuiltInByName(match.name);
+    if (!emoji || emoji->unicodeString.isEmpty()
+        || emoji->unicodeString.contains(QLatin1String("<img")))
+        return;
+
+    lastClassicAlias_ = visible.mid(match.start, match.length);
+    lastClassicGlyph_ = emoji->unicodeString;
+    const bool space = typed == QLatin1Char(' ');
+    if (space) {
+        lastClassicAlias_ += typed;
+        lastClassicGlyph_ += typed;
+    }
+    QTextCharFormat format;
+    format.setProperty(ClassicSmileyNameProperty, match.name);
+    cursor.beginEditBlock();
+    cursor.setPosition(match.start);
+    cursor.setPosition(match.start + match.length, QTextCursor::KeepAnchor);
+    cursor.insertText(emoji->unicodeString, format);
+    if (space)
+        cursor.movePosition(QTextCursor::Right);
+    cursor.endEditBlock();
+    setTextCursor(cursor);
+    setCurrentCharFormat(QTextCharFormat());
+    lastClassicEnd_ = cursor.position();
+    lastClassicRevision_ = document()->revision();
+}
+
+bool MessageTextEditWidget::restoreClassicSmiley()
+{
+    auto cursor = textCursor();
+    if (lastClassicEnd_ < 0 || lastClassicRevision_ != document()->revision()
+        || cursor.hasSelection() || cursor.position() != lastClassicEnd_)
+        return false;
+    cursor.setPosition(lastClassicEnd_ - int(lastClassicGlyph_.size()), QTextCursor::KeepAnchor);
+    if (cursor.selectedText() != lastClassicGlyph_)
+        return false;
+    cursor.insertText(lastClassicAlias_, QTextCharFormat());
+    setTextCursor(cursor);
+    setCurrentCharFormat(QTextCharFormat());
+    lastClassicEnd_ = -1;
+    return true;
+}
+
 void MessageTextEditWidget::keyPressEvent(QKeyEvent* event)
 {
     if (!event)
         return;
 
+    const bool autoConvert = MLOptions::instance()->optionObject<bool>(
+        EMOJI_CONVERT_CLASSIC, EMOJI_CONVERT_CLASSIC_DEFAULT)->value().toBool();
+    if (autoConvert && event->key() == Qt::Key_Backspace
+        && event->modifiers() == Qt::NoModifier && restoreClassicSmiley()) {
+        event->accept();
+        return;
+    }
+    lastClassicEnd_ = -1;
+    const bool typed = autoConvert && !isReadOnly() && !textCursor().hasSelection()
+        && event->text().size() == 1
+        && !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
+    const int previousPosition = typed ? textCursor().position() : -1;
+    if (typed && currentCharFormat().hasProperty(ClassicSmileyNameProperty))
+        setCurrentCharFormat(QTextCharFormat());
     const bool completionVisible = completionPopupVisible();
     switch (composerShortcut(*event, completionVisible)) {
     case ComposerShortcut::ShowToolbar: setFormattingToolbarPreferredVisible(true); break;
@@ -648,6 +777,8 @@ void MessageTextEditWidget::keyPressEvent(QKeyEvent* event)
             }
         }
         InteractiveTextEdit::keyPressEvent(event);
+        if (typed)
+            convertClassicSmiley(previousPosition, event->text().at(0));
         return;
     }
     event->accept();

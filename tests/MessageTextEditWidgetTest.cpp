@@ -13,6 +13,7 @@
 #include <QVBoxLayout>
 #include <QClipboard>
 #include <QTimer>
+#include <QScopeGuard>
 
 #include <functional>
 
@@ -96,6 +97,42 @@ class MessageTextEditWidgetTest : public QObject
     Q_OBJECT
 
 private slots:
+    void typedClassicSmileysAreReversibleAndSerializeAsShortcodes()
+    {
+        auto* option = MLOptions::instance()->optionObject<bool>(
+            EMOJI_CONVERT_CLASSIC, EMOJI_CONVERT_CLASSIC_DEFAULT);
+        const auto old = option->value();
+        const auto restore = qScopeGuard([&] { option->setValue(old); });
+        option->setValue(true);
+        MessageTextEditWidget editor;
+        QTest::keyClicks(&editor, ":)");
+        QCOMPARE(editor.toPlainText(), QStringLiteral("🙂"));
+        QCOMPARE(editor.messageText(), QStringLiteral(":slightly_smiling_face:"));
+        QTest::keyClick(&editor, Qt::Key_Backspace);
+        QCOMPARE(editor.toPlainText(), QStringLiteral(":)"));
+        QCOMPARE(editor.messageText(), QStringLiteral(":)"));
+
+        editor.clear();
+        QTest::keyClicks(&editor, "hello :) there");
+        QCOMPARE(editor.messageText(), QStringLiteral("hello :slightly_smiling_face: there"));
+        selectDocument(editor);
+        editor.toggleBold();
+        QCOMPARE(editor.messageText(), QStringLiteral("**hello :slightly_smiling_face: there**"));
+
+        editor.clear();
+        QTest::keyClicks(&editor, ":smile:");
+        QCOMPARE(editor.toPlainText(), QStringLiteral(":smile:"));
+        editor.clear();
+        QTest::keyClicks(&editor, "` :)`");
+        QCOMPARE(editor.toPlainText(), QStringLiteral("` :)`"));
+        editor.setPlainText(QStringLiteral("🙂"));
+        QCOMPARE(editor.messageText(), QStringLiteral("🙂"));
+        editor.clear();
+        option->setValue(false);
+        QTest::keyClicks(&editor, ":)");
+        QCOMPARE(editor.toPlainText(), QStringLiteral(":)"));
+    }
+
     void linkDialogHasWideFieldsAndUsesSelectedText()
     {
         MessageTextEditWidget editor;

@@ -74,4 +74,94 @@ inline Match completed(const QString& text, int cursor)
     return {};
 }
 
+// Be conservative in the raw Markdown editor: unfinished code spans/fences
+// must be protected too. Only inspect this context after a possible alias.
+inline bool protectedContext(const QString& text, int position)
+{
+    int inlineTicks = 0;
+    int fenceLength = 0;
+    QChar fence;
+    int lineStart = 0;
+    while (lineStart <= position) {
+        int lineEnd = text.indexOf(QLatin1Char('\n'), lineStart);
+        if (lineEnd < 0)
+            lineEnd = int(text.size());
+        int content = lineStart;
+        while (content < lineEnd && text.at(content) == QLatin1Char(' '))
+            ++content;
+        const bool indented = content - lineStart >= 4
+            || (content < lineEnd && text.at(content) == QLatin1Char('\t'));
+        // Markdown block quotes may contain their own code fences.
+        while (content < lineEnd && text.at(content) == QLatin1Char('>')) {
+            ++content;
+            if (content < lineEnd && text.at(content) == QLatin1Char(' '))
+                ++content;
+        }
+        const QChar first = content < lineEnd ? text.at(content) : QChar();
+        int run = 0;
+        if (first == QLatin1Char('\x60') || first == QLatin1Char('~'))
+            while (content + run < lineEnd && text.at(content + run) == first)
+                ++run;
+        if (fenceLength) {
+            if (first == fence && run >= fenceLength
+                && text.mid(content + run, lineEnd - content - run).trimmed().isEmpty()) {
+                if (position <= lineEnd)
+                    return true;
+                fenceLength = 0;
+            }
+        } else if (!inlineTicks && !indented && run >= 3) {
+            fence = first;
+            fenceLength = run;
+            if (position <= lineEnd)
+                return true;
+        } else if (!indented) {
+            for (int i = content; i < qMin(position, lineEnd);) {
+                if (text.at(i) == QLatin1Char('\\') && !inlineTicks) {
+                    i += 2;
+                    continue;
+                }
+                if (text.at(i) != QLatin1Char('\x60')) {
+                    ++i;
+                    continue;
+                }
+                int ticks = 1;
+                while (i + ticks < lineEnd && text.at(i + ticks) == QLatin1Char('\x60'))
+                    ++ticks;
+                if (!inlineTicks)
+                    inlineTicks = ticks;
+                else if (inlineTicks == ticks)
+                    inlineTicks = 0;
+                i += ticks;
+            }
+        }
+        if (position <= lineEnd)
+            return indented || fenceLength || inlineTicks;
+        lineStart = lineEnd + 1;
+    }
+    return false;
+}
+
+// Punctuation-only smileys can be converted immediately. Letter endings,
+// slash and pipe can start shortcodes, URLs or Markdown table cells; wait for
+// a typed space for those aliases so autocomplete remains usable.
+inline Match typed(const QString& text, int cursor, QChar character)
+{
+    const bool boundary = character == QLatin1Char(' ');
+    const int end = cursor - (boundary ? 1 : 0);
+    if (end < 0 || cursor > text.size())
+        return {};
+    if (!boundary && character != QLatin1Char(')') && character != QLatin1Char('(')
+        && character != QLatin1Char(']') && character != QLatin1Char('3'))
+        return {};
+    const auto match = completed(text, end);
+    if (!match.valid() || (end < text.size() && !text.at(end).isSpace())
+        || protectedContext(text, match.start))
+        return {};
+    // Match a whole whitespace-delimited token, not part of a URL, a
+    // Markdown link destination or other punctuation sequence.
+    if (match.start > 0 && !text.at(match.start - 1).isSpace())
+        return {};
+    return match;
+}
+
 } // namespace Mattermost::ClassicSmiley

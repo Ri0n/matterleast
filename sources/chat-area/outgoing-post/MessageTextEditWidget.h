@@ -36,6 +36,9 @@ public:
 
     void keyPressEvent(QKeyEvent* event) override;
     bool hasNonEmptyText();
+    // Canonical Markdown for sending, drafts and clipboard; cursor positions
+    // always refer to the visible QTextEdit document instead.
+    QString messageText() const;
 
 public slots:
     void setFormattingToolbarPreferredVisible(bool visible);
@@ -61,6 +64,7 @@ protected:
     void focusInEvent(QFocusEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;
     void insertFromMimeData(const QMimeData* source) override;
+    QMimeData* createMimeDataFromSelection() const override;
     void resizeEvent(QResizeEvent* event) override;
 
 private:
@@ -74,6 +78,13 @@ private:
     bool removeLinkAtCursor();
     bool selectionContainsLink() const;
 
+    QString serializedRange(int start, int end) const;
+    void convertClassicSmiley(int previousPosition, QChar typed);
+    bool restoreClassicSmiley();
+    QString lastClassicAlias_;
+    QString lastClassicGlyph_;
+    int lastClassicEnd_ = -1;
+    int lastClassicRevision_ = -1;
     bool formattingToolbarVisible_ = false;
 };
 

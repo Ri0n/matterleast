@@ -690,7 +690,7 @@ void OutgoingPostCreator::submitScheduledEdit(qint64 time, bool sendNow)
 {
     if (!isScheduledEditing() || scheduledEditBusy_ || !backend) return;
     const auto post = scheduledEdit_;
-    const auto message = toPlainText();
+    const auto message = messageText();
     if (!time) time = scheduledEditTime().toMSecsSinceEpoch();
     const auto generation = sessionGeneration_;
     const QPointer<OutgoingPostCreator> guard(this);
@@ -832,7 +832,7 @@ void OutgoingPostCreator::submitComposer(qint64 scheduledAt)
 		return;
 	}
 
-	const QString message = toPlainText();
+	const QString message = messageText();
 	if ((postToEdit ? message.isEmpty() : message.trimmed().isEmpty()) && !attachmentList) {
 		return;
 	}
@@ -871,7 +871,7 @@ void OutgoingPostCreator::submitComposer(qint64 scheduledAt)
 		connect(pollDialog, &QDialog::accepted, this, [this, pollDialogGuard, message] {
 			if (!pollDialogGuard || !backend || outgoingPostData || postToEdit
                 || attachmentList || !property(PostProps::ReplyToPostId).toString().isEmpty()
-                || (!toPlainText().isEmpty() && toPlainText() != message)) {
+                || (!messageText().isEmpty() && messageText() != message)) {
 				return;
 			}
 			outgoingPostData = std::make_unique<OutgoingPostData>();
@@ -1500,7 +1500,7 @@ bool OutgoingPostCreator::isCreatingPost()
 		return true;
 	}
 
-	const QString message = toPlainText();
+	const QString message = messageText();
 	return !message.isEmpty() || attachmentList;
 }
 
@@ -2173,7 +2173,7 @@ void OutgoingPostCreator::savePersistentDraftNow()
     }
 
     auto entry = draftSession.snapshot();
-    entry.message = toPlainText();
+    entry.message = messageText();
     entry.replyToPostId = property(PostProps::ReplyToPostId).toString();
     entry.attachmentPaths.clear();
     for (const auto& item : previewAttachments())
