@@ -467,6 +467,13 @@ void Account::observeBackend(Backend* session)
         if (auto* channel = _storage->getChannelById(channelId))
             emit channel->typingObserved(rootId, userId, lifetimeMs);
     });
+    connect(session, &Backend::typingUserResolved, this,
+            [this, session](const QString& channelId, const QString& userId) {
+        if (backend() != session)
+            return;
+        if (auto* channel = _storage->getChannelById(channelId))
+            emit channel->typingProfileResolved(userId);
+    });
     connect(session, &Backend::userPosted, this,
             [this, session](const QString& channelId, const QString& rootId,
                             const QString& userId) {
