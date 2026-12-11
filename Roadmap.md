@@ -117,3 +117,5 @@
 - [ ] Android properties editor and scoped sidebar actions, oversized paste, unread entry separator, local attachment preview/progress, channel links, CI and physical device acceptance.
 
 - [x] Android channel properties editor (name/topic/purpose), aligned fields, theme icons and fixed Save/Cancel footer. Use exact account/channel target from header or sidebar; preserve unedited fields and keep input on failure. Sidebar member/profile/search and category creation+move implemented; invitations from member directory use its own account/channel. Direct invitation shortcut and device acceptance pending.
+
+- [x] Android bulk insertion uses shared PostLengthPolicy and managed pasted-text storage, preserves prior draft/selection and validates ordinary/scheduled composer length. Unread separator is bound to an authoritative semantic post ID, outside the bubble and without an extra source row; manual unread repositions it. Native IME and visual acceptance pending.

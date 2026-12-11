@@ -27,6 +27,7 @@
 #include "backend/FollowingModel.h"
 #include "backend/PostRepository.h"
 #include "backend/PostCreateService.h"
+#include "backend/PostLengthPolicy.h"
 #include "backend/ReadReceiptService.h"
 #include "application/PostTimeChoice.h"
 #include <QVersionNumber>
@@ -586,7 +587,8 @@ void MobileController::refreshUnreadEdge()
     const quint64 count = _rootId.isEmpty()
         ? _account->conversations().channelUnreadMessageCount(*_channel, true)
         : quint64(entry ? qMax(0, entry->unreadReplies) : 0);
-    _timeline.setUnreadState(count, entry ? entry->firstUnreadPostId : QString());
+    _timeline.setUnreadState(count, entry ? entry->firstUnreadPostId : QString(),
+        entry && entry->hasLocalProgress() ? entry->readThroughPostId : QString());
 }
 
 QString MobileController::server() const
@@ -2984,6 +2986,53 @@ void MobileController::saveDraft(const QString& message, const QString& context)
     updateComposerDraft(entry);
 }
 
+bool MobileController::attachOversizedPaste(const QString& existing, const QString& selected,
+                                            const QString& pasted, const QString& context)
+{
+    if (!_channel || !_account || context != composerContext() || _importThread || voiceBusy()
+        || !_scheduledEdit.isEmpty() || scheduling() || pasted.isEmpty()
+        || !PostLengthPolicy::pasteExceedsLimit(existing, selected, pasted, _account->conversations().maxPostSize()))
+        return false;
+    auto entry = _draftSession.snapshot();
+    if (entry.attachmentPaths.size() >= PostLengthPolicy::MaxAttachments) {
+        setStatus(tr("Cannot attach pasted text: attachment limit reached."));
+        return false;
+    }
+    QString error;
+    const auto path = AttachmentUploadService::storePastedText(pasted, error);
+    if (path.isEmpty()) {
+        setStatus(tr("Cannot attach pasted text: %1").arg(error));
+        return false;
+    }
+    entry.message = existing;
+    entry.attachmentPaths.append(path);
+    const QPointer<MobileController> guard(this);
+    if (!updateComposerDraft(entry)) {
+        AttachmentUploadService::removeManagedLocalFile(path);
+        return false;
+    }
+    if (guard && context == composerContext())
+        setStatus(tr("Long pasted text attached as a file."));
+    return true;
+}
+
+bool MobileController::validateComposerLength(const QString& message, const QString& replyTo)
+{
+    if (!_account || !_channel)
+        return false;
+    QString wire = message;
+    if (!replyTo.isEmpty()) {
+        if (const auto* quoted = _channel->postIdToPost.value(replyTo, nullptr))
+            wire.prepend(QuotedReplyFormat::buildFallback(quoted->id, quoted->getDisplayAuthorName(),
+                                                         quoted->message, !quoted->files.empty()));
+    }
+    const int limit = _account->conversations().maxPostSize();
+    if (wire.size() <= limit || PostLengthPolicy::runeCount(wire) <= limit)
+        return true;
+    setStatus(tr("Message exceeds the server limit of %1 characters.").arg(limit));
+    return false;
+}
+
 bool MobileController::addDraftFiles(const QList<QUrl>& urls, const QString& context)
 {
     if (!_channel || !_account || context != composerContext() || _importThread || voiceBusy()
@@ -3176,6 +3225,8 @@ bool MobileController::submitScheduledEdit(const QString& message, const QString
     if (_scheduledEdit.isEmpty() || !canSend() || !scheduledPostsAvailable()
         || scheduling() || context != composerContext() || !_account || !_account->backend())
         return false;
+    if (!validateComposerLength(message))
+        return false;
     const auto post = _scheduledEdit;
     const QPointer<Backend> origin(_account->backend());
     const QPointer<MobileController> guard(this);
@@ -3220,6 +3271,8 @@ bool MobileController::scheduleMessage(const QString& message, const QString& co
         return false;
     auto entry = _draftSession.snapshot();
     entry.message = message;
+    if (!validateComposerLength(message, entry.replyToPostId))
+        return false;
     if (message.trimmed().isEmpty() && entry.attachmentPaths.isEmpty())
         return false;
     QList<PendingAttachment> attachments;
@@ -3270,6 +3323,8 @@ bool MobileController::send(const QString& message, const QString& context)
         return false;
     auto entry = _draftSession.snapshot();
     entry.message = message;
+    if (!validateComposerLength(message, entry.replyToPostId))
+        return false;
     QList<PendingAttachment> attachments;
     for (const auto& path : entry.attachmentPaths)
         attachments.append(PendingAttachment{{}, path, {}});

@@ -220,6 +220,8 @@ public:
                                          bool requestedAck, bool persistentNotifications);
     bool importingFiles() const { return _importThread != nullptr; }
     Q_INVOKABLE bool addDraftFiles(const QList<QUrl>& urls, const QString& context);
+    Q_INVOKABLE bool attachOversizedPaste(const QString& existing, const QString& selected,
+                                         const QString& pasted, const QString& context);
     Q_INVOKABLE void removeDraftFile(int index, const QString& path, const QString& context);
     Q_INVOKABLE QUrl draftImageSource(int index, const QString& path, const QString& context) const;
     Q_INVOKABLE QVariantMap makeInlineAttachment(const QString& text, int start, int end,
@@ -423,6 +425,7 @@ private:
     bool submitScheduledEdit(const QString& message, const QString& context, qint64 when, bool now);
     void resetComposerInteraction();
     bool updateComposerDraft(const DraftEntry& entry);
+    bool validateComposerLength(const QString& message, const QString& replyTo = {});
     void refreshComposerQuote();
     void activateRecoveredDraft(const QString& key);
     void cancelVoice();

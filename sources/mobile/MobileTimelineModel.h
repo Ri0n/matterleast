@@ -36,7 +36,7 @@ public:
 
     bool canLoadEarlier() const { return _source && _source->canRequestBeforeFirst(); }
     quint64 unreadCount() const;
-    void setUnreadState(quint64 count, const QString& firstUnreadId);
+    void setUnreadState(quint64 count, const QString& firstUnreadId, const QString& readThroughId = {});
     void resetReadObservation(const QString& manualUnreadPostId = {}, bool preserveManualGate = false);
     // Takes ownership of the view's source chain.
     void setSource(AbstractPostSource* source, PostRepository* repository = nullptr,
@@ -79,6 +79,7 @@ private:
     void finishDemand(int first, int last);
     QVariantMap payloadAt(int index) const;
     bool lowerEdgeVisible(const QString& key, int index) const;
+    bool captureUnreadEntryBoundary();
 
     bool relativeThreadTimestamps() const;
     void updateTimestamps(QVector<Row>& rows);
@@ -92,6 +93,9 @@ private:
     std::map<QString, PostResidencyLease> _leases;
     quint64 _serverUnreadCount = 0;
     QString _firstUnreadId;
+    QString _entryReadThroughId;
+    QString _unreadBoundaryPostId;
+    bool _unreadBoundaryEntryPending = true;
     QString _observedReadId;
     quint64 _observedReadAt = 0;
     bool _observedTail = false;

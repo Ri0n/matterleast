@@ -83,7 +83,27 @@ Item {
     property bool failed: false
     signal retryRequested()
     property bool showAuthor: !outgoing && author.length > 0
-    implicitHeight: Math.max(bubble.implicitHeight, avatarSize) + 6
+    property bool unreadBoundary: false
+    readonly property real boundaryHeight: unreadBoundary ? boundary.implicitHeight + 8 : 0
+    implicitHeight: Math.max(bubble.implicitHeight, avatarSize) + 6 + boundaryHeight
+
+    RowLayout {
+        id: boundary
+        objectName: "unreadEntrySeparator"
+        visible: root.unreadBoundary
+        x: 12
+        y: 4
+        width: Math.max(0, root.width - 24)
+        spacing: 8
+        Rectangle { Layout.fillWidth: true; height: 1; color: MobileTheme.accent }
+        Label {
+            text: qsTr("Unread messages")
+            color: MobileTheme.accent
+            font.pixelSize: 12
+            font.bold: true
+        }
+        Rectangle { Layout.fillWidth: true; height: 1; color: MobileTheme.accent }
+    }
 
     Rectangle {
         id: avatar
@@ -91,7 +111,7 @@ Item {
         height: width
         radius: width / 2
         x: root.outgoing ? root.width - width - root.sideMargin : root.sideMargin
-        y: 3
+        y: 3 + root.boundaryHeight
         color: MobileTheme.avatarPlaceholder
         Text {
             anchors.centerIn: parent
@@ -133,7 +153,7 @@ Item {
         readonly property real inset: 12
         readonly property real bottomInset: 7
         x: root.outgoing ? avatar.x - root.avatarGap - width : avatar.x + avatar.width + root.avatarGap
-        y: 3
+        y: 3 + root.boundaryHeight
         width: Math.min(Math.max(0, root.width - root.avatarSize - root.avatarGap - 2 * root.sideMargin),
                         Math.max(88, Number(root.markdownProjection.naturalWidth || 0) + 2 * inset,
                                  (root.showAuthor ? Math.ceil(senderMetrics.advanceWidth) : 0)

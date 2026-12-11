@@ -91,6 +91,9 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
     _thumbDragging = false;
     _serverUnreadCount = 0;
     _firstUnreadId.clear();
+    _entryReadThroughId.clear();
+    _unreadBoundaryPostId.clear();
+    _unreadBoundaryEntryPending = true;
     _observedReadId.clear();
     _observedReadAt = 0;
     _observedTail = false;
@@ -282,13 +285,36 @@ quint64 MobileTimelineModel::unreadCount() const
     return _source ? _source->unreadCountAfter(_serverUnreadCount, _observedReadId) : 0;
 }
 
-void MobileTimelineModel::setUnreadState(quint64 count, const QString& firstUnreadId)
+void MobileTimelineModel::setUnreadState(quint64 count, const QString& firstUnreadId, const QString& readThroughId)
 {
-    if (_serverUnreadCount == count && _firstUnreadId == firstUnreadId)
-        return;
+    const bool changed = _serverUnreadCount != count || _firstUnreadId != firstUnreadId;
     _serverUnreadCount = count;
     _firstUnreadId = firstUnreadId;
-    emit edgeChanged();
+    _entryReadThroughId = readThroughId;
+    if (captureUnreadEntryBoundary())
+        scheduleRefresh();
+    if (changed)
+        emit edgeChanged();
+}
+
+bool MobileTimelineModel::captureUnreadEntryBoundary()
+{
+    if (!_unreadBoundaryEntryPending || !_source)
+        return false;
+    const auto count = _source->unreadCountAfter(_serverUnreadCount, _entryReadThroughId);
+    if (!count) {
+        _unreadBoundaryEntryPending = false;
+        return false;
+    }
+    const int index = _source->firstUnreadIndex(count, _entryReadThroughId, _firstUnreadId);
+    if (index < 0 || !_source->isAuthoritativeRow(index))
+        return false;
+    const auto id = _source->postIdAt(index);
+    if (id.isEmpty() || !_source->isPostPositionAuthoritative(id))
+        return false;
+    _unreadBoundaryPostId = id;
+    _unreadBoundaryEntryPending = false;
+    return true;
 }
 
 void MobileTimelineModel::resetReadObservation(const QString& manualUnreadPostId, bool preserveManualGate)
@@ -297,6 +323,11 @@ void MobileTimelineModel::resetReadObservation(const QString& manualUnreadPostId
     _observedReadAt = 0;
     _observedTail = false;
     _unreadEdgeShortcut.reset();
+    if (!manualUnreadPostId.isEmpty()) {
+        _unreadBoundaryPostId = manualUnreadPostId;
+        _unreadBoundaryEntryPending = false;
+        scheduleRefresh();
+    }
     if (!preserveManualGate) {
         const int index = _source ? _source->indexOfPost(manualUnreadPostId) : -1;
         _manualUnreadGate.markUnread(manualUnreadPostId,
@@ -348,6 +379,8 @@ void MobileTimelineModel::observeVisibleEdges(bool active)
 {
     if (!active || !_source || _height <= 0 || _restoreAnchor || thumbDragging() || !seekTargetMeasured())
         return;
+    if (captureUnreadEntryBoundary())
+        scheduleRefresh();
     QVector<int> indices;
     indices.reserve(_rows.size());
     for (const auto& row : _rows) {
@@ -596,6 +629,8 @@ QVariantMap MobileTimelineModel::payloadAt(int index) const
     if (!post)
         return {};
     auto result = postPayload(*post, _loginUserId, _storage);
+    result.insert(QStringLiteral("unreadBoundary"), !_unreadBoundaryPostId.isEmpty()
+                  && post->id == _unreadBoundaryPostId && _source->isAuthoritativeRow(index));
     if (_source->isAuthoritativeRow(index) && post->isOwnPost() && ReadReceiptService::eligible(*post)) {
         if (_readReceipts) _readReceipts->watchOwn(*post);
         result.insert(QStringLiteral("receipt"), _readReceipts ? _readReceipts->status(*post) : 1);
@@ -716,6 +751,7 @@ void MobileTimelineModel::refresh()
     }
     QElapsedTimer elapsed;
     if (lcMobileTimeline().isDebugEnabled()) elapsed.start();
+    captureUnreadEntryBoundary();
     const auto desired = desiredRange();
     QVector<Row> next;
     bool availabilityChanged = false;
