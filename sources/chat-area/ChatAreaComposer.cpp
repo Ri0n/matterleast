@@ -334,19 +334,14 @@ void ChatArea::setupComposerUi()
     loadingDelayTimer->setSingleShot(true);
     loadingDelayTimer->setInterval(LoadingIndicatorDelayMs);
     connect(loadingDelayTimer, &QTimer::timeout, this, [this] {
-        if (pendingMessageLoads > 0 && ui && ui->attachButton) {
+        if (ui && ui->listWidget->hasPendingRequests() && ui->attachButton) {
             ui->attachButton->setProperty(ComposerMessageLoadingProperty, true);
         }
     });
 
-    connect(ui->listWidget, &LongListWidget::rangeRequested, this,
-            [this](int, int, LongListWidget::RequestReason, quint64) {
-        beginMessageLoading();
-    });
-    connect(ui->listWidget, &LongListWidget::rangeRequestFinished, this,
-            [this](int, int) {
-        endMessageLoading();
-    });
+    connect(ui->listWidget, &LongListWidget::pendingRequestsChanged,
+            this, &ChatArea::updateMessageLoading);
+    updateMessageLoading();
 }
 
 void ChatArea::focusComposer()
@@ -356,33 +351,18 @@ void ChatArea::focusComposer()
     }
 }
 
-void ChatArea::beginMessageLoading()
+void ChatArea::updateMessageLoading()
 {
-    ++pendingMessageLoads;
-    if (pendingMessageLoads == 1 && loadingDelayTimer
-        && ui && ui->attachButton
-        && !ui->attachButton->property(ComposerMessageLoadingProperty).toBool()) {
-        loadingDelayTimer->start();
-    }
-}
-
-void ChatArea::endMessageLoading()
-{
-    if (pendingMessageLoads <= 0) {
+    if (!ui || !ui->attachButton || !loadingDelayTimer)
+        return;
+    if (ui->listWidget->hasPendingRequests()) {
+        if (!loadingDelayTimer->isActive()
+            && !ui->attachButton->property(ComposerMessageLoadingProperty).toBool())
+            loadingDelayTimer->start();
         return;
     }
-
-    --pendingMessageLoads;
-    if (pendingMessageLoads != 0) {
-        return;
-    }
-
-    if (loadingDelayTimer) {
-        loadingDelayTimer->stop();
-    }
-    if (ui && ui->attachButton) {
-        ui->attachButton->setProperty(ComposerMessageLoadingProperty, false);
-    }
+    loadingDelayTimer->stop();
+    ui->attachButton->setProperty(ComposerMessageLoadingProperty, false);
 }
 
 void ChatArea::changeEvent(QEvent* event)
