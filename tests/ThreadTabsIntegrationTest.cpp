@@ -3223,6 +3223,14 @@ private slots:
         QCOMPARE(list->itemCount(), 3);
         following.observeVisiblePost(account.conversations(), *channel, rootId(thread),
                                      *second, true, true);
+        // The teamless fixture cannot issue a CRT acknowledgement. The
+        // account's local read-through cursor is already authoritative while
+        // the unread reply count still reflects the pre-acknowledgement state.
+        const auto* readEntry = following.findEntry(channel->id, rootId(thread));
+        QVERIFY(readEntry);
+        QCOMPARE(readEntry->resumeState, FollowingModel::ResumeState::AtEnd);
+        QCOMPARE(readEntry->readThroughPostId, second->id);
+        QVERIFY(readEntry->unreadReplies > 0);
         QCoreApplication::processEvents();
         QVERIFY(hasBoundary(first->id));
         QVERIFY(!hasBoundary(second->id));

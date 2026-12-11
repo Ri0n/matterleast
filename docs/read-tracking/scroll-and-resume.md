@@ -162,7 +162,9 @@ A full-width Unread line replaces the navigation flash on that row. It stays
 at that ID while reading and survives virtualization. Hiding the timeline
 (e.g. switching tabs) or replacing the source clears the presentation
 boundary; re-entry snapshots the then-current unread state, leaving the line
-absent when nothing is unread. Window activation alone does not reset it.
+absent when nothing is unread. For this snapshot the account's newer local
+read-through cursor takes precedence over a stale unread count while server
+acknowledgement is outstanding. Window activation alone does not reset it.
 The unread edge arrow may establish a boundary when none exists. A different
 permalink still uses the ordinary navigation highlight. The separator belongs to the
 outer PostWidget layout after the date header and before the message body;

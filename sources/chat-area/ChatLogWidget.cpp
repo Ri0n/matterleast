@@ -936,11 +936,28 @@ void ChatLogWidget::captureUnreadEntryBoundary()
     if (!unreadBoundaryEntryPending_ || !isVisible() || !postSource
         || !following_ || !conversations_ || !chatArea)
         return;
-    if (!unreadEdgeCount()) {
+    // A retained/reopened timeline can have a newer semantic read-through
+    // cursor in Following than this particular viewport. In particular, CRT
+    // unread counts may still reflect the old server snapshot until the
+    // read acknowledgement completes. Do not reconstruct a false boundary
+    // from that count alone.
+    const auto* entry = following_->findEntry(
+        chatArea->getChannel().id, chatArea->isThread ? chatArea->root_id : QString());
+    QString readThrough = observedReadPostId_;
+    if (entry && entry->hasLocalProgress()
+        && (entry->readThroughCreateAt > observedReadAt_
+            || (entry->readThroughCreateAt == observedReadAt_
+                && entry->readThroughPostId > observedReadPostId_)
+            || readThrough.isEmpty())) {
+        readThrough = entry->readThroughPostId;
+    }
+    const auto count = postSource->unreadCountAfter(unreadEdgeCount(), readThrough);
+    if (!count) {
         unreadBoundaryEntryPending_ = false;
         return;
     }
-    const int index = firstUnreadEdgeIndex();
+    const int index = postSource->firstUnreadIndex(
+        count, readThrough, entry ? entry->firstUnreadPostId : QString());
     if (index < 0 || !postSource->isAuthoritativeRow(index))
         return;
     const auto postId = postSource->postIdAt(index);

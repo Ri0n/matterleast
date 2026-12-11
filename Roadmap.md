@@ -41,3 +41,5 @@
 - [x] Desktop chat unread-entry marker: fixed semantic post ID, full-width separator outside bubble/date chrome, replaces first-unread navigation flash; no additional source row or read-state changes. Widget regression test added; CI and visual validation pending. Android parity not included.
 
 - [x] Unread marker lifecycle: clear on timeline departure, resnapshot on entry before viewport read observation, retain while reading; regression test for retained thread re-entry. CI pending.
+
+- [x] Fix unread separator re-entry with stale server counts: use the newer account-level semantic read-through cursor when capturing the entry boundary. Retained thread regression now explicitly verifies the stale-count precondition. CI rerun pending.
