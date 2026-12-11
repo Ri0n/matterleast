@@ -66,7 +66,9 @@ public:
                     const bool profileBatch = typingProfileFixture && requestLine.startsWith("POST /api/v4/users/ids ");
                     const bool dialogSubmit = dialogSubmitFixture
                         && requestLine.startsWith("POST /api/v4/actions/dialogs/submit ");
-                    if (requestLine.startsWith("POST /api/v4/posts ") || requestLine.startsWith("POST /api/v4/files ") || categoryOrderWrite
+                    const bool postPatch = requestLine.startsWith("PUT /api/v4/posts/")
+                        && requestLine.endsWith("/patch HTTP/1.1");
+                    if (postPatch || requestLine.startsWith("POST /api/v4/posts ") || requestLine.startsWith("POST /api/v4/files ") || categoryOrderWrite
                         || directPreferenceWrite || preferenceDelete || categoryWrite || groupMutation || dialogSubmit || reminderWrite || scheduleWrite || scheduleUpdate || receiptWrite || profileBatch) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
                         qint64 contentLength = 0;
@@ -248,6 +250,15 @@ public:
                             body = QByteArrayLiteral("proxy rejected upload");
                         } else {
                             body = QByteArrayLiteral(R"({"file_infos":[{"id":"uploaded-file"}]})");
+                        }
+                    } else if (postPatch) {
+                        postEdits.append(QJsonDocument::fromJson(
+                            incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).object());
+                        if (editedPostResponse.isEmpty()) {
+                            status = QByteArrayLiteral("400 Bad Request");
+                            body = QByteArrayLiteral(R"({"message":"fixture edit rejection"})");
+                        } else {
+                            body = QJsonDocument(editedPostResponse).toJson(QJsonDocument::Compact);
                         }
                     } else if (requestLine.startsWith("POST /api/v4/posts ")) {
                         postCreates.append(QJsonDocument::fromJson(
@@ -612,6 +623,8 @@ public:
     bool cachedPostMissing = false;
     QVector<QJsonObject> postCreates;
     QJsonObject createdPostResponse;
+    QVector<QJsonObject> postEdits;
+    QJsonObject editedPostResponse;
     bool holdIdentity = false;
     bool rejectIdentity = false;
     int transientIdentityResponses = 0;

@@ -208,6 +208,7 @@ Popup {
                     onClicked: popup.invoke("copy")
                 }
                 ActionRow {
+                    visible: popup.details.quote === true
                     text: qsTr("Quote message")
                     icon.source: Qt.resolvedUrl("icons/reply.svg")
                     onClicked: popup.invoke("quote")

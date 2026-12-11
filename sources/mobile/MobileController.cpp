@@ -3442,7 +3442,9 @@ bool MobileController::editTargetUnchanged() const
     if (!_channel || _editPostId.isEmpty())
         return false;
     const auto* post = _channel->postIdToPost.value(_editPostId, nullptr);
-    return post && !post->isDeleted && !post->hidden && post->isOwnPost()
+    return post && !post->isDeleted && post->isOwnPost()
+        && (_rootId.isEmpty() ? post->root_id.isEmpty()
+                              : (post->id == _rootId || post->root_id == _rootId))
         && post->channel_id == channelId() && post->message == _editOriginalMessage
         && PostCreateService::captureEdit(*post, {}).fileIds == _editOriginalFiles;
 }
@@ -3525,10 +3527,12 @@ bool MobileController::submitPostEdit(const QString& message, const QString& con
             ++guard->_composerRevision;
             if (guard->_autocomplete) guard->_autocomplete->clear();
         }
+        const auto destination = guard->composerContext();
         emit guard->schedulingChanged();
-        if (!guard) return;
+        if (!guard || guard->composerContext() != destination) return;
         guard->setStatus(success ? QString() : error);
-        if (guard) emit guard->draftChanged();
+        if (guard && guard->composerContext() == destination)
+            emit guard->draftChanged();
     };
     auto deliver = [guard, origin, current, done, request = std::move(request)]
         (QList<PendingAttachment> resolved, QString error) mutable {
@@ -4116,8 +4120,9 @@ const BackendPost* MobileController::actionablePost(const QString& key) const
     if (index < 0 || !source->isAuthoritativeRow(index) || !source->isAvailable(index))
         return nullptr;
     const auto* post = source->postAt(index);
-    if (!post || post->id != key || post->channel_id != channelId()
-        || post->isDeleted || post->hidden)
+    // hidden is a main-channel topology flag, not an action restriction.
+    // Replies are actionable in their own thread and never in another one.
+    if (!post || post->id != key || post->channel_id != channelId() || post->isDeleted)
         return nullptr;
     if (_rootId.isEmpty() ? !post->root_id.isEmpty()
                          : (post->id != _rootId && post->root_id != _rootId))
@@ -4134,6 +4139,7 @@ QVariantMap MobileController::postActionDetails(const QString& key) const
     return {{QStringLiteral("context"), postActionContext()},
             {QStringLiteral("online"), online},
             {QStringLiteral("own"), post->isOwnPost()},
+            {QStringLiteral("quote"), _editPostId.isEmpty() && _scheduledEdit.isEmpty()},
             {QStringLiteral("edit"), online && post->isOwnPost() && _editPostId.isEmpty()
                 && _scheduledEdit.isEmpty() && !scheduling() && !voiceBusy() && !importingFiles()},
             {QStringLiteral("reminder"), online && QVersionNumber::fromString(_account->backend()->serverVersion()) >= QVersionNumber(7, 2)},

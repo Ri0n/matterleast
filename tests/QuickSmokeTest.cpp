@@ -1091,6 +1091,16 @@ QuickLongList {
                     app.exit(1);
                     return;
                 }
+                // A hidden reply is hidden only in the parent channel;
+                // copying it from its actual thread is an offline action.
+                if (!waitFor([&] { return !controller.postActionDetails(replyId).isEmpty(); })
+                    || !controller.performPostAction(replyId,
+                        controller.postActionDetails(replyId).value("context").toString(), QStringLiteral("copy"), {})
+                    || QGuiApplication::clipboard()->text() != QStringLiteral("Reply")) {
+                    qWarning("Thread reply smoke: action admission failed");
+                    app.exit(1);
+                    return;
+                }
                 auto* conversationMenu = window->findChild<QObject*>(QStringLiteral("conversationActionsMenu"));
                 if (!conversationMenu || !QMetaObject::invokeMethod(conversationMenu, "open")
                     || !waitFor([&] { return topBackLayer() == conversationMenu; })) {
