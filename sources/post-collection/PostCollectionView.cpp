@@ -20,6 +20,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLocale>
+#include <QLineEdit>
 #include <QMenu>
 #include <QPalette>
 #include <QPointer>
@@ -348,7 +349,7 @@ void PostCollectionView::bindSession(Backend* session)
     _pager.sessionChanged(session != nullptr);
     emit networkAvailabilityChanged(session != nullptr);
     updateStatus();
-    if (session && _pager.retryPending())
+    if (session && (_pager.retryPending() || (mode == Mode::Search && !activeTerms.isEmpty() && posts.empty())))
         loadNextPage();
 }
 
@@ -461,6 +462,71 @@ void PostCollectionView::buildUi()
             std::max(30, searchEdit->fontMetrics().lineSpacing() + 12));
         configureSearchCompletions();
         searchRow->addWidget(searchEdit, 1);
+
+        favoriteSearchAction = new QToolButton(this);
+        favoriteSearchAction->setObjectName(QStringLiteral("favoriteSearchAction"));
+        favoriteSearchAction->setPopupMode(QToolButton::InstantPopup);
+        favoriteSearchAction->setToolTip(tr("Save search to Favorites"));
+        auto* favoriteMenu = new QMenu(favoriteSearchAction);
+        auto* favoriteForm = new QWidget(favoriteMenu);
+        auto* favoriteLayout = new QVBoxLayout(favoriteForm);
+        favoriteLayout->addWidget(new QLabel(tr("Saved search name"), favoriteForm));
+        auto* nameEdit = new QLineEdit(favoriteForm);
+        favoriteLayout->addWidget(nameEdit);
+        auto* saveButton = new QPushButton(tr("Save"), favoriteForm);
+        auto* removeButton = new QPushButton(tr("Remove from Favorites"), favoriteForm);
+        favoriteLayout->addWidget(saveButton);
+        favoriteLayout->addWidget(removeButton);
+        auto* formAction = new QWidgetAction(favoriteMenu);
+        formAction->setDefaultWidget(favoriteForm);
+        favoriteMenu->addAction(formAction);
+        favoriteSearchAction->setMenu(favoriteMenu);
+        searchRow->addWidget(favoriteSearchAction);
+
+        connect(favoriteMenu, &QMenu::aboutToShow, this, [this, nameEdit, removeButton] {
+            const auto terms = searchEdit->toPlainText().trimmed();
+            const auto team = scopeCombo->currentData().toString();
+            nameEdit->setText(terms);
+            removeButton->setVisible(false);
+            if (_account) {
+                for (const auto& search : _account->savedSearches()) {
+                    if (search.teamId == team && search.terms == terms) {
+                        nameEdit->setText(search.name);
+                        removeButton->setVisible(true);
+                        break;
+                    }
+                }
+            }
+            nameEdit->selectAll();
+            nameEdit->setFocus();
+        });
+        connect(nameEdit, &QLineEdit::textChanged, saveButton, [saveButton](const QString& text) {
+            saveButton->setEnabled(!text.trimmed().isEmpty());
+        });
+        const auto save = [this, nameEdit, favoriteMenu] {
+            if (_account && !nameEdit->text().trimmed().isEmpty())
+                _account->saveSearch(scopeCombo->currentData().toString(),
+                    searchEdit->toPlainText(), nameEdit->text());
+            favoriteMenu->close();
+        };
+        connect(saveButton, &QPushButton::clicked, this, save);
+        connect(nameEdit, &QLineEdit::returnPressed, this, save);
+        connect(removeButton, &QPushButton::clicked, this, [this, favoriteMenu] {
+            if (_account)
+                for (const auto& search : _account->savedSearches())
+                    if (search.teamId == scopeCombo->currentData().toString()
+                        && search.terms == searchEdit->toPlainText().trimmed()) {
+                        _account->removeSavedSearch(search.id);
+                        break;
+                    }
+            favoriteMenu->close();
+        });
+        connect(searchEdit, &QTextEdit::textChanged, this, &PostCollectionView::updateSearchFavorite);
+        connect(scopeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+                this, &PostCollectionView::updateSearchFavorite);
+        connect(_account.data(), &Account::savedSearchesChanged,
+                this, &PostCollectionView::updateSearchFavorite);
+        updateSearchFavorite();
 
         searchAction = new QToolButton(this);
         searchAction->setText(tr("Search"));
@@ -689,14 +755,20 @@ void PostCollectionView::refreshDrafts()
 }
 
 void PostCollectionView::activateSearch(const QString& preferredTeamId,
-                                        const QString& presetTerms, bool submit)
+                                        const QString& presetTerms, bool submit, bool exactScope)
 {
     if (mode != Mode::Search) {
         return;
     }
     rebuildSearchScopes(preferredTeamId);
-    if (submit && scopeCombo)
-        scopeCombo->setCurrentIndex(0); // Match the account-wide mobile search.
+    if (exactScope && scopeCombo) {
+        const int index = scopeCombo->findData(preferredTeamId);
+        if (index < 0)
+            return; // Never silently broaden a saved search with a missing team.
+        scopeCombo->setCurrentIndex(index);
+    } else if (submit && scopeCombo) {
+        scopeCombo->setCurrentIndex(0); // Contextual hashtag search is account-wide.
+    }
     if (!searchEdit) {
         return;
     }
@@ -889,9 +961,26 @@ void PostCollectionView::insertSearchToken(const QString& token)
     searchEdit->setFocus(Qt::ShortcutFocusReason);
 }
 
+void PostCollectionView::updateSearchFavorite()
+{
+    if (!favoriteSearchAction || !searchEdit || !scopeCombo)
+        return;
+    const auto terms = searchEdit->toPlainText().trimmed();
+    const auto team = scopeCombo->currentData().toString();
+    bool saved = false;
+    if (_account)
+        for (const auto& search : _account->savedSearches())
+            if (search.teamId == team && search.terms == terms) {
+                saved = true;
+                break;
+            }
+    favoriteSearchAction->setText(saved ? QStringLiteral("★") : QStringLiteral("☆"));
+    favoriteSearchAction->setEnabled(_account && !terms.isEmpty());
+}
+
 void PostCollectionView::startSearch()
 {
-    if (mode != Mode::Search || !searchEdit || !session_) {
+    if (mode != Mode::Search || !searchEdit) {
         return;
     }
 

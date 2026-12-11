@@ -197,6 +197,7 @@ signals:
     // navigation to the owning account workspace instead of cloning chats.
     void conversationOpenRequested(const QString& accountId, const QString& channelId);
     void teamSidebarPopulated(const QString& teamId);
+    void savedSearchRequested(const QString& accountId, const QString& searchId);
     void virtualDestinationRequestedForAccount(const QString& accountId,
                                                int destination, const QString& teamId);
     /** Completion of a stored-channel open that required asynchronous admission/join. */

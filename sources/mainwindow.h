@@ -143,6 +143,7 @@ private:
 	void applySidebarTextFilter(SidebarTreeView* tree) const;
 	void openDirectMessageSearch ();
     void openMessageSearch();
+    PostCollectionView* searchPageForAccount(Account& account);
     void openDraft(const QString& channelId, const QString& rootId,
                    const QString& draftKey = QString());
     void showCollectionPage(PostCollectionView* page);
