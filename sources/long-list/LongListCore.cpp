@@ -77,6 +77,7 @@ void LongListCore::reset(int count, int height, bool preserveSeek)
     measured.fill(false, count);
     available.fill(false, count);
     pendingRequest.fill(false, count);
+    pendingItemCount = 0;
     availabilityProgress = false;
     if (!preserveSeek || seekTarget() >= count)
         clearSeek();
@@ -95,6 +96,10 @@ void LongListCore::resize(int count, int height)
     values.resize(count);
     measured.resize(count);
     available.resize(count);
+    if (count < previous) {
+        for (int i = count; i < previous; ++i)
+            pendingItemCount -= pendingRequest.testBit(i) ? 1 : 0;
+    }
     pendingRequest.resize(count);
     invalidateViewportSync();
     for (int index = previous; index < count; ++index)
@@ -260,7 +265,10 @@ void LongListCore::setAvailable(int index, bool ready, bool reportProgress)
     if (reportProgress && ready && !available.testBit(index))
         availabilityProgress = true;
     available.setBit(index, ready);
-    pendingRequest.clearBit(index);
+    if (pendingRequest.testBit(index)) {
+        pendingRequest.clearBit(index);
+        --pendingItemCount;
+    }
 }
 
 bool LongListCore::isAvailable(int index) const
@@ -294,6 +302,7 @@ LongListCore::Range LongListCore::takeMissingRange(const Range& desired)
     const int first = index;
     while (index <= last && !available.testBit(index) && !pendingRequest.testBit(index)) {
         pendingRequest.setBit(index, true);
+        ++pendingItemCount;
         ++index;
     }
     return {first, index - 1};
@@ -303,13 +312,18 @@ void LongListCore::clearPendingRequest(int first, int last)
 {
     first = std::max(0, first);
     last = std::min(size() - 1, last);
-    for (int index = first; index <= last; ++index)
-        pendingRequest.clearBit(index);
+    for (int index = first; index <= last; ++index) {
+        if (pendingRequest.testBit(index)) {
+            pendingRequest.clearBit(index);
+            --pendingItemCount;
+        }
+    }
 }
 
 void LongListCore::clearPendingRequests()
 {
     pendingRequest.fill(false, size());
+    pendingItemCount = 0;
 }
 
 bool LongListCore::takeAvailabilityProgress()

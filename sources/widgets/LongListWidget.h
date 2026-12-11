@@ -234,6 +234,7 @@ public:
 
     void clearViewportLock();
     bool hasViewportLock() const { return core.hasViewportLock(); }
+    bool hasPendingRequests() const { return core.hasPendingRequests(); }
 
 signals:
     /**
@@ -246,6 +247,7 @@ signals:
                         quint64 generation);
     /** Emitted once for every rangeRequested() after the source completes it. */
     void rangeRequestFinished(int first, int last);
+    void pendingRequestsChanged();
     void visibleRangeChanged(int first, int last);
     void materializedRangeChanged(int first, int last);
 
@@ -391,6 +393,8 @@ private:
     int seekDebounceInterval = 100;
 
     LongListCore core;
+    bool reportedPendingRequests = false;
+    void reportPendingRequests();
 
     QHash<int, QWidget*> materialized;
     QHash<QObject*, int> widgetIndexes;

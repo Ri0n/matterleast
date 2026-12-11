@@ -3,6 +3,7 @@
 #include <QToolButton>
 #include <QString>
 #include <QPointer>
+#include <QHash>
 
 class QEvent;
 class QPaintEvent;
@@ -38,7 +39,7 @@ public:
     QWidget* createTeamToolbar(QWidget* parent, QWidget* leadingControl = nullptr);
 
     /** Switch the selector belonging to context's window, if one exists. */
-    static bool activateTeam(QWidget* context, const QString& teamId);
+    static bool activateTeam(QWidget* context, const QString& teamId, const QString& accountId = {});
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -51,6 +52,12 @@ private:
     void refreshTeams();
     void rebuildTeamToolbar();
     void refreshTeamToolbarIcons();
+    void rebuildMergedToolbar();
+    void refreshMergedTeams();
+    void showTeamMenu(const QPoint& position);
+    bool selectMergedTeam(const QString& accountId, const QString& teamId, bool persist);
+    QStringList teamsForAccount(const QString& accountId) const;
+    bool merged() const;
     void updateTeamToolbarSelection();
     bool setActiveTeam(const QString& teamId, bool persist);
     bool hasTeamRoot(const QString& teamId) const;
@@ -67,6 +74,8 @@ private:
     QString preferredTeamId_;
     QString pendingJoinedTeamId_;
     QString pendingJoinedAccountId_;
+    bool refreshScheduled_ = false;
+    bool mergedToolbar_ = false;
 };
 
 } // namespace Mattermost

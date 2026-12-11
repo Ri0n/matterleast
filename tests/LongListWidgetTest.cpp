@@ -425,6 +425,34 @@ private slots:
         QCOMPARE(requests.count(), 0);
     }
 
+    void pendingRequestsTrackSynchronousCompletionAndReset()
+    {
+        TestLongListWidget list;
+        list.resize(480, 180);
+        list.setDefaultItemHeight(60);
+        list.setPrefetchScreens(0);
+        QSignalSpy changes(&list, &Mattermost::LongListWidget::pendingRequestsChanged);
+        const auto synchronous = connect(&list, &Mattermost::LongListWidget::rangeRequested, &list,
+            [&](int first, int last, Mattermost::LongListWidget::RequestReason, quint64) {
+                QVERIFY(list.hasPendingRequests());
+                list.finishRangeRequest(first, last);
+            });
+        list.setItemCount(20);
+        list.show();
+        list.scrollToEnd();
+        settleEvents(12);
+        QVERIFY(!changes.isEmpty());
+        QVERIFY(!list.hasPendingRequests());
+        disconnect(synchronous);
+        list.setItemCount(0);
+        list.setItemCount(30);
+        list.scrollToEnd();
+        settleEvents(12);
+        QVERIFY(list.hasPendingRequests());
+        list.setItemCount(0);
+        QVERIFY(!list.hasPendingRequests());
+    }
+
     void noOpLayoutRequestDoesNotRetryMissingRange()
     {
         TestLongListWidget list;

@@ -12,6 +12,12 @@
 
 ## Unified Activity sidebar
 
+- [x] Add opt-in tray/Activity comparison traces for contributing entries, View scope, excluded destinations and badge aggregate; count only resolvable non-thread destinations in both projections, without changing read authority.
+- [x] Queue a coalesced replay when Activity refresh is requested during reconciliation. Add two-account regression coverage for an update during count notification.
+- [x] Desktop loading indicator derives from LongListCore pending item reservations, not paired view signals; preserve delayed display and clear on cancellation, source reset, or synchronous completion. Regression test covers synchronous completion and clearing the list.
+- [x] Desktop merged team toolbar enumerates scoped account/team roots, uses one selected team per account, persists per-account choice, colors groups, and offers smooth horizontal wheel scrolling without selection changes, direct left-click selection and right-click server/team menus. Keep shared DM/GM branch and singleton team toolbar; compose team visibility with unread/text filters. Extend existing toolbar test with colliding team IDs.
+- [ ] Verify CI and reproduce red badge, spinner, and merged team switching on the physical client. The precise runtime source of the original stale Activity entry remains unconfirmed.
+
 - [x] Rename the former Unread tab to Activity on both frontends, including history swipe titles and count updates. Preserve unread counter semantics, stored preferences and model identifiers.
 
 - [x] Desktop: replace Attention tab with priority group in Unread, independent of additional filters; deduplicate by account and destination. Preserve attention-only desktop tray count.

@@ -2,6 +2,7 @@
 
 #include <utility>
 #include <algorithm>
+#include <QLoggingCategory>
 
 #include "SidebarQueueRows.h"
 #include "SidebarItem.h"
@@ -17,6 +18,8 @@
 #include "backend/types/UserCustomStatus.h"
 
 namespace Mattermost {
+
+Q_LOGGING_CATEGORY(lcSidebarActivityTrace, "mattermost.activity.trace", QtWarningMsg)
 
 SidebarQueueSources::SidebarQueueSources(QObject* parent, SidebarTreeModel& model,
                     std::function<void()> changed, UserChanged userChanged)
@@ -197,24 +200,40 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
         const QString accountId = accountIt.key();
         auto* account = accountIt.value();
         const auto& model = account->following();
+        qCDebug(lcSidebarActivityTrace).nospace()
+            << "ACTIVITY_ACCOUNT account=" << accountId << " includeRows=" << includeRows;
         for (const FollowingModel::Entry& entry : model.entries()) {
             // Former Attention entries are the mandatory first group.
             // The filters govern the additional rows.
             const bool attention = entry.requiresAttention()
                 && attentionMuteAllowsEntry(entry.muted, entry.isThread() && !entry.synthetic);
-            if (attention)
-                ++result.attentionCount;
             if (!attention && !includeFollowingInUnread(entry.isThread(), entry.muted, filters))
                 continue;
             if (!attention && entry.isThread() && !account->storage()->getChannelById(entry.channelId))
                 continue;
 
             const QString key = SidebarQueueSources::key(accountId, entryKey(entry));
-            if (projectedKeys.contains(key))
+            if (projectedKeys.contains(key)) {
+                if (attention)
+                    qCDebug(lcSidebarActivityTrace).nospace()
+                        << "ACTIVITY_SKIPPED account=" << accountId << " channel=" << entry.channelId
+                        << " thread=" << entry.threadId << " reason=duplicate";
                 continue;
+            }
             projectedKeys.insert(key);
-            if (!entry.isThread() && !account->storage()->getChannelById(entry.channelId))
+            if (!entry.isThread() && !account->storage()->getChannelById(entry.channelId)) {
+                if (attention)
+                    qCDebug(lcSidebarActivityTrace).nospace()
+                        << "ACTIVITY_SKIPPED account=" << accountId << " channel=" << entry.channelId
+                        << " thread=" << entry.threadId << " reason=missing-channel";
                 continue;
+            }
+            if (attention) {
+                ++result.attentionCount;
+                qCDebug(lcSidebarActivityTrace).nospace()
+                    << "ACTIVITY_ENTRY account=" << accountId << " channel=" << entry.channelId
+                    << " thread=" << entry.threadId;
+            }
             const bool unread = entry.requiresAttention();
             if (unread)
                 ++result.count;
@@ -316,6 +335,9 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
         }
     }
 
+    qCDebug(lcSidebarActivityTrace).nospace()
+        << "ACTIVITY_COUNTS attention=" << result.attentionCount << " unread=" << result.count
+        << " includeRows=" << includeRows << " accounts=" << accounts.size();
     if (!includeRows)
         return result;
 

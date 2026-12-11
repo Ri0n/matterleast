@@ -248,7 +248,7 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
         mainWindow->activateWindow();
         if (auto* channel = source->getStorage().getChannelById(target.channelId)) {
             if (channel->team)
-                TeamSelectorLabel::activateTeam(mainWindow.get(), channel->team->id);
+                TeamSelectorLabel::activateTeam(mainWindow.get(), channel->team->id, owner->id());
         }
         owner->navigation().openPost(target.postId);
     });
