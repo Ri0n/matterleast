@@ -852,7 +852,7 @@ void DraftService::syncAllTeams()
 
     QStringList teamIds;
     for (const auto& pair : storage.teams) {
-        if (!pair.second->delete_at)
+        if (!pair.second.delete_at)
             teamIds.push_back(pair.first);
     }
     if (teamIds.isEmpty()) {
@@ -962,7 +962,6 @@ void DraftService::finishTeamSync(quint64 generation)
             continue;
         }
 
-        const bool hadRemoteCopy = it->remotePresent;
         if (it->remotePresent) {
             it->remotePresent = false;
             stateChanged = true;
@@ -974,10 +973,11 @@ void DraftService::finishTeamSync(quint64 generation)
         if (it->dirty) {
             if (it->deleted) {
                 toRemove.push_back(it.key());
-            } else if (it->syncRequested || !hadRemoteCopy) {
+            } else {
                 // Recover a locally autosaved text draft whose explicit
-                // flush was missed, but never overwrite an existing remote
-                // draft or resurrect a known remote copy deleted elsewhere.
+                // flush was missed. A dirty local edit is deliberately
+                // retained even if its former remote copy was deleted;
+                // only publish it when there is no current server copy.
                 if (!it->syncRequested) {
                     it->syncRequested = true;
                     stateChanged = true;
