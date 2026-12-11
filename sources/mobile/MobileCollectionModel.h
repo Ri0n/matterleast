@@ -55,7 +55,7 @@ public:
     Q_INVOKABLE void openScheduled();
     Q_INVOKABLE void closeScheduled();
     Q_INVOKABLE void reloadScheduled();
-    Q_INVOKABLE bool editScheduled(const QString& id, const QString& message, const QString& choice);
+    Q_INVOKABLE bool rescheduleScheduled(const QString& id, const QString& choice);
     Q_INVOKABLE bool cancelScheduled(const QString& id);
     int rowCount(const QModelIndex& parent = {}) const override;
     QVariant data(const QModelIndex& index, int role) const override;
