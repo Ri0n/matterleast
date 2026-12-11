@@ -235,6 +235,7 @@ public:
     Q_INVOKABLE bool copyProfileUsername(const QString& account, const QString& user);
     quint64 mentionRevision() const { return _mentionRevision; }
     Q_INVOKABLE QVariantMap mentionGroups(const QString& channel, quint64 revision) const;
+    Q_INVOKABLE QString mentionTeamName(const QString& channel) const;
     Q_INVOKABLE void openMentionLink(const QString& channel, const QString& link);
     quint64 emojiRevision() const { return _emojiRevision; }
     Q_INVOKABLE int defaultEmojiSkinTone() const;

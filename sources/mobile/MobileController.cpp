@@ -28,6 +28,7 @@
 #include "backend/PostRepository.h"
 #include "backend/PostCreateService.h"
 #include "backend/PostLengthPolicy.h"
+#include "backend/ChannelNamePolicy.h"
 #include "backend/ReadReceiptService.h"
 #include "application/PostTimeChoice.h"
 #include <QVersionNumber>
@@ -105,7 +106,7 @@ MobileController::MobileController(AccountManager& manager)
 {
     connect(&_profileModel, &UserProfileModel::conversationReady, this,
         [this](const QString& account, const QString& channel) {
-            if (_account && account == accountId())
+            if (bindVisibleAccount(account))
                 openChannel(channel);
         });
     connect(this, &MobileController::channelChanged, this, &MobileController::scheduledCountChanged);
@@ -608,9 +609,10 @@ QString MobileController::ownProfileId() const
 
 bool MobileController::openUserProfile(const QString& account, const QString& user)
 {
-    if (!_account || accountId() != account || user.isEmpty())
+    auto* owner = _visibleAccountIds.contains(account) ? _manager.account(account) : nullptr;
+    if (!owner || user.isEmpty())
         return false;
-    _profileModel.open(*_account, user);
+    _profileModel.open(*owner, user);
     return true;
 }
 
@@ -637,6 +639,12 @@ QVariantMap MobileController::mentionGroups(const QString& channelId, quint64 re
     return result;
 }
 
+QString MobileController::mentionTeamName(const QString& channelId) const
+{
+    const auto* channel = _account ? _account->storage()->getChannelById(channelId) : nullptr;
+    return channel && channel->team ? channel->team->name : QString();
+}
+
 void MobileController::openMentionLink(const QString& channelId, const QString& link)
 {
     if (!_account)
@@ -646,6 +654,18 @@ void MobileController::openMentionLink(const QString& channelId, const QString& 
         || (!_channel && _collection.mode() == MobileCollectionModel::None))
         return;
     const QUrl url(link, QUrl::StrictMode);
+    // Shared linkifier emits the same relative channel route as desktop.
+    if (url.isValid() && url.isRelative() && url.host().isEmpty()
+        && !url.hasQuery() && !url.hasFragment() && channel->team) {
+        const QString prefix = QStringLiteral("/") + channel->team->name + QStringLiteral("/channels/");
+        const auto path = url.path();
+        if (path.startsWith(prefix)) {
+            const auto slug = path.mid(prefix.size());
+            if (validChannelUrlName(slug))
+                _account->navigation().openUrl(url);
+            return;
+        }
+    }
     const auto value = url.path().mid(1);
     if (!url.isValid() || !url.host().isEmpty() || !url.path().startsWith(QLatin1Char('/'))
         || value.isEmpty() || value.contains(QLatin1Char('/')) || url.hasQuery() || url.hasFragment())

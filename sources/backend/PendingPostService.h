@@ -120,7 +120,7 @@ public:
     bool cancel(const QString& pendingPostId);
 
     int attachmentUploadProgress(const PendingPost& post) const;
-    QHash<QString, QString> attachmentUploadLabels(const PendingPost& post) const;
+    QHash<QString, QString> attachmentUploadLabels(const PendingPost& post, QHash<QString, int>* progress = nullptr) const;
     static QString attachmentPresentationId(const PendingPost& post, int index);
 
     static QString stateText(PendingPostState state, int attemptCount,

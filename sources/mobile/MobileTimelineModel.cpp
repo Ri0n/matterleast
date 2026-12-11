@@ -651,7 +651,12 @@ QVariantMap MobileTimelineModel::payloadAt(int index) const
             delivery = PendingPostService::stateText(pending->state, pending->attemptCount,
                 pending->interveningPostCount, pending->failureText);
             QVariantMap labels;
-            const auto uploadLabels = outbox->pendingAttachmentLabels(index);
+            QHash<QString, int> progress;
+            const auto uploadLabels = outbox->pendingAttachmentLabels(index, &progress);
+            QVariantMap progressValues;
+            for (auto it = progress.cbegin(); it != progress.cend(); ++it)
+                progressValues.insert(it.key(), it.value());
+            result.insert(QStringLiteral("uploadProgress"), progressValues);
             for (auto it = uploadLabels.cbegin(); it != uploadLabels.cend(); ++it)
                 labels.insert(it.key(), it.value());
             result.insert(QStringLiteral("uploadLabels"), labels);

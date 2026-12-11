@@ -25,7 +25,7 @@ public:
                                const QVariantMap& groupMentionIds = {}) const;
     Q_INVOKABLE QVariantMap project(const QString& message, const QVariantList& media,
         const QFont& font, const QColor& textColor, const QColor& linkColor,
-        const QVariantMap& groupMentionIds = {}) const;
+        const QVariantMap& groupMentionIds = {}, const QString& teamName = {}) const;
     Q_INVOKABLE QVariantMap projectDraft(const QString& message, const QVariantList& imageFlags,
         const QFont& font, const QColor& textColor, const QColor& linkColor) const;
     Q_INVOKABLE bool openLink(const QString& link) const;

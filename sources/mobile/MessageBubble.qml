@@ -14,12 +14,14 @@ Item {
     property string channelId: ""
     readonly property var mentionGroups: emojiController
         ? emojiController.mentionGroups(channelId, emojiController.mentionRevision) : ({})
+    readonly property string mentionTeam: emojiController ? emojiController.mentionTeamName(channelId) : ""
     readonly property bool imagePreviewsVisible: MobileTheme.automaticImagePreviews
     readonly property var markdownProjection: MobileMarkdown.project(callAction.length > 0 ? "" : message, media, body.font,
-        MobileTheme.primaryText, MobileTheme.senderText, mentionGroups)
+        MobileTheme.primaryText, MobileTheme.senderText, mentionGroups, mentionTeam)
     readonly property var galleryMedia: markdownProjection.remaining.map(function(index) { return media[index] })
     property var attachments: []
     property var uploadLabels: ({})
+    property var uploadProgress: ({})
     property var quote: ({})
     property var previews: []
     property var structured: []
@@ -37,7 +39,7 @@ Item {
     function activateLink(link) {
         if (link.startsWith("mattermost-hashtag:"))
             hashtagActivated(link)
-        else if (link.startsWith("mattermost-user:") || link.startsWith("mattermost-group:")) {
+        else if (link.startsWith("mattermost-user:") || link.startsWith("mattermost-group:") || link.startsWith("/")) {
             if (emojiController)
                 emojiController.openMentionLink(channelId, link)
         } else
@@ -307,6 +309,7 @@ Item {
                         MessageImageGrid {
                             media: [root.media[part.modelData.mediaIndex]]
                             uploadLabels: root.uploadLabels
+                            uploadProgress: root.uploadProgress
                             service: root.attachmentService
                             imagePreviewsVisible: root.imagePreviewsVisible
                             onMediaActivated: root.mediaActivated(part.modelData.mediaIndex)
@@ -495,6 +498,7 @@ Item {
                 width: Math.min(parent.width, 600)
                 media: root.galleryMedia
                 uploadLabels: root.uploadLabels
+                uploadProgress: root.uploadProgress
                 service: root.attachmentService
                 imagePreviewsVisible: root.imagePreviewsVisible
                 visible: media.length > 0
@@ -522,8 +526,14 @@ Item {
                     Component {
                         id: fileAttachment
                         ItemDelegate {
-                            implicitHeight: 52
+                            id: fileCard
+                            readonly property int percent: Number(root.uploadProgress[attachment.modelData.id] ?? -1)
+                            implicitHeight: Math.max(52, implicitContentHeight + topPadding + bottomPadding)
                             enabled: String(attachment.modelData.id || "").length > 0
+                            background: Rectangle {
+                                radius: 8
+                                color: parent.down ? MobileTheme.headerBackground : MobileTheme.surface
+                            }
                             contentItem: RowLayout {
                                 Image {
                                     Layout.preferredWidth: 22
@@ -548,6 +558,14 @@ Item {
                                         elide: Text.ElideRight
                                         color: MobileTheme.secondaryText
                                         font.pixelSize: 12
+                                    }
+                                    ProgressBar {
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 3
+                                        visible: fileCard.percent >= 0
+                                        from: 0
+                                        to: 100
+                                        value: Math.max(0, fileCard.percent)
                                     }
                                 }
                                 ToolButton {

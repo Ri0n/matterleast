@@ -1163,19 +1163,25 @@ int PendingPostService::attachmentUploadProgress(
     return qBound(0, static_cast<int>((sent * 100) / total), 100);
 }
 
-QHash<QString, QString> PendingPostService::attachmentUploadLabels(const PendingPost& post) const
+QHash<QString, QString> PendingPostService::attachmentUploadLabels(const PendingPost& post, QHash<QString, int>* progress) const
 {
     QHash<QString, QString> labels;
     const auto* uploads = backend ? &AttachmentUploadService::instance(*backend) : nullptr;
     for (int i = 0; i < post.attachments.size(); ++i) {
         const auto& attachment = post.attachments.at(i);
-        if (!attachment.fileId.isEmpty())
+        const auto id = attachmentPresentationId(post, i);
+        if (!attachment.fileId.isEmpty()) {
+            if (!attachment.path.isEmpty())
+                labels.insert(id, tr("Waiting for message confirmation…"));
             continue;
+        }
         const auto* upload = uploads ? uploads->upload(attachment.uploadId) : nullptr;
         QString label;
         if (!upload || upload->state == AttachmentUploadState::Failed)
             label = tr("Upload failed");
         else if (upload->state == AttachmentUploadState::Uploading) {
+            if (progress && upload->progressPercent >= 0)
+                progress->insert(id, qBound(0, upload->progressPercent, 100));
             if (upload->progressPercent >= 100)
                 label = tr("Waiting for server…");
             else if (upload->progressPercent >= 0)
@@ -1184,7 +1190,7 @@ QHash<QString, QString> PendingPostService::attachmentUploadLabels(const Pending
                 label = tr("Uploading…");
         }
         if (!label.isEmpty())
-            labels.insert(attachmentPresentationId(post, i), label);
+            labels.insert(id, label);
     }
     return labels;
 }

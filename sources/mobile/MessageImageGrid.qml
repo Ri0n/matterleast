@@ -7,6 +7,7 @@ Item {
     id: grid
     property var media: []
     property var uploadLabels: ({})
+    property var uploadProgress: ({})
     property var service: null
     property bool imagePreviewsVisible: true
     signal mediaActivated(int index)
@@ -63,16 +64,21 @@ Item {
             }
             Rectangle {
                 readonly property string uploadLabel: tile.file ? String(grid.uploadLabels[tile.file.id] || "") : ""
+                readonly property int percent: tile.file ? Number(grid.uploadProgress[tile.file.id] ?? -1) : -1
                 visible: uploadLabel.length > 0
-                anchors.centerIn: parent
-                width: Math.min(tile.width, uploadText.implicitWidth + 12)
-                height: uploadText.implicitHeight + 8
+                anchors.bottom: parent.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.margins: 4
+                height: uploadText.implicitHeight + 10 + (percent >= 0 ? 4 : 0)
                 radius: 5
                 color: MobileTheme.surface
                 border.color: MobileTheme.secondaryText
                 Text {
                     id: uploadText
-                    anchors.fill: parent
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
                     anchors.margins: 4
                     text: parent.uploadLabel
                     textFormat: Text.PlainText
@@ -81,6 +87,17 @@ Item {
                     elide: Text.ElideRight
                     color: MobileTheme.primaryText
                     font.pixelSize: 12
+                }
+                ProgressBar {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 4
+                    height: 3
+                    visible: parent.percent >= 0
+                    from: 0
+                    to: 100
+                    value: Math.max(0, parent.percent)
                 }
             }
             Accessible.role: Accessible.Button
