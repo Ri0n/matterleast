@@ -1652,6 +1652,15 @@ QuickLongList {
                 return;
             }
             const auto firstContext = controller.composerDraft().value("context").toString();
+            // The edit affordance is part of the ordinary composer, not a
+            // second text editor. It must not appear without an active edit.
+            auto* editBanner = chatPage->findChild<QQuickItem*>(QStringLiteral("composerPostEditBanner"));
+            if (!editBanner || editBanner->isVisible() || controller.cancelPostEdit()
+                || controller.composerDraft().value("context").toString() != firstContext) {
+                qWarning("Composer smoke: inactive edit mode must not change the ordinary draft");
+                app.exit(1);
+                return;
+            }
             // Use real retained posts and the existing draft service. Quote
             // decoration must not consume the history's stretch allocation.
             auto* quoteChannel = storage.getChannelById(QStringLiteral("smoke-one"));

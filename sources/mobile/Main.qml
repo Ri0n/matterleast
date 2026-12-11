@@ -2260,7 +2260,7 @@ ApplicationWindow {
             readonly property var draftState: window.controller.composerDraft
             property bool previewVisible: false
             function handlePageBack() {
-                if (window.controller.cancelScheduledEdit()) return true
+                if (window.controller.cancelPostEdit() || window.controller.cancelScheduledEdit()) return true
                 if (previewVisible) {
                     previewVisible = false
                     return true
@@ -2533,6 +2533,47 @@ ApplicationWindow {
                     Accessible.name: qsTr("Cancel editing")
                     enabled: !window.controller.scheduling
                     onClicked: window.controller.cancelScheduledEdit()
+                }
+            }
+            RowLayout {
+                objectName: "composerPostEditBanner"
+                Layout.fillWidth: true
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                visible: !!conversation.draftState.editPost
+                spacing: 8
+                Image {
+                    Layout.preferredWidth: 20
+                    Layout.preferredHeight: 20
+                    source: "qrc:/sidebar-icons/edit.svg"
+                    fillMode: Image.PreserveAspectFit
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 2
+                    Label {
+                        Layout.fillWidth: true
+                        text: qsTr("Editing message")
+                        font.bold: true
+                        color: MobileTheme.senderText
+                        elide: Text.ElideRight
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: Number(conversation.draftState.editExistingFiles || 0) > 0
+                        text: qsTr("%n existing attachment(s) retained", "", Number(conversation.draftState.editExistingFiles || 0))
+                        color: MobileTheme.secondaryText
+                        elide: Text.ElideRight
+                    }
+                }
+                ComposerActionButton {
+                    Layout.preferredWidth: 44
+                    Layout.preferredHeight: 44
+                    icon.source: Qt.resolvedUrl("icons/close.svg")
+                    Accessible.name: qsTr("Cancel editing")
+                    enabled: !window.controller.scheduling
+                    onClicked: window.controller.cancelPostEdit()
                 }
             }
             RowLayout {
@@ -2831,8 +2872,8 @@ ApplicationWindow {
                     {command: "schedule", name: qsTr("Schedule message")}
                 ]
                 function available(command) {
-                    if (command === "priority") return !window.controller.rootId.length && !conversation.draftState.scheduledEdit
-                    if (command === "schedule") return window.controller.scheduledPostsAvailable
+                    if (command === "priority") return !window.controller.rootId.length && !conversation.draftState.scheduledEdit && !conversation.draftState.editPost
+                    if (command === "schedule") return window.controller.scheduledPostsAvailable && !conversation.draftState.editPost
                     return true
                 }
                 function canInvoke(command) {
@@ -3302,7 +3343,7 @@ ApplicationWindow {
                             forceActiveFocus()
                         }
                         Keys.onEscapePressed: function(event) {
-                            if (window.controller.cancelScheduledEdit()) event.accepted = true
+                            if (window.controller.cancelPostEdit() || window.controller.cancelScheduledEdit()) event.accepted = true
                         }
                         Keys.onTabPressed: function(event) {
                             if (inputMethodComposing || selectionStart !== selectionEnd)
@@ -3366,7 +3407,12 @@ ApplicationWindow {
                             text = String(loaded.text || "")
                             classicPrevious = text
                             initialized = true
-                            if (state.scheduledEdit) forceActiveFocus()
+                            if (state.scheduledEdit || state.editPost) {
+                                const destination = loadedDestination
+                                Qt.callLater(function() {
+                                    if (editor.loadedDestination === destination) editor.forceActiveFocus()
+                                })
+                            }
                             scheduleCompletion()
                         }
                         Connections {
@@ -3380,7 +3426,8 @@ ApplicationWindow {
                             }
                         }
                         readOnly: window.controller.voiceBusy || window.controller.scheduling
-                        placeholderText: window.controller.rootId.length ? qsTr("Reply") : qsTr("Message")
+                        placeholderText: conversation.draftState.editPost ? qsTr("Edit message")
+                            : window.controller.rootId.length ? qsTr("Reply") : qsTr("Message")
                         placeholderTextColor: MobileTheme.placeholderText
                         font: MobileTheme.customChatFont ? MobileTheme.chatFont : Qt.font({pixelSize: 16})
                         topPadding: 12
@@ -3428,18 +3475,21 @@ ApplicationWindow {
                         anchors.fill: parent
                         readonly property bool hasContent: editor.text.trim().length > 0
                             || (conversation.draftState.attachments || []).length > 0 || !!conversation.draftState.scheduledHasFiles
-                        icon.source: hasContent || recordGesture.locked ? Qt.resolvedUrl("icons/send.svg")
+                            || Number(conversation.draftState.editExistingFiles || 0) > 0
+                        readonly property bool editing: !!conversation.draftState.editPost
+                        icon.source: editing ? Qt.resolvedUrl("icons/check.svg")
+                            : hasContent || recordGesture.locked ? Qt.resolvedUrl("icons/send.svg")
                             : "qrc:/sidebar-icons/voice-microphone.svg"
-                        readonly property string priority: String(window.controller.composerPriority.value || "")
+                        readonly property string priority: editing ? "" : String(window.controller.composerPriority.value || "")
                         icon.color: !enabled ? MobileTheme.placeholderText
                             : priority.length ? MobileTheme.accent : MobileTheme.primaryText
                         Accessible.name: (recordGesture.locked ? qsTr("Send recording")
-                                        : hasContent ? qsTr("Send") : qsTr("Record voice message"))
+                                        : editing ? qsTr("Save edit") : hasContent ? qsTr("Send") : qsTr("Record voice message"))
                             + (priority === "urgent" ? " · " + qsTr("Urgent")
                                 : priority === "important" ? " · " + qsTr("Important") : "")
                         enabled: recordGesture.holding || (recordGesture.locked && window.controller.voiceRecording)
                             || (window.controller.canSend && !window.controller.importingFiles && !window.controller.voiceBusy
-                                && !window.controller.scheduling)
+                                && !window.controller.scheduling && (!editing || hasContent))
                         down: recordGesture.holding || pressed
                         onClicked: {
                             if (recordGesture.locked && window.controller.voiceRecording)
@@ -3452,7 +3502,7 @@ ApplicationWindow {
                         id: recordGesture
                         anchors.fill: parent
                         z: 1
-                        available: window.controller.canSend && !sendButton.hasContent && !conversation.draftState.scheduledEdit
+                        available: window.controller.canSend && !sendButton.hasContent && !conversation.draftState.scheduledEdit && !conversation.draftState.editPost
                             && !window.controller.importingFiles && !window.controller.voiceBusy && !window.controller.scheduling
                         recording: window.controller.voiceRecording
                         onStartRequested: window.controller.startVoice(editor.loadedDestination)

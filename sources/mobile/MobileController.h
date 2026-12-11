@@ -208,6 +208,7 @@ public:
     Q_INVOKABLE void openConversationScheduled();
     Q_INVOKABLE bool editScheduledMessage(const QString& id);
     Q_INVOKABLE bool cancelScheduledEdit();
+    Q_INVOKABLE bool cancelPostEdit();
     Q_INVOKABLE bool sendScheduledNow(const QString& message, const QString& context);
     bool scheduling() const;
     Q_INVOKABLE bool scheduleMessage(const QString& message, const QString& context, const QString& choice);
@@ -367,7 +368,6 @@ signals:
                                    bool success, const QString& error);
     void conversionTeamsReceived(const QString& context, const QString& request,
                                 const QVariantList& rows, const QString& error);
-    void postEditFinished(const QString& key, const QString& context, bool success);
     void forwardFinished(const QString& context, bool success, const QString& error);
     void forwardUsersFound(const QString& context, const QString& term, const QVariantList& rows);
 
@@ -426,6 +426,11 @@ private:
     bool submitScheduledEdit(const QString& message, const QString& context, qint64 when, bool now);
     void resetComposerInteraction();
     bool updateComposerDraft(const DraftEntry& entry);
+    DraftEntry composerEntry() const;
+    bool beginPostEdit(const BackendPost& post);
+    bool submitPostEdit(const QString& message, const QString& context);
+    void clearPostEdit();
+    bool editTargetUnchanged() const;
     bool validateComposerLength(const QString& message, const QString& replyTo = {});
     void refreshComposerQuote();
     void activateRecoveredDraft(const QString& key);
@@ -482,6 +487,13 @@ private:
     QString _composerTeamContext;
     ComposerAutocomplete* _autocomplete = nullptr;
     ComposerDraftSession _draftSession;
+    QString _editPostId;
+    QString _editOriginalMessage;
+    QList<QString> _editOriginalFiles;
+    DraftEntry _editDraft;
+    PostResidencyLease _editLease;
+    QHash<QString, QString> _editUploadIds;
+    QPointer<Backend> _editUploadSession;
     ComposerQuoteModel _quoteModel;
     quint64 _composerRevision = 0;
     PostPriority _composerPriority;
