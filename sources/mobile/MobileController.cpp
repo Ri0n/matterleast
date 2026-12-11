@@ -2627,7 +2627,7 @@ void MobileController::resetComposerInteraction()
 
 bool MobileController::updateComposerDraft(const DraftEntry& entry)
 {
-    if (!_draftSession.matches(entry))
+    if (!_scheduledEdit.isEmpty() || !_draftSession.matches(entry))
         return false;
     const auto context = composerContext();
     const QPointer<MobileController> guard(this);
@@ -3688,6 +3688,7 @@ bool MobileController::performPostAction(const QString& key, const QString& cont
         return true;
     }
     if (action == QLatin1String("quote")) {
+        if (!_scheduledEdit.isEmpty()) return false;
         auto entry = _draftSession.snapshot();
         entry.replyToPostId = key;
         updateComposerDraft(entry);
