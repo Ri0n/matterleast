@@ -47,7 +47,7 @@ static constexpr const char* COMPOSER_FORMATTING_TOOLBAR_VISIBLE =
 static constexpr bool COMPOSER_FORMATTING_TOOLBAR_VISIBLE_DEFAULT = true;
 static constexpr const char* COMPOSER_FORMATTING_TOOLBAR_PINNED =
     "composer/formattingToolbarPinned";
-static constexpr bool COMPOSER_FORMATTING_TOOLBAR_PINNED_DEFAULT = false;
+static constexpr bool COMPOSER_FORMATTING_TOOLBAR_PINNED_DEFAULT = true;
 static constexpr const char* SPELLCHECK_ENABLED = "composer/spellCheckEnabled";
 static constexpr bool SPELLCHECK_ENABLED_DEFAULT = true;
 static constexpr const char* SPELLCHECK_LANGUAGES = "composer/spellLanguages";

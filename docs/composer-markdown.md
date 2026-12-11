@@ -6,7 +6,7 @@ The text visible in `MessageTextEditWidget` is the same text used by drafts, pos
 
 ## Formatting toolbar
 
-The desktop formatting panel has independent persistent visibility (`composer/formattingToolbarVisible`) and pinning (`composer/formattingToolbarPinned`) preferences through `MLOptions`. Floating remains the default; the pin button is the rightmost control, after the preview toggle.
+The desktop formatting panel has independent persistent visibility (`composer/formattingToolbarVisible`) and pinning (`composer/formattingToolbarPinned`) preferences through `MLOptions`. Pinned is the default; the pin button is the rightmost control, after the preview toggle.
 
 - `Ctrl/Cmd+Up` enables the toolbar preference and shows it.
 - `Ctrl/Cmd+Down` disables the preference and hides it.
