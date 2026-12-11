@@ -1533,12 +1533,13 @@ ApplicationWindow {
                     anchors.fill: parent
                     anchors.margins: 1
                     Repeater {
+                        id: sidebarModeRepeater
                         model: [qsTr("Channels"), qsTr("Activity")]
                         delegate: Button {
                             id: modeButton
                             required property int index
                             required property string modelData
-                            width: parent.width / 2
+                            width: sidebarModeRow.width / Math.max(1, sidebarModeRepeater.count)
                             height: parent.height
                             text: modelData
                             readonly property int entryCount: index === 1
@@ -1587,8 +1588,8 @@ ApplicationWindow {
                                 radius: 9
                                 topLeftRadius: modeButton.index === 0 ? radius : 0
                                 bottomLeftRadius: modeButton.index === 0 ? radius : 0
-                                topRightRadius: modeButton.index === 1 ? radius : 0
-                                bottomRightRadius: modeButton.index === 1 ? radius : 0
+                                topRightRadius: modeButton.index === sidebarModeRepeater.count - 1 ? radius : 0
+                                bottomRightRadius: modeButton.index === sidebarModeRepeater.count - 1 ? radius : 0
                             }
                             onClicked: window.controller.setQueueMode(index)
                         }
@@ -1605,10 +1606,12 @@ ApplicationWindow {
                     border.width: 1
                     border.color: MobileTheme.divider
                     Repeater {
-                        model: 2
+                        model: Math.max(0, sidebarModeRepeater.count - 1)
                         Rectangle {
                             required property int index
-                            x: Math.round(sidebarModeRow.x + sidebarModeRow.width * (index + 1) / 3)
+                            objectName: "sidebarModeDivider"
+                            x: Math.round(sidebarModeRow.x + sidebarModeRow.width * (index + 1)
+                                          / Math.max(1, sidebarModeRepeater.count))
                             y: 1
                             width: 1
                             height: parent.height - 2
