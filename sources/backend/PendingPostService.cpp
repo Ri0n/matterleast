@@ -15,6 +15,7 @@
 #include <QMimeDatabase>
 #include <QPointer>
 #include <QSaveFile>
+#include <QScopedValueRollback>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QVariant>
@@ -65,6 +66,11 @@ QString conversationKey(const QString& channelId, const QString& rootId)
 PendingPostService::PendingPostService(Storage& accountStorage, DraftService& drafts, QObject* parent)
     : QObject(parent), storage(accountStorage), drafts_(drafts)
 {
+    // DraftService may not be ready when the durable outbox is first read.
+    // Queue the handoff so it cannot re-enter a draft mutation or identity
+    // initialization while the encrypted store is being loaded.
+    connect(&drafts_, &DraftService::localStoreReady, this,
+            &PendingPostService::recoverBacklog, Qt::QueuedConnection);
 }
 
 void PendingPostService::setAttachmentService(AttachmentService& service)
@@ -1287,17 +1293,31 @@ void PendingPostService::loadStore()
         return;
     }
 
-    // A process boundary is a hard auto-resend boundary. Never wake up and
-    // transmit old messages on the user's behalf. Move every durable outbox
-    // item into the local Drafts collection instead, keeping one recovered
-    // draft per former pending_post_id so multiple unsent messages from the
-    // same conversation remain distinct and in user control.
+    // Read the durable backlog immediately, even before the draft key
+    // arrives, so a newly enqueued post cannot overwrite old unsent intent.
+    recoveryBacklog.clear();
+    for (const auto& value : root.value(QStringLiteral("posts")).toArray()) {
+        if (value.isObject())
+            recoveryBacklog.push_back(value.toObject());
+    }
+    recoverBacklog();
+}
+
+void PendingPostService::recoverBacklog()
+{
+    if (storePath.isEmpty() || recoveryBacklog.isEmpty() || recoveringBacklog
+        || !drafts_.localStoreLoaded())
+        return;
+
+    QScopedValueRollback<bool> recovering(recoveringBacklog, true);
+    const QString recoveryPath = storePath;
+    const auto backlog = recoveryBacklog;
+    // Never replay old messages. Move the durable prefix into encrypted
+    // recovered drafts and leave the rest in the outbox on any failure.
     auto& drafts = drafts_;
-    int failedRecoveryIndex = -1;
-    const QJsonArray array = root.value(QStringLiteral("posts")).toArray();
-    for (int index = 0; index < array.size(); ++index) {
-        const QJsonValue value = array.at(index);
-        const QJsonObject object = value.toObject();
+    int index = 0;
+    for (; index < backlog.size(); ++index) {
+        const QJsonObject& object = backlog.at(index);
         const QString pendingPostId =
             object.value(QStringLiteral("pending_post_id")).toString();
         const QString channelId =
@@ -1338,9 +1358,10 @@ void PendingPostService::loadStore()
                 channelId, rootId, message, replyToPostId,
                 attachmentPaths, pendingPostId)
             .isEmpty()) {
-            failedRecoveryIndex = index;
             break;
         }
+        if (storePath != recoveryPath)
+            return; // A direct observer retired the account.
 
         // A crash can happen after the outbox handoff is durable but just
         // before finishSend() removes the ordinary composer draft. Once the
@@ -1353,23 +1374,15 @@ void PendingPostService::loadStore()
             && ordinaryDraft.attachmentPaths == attachmentPaths) {
             drafts.removeDraft(channelId, rootId);
         }
+        if (storePath != recoveryPath)
+            return;
     }
 
-    // Each successful prefix entry is already durable in DraftStore and must
-    // leave the outbox permanently; otherwise sending/deleting that recovered
-    // draft in this process could make it reappear on the next restart. Keep
-    // only the failed/unprocessed suffix as the recovery backlog.
-    recoveryBacklog.clear();
-    if (failedRecoveryIndex < 0) {
-        QFile::remove(storePath);
-    } else {
-        recoveryBacklog.reserve(array.size() - failedRecoveryIndex);
-        for (int index = failedRecoveryIndex; index < array.size(); ++index) {
-            const QJsonValue value = array.at(index);
-            if (value.isObject()) {
-                recoveryBacklog.push_back(value.toObject());
-            }
-        }
+    // Only the already-durable prefix can disappear. Persist through the
+    // normal serializer, which also retains any newly enqueued live posts.
+    if (index > 0) {
+        recoveryBacklog.erase(recoveryBacklog.begin(), recoveryBacklog.begin() + index);
+        persistBestEffort();
     }
 }
 

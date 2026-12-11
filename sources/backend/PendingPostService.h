@@ -178,6 +178,7 @@ private:
 
     void ensureStorePath();
     void loadStore();
+    void recoverBacklog();
     bool persist() const;
     bool persistBestEffort();
     bool isVisibleAuthoritativePost(const QString& channelId,
@@ -197,8 +198,10 @@ private:
     QHash<QString, VisibilityPredicate> visibilityPredicates;
     // If startup recovery cannot durably hand old records to DraftService,
     // preserve the original JSON verbatim in every subsequent outbox snapshot.
-    // A later process can retry the idempotent recovery.
+    // Resume after the asynchronous draft key/load completes; a later
+    // process can also retry the idempotent recovery.
     QVector<QJsonObject> recoveryBacklog;
+    bool recoveringBacklog = false;
     QSet<BackendChannel*> observedChannels;
     // HTTP acknowledgement can ingest a post before its websocket echo arrives.
     // Remember recently confirmed server IDs so that echo is not counted as an

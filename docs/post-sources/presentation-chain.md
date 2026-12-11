@@ -467,6 +467,8 @@ Ordinary composer drafts use a separate persistence contract: the 600 ms typing 
 
 For quoted replies, recovery preserves the reply target and strips the generated fallback quote from the editable message body rather than forcing the user to edit wire-format fallback text.
 
+Startup reads unresolved outbox records before asynchronous keychain completion, but defers conversion until DraftService has loaded its encrypted local store. The ready signal queues recovery; live sends can proceed meanwhile, and their durable snapshots retain the old backlog. A pending key request is not a write error. An unavailable key or unreadable encrypted store keeps the backlog intact and reports its own failure, never falls back to plaintext.
+
 Recovered records leave the outbox only after their individual DraftStore handoff is durable. If conversion stops on a persistence failure, only the failed/unprocessed suffix remains as a recovery backlog and is merged into later live outbox snapshots. Already-durable recovered drafts are not retained in that backlog, so sending or deleting one in the current process cannot make it reappear on a later restart.
 
 There is one deliberate deduplication exception to preserving an ordinary draft in the same conversation: a crash may occur after the outbox handoff commits but before the sent composer's ordinary draft is removed. After the recovered entry is durable, an ordinary draft is discarded only when its message and quoted-reply target exactly match the recovered record. A differing ordinary draft is preserved.

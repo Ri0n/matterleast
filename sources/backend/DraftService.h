@@ -16,6 +16,7 @@
 #include <QVector>
 
 #include "DraftStore.h"
+#include "LocalContentKeyStore.h"
 #include "HTTPConnector.h"
 
 namespace Mattermost {
@@ -27,12 +28,15 @@ class DraftService final : public QObject
 {
     Q_OBJECT
 public:
-    explicit DraftService(Storage& storage, QObject* parent = nullptr);
+    using KeyRequest = std::function<void(QObject*, LocalContentKeyStore::Callback)>;
+    explicit DraftService(Storage& storage, QObject* parent = nullptr,
+                          KeyRequest requestKey = LocalContentKeyStore::request);
     ~DraftService() override;
     void setBackend(Backend* backend);
     void detachBackend(Backend& backend);
     void clear();
     bool initialized() const { return keyRequested; }
+    bool localStoreLoaded() const { return _loadedLocalDrafts; }
     bool ownsStorage(const Storage& value) const { return &storage == &value; }
 
     QVector<DraftEntry> drafts();
@@ -73,6 +77,7 @@ public:
     void applyRemoteDraftEvent(const QJsonObject& data, bool deleted);
 
 signals:
+    void localStoreReady();
     void draftsChanged();
     void draftChanged(const QString& channelId, const QString& rootId);
 
@@ -84,6 +89,7 @@ private:
     void disableRemoteSync();
 
     Storage& storage;
+    KeyRequest requestKey_;
     QPointer<Backend> backend;
     QPointer<HTTPConnector> connector;
     QPointer<QObject> sessionConnections;

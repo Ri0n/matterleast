@@ -109,8 +109,8 @@ DraftEntry remoteDraft(const QJsonObject& object)
 
 } // namespace
 
-DraftService::DraftService(Storage& accountStorage, QObject* parent)
-    : QObject(parent), storage(accountStorage)
+DraftService::DraftService(Storage& accountStorage, QObject* parent, KeyRequest requestKey)
+    : QObject(parent), storage(accountStorage), requestKey_(std::move(requestKey))
 {
 }
 
@@ -135,7 +135,7 @@ void DraftService::setBackend(Backend* session)
     ensureIdentity();
     if (!keyRequested) {
         keyRequested = true;
-        LocalContentKeyStore::request(this, [this](const QByteArray& key) {
+        requestKey_(this, [this](const QByteArray& key) {
             if (key.size() != LocalMessageCrypto::KeyBytes) {
                 qWarning() << "Drafts will stay in memory: local encryption key unavailable";
                 return;
@@ -245,6 +245,7 @@ void DraftService::ensureIdentity()
         }
     }
     _loadedLocalDrafts = true;
+    emit localStoreReady();
 }
 
 int DraftService::draftCount()
@@ -305,13 +306,19 @@ bool DraftService::findDraftByKey(const QString& key, DraftEntry& draft)
 
 bool DraftService::persist()
 {
+    // Keychain completion is asynchronous. Do not report a failed write
+    // before we have even loaded the encrypted store. The key callback
+    // flushes in-memory edits; load/key errors have their own warnings.
+    if (!_loadedLocalDrafts || storePath.isEmpty()) {
+        _persistencePending = true;
+        return false;
+    }
     QVector<DraftEntry> stored;
     stored.reserve(entries.size());
     for (const DraftEntry& entry : entries) {
         stored.push_back(entry);
     }
-    _persistencePending = !_loadedLocalDrafts
-        || !DraftStore::save(storePath, stored, _encryptionKey);
+    _persistencePending = !DraftStore::save(storePath, stored, _encryptionKey);
     if (_persistencePending)
         qWarning() << "Failed to save draft store" << storePath;
     return !_persistencePending;
