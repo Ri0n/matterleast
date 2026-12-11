@@ -96,15 +96,16 @@ Item {
         x: 12
         y: 4
         width: Math.max(0, root.width - 24)
+        height: implicitHeight
         spacing: 8
-        Rectangle { Layout.fillWidth: true; height: 1; color: MobileTheme.accent }
+        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: MobileTheme.accent }
         Label {
             text: qsTr("Unread messages")
             color: MobileTheme.accent
             font.pixelSize: 12
             font.bold: true
         }
-        Rectangle { Layout.fillWidth: true; height: 1; color: MobileTheme.accent }
+        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: MobileTheme.accent }
     }
 
     Rectangle {

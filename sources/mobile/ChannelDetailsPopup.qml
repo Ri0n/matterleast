@@ -19,6 +19,7 @@ Popup {
                 popup.feedback = ""
             } else if (popup.editing) {
                 popup.editing = false
+                popup.feedback = ""
             } else {
                 popup.close()
             }

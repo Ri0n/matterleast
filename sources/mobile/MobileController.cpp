@@ -1619,7 +1619,7 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
     const auto* state = owner ? owner->conversations().teamState(team) : nullptr;
     const bool conversationAction = action == QLatin1String("copyLink")
         || action == QLatin1String("copyReference") || action == QLatin1String("toggleMute")
-        || action == QLatin1String("leaveChannel");
+        || action == QLatin1String("leaveChannel") || action == QLatin1String("inviteMembers");
     if (!_visibleAccountIds.contains(account) || !owner || !session
         || owner->state() != AccountConnectionState::Connected || _manager.isRetiring(session)
         || (!conversationAction && action != QLatin1String("hide") && (!teamObject || teamObject->delete_at
@@ -1644,6 +1644,24 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
         const auto details = sidebarConversationState(account, team, channel);
         if (!target || !details.value("connected").toBool()) {
             done(false);
+            return;
+        }
+        if (action == QLatin1String("inviteMembers")) {
+            if (!details.value("canEdit").toBool()) {
+                done(false);
+                return;
+            }
+            session->canAddChannelMembers(*target, [guard, accountGuard, sessionGuard, view, channel, finish](bool allowed) {
+                if (!guard || !guard->sidebarRequestCurrent(accountGuard.data(), sessionGuard.data(), view))
+                    return;
+                auto* current = accountGuard->storage()->getChannelById(channel);
+                if (!allowed || !current || current->delete_at) {
+                    finish(false, guard->tr("You do not have permission to add members to this channel."));
+                    return;
+                }
+                guard->_userPicker.open(*accountGuard, current);
+                finish(guard->_userPicker.active(), {});
+            });
             return;
         }
         if (action == QLatin1String("leaveChannel")) {
@@ -3973,7 +3991,7 @@ bool MobileController::performPostAction(const QString& key, const QString& cont
     } else if (action == QLatin1String("unread")) {
         // Install the visibility gate before the REST/WS response can arrive.
         resetReadCheckpoint();
-        _timeline.resetReadObservation(key);
+        _timeline.resetReadObservation(key, false, false);
         const auto generation = _readCheckpointGeneration;
         const QPointer<MobileController> guard(this);
         const QPointer<QObject> channelContext(_channelContext);

@@ -94,6 +94,7 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
     _entryReadThroughId.clear();
     _unreadBoundaryPostId.clear();
     _unreadBoundaryEntryPending = true;
+    _unreadStateKnown = false;
     _observedReadId.clear();
     _observedReadAt = 0;
     _observedTail = false;
@@ -291,6 +292,7 @@ void MobileTimelineModel::setUnreadState(quint64 count, const QString& firstUnre
     _serverUnreadCount = count;
     _firstUnreadId = firstUnreadId;
     _entryReadThroughId = readThroughId;
+    _unreadStateKnown = true;
     if (captureUnreadEntryBoundary())
         scheduleRefresh();
     if (changed)
@@ -299,7 +301,7 @@ void MobileTimelineModel::setUnreadState(quint64 count, const QString& firstUnre
 
 bool MobileTimelineModel::captureUnreadEntryBoundary()
 {
-    if (!_unreadBoundaryEntryPending || !_source)
+    if (!_unreadStateKnown || !_unreadBoundaryEntryPending || !_source)
         return false;
     const auto count = _source->unreadCountAfter(_serverUnreadCount, _entryReadThroughId);
     if (!count) {
@@ -317,13 +319,13 @@ bool MobileTimelineModel::captureUnreadEntryBoundary()
     return true;
 }
 
-void MobileTimelineModel::resetReadObservation(const QString& manualUnreadPostId, bool preserveManualGate)
+void MobileTimelineModel::resetReadObservation(const QString& manualUnreadPostId, bool preserveManualGate, bool confirmed)
 {
     _observedReadId.clear();
     _observedReadAt = 0;
     _observedTail = false;
     _unreadEdgeShortcut.reset();
-    if (!manualUnreadPostId.isEmpty()) {
+    if (confirmed && !manualUnreadPostId.isEmpty()) {
         _unreadBoundaryPostId = manualUnreadPostId;
         _unreadBoundaryEntryPending = false;
         scheduleRefresh();

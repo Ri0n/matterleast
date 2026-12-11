@@ -25,6 +25,8 @@ Popup {
     property var conversation: ({})
     signal channelDetailsRequested(var details, string action)
     signal membersRequested(string account, string team, string channel)
+    signal invitationsRequested()
+    property string pendingAction: ""
     signal profileRequested(string account, string user)
     property var teams: []
     property var categories: []
@@ -88,6 +90,7 @@ Popup {
         busy = true
         error = ""
         request = String(++serial)
+        pendingAction = action
         controller.performSidebarCategoryAction(target.account, team, String(target.category || ""),
             String(target.channel || ""), action, value || "", request)
     }
@@ -98,9 +101,11 @@ Popup {
             if (!popup.visible || popup.request !== request)
                 return
             popup.busy = false
-            if (success)
+            if (success) {
+                const invite = popup.pendingAction === "inviteMembers"
                 popup.close()
-            else
+                if (invite) popup.invitationsRequested()
+            } else
                 popup.error = error
         }
     }
@@ -237,6 +242,12 @@ Popup {
                         popup.close()
                         popup.membersRequested(account, team, channel)
                     }
+                }
+                ActionRow {
+                    visible: popup.menuMode && !!popup.conversation.canEdit
+                    text: qsTr("Add members…")
+                    icon.source: "qrc:/sidebar-icons/members.svg"
+                    onClicked: popup.submit("inviteMembers", "")
                 }
                 ActionRow {
                     visible: popup.menuMode && !!popup.conversation.profileId

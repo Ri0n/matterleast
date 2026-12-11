@@ -37,7 +37,7 @@ public:
     bool canLoadEarlier() const { return _source && _source->canRequestBeforeFirst(); }
     quint64 unreadCount() const;
     void setUnreadState(quint64 count, const QString& firstUnreadId, const QString& readThroughId = {});
-    void resetReadObservation(const QString& manualUnreadPostId = {}, bool preserveManualGate = false);
+    void resetReadObservation(const QString& manualUnreadPostId = {}, bool preserveManualGate = false, bool confirmed = true);
     // Takes ownership of the view's source chain.
     void setSource(AbstractPostSource* source, PostRepository* repository = nullptr,
                    const QString& loginUserId = {}, const Storage* storage = nullptr);
@@ -96,6 +96,7 @@ private:
     QString _entryReadThroughId;
     QString _unreadBoundaryPostId;
     bool _unreadBoundaryEntryPending = true;
+    bool _unreadStateKnown = false;
     QString _observedReadId;
     quint64 _observedReadAt = 0;
     bool _observedTail = false;

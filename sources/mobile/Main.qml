@@ -391,6 +391,7 @@ ApplicationWindow {
         controller: window.controller
         onChannelDetailsRequested: function(details, action) { channelDetailsPopup.showSidebarDetails(details, action) }
         onMembersRequested: function(account, team, channel) { directoryPopup.showSidebarMembers(account, team, channel) }
+        onInvitationsRequested: userPickerPopup.showInvitations()
         onProfileRequested: function(account, user) { profilePopup.showProfile(account, user) }
     }
     UserProfilePopup {
@@ -436,7 +437,7 @@ ApplicationWindow {
     }
     ChannelDetailsPopup {
         id: channelDetailsPopup
-        parent: Overlay.overlay
+        parent: window.contentItem
         controller: window.controller
     }
     MediaGallery {
