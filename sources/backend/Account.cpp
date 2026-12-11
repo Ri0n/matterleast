@@ -77,8 +77,11 @@ QVector<WorkspaceLayout::SavedSearch> Account::savedSearches() const
 
 bool Account::saveSearch(const QString& teamId, const QString& terms, const QString& name)
 {
-    if (!teamId.isEmpty() && !_storage->getTeamById(teamId))
-        return false;
+    if (!teamId.isEmpty()) {
+        const auto* team = _storage->getTeamById(teamId);
+        if (!team || team->delete_at)
+            return false;
+    }
     if (!_manager._layout.saveSearch(id(), teamId, terms, name))
         return false;
     _manager.persist();

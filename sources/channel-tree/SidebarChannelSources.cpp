@@ -110,10 +110,13 @@ bool SidebarChannelSources::admitAccount(Account& account)
         emit accountRemoved(id);
     });
     connect(&account, &Account::savedSearchesChanged, context, [this, id] {
-        const auto it = _sources.constFind(id);
-        if (it == _sources.cend())
+        const auto* owner = this->account(id);
+        if (!owner)
             return;
-        const auto teamIds = it->teams.keys();
+        QStringList teamIds;
+        for (const auto& entry : owner->storage()->teams)
+            if (!entry.second.delete_at)
+                teamIds.append(entry.first);
         for (const auto& teamId : teamIds)
             emit categoriesChanged(id, teamId);
     });

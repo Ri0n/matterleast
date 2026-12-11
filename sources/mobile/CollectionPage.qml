@@ -56,7 +56,11 @@ Item {
                 readonly property var existing: {
                     const query = search.text.trim()
                     const team = String(searchScope.currentValue || "")
-                    return page.collection.savedSearches.find(item => item.terms === query && item.teamId === team) || null
+                    const entries = page.collection.savedSearches
+                    for (let i = 0; i < entries.length; ++i)
+                        if (entries[i].terms === query && entries[i].teamId === team)
+                            return entries[i]
+                    return null
                 }
                 text: existing ? "★" : "☆"
                 font.pixelSize: 24

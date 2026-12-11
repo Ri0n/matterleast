@@ -105,6 +105,10 @@ bool MobileController::historyLocationAvailable(const Location& location) const
     auto* owner = _manager.account(location.accountId);
     if (!owner || !owner->record())
         return false;
+    if (location.kind == Location::Kind::Search && !location.searchTeamId.isEmpty()) {
+        const auto* team = owner->storage()->getTeamById(location.searchTeamId);
+        return team && !team->delete_at;
+    }
     if (!location.isChat() && location.kind != Location::Kind::Pinned)
         return true;
     const auto* channel = owner->storage()->getChannelById(location.channelId);

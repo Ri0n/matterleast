@@ -84,7 +84,7 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
     auto* sidebarIcons = static_cast<QQuickImageProvider*>(engine.imageProvider(QStringLiteral("sidebar-icons")));
     // Verify the resource aliases and shared glyphs before exercising QML.
     for (const auto* name : {"group", "private", "member", "thread",
-                             "mentions", "saved", "drafts", "favorite"}) {
+                             "mentions", "saved", "drafts", "favorite", "search"}) {
         if (sidebarIcons->requestPixmap(QString::fromLatin1(name) + QStringLiteral("/b7ced9"),
                                          nullptr, QSize(72, 72)).isNull())
             return 1;
@@ -2032,6 +2032,35 @@ QuickLongList {
                 return;
             }
             searchCollection->search(QStringLiteral("history smoke"));
+            QQuickItem* favoriteButton = nullptr;
+            if (!waitFor([&] {
+                    favoriteButton = window->findChild<QQuickItem*>(QStringLiteral("favoriteSearchButton"));
+                    return favoriteButton && favoriteButton->isVisible() && favoriteButton->isEnabled();
+                }) || !QMetaObject::invokeMethod(favoriteButton, "clicked")) {
+                qWarning("Favorite search smoke: missing star action");
+                app.exit(1);
+                return;
+            }
+            auto* favoritePopup = window->findChild<QObject*>(QStringLiteral("favoriteSearchPopup"));
+            auto* favoriteName = window->findChild<QQuickItem*>(QStringLiteral("favoriteSearchName"));
+            if (!favoritePopup || !favoriteName
+                || !waitFor([&] { return favoritePopup->property("opened").toBool(); })
+                || !favoriteName->setProperty("text", QStringLiteral("Search A"))
+                || !QMetaObject::invokeMethod(favoritePopup, "save")
+                || !waitFor([&] { return favoriteButton->property("text").toString() == QStringLiteral("★"); })) {
+                qWarning("Favorite search smoke: named save popup failed");
+                app.exit(1);
+                return;
+            }
+            const auto favorites = account->savedSearches();
+            if (favorites.size() != 1 || favorites.first().terms != QStringLiteral("history smoke")
+                || favorites.first().name != QStringLiteral("Search A")
+                || !searchCollection->removeSearchFavorite(favorites.first().id)
+                || !account->savedSearches().isEmpty()) {
+                qWarning("Favorite search smoke: wrong account/query or removal failed");
+                app.exit(1);
+                return;
+            }
             if (!controller.historyBack()
                 || !verifyEditor(QStringLiteral("smoke-two"), QStringLiteral("second draft"))
                 || !controller.historyForward()

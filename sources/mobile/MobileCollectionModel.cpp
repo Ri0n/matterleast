@@ -7,6 +7,7 @@
 #include "backend/types/BackendTeam.h"
 #include "backend/DraftService.h"
 #include "backend/PostCollectionPager.h"
+#include "backend/PostSearchOrder.h"
 #include "backend/PostCreateService.h"
 #include "application/PostTimeChoice.h"
 #include "application/ScheduledPostPresentation.h"
@@ -222,6 +223,7 @@ bool MobileCollectionModel::canLoad() const
 
 void MobileCollectionModel::clear()
 {
+    const bool wasSearch = _mode == Search;
     closeScheduled();
     disconnect(_scheduledConnection);
     disconnect(_scheduledAvailability);
@@ -241,6 +243,10 @@ void MobileCollectionModel::clear()
     beginResetModel();
     _rows.clear();
     endResetModel();
+    if (wasSearch) {
+        emit searchScopesChanged();
+        emit savedSearchesChanged();
+    }
     emit changed();
 }
 
@@ -476,6 +482,7 @@ QVariantMap MobileCollectionModel::postRow(const BackendPost& post) const
     auto row = MobileTimelineModel::postPayload(post, _account->storage()->loginUser
         ? _account->storage()->loginUser->id : QString(), _account->storage());
     row.insert(QStringLiteral("key"), post.id);
+    row.insert(QStringLiteral("createAt"), QVariant::fromValue<qulonglong>(post.create_at));
     row.insert(QStringLiteral("origin"), origin(post.channel_id, post.root_id));
     row.insert(QStringLiteral("channel"), post.channel_id);
     row.insert(QStringLiteral("root"), post.root_id);
@@ -504,6 +511,21 @@ void MobileCollectionModel::appendPosts(const QVector<QJsonObject>& raw)
         for (const auto& team : teams)
             MentionGroupService::instance(*_session).ensureTeamGroups(team);
     if (rows.isEmpty()) return;
+    if (_mode == Search) {
+        for (auto& row : rows) {
+            const auto position = std::lower_bound(_rows.cbegin(), _rows.cend(), row,
+                [](const QVariantMap& lhs, const QVariantMap& rhs) {
+                    return PostSearchOrder::precedes(
+                        lhs.value("createAt").toULongLong(), lhs.value("key").toString(),
+                        rhs.value("createAt").toULongLong(), rhs.value("key").toString());
+                });
+            const int index = int(position - _rows.cbegin());
+            beginInsertRows({}, index, index);
+            _rows.insert(index, std::move(row));
+            endInsertRows();
+        }
+        return;
+    }
     const int first = int(_rows.size());
     beginInsertRows({}, first, first + int(rows.size()) - 1);
     _rows += rows;

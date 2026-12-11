@@ -333,12 +333,16 @@ private slots:
         search.accountId = "a";
         search.kind = ViewNavigationSession::Location::Kind::Search;
         search.searchTerms = "test query";
+        search.searchTeamId = "team-a";
         QVERIFY(restored.recordVisit(search));
         QVERIFY(!restored.canGoForward());
         QVERIFY(restored.goBack());
         ViewNavigationSession reopened("mobile");
         QVERIFY(reopened.restoreSerializedSnapshot(restored.serializeSnapshot()));
-        QCOMPARE(reopened.goForward()->searchTerms, QStringLiteral("test query"));
+        const auto restoredSearch = reopened.goForward();
+        QVERIFY(restoredSearch);
+        QCOMPARE(restoredSearch->searchTerms, QStringLiteral("test query"));
+        QCOMPARE(restoredSearch->searchTeamId, QStringLiteral("team-a"));
     }
 
     void ordinaryNavigationReusesOnlyUnpinnedChannelTabs()

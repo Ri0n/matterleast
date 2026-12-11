@@ -131,6 +131,8 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
                 continue;
             if (!search.teamId.isEmpty() && !account->storage()->getTeamById(search.teamId))
                 return;
+            if (auto* source = navigationBackend(accountId); source && backendOrNull() != source)
+                emit serverOpenRequested(accountId);
             auto* page = searchPageForAccount(*account);
             showCollectionPage(page);
             page->activateSearch(search.teamId, search.terms, true, true);
@@ -1021,8 +1023,17 @@ void MainWindow::refreshChannelUnreadFilter()
             row->setData(Qt::ToolTipRole, direct ? tr("Start conversation")
                 : (channels ? tr("Browse public channels") : QString()));
             bool visibleChannels = false;
-            for (int j = 0; j < row->childCount(); ++j)
-                visibleChannels = filterChannel(row->childNode(j), context, direct) || visibleChannels;
+            for (int j = 0; j < row->childCount(); ++j) {
+                auto* child = row->childNode(j);
+                if (child->data(SidebarItem::KindRole).toInt() == SidebarItem::VirtualDestination) {
+                    const bool visible = SidebarUnreadPolicy::virtualDestinationVisible(
+                        textFilterActive, child->text().contains(filterText, Qt::CaseInsensitive));
+                    tree->setNodeHidden(child, !visible);
+                    visibleChannels = visibleChannels || visible;
+                } else {
+                    visibleChannels = filterChannel(child, context, direct) || visibleChannels;
+                }
+            }
             tree->setNodeHidden(row, anyFilterActive && !visibleChannels);
             hasVisibleRows = hasVisibleRows || visibleChannels;
         }

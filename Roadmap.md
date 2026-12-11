@@ -75,7 +75,8 @@
 ## Favorite searches (#511)
 
 - [x] Persist named, account-qualified search queries and optional team scope in the existing workspace catalog; reconcile local virtual rows inside Favorites. Normalize search page ordering by creation time; add catalog and sidebar regression coverage.
-- [ ] Verify search ordering across server pages; CI and device acceptance pending.
+- [x] Merge later search pages chronologically via exact LongListWidget/model row insertion, without reloading existing rows. Server relevance pagination can still reveal newer matches later; no eager search exhaustion.
+- [ ] Verify CI and physical-device acceptance, including pagination against SQL and search-engine servers.
 
 - [x] Desktop search star opens a named save/remove popup; restore exact team scope through existing Search page and provide Favorites row context removal. CI pending.
 - [x] Android search team scope, named favorite popup, activation via shared Favorites rows and query scope in Back history. CI/device acceptance pending.

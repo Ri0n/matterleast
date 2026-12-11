@@ -36,6 +36,7 @@
 #include "backend/DraftService.h"
 #include "backend/PostProps.h"
 #include "backend/PostRepository.h"
+#include "backend/PostSearchOrder.h"
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
@@ -1024,7 +1025,23 @@ void PostCollectionView::appendPosts(const QVector<QJsonObject>& rawPosts)
             continue;
         }
         postIds.insert(postId);
-        posts.push_back(std::make_shared<BackendPost>(raw, *_account->storage()));
+        auto post = std::make_shared<BackendPost>(raw, *_account->storage());
+        if (mode == Mode::Search) {
+            // Search engines may return relevance-ordered pages. Insert by
+            // creation time without remapping existing materialized widgets.
+            const auto position = std::lower_bound(posts.begin(), posts.end(), post,
+                [](const auto& lhs, const auto& rhs) {
+                    return PostSearchOrder::precedes(lhs->create_at, lhs->id, rhs->create_at, rhs->id);
+                });
+            const int index = int(position - posts.begin());
+            posts.insert(position, std::move(post));
+            if (list) {
+                list->insertItems(index, 1, LongListWidget::InsertViewportPolicy::PreserveVisibleContent);
+                list->setRangeAvailable(index, index, true);
+            }
+        } else {
+            posts.push_back(std::move(post));
+        }
     }
 
     const int newCount = static_cast<int>(posts.size());
@@ -1032,9 +1049,10 @@ void PostCollectionView::appendPosts(const QVector<QJsonObject>& rawPosts)
         return;
     }
 
-    list->setItemCount(newCount);
-    for (int index = oldCount; index < newCount; ++index) {
-        list->setRangeAvailable(index, index, true);
+    if (mode != Mode::Search) {
+        list->setItemCount(newCount);
+        for (int index = oldCount; index < newCount; ++index)
+            list->setRangeAvailable(index, index, true);
     }
 
     // Result collections have a meaningful server-defined origin. The first
