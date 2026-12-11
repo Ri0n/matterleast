@@ -39,6 +39,7 @@ public:
     // Canonical Markdown for sending, drafts and clipboard; cursor positions
     // always refer to the visible QTextEdit document instead.
     QString messageText() const;
+    void setMessageText(const QString& markdown);
 
 public slots:
     void setFormattingToolbarPreferredVisible(bool visible);

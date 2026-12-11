@@ -17,10 +17,8 @@ struct Match {
 
 // Match the official Mattermost emoticon names. The registry supplies
 // presentation; the mapping itself has no account or frontend dependency.
-inline QString nameForAlias(const QString& alias)
-{
-    struct Entry { const char* alias; const char* name; };
-    static constexpr Entry entries[] = {
+struct Entry { const char* alias; const char* name; };
+inline constexpr Entry entries[] = {
         {":)", "slightly_smiling_face"}, {":-)", "slightly_smiling_face"},
         {";)", "wink"}, {";-)", "wink"}, {":o", "open_mouth"}, {":-o", "scream"},
         {":]", "smirk"}, {":-]", "smirk"}, {":d", "smile"}, {":-d", "smile"},
@@ -32,7 +30,9 @@ inline QString nameForAlias(const QString& alias)
         {":-/", "confused"}, {":s", "confounded"}, {":-s", "confounded"},
         {":|", "neutral_face"}, {":-|", "neutral_face"}, {":$", "flushed"},
         {":-$", "flushed"}, {":-x", "mask"}, {"<3", "heart"}, {"</3", "broken_heart"},
-    };
+};
+inline QString nameForAlias(const QString& alias)
+{
     QString normalized = alias.toLower();
     normalized.replace(QChar(0x2019), QLatin1Char('\''));
     for (const auto& entry : entries)
@@ -162,6 +162,41 @@ inline Match typed(const QString& text, int cursor, QChar character)
     if (match.start > 0 && !text.at(match.start - 1).isSpace())
         return {};
     return match;
+}
+
+// Restored drafts only contain canonical Markdown. Redisplay classic built-in
+// names as glyphs, leaving native Unicode, unknown names, code and URLs alone.
+inline QVector<Match> shortcodes(const QString& text)
+{
+    static const QRegularExpression expression(
+        QStringLiteral(R"rx((?<![\\:/]):([a-z_]+):)rx"));
+    QVector<Match> result;
+    auto iterator = expression.globalMatch(text);
+    while (iterator.hasNext()) {
+        const auto match = iterator.next();
+        const QString name = match.captured(1);
+        bool known = false;
+        for (const auto& entry : entries) {
+            if (name == QLatin1String(entry.name)) {
+                known = true;
+                break;
+            }
+        }
+        const int start = int(match.capturedStart());
+        if (!known || protectedContext(text, start))
+            continue;
+        int tokenStart = start;
+        int tokenEnd = start + int(match.capturedLength());
+        while (tokenStart > 0 && !text.at(tokenStart - 1).isSpace())
+            --tokenStart;
+        while (tokenEnd < text.size() && !text.at(tokenEnd).isSpace())
+            ++tokenEnd;
+        const auto token = text.mid(tokenStart, tokenEnd - tokenStart);
+        if (token.contains(QLatin1String("://")) || token.contains(QLatin1String("](")))
+            continue;
+        result.append({start, int(match.capturedLength()), name});
+    }
+    return result;
 }
 
 } // namespace Mattermost::ClassicSmiley

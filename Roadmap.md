@@ -5,7 +5,8 @@
 - [x] Merge #566 (thread root permalink).
 - [ ] Verify combined CI and fix regressions.
 - [x] Android composer classic smiley conversion, wire serialization, draft autosave and immediate Backspace via hardware/IME deletion implemented; on-device IME and native undo still need verification.
-- [ ] Verify desktop composer draft reload, formatting/serialization and precise escaping; refresh existing rendered messages on option change.
+- [x] Restore classic-name glyph presentation in Desktop and Android drafts/editing while preserving canonical Markdown; test round-trip and native Unicode.
+- [ ] Verify native undo, complex formatting/serialization and precise escaping; refresh existing rendered messages on option change.
 - [ ] Add further user feedback fixes in this branch.
 - [ ] Merge into master only after readiness and green CI; retry 3.1 release separately.
 

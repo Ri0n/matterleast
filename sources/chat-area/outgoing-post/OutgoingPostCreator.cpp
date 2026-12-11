@@ -658,7 +658,7 @@ bool OutgoingPostCreator::beginScheduledEdit(const QJsonObject& post)
         attachmentList = nullptr;
     }
     setProperty(PostProps::ReplyToPostId, QString());
-    setPlainText(post.value(QStringLiteral("message")).toString());
+    setMessageText(post.value(QStringLiteral("message")).toString());
     suppressDraftPersistence = false;
     setEditingVisual(true);
     emit scheduledEditChanged();
@@ -728,7 +728,7 @@ void OutgoingPostCreator::postEditInitiated(BackendPost& post)
 	setProperty(PostProps::ReplyToPostId, QString());
 	postToEdit = &post;
 	editResidencyLease = repository_->leasePost(post);
-	setPlainText(QuotedReplyFormat::stripFallback(post.message));
+	setMessageText(QuotedReplyFormat::stripFallback(post.message));
     suppressDraftPersistence = false;
 	setFocus();
 	moveCursor(QTextCursor::End);
@@ -2252,7 +2252,7 @@ void OutgoingPostCreator::restorePersistentDraft(const QString& draftKey)
         }
         // Upload IDs are session/editor-scoped. Rebind restored inline markup
         // to newly staged IDs using its persisted attachment ordering.
-        setPlainText(LocalAttachmentMarkdown::rebindForEditor(draft.message, attachmentIds));
+        setMessageText(LocalAttachmentMarkdown::rebindForEditor(draft.message, attachmentIds));
         setProperty(PostProps::ReplyToPostId, draft.replyToPostId);
         moveCursor(QTextCursor::End);
     } else {

@@ -2837,6 +2837,29 @@ QVariantMap MobileController::composerClassicSmiley(const QString& text, int cur
             {QStringLiteral("alias"), text.mid(match.start, match.length)}};
 }
 
+QVariantMap MobileController::composerClassicLoad(const QString& markdown) const
+{
+    QVariantList marks;
+    QString visible;
+    int copied = 0;
+    if (MLOptions::instance()->value<bool>(
+            EMOJI_CONVERT_CLASSIC, EMOJI_CONVERT_CLASSIC_DEFAULT)) {
+        for (const auto& match : ClassicSmiley::shortcodes(markdown)) {
+            const auto emoji = EmojiInfo::resolveBuiltInByName(match.name);
+            if (!emoji || emoji->unicodeString.isEmpty()
+                || emoji->unicodeString.contains(QLatin1String("<img")))
+                continue;
+            visible += markdown.mid(copied, match.start - copied);
+            marks.append(QVariantMap{{QStringLiteral("start"), int(visible.size())},
+                {QStringLiteral("glyph"), emoji->unicodeString}, {QStringLiteral("name"), match.name}});
+            visible += emoji->unicodeString;
+            copied = match.start + match.length;
+        }
+    }
+    visible += markdown.mid(copied);
+    return {{QStringLiteral("text"), visible}, {QStringLiteral("marks"), marks}};
+}
+
 QString MobileController::composerClassicWireText(const QString& text, const QVariantList& marks) const
 {
     QString result;

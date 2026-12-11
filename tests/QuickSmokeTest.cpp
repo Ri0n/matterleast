@@ -1717,6 +1717,21 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            // Native Unicode is never rewritten; only explicitly marked
+            // classic glyphs round-trip to the canonical stored shortcode.
+            const auto classicContext = controller.composerDraft().value("context").toString();
+            const auto classic = controller.composerClassicSmiley(QStringLiteral(":)"), 2, classicContext);
+            const auto canonicalClassic = QStringLiteral(":slightly_smiling_face: 🙂 ` :slightly_smiling_face: `");
+            const auto classicLoaded = controller.composerClassicLoad(canonicalClassic);
+            if (classic.value("glyph").toString() != QStringLiteral("🙂")
+                || classicLoaded.value("text").toString() != QStringLiteral("🙂 🙂 ` :slightly_smiling_face: `")
+                || controller.composerClassicWireText(classicLoaded.value("text").toString(),
+                       classicLoaded.value("marks").toList()) != canonicalClassic
+                || !controller.composerClassicSmiley(QStringLiteral("` :)"), 4, classicContext).isEmpty()) {
+                qWarning("Composer smoke: classic smiley conversion or round-trip failed");
+                app.exit(1);
+                return;
+            }
             // Exercise the shared completion and Markdown commands in
             // the actual Quick editor, without a mock data provider.
             if (!editor()->setProperty("text", QStringLiteral("@ch"))

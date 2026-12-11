@@ -658,11 +658,24 @@ QString MessageTextEditWidget::serializedRange(int start, int end) const
                 || fragment.position() + fragment.length() > end)
                 continue;
             const auto emoji = EmojiInfo::resolveBuiltInByName(name);
-            if (!emoji || fragment.text() != emoji->unicodeString)
+            if (!emoji || emoji->unicodeString.isEmpty())
                 continue;
-            result += visible.mid(copied, fragment.position() - copied);
-            result += QStringLiteral(":%1:").arg(name);
-            copied = fragment.position() + fragment.length();
+            // Adjacent conversions with the same format may be coalesced by
+            // QTextDocument. Serialize each exact grapheme, not the fragment.
+            const auto glyph = emoji->unicodeString;
+            const auto fragmentText = fragment.text();
+            for (int offset = 0; offset + glyph.size() <= fragmentText.size();) {
+                const int position = fragment.position() + offset;
+                if (fragmentText.mid(offset, glyph.size()) == glyph
+                    && !ClassicSmiley::protectedContext(visible, position)) {
+                    result += visible.mid(copied, position - copied);
+                    result += QStringLiteral(":%1:").arg(name);
+                    copied = position + int(glyph.size());
+                    offset += int(glyph.size());
+                } else {
+                    ++offset;
+                }
+            }
         }
     }
     result += visible.mid(copied, end - copied);
@@ -672,6 +685,34 @@ QString MessageTextEditWidget::serializedRange(int start, int end) const
 QString MessageTextEditWidget::messageText() const
 {
     return serializedRange(0, int(toPlainText().size()));
+}
+
+void MessageTextEditWidget::setMessageText(const QString& markdown)
+{
+    lastClassicEnd_ = -1;
+    const bool undoEnabled = document()->isUndoRedoEnabled();
+    document()->setUndoRedoEnabled(false);
+    setPlainText(markdown);
+    if (MLOptions::instance()->value<bool>(
+            EMOJI_CONVERT_CLASSIC, EMOJI_CONVERT_CLASSIC_DEFAULT)) {
+        const auto matches = ClassicSmiley::shortcodes(markdown);
+        QTextCursor cursor(document());
+        for (auto it = matches.crbegin(); it != matches.crend(); ++it) {
+            const auto emoji = EmojiInfo::resolveBuiltInByName(it->name);
+            if (!emoji || emoji->unicodeString.isEmpty()
+                || emoji->unicodeString.contains(QLatin1String("<img")))
+                continue;
+            QTextCharFormat format;
+            format.setProperty(ClassicSmileyNameProperty, it->name);
+            cursor.setPosition(it->start);
+            cursor.setPosition(it->start + it->length, QTextCursor::KeepAnchor);
+            cursor.insertText(emoji->unicodeString, format);
+        }
+        cursor.movePosition(QTextCursor::Start);
+        setTextCursor(cursor);
+        setCurrentCharFormat(QTextCharFormat());
+    }
+    document()->setUndoRedoEnabled(undoEnabled);
 }
 
 QMimeData* MessageTextEditWidget::createMimeDataFromSelection() const

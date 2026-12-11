@@ -295,6 +295,7 @@ public:
     Q_INVOKABLE QString composerEmoji(const QString& name, const QString& context);
     Q_INVOKABLE QVariantMap composerClassicSmiley(const QString& text, int cursor,
                                                   const QString& context) const;
+    Q_INVOKABLE QVariantMap composerClassicLoad(const QString& markdown) const;
     Q_INVOKABLE QString composerClassicWireText(const QString& text,
                                                const QVariantList& marks) const;
     Q_INVOKABLE QVariantMap formatComposer(const QString& text, int start, int end,

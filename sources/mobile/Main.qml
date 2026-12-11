@@ -3311,9 +3311,10 @@ ApplicationWindow {
                             completionState = ({})
                             loadedDestination = state.context
                             ++classicRevision
-                            classicMarks = []
                             classicLast = null
-                            text = state.message || ""
+                            const loaded = window.controller.composerClassicLoad(state.message || "")
+                            classicMarks = loaded.marks || []
+                            text = String(loaded.text || "")
                             classicPrevious = text
                             initialized = true
                             if (state.scheduledEdit) forceActiveFocus()

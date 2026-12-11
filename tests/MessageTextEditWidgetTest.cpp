@@ -127,6 +127,13 @@ private slots:
         QCOMPARE(editor.toPlainText(), QStringLiteral("` :)`"));
         editor.setPlainText(QStringLiteral("🙂"));
         QCOMPARE(editor.messageText(), QStringLiteral("🙂"));
+
+        const auto persisted = QStringLiteral(":slightly_smiling_face: 🙂 ` :slightly_smiling_face: `");
+        editor.setMessageText(persisted);
+        QCOMPARE(editor.toPlainText(), QStringLiteral("🙂 🙂 ` :slightly_smiling_face: `"));
+        QCOMPARE(editor.messageText(), persisted);
+        editor.setMessageText(QStringLiteral(":slightly_smiling_face::slightly_smiling_face:"));
+        QCOMPARE(editor.messageText(), QStringLiteral(":slightly_smiling_face::slightly_smiling_face:"));
         editor.clear();
         option->setValue(false);
         QTest::keyClicks(&editor, ":)");
