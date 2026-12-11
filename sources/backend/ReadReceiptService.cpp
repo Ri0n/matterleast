@@ -2,6 +2,7 @@
 #include "ReadReceiptService.h"
 #include "Backend.h"
 #include "NetworkRequest.h"
+#include "QByteArrayCreator.h"
 #include "Storage.h"
 #include "types/BackendChannel.h"
 #include "types/BackendPost.h"
@@ -76,7 +77,7 @@ ReadReceiptService::ReadReceiptService(Backend& backend)
     batchTimer_.setInterval(150);
     connect(&batchTimer_, &QTimer::timeout, this, &ReadReceiptService::flushMentions);
     connect(&backend, &Backend::sessionEnding, this, &ReadReceiptService::clear);
-    connect(&backend, &Backend::serverCustomEvent, this, &ReadReceiptService::event);
+    connect(&backend, &Backend::serverCustomEvent, this, &ReadReceiptService::handleCustomEvent);
     connect(&backend, &Backend::onRealtimeRecovered, this, [this] {
         // A server may have enabled or disabled a plugin during the gap.
         dm_ = Availability::Unknown;
@@ -326,7 +327,7 @@ void ReadReceiptService::flushMentions()
             }));
     }
 }
-void ReadReceiptService::event(const QString& name, const QJsonObject& data, const QJsonObject& broadcast)
+void ReadReceiptService::handleCustomEvent(const QString& name, const QJsonObject& data, const QJsonObject& broadcast)
 {
     if (!usable()) return;
     if (name == QLatin1String("custom_io.github.686f6c61.read-receipts_read")) {
