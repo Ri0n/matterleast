@@ -44,6 +44,9 @@ public:
 signals:
     void catalogLoaded(bool valid);
     void migrationFailed(MigrationError error);
+    // Emitted once, only after migration has finished and no accounts exist.
+    // Frontends decide how to present the credential form.
+    void firstAccountRequired();
     void activeBackendReady();
 
 private:

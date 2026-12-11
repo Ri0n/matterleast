@@ -20,7 +20,7 @@ class ConversationActionsMenu
 public:
     static void populate(QMenu& menu, Account& account,
                          const QString& channelId, const QString& teamId,
-                         QWidget* dialogParent, bool thread = false);
+                         QWidget* dialogParent, const QString& rootId = {});
 
     static QString channelWebUrl(Backend& backend, const BackendChannel& channel,
                                  const QString& preferredTeamId = {});

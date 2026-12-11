@@ -521,7 +521,8 @@ void MobileController::copyChannelLink()
 {
     if (!canSend())
         return;
-    const auto link = ConversationReference::webUrl(*_account->backend(), *_channel, _composerTeamContext);
+    const auto link = ConversationReference::destinationWebUrl(
+        *_account->backend(), *_channel, _composerTeamContext, _rootId);
     if (!link.isEmpty())
         QGuiApplication::clipboard()->setText(link);
 }
@@ -545,8 +546,8 @@ QVariantMap MobileController::conversationMenuState() const
     const auto* state = _account->conversations().teamState(team);
     const auto* category = state ? state->categoryForChannel(channelId()) : nullptr;
     return {{"context", postActionContext()}, {"direct", direct}, {"group", group}, {"teamChannel", teamChannel},
-        {"copyLink", canSend() && !ConversationReference::webUrl(*_account->backend(),
-            *_channel, team).isEmpty()},
+        {"copyLink", canSend() && !ConversationReference::destinationWebUrl(*_account->backend(),
+            *_channel, team, _rootId).isEmpty()},
         {"favorite", !thread && !favoriteTeamContext().isEmpty()},
         {"isFavorite", !thread && !favoriteTeamContext().isEmpty()
             && _account->conversations().isChannelFavorite(*_channel, favoriteTeamContext())},
