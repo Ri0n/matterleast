@@ -751,7 +751,9 @@ Item {
                                     : "qrc:/sidebar-icons/receipt-sent.svg"
                                 icon.width: width
                                 icon.height: height
-                                icon.color: root.receipt === 2 ? MobileTheme.accent : MobileTheme.secondaryText
+                                icon.color: MobileAppearance.receiptColor(
+                                    root.receipt === 2 ? MobileTheme.senderText : MobileTheme.secondaryText,
+                                    bubble.color)
                                 background: Item {}
                                 onClicked: footer.clicked()
                             }

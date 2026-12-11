@@ -15,6 +15,11 @@ class MobileAppearance final : public QObject
     QML_SINGLETON
 public:
     using QObject::QObject;
+    Q_INVOKABLE QColor receiptColor(const QColor& preferred, const QColor& background) const
+    {
+        return AppearancePalette::receiptColor(preferred, background);
+    }
+
     Q_INVOKABLE QVariantMap colors(const QString& scheme) const
     {
         const auto p = AppearancePalette::forScheme(scheme);

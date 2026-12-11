@@ -1171,6 +1171,8 @@ void PostWidget::refreshBubbleColors()
         bubbleIncomingColor_ = mix(palette().color(QPalette::Text), 0.055);
         bubbleOutgoingColor_ = mix(palette().color(QPalette::Highlight), 0.20);
     }
+    if (receiptIndicator_)
+        updateReceiptIndicator();
     update();
 }
 
@@ -1605,8 +1607,11 @@ void PostWidget::updateReceiptIndicator()
         ? ui->time->toolTip() + QLatin1Char('\n') + description : description);
     receiptIndicator_->setAccessibleName(description);
     auto colors = ui->time->palette();
-    if (state == 2)
-        colors.setColor(QPalette::WindowText, palette().color(QPalette::Highlight));
+    const QColor background = bubbleTheme_ && bubbleOutgoingColor_.isValid()
+        ? bubbleOutgoingColor_ : palette().color(QPalette::Window);
+    const QColor preferred = state == 2 ? palette().color(QPalette::Link)
+        : palette().color(QPalette::WindowText);
+    colors.setColor(QPalette::WindowText, AppearancePalette::receiptColor(preferred, background));
     receiptIndicator_->setPalette(colors);
     // Psi's native DeliveryIndicator geometry, shared as SVG with Quick.
     // Keep the full double-check slot stable when the receipt changes.

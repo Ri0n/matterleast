@@ -12,6 +12,7 @@
 #include <QScopeGuard>
 
 #include "Settings.h"
+#include "graphics/AppearancePalette.h"
 #include "options/MLOptions.h"
 #include "backend/Backend.h"
 #include "backend/Storage.h"
@@ -429,6 +430,24 @@ private slots:
         auto* button = buttons.at(1);
         QCOMPARE(button->text(), longText);
         QCOMPARE(buttons.at(0)->text(), QStringLiteral("Short answer"));
+    }
+
+    void receiptColorsContrastWithBubbleSurfaces()
+    {
+        for (const auto& scheme : {"default", "twilight", "nordic", "forest",
+                                   "lagoon", "sandstone", "lavender", "light"}) {
+            const auto palette = AppearancePalette::forScheme(QString::fromLatin1(scheme));
+            for (const auto& background : {palette.window, palette.chat.incoming, palette.chat.outgoing}) {
+                for (const auto& preferred : {palette.link, palette.text, palette.muted}) {
+                    const auto color = AppearancePalette::receiptColor(preferred, background);
+                    QVERIFY(AppearancePalette::contrastRatio(color, background) >= 4.5);
+                    QCOMPARE(color.alpha(), 255);
+                }
+            }
+        }
+        const auto twilight = AppearancePalette::forScheme(QStringLiteral("twilight"));
+        QCOMPARE(AppearancePalette::receiptColor(twilight.link, twilight.chat.outgoing), twilight.link);
+        QVERIFY(AppearancePalette::receiptColor(twilight.accent, twilight.chat.outgoing) != twilight.accent);
     }
 
     void desktopChatThemePreservesExistingMessage()
