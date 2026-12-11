@@ -235,6 +235,7 @@ private:
     void updateEditedIndicator();
     void updatePriorityIndicator();
     void updateReceiptIndicator();
+    void updateContinuationChrome(bool showTime);
     void applyChatTheme(const QString& theme);
     void updateBubbleWidth();
     void rebuildPostRow(bool trailing);
