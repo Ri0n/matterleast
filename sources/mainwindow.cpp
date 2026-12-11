@@ -625,6 +625,8 @@ void MainWindow::setupChannelTabs()
 	channelsLayout->setContentsMargins(0, 0, 0, 0);
 	channelsLayout->setSpacing(0);
 	ui->teamSelectorLabel->hide();
+    connect(ui->channelList, &ChannelTree::teamSelectionChanged,
+            this, &MainWindow::refreshChannelUnreadFilter);
 	unreadFilterButton = new QToolButton(channelsPage);
 	unreadFilterButton->setObjectName(QStringLiteral("channelsUnreadFilterButton"));
 	unreadFilterButton->setCheckable(true);
@@ -1008,8 +1010,9 @@ void MainWindow::refreshChannelUnreadFilter()
             tree->setNodeHidden(row, anyFilterActive && !visibleChannels);
             hasVisibleRows = hasVisibleRows || visibleChannels;
         }
-        tree->setNodeHidden(team, anyFilterActive && !hasVisibleRows);
-        return hasVisibleRows;
+        const bool selected = tree->teamRootVisible(accountId, team->data(SidebarItem::TeamIdRole).toString());
+        tree->setNodeHidden(team, !selected || (anyFilterActive && !hasVisibleRows));
+        return selected && hasVisibleRows;
     };
 
     for (int i = 0; i < tree->topLevelItemCount(); ++i) {
