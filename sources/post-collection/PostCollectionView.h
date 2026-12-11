@@ -62,7 +62,7 @@ public:
 
     void activateSaved();
     void activateDrafts();
-    static void showScheduled(Backend& backend, QWidget* parent, const QString& channel = {}, const QString& root = {});
+    static void showScheduled(Account& account, QWidget* parent, const QString& channel = {}, const QString& root = {});
     void activateRecentMentions();
     void activateSearch(const QString& preferredTeamId = QString(),
                         const QString& presetTerms = QString(), bool submit = false);
