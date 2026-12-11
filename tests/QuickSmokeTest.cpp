@@ -2032,22 +2032,38 @@ QuickLongList {
                 return;
             }
             searchCollection->search(QStringLiteral("history smoke"));
+            QQuickItem* activeCollection = nullptr;
             QQuickItem* favoriteButton = nullptr;
+            QQuickItem* searchField = nullptr;
+            // The previous Loader item can still exist in the QObject tree
+            // until deferred deletion. Exercise only the current visual page.
             if (!waitFor([&] {
-                    favoriteButton = window->findChild<QQuickItem*>(QStringLiteral("favoriteSearchButton"));
-                    return favoriteButton && favoriteButton->isVisible() && favoriteButton->isEnabled();
+                    auto* loader = window->findChild<QObject*>(QStringLiteral("mobilePageLoader"));
+                    activeCollection = loader ? qobject_cast<QQuickItem*>(loader->property("item").value<QObject*>()) : nullptr;
+                    if (!activeCollection || activeCollection->objectName() != QStringLiteral("mobileCollectionPage"))
+                        return false;
+                    searchField = findVisual(activeCollection, QStringLiteral("collectionSearchEdit"));
+                    favoriteButton = findVisual(activeCollection, QStringLiteral("favoriteSearchButton"));
+                    return searchField && favoriteButton && favoriteButton->isVisible()
+                        && favoriteButton->isEnabled()
+                        && searchField->property("text").toString() == QStringLiteral("history smoke");
                 }) || !QMetaObject::invokeMethod(favoriteButton, "clicked")) {
-                qWarning("Favorite search smoke: missing star action");
+                qWarning() << "Favorite search smoke: missing enabled star on current page"
+                           << activeCollection << favoriteButton
+                           << (searchField ? searchField->property("text") : QVariant());
                 app.exit(1);
                 return;
             }
-            auto* favoritePopup = window->findChild<QObject*>(QStringLiteral("favoriteSearchPopup"));
-            auto* favoriteName = window->findChild<QQuickItem*>(QStringLiteral("favoriteSearchName"));
+            auto* favoritePopup = activeCollection->findChild<QObject*>(QStringLiteral("favoriteSearchPopup"));
+            auto* favoriteName = favoritePopup ? favoritePopup->findChild<QQuickItem*>(QStringLiteral("favoriteSearchName")) : nullptr;
             if (!favoritePopup || !favoriteName
                 || !waitFor([&] { return favoritePopup->property("opened").toBool(); })
                 || !favoriteName->setProperty("text", QStringLiteral("Search A"))
                 || !QMetaObject::invokeMethod(favoritePopup, "save")
-                || !waitFor([&] { return favoriteButton->property("text").toString() == QStringLiteral("★"); })) {
+                || !waitFor([&] {
+                    return !favoritePopup->property("visible").toBool()
+                        && favoriteButton->property("text").toString() == QStringLiteral("★");
+                })) {
                 qWarning("Favorite search smoke: named save popup failed");
                 app.exit(1);
                 return;

@@ -375,6 +375,16 @@ void PostCollectionView::buildUi()
     root->setContentsMargins(outerMargin, outerMargin, outerMargin, outerMargin);
     root->setSpacing(6);
 
+    // Keep the shared message viewport gutter unchanged. The search form
+    // itself needs more breathing room than the timeline.
+    auto* controls = root;
+    if (mode == Mode::Search) {
+        controls = new QVBoxLayout;
+        controls->setContentsMargins(8, 4, 8, 2);
+        controls->setSpacing(8);
+        root->addLayout(controls);
+    }
+
     auto* header = new QHBoxLayout;
     QString titleText;
     switch (mode) {
@@ -442,7 +452,7 @@ void PostCollectionView::buildUi()
         }
         header->addWidget(_refreshButton);
     }
-    root->addLayout(header);
+    controls->addLayout(header);
 
     if (mode == Mode::Search) {
         auto* searchRow = new QHBoxLayout;
@@ -533,7 +543,7 @@ void PostCollectionView::buildUi()
         searchAction->setText(tr("Search"));
         searchAction->setToolButtonStyle(Qt::ToolButtonTextOnly);
         searchRow->addWidget(searchAction);
-        root->addLayout(searchRow);
+        controls->addLayout(searchRow);
 
         auto* modifiers = new QHBoxLayout;
         auto addModifier = [this, modifiers](const QString& label, const QString& token) {
@@ -572,7 +582,7 @@ void PostCollectionView::buildUi()
         addDateModifier(QStringLiteral("after:"), QStringLiteral("after:"));
         addDateModifier(QStringLiteral("on:"), QStringLiteral("on:"));
         modifiers->addStretch();
-        root->addLayout(modifiers);
+        controls->addLayout(modifiers);
 
         auto* syntax = new QLabel(
             tr("Syntax: from:user  in:channel  before:YYYY-MM-DD  after:YYYY-MM-DD  "
@@ -583,7 +593,7 @@ void PostCollectionView::buildUi()
         mutedPalette.setColor(QPalette::WindowText,
                               mutedPalette.color(QPalette::Disabled, QPalette::Text));
         syntax->setPalette(mutedPalette);
-        root->addWidget(syntax);
+        controls->addWidget(syntax);
 
         connect(searchAction, &QToolButton::clicked,
                 this, &PostCollectionView::startSearch);
@@ -591,7 +601,7 @@ void PostCollectionView::buildUi()
 
     statusLabel = new QLabel(this);
     statusLabel->setWordWrap(true);
-    root->addWidget(statusLabel);
+    controls->addWidget(statusLabel);
 
     list = new CollectionList(*this, this);
     root->addWidget(list, 1);

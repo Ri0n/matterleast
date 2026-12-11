@@ -374,6 +374,12 @@ private slots:
         input.savedSearches.clear();
         reconcile();
         QVERIFY(!shortcutIndex.isValid());
+        QCOMPARE(inserts.count(), 1);
+        QCOMPARE(removes.count(), 1);
+        QCOMPARE(moves.count(), 0);
+        inserts.clear();
+        removes.clear();
+        changed.clear();
 
         // Keep a filtered occurrence alive; the frontend controls visibility.
         projection.searchMatches.insert(direct.id, QSet<QString>{});

@@ -42,6 +42,7 @@ Item {
             Layout.margins: 8
             TextField {
                 id: search
+                objectName: "collectionSearchEdit"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 placeholderText: qsTr("Search messages")

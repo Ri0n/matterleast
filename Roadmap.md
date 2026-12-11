@@ -80,3 +80,5 @@
 
 - [x] Desktop search star opens a named save/remove popup; restore exact team scope through existing Search page and provide Favorites row context removal. CI pending.
 - [x] Android search team scope, named favorite popup, activation via shared Favorites rows and query scope in Back history. CI/device acceptance pending.
+
+- [x] Search form has a separate 8px horizontal inset in addition to the standard 2px page gutter; keep the result timeline unchanged. Headless test assertions now isolate the shortcut insert/remove phase, and Quick smoke resolves the current Loader item rather than a possibly retired QObject. Prior Debian job failed to pull the Docker image; rerun with the next revision.
