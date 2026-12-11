@@ -1659,12 +1659,16 @@ QuickLongList {
             }
             window->setProperty("keyboardTop", -1);
             account->drafts().updateDraft(QStringLiteral("smoke-one"), {}, {}, {});
-            auto* priorityAction = window->findChild<QObject*>(QStringLiteral("messagePriorityAction"));
-            auto* priorityPopup = window->findChild<QObject*>(QStringLiteral("messagePriorityPopup"));
-            if (!priorityAction || !priorityPopup || priorityAction->property("enabled").toBool()
-                || controller.setComposerPriority(firstContext, QStringLiteral("urgent"), true, true)
-                || !controller.composerPriority().value("value").toString().isEmpty()) {
-                qWarning("Priority smoke: offline composer must not accept priority mutation");
+            // Repeater owns its delegates independently of their visual parent.
+            auto* priorityAction = findVisual(chatItem, QStringLiteral("messagePriorityAction"));
+            auto* priorityPopup = chatPage->findChild<QObject*>(QStringLiteral("messagePriorityPopup"));
+            const bool priorityAccepted = controller.setComposerPriority(firstContext, QStringLiteral("urgent"), true, true);
+            if (!priorityAction || !priorityPopup || priorityAction->isEnabled()
+                || priorityAccepted || !controller.composerPriority().value("value").toString().isEmpty()) {
+                qWarning() << "Priority smoke: offline composer must not accept priority mutation"
+                           << "action" << bool(priorityAction) << "popup" << bool(priorityPopup)
+                           << "enabled" << (priorityAction && priorityAction->isEnabled())
+                           << "accepted" << priorityAccepted << controller.composerPriority();
                 app.exit(1);
                 return;
             }
