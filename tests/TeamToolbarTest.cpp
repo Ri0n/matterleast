@@ -143,11 +143,16 @@ private slots:
         auto* settings = MLOptions::instance();
         const QString key = QStringLiteral("sidebar/active_team_id");
         const QString previous = settings->value<QString>(key);
+        const QString scopedKey = QStringLiteral("sidebar/active_team/toolbar");
         struct Restore {
             MLOptions* settings;
-            QString key, previous;
-            ~Restore() { settings->setValue(key, previous); }
-        } restore {settings, key, previous};
+            QString key, previous, scopedKey, scopedPrevious;
+            ~Restore() {
+                settings->setValue(key, previous);
+                settings->setValue(scopedKey, scopedPrevious);
+            }
+        } restore {settings, key, previous, scopedKey, settings->value<QString>(scopedKey)};
+        settings->setValue(scopedKey, QString());
         settings->setValue(key, QStringLiteral("team-alpha"));
         QCOMPARE(settings->value<QString>(key), QStringLiteral("team-alpha"));
 
