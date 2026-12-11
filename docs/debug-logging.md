@@ -260,7 +260,8 @@ QT_LOGGING_RULES='mattermost.activity.trace.debug=true' ./matterleast 2>&1 | tee
 Reproduce the disagreement and clear any sidebar text search. Compare `TRAY_ENTRY`
 with `ACTIVITY_ENTRY` for the same account, channel and thread. `ACTIVITY_ACCOUNT`
 identifies the current View's scope, `ACTIVITY_SKIPPED` records duplicate or missing
-channel exclusions, and `TRAY_ICON` records the actual aggregate passed to icon
+channel exclusions, `TRAY_SKIPPED` records unresolved non-thread destinations, and
+`TRAY_ICON` records the actual aggregate passed to icon
 painting when it changes. `TRAY_ACCOUNT` also records ordinary channel activity.
 A tray entry outside the Activity scope is not necessarily stale. These traces
 are observational only and do not change acknowledgement or unread state.
