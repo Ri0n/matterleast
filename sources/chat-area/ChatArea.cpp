@@ -523,7 +523,7 @@ void ChatArea::bindSession(Backend* transport)
     connect(transport, &Backend::onRealtimeRecovered, context, [this] {
         if (auto* current = session(); current && isVisible())
             current->readReceipts().refreshDirect(channel.id);
-    });
+    }, Qt::QueuedConnection);
     connect(transport, &Backend::scheduledPostsAvailabilityChanged, context, [this] { refreshScheduledIndicator(); });
     if (isVisible()) setSessionViewVisible(transport, true);
     if (!isThread) {
