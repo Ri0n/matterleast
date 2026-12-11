@@ -54,10 +54,11 @@ public:
                     const bool reminderWrite = scheduledFixture && requestLine.startsWith("POST /api/v4/users/")
                         && requestLine.contains("/posts/") && requestLine.contains("/reminder ");
                     const bool scheduleWrite = scheduledFixture && requestLine.startsWith("POST /api/v4/posts/schedule ");
+                    const bool scheduleUpdate = scheduledFixture && requestLine.startsWith("PUT /api/v4/posts/schedule/");
                     const bool dialogSubmit = dialogSubmitFixture
                         && requestLine.startsWith("POST /api/v4/actions/dialogs/submit ");
                     if (requestLine.startsWith("POST /api/v4/posts ") || categoryOrderWrite
-                        || directPreferenceWrite || categoryWrite || groupMutation || dialogSubmit || reminderWrite || scheduleWrite) {
+                        || directPreferenceWrite || categoryWrite || groupMutation || dialogSubmit || reminderWrite || scheduleWrite || scheduleUpdate) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
                         qint64 contentLength = 0;
                         for (const auto& line : incoming.left(headerEnd).split('\n')) {
@@ -103,6 +104,13 @@ public:
                         } else {
                             body = QByteArrayLiteral(R"({"status":"OK"})");
                         }
+                    } else if (scheduleUpdate) {
+                        const auto payload = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).object();
+                        scheduledUpdates.append(payload);
+                        body = QJsonDocument(payload).toJson(QJsonDocument::Compact);
+                    } else if (scheduledFixture && requestLine.startsWith("DELETE /api/v4/posts/schedule/")) {
+                        ++scheduledDeletes;
+                        body = QByteArrayLiteral(R"({"status":"OK"})");
                     } else if (scheduledFixture && requestLine.startsWith("GET /api/v4/posts/scheduled/team/")) {
                         ++scheduledListRequests;
                         body = QJsonDocument(QJsonObject{{QStringLiteral("team"), scheduledListRows}}).toJson(QJsonDocument::Compact);
@@ -469,6 +477,8 @@ public:
     int licenseRequests = 0;
     QList<QByteArray> reminderRequests, reminderCookies, scheduledCookies;
     QList<QJsonObject> reminderPayloads, scheduledCreates;
+    QList<QJsonObject> scheduledUpdates;
+    int scheduledDeletes = 0;
     QJsonArray scheduledListRows;
     int scheduledListRequests = 0;
     bool categoryFixture = false;
