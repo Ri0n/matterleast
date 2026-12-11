@@ -664,6 +664,7 @@ void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable)
         emitRangeChanges();
     }
 
+    reportPendingRequests();
     scheduleSync(core.hasSeek() ? RequestReason::Seek : RequestReason::Scroll);
 }
 
@@ -683,6 +684,7 @@ void LongListWidget::resolveSeekTarget(int index, quint64 generation)
 void LongListWidget::finishRangeRequest(int first, int last)
 {
     core.clearPendingRequest(first, last);
+    reportPendingRequests();
     emit rangeRequestFinished(first, last);
 
     if (core.shouldSyncAfterCompletion(visibleRange())) {
@@ -1360,6 +1362,7 @@ void LongListWidget::requestMissing(const Range& desired,
         const auto next = core.takeMissingRange(remaining);
         if (!next.isValid())
             break;
+        reportPendingRequests();
         emit rangeRequested(next.first, next.last, reason, generation);
         remaining.first = next.last + 1;
     }
@@ -1558,8 +1561,18 @@ void LongListWidget::clearSeek()
     seekTimer.stop();
 }
 
+void LongListWidget::reportPendingRequests()
+{
+    const bool pending = core.hasPendingRequests();
+    if (reportedPendingRequests != pending) {
+        reportedPendingRequests = pending;
+        emit pendingRequestsChanged();
+    }
+}
+
 void LongListWidget::emitRangeChanges(VisibilityChangeReason reason)
 {
+    reportPendingRequests();
     const Range visible = visibleRange();
     if (visible != lastVisibleRange) {
         lastVisibleRange = visible;
