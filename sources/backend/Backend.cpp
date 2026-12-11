@@ -1007,7 +1007,8 @@ void Backend::updateUserPreferences(const BackendUserPreferences& preferences, P
 
     httpConnector.put(request, jsonArr, HttpResponseCallback(
         [this, callback = std::move(callback)](const QJsonDocument&, const QNetworkReply& reply) {
-            const bool ok = reply.error() == QNetworkReply::NoError;
+            const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const bool ok = reply.error() == QNetworkReply::NoError && status >= 200 && status < 300;
             if (ok)
                 ++_preferenceRevision;
             if (callback)
@@ -1032,7 +1033,8 @@ void Backend::deleteUserPreferences(const BackendUserPreferences& preferences, P
 
     httpConnector.post(request, jsonArr, HttpResponseCallback(
         [this, callback = std::move(callback)](const QJsonDocument&, const QNetworkReply& reply) {
-            const bool ok = reply.error() == QNetworkReply::NoError;
+            const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const bool ok = reply.error() == QNetworkReply::NoError && status >= 200 && status < 300;
             if (ok)
                 ++_preferenceRevision;
             if (callback)

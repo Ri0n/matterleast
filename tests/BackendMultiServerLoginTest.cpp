@@ -621,9 +621,13 @@ private slots:
 
         // Reject deletion once; retain the tombstone even across serialization
         // and a stale server snapshot. Retry on successful refresh.
+        int rejectedWrites = 0;
+        connect(second->backend(), &Backend::onNetworkError, this,
+                [&](uint32_t, const QString&) { ++rejectedWrites; });
         server.rejectBookmarkWrites = true;
         QVERIFY(second->removeSavedSearch(key));
         QTRY_COMPARE(server.preferenceDeleteWrites.size(), 1);
+        QTRY_VERIFY(rejectedWrites > 0);
         QVERIFY(second->savedSearches().isEmpty());
         QVERIFY(second->record()->pendingSavedSearches.value(key).isNull());
         const auto persisted = WorkspaceLayout::fromJson(mobile.layout().toJson());
