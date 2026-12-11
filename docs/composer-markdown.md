@@ -26,7 +26,7 @@ The toolbar inserts these Markdown primitives:
 - link: `[label](https://...)`
 - image: starts the normal Mattermost attachment upload immediately and inserts an inline Markdown image reference tied to that attachment
 
-Conventional shortcuts are handled at the editor layer where practical: `Ctrl/Cmd+B`, `Ctrl/Cmd+I`, `Ctrl/Cmd+K`, and `Ctrl/Cmd+Shift+X`. Completion-popup navigation keeps priority over ordinary editor navigation.
+The desktop editor handles `Ctrl/Cmd+B` (bold), `Ctrl/Cmd+I` (italic), `Ctrl/Cmd+K` (link), `Ctrl/Cmd+Shift+X` (strike), `Ctrl/Cmd+Alt+C` (inline code), and `Ctrl/Cmd+Shift+C` (fenced code block). The last two have distinct toolbar tooltips. The same shortcut matcher reserves these chords and toolbar visibility shortcuts at Qt's ShortcutOverride stage, then applies them once on KeyPress; it does not reserve ordinary Copy or unrelated window navigation shortcuts. Completion-popup behavior retains priority over formatting and ordinary editor navigation. Regression tests cover selected single/multiline text, undo, a competing window shortcut and ordinary Copy.
 
 In floating mode the toolbar is an overlay attached to `ChatArea`, not a row in `composerInputLayout`.
 It appears immediately above the footer only when the editor has focus AND

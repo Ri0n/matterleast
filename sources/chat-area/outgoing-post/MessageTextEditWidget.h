@@ -56,6 +56,7 @@ signals:
     void formattingToolbarVisibilityChanged(bool visible);
 
 protected:
+    bool event(QEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
     void focusInEvent(QFocusEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;

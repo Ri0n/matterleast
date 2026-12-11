@@ -24,6 +24,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFocusEvent>
+#include <QEvent>
 #include <QFormLayout>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -55,13 +56,39 @@ using ComposerMarkdown::MarkdownLinkMatch;
 using ComposerMarkdown::markdownLinkAt;
 using ComposerMarkdown::escapedMarkdownLinkLabel;
 
-bool hasPrimaryModifier(Qt::KeyboardModifiers modifiers)
+enum class ComposerShortcut {
+    None, ShowToolbar, HideToolbar, Bold, Italic, Strike,
+    InlineCode, CodeBlock, Link
+};
+
+ComposerShortcut composerShortcut(const QKeyEvent& event, bool completionVisible)
 {
-#ifdef Q_OS_MACOS
-    return modifiers.testFlag(Qt::MetaModifier);
-#else
-    return modifiers.testFlag(Qt::ControlModifier);
-#endif
+    // Qt maps ControlModifier to Command on macOS by default.
+    const auto modifiers = event.modifiers();
+    if (modifiers == Qt::ControlModifier) {
+        if (event.key() == Qt::Key_Up)
+            return ComposerShortcut::ShowToolbar;
+        if (event.key() == Qt::Key_Down)
+            return ComposerShortcut::HideToolbar;
+    }
+    if (completionVisible)
+        return ComposerShortcut::None;
+    if (event.matches(QKeySequence::Bold))
+        return ComposerShortcut::Bold;
+    if (event.matches(QKeySequence::Italic))
+        return ComposerShortcut::Italic;
+    if (modifiers == (Qt::ControlModifier | Qt::AltModifier)
+        && event.key() == Qt::Key_C)
+        return ComposerShortcut::InlineCode;
+    if (modifiers == (Qt::ControlModifier | Qt::ShiftModifier)) {
+        if (event.key() == Qt::Key_C)
+            return ComposerShortcut::CodeBlock;
+        if (event.key() == Qt::Key_X)
+            return ComposerShortcut::Strike;
+    }
+    if (modifiers == Qt::ControlModifier && event.key() == Qt::Key_K)
+        return ComposerShortcut::Link;
+    return ComposerShortcut::None;
 }
 
 QString normalizedHttpUrl(const QString& text)
@@ -578,72 +605,52 @@ void MessageTextEditWidget::focusOutEvent(QFocusEvent* event)
     InteractiveTextEdit::focusOutEvent(event);
 }
 
+bool MessageTextEditWidget::event(QEvent* event)
+{
+    if (event && event->type() == QEvent::ShortcutOverride) {
+        const auto* key = static_cast<QKeyEvent*>(event);
+        if (composerShortcut(*key, completionPopupVisible()) != ComposerShortcut::None) {
+            // Reserve only composer-owned chords while this editor has focus.
+            // The actual edit is performed exactly once in keyPressEvent.
+            event->accept();
+            return true;
+        }
+    }
+    return InteractiveTextEdit::event(event);
+}
+
 void MessageTextEditWidget::keyPressEvent(QKeyEvent* event)
 {
-    if (!event) {
+    if (!event)
+        return;
+
+    const bool completionVisible = completionPopupVisible();
+    switch (composerShortcut(*event, completionVisible)) {
+    case ComposerShortcut::ShowToolbar: setFormattingToolbarPreferredVisible(true); break;
+    case ComposerShortcut::HideToolbar: setFormattingToolbarPreferredVisible(false); break;
+    case ComposerShortcut::Bold: toggleBold(); break;
+    case ComposerShortcut::Italic: toggleItalic(); break;
+    case ComposerShortcut::Strike: toggleStrikeOut(); break;
+    case ComposerShortcut::InlineCode: toggleInlineCode(); break;
+    case ComposerShortcut::CodeBlock: toggleCodeBlock(); break;
+    case ComposerShortcut::Link: insertLink(); break;
+    case ComposerShortcut::None:
+        if (!completionVisible) {
+            switch (event->key()) {
+            case Qt::Key_Up:
+                emit upArrowPressed();
+                break;
+            case Qt::Key_Escape:
+                emit escapePressed();
+                break;
+            default:
+                break;
+            }
+        }
+        InteractiveTextEdit::keyPressEvent(event);
         return;
     }
-
-    const Qt::KeyboardModifiers modifiers = event->modifiers();
-    const bool primaryOnly = hasPrimaryModifier(modifiers)
-        && !modifiers.testFlag(Qt::ShiftModifier)
-        && !modifiers.testFlag(Qt::AltModifier);
-    if (primaryOnly && event->key() == Qt::Key_Up) {
-        setFormattingToolbarPreferredVisible(true);
-        event->accept();
-        return;
-    }
-    if (primaryOnly && event->key() == Qt::Key_Down) {
-        setFormattingToolbarPreferredVisible(false);
-        event->accept();
-        return;
-    }
-
-    if (!completionPopupVisible()) {
-        if (event->matches(QKeySequence::Bold)) {
-            toggleBold();
-            event->accept();
-            return;
-        }
-        if (event->matches(QKeySequence::Italic)) {
-            toggleItalic();
-            event->accept();
-            return;
-        }
-        if (modifiers == (Qt::ControlModifier | Qt::AltModifier)
-            && event->key() == Qt::Key_C) {
-            toggleInlineCode();
-            event->accept();
-            return;
-        }
-        if (hasPrimaryModifier(modifiers)
-            && event->key() == Qt::Key_K
-            && !modifiers.testFlag(Qt::AltModifier)) {
-            insertLink();
-            event->accept();
-            return;
-        }
-        if (hasPrimaryModifier(modifiers)
-            && modifiers.testFlag(Qt::ShiftModifier)
-            && event->key() == Qt::Key_X) {
-            toggleStrikeOut();
-            event->accept();
-            return;
-        }
-
-        switch (event->key()) {
-        case Qt::Key_Up:
-            emit upArrowPressed();
-            break;
-        case Qt::Key_Escape:
-            emit escapePressed();
-            break;
-        default:
-            break;
-        }
-    }
-
-    InteractiveTextEdit::keyPressEvent(event);
+    event->accept();
 }
 
 void MessageTextEditWidget::resizeEvent(QResizeEvent* event)
