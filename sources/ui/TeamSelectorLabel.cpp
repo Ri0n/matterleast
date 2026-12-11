@@ -45,6 +45,13 @@ namespace {
 
 constexpr char ActiveTeamSetting[] = "sidebar/active_team_id";
 
+// The platform style paints the submenu arrow. Keep a visible gap even
+// with compact menu styles, without changing global QMenu metrics.
+QString accountSubmenuLabel(const QString& label)
+{
+    return label + QString(2, QChar(0x00a0));
+}
+
 QString teamLabel(const BackendTeam& team)
 {
     if (!team.display_name.trimmed().isEmpty()) {
@@ -314,7 +321,7 @@ QWidget* TeamSelectorLabel::createTeamToolbar(QWidget* parent, QWidget* leadingC
 
             const auto& joinedTeams = account->storage()->teams;
             if (joinedTeams.empty()) continue;
-            auto* accountTeams = channelTeams->addMenu(label);
+            auto* accountTeams = channelTeams->addMenu(accountSubmenuLabel(label));
             accountTeams->menuAction()->setProperty("accountId", accountId);
             std::vector<const BackendTeam*> ordered;
             ordered.reserve(joinedTeams.size());
@@ -902,7 +909,7 @@ void TeamSelectorLabel::showTeamMenu(const QPoint& position)
         if (!account || ids.isEmpty()) continue;
         const auto* record = account->record();
         const QString label = record && !record->name.isEmpty() ? record->name : accountId;
-        auto* sub = merged() ? menu->addMenu(label) : menu;
+        auto* sub = merged() ? menu->addMenu(accountSubmenuLabel(label)) : menu;
         auto* group = new QActionGroup(sub);
         group->setExclusive(true);
         for (const auto& id : ids) {
