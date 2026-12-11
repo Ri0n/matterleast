@@ -69,6 +69,8 @@ public:
     void ensureScheduledSummary();
     void updateScheduledPost(QJsonObject post, const QString& message, qint64 targetMillis, MutationCallback callback);
     void deleteScheduledPost(const QString& id, MutationCallback callback);
+    // success means the ordinary post was confirmed; error may warn that the schedule remains.
+    void sendScheduledPostNow(const QJsonObject& post, const QString& message, MutationCallback callback);
 
     static PostCreateService& instance(Backend& backend);
 
@@ -160,6 +162,7 @@ private:
     QSet<QString> activePolls_;
     bool scheduledAvailable_ = false;
     QSet<QString> activeSchedules_;
+    QSet<QString> scheduledImmediateAttempts_;
     quint64 scheduledAvailabilityGeneration_ = 0;
     QHash<QString, int> scheduledCounts_;
     quint64 scheduledSummaryGeneration_ = 0;
