@@ -35,7 +35,7 @@ void OutgoingPostCreator::createPoll()
         return;
     }
 
-    if (postToEdit) {
+    if (isEditingPost()) {
         QMessageBox::information(this, tr("Cannot create poll"),
                                  tr("Finish or cancel the current edit before creating a poll."));
         return;
