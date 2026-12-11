@@ -7,6 +7,7 @@
 #include "backend/types/BackendUser.h"
 #include "backend/types/BackendTeam.h"
 #include "navigation/MattermostUrlRouter.h"
+#include "chat-area/post/PostPermalinkService.h"
 
 namespace Mattermost::ConversationReference {
 
@@ -75,6 +76,15 @@ inline QString webUrl(Backend& backend, const BackendChannel& channel,
         base.chop(1);
     }
     return base.isEmpty() ? QString() : base + path;
+}
+
+// A thread is identified by its root post, not its parent conversation.
+// No team context or cached root post is required for its redirect link.
+inline QString destinationWebUrl(Backend& backend, const BackendChannel& channel,
+                                 const QString& preferredTeamId, const QString& rootId)
+{
+    return rootId.isEmpty() ? webUrl(backend, channel, preferredTeamId)
+                            : PostPermalinkService::redirectPermalink(backend, rootId);
 }
 
 /**

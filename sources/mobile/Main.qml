@@ -657,7 +657,7 @@ ApplicationWindow {
                     HeaderActionItem {
                         objectName: "copyConversationLinkAction"
                         icon.source: "qrc:/sidebar-icons/link.svg"
-                        text: qsTr("Copy link to chat")
+                        text: conversationMenu.thread ? qsTr("Copy link to thread") : qsTr("Copy link to chat")
                         enabled: !!conversationMenu.state.copyLink
                         onTriggered: window.controller.copyChannelLink()
                     }

@@ -63,6 +63,7 @@
 #include "channel-tree-dialogs/ViewChannelMembersListDialog.h"
 #include "log.h"
 #include "navigation/AppNavigationService.h"
+#include "navigation/ConversationReference.h"
 #include "post-collection/PostCollectionView.h"
 #include "ui/ConversationActionsMenu.h"
 #include "plugins/PluginManager.h"
@@ -408,9 +409,9 @@ void ChatArea::setupHeaderUi()
         QMenu menu(this);
         QAction* copyLinkAction = menu.addAction(
             IconUtils::symbolicIcon(QStringLiteral(":/icons/link")),
-            tr("Copy link to chat"));
-        const QString link = session() ? ConversationActionsMenu::channelWebUrl(
-            *session(), channel, teamContextId()) : QString();
+            isThread ? tr("Copy link to thread") : tr("Copy link to chat"));
+        const QString link = session() ? ConversationReference::destinationWebUrl(
+            *session(), channel, teamContextId(), root_id) : QString();
         copyLinkAction->setEnabled(!link.isEmpty());
         if (menu.exec(ui->titleLabel->mapToGlobal(pos)) == copyLinkAction
             && !link.isEmpty()) {
@@ -440,7 +441,7 @@ void ChatArea::rebuildHeaderActions()
     // Only this menu is rebuilt when its transport changes.
     if (session()) {
         ConversationActionsMenu::populate(*chatActionsMenu, account_,
-            channel.id, teamContextId(), this, isThread);
+            channel.id, teamContextId(), this, root_id);
     }
 
 #ifdef MATTERLEAST_ENABLE_AI
