@@ -58,6 +58,7 @@ struct BackendNewPollData;
 
 class AttachmentUploadService;
 class PostCreateService;
+class ReadReceiptService;
 
 class Backend: public QObject
 {
@@ -357,6 +358,7 @@ public:
     HTTPConnector& httpTransport() { return httpConnector; }
     AttachmentUploadService& attachmentUploads();
     PostCreateService& postCreator();
+    ReadReceiptService& readReceipts();
     NetworkSessionContext& networkSession() { return _networkSession; }
     const NetworkSessionContext& networkSession() const { return _networkSession; }
     const QString& serverDomain() const { return loginData.domain; }
@@ -506,6 +508,7 @@ private:
     Storage&                         storage;
     QPointer<AttachmentUploadService> _attachmentUploads;
     QPointer<PostCreateService>       _postCreator;
+    QPointer<ReadReceiptService>       _readReceipts;
     ServerDialogsMap				serverDialogsMap;
 
     HTTPConnector 					httpConnector;
