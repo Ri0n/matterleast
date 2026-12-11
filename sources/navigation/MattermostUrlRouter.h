@@ -4,6 +4,8 @@
 #include <QStringList>
 #include <QUrl>
 
+#include "backend/ChannelNamePolicy.h"
+
 namespace Mattermost {
 
 struct MattermostUrlRoute
@@ -29,7 +31,33 @@ public:
     static MattermostUrlRoute classify(const QUrl& url, const QUrl& serverUrl)
     {
         MattermostUrlRoute result;
-        if (!url.isValid() || !serverUrl.isValid() || serverUrl.host().isEmpty()
+        if (!url.isValid())
+            return result;
+
+        // Generated channel mentions are account-relative, even when the
+        // server is installed under a URL prefix or the account is offline.
+        if (url.host().isEmpty() && url.authority().isEmpty()
+            && !url.hasQuery() && !url.hasFragment()
+            && url.path().startsWith(QLatin1Char('/'))) {
+            const auto parts = url.path().mid(1).split(QLatin1Char('/'));
+            if (url.scheme() == QLatin1String("mattermost-channel")
+                && parts.size() == 1 && validChannelUrlName(parts.first())) {
+                result.kind = MattermostUrlRoute::Kind::Channel;
+                result.target = parts.first();
+                return result;
+            }
+            if (url.isRelative() && parts.size() == 3
+                && validChannelUrlName(parts.at(0))
+                && parts.at(1) == QLatin1String("channels")
+                && validChannelUrlName(parts.at(2))) {
+                result.kind = MattermostUrlRoute::Kind::Channel;
+                result.teamName = parts.at(0);
+                result.target = parts.at(2);
+                result.resolvedUrl = serverUrl.resolved(url);
+                return result;
+            }
+        }
+        if (!serverUrl.isValid() || serverUrl.host().isEmpty()
             || !isHttpScheme(serverUrl.scheme())) {
             return result;
         }

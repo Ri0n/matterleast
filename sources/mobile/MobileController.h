@@ -450,7 +450,7 @@ private:
     uint _unreadQueueCount = 0;
     bool _queueRefreshScheduled = false;
     struct NavigationTarget {
-        enum Kind { None, Post, Draft, Queue };
+        enum Kind { None, Post, Draft, Queue, Link };
         Kind kind = None;
         QString id;
         QString recoveredKey;

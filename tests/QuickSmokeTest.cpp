@@ -983,6 +983,18 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            // Account-relative links must actually reach Quick's presentation,
+            // even without a live transport and from a different conversation.
+            storage.confirmChannelMembership(QStringLiteral("sidebar-smoke-channel"));
+            controller.openChannel(QStringLiteral("smoke-one"));
+            controller.openMentionLink(QStringLiteral("smoke-one"), QStringLiteral("/sidebar-smoke/channels/sidebar-channel"));
+            if (controller.channelId() != QStringLiteral("sidebar-smoke-channel")
+                || !controller.historyBack() || controller.channelId() != QStringLiteral("smoke-one")) {
+                qWarning("Channel-link smoke: semantic navigation or Back failed");
+                app.exit(1);
+                return;
+            }
+            controller.back();
             storage.eraseTeam(QStringLiteral("sidebar-smoke-team"));
             controller.setQueueMode(1);
             auto* queue = window->findChild<QQuickItem*>(QStringLiteral("mobileQueuePage"));

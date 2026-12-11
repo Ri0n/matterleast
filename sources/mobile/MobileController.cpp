@@ -52,6 +52,7 @@
 #include "chat-area/ChannelPostSource.h"
 #include "navigation/ViewNavigationSession.h"
 #include "navigation/AppNavigationService.h"
+#include "navigation/MattermostUrlRouter.h"
 #include "navigation/HashtagLink.h"
 #include "navigation/ConversationReference.h"
 #include <QGuiApplication>
@@ -653,18 +654,26 @@ void MobileController::openMentionLink(const QString& channelId, const QString& 
     if (!channel || (_channel && _channel != channel)
         || (!_channel && _collection.mode() == MobileCollectionModel::None))
         return;
-    const QUrl url(link, QUrl::StrictMode);
-    // Shared linkifier emits the same relative channel route as desktop.
-    if (url.isValid() && url.isRelative() && url.host().isEmpty()
-        && !url.hasQuery() && !url.hasFragment() && channel->team) {
-        const QString prefix = QStringLiteral("/") + channel->team->name + QStringLiteral("/channels/");
-        const auto path = url.path();
-        if (path.startsWith(prefix)) {
-            const auto slug = path.mid(prefix.size());
-            if (validChannelUrlName(slug))
-                _account->navigation().openUrl(url);
-            return;
+    QUrl url(link, QUrl::StrictMode);
+    const auto route = MattermostUrlRouter::classify(url, QUrl(_account->storage()->serverEndpoint()));
+    if (route.kind == MattermostUrlRoute::Kind::Channel
+        || route.kind == MattermostUrlRoute::Kind::Post) {
+        if (route.kind == MattermostUrlRoute::Kind::Channel && route.teamName.isEmpty()
+            && _channel == channel && !channel->team) {
+            if (const auto* team = _account->storage()->getTeamById(_composerTeamContext))
+                url = QUrl(MattermostUrlRouter::conversationPath(route.kind, team->name, route.target));
         }
+        cancelPendingNavigation();
+        _pendingNavigation = {NavigationTarget::Link, {}, {}};
+        _account->navigation().openUrl(url);
+        return;
+    }
+    // Only ordinary HTTP(S) destinations can leave the app. Internal
+    // mentions and malformed or unsupported schemes never reach the OS.
+    if (url.isValid() && !url.host().isEmpty() && url.userInfo().isEmpty()
+        && (url.scheme() == QLatin1String("https") || url.scheme() == QLatin1String("http"))) {
+        QDesktopServices::openUrl(url);
+        return;
     }
     const auto value = url.path().mid(1);
     if (!url.isValid() || !url.host().isEmpty() || !url.path().startsWith(QLatin1Char('/'))
@@ -990,7 +999,8 @@ void MobileController::bindAccount(Account* account)
                     return;
                 const auto target = _pendingNavigation;
                 if (target.kind == NavigationTarget::None
-                    || target.id != (target.kind == NavigationTarget::Queue ? channel : post))
+                    || (target.kind != NavigationTarget::Link
+                        && target.id != (target.kind == NavigationTarget::Queue ? channel : post)))
                     return;
                 _pendingNavigation = {};
                 if (target.kind == NavigationTarget::Draft) {
@@ -1009,6 +1019,13 @@ void MobileController::bindAccount(Account* account)
                     return;
                 source->ensurePostIndex(post);
                 restoreViewportBookmark(anchor);
+            });
+        connect(&account->navigation(), &AppNavigationService::navigationFailed, _accountContext,
+            [this](const QString& reason) {
+                if (_pendingNavigation.kind == NavigationTarget::Link) {
+                    _pendingNavigation = {};
+                    setStatus(reason);
+                }
             });
         // Catalog synchronization and delayed keychain loading can emit
         // only draftsChanged(), without a per-conversation signal.
@@ -2625,6 +2642,7 @@ void MobileController::activateQueueEntry(const QString& account, const QString&
     const auto* modelEntry = _account->following().findEntry(channel, thread);
     if (!modelEntry && thread.isEmpty() && !unread) {
         cancelPendingNavigation();
+        _pendingNavigation = {NavigationTarget::Queue, channel, {}};
         _account->navigation().openChannel(channel);
         return;
     }

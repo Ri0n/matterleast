@@ -60,6 +60,7 @@ signals:
     void requestScheduledEdit(const QJsonObject& post);
     void externalUrlRequested(const QUrl& url);
     void hashtagSearchRequested(const QString& term);
+    void navigationFailed(const QString& reason);
 
     void channelRequested(const QString& channelId,
                           const QString& postId,

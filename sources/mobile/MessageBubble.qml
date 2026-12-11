@@ -39,10 +39,9 @@ Item {
     function activateLink(link) {
         if (link.startsWith("mattermost-hashtag:"))
             hashtagActivated(link)
-        else if (link.startsWith("mattermost-user:") || link.startsWith("mattermost-group:") || link.startsWith("/")) {
-            if (emojiController)
-                emojiController.openMentionLink(channelId, link)
-        } else
+        else if (emojiController)
+            emojiController.openMentionLink(channelId, link)
+        else
             MobileMarkdown.openLink(link)
     }
     signal fileActivated(var file)

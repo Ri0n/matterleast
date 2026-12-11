@@ -7,6 +7,7 @@
 #include <QTextDocument>
 
 #include "chat-area/post/UserMentionLinkifier.h"
+#include "navigation/MattermostUrlRouter.h"
 
 using namespace Mattermost;
 
@@ -16,8 +17,9 @@ class UserMentionLinkifierTest final : public QObject
 
 private slots:
     void channelReferenceLinksToTeamRoute();
-    void channelReferenceWithoutTeamRemainsPlain();
+    void channelReferenceWithoutTeamUsesSemanticRoute();
     void channelReferenceInCodeRemainsPlain();
+    void generatedChannelRoutesStayAccountRelative();
     void dottedUsernamesLinkImmediatelyWithoutTrailingPunctuation();
     void mentionFollowingExistingLinkIsNotSuppressed();
     void groupAndSpecialMentionsUseSuppliedPalette();
@@ -38,7 +40,7 @@ void UserMentionLinkifierTest::channelReferenceLinksToTeamRoute()
     QCOMPARE(link.charFormat().toolTip(), QStringLiteral("/acme/channels/roadmap"));
 }
 
-void UserMentionLinkifierTest::channelReferenceWithoutTeamRemainsPlain()
+void UserMentionLinkifierTest::channelReferenceWithoutTeamUsesSemanticRoute()
 {
     QTextDocument document;
     document.setPlainText(QStringLiteral("See ~roadmap"));
@@ -47,7 +49,23 @@ void UserMentionLinkifierTest::channelReferenceWithoutTeamRemainsPlain()
 
     const QTextCursor link = document.find(QStringLiteral("~roadmap"));
     QVERIFY(!link.isNull());
-    QVERIFY(!link.charFormat().isAnchor());
+    QVERIFY(link.charFormat().isAnchor());
+    QCOMPARE(link.charFormat().anchorHref(), QStringLiteral("mattermost-channel:///roadmap"));
+}
+
+void UserMentionLinkifierTest::generatedChannelRoutesStayAccountRelative()
+{
+    using Kind = MattermostUrlRoute::Kind;
+    const QUrl prefixed(QStringLiteral("https://example.test/chat"));
+    const auto qualified = MattermostUrlRouter::classify(QUrl(QStringLiteral("/acme/channels/roadmap")), prefixed);
+    QCOMPARE(int(qualified.kind), int(Kind::Channel));
+    QCOMPARE(qualified.teamName, QStringLiteral("acme"));
+    const auto unqualified = MattermostUrlRouter::classify(QUrl(QStringLiteral("mattermost-channel:///roadmap")), QUrl());
+    QCOMPARE(int(unqualified.kind), int(Kind::Channel));
+    QVERIFY(unqualified.teamName.isEmpty());
+    QCOMPARE(unqualified.target, QStringLiteral("roadmap"));
+    QCOMPARE(int(MattermostUrlRouter::classify(QUrl(QStringLiteral("https://other.test/chat/acme/channels/roadmap")), prefixed).kind), int(Kind::External));
+    QCOMPARE(int(MattermostUrlRouter::classify(QUrl(QStringLiteral("mattermost-channel://other.test/roadmap")), prefixed).kind), int(Kind::External));
 }
 
 void UserMentionLinkifierTest::channelReferenceInCodeRemainsPlain()
