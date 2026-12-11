@@ -1082,13 +1082,7 @@ void PostWidget::setHovered(bool hovered, bool immediate)
         animateHoverActions(false);
     }
 
-    if (continuationTime_) {
-        continuationTime_->setVisible(
-            hovered_ && authorRunContinuation_ && !wholeMessageSelectionMode_);
-        if (continuationTime_->isVisible()) {
-            continuationTime_->raise();
-        }
-    }
+    updateContinuationChrome(hovered_ && !wholeMessageSelectionMode_);
 }
 
 void PostWidget::applyChatTheme(const QString& theme)
@@ -1270,9 +1264,7 @@ void PostWidget::setAuthorRunContinuation(bool continuation)
 {
     requestedAuthorRunContinuation_ = continuation;
     // An edited message needs its own header for the persistent edit marker.
-    continuation = continuation && !bubbleTheme_ && !post.edit_at && post.priority.isEmpty()
-        && !(presentationMode_ == PresentationMode::Interactive && post.isOwnPost()
-             && ReadReceiptService::eligible(post));
+    continuation = continuation && !bubbleTheme_ && !post.edit_at && post.priority.isEmpty();
     if (authorRunContinuation_ == continuation) {
         return;
     }
@@ -1317,10 +1309,8 @@ void PostWidget::setAuthorRunContinuation(bool continuation)
         updateAuthorAvatar();
     }
 
-    if (continuationTime_) {
-        continuationTime_->setVisible(
-            continuation && hovered_ && !wholeMessageSelectionMode_);
-    }
+    updateReceiptIndicator();
+    updateContinuationChrome(hovered_ && !wholeMessageSelectionMode_);
 
     positionHoverActions();
     ui->horizontalLayout_2->invalidate();
@@ -1438,12 +1428,7 @@ void PostWidget::animateHoverActions(bool visible, bool immediate)
         && !wholeMessageSelectionMode_ && !post.isDeleted;
     hoverActionsWanted_ = visible;
 
-    if (continuationTime_) {
-        continuationTime_->setVisible(visible && authorRunContinuation_);
-        if (continuationTime_->isVisible()) {
-            continuationTime_->raise();
-        }
-    }
+    updateContinuationChrome(visible);
 
     if (auto* list = postListWidget()) {
         list->showPostHoverActions(*this, visible, immediate);
@@ -1505,8 +1490,10 @@ void PostWidget::updateTimestampPresentation()
         continuationTime_->setText(
             PostTimestampPresentation::absoluteTime(timestamp, locale));
         continuationTime_->setToolTip(fullTimestamp);
-        continuationTime_->setFixedWidth(48);
+        updateContinuationChrome(hoverActionsWanted_);
     }
+    if (receiptIndicator_)
+        updateReceiptIndicator();
 }
 
 void PostWidget::updateEditedIndicator()
@@ -1573,6 +1560,7 @@ void PostWidget::updateReceiptIndicator()
     if (presentationMode_ != PresentationMode::Interactive || !post.isOwnPost()
         || !ReadReceiptService::eligible(post)) {
         if (receiptIndicator_) receiptIndicator_->hide();
+        updateContinuationChrome(hoverActionsWanted_);
         return;
     }
     if (!receiptIndicator_) {
@@ -1581,6 +1569,16 @@ void PostWidget::updateReceiptIndicator()
         receiptIndicator_->setTextFormat(Qt::PlainText);
         ui->horizontalLayout->insertWidget(ui->horizontalLayout->indexOf(ui->time) + 1,
                                           receiptIndicator_, 0, Qt::AlignVCenter);
+    }
+    // Like the pending spinner, a continuation marker must not keep the
+    // collapsed author header alive. Use the already reserved avatar gutter.
+    if (authorRunContinuation_ && receiptIndicator_->parentWidget() != this) {
+        ui->horizontalLayout->removeWidget(receiptIndicator_);
+        receiptIndicator_->setParent(this);
+    } else if (!authorRunContinuation_ && receiptIndicator_->parentWidget() == this) {
+        receiptIndicator_->setParent(ui->postBody);
+        ui->horizontalLayout->insertWidget(ui->horizontalLayout->indexOf(ui->time) + 1,
+                                           receiptIndicator_, 0, Qt::AlignVCenter);
     }
     auto* transport = session();
     const auto state = transport ? transport->readReceipts().status(post) : 1;
@@ -1591,7 +1589,8 @@ void PostWidget::updateReceiptIndicator()
         : state == 2 ? tr("Conversation viewed by recipient") : tr("Accepted by server");
     receiptIndicator_->setText(state == 2 ? QStringLiteral("✓✓") : QStringLiteral("✓"));
     receiptIndicator_->setFont(ui->time->font());
-    receiptIndicator_->setToolTip(description);
+    receiptIndicator_->setToolTip(authorRunContinuation_
+        ? ui->time->toolTip() + QLatin1Char('\n') + description : description);
     receiptIndicator_->setAccessibleName(description);
     auto colors = ui->time->palette();
     if (state == 2)
@@ -1599,6 +1598,33 @@ void PostWidget::updateReceiptIndicator()
     receiptIndicator_->setPalette(colors);
     receiptIndicator_->setFixedWidth(QFontMetrics(receiptIndicator_->font()).horizontalAdvance(QStringLiteral("✓✓")) + 2);
     receiptIndicator_->show();
+    updateContinuationChrome(hoverActionsWanted_);
+}
+
+void PostWidget::updateContinuationChrome(bool showTime)
+{
+    if (!continuationTime_) return;
+    const int top = dayBoundaryWidget_ && !dayBoundaryWidget_->isHidden()
+        ? dayBoundaryWidget_->sizeHint().height() : 0;
+    const int gutter = ui->authorAvatar->width();
+    int clockWidth = gutter;
+    if (authorRunContinuation_ && receiptIndicator_ && !receiptIndicator_->isHidden()
+        && receiptIndicator_->parentWidget() == this) {
+        const int width = receiptIndicator_->width();
+        clockWidth = qMax(0, gutter - width - 2);
+        receiptIndicator_->adjustSize();
+        receiptIndicator_->move(normalRowMargins_.left() + gutter - width, top);
+        receiptIndicator_->raise();
+    }
+    continuationTime_->setFixedWidth(clockWidth);
+    continuationTime_->move(normalRowMargins_.left(), top);
+    // Some locale clocks do not fit next to the persistent receipt. In that
+    // case its tooltip exposes the complete time without covering message text.
+    const bool fits = QFontMetrics(continuationTime_->font())
+        .horizontalAdvance(continuationTime_->text()) <= clockWidth;
+    continuationTime_->setVisible(showTime && authorRunContinuation_
+        && !wholeMessageSelectionMode_ && fits);
+    if (!continuationTime_->isHidden()) continuationTime_->raise();
 }
 
 void PostWidget::updateTimestampPalette()
@@ -1688,9 +1714,7 @@ void PostWidget::positionHoverActions()
     // itself. Anchor floating actions to the actual message, below the date.
     const int contentTop = dayBoundaryWidget_ && !dayBoundaryWidget_->isHidden()
         ? dayBoundaryWidget_->sizeHint().height() : 0;
-    if (continuationTime_) {
-        continuationTime_->move(normalRowMargins_.left(), contentTop);
-    }
+    updateContinuationChrome(hoverActionsWanted_);
 
     if (_pendingIndicatorOverlay && pendingDeliveryIndicator_) {
         // Overlay geometry does not participate in the continuation's
