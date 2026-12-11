@@ -319,6 +319,10 @@ void MattermostApplication::start()
             mainWindow->showStartupError(tr("The previous session could not be "
                 "migrated. Original settings were preserved."));
     });
+    connect(&runtime.startup(), &ApplicationStartup::firstAccountRequired, this, [this] {
+        if (runtime.accounts().empty() && !loginDialog)
+            openLoginWindow();
+    });
     connect(&runtime.startup(), &ApplicationStartup::activeBackendReady, this,
             [this] { mainWindow->showChannelsSidebar(); });
     runtime.startup().start();

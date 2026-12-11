@@ -262,9 +262,9 @@ public:
         QIcon icon;
         using namespace Mattermost;
         if (name == QLatin1String("group"))
-            icon = ChannelIcons::conversation(BackendChannel::groupChannel, false);
+            icon = ChannelIcons::conversation(BackendChannel::groupChannel);
         else if (name == QLatin1String("private"))
-            icon = ChannelIcons::conversation(BackendChannel::privateChannel, false);
+            icon = ChannelIcons::conversation(BackendChannel::privateChannel);
         else if (name == QLatin1String("member"))
             icon = ChannelIcons::member();
         else if (name == QLatin1String("thread"))

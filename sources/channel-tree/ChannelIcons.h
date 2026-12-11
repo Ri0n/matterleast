@@ -91,39 +91,55 @@ inline QIcon privateChannel()
     return QIcon(pixmap);
 }
 
-inline QIcon groupConversation(bool useTheme = true)
+inline QIcon groupConversation()
 {
-    if (useTheme) {
-        const QIcon themed = QIcon::fromTheme(QStringLiteral("system-users"));
-        if (!themed.isNull())
-            return themed;
+    // Use the same wire-style glyph on every platform. Desktop icon themes
+    // may supply a colored badge for system-users instead of a symbolic icon.
+    const QColor color = QGuiApplication::palette().color(QPalette::Text);
+    QIcon icon;
+    for (const int edge : {16, 24, 32, 48, 64}) {
+        QPixmap pixmap(edge, edge);
+        pixmap.fill(Qt::transparent);
+        {
+            QPainter painter(&pixmap);
+            painter.setRenderHint(QPainter::Antialiasing, true);
+            painter.scale(edge / 24.0, edge / 24.0);
+            painter.setPen(QPen(color, 1.65, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter.setBrush(Qt::NoBrush);
+
+            // Rear member: exposed head and shoulder contours only.
+            painter.drawEllipse(QRectF(14.0, 4.0, 5.5, 5.5));
+            QPainterPath rear;
+            rear.moveTo(15.8, 12.1);
+            rear.cubicTo(19.0, 11.5, 21.0, 14.1, 21.0, 17.3);
+            rear.lineTo(21.0, 18.4);
+            rear.lineTo(17.6, 18.4);
+            painter.drawPath(rear);
+
+            // Foreground member remains distinct at sidebar icon sizes.
+            painter.drawEllipse(QRectF(5.0, 3.6, 7.0, 7.0));
+            QPainterPath front;
+            front.moveTo(2.8, 20.0);
+            front.lineTo(2.8, 18.1);
+            front.cubicTo(2.8, 14.7, 5.2, 13.0, 8.5, 13.0);
+            front.cubicTo(11.8, 13.0, 14.2, 14.7, 14.2, 18.1);
+            front.lineTo(14.2, 20.0);
+            front.closeSubpath();
+            painter.drawPath(front);
+        }
+        icon.addPixmap(pixmap);
     }
-
-    QPixmap pixmap(24, 24);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing, true);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(QGuiApplication::palette().color(QPalette::Text));
-
-    painter.drawEllipse(QRectF(4.0, 4.0, 7.0, 7.0));
-    painter.drawEllipse(QRectF(13.0, 5.0, 6.0, 6.0));
-
-    QPainterPath body;
-    body.addRoundedRect(QRectF(2.5, 12.0, 10.5, 7.0), 3.5, 3.5);
-    body.addRoundedRect(QRectF(11.5, 13.0, 10.0, 6.0), 3.0, 3.0);
-    painter.drawPath(body);
-    return QIcon(pixmap);
+    return icon;
 }
 
 // All channel collections must use the same semantic icons, regardless of
 // which sidebar tab renders them. Only DM rows use profile avatars.
-inline QIcon conversation(int channelType, bool useTheme = true)
+inline QIcon conversation(int channelType)
 {
     switch (channelType) {
     case BackendChannel::publicChannel:
     case BackendChannel::groupChannel:
-        return groupConversation(useTheme);
+        return groupConversation();
     case BackendChannel::privateChannel:
         return privateChannel();
     case BackendChannel::directChannel:

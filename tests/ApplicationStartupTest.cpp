@@ -116,7 +116,9 @@ private slots:
         QSignalSpy loaded(&startup, &ApplicationStartup::catalogLoaded);
         QSignalSpy failed(&startup, &ApplicationStartup::migrationFailed);
         QSignalSpy ready(&startup, &ApplicationStartup::activeBackendReady);
+        QSignalSpy first(&startup, &ApplicationStartup::firstAccountRequired);
         startup.start();
+        QCOMPARE(first.count(), 0);
         QCOMPARE(loaded.count(), 1);
         QCOMPARE(loaded.first().first().toBool(), false);
         QCOMPARE(failed.count(), 0);
@@ -141,7 +143,14 @@ private slots:
         });
         QSignalSpy failed(&startup, &ApplicationStartup::migrationFailed);
         QSignalSpy ready(&startup, &ApplicationStartup::activeBackendReady);
+        QSignalSpy first(&startup, &ApplicationStartup::firstAccountRequired);
+        connect(&startup, &ApplicationStartup::firstAccountRequired, this, [&] {
+            QCOMPARE(calls, 1);
+            QCOMPARE(options->value<int>(QStringLiteral("migrations/version")),
+                     MigrationManager::LatestVersion);
+        });
         startup.start();
+        QCOMPARE(first.count(), 1);
         QCOMPARE(calls, 1);
         QCOMPARE(options->value<int>(QStringLiteral("migrations/version")),
                  MigrationManager::LatestVersion);
@@ -149,6 +158,7 @@ private slots:
         QCOMPARE(ready.count(), 0);
         startup.start();
         QCOMPARE(calls, 1);
+        QCOMPARE(first.count(), 1);
     }
 
     void unsupportedVersionDoesNotRestore()
@@ -169,7 +179,9 @@ private slots:
             events.append(QStringLiteral("unsupported"));
         });
         QSignalSpy ready(&startup, &ApplicationStartup::activeBackendReady);
+        QSignalSpy first(&startup, &ApplicationStartup::firstAccountRequired);
         startup.start();
+        QCOMPARE(first.count(), 0);
         QCOMPARE(events, QStringList({QStringLiteral("catalog"), QStringLiteral("unsupported")}));
         QCOMPARE(ready.count(), 0);
         QCOMPARE(options->value<int>(QStringLiteral("migrations/version")),
@@ -219,7 +231,9 @@ private slots:
         });
         QSignalSpy ready(&startup, &ApplicationStartup::activeBackendReady);
         QSignalSpy failed(&startup, &ApplicationStartup::migrationFailed);
+        QSignalSpy first(&startup, &ApplicationStartup::firstAccountRequired);
         startup.start();
+        QCOMPARE(first.count(), 0);
         QVERIFY(!accounts.empty());
         QCOMPARE(accounts.selectedAccountId(), QStringLiteral("account"));
         QVERIFY(!accounts.activeBackend());

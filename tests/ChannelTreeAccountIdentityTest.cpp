@@ -2,6 +2,10 @@
 
 
 #include "channel-tree/ChannelTree.h"
+#include "channel-tree/ChannelIcons.h"
+#include <QApplication>
+#include <QImage>
+#include <QScopeGuard>
 #include "channel-tree/ChannelItemDelegate.h"
 #include "backend/Backend.h"
 #include "AccountTestSession.h"
@@ -37,6 +41,36 @@ class ChannelTreeAccountIdentityTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void publicAndGroupIconsUsePaletteNotSystemTheme()
+    {
+        const auto old = QApplication::palette();
+        const auto restore = qScopeGuard([&] { QApplication::setPalette(old); });
+        for (const QColor foreground : {QColor("#202020"), QColor("#eeeeee")}) {
+            auto palette = old;
+            palette.setColor(QPalette::Text, foreground);
+            QApplication::setPalette(palette);
+            const auto group = ChannelIcons::conversation(BackendChannel::groupChannel);
+            const auto channel = ChannelIcons::conversation(BackendChannel::publicChannel);
+            const auto image = group.pixmap(24, 24).toImage();
+            QVERIFY(!image.isNull());
+            QCOMPARE(image, channel.pixmap(24, 24).toImage());
+            int ink = 0;
+            for (int y = 0; y < image.height(); ++y) {
+                for (int x = 0; x < image.width(); ++x) {
+                    const auto pixel = image.pixelColor(x, y);
+                    if (pixel.alpha() < 200)
+                        continue;
+                    ++ink;
+                    QVERIFY(qAbs(pixel.red() - foreground.red()) <= 2);
+                    QVERIFY(qAbs(pixel.green() - foreground.green()) <= 2);
+                    QVERIFY(qAbs(pixel.blue() - foreground.blue()) <= 2);
+                }
+            }
+            QVERIFY(ink > 10);
+            QCOMPARE(image.pixelColor(0, 0).alpha(), 0);
+        }
+    }
+
     void categoryDelegatePreservesAccountForMenuAndAction()
     {
         ChannelTree tree;
