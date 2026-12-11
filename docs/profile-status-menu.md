@@ -90,8 +90,9 @@ account name is hidden; ordinary availability remains on the avatar badge.
 When custom status has an emoji and no non-whitespace message, the emoji is
 rendered at **three times its standard size**. Unicode glyphs use the scaled
 emoji font; custom emoji images use a 48px extent rather than the regular
-16px reaction-size presentation. Mixed emoji + message and text-only statuses
-retain the original font and icon size. Changes in custom status always reset
+16px reaction-size presentation. Mixed emoji + message statuses scale only the emoji by 1.5 (normally 24px
+for images); the accompanying text and text-only statuses retain the original
+font size. Changes in custom status always reset
 from the label's original font so switching statuses never compounds scaling.
 
 ## Android profile status row

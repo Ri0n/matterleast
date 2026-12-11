@@ -122,10 +122,18 @@ void MainWindow::refreshProfileHeader()
     if (icon.contains(QStringLiteral("<img"), Qt::CaseInsensitive)) {
         icon = EmojiPresentation::normalizeHtml(
             icon, _defaultProfileStatusFont,
-            emojiOnly ? EmojiPresentation::Mode::StatusJumbo : EmojiPresentation::Mode::Reaction,
+            emojiOnly ? EmojiPresentation::Mode::StatusJumbo : EmojiPresentation::Mode::StatusInline,
             registry);
     } else {
         icon = icon.toHtmlEscaped();
+        if (!emojiOnly && presentation) {
+            const QFont font = EmojiPresentation::fontForMode(
+                _defaultProfileStatusFont, EmojiPresentation::Mode::StatusInline);
+            const QString size = font.pointSizeF() > 0
+                ? QString::number(font.pointSizeF()) + QStringLiteral("pt")
+                : QString::number(font.pixelSize()) + QStringLiteral("px");
+            icon = QStringLiteral("<span style=\"font-size:%1;\">%2</span>").arg(size, icon);
+        }
     }
     const QString message = custom.text.isEmpty()
         ? QString() : QStringLiteral(" ") + custom.text.toHtmlEscaped();
