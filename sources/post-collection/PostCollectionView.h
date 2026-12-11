@@ -16,7 +16,6 @@
 class QAbstractButton;
 class QComboBox;
 class QLabel;
-class QToolButton;
 
 namespace Mattermost {
 
@@ -116,7 +115,7 @@ private:
     InteractiveTextEdit* searchEdit = nullptr;
     QComboBox* scopeCombo = nullptr;
     ThemeIconButton* searchAction = nullptr;
-    QToolButton* favoriteSearchAction = nullptr;
+    ThemeIconButton* favoriteSearchAction = nullptr;
     BackendChannel* pinnedChannel = nullptr;
 
     QLabel* _titleLabel = nullptr;

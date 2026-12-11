@@ -59,19 +59,17 @@ class SearchTextEdit final : public InteractiveTextEdit
 {
 public:
     explicit SearchTextEdit(QWidget* parent)
-        : InteractiveTextEdit(parent), _favorite(new QToolButton(this))
+        : InteractiveTextEdit(parent), _favorite(new ThemeIconButton(this))
     {
-        _favorite->setAutoRaise(true);
-        _favorite->setCursor(Qt::PointingHandCursor);
         _favorite->setFocusPolicy(Qt::TabFocus);
-        QFont starFont = _favorite->font();
-        starFont.setPixelSize(22);
-        _favorite->setFont(starFont);
-        _favorite->setStyleSheet(QStringLiteral("QToolButton { border: none; background: transparent; padding: 0; }"));
+        // A symbolic glyph has a centered optical box independent of the
+        // fallback font's star baseline and ascent/descent.
+        _favorite->setIconSize(QSize(20, 20));
+        _favorite->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/star-outline"));
         setViewportMargins(0, 0, ActionWidth, 0);
     }
 
-    QToolButton* favoriteButton() const { return _favorite; }
+    ThemeIconButton* favoriteButton() const { return _favorite; }
 
 protected:
     void resizeEvent(QResizeEvent* event) override
@@ -83,7 +81,7 @@ protected:
 
 private:
     static constexpr int ActionWidth = 28;
-    QToolButton* _favorite;
+    ThemeIconButton* _favorite;
 };
 
 // Reuse the same virtualized post renderer as Saved and Search. The
@@ -534,7 +532,7 @@ void PostCollectionView::buildUi()
         auto* formAction = new QWidgetAction(favoriteMenu);
         formAction->setDefaultWidget(favoriteForm);
         favoriteMenu->addAction(formAction);
-        connect(favoriteSearchAction, &QToolButton::clicked, this, [this, favoriteMenu] {
+        connect(favoriteSearchAction, &QPushButton::clicked, this, [this, favoriteMenu] {
             favoriteMenu->popup(favoriteSearchAction->mapToGlobal(
                 QPoint(favoriteSearchAction->width() - favoriteMenu->sizeHint().width(),
                        favoriteSearchAction->height())));
@@ -1035,7 +1033,9 @@ void PostCollectionView::updateSearchFavorite()
                 saved = true;
                 break;
             }
-    favoriteSearchAction->setText(saved ? QStringLiteral("★") : QStringLiteral("☆"));
+    favoriteSearchAction->setProperty(ThemeIconResourceProperty,
+        saved ? QStringLiteral(":/icons/star-filled") : QStringLiteral(":/icons/star-outline"));
+    favoriteSearchAction->update();
     favoriteSearchAction->setEnabled(_account && !terms.isEmpty());
 }
 

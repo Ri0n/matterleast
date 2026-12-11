@@ -88,3 +88,5 @@
 - [x] Use the existing palette-aware sidebar delegate and action-button rendering for saved search and submit magnifiers; Quick submit uses a live theme tint. Record the reusable icon rules in AGENTS.md and test light/dark and selected colors. CI pending.
 
 - [x] Optically balance saved-search sidebar magnifiers at 20px inside the unchanged icon slot; enlarge the embedded star and simplify both bookmark forms to Edit bookmark / Name / Save / Delete, with compact action rows. Fix the Qt 5 CI range-loop-copy warning in the icon regression. CI pending.
+
+- [x] Center the desktop bookmark star using outline/filled SVG masks rendered by ThemeIconButton instead of font-dependent star glyph metrics; keep the editor inset and popup unchanged. CI and visual confirmation pending.

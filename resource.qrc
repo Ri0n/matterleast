@@ -15,6 +15,8 @@
         <file alias="heart-outline">img/heart-outline.svg</file>
         <file alias="heart-filled">img/heart-filled.svg</file>
         <file alias="search">img/search.svg</file>
+        <file alias="star-outline">img/star-outline.svg</file>
+        <file alias="star-filled">img/star-filled.svg</file>
         <file alias="add">img/add.svg</file>
         <file alias="bookmark">img/bookmark.svg</file>
         <file alias="jump">img/jump.svg</file>

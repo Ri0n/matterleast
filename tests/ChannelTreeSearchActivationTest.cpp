@@ -3,7 +3,8 @@
 #include <QItemSelectionModel>
 #include <QJsonObject>
 #include <QStackedWidget>
-#include <QToolButton>
+#include <QPushButton>
+#include "ui/ThemeIconWidgets.h"
 #include <QTextEdit>
 #include "post-collection/PostCollectionView.h"
 
@@ -32,7 +33,7 @@ private slots:
         view.resize(640, 480);
         view.show();
         auto* editor = view.findChild<QTextEdit*>(QStringLiteral("messageSearchEdit"));
-        auto* star = view.findChild<QToolButton*>(QStringLiteral("favoriteSearchAction"));
+        auto* star = view.findChild<QPushButton*>(QStringLiteral("favoriteSearchAction"));
         QVERIFY(editor && star);
         QCOMPARE(star->parentWidget(), static_cast<QWidget*>(editor));
         editor->setPlainText(QStringLiteral("from:user"));
@@ -40,6 +41,10 @@ private slots:
         QVERIFY(star->geometry().right() < editor->width());
         QVERIFY(!star->geometry().intersects(editor->viewport()->geometry()));
         QVERIFY(star->geometry().left() > editor->viewport()->geometry().right());
+        QVERIFY(qAbs(star->geometry().center().y() - editor->viewport()->geometry().center().y()) <= 1);
+        QCOMPARE(star->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/star-outline"));
+        QVERIFY(account.saveSearch({}, QStringLiteral("from:user"), QStringLiteral("Example")));
+        QCOMPARE(star->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/star-filled"));
         view.resize(440, 480);
         QCoreApplication::processEvents();
         QVERIFY(star->geometry().right() < editor->width());
