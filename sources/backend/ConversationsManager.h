@@ -127,7 +127,7 @@ public:
     void retrieveChannelMemberships(std::function<void()> callback = {});
     void retrieveChannelPreferences(std::function<void()> callback = {});
     void retrieveClientConfig(std::function<void()> callback = {});
-    int maxPostSize() const { return maxPostSize_; }
+    int maxPostSize() const;
     void setChannelMuted(BackendChannel& channel, bool muted,
                          std::function<void(bool)> callback = {});
 
@@ -230,7 +230,6 @@ private:
     bool membershipsLoaded = false;
     bool preferencesLoaded = false;
 
-    int maxPostSize_ = PostLengthPolicy::FallbackMaxPostSize;
     QString collapsedThreadsConfig;
     bool hasCollapsedThreadsPreference = false;
     bool collapsedThreadsPreference = false;

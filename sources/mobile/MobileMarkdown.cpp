@@ -33,7 +33,7 @@ namespace {
 QVariantMap projectImages(const QString& message, int mediaCount,
     const std::function<int(const QString&)>& resolve, const QFont& font,
     const QColor& textColor, const QColor& linkColor,
-    const QVariantMap* groupMentionIds = nullptr)
+    const QVariantMap* groupMentionIds = nullptr, const QString& teamName = {})
 {
     QTextDocument document;
     document.setDefaultFont(font);
@@ -46,7 +46,7 @@ QVariantMap projectImages(const QString& message, int mediaCount,
         QHash<QString, QString> groups;
         for (auto it = groupMentionIds->cbegin(); it != groupMentionIds->cend(); ++it)
             groups.insert(it.key(), it.value().toString());
-        UserMentionLinkifier::linkifyWithPalette(document, palette, groups);
+        UserMentionLinkifier::linkifyWithPalette(document, palette, groups, teamName);
     }
 
     // Inspect the parsed document, never regex-match Markdown code examples.
@@ -145,7 +145,8 @@ QVariantMap projectImages(const QString& message, int mediaCount,
 
 QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& media,
                                     const QFont& font, const QColor& textColor,
-                                    const QColor& linkColor, const QVariantMap& groupMentionIds) const
+                                    const QColor& linkColor, const QVariantMap& groupMentionIds,
+                                    const QString& teamName) const
 {
     QHash<QString, int> allowed;
     for (int index = 0; index < media.size(); ++index) {
@@ -156,7 +157,7 @@ QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& 
     }
     return projectImages(message, int(media.size()), [&allowed](const QString& source) {
         return allowed.value(MessageFormatter::attachmentFileIdForImageSource(source), -1);
-    }, font, textColor, linkColor, &groupMentionIds);
+    }, font, textColor, linkColor, &groupMentionIds, teamName);
 }
 
 QVariantMap MobileMarkdown::projectDraft(const QString& message, const QVariantList& imageFlags,

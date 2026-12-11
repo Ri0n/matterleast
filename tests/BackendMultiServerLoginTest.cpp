@@ -38,6 +38,7 @@
 #include "options/MLOptions.h"
 #include "Settings.h"
 #include "backend/AttachmentService.h"
+#include "backend/AttachmentUploadService.h"
 #include "backend/ChannelReferenceService.h"
 #include "backend/Storage.h"
 #include "backend/PostRepository.h"
@@ -210,10 +211,86 @@ private slots:
         checkCookies(server.receiptCookies, "receipt-token", "other-token");
     }
 
+    void attachmentLimitsAreAccountScopedAndCheckedBeforeUpload()
+    {
+        FakeMattermostServer server("upload-user");
+        server.maxFileSize = 64;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("upload-token")),
+                             [&](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        QTRY_COMPARE(backend.getStorage().attachmentLimits().maxBytes, qint64(64));
+        Storage other;
+        other.applyClientLimits(QJsonObject{{"MaxFileSize", QStringLiteral("4294967296")},
+                                            {"EnableFileAttachments", false}});
+        QCOMPARE(other.attachmentLimits().maxBytes, qint64(4294967296LL));
+        QVERIFY(!other.attachmentLimits().enabled);
+        other.applyClientLimits(QJsonObject{{"MaxFileSize", "invalid"}});
+        QCOMPARE(other.attachmentLimits().maxBytes, qint64(4294967296LL));
+        QVERIFY(!other.attachmentLimits().enabled);
+        QVERIFY(backend.getStorage().attachmentLimits().enabled);
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile file(dir.filePath(QStringLiteral("attachment.bin")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(QByteArray(64, 'x')), qint64(64));
+        file.close();
+        BackendChannel channel(backend.getStorage(), QJsonObject{{"id", "upload-channel"}, {"type", "O"}});
+        bool done = false;
+        QString fileId, error;
+        const auto upload = [&] {
+            done = false;
+            backend.uploadFile(channel, file.fileName(), [&](QString id, QString reason) {
+                fileId = id;
+                error = reason;
+                done = true;
+            });
+        };
+        upload();
+        QTRY_VERIFY(done);
+        QCOMPARE(fileId, QStringLiteral("uploaded-file"));
+        QCOMPARE(server.uploadRequests, 1);
+
+        const auto limits = backend.getStorage().attachmentLimits();
+        QString importError;
+        auto imported = AttachmentUploadService::importLocalFile(file.fileName(), importError, {}, limits);
+        QVERIFY2(!imported.isEmpty(), qPrintable(importError));
+        AttachmentUploadService::removeManagedLocalFile(imported);
+        QVERIFY(file.open(QIODevice::Append));
+        QCOMPARE(file.write("x", 1), qint64(1));
+        file.close();
+        upload();
+        QVERIFY(done);
+        QVERIFY(fileId.isEmpty());
+        QVERIFY(!error.isEmpty());
+        QCOMPARE(server.uploadRequests, 1);
+        QVERIFY(AttachmentUploadService::importLocalFile(file.fileName(), importError, {}, limits).isEmpty());
+        QCOMPARE(importError, limits.error(65));
+        QVERIFY(AttachmentUploadService::storePastedText(QString(33, QChar(0x00e9)), importError, limits).isEmpty());
+        QCOMPARE(importError, limits.error(66));
+
+        backend.getStorage().applyClientLimits(QJsonObject{{"MaxFileSize", "128"}, {"EnableFileAttachments", false}});
+        upload();
+        QVERIFY(done);
+        QVERIFY(fileId.isEmpty());
+        QCOMPARE(server.uploadRequests, 1);
+        backend.getStorage().applyClientLimits(QJsonObject{{"EnableFileAttachments", true}});
+        server.rejectUploadSize = true;
+        upload();
+        QTRY_VERIFY(done);
+        QVERIFY(fileId.isEmpty());
+        QVERIFY(!error.isEmpty());
+        QCOMPARE(server.uploadRequests, 2);
+    }
+
     void nativeRemindersAndScheduledPosts()
     {
         FakeMattermostServer server("schedule-user");
         server.scheduledFixture = true;
+        server.maxPostSize = 64;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         Backend backend;
         bool ready = false;
@@ -240,6 +317,28 @@ private slots:
         draft.channelId = channel.id;
         draft.message = QStringLiteral("Scheduled content");
         const qint64 millis = seconds * 1000;
+        QCOMPARE(backend.getStorage().maxPostSize(), 64);
+        const auto oversized = QStringLiteral("🙂").repeated(65);
+        bool locallyRejected = false;
+        service.createPostDetailed(channel, oversized, {}, {}, {}, {},
+            [&](PostCreateService::CreatePostResult result) {
+                locallyRejected = result.localRejection && !result.retryable() && !result.errorText.isEmpty();
+            });
+        QVERIFY(locallyRejected);
+        QVERIFY(server.postCreates.isEmpty());
+        locallyRejected = false;
+        service.editPost(QStringLiteral("post-id"), oversized, {},
+            [&](BackendPost* result) { locallyRejected = result == nullptr; });
+        QVERIFY(locallyRejected); // synchronous: no HTTP mutation
+        auto longDraft = draft;
+        longDraft.message = oversized;
+        done = false;
+        service.schedulePost(channel, longDraft, {}, millis, {},
+            [&](bool success, const QString& error) { ok = success; done = !error.isEmpty(); });
+        QTRY_VERIFY(done);
+        QVERIFY(!ok);
+        QVERIFY(!service.isSchedulingDraft(longDraft.key()));
+        QVERIFY(server.scheduledCreates.isEmpty());
         const QJsonObject metadata{{"priority", QJsonObject{{"priority", "important"},
                                                            {"requested_ack", true}}}};
         server.rejectScheduled = true;
@@ -316,6 +415,13 @@ private slots:
         QCOMPARE(projected.value("metadata").toObject().value("files").toArray().first().toObject().value("id").toString(), QStringLiteral("file-a"));
 
         done = false;
+        service.updateScheduledPost(scheduled, oversized, millis + 60000,
+                                    [&](bool success, const QString& error) { ok = success; done = !error.isEmpty(); });
+        QVERIFY(done);
+        QVERIFY(!ok);
+        QVERIFY(server.scheduledUpdates.isEmpty());
+
+        done = false;
         service.updateScheduledPost(scheduled, QStringLiteral("Edited text"), millis + 60000,
                                     [&](bool success, const QString&) { ok = success; done = true; });
         QTRY_VERIFY(done);
@@ -333,6 +439,51 @@ private slots:
                                     [&](bool success, const QString&) { ok = success; done = true; });
         QTRY_VERIFY(done);
         QVERIFY(ok);
+        QCOMPARE(server.scheduledDeletes, 1);
+
+        // The final remote URL can be longer or shorter than its local marker.
+        const auto fileId = QString(26, QLatin1Char('f'));
+        const auto expanding = QString(25, QLatin1Char('x'))
+            + QStringLiteral("![a](matterleast-attachment:a@0)");
+        QVERIFY(expanding.size() <= 64);
+        locallyRejected = false;
+        service.createPostDetailed(channel, expanding, {fileId}, {}, {}, {},
+            [&](PostCreateService::CreatePostResult result) { locallyRejected = result.localRejection; });
+        QVERIFY(locallyRejected);
+        QVERIFY(server.postCreates.isEmpty());
+
+        const auto shrinking = QString(12, QLatin1Char('x'))
+            + QStringLiteral("![a](matterleast-attachment:01234567-89ab-cdef-0123-456789abcdef@0)");
+        QVERIFY(shrinking.size() > 64);
+        done = false;
+        service.createPostDetailed(channel, shrinking, {fileId}, {}, {}, {},
+            [&](PostCreateService::CreatePostResult result) {
+                ok = !result.localRejection && result.httpStatus == 400;
+                done = true;
+            });
+        QTRY_VERIFY(done);
+        QVERIFY(ok); // The fixture rejects the actual POST; local validation admitted it.
+        QCOMPARE(server.postCreates.size(), 1);
+        QCOMPARE(server.postCreates.last().value("message").toString(),
+            QString(12, QLatin1Char('x')) + QStringLiteral("![a](/api/v4/files/") + fileId + QLatin1Char(')'));
+
+        // A local Send Now rejection cannot consume the attempt or delete the schedule.
+        QVERIFY(backend.getStorage().addOwnChannel(QJsonObject{{"id", channel.id},
+            {"team_id", "schedule-team"}, {"type", "O"}, {"name", "channel"}}));
+        scheduled.insert("user_id", backend.getStorage().loginUser->id);
+        done = false;
+        service.sendScheduledPostNow(scheduled, oversized,
+            [&](bool success, const QString& error) { ok = success; done = !error.isEmpty(); });
+        QVERIFY(done);
+        QVERIFY(!ok);
+        QCOMPARE(server.postCreates.size(), 1);
+        QCOMPARE(server.scheduledDeletes, 1);
+        done = false;
+        service.sendScheduledPostNow(scheduled, QStringLiteral("Short message"),
+            [&](bool success, const QString& error) { ok = success; done = !error.isEmpty(); });
+        QTRY_VERIFY(done);
+        QVERIFY(!ok); // The fake server returns 400, not an uncertain result.
+        QCOMPARE(server.postCreates.size(), 2);
         QCOMPARE(server.scheduledDeletes, 1);
     }
 

@@ -185,7 +185,8 @@ bool isDraggableMessageLink(const QString& link)
     const QString scheme = url.scheme().toLower();
     return url.isValid() && !scheme.isEmpty()
         && scheme != QStringLiteral("mattermost-user")
-        && scheme != QStringLiteral("mattermost-group");
+        && scheme != QStringLiteral("mattermost-group")
+        && scheme != QStringLiteral("mattermost-channel");
 }
 
 

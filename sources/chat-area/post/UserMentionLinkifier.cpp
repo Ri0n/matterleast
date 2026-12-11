@@ -30,9 +30,10 @@ const QRegularExpression& channelExpression()
 
 QString channelHref(const QString& teamName, const QString& channelName)
 {
-    if (teamName.isEmpty() || channelName.isEmpty()) {
+    if (channelName.isEmpty())
         return {};
-    }
+    if (teamName.isEmpty())
+        return QStringLiteral("mattermost-channel:///") + channelName;
     return QStringLiteral("/") + teamName
         + QStringLiteral("/channels/") + channelName;
 }
@@ -141,7 +142,7 @@ void linkifyWithPalette(QTextDocument& document, const QPalette& palette,
             replacements.push_back({position, length, name, Kind::User});
         }
 
-        if (!teamName.isEmpty()) {
+        {
             QRegularExpressionMatchIterator channelMatches =
                 channelExpression().globalMatch(blockText);
             while (channelMatches.hasNext()) {

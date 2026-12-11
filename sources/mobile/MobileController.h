@@ -152,6 +152,8 @@ public:
     Q_INVOKABLE void joinSelectedTeam(const QString& account, const QString& team, const QString& request);
     Q_INVOKABLE void openPublicDirectory(const QString& account, const QString& team);
     Q_INVOKABLE void openMemberDirectory();
+    Q_INVOKABLE bool openSidebarMembers(const QString& account, const QString& team, const QString& channel);
+    Q_INVOKABLE bool searchSidebarConversation(const QString& account, const QString& team, const QString& channel);
     QObject* userPicker() { return &_userPicker; }
     QObject* userGroups() { return &_userGroups; }
     Q_INVOKABLE void openUserGroups(const QString& account);
@@ -181,7 +183,8 @@ public:
     Q_INVOKABLE void searchConversation();
     Q_INVOKABLE QVariantMap conversationMenuState() const;
     Q_INVOKABLE QVariantMap channelDetails() const;
-    Q_INVOKABLE void saveChannelTopic(const QString& context, const QString& request, const QString& topic);
+    Q_INVOKABLE void saveChannelProperties(const QString& account, const QString& team, const QString& channel,
+        const QString& request, const QVariantMap& original, const QVariantMap& edited);
     Q_INVOKABLE void setChannelFavorite(const QString& context, const QString& request, bool favorite);
     Q_INVOKABLE void leaveCurrentChannel(const QString& context, const QString& request);
     Q_INVOKABLE void requestConversionTeams(const QString& context, const QString& request);
@@ -217,6 +220,8 @@ public:
                                          bool requestedAck, bool persistentNotifications);
     bool importingFiles() const { return _importThread != nullptr; }
     Q_INVOKABLE bool addDraftFiles(const QList<QUrl>& urls, const QString& context);
+    Q_INVOKABLE bool attachOversizedPaste(const QString& existing, const QString& selected,
+                                         const QString& pasted, const QString& context);
     Q_INVOKABLE void removeDraftFile(int index, const QString& path, const QString& context);
     Q_INVOKABLE QUrl draftImageSource(int index, const QString& path, const QString& context) const;
     Q_INVOKABLE QVariantMap makeInlineAttachment(const QString& text, int start, int end,
@@ -230,6 +235,7 @@ public:
     Q_INVOKABLE bool copyProfileUsername(const QString& account, const QString& user);
     quint64 mentionRevision() const { return _mentionRevision; }
     Q_INVOKABLE QVariantMap mentionGroups(const QString& channel, quint64 revision) const;
+    Q_INVOKABLE QString mentionTeamName(const QString& channel) const;
     Q_INVOKABLE void openMentionLink(const QString& channel, const QString& link);
     quint64 emojiRevision() const { return _emojiRevision; }
     Q_INVOKABLE int defaultEmojiSkinTone() const;
@@ -357,6 +363,8 @@ signals:
     void queueCountsChanged();
     void threadFollowChanged();
     void channelActionFinished(const QString& context, const QString& request, bool success, const QString& error);
+    void channelPropertiesFinished(const QString& account, const QString& channel, const QString& request,
+                                   bool success, const QString& error);
     void conversionTeamsReceived(const QString& context, const QString& request,
                                 const QVariantList& rows, const QString& error);
     void postEditFinished(const QString& key, const QString& context, bool success);
@@ -418,6 +426,7 @@ private:
     bool submitScheduledEdit(const QString& message, const QString& context, qint64 when, bool now);
     void resetComposerInteraction();
     bool updateComposerDraft(const DraftEntry& entry);
+    bool validateComposerLength(const QString& message, const QString& replyTo = {});
     void refreshComposerQuote();
     void activateRecoveredDraft(const QString& key);
     void cancelVoice();
@@ -441,7 +450,7 @@ private:
     uint _unreadQueueCount = 0;
     bool _queueRefreshScheduled = false;
     struct NavigationTarget {
-        enum Kind { None, Post, Draft, Queue };
+        enum Kind { None, Post, Draft, Queue, Link };
         Kind kind = None;
         QString id;
         QString recoveredKey;

@@ -13,6 +13,7 @@
 #include "backend/Backend.h"
 #include "backend/ChannelTopicPolicy.h"
 #include "backend/types/BackendChannel.h"
+#include "backend/types/BackendChannelProperties.h"
 #include "backend/Storage.h"
 #include "chat-area/ChannelTopicEditDialog.h"
 
@@ -24,6 +25,8 @@ class FakeChannelServer : public QTcpServer
 public:
     int httpStatus = 200;
     QString returnedHeader;
+    QString returnedName = QStringLiteral("Engineering");
+    QString returnedPurpose = QStringLiteral("Planning");
     QByteArray requestMethod;
     QByteArray requestPath;
     QJsonObject requestBody;
@@ -68,8 +71,8 @@ public:
                             {"type", "O"},
                             {"header", returnedHeader},
                             {"name", "engineering"},
-                            {"display_name", "Engineering"},
-                            {"purpose", "Planning"}
+                            {"display_name", returnedName},
+                            {"purpose", returnedPurpose}
                         }
                         : QJsonObject{{"message", "Permission denied"}};
                     const QByteArray body =
@@ -151,6 +154,32 @@ private slots:
         QCOMPARE(channel->purpose, QStringLiteral("Planning"));
         QCOMPARE(channel->display_name, QStringLiteral("Engineering"));
         QCOMPARE(changed.count(), 1);
+    }
+
+    void propertiesPatchPreservesUneditedTopic()
+    {
+        FakeChannelServer server;
+        QVERIFY(prepare(server));
+        server.returnedHeader = QStringLiteral("Unrelated server topic");
+        server.returnedName = QStringLiteral("Development");
+        server.returnedPurpose = QStringLiteral("Implementation");
+        Backend backend;
+        backend.networkSession().setHost(
+            QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        auto* channel = makeChannel(backend);
+        QVERIFY(channel);
+        bool completed = false;
+        bool success = false;
+        backend.editChannelProperties(*channel, BackendChannelProperties{
+            server.returnedName, channel->header, server.returnedPurpose},
+            [&](bool ok, const QString&) { success = ok; completed = true; });
+        QTRY_VERIFY(completed);
+        QVERIFY(success);
+        QCOMPARE(server.requestBody.size(), 2);
+        QVERIFY(!server.requestBody.contains(QStringLiteral("header")));
+        QCOMPARE(channel->header, QStringLiteral("Initial topic"));
+        QCOMPARE(channel->display_name, server.returnedName);
+        QCOMPARE(channel->purpose, server.returnedPurpose);
     }
 
     void forbiddenLeavesLocalStateUnchanged()

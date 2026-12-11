@@ -14,12 +14,14 @@ Item {
     property string channelId: ""
     readonly property var mentionGroups: emojiController
         ? emojiController.mentionGroups(channelId, emojiController.mentionRevision) : ({})
+    readonly property string mentionTeam: emojiController ? emojiController.mentionTeamName(channelId) : ""
     readonly property bool imagePreviewsVisible: MobileTheme.automaticImagePreviews
     readonly property var markdownProjection: MobileMarkdown.project(callAction.length > 0 ? "" : message, media, body.font,
-        MobileTheme.primaryText, MobileTheme.senderText, mentionGroups)
+        MobileTheme.primaryText, MobileTheme.senderText, mentionGroups, mentionTeam)
     readonly property var galleryMedia: markdownProjection.remaining.map(function(index) { return media[index] })
     property var attachments: []
     property var uploadLabels: ({})
+    property var uploadProgress: ({})
     property var quote: ({})
     property var previews: []
     property var structured: []
@@ -37,10 +39,9 @@ Item {
     function activateLink(link) {
         if (link.startsWith("mattermost-hashtag:"))
             hashtagActivated(link)
-        else if (link.startsWith("mattermost-user:") || link.startsWith("mattermost-group:")) {
-            if (emojiController)
-                emojiController.openMentionLink(channelId, link)
-        } else
+        else if (emojiController)
+            emojiController.openMentionLink(channelId, link)
+        else
             MobileMarkdown.openLink(link)
     }
     signal fileActivated(var file)
@@ -83,7 +84,28 @@ Item {
     property bool failed: false
     signal retryRequested()
     property bool showAuthor: !outgoing && author.length > 0
-    implicitHeight: Math.max(bubble.implicitHeight, avatarSize) + 6
+    property bool unreadBoundary: false
+    readonly property real boundaryHeight: unreadBoundary ? boundary.implicitHeight + 8 : 0
+    implicitHeight: Math.max(bubble.implicitHeight, avatarSize) + 6 + boundaryHeight
+
+    RowLayout {
+        id: boundary
+        objectName: "unreadEntrySeparator"
+        visible: root.unreadBoundary
+        x: 12
+        y: 4
+        width: Math.max(0, root.width - 24)
+        height: implicitHeight
+        spacing: 8
+        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: MobileTheme.accent }
+        Label {
+            text: qsTr("Unread messages")
+            color: MobileTheme.accent
+            font.pixelSize: 12
+            font.bold: true
+        }
+        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: MobileTheme.accent }
+    }
 
     Rectangle {
         id: avatar
@@ -91,7 +113,7 @@ Item {
         height: width
         radius: width / 2
         x: root.outgoing ? root.width - width - root.sideMargin : root.sideMargin
-        y: 3
+        y: 3 + root.boundaryHeight
         color: MobileTheme.avatarPlaceholder
         Text {
             anchors.centerIn: parent
@@ -133,7 +155,7 @@ Item {
         readonly property real inset: 12
         readonly property real bottomInset: 7
         x: root.outgoing ? avatar.x - root.avatarGap - width : avatar.x + avatar.width + root.avatarGap
-        y: 3
+        y: 3 + root.boundaryHeight
         width: Math.min(Math.max(0, root.width - root.avatarSize - root.avatarGap - 2 * root.sideMargin),
                         Math.max(88, Number(root.markdownProjection.naturalWidth || 0) + 2 * inset,
                                  (root.showAuthor ? Math.ceil(senderMetrics.advanceWidth) : 0)
@@ -287,6 +309,7 @@ Item {
                         MessageImageGrid {
                             media: [root.media[part.modelData.mediaIndex]]
                             uploadLabels: root.uploadLabels
+                            uploadProgress: root.uploadProgress
                             service: root.attachmentService
                             imagePreviewsVisible: root.imagePreviewsVisible
                             onMediaActivated: root.mediaActivated(part.modelData.mediaIndex)
@@ -475,6 +498,7 @@ Item {
                 width: Math.min(parent.width, 600)
                 media: root.galleryMedia
                 uploadLabels: root.uploadLabels
+                uploadProgress: root.uploadProgress
                 service: root.attachmentService
                 imagePreviewsVisible: root.imagePreviewsVisible
                 visible: media.length > 0
@@ -502,8 +526,14 @@ Item {
                     Component {
                         id: fileAttachment
                         ItemDelegate {
-                            implicitHeight: 52
+                            id: fileCard
+                            readonly property int percent: Number(root.uploadProgress[attachment.modelData.id] ?? -1)
+                            implicitHeight: Math.max(52, implicitContentHeight + topPadding + bottomPadding)
                             enabled: String(attachment.modelData.id || "").length > 0
+                            background: Rectangle {
+                                radius: 8
+                                color: parent.down ? MobileTheme.headerBackground : MobileTheme.surface
+                            }
                             contentItem: RowLayout {
                                 Image {
                                     Layout.preferredWidth: 22
@@ -528,6 +558,14 @@ Item {
                                         elide: Text.ElideRight
                                         color: MobileTheme.secondaryText
                                         font.pixelSize: 12
+                                    }
+                                    ProgressBar {
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 3
+                                        visible: fileCard.percent >= 0
+                                        from: 0
+                                        to: 100
+                                        value: Math.max(0, fileCard.percent)
                                     }
                                 }
                                 ToolButton {

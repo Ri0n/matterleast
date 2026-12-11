@@ -389,7 +389,10 @@ ApplicationWindow {
         id: categoryPopup
         parent: Overlay.overlay
         controller: window.controller
-        onChannelDetailsRequested: function(details) { channelDetailsPopup.showSidebarDetails(details) }
+        onChannelDetailsRequested: function(details, action) { channelDetailsPopup.showSidebarDetails(details, action) }
+        onMembersRequested: function(account, team, channel) { directoryPopup.showSidebarMembers(account, team, channel) }
+        onInvitationsRequested: userPickerPopup.showInvitations()
+        onProfileRequested: function(account, user) { profilePopup.showProfile(account, user) }
     }
     UserProfilePopup {
         id: profilePopup
@@ -407,7 +410,7 @@ ApplicationWindow {
         parent: Overlay.overlay
         controller: window.controller
         onProfileRequested: function(userId) {
-            const owner = window.controller.accountId
+            const owner = String(window.controller.directory.accountId)
             directoryPopup.close()
             profilePopup.showProfile(owner, userId)
         }
@@ -434,7 +437,7 @@ ApplicationWindow {
     }
     ChannelDetailsPopup {
         id: channelDetailsPopup
-        parent: Overlay.overlay
+        parent: window.contentItem
         controller: window.controller
     }
     MediaGallery {
@@ -772,9 +775,9 @@ ApplicationWindow {
                         objectName: "editChannelTopicAction"
                         visible: !conversationMenu.thread && !!conversationMenu.state.teamChannel
                         enabled: window.controller.canSend
-                        text: qsTr("Edit channel topic…")
+                        text: qsTr("Edit channel properties…")
                         icon.source: "qrc:/sidebar-icons/edit.svg"
-                        onTriggered: channelDetailsPopup.showDetails("topic")
+                        onTriggered: channelDetailsPopup.showDetails("properties")
                     }
                     HeaderActionItem {
                         objectName: "leaveConversationAction"
@@ -2335,6 +2338,7 @@ ApplicationWindow {
                         postId: rowKey
                         channelId: String(rowData.channel || "")
                         outgoing: rowData.outgoing
+                        unreadBoundary: !!rowData.unreadBoundary
                         message: rowData.message
                         media: rowData.media || []
                         attachments: rowData.attachments || []
@@ -2391,6 +2395,7 @@ ApplicationWindow {
                         receiptReaders: rowData.receiptReaders || []
                         delivery: rowData.delivery
                         uploadLabels: rowData.uploadLabels || ({})
+                        uploadProgress: rowData.uploadProgress || ({})
                         failed: rowData.failed
                         onRetryRequested: window.controller.retryPost(rowKey)
                         function reportHeight() {
@@ -3178,6 +3183,39 @@ ApplicationWindow {
                                 --oldEnd
                                 --newEnd
                             }
+                            // The native IME/selection menu commits pasted text directly.
+                            // Recognize an oversized bulk insertion before storing the changed
+                            // editor text. Keep the prior text and selection if it becomes a file.
+                            if (activeFocus && !inputMethodComposing && newEnd - start > 1) {
+                                const inserted = after.substring(start, newEnd)
+                                const selectedMarks = classicMarks.filter(mark => mark.start >= start
+                                    && mark.start + mark.glyph.length <= oldEnd)
+                                    .map(mark => ({start: mark.start - start, glyph: mark.glyph, name: mark.name}))
+                                const existingWire = classicMarks.length
+                                    ? window.controller.composerClassicWireText(before, classicMarks) : before
+                                const selected = before.substring(start, oldEnd)
+                                const selectedWire = selectedMarks.length
+                                    ? window.controller.composerClassicWireText(selected, selectedMarks) : selected
+                                const destination = loadedDestination
+                                savingDraft = true
+                                const attached = window.controller.attachOversizedPaste(existingWire, selectedWire,
+                                    inserted, destination)
+                                savingDraft = false
+                                if (attached) {
+                                    if (destination !== String(window.controller.composerDraft.context)) {
+                                        reloadDraft()
+                                        return true
+                                    }
+                                    initialized = false
+                                    classicLast = null
+                                    text = before
+                                    classicPrevious = before
+                                    select(start, oldEnd)
+                                    initialized = true
+                                    scheduleCompletion()
+                                    return true
+                                }
+                            }
                             const last = classicLast
                             classicLast = null
                             remapClassic(start, oldEnd, after.substring(start, newEnd), "", 0)
@@ -3357,7 +3395,8 @@ ApplicationWindow {
                             scheduleCompletion()
                             if (initialized && loadedDestination === conversation.draftState.context
                                 && window.controller.channelId.length > 0) {
-                                handleClassicChange()
+                                if (handleClassicChange())
+                                    return
                                 saveCurrentDraft()
                                 if (activeFocus && text.trim().length > 0 && window.active
                                     && Qt.application.state === Qt.ApplicationActive)

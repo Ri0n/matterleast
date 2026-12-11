@@ -110,3 +110,26 @@
 - [x] Unify the sidebar's snapshot and delta preference projection; remove duplicate category decoding and temporary timestamp maps. Preserve monotonic recency, snapshot defaults and per-key deletion. Extend the sidebar integration test to verify that deleting one visibility preference does not reset another.
 
 - [x] Update headless startup isolation regression to expect one shared preference load per account and wait for completion before explicitly refreshing. Preserve authentication/cookie assertions.
+
+## Android daily-workflow parity (#502)
+
+- [x] Establish UI quality requirements in AGENTS.md; consolidate channel property and topic writes into a shared acknowledged changed-field PATCH.
+- [ ] Run CI and physical-device acceptance; verify native paste/IME behavior, full wire length validation for every edit/schedule path, and teamless channel mentions where applicable.
+
+- [x] Android channel properties editor (name/topic/purpose), aligned fields, theme icons and fixed Save/Cancel footer. Use exact account/channel target from header or sidebar; preserve unedited fields and keep input on failure. Sidebar member/profile/search and category creation+move implemented; invitations from member directory use its own account/channel. Direct invitation shortcut checks server permissions before opening the scoped picker; device acceptance pending.
+
+- [x] Android bulk insertion uses shared PostLengthPolicy and managed pasted-text storage, preserves prior draft/selection and validates ordinary/scheduled composer length. Unread separator is bound to an authoritative semantic post ID, outside the bubble and without an extra source row; manual unread repositions it. Native IME and visual acceptance pending.
+
+- [x] Reuse account-owned local attachment registration and existing asynchronous raster/video/file viewers; expose per-file upload progress and waiting-for-post-confirmation labels from the shared outbox, show compact progress on media and file cards. Enable team-qualified channel links through the shared linkifier/router. Cross-account profile popup and Message action use the selected account. Teamless channel links remain undefined.
+
+- [x] Extend channel PATCH and Quick smoke tests for changed properties, unread divider geometry and durable oversized paste. CI pending.
+
+- [x] Enforce the account server post limit at the shared final wire boundary for creation/forwarding, editing, scheduling and scheduled updates/Send Now. Store the parsed limit once in account Storage, use both existing config consumers, and retain the last value on empty config. Local rejection is definitive, not a retryable or ambiguous delivery; edit UI keeps input and displays the limit. Extend existing Unicode and native scheduling transport tests. CI, actual server and physical-device acceptance remain pending; file-size checks and native IME/paste remain open.
+
+- [x] Do not reject a composer buffer solely because unresolved inline-image markers exceed the limit; enforce the final resolved wire. Extend the transport regression for expansion/shrinkage and a corrected Send Now after local rejection (no premature schedule deletion). CI pending.
+
+- [x] Shared account-scoped attachment limits: parse MaxFileSize (64-bit bytes) and EnableFileAttachments in the existing client config path; unknown limit is not a guessed restriction. Check the open file before multipart submission, and limit the existing streaming document import and UTF-8 pasted-text storage. Desktop exposes early upload errors without dropping restored attachments; Android captures immutable limits for import workers. Handle proxy HTTP 413 and test exact boundary, changed file, independent accounts, disabled uploads and imported/pasted bytes. CI and physical SAF acceptance pending.
+
+- [x] Fix Quick semantic channel-link and already-read Activity row admission (previously discarded without a pending target). Route same-origin post permalinks inside the app; keep foreign HTTP(S) external. Shared team-qualified generated links work offline and with server URL prefixes. Teamless mentions use explicit mobile conversation team context or a single account team; never select arbitrary teams. Add shared route and Quick navigation/history regressions. Multi-team context-free chooser, desktop error presentation and physical acceptance remain open.
+
+- [x] CI follow-up: initialize UserPreferencesSync for synthetic authenticated ThreadTabsIntegrationTest sessions, including retained-user replacement sessions. This restores the real login invariant without weakening preference transport validation or assertions. Qt 5/Qt 6 desktop rerun pending.

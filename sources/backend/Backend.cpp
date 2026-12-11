@@ -383,7 +383,10 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
             this, &Backend::serverVersionChanged);
     connect(this, &Backend::onRealtimeRecovered, this, &Backend::scheduledPostsChanged);
     connect(&webSocketConnector, &WebSocketConnector::clientConfigReceived, this,
-            [this](const QJsonObject& config) { postCreator().applyScheduledConfig(config); });
+            [this](const QJsonObject& config) {
+                storage.applyClientLimits(config);
+                postCreator().applyScheduledConfig(config);
+            });
     connect(&webSocketConnector, &WebSocketConnector::connectionStateChanged,
             this, [this](WebSocketConnector::ConnectionState state) {
         if (state != WebSocketConnector::ConnectionState::Connected) {
@@ -1734,28 +1737,6 @@ void Backend::markChannelAsViewed (BackendChannel& channel)
         }));
 }
 
-void Backend::editChannelProperties (BackendChannel& channel, const BackendChannelProperties& newProperties)
-{
-	QJsonObject  json {
-		{"id", channel.id},
-		{"name", channel.name},
-		{"display_name", newProperties.displayName},
-		{"purpose", newProperties.purpose},
-		{"header", newProperties.header},
-	};
-
-    LOG_DEBUG ("editChannelProperties request");
-
-	QByteArray data (QJsonDocument (json).toJson(QJsonDocument::Compact));
-
-	NetworkRequest request (_networkSession, "channels/" + channel.id);
-	request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-
-	httpConnector.put (request, data, HttpResponseCallback ([](QVariant, QByteArray) {
-
-	}));
-}
-
 void Backend::addPost(BackendChannel& channel, const QString& message,
                       const QList<QString>& attachments, const QString& rootId)
 {
@@ -1933,6 +1914,13 @@ void Backend::uploadFile(
         return;
     }
 
+    const QString limitError = storage.attachmentLimits().error(file->size());
+    if (!limitError.isEmpty()) {
+        if (responseHandler)
+            responseHandler(QString(), limitError);
+        return;
+    }
+
     QString escapedName = fileInfo.fileName();
     escapedName.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
     escapedName.replace(QLatin1Char('"'), QStringLiteral("\\\""));
@@ -2019,7 +2007,9 @@ void Backend::uploadFile(
 
                 const QJsonDocument document = QJsonDocument::fromJson(data);
                 if (status.toInt() != QNetworkReply::NoError) {
-                    QString error = reply.errorString();
+                    QString error = httpStatus == 413
+                        ? QObject::tr("Attachment rejected: server or proxy upload size limit exceeded.")
+                        : reply.errorString();
                     if (document.isObject()) {
                         const QString serverMessage =
                             document.object().value("message").toString();

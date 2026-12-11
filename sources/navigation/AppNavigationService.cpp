@@ -478,10 +478,28 @@ void AppNavigationService::openUrlImpl(const QUrl& url, bool inTab)
     }
 
     const QUrl serverUrl(storage.serverEndpoint());
-    const MattermostUrlRoute route =
+    MattermostUrlRoute route =
         MattermostUrlRouter::classify(url, serverUrl);
 
     if (route.kind == MattermostUrlRoute::Kind::Channel) {
+        if (route.teamName.isEmpty()) {
+            // A teamless mention cannot select an arbitrary team by map order.
+            for (const auto& entry : storage.teams) {
+                if (entry.second.delete_at)
+                    continue;
+                if (!route.teamName.isEmpty()) {
+                    beginNavigation();
+                    emit navigationFailed(tr("Channel mention has no team context."));
+                    return;
+                }
+                route.teamName = entry.second.name;
+            }
+            if (route.teamName.isEmpty()) {
+                beginNavigation();
+                emit navigationFailed(tr("Channel mention has no team context."));
+                return;
+            }
+        }
         if (BackendChannel* channel = findChannel(route.teamName, route.target)) {
             if (inTab) {
                 openChannelInTab(channel->id);
@@ -497,8 +515,10 @@ void AppNavigationService::openUrlImpl(const QUrl& url, bool inTab)
         // using the same API/cache as ~channel display-name lookups, then
         // materialize the channel before navigating to it.
         const quint64 generation = beginNavigation();
-        if (!backend)
+        if (!backend) {
+            emit navigationFailed(tr("Reconnect to open this channel."));
             return;
+        }
         QPointer<AppNavigationService> guard(this);
         const QString teamName = route.teamName;
         ChannelReferenceService::instance(*backend).resolveId(
@@ -511,6 +531,7 @@ void AppNavigationService::openUrlImpl(const QUrl& url, bool inTab)
                     qCWarning(lcNavigationResolve)
                         << "Channel URL could not be resolved in application:"
                         << teamName;
+                    emit guard->navigationFailed(guard->tr("Could not resolve the channel."));
                     return;
                 }
 
@@ -530,6 +551,8 @@ void AppNavigationService::openUrlImpl(const QUrl& url, bool inTab)
                         guard->storage.getChannelById(channelId)) {
                     if (channel->team && channel->team->name == teamName) {
                         navigate(*channel);
+                    } else {
+                        emit guard->navigationFailed(guard->tr("Channel belongs to another team."));
                     }
                     return;
                 }
@@ -545,12 +568,16 @@ void AppNavigationService::openUrlImpl(const QUrl& url, bool inTab)
                             if (loaded.team && loaded.team->name == teamName) {
                                 navigate(loaded);
                             }
-                        }, false);
+                        }, false, [guard, generation] {
+                            if (guard && guard->isNavigationCurrent(generation))
+                                emit guard->navigationFailed(guard->tr("Could not load the channel."));
+                        });
                     return;
                 }
                 qCWarning(lcNavigationResolve)
                     << "Channel URL team not present in local storage:"
                     << teamName;
+                emit guard->navigationFailed(guard->tr("Channel team is unavailable."));
             });
         return;
     } else if (route.kind == MattermostUrlRoute::Kind::DirectMessage) {
@@ -596,6 +623,8 @@ void AppNavigationService::openUrlImpl(const QUrl& url, bool inTab)
         return;
     }
 
+    if (url.scheme() == QLatin1String("mattermost-channel"))
+        return;
     const QUrl browserUrl = route.kind == MattermostUrlRoute::Kind::LocalOther
         ? route.resolvedUrl
         : (url.isRelative() ? serverUrl.resolved(url) : url);
@@ -626,8 +655,10 @@ void AppNavigationService::openPostImpl(const QString& postId, bool inTab)
         return;
     }
 
-    if (!backend)
+    if (!backend) {
+        emit navigationFailed(tr("Reconnect to open this message."));
         return;
+    }
     QPointer<AppNavigationService> guard(this);
     auto* resolver = new NavigationPostResolver(
         *backend, repository,
@@ -639,6 +670,7 @@ void AppNavigationService::openPostImpl(const QString& postId, bool inTab)
             if (!channel) {
                 qCWarning(lcNavigationResolve)
                     << "Navigation target could not be resolved" << postId;
+                emit guard->navigationFailed(guard->tr("Could not resolve the message."));
                 return;
             }
             guard->openPostInChannel(

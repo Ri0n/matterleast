@@ -146,9 +146,22 @@ QString AttachmentUploadService::newClipboardFilePath()
         + QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".png"));
 }
 
-QString AttachmentUploadService::storePastedText(const QString& text, QString& error)
+QString AttachmentUploadLimits::error(qint64 bytes) const
 {
-    error.clear();
+    if (!enabled)
+        return AttachmentUploadService::tr("File attachments are disabled by the server.");
+    if (maxBytes > 0 && bytes > maxBytes)
+        return AttachmentUploadService::tr("Attachment exceeds the server limit of %1 bytes.").arg(maxBytes);
+    return {};
+}
+
+QString AttachmentUploadService::storePastedText(const QString& text, QString& error,
+                                                 AttachmentUploadLimits limits)
+{
+    const auto utf8 = text.toUtf8();
+    error = limits.error(utf8.size());
+    if (!error.isEmpty())
+        return {};
     const QString root = localAttachmentDirectory(ImportedDirectory);
     const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     if (root.isEmpty() || QFileInfo(root).isSymLink()
@@ -161,7 +174,6 @@ QString AttachmentUploadService::storePastedText(const QString& text, QString& e
     bool stored = false;
     {
         QSaveFile output(path);
-        const auto utf8 = text.toUtf8();
         if (output.open(QIODevice::WriteOnly)
             && output.write(utf8) == utf8.size() && output.commit()) {
             stored = true;
@@ -177,9 +189,12 @@ QString AttachmentUploadService::storePastedText(const QString& text, QString& e
 }
 
 QString AttachmentUploadService::importLocalFile(const QString& source, QString& error,
-                                                const std::function<bool()>& keepGoing)
+                                                const std::function<bool()>& keepGoing,
+                                                AttachmentUploadLimits limits)
 {
-    error.clear();
+    error = limits.error(-1);
+    if (!error.isEmpty())
+        return {};
     const auto cancelled = [&] { return keepGoing && !keepGoing(); };
     if (cancelled()) {
         error = tr("Attachment import cancelled");
@@ -194,6 +209,9 @@ QString AttachmentUploadService::importLocalFile(const QString& source, QString&
         error = input.errorString();
         return {};
     }
+    error = limits.error(input.isSequential() ? -1 : input.size());
+    if (!error.isEmpty())
+        return {};
     const QString root = localAttachmentDirectory(ImportedDirectory);
     const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     if (root.isEmpty() || QFileInfo(root).isSymLink()
@@ -211,6 +229,7 @@ QString AttachmentUploadService::importLocalFile(const QString& source, QString&
             error = output.errorString();
         } else {
             QByteArray buffer(256 * 1024, Qt::Uninitialized);
+            qint64 total = 0;
             for (;;) {
                 if (cancelled()) {
                     error = tr("Attachment import cancelled");
@@ -222,6 +241,10 @@ QString AttachmentUploadService::importLocalFile(const QString& source, QString&
                     break;
                 }
                 if (!count)
+                    break;
+                total += count;
+                error = limits.error(total);
+                if (!error.isEmpty())
                     break;
                 qint64 offset = 0;
                 while (offset < count) {

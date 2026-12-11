@@ -216,7 +216,8 @@ public:
 	void markChannelAsViewed (BackendChannel& channel);
 
 	//edit channel properties (PUT /channels/{channel_id})
-	void editChannelProperties (BackendChannel& channel, const BackendChannelProperties& newProperties);
+    void editChannelProperties(BackendChannel& channel, const BackendChannelProperties& newProperties,
+                               StatusUpdateResult callback = {});
 
     // Edit only the Markdown channel topic. The server decides whether the
     // user has manage_*_channel_properties permission (or DM/GM membership).
@@ -486,6 +487,7 @@ signals:
 private:
     void retrieveJoinableTeamsPage(int page, QJsonArray accumulated, QSet<QString> seen,
                                    std::function<void(QJsonArray)> callback, std::function<void()> failed);
+    void patchChannelProperties(BackendChannel& channel, const QJsonObject& patch, StatusUpdateResult callback);
     void resetSession(bool clearStorage);
     void recoverCatalogSnapshot(quint64 generation, int attempt);
     void failGapRecovery();

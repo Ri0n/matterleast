@@ -618,6 +618,17 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            auto* boundary = smokeBubble->findChild<QQuickItem*>(QStringLiteral("unreadEntrySeparator"));
+            const auto ordinaryHeight = smokeBubble->property("implicitHeight").toReal();
+            if (!boundary || boundary->isVisible()) { app.exit(1); return; }
+            smokeBubble->setProperty("unreadBoundary", true);
+            if (!waitFor([&] { return boundary->isVisible() && boundary->height() > 0
+                && boundary->width() > 300 && smokeBubble->property("implicitHeight").toReal() > ordinaryHeight; })) {
+                qWarning("Unread entry separator smoke failed");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("unreadBoundary", false);
             auto* reactionFlow = smokeBubble->findChild<QQuickItem*>(QStringLiteral("reactionFlow"));
             auto* footer = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageFooter"));
             auto* thread = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageThreadButton"));
@@ -972,6 +983,18 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            // Account-relative links must actually reach Quick's presentation,
+            // even without a live transport and from a different conversation.
+            storage.confirmChannelMembership(QStringLiteral("sidebar-smoke-channel"));
+            controller.openChannel(QStringLiteral("smoke-one"));
+            controller.openMentionLink(QStringLiteral("smoke-one"), QStringLiteral("/sidebar-smoke/channels/sidebar-channel"));
+            if (controller.channelId() != QStringLiteral("sidebar-smoke-channel")
+                || !controller.historyBack() || controller.channelId() != QStringLiteral("smoke-one")) {
+                qWarning("Channel-link smoke: semantic navigation or Back failed");
+                app.exit(1);
+                return;
+            }
+            controller.back();
             storage.eraseTeam(QStringLiteral("sidebar-smoke-team"));
             controller.setQueueMode(1);
             auto* queue = window->findChild<QQuickItem*>(QStringLiteral("mobileQueuePage"));
@@ -1810,6 +1833,26 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            // A large paste must leave the previous draft intact and become a file.
+            const auto pasteContext = controller.composerDraft().value("context").toString();
+            const auto beforePaste = controller.composerDraft().value("message").toString();
+            const QString hugePaste(100000, QLatin1Char('x'));
+            if (!controller.attachOversizedPaste(beforePaste, {}, hugePaste, pasteContext)) {
+                qWarning("Oversized mobile paste was not attached");
+                app.exit(1);
+                return;
+            }
+            const auto pastedPaths = controller.composerDraft().value("attachments").toStringList();
+            QFile pastedFile(pastedPaths.isEmpty() ? QString() : pastedPaths.last());
+            if (pastedPaths.size() != 1 || !pastedFile.open(QIODevice::ReadOnly)
+                || pastedFile.readAll() != hugePaste.toUtf8()
+                || controller.composerDraft().value("message").toString() != beforePaste) {
+                qWarning("Oversized mobile paste lost text or file content");
+                app.exit(1);
+                return;
+            }
+            pastedFile.close();
+            controller.removeDraftFile(0, pastedPaths.last(), pasteContext);
             // Preserve the draft expected by the following attachment checks.
             editor()->setProperty("text", QStringLiteral("**bold**"));
             QTemporaryFile draftImage(QDir::tempPath() + QStringLiteral("/matterleast-inline-XXXXXX.png"));

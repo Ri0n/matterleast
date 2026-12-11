@@ -59,8 +59,24 @@ void Storage::detachSession(const NetworkSessionContext* session)
     session_ = nullptr;
 }
 
+void Storage::applyClientLimits(const QJsonObject& config)
+{
+    // A missing or invalid field is not evidence of a changed server limit.
+    if (config.contains(QStringLiteral("MaxPostSize")))
+        maxPostSize_ = PostLengthPolicy::maxPostSize(config.value(QStringLiteral("MaxPostSize")));
+    bool ok = false;
+    const auto bytes = config.value(QStringLiteral("MaxFileSize")).toVariant().toString().toLongLong(&ok);
+    if (ok && bytes > 0)
+        attachmentLimits_.maxBytes = bytes;
+    const auto enabled = config.value(QStringLiteral("EnableFileAttachments")).toVariant().toString();
+    if (enabled == QLatin1String("true") || enabled == QLatin1String("false"))
+        attachmentLimits_.enabled = enabled == QLatin1String("true");
+}
+
 void Storage::reset ()
 {
+    maxPostSize_ = PostLengthPolicy::FallbackMaxPostSize;
+    attachmentLimits_ = {};
     localPostDeleteTracker.clear();
     ownChannelIds_.clear();
     lookupOnlyTeamChannels_.clear();

@@ -66,7 +66,7 @@ public:
                     const bool profileBatch = typingProfileFixture && requestLine.startsWith("POST /api/v4/users/ids ");
                     const bool dialogSubmit = dialogSubmitFixture
                         && requestLine.startsWith("POST /api/v4/actions/dialogs/submit ");
-                    if (requestLine.startsWith("POST /api/v4/posts ") || categoryOrderWrite
+                    if (requestLine.startsWith("POST /api/v4/posts ") || requestLine.startsWith("POST /api/v4/files ") || categoryOrderWrite
                         || directPreferenceWrite || preferenceDelete || categoryWrite || groupMutation || dialogSubmit || reminderWrite || scheduleWrite || scheduleUpdate || receiptWrite || profileBatch) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
                         qint64 contentLength = 0;
@@ -236,8 +236,19 @@ public:
                              QStringLiteral("https://canonical-%1.example.test")
                                  .arg(QString::fromUtf8(id))},
                             {QStringLiteral("EnablePermalinkPreviews"), QStringLiteral("true")},
+                            {QStringLiteral("MaxPostSize"), QString::number(maxPostSize)},
+                            {QStringLiteral("MaxFileSize"), QString::number(maxFileSize)},
+                            {QStringLiteral("EnableFileAttachments"), enableFileAttachments ? QStringLiteral("true") : QStringLiteral("false")},
                             {QStringLiteral("ScheduledPosts"), scheduledFixture ? QStringLiteral("true") : QStringLiteral("false")}
                         }).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("POST /api/v4/files ")) {
+                        ++uploadRequests;
+                        if (rejectUploadSize) {
+                            status = QByteArrayLiteral("413 Payload Too Large");
+                            body = QByteArrayLiteral("proxy rejected upload");
+                        } else {
+                            body = QByteArrayLiteral(R"({"file_infos":[{"id":"uploaded-file"}]})");
+                        }
                     } else if (requestLine.startsWith("POST /api/v4/posts ")) {
                         postCreates.append(QJsonDocument::fromJson(
                             incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).object());
@@ -545,6 +556,11 @@ public:
     QList<QByteArray> receiptRequests, receiptCookies;
 
     bool scheduledFixture = false;
+    int maxPostSize = 16383;
+    qint64 maxFileSize = 50 * 1024 * 1024;
+    bool enableFileAttachments = true;
+    int uploadRequests = 0;
+    bool rejectUploadSize = false;
     bool scheduledLicensed = true;
     bool rejectScheduled = false;
     int licenseRequests = 0;
