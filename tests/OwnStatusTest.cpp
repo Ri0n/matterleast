@@ -214,13 +214,24 @@ private slots:
         QCOMPARE(presence->text(), QStringLiteral("away"));
     }
 
-    void emojiOnlyStatusHasTripleSize()
+    void statusEmojiPresentationSizes()
     {
         QFont standard;
         standard.setPointSize(10);
         const QFont large = EmojiPresentation::fontForMode(
             standard, EmojiPresentation::Mode::StatusJumbo);
         QCOMPARE(large.pointSizeF(), 3.0 * standard.pointSizeF());
+        const QFont inlineFont = EmojiPresentation::fontForMode(
+            standard, EmojiPresentation::Mode::StatusInline);
+        QCOMPARE(inlineFont.pointSizeF(), 15.0);
+        QCOMPARE(EmojiPresentation::extent(
+                     standard, EmojiPresentation::Mode::StatusInline), 24);
+        QFont pixelFont = standard;
+        pixelFont.setPixelSize(18);
+        QCOMPARE(EmojiPresentation::fontForMode(
+                     pixelFont, EmojiPresentation::Mode::StatusInline).pixelSize(), 27);
+        QCOMPARE(EmojiPresentation::extent(
+                     pixelFont, EmojiPresentation::Mode::StatusInline), 27);
         QCOMPARE(EmojiPresentation::extent(
                      standard, EmojiPresentation::Mode::Reaction), 16);
         QCOMPARE(EmojiPresentation::extent(
