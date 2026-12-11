@@ -44,6 +44,7 @@
 #include "backend/ConversationsManager.h"
 #include "backend/PendingPostService.h"
 #include "backend/PostCreateService.h"
+#include "backend/ReadReceiptService.h"
 #include "backend/types/BackendChannel.h"
 #include "application/PostTimeChoice.h"
 #include "application/ScheduledPostPresentation.h"
@@ -86,6 +87,74 @@ private slots:
         QCoreApplication::setOrganizationName(QStringLiteral("matterleast-tests"));
         QCoreApplication::setApplicationName(QStringLiteral("backend-multi-server-login-test"));
         QStandardPaths::setTestModeEnabled(true);
+    }
+
+    void nativeReadReceipts()
+    {
+        const QString me(26, QLatin1Char('a')), peer(26, QLatin1Char('b'));
+        const QString channelId(26, QLatin1Char('c'));
+        const QString ownId(26, QLatin1Char('d')), incomingId(26, QLatin1Char('e'));
+        const QString mentionedId(26, QLatin1Char('f')), threadId(26, QLatin1Char('g'));
+        FakeMattermostServer server(me.toUtf8());
+        server.receiptFixture = true;
+        server.receiptPeer = peer;
+        server.receiptViewedAt = 1000;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("receipt-token")),
+                             [&](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser(QJsonObject{{"id", peer}, {"username", "peer"}}));
+        auto* channel = storage.addDirectChannel(QJsonObject{
+            {"id", channelId}, {"type", "D"}, {"name", me + "__" + peer}});
+        QVERIFY(channel);
+        QCOMPARE(channel->name, peer);
+        auto makePost = [&](const QString& id, const QString& user, const QString& message,
+                            const QString& root = {}) {
+            return QJsonObject{{"id", id}, {"user_id", user}, {"channel_id", channelId},
+                {"message", message}, {"create_at", 2000}, {"update_at", 2000}, {"root_id", root}};
+        };
+        BackendPost own(makePost(ownId, me, "hello"), storage);
+        BackendPost incoming(makePost(incomingId, peer, "@fixture hello"), storage);
+        BackendPost mentioned(makePost(mentionedId, me, "@peer hello"), storage);
+        BackendPost reply(makePost(threadId, me, "reply", ownId), storage);
+        auto& receipts = backend.readReceipts();
+        QCOMPARE(receipts.status(own), 1);
+        QCOMPARE(receipts.status(incoming), 0);
+        receipts.refreshDirect(channelId);
+        receipts.refreshDirect(channelId);
+        QTRY_COMPARE(server.dmReceiptLookups, 1);
+        receipts.notifyDirect(channelId);
+        QTRY_COMPARE(server.dmReceiptNotifications, 1);
+        QCOMPARE(receipts.status(own), 1);
+        emit backend.serverCustomEvent("custom_io.github.686f6c61.read-receipts_read",
+            QJsonObject{{"channel_id", channelId}, {"reader_id", me}, {"last_viewed_at", 3000}},
+            QJsonObject{{"user_id", me}});
+        QCOMPARE(receipts.status(own), 1);
+        emit backend.serverCustomEvent("custom_io.github.686f6c61.read-receipts_read",
+            QJsonObject{{"channel_id", channelId}, {"reader_id", peer}, {"last_viewed_at", 3000}},
+            QJsonObject{{"user_id", me}});
+        QCOMPARE(receipts.status(own), 2);
+        QCOMPARE(receipts.status(reply), 1);
+
+        server.mentionReceipts.insert(mentionedId, QJsonObject{{peer, 4000}});
+        receipts.watchOwn(mentioned);
+        receipts.watchOwn(mentioned);
+        receipts.observeRead(incoming);
+        receipts.observeRead(incoming);
+        receipts.observeRead(own);
+        QTRY_COMPARE(receipts.readers(mentioned), QStringList{peer});
+        QTRY_COMPARE(server.mentionMarks.size(), 1);
+        QCOMPARE(server.mentionMarks.first(), QJsonArray{incomingId});
+        QCOMPARE(server.mentionLookups, 1);
+        QCOMPARE(receipts.status(mentioned), 2);
+        emit backend.serverCustomEvent("custom_mention-read-receipts_read_receipt_updated",
+            QJsonObject{{"post_id", incomingId}, {"reader_id", peer}, {"read_at", "4000"}},
+            QJsonObject{{"channel_id", channelId}});
+        QCOMPARE(receipts.readers(incoming), QStringList{});
+        checkCookies(server.receiptCookies, "receipt-token", "other-token");
     }
 
     void nativeRemindersAndScheduledPosts()
