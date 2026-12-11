@@ -218,6 +218,9 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
         showPreviewFallback(false);
         QThreadPool::globalInstance()->start(QRunnable::create([localPath, self, maxSize = QSize(1920, 1920)] {
             QImageReader reader(localPath);
+            reader.setDecideFormatFromContent(true);
+            if (reader.format().toLower().startsWith("svg"))
+                return; // Preserve the server-side SVG rasterization boundary.
             reader.setAutoTransform(true);
             const QSize size = reader.size();
             if (size.isValid() && (size.width() > maxSize.width() || size.height() > maxSize.height()))

@@ -2386,6 +2386,7 @@ ApplicationWindow {
                         receipt: Number(rowData.receipt || 0)
                         receiptReaders: rowData.receiptReaders || []
                         delivery: rowData.delivery
+                        uploadLabels: rowData.uploadLabels || ({})
                         failed: rowData.failed
                         onRetryRequested: window.controller.retryPost(rowKey)
                         function reportHeight() {

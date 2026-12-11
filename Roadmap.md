@@ -45,3 +45,5 @@
 - [x] Fix unread separator re-entry with stale server counts: use the newer account-level semantic read-through cursor when capturing the entry boundary. Retained thread regression now explicitly verifies the stale-count precondition. CI rerun pending.
 
 - [x] Pending outgoing attachment cards and local media: stable local-only metadata, per-file upload/awaiting-response labels, original reuse on server confirmation, local image decoding off the GUI thread, existing desktop gallery/player/save paths. Tests and CI pending; Android UI parity and visual acceptance remain open.
+
+- [x] Follow-up: Quick local image decode and per-file upload labels, independent of media identities; desktop regression verifies local-only image decoding and independent overlay updates without recreating tiles. CI and device acceptance pending.

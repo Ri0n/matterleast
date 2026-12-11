@@ -103,7 +103,7 @@ CompactAttachmentRow::CompactAttachmentRow(
             return;
         }
         if (const auto local = _attachments.localFilePath(_fileId, _fileSize); !local.isEmpty()) {
-            AttachmentSaveFile::chooseAndSave(_attachments, _fileId, _fileName, this, local);
+            AttachmentSaveFile::chooseAndSave(_attachments, _fileId, _fileName, this);
             return;
         }
         const QString downloads =

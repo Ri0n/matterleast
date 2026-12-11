@@ -193,6 +193,45 @@ private slots:
         QDesktopServices::unsetUrlHandler("file");
     }
 
+    void pendingImagesAreLocalAndUpdateIndependently()
+    {
+        AttachmentService service;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        std::list<BackendFile> localFiles;
+        for (int i = 0; i < 2; ++i) {
+            const auto id = QStringLiteral("local-pending-test-%1").arg(i);
+            const auto name = QStringLiteral("file-%1.png").arg(i);
+            const auto path = directory.filePath(name);
+            QImage image(320, 180, QImage::Format_RGB32);
+            image.fill(i == 0 ? Qt::red : Qt::blue);
+            QVERIFY(image.save(path));
+            localFiles.emplace_back(QJsonObject{{"id", id}, {"name", name},
+                {"mime_type", "image/png"}, {"size", int(QFileInfo(path).size())}});
+            service.rememberLocalFile(id, path);
+        }
+        PostAttachmentList attachments(service);
+        attachments.resize(600, 1000);
+        attachments.setFiles(localFiles, QStringLiteral("Test"));
+        attachments.setUploadLabels({{localFiles.front().id, QStringLiteral("Uploading 12%")},
+                                     {localFiles.back().id, QStringLiteral("Waiting for server…")}});
+        attachments.show();
+        const auto tiles = attachments.findChildren<AttachedImageFile*>();
+        QCOMPARE(tiles.size(), 2);
+        QTRY_VERIFY(!tiles.at(0)->displayedImage().isNull());
+        QTRY_VERIFY(!tiles.at(1)->displayedImage().isNull());
+        auto* first = tiles.at(0)->findChild<QLabel*>(QStringLiteral("attachmentUploadBadge"));
+        auto* second = tiles.at(1)->findChild<QLabel*>(QStringLiteral("attachmentUploadBadge"));
+        QVERIFY(first && second);
+        QCOMPARE(first->text(), QStringLiteral("Uploading 12%"));
+        QCOMPARE(second->text(), QStringLiteral("Waiting for server…"));
+        QVERIFY(!first->isHidden() && !second->isHidden());
+        attachments.setUploadLabels({{localFiles.front().id, QStringLiteral("Uploading 38%")}});
+        QCOMPARE(attachments.findChildren<AttachedImageFile*>(), tiles);
+        QCOMPARE(first->text(), QStringLiteral("Uploading 38%"));
+        QVERIFY(second->isHidden());
+    }
+
     void multipleImagesRemainIndividualTiles()
     {
         AttachmentService service;

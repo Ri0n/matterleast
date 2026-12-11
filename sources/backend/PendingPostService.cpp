@@ -1082,6 +1082,8 @@ void PendingPostService::handleAttachmentUploadChanged(
             if (post->state != PendingPostState::Failed) {
                 fail(*post, upload->error.isEmpty()
                     ? tr("Attachment upload failed") : upload->error);
+            } else {
+                emit postChanged(post->channelId, post->rootId, post->pendingPostId);
             }
             continue;
         }
@@ -1190,7 +1192,7 @@ void PendingPostService::handleAttachmentUploadProgress(
 
     for (const auto& owned : posts) {
         PendingPost* post = owned.get();
-        if (!post || post->state != PendingPostState::Uploading) {
+        if (!post) {
             continue;
         }
 
@@ -1198,7 +1200,7 @@ void PendingPostService::handleAttachmentUploadProgress(
             post->attachments.cbegin(),
             post->attachments.cend(),
             [&uploadId](const PendingAttachment& attachment) {
-                return attachment.uploadId == uploadId;
+                return attachment.uploadId == uploadId && attachment.fileId.isEmpty();
             });
         if (matched) {
             emit postChanged(

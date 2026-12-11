@@ -6,6 +6,7 @@ import QtQuick.Layouts
 Item {
     id: grid
     property var media: []
+    property var uploadLabels: ({})
     property var service: null
     property bool imagePreviewsVisible: true
     signal mediaActivated(int index)
@@ -60,6 +61,28 @@ Item {
                 color: "#99000000"
                 Text { anchors.centerIn: parent; text: "▶"; color: "white"; font.pixelSize: 24 }
             }
+            Rectangle {
+                readonly property string uploadLabel: tile.file ? String(grid.uploadLabels[tile.file.id] || "") : ""
+                visible: uploadLabel.length > 0
+                anchors.centerIn: parent
+                width: Math.min(tile.width, uploadText.implicitWidth + 12)
+                height: uploadText.implicitHeight + 8
+                radius: 5
+                color: MobileTheme.surface
+                border.color: MobileTheme.secondaryText
+                Text {
+                    id: uploadText
+                    anchors.fill: parent
+                    anchors.margins: 4
+                    text: parent.uploadLabel
+                    textFormat: Text.PlainText
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    color: MobileTheme.primaryText
+                    font.pixelSize: 12
+                }
+            }
             Accessible.role: Accessible.Button
             Accessible.name: tile.file ? tile.file.name : ""
             Accessible.onPressAction: grid.mediaActivated(tile.mediaIndex)
@@ -94,6 +117,14 @@ Item {
                     textFormat: Text.PlainText
                     color: MobileTheme.primaryText
                     elide: Text.ElideMiddle
+                }
+                Label {
+                    text: String(grid.uploadLabels[hiddenFile.file.id] || "")
+                    visible: text.length > 0
+                    Layout.maximumWidth: hiddenRows.width / 3
+                    elide: Text.ElideRight
+                    font.pixelSize: 12
+                    color: MobileTheme.secondaryText
                 }
                 ToolButton {
                     text: qsTr("Open")

@@ -4,7 +4,9 @@
 
 #include <QFileInfo>
 #include <QFile>
-#include <QThread>
+#include <QCoreApplication>
+#include <QThreadPool>
+#include <QRunnable>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
@@ -208,19 +210,19 @@ void AttachmentService::retrieveFile(const QString& fileId, Callback callback)
 {
     const auto local = localFilePath(fileId);
     if (!local.isEmpty()) {
-        auto data = QSharedPointer<QByteArray>::create();
-        auto* worker = QThread::create([local, data] {
-            QFile file(local);
-            if (file.open(QIODevice::ReadOnly))
-                *data = file.readAll();
-        });
+        const QPointer<AttachmentService> guard(this);
         const auto generation = dataGeneration();
-        connect(worker, &QThread::finished, this, [this, generation, data, callback = std::move(callback)] {
-            if (dataGeneration() == generation && callback)
-                callback(*data);
-        });
-        connect(worker, &QThread::finished, worker, &QObject::deleteLater);
-        worker->start();
+        QThreadPool::globalInstance()->start(QRunnable::create(
+            [local, guard, generation, callback = std::move(callback)]() mutable {
+                QFile file(local);
+                auto data = file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+                if (auto* app = QCoreApplication::instance())
+                    QMetaObject::invokeMethod(app, [guard, generation, data = std::move(data),
+                                                   callback = std::move(callback)]() {
+                        if (guard && guard->dataGeneration() == generation && callback)
+                            callback(data);
+                    }, Qt::QueuedConnection);
+            }));
         return;
     }
     if (fileId.isEmpty() || isLocalOnlyFileId(fileId)) {

@@ -719,4 +719,7 @@ ordinary attachment cards, image grids and players, with transparent upload
 badges. A server-confirmed file ID can reuse the original only if the upload
 source size and modification time still match. Confirmed managed originals are
 retained until the existing startup orphan sweep; cancelled ones are released
-as before. Android upload overlays and native-device testing are follow-up work.
+as before. The mobile timeline exposes upload labels separately from the media
+and attachment arrays and resolves originals through the account service;
+Quick grids, file cards and audio controls use per-file labels as well.
+Native-device testing and visual acceptance remain outstanding.

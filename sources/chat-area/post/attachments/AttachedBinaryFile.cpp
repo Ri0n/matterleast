@@ -106,6 +106,10 @@ AttachedBinaryFile::AttachedBinaryFile(AttachmentService& attachments, const Bac
             ->optionObject<QString>(DOWNLOAD_LOCATION, defaultDir)->value().toString();
         const QString known = attachments.localFilePath(
             fileId, static_cast<qint64>(fileSize));
+        if (known.isEmpty() && AttachmentService::isLocalOnlyFileId(fileId)) {
+            downloadedPath.clear();
+            return;
+        }
         const QFileInfo candidate(known.isEmpty()
             ? QDir(configuredDir).filePath(fileName) : known);
         if (!candidate.isFile()
@@ -137,7 +141,7 @@ AttachedBinaryFile::AttachedBinaryFile(AttachmentService& attachments, const Bac
             [this, &attachments, fileId, fileName, fileSize, cancelButton, revealButton] {
         if (const auto local = attachments.localFilePath(fileId, static_cast<qint64>(fileSize));
             !local.isEmpty()) {
-            AttachmentSaveFile::chooseAndSave(attachments, fileId, fileName, this, local);
+            AttachmentSaveFile::chooseAndSave(attachments, fileId, fileName, this);
             return;
         }
         auto* options = MLOptions::instance();

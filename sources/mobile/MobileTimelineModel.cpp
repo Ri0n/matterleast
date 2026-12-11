@@ -615,6 +615,11 @@ QVariantMap MobileTimelineModel::payloadAt(int index) const
         if (const auto* pending = outbox->pendingPostAt(index)) {
             delivery = PendingPostService::stateText(pending->state, pending->attemptCount,
                 pending->interveningPostCount, pending->failureText);
+            QVariantMap labels;
+            const auto uploadLabels = outbox->pendingAttachmentLabels(index);
+            for (auto it = uploadLabels.cbegin(); it != uploadLabels.cend(); ++it)
+                labels.insert(it.key(), it.value());
+            result.insert(QStringLiteral("uploadLabels"), labels);
             failed = pending->state == PendingPostState::Failed
                 || pending->state == PendingPostState::Blocked;
         }
