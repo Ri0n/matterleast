@@ -996,6 +996,22 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            int modeDividerCount = 0;
+            for (auto* item : modeFrame->childItems()) {
+                if (item->objectName() != QStringLiteral("sidebarModeDivider"))
+                    continue;
+                ++modeDividerCount;
+                if (qAbs(item->x() - modeFrame->width() / 2) > 1) {
+                    qWarning("Queue mode smoke: divider is not centered");
+                    app.exit(1);
+                    return;
+                }
+            }
+            if (modeDividerCount != 1) {
+                qWarning("Queue mode smoke: expected exactly one divider");
+                app.exit(1);
+                return;
+            }
             const auto previousUnread = controller.unreadQueueCount();
             account->following().markPostUnread(QStringLiteral("smoke-one"), rootId, replyId, 2000);
             if (!waitFor([&] {
