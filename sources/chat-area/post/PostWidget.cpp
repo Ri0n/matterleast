@@ -118,6 +118,7 @@
 #include "ui/AvatarUtils.h"
 #include "ui/BusyIndicator.h"
 #include "ui/IconUtils.h"
+#include "ui/ThemeIconWidgets.h"
 #include "ui/SvgRasterCache.h"
 #include "ui/EmojiFont.h"
 #include "ui/UserStatusEmoji.h"
@@ -841,6 +842,16 @@ void PostWidget::changeEvent(QEvent* event)
 
 bool PostWidget::eventFilter(QObject* watched, QEvent* event)
 {
+    if (scheduledActions_ && watched == ui->time && event
+        && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease
+            || event->type() == QEvent::MouseButtonDblClick)) {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        if (mouse->button() == Qt::LeftButton) {
+            if (event->type() == QEvent::MouseButtonRelease)
+                emit timestampActivated();
+            return true;
+        }
+    }
     QWidget* watchedWidget = qobject_cast<QWidget*>(watched);
     if (event && hoverActions_ && watchedWidget
         && (watchedWidget == hoverActions_
@@ -1349,6 +1360,25 @@ void PostWidget::setDayBoundary(const QDate& day)
     positionHoverActions();
     updateGeometry();
     emit dimensionsChanged();
+}
+
+void PostWidget::enableScheduledActions()
+{
+    if (scheduledActions_) return;
+    scheduledActions_ = true;
+    ui->time->setCursor(Qt::PointingHandCursor);
+    ui->time->installEventFilter(this);
+    ui->time->setAccessibleName(tr("Change scheduled time"));
+    auto* remove = new ThemeIconButton(ui->postBody);
+    remove->setObjectName(QStringLiteral("scheduledDeleteButton"));
+    remove->setFixedSize(26, 24);
+    remove->setIconSize(QSize(16, 16));
+    remove->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/trash"));
+    remove->setToolTip(tr("Delete scheduled message"));
+    remove->setAccessibleName(remove->toolTip());
+    ui->horizontalLayout->addWidget(remove);
+    connect(remove, &QPushButton::clicked, this, &PostWidget::scheduledDeleteRequested);
+    updateBubbleWidth();
 }
 
 void PostWidget::setShowFullTimestamp(bool enabled)
