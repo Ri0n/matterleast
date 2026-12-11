@@ -71,6 +71,9 @@ Item {
     property bool fullTimestampVisible: false
     property bool scheduledTimestamp: false
     signal timestampActivated()
+    property bool scheduledDeleteAvailable: false
+    property bool scheduledDeleteEnabled: true
+    signal scheduledDeleteRequested()
     onFullTimestampChanged: fullTimestampVisible = false
     property bool pending: false
     property string delivery: pending ? qsTr("Sending…") : ""
@@ -517,7 +520,7 @@ Item {
                 readonly property real chipRadius: 9
                 readonly property real gap: 4
                 readonly property bool hasActions: root.threadAvailable || root.reactions.length > 0
-                    || root.reactionInteractive
+                    || root.reactionInteractive || root.scheduledDeleteAvailable
                 property int reactionMetricsRevision: 0
                 readonly property real reactionWidth: {
                     // Delegate implicit widths are unconstrained by the flow.
@@ -534,8 +537,9 @@ Item {
                     + (root.reactions.length ? gap : 0) : 0)
                     + (root.reactionInteractive ? addReactionButton.width : 0)
                     + reactionWidth
+                    + (root.scheduledDeleteAvailable ? scheduledDeleteButton.width : 0)
                     + Math.max(0, root.reactions.length + (root.threadAvailable ? 1 : 0)
-                        + (root.reactionInteractive ? 1 : 0) - 1) * gap
+                        + (root.reactionInteractive ? 1 : 0) + (root.scheduledDeleteAvailable ? 1 : 0) - 1) * gap
                 visible: hasActions || footer.visible
                 width: parent.width
                 implicitWidth: actionWidth + (footer.visible ? Math.ceil(timestampMetrics.advanceWidth) + (hasActions ? 6 : 0) : 0)
@@ -622,6 +626,26 @@ Item {
                         }
                     }
                     ToolButton {
+                        id: scheduledDeleteButton
+                        objectName: "scheduledDeleteButton"
+                        visible: root.scheduledDeleteAvailable
+                        enabled: root.scheduledDeleteEnabled
+                        width: footerRow.chipHeight
+                        height: footerRow.chipHeight
+                        padding: 4
+                        focusPolicy: Qt.NoFocus
+                        icon.source: "qrc:/sidebar-icons/trash.svg"
+                        icon.width: 18
+                        icon.height: 18
+                        icon.color: MobileTheme.secondaryText
+                        Accessible.name: qsTr("Delete scheduled message")
+                        background: Rectangle {
+                            radius: footerRow.chipRadius
+                            color: scheduledDeleteButton.down ? MobileTheme.surface : "transparent"
+                        }
+                        onClicked: root.scheduledDeleteRequested()
+                    }
+                    ToolButton {
                         id: addReactionButton
                         objectName: "messageAddReactionButton"
                         visible: root.reactionInteractive
@@ -651,7 +675,8 @@ Item {
                         (footerRow.hasActions ? Math.min(parent.width * 0.6,
                             (root.threadAvailable ? threadButton.width + footerRow.gap : 0)
                             + (root.reactionInteractive ? addReactionButton.width : 0)
-                            + (root.reactions.length ? 40 : 0)) + 6 : 0)))
+                            + (root.reactions.length ? 40 : 0)
+                            + (root.scheduledDeleteAvailable ? scheduledDeleteButton.width : 0)) + 6 : 0)))
                     height: implicitHeight
                     padding: 0
                     focusPolicy: Qt.NoFocus
