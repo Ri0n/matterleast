@@ -137,3 +137,5 @@
 - [ ] #502 next increment: ordinary post editing moves into the existing Quick composer (Markdown, emoji, autocomplete and attachment import). Keep ordinary/recovered drafts separate; retain existing attachment IDs, append new uploads using the shared batch service, guard the edit target against concurrent changes, and retain input on failed acknowledgement. Existing-file removal, connected end-to-end UI acceptance, shared action admission and attachment batch saving remain follow-up. CI pending.
 
 - [x] Fix reply action admission: BackendPost::hidden describes parent timeline topology, so it must not block actions inside the correct thread. Add offline Quick copy regression and shared patch fixture assertions for original attachment retention, new inline references, rejection and confirmed retry. Connected Quick edit acceptance still pending.
+
+- [x] Android ordinary Drafts: add explicit account-qualified trash action and reuse the scheduled confirmation dialog. Delegate deletion to DraftService for ordinary, recovered and offline drafts; smoke covers wrong-account rejection and local removal. Server attachment draft synchronization remains separate.

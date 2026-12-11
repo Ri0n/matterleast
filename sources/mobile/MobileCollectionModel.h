@@ -80,6 +80,7 @@ public:
     Q_INVOKABLE void search(const QString& terms, const QString& teamId = {});
     Q_INVOKABLE void loadMore();
     bool removeSaved(const QString& key);
+    Q_INVOKABLE bool removeDraft(const QString& accountId, const QString& key);
 private:
     void bindSession(Backend* session);
     void finishScheduledMutation(bool success, const QString& error);

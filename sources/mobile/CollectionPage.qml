@@ -129,15 +129,38 @@ Item {
                 required property var rowData
                 width: results.width
                 spacing: 2
-                Label {
+                RowLayout {
                     width: parent.width
-                    leftPadding: 12
-                    rightPadding: 12
-                    font.bold: true
-                    color: MobileTheme.senderText
-                    text: String(result.rowData.origin || "")
-                    elide: Text.ElideRight
-                    TapHandler { onTapped: page.controller.activateCollectionEntry(result.rowData.key) }
+                    spacing: 4
+                    Label {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        leftPadding: 12
+                        rightPadding: 12
+                        font.bold: true
+                        color: MobileTheme.senderText
+                        text: String(result.rowData.origin || "")
+                        elide: Text.ElideRight
+                        TapHandler { onTapped: page.controller.activateCollectionEntry(result.rowData.key) }
+                    }
+                    ToolButton {
+                        objectName: "draftDeleteButton"
+                        visible: page.collection.mode === 2 && !!result.rowData.draft
+                        Layout.preferredWidth: 44
+                        Layout.preferredHeight: 44
+                        focusPolicy: Qt.NoFocus
+                        icon.source: "qrc:/sidebar-icons/trash.svg"
+                        icon.width: 22
+                        icon.height: 22
+                        icon.color: MobileTheme.secondaryText
+                        Accessible.name: qsTr("Delete draft")
+                        onClicked: {
+                            deleteScheduledPopup.postId = String(result.rowData.key)
+                            deleteScheduledPopup.accountId = page.controller.accountId
+                            deleteScheduledPopup.ordinaryDraft = true
+                            deleteScheduledPopup.open()
+                        }
+                    }
                 }
                 MessageBubble {
                     width: result.width
@@ -291,6 +314,8 @@ Item {
                     scheduledDeleteEnabled: !page.collection.scheduledBusy
                     onScheduledDeleteRequested: {
                         deleteScheduledPopup.postId = String(scheduledRow.modelData.id)
+                        deleteScheduledPopup.accountId = page.controller.accountId
+                        deleteScheduledPopup.ordinaryDraft = false
                         deleteScheduledPopup.open()
                     }
                     priority: String(scheduledRow.post.priority || "")
@@ -425,18 +450,34 @@ Item {
         padding: 16
         modal: true
         focus: true
+        objectName: "deleteDraftConfirmation"
         property BackLayer backLayer: BackLayer { surface: deleteScheduledPopup }
         property string postId: ""
+        property string accountId: ""
+        property bool ordinaryDraft: false
         background: Rectangle { color: MobileTheme.surface; radius: 14; border.color: MobileTheme.divider }
         contentItem: ColumnLayout {
-            Label { Layout.fillWidth: true; text: qsTr("Delete this scheduled message?"); wrapMode: Text.Wrap }
+            Label {
+                Layout.fillWidth: true
+                text: deleteScheduledPopup.ordinaryDraft ? qsTr("Delete this draft?") : qsTr("Delete this scheduled message?")
+                wrapMode: Text.Wrap
+            }
             RowLayout {
                 Button { text: qsTr("Cancel"); onClicked: deleteScheduledPopup.close() }
                 Item { Layout.fillWidth: true }
                 Button {
+                    objectName: "confirmDraftDeletion"
                     text: qsTr("Delete")
-                    onClicked: if (page.collection.cancelScheduled(deleteScheduledPopup.postId))
-                        deleteScheduledPopup.close()
+                    onClicked: {
+                        if (deleteScheduledPopup.accountId !== page.controller.accountId) {
+                            deleteScheduledPopup.close()
+                            return
+                        }
+                        const removed = deleteScheduledPopup.ordinaryDraft
+                            ? page.collection.removeDraft(deleteScheduledPopup.accountId, deleteScheduledPopup.postId)
+                            : page.collection.cancelScheduled(deleteScheduledPopup.postId)
+                        if (removed) deleteScheduledPopup.close()
+                    }
                 }
             }
         }

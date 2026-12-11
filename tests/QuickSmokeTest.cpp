@@ -2353,6 +2353,12 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            other->drafts().updateDraft(QStringLiteral("draft-delete-smoke"), {}, QStringLiteral("Discard me"), {});
+            Mattermost::DraftEntry deletionDraft;
+            if (!other->drafts().findDraft(QStringLiteral("draft-delete-smoke"), {}, deletionDraft)) {
+                app.exit(1);
+                return;
+            }
             controller.activateSidebar(draftA);
             if (controller.accountId() != QStringLiteral("a")
                 || controller.collection()->property("mode").toInt() != 2
@@ -2366,6 +2372,15 @@ QuickLongList {
             auto* retry = window->findChild<QQuickItem*>(QStringLiteral("collectionRetryButton"));
             if (!retry || retry->isVisible()) {
                 qWarning("Collection smoke: healthy drafts must not show Retry");
+                app.exit(1);
+                return;
+            }
+            auto* draftCollection = qobject_cast<Mattermost::MobileCollectionModel*>(controller.collection());
+            if (!draftCollection || draftCollection->removeDraft(QStringLiteral("b"), deletionDraft.key())
+                || !draftCollection->removeDraft(QStringLiteral("a"), deletionDraft.key())
+                || other->drafts().findDraft(QStringLiteral("draft-delete-smoke"), {}, deletionDraft)
+                || !waitFor([&] { return draftCollection->entry(deletionDraft.key()).isEmpty(); })) {
+                qWarning("Draft collection smoke: offline deletion or account isolation failed");
                 app.exit(1);
                 return;
             }

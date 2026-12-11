@@ -597,6 +597,17 @@ bool MobileCollectionModel::removePinned(const QString& key)
     return true;
 }
 
+bool MobileCollectionModel::removeDraft(const QString& accountId, const QString& key)
+{
+    if (_mode != Drafts || !_account || _account->id() != accountId || key.isEmpty())
+        return false;
+    DraftEntry draft;
+    if (!_account->drafts().findDraftByKey(key, draft))
+        return false;
+    _account->drafts().removeDraftByKey(key);
+    return true;
+}
+
 bool MobileCollectionModel::removeSaved(const QString& key)
 {
     if (_mode != Saved || !online() || entry(key).isEmpty())
