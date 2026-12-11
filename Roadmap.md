@@ -15,3 +15,5 @@
 - [x] Shared model: non-interactive divider between unread and read when both groups exist. During desktop text filtering the separator is hidden.
 - [x] Android: remove Attention selector, use shared divider, update history and smoke tests.
 - [ ] Verify combined CI and device UI.
+
+- [x] Read DM/GM rows stay in the shared read group, sourced from the existing visible direct-conversation catalog (respect its history limit and hidden-conversation policy); sort by last message activity, not open time. Do not preserve read cursors or count read rows as unread. Desktop and Android open read conversations without an unread-post lookup.

@@ -230,6 +230,16 @@ void ChannelQuickList::activateItem(SidebarTreeNode* current)
         retainedFromFollowing_ = true;
     }
 
+    // A read DM/GM is a plain catalog destination, not an unread cursor.
+    if (!modelEntry && threadId.isEmpty()
+        && !current->data(SidebarItem::UnreadRole).toBool()) {
+        retainedEntry_.reset();
+        retainedFromFollowing_ = false;
+        lastActivatedKey_ = key;
+        account->navigation().openChannel(channelId);
+        return;
+    }
+
     const FollowingModel::Entry* entry = modelEntry;
     if (!entry && retainedEntry_
         && retainedEntry_->channelId == channelId

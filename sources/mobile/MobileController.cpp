@@ -2489,12 +2489,14 @@ void MobileController::activateQueueEntry(const QString& account, const QString&
     if (!_visibleAccountIds.contains(account) || !_queueMode || channel.isEmpty())
         return;
     bool present = false;
+    bool unread = false;
     for (int i = 0; i < _queueModel.rowCount(); ++i) {
         const auto index = _queueModel.index(i, 0);
         if (index.data(SidebarItem::AccountIdRole).toString() == account
             && index.data(SidebarItem::ChannelIdRole).toString() == channel
             && index.data(SidebarItem::ThreadIdRole).toString() == thread) {
             present = true;
+            unread = index.data(SidebarItem::UnreadRole).toBool();
             break;
         }
     }
@@ -2507,6 +2509,11 @@ void MobileController::activateQueueEntry(const QString& account, const QString&
     if (!bindVisibleAccount(account))
         return;
     const auto* modelEntry = _account->following().findEntry(channel, thread);
+    if (!modelEntry && thread.isEmpty() && !unread) {
+        cancelPendingNavigation();
+        _account->navigation().openChannel(channel);
+        return;
+    }
     FollowingModel::Entry entry;
     if (modelEntry)
         entry = *modelEntry;
