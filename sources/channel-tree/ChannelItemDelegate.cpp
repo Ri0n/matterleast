@@ -157,6 +157,10 @@ QSize ChannelItemDelegate::sizeHint(const QStyleOptionViewItem& option,
                                     const QModelIndex& index) const
 {
     QSize hint = QStyledItemDelegate::sizeHint(option, index);
+    if (index.data(SidebarItem::QueueDividerRole).toBool()) {
+        hint.setHeight(17);
+        return hint;
+    }
     if (isTeamRow(index)) {
         hint.setHeight(0);
         return hint;
@@ -177,6 +181,14 @@ void ChannelItemDelegate::paint(QPainter* painter,
                                 const QStyleOptionViewItem& option,
                                 const QModelIndex& index) const
 {
+    if (index.data(SidebarItem::QueueDividerRole).toBool()) {
+        painter->save();
+        painter->setPen(option.palette.color(QPalette::Mid));
+        const int y = option.rect.center().y();
+        painter->drawLine(option.rect.left() + 10, y, option.rect.right() - 10, y);
+        painter->restore();
+        return;
+    }
     const auto geometry = dragGeometry(index);
     if (isTeamRow(index) || geometry.collapse >= 1.0) {
         return;

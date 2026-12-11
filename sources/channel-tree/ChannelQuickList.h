@@ -48,6 +48,8 @@ public:
 signals:
     void channelSelected(const QString& channelId, Backend* source);
     void unreadCountChanged(uint32_t count);
+    void attentionCountChanged(uint32_t count);
+    void conversationAttentionReactivated(const QString& channelId, Backend* source);
     void channelContextMenuRequested(const QString& channelId, const QPoint& globalPos, Backend* source);
 
 protected:
@@ -63,6 +65,7 @@ private:
     QPointer<ChannelPageHost> pageHost_;
     bool refreshing_ = false;
     uint32_t lastUnreadCount_ = 0;
+    uint32_t lastAttentionCount_ = 0;
     UnreadViewFilters unreadFilters_;
 
     QString retainedAccountId_;

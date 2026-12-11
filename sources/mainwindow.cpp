@@ -76,7 +76,6 @@
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendUser.h"
 #include "build-config.h"
-#include "channel-tree/AttentionList.h"
 #include "channel-tree/ChannelIcons.h"
 #include "channel-tree/ChannelItemDelegate.h"
 #include "channel-tree/ChannelQuickList.h"
@@ -491,15 +490,12 @@ void MainWindow::refreshQueueAccounts()
         if (navigation.canPresentAccount(*account))
             sources.insert(account->id(), account);
     recentChannels->setAccounts(sources);
-    attentionList->setAccounts(sources);
     applySidebarTextFilter(recentChannels);
-    applySidebarTextFilter(attentionList);
 }
 
 void MainWindow::installServersSidebar(AccountManager& manager)
 {
     ui->channelList->setAccountManager(manager);
-    attentionList->setAccountManager(manager);
     if (!channelTabs || serversPage) return;
     const auto synchronizeCatalog = [this, &manager] {
         for (auto* account : manager.allAccounts()) {
@@ -717,17 +713,13 @@ void MainWindow::setupChannelTabs()
     });
     applyUnreadFilters();
 
-    attentionList = new AttentionList(channelTabs);
     auto& pageHost = ChannelPageHost::instance(*ui->chatAreaStackedWidget);
     recentChannels->setPageHost(pageHost);
-    attentionList->setPageHost(pageHost);
-	attentionList->setContextMenuPolicy(Qt::CustomContextMenu);
 
 	channelTabs->addTab(channelsPage, tr("Channels"));
 	channelTabs->addTab(_unreadPage, tr("Unread"));
     channelTabs->setTabToolTip(channelTabs->indexOf(_unreadPage),
                               tr("Unread channels and followed conversations"));
-	channelTabs->addTab(attentionList, tr("Attention"));
 
 	auto* leftSidebar = new QWidget(ui->centralwidget);
 	auto* leftLayout = new QVBoxLayout(leftSidebar);
@@ -750,7 +742,7 @@ void MainWindow::setupChannelTabs()
 	leftLayout->addWidget(channelTabs, 1);
 
 #if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
-    // One persistent footer shared by Channels, Unread and Attention.
+    // One persistent footer shared by Channels and Unread.
     // The updater belongs to the application and can discover updates before
     // the main window exists; initialize from its current state as well.
     if (auto* updater = qApp->findChild<WindowsUpdateController*>()) {
@@ -871,28 +863,13 @@ void MainWindow::setupChannelTabs()
             ui->channelList->showChannelContextMenuForAccount(
                 channelId, ui->channelList->accountIdForBackend(owner), pos);
     });
-    connect(attentionList, &AttentionList::conversationAttentionReactivated,
+    connect(recentChannels, &ChannelQuickList::conversationAttentionReactivated,
             this, [this](const QString& channelId, Backend* owner) {
         ChatArea* active = ui->channelList->getCurrentPage();
         if (active && !active->isThread && active->session() == owner
             && active->getChannel().id == channelId)
             active->flashVisibleAttention();
     });
-    connect(attentionList, &AttentionList::channelSelected, this,
-            [this](const QString& channelId, Backend* owner) {
-        if (owner)
-            ui->channelList->openStoredChannelForAccount(
-                channelId, ui->channelList->accountIdForBackend(owner));
-    });
-	connect(attentionList, &SidebarTreeView::customContextMenuRequested, this,
-	        [this](const QPoint& pos) {
-		const QString channelId = attentionList->channelIdAt(pos);
-        if (Backend* owner = attentionList->backendAt(pos); owner && !channelId.isEmpty()) {
-            ui->channelList->showChannelContextMenuForAccount(
-                channelId, ui->channelList->accountIdForBackend(owner),
-                attentionList->viewport()->mapToGlobal(pos));
-        }
-	});
     connect(recentChannels, &ChannelQuickList::unreadCountChanged, this,
             [this](uint32_t count) {
         const int index = channelTabs->indexOf(_unreadPage);
@@ -903,49 +880,17 @@ void MainWindow::setupChannelTabs()
             ? tr("Unread channels and followed conversations")
             : tr("%1 unread conversation(s) or thread(s)").arg(count));
     });
-	connect(attentionList, &AttentionList::attentionCountChanged, this,
-	        [this](uint32_t count) {
-		setNotificationsCountVisualization(count);
-		const int index = channelTabs ? channelTabs->indexOf(attentionList) : -1;
-		if (index < 0) {
-			return;
-		}
-
-		const QString label = count == 0
-			? tr("Attention")
-			: tr("Attention") + QStringLiteral(" (%1)").arg(count);
-		channelTabs->setTabText(index, label);
-
-		if (count == 0) {
-			channelTabs->setTabIcon(index, QIcon());
-			channelTabs->setTabToolTip(index, QString());
-			return;
-		}
-
-		QIcon icon = QIcon::fromTheme(QStringLiteral("mail-unread"));
-		if (icon.isNull()) {
-			icon = style()->standardIcon(QStyle::SP_MessageBoxWarning);
-		}
-		channelTabs->setTabIcon(index, icon);
-		channelTabs->setTabToolTip(index,
-			tr("%1 item(s) need your attention").arg(count));
-	});
+    connect(recentChannels, &ChannelQuickList::attentionCountChanged, this,
+            [this](uint32_t count) { setNotificationsCountVisualization(count); });
 
 	connect(channelTabs, &QTabWidget::currentChanged, this, [this](int index) {
 		QWidget* currentPage = channelTabs->widget(index);
-		if (attentionList && currentPage != attentionList) {
-			attentionList->releaseSelectionRetention();
-		}
         if (recentChannels && currentPage != _unreadPage) {
             recentChannels->releaseSelectionRetention();
         }
 		if (currentPage != channelsPage && !retainedUnreadFilterChannelId.isEmpty()) {
 			retainedUnreadFilterChannelId.clear();
 			refreshChannelUnreadFilter();
-		}
-		if (attentionList && currentPage == attentionList) {
-			attentionList->refresh();
-			attentionList->refreshThreads();
 		}
 		refreshSidebarViews();
 	});
@@ -956,10 +901,6 @@ void MainWindow::refreshSidebarViews()
 	if (recentChannels) {
 		recentChannels->refresh();
 		applySidebarTextFilter(recentChannels);
-	}
-	if (attentionList) {
-		attentionList->refresh();
-		applySidebarTextFilter(attentionList);
 	}
 	refreshChannelUnreadFilter();
 }

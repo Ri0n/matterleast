@@ -194,14 +194,20 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
         auto* account = accountIt.value();
         const auto& model = account->following();
         for (const FollowingModel::Entry& entry : model.entries()) {
-            if (!includeFollowingInUnread(entry.isThread(), entry.muted, filters)) {
+            // Former Attention entries are the mandatory first group.
+            // The filters govern the additional rows.
+            const bool attention = entry.requiresAttention()
+                && attentionMuteAllowsEntry(entry.muted, entry.isThread() && !entry.synthetic);
+            if (attention)
+                ++result.attentionCount;
+            if (!attention && !includeFollowingInUnread(entry.isThread(), entry.muted, filters))
                 continue;
-            }
-            if (entry.isThread() && !account->storage()->getChannelById(entry.channelId)) {
+            if (!attention && entry.isThread() && !account->storage()->getChannelById(entry.channelId))
                 continue;
-            }
 
             const QString key = SidebarQueueSources::key(accountId, entryKey(entry));
+            if (projectedKeys.contains(key))
+                continue;
             projectedKeys.insert(key);
             if (!entry.isThread() && !account->storage()->getChannelById(entry.channelId))
                 continue;
@@ -217,7 +223,8 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
             candidate.key = key;
             const uint64_t sortTime = unread && entry.attentionSince != 0
                 ? entry.attentionSince : entry.lastReplyAt;
-            candidate.sort = {unreadSortGroup(true, unread), sortTime, candidate.key};
+            candidate.sort = {attention ? UnreadSortGroup::Attention
+                                        : unreadSortGroup(true, unread), sortTime, candidate.key};
             candidates.push_back(std::move(candidate));
         }
 
@@ -282,8 +289,9 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
     // selected row in this view so an action never removes the item under the
     // pointer; this retention must not prolong its cursor/model lifetime.
     auto* retainedAccount = account(retainedAccountId);
-    if (retainedAccount && filters.following
-        && retainedEntry && !retainedEntry->isThread()) {
+    if (retainedAccount && retainedEntry
+        && (filters.following || retainedEntry->requiresAttention())
+        && (!retainedEntry->isThread() || retainedEntry->synthetic)) {
         const QString key = SidebarQueueSources::key(retainedAccountId, entryKey(*retainedEntry));
         bool present = false;
         for (const Candidate& candidate : std::as_const(candidates)) {
@@ -298,7 +306,8 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
         const bool muted = channel
             ? retainedAccount->conversations().isChannelMuted(*channel)
             : true;
-        if (!present && channel && (!muted || filters.muted)) {
+        if (!present && (channel || retainedEntry->synthetic)
+            && (!muted || filters.muted || retainedEntry->synthetic)) {
             Candidate candidate;
             candidate.accountId = retainedAccountId;
             candidate.entry = *retainedEntry;
@@ -341,8 +350,24 @@ void SidebarQueueSources::reconcile(const Projection& projection)
             desired.insert(row.key());
     }
 
+    const QString dividerKey = QStringLiteral("queue:read-divider");
+    bool hasUnread = false;
+    bool hasRead = false;
+    for (const auto& row : projection.rows) {
+        if (!desired.contains(row.key()))
+            continue;
+        if (row.attention)
+            hasUnread = true;
+        else
+            hasRead = true;
+    }
+    const bool divide = !projection.attentionMode && hasUnread && hasRead;
+    if (divide)
+        desired.insert(dividerKey);
+
     SidebarQueueRows rows(model_, desired);
     int position = 0;
+    bool dividerPlaced = false;
     for (const auto& row : projection.rows) {
         auto* owner = account(row.accountId);
         if (!owner || !desired.contains(row.key()))
@@ -353,6 +378,14 @@ void SidebarQueueSources::reconcile(const Projection& projection)
             continue;
         if (channel)
             sources_.observeChannel(row.accountId, *channel);
+
+        if (divide && !row.attention && !dividerPlaced) {
+            rows.place(dividerKey, position++, [](SidebarTreeNode& item) {
+                item.setData(SidebarItem::QueueDividerRole, true);
+                item.setFlags(Qt::NoItemFlags);
+            });
+            dividerPlaced = true;
+        }
 
         rows.place(row.key(), position++, [&](SidebarTreeNode& item) {
             item.setData(SidebarItem::AccountIdRole, row.accountId);

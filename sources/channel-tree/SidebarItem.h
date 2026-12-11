@@ -83,6 +83,7 @@ enum Role {
     CustomStatusNameRole,
     CustomStatusTextRole,
     CategoryTypeRole,
+    QueueDividerRole, // Non-interactive boundary between unread and read rows
 };
 
 } // namespace SidebarItem

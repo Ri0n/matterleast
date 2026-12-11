@@ -285,6 +285,7 @@ QHash<int, QByteArray> SidebarTreeModel::roleNames() const
     names.insert(SidebarItem::CustomStatusNameRole, "customStatusName");
     names.insert(SidebarItem::CustomStatusTextRole, "customStatusText");
     names.insert(SidebarItem::CategoryTypeRole, "categoryType");
+    names.insert(SidebarItem::QueueDividerRole, "queueDivider");
     names.insert(SidebarItem::CategoryActionRole, "categoryAction");
     names.insert(SidebarItem::CategoryMenuRole, "categoryMenu");
     return names;

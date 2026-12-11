@@ -41,6 +41,7 @@ inline bool includeChannelInUnread(bool isPublicOrPrivate, bool tracked,
 // muted: unread Following entries always precede all other unread channels.
 // Muted and ordinary unread channels share the same chronological group.
 enum class UnreadSortGroup {
+    Attention,
     UnreadFollowing,
     UnreadChannel,
     ReadFollowing,

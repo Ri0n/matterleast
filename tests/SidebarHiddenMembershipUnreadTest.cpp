@@ -363,6 +363,12 @@ private slots:
         QCOMPARE(countRows(attention, SidebarItem::Thread), 1);
         QCOMPARE(countRows(unread, SidebarItem::Channel), 1);
         QCOMPARE(countRows(unread, SidebarItem::Thread), 1);
+        QCOMPARE(unread.topLevelItem(0)->data(SidebarItem::KindRole).toInt(),
+                 int(SidebarItem::Thread));
+        unread.setUnreadFilters({false, false, false});
+        QCOMPARE(countRows(unread, SidebarItem::Thread), 1);
+        QCOMPARE(countRows(unread, SidebarItem::Channel), 0);
+        unread.setUnreadFilters({true, true, false});
 
         // Once the mention is acknowledged, no mention-specific Attention
         // entry remains, but a separate unread channel post still exists.
