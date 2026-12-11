@@ -337,21 +337,25 @@ bool ChannelTree::setSelectedTeamForAccount(const QString& accountId, const QStr
     if (sidebarDragActive || !accountVisible(accountId)
         || !sidebarModel()->teamRows().contains({accountId, teamId}))
         return false;
+    const bool changed = selectedTeamForAccount(accountId) != teamId;
     _selectedTeams.insert(accountId, teamId);
     if (_visibleAccountRootIds.size() < 2)
         return true;
-    const QScopedValueRollback<bool> rendering(renderingSidebar, true);
-    const QSignalBlocker blocker(this);
-    for (auto it = sidebarModel()->teamRows().cbegin(); it != sidebarModel()->teamRows().cend(); ++it) {
-        if (it.key().first == accountId)
-            setNodeHidden(it.value(), it.key().second != teamId);
-    }
-    for (auto* node = currentItem(); node; node = node->parentNode()) {
-        if (isNodeHidden(node)) {
-            setCurrentItem(nullptr, 0, QItemSelectionModel::Clear);
-            break;
+    {
+        const QScopedValueRollback<bool> rendering(renderingSidebar, true);
+        const QSignalBlocker blocker(this);
+        for (auto it = sidebarModel()->teamRows().cbegin(); it != sidebarModel()->teamRows().cend(); ++it) {
+            if (it.key().first == accountId && (changed || it.key().second != teamId))
+                setNodeHidden(it.value(), it.key().second != teamId);
+        }
+        for (auto* node = currentItem(); node; node = node->parentNode()) {
+            if (isNodeHidden(node)) {
+                setCurrentItem(nullptr, 0, QItemSelectionModel::Clear);
+                break;
+            }
         }
     }
+    if (changed) emit teamSelectionChanged();
     return true;
 }
 
