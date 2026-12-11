@@ -1030,7 +1030,7 @@ QuickLongList {
                 }
                 controller.activateQueueEntry(QStringLiteral("b"), QStringLiteral("smoke-one"), rootId);
                 if (!waitFor([&] { return controller.rootId() == rootId; })
-                    || controller.historySwipeTitle(false) != QStringLiteral("Unread")) {
+                    || controller.historySwipeTitle(false) != QStringLiteral("Activity")) {
                     qWarning("Queue history smoke: failed to open thread directly from list");
                     app.exit(1);
                     return;

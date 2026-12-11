@@ -151,7 +151,7 @@ QString MobileController::historySwipeTitle(bool forward) const
                 ->getChannelById(location.channelId), location.rootId);
         case Location::Kind::ChannelList: {
             if (location.queueMode != 0)
-                return tr("Unread");
+                return tr("Activity");
             const auto keys = sidebarTeamKeys();
             const int position = keys.indexOf({location.accountId, location.teamContextId});
             const auto title = sidebarTeamTitleForKey({location.accountId, location.teamContextId});

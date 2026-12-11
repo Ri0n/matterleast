@@ -10,7 +10,9 @@
 - [ ] Add further user feedback fixes in this branch.
 - [ ] Merge into master only after readiness and green CI; retry 3.1 release separately.
 
-## Unified Unread sidebar
+## Unified Activity sidebar
+
+- [x] Rename the former Unread tab to Activity on both frontends, including history swipe titles and count updates. Preserve unread counter semantics, stored preferences and model identifiers.
 
 - [x] Desktop: replace Attention tab with priority group in Unread, independent of additional filters; deduplicate by account and destination. Preserve attention-only desktop tray count.
 - [x] Shared model: non-interactive divider between unread and read when both groups exist. During desktop text filtering the separator is hidden.

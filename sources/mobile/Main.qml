@@ -1533,7 +1533,7 @@ ApplicationWindow {
                     anchors.fill: parent
                     anchors.margins: 1
                     Repeater {
-                        model: [qsTr("Channels"), qsTr("Unread")]
+                        model: [qsTr("Channels"), qsTr("Activity")]
                         delegate: Button {
                             id: modeButton
                             required property int index
@@ -1576,7 +1576,7 @@ ApplicationWindow {
                                             text: modeButton.entryCount > 999 ? "999+" : String(modeButton.entryCount)
                                             font.pixelSize: 12
                                             font.bold: true
-                                            color: modeButton.index === 2 ? MobileTheme.windowBackground : MobileTheme.accentText
+                                            color: MobileTheme.accentText
                                         }
                                     }
                                 }
@@ -1587,8 +1587,8 @@ ApplicationWindow {
                                 radius: 9
                                 topLeftRadius: modeButton.index === 0 ? radius : 0
                                 bottomLeftRadius: modeButton.index === 0 ? radius : 0
-                                topRightRadius: modeButton.index === 2 ? radius : 0
-                                bottomRightRadius: modeButton.index === 2 ? radius : 0
+                                topRightRadius: modeButton.index === 1 ? radius : 0
+                                bottomRightRadius: modeButton.index === 1 ? radius : 0
                             }
                             onClicked: window.controller.setQueueMode(index)
                         }

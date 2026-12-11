@@ -647,7 +647,7 @@ void MainWindow::setupChannelTabs()
     channelsLayout->addWidget(teamToolbar);
     channelsLayout->addWidget(ui->channelList, 1);
 
-    // Reuse the existing Following projection inside an Unread tab. The
+    // Reuse the existing Following projection inside the Activity tab. The
     // filters remain local view preferences, not new unread state.
     _unreadPage = new QWidget(channelTabs);
     _unreadPage->setObjectName(QStringLiteral("unreadSidebarPage"));
@@ -661,7 +661,7 @@ void MainWindow::setupChannelTabs()
     _unreadFollowingCheck = new QCheckBox(tr("Following"), unreadFilterRow);
     _unreadFollowingCheck->setObjectName(QStringLiteral("unreadFollowingFilter"));
     _unreadFollowingCheck->setToolTip(
-        tr("Direct messages, mentions and followed threads (including read threads)"));
+        tr("Direct messages, mentions and followed threads (including read conversations)"));
     _unreadChannelsCheck = new QCheckBox(tr("Channels"), unreadFilterRow);
     _unreadChannelsCheck->setObjectName(QStringLiteral("unreadChannelsFilter"));
     _unreadChannelsCheck->setToolTip(
@@ -717,9 +717,9 @@ void MainWindow::setupChannelTabs()
     recentChannels->setPageHost(pageHost);
 
 	channelTabs->addTab(channelsPage, tr("Channels"));
-	channelTabs->addTab(_unreadPage, tr("Unread"));
+	channelTabs->addTab(_unreadPage, tr("Activity"));
     channelTabs->setTabToolTip(channelTabs->indexOf(_unreadPage),
-                              tr("Unread channels and followed conversations"));
+                              tr("Priority activity, unread conversations and recent read conversations"));
 
 	auto* leftSidebar = new QWidget(ui->centralwidget);
 	auto* leftLayout = new QVBoxLayout(leftSidebar);
@@ -874,10 +874,10 @@ void MainWindow::setupChannelTabs()
             [this](uint32_t count) {
         const int index = channelTabs->indexOf(_unreadPage);
         if (index < 0) return;
-        channelTabs->setTabText(index, count == 0 ? tr("Unread")
-            : tr("Unread") + QStringLiteral(" (%1)").arg(count));
+        channelTabs->setTabText(index, count == 0 ? tr("Activity")
+            : tr("Activity") + QStringLiteral(" (%1)").arg(count));
         channelTabs->setTabToolTip(index, count == 0
-            ? tr("Unread channels and followed conversations")
+            ? tr("Priority activity, unread conversations and recent read conversations")
             : tr("%1 unread conversation(s) or thread(s)").arg(count));
     });
     connect(recentChannels, &ChannelQuickList::attentionCountChanged, this,
