@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QContextMenuEvent>
 #include <QJsonObject>
+#include <QList>
 #include <QSignalSpy>
 
 #include "backend/Backend.h"
@@ -112,15 +113,16 @@ private slots:
         ChannelQuickList view;
         view.setUnreadFilters({false, false, false});
         view.setAccounts({{"a", &first}, {"b", &second}});
-        QSignalSpy counts(&view, &ChannelQuickList::attentionCountChanged);
+        QList<uint32_t> counts;
         connect(&view, &ChannelQuickList::attentionCountChanged, &view, [&](uint32_t count) {
+            counts.append(count);
             if (count == 1)
                 second.following().markPostUnread("channel", "thread-b", "post-b", 2000);
         });
         first.following().markPostUnread("channel", "thread-a", "post-a", 1000);
         QTRY_COMPARE(view.topLevelItemCount(), 2);
         QVERIFY(!counts.isEmpty());
-        QCOMPARE(counts.last().first().toUInt(), uint(2));
+        QCOMPARE(counts.last(), uint32_t(2));
     }
 
     void contextMenuStillTargetsPointedFollowingRow()
