@@ -64,6 +64,7 @@ private:
     SidebarQueueSources sources_;
     QPointer<ChannelPageHost> pageHost_;
     bool refreshing_ = false;
+    bool refreshDeferred_ = false;
     uint32_t lastUnreadCount_ = 0;
     uint32_t lastAttentionCount_ = 0;
     UnreadViewFilters unreadFilters_;
