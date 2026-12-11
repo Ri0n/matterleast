@@ -51,3 +51,5 @@
 - [x] Quiet application logging by default: disable Qt debug/info before both frontends initialize, preserve warning/critical/fatal and native rule overrides; opt in with MATTERLEAST_DEBUG=1 or --debug-log. Remove legacy Backend stdout JSON dumps. Reuse mobile clock SVG in desktop Remind me submenu. Logging regression tests added; CI pending.
 
 - [x] Defer startup outbox-to-drafts recovery until encrypted draft storage is loaded; preserve the backlog during live enqueue and suppress spurious empty-path save warnings without hiding real disk errors. Deterministic delayed-key regression added. CI pending.
+
+- [x] Replace deployment-derived credential-key test inputs and golden digest with synthetic fixtures; explicitly require synthetic reproduction data and sanitized publication metadata. Further historical review remains separate.
