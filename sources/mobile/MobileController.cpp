@@ -25,6 +25,7 @@
 #include "backend/FollowingModel.h"
 #include "backend/PostRepository.h"
 #include "backend/PostCreateService.h"
+#include "backend/ReadReceiptService.h"
 #include "application/PostTimeChoice.h"
 #include <QVersionNumber>
 #include "chat-area/QuotedReplyFormat.h"
@@ -2011,6 +2012,12 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     auto* source = _account->createPostSource(*channel, _rootId, _timeline);
     qCDebug(lcMobileOpen) << "OPEN_SOURCE" << id << "elapsedMs="
         << (elapsed.isValid() ? elapsed.elapsed() : 0);
+    if (auto* transport = _account->backend()) {
+        _timeline.bindReadReceipts(&transport->readReceipts());
+        transport->readReceipts().refreshDirect(channel->id);
+    } else {
+        _timeline.bindReadReceipts(nullptr);
+    }
     _timeline.setSource(source, &_account->posts(), _account->storage()->loginUser
         ? _account->storage()->loginUser->id : QString(), _account->storage());
     if (source) {
@@ -3582,6 +3589,8 @@ void MobileController::bindServerUi()
     if (_serverUiSession)
         ServerUiService::instance(*_serverUiSession).unregisterEphemeralPostHandler(this);
     _serverUiSession = session;
+    _timeline.bindReadReceipts(session ? &session->readReceipts() : nullptr);
+    if (session && _channel) session->readReceipts().refreshDirect(_channel->id);
     if (!_scheduledEdit.isEmpty()) cancelScheduledEdit();
     emit scheduledCountChanged();
     ++_mentionRevision;
