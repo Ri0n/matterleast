@@ -29,7 +29,8 @@ private slots:
         auto* tabs = page.findChild<QTabWidget*>(
             QStringLiteral("sidebarTabs"));
         QVERIFY(tabs);
-        QCOMPARE(tabs->count(), 4);
+        QCOMPARE(tabs->count(), 3);
+        QCOMPARE(tabs->tabText(2), QStringLiteral("Activity"));
         QCOMPARE(tabs->tabText(0), QString());
         QVERIFY(!tabs->tabIcon(0).isNull());
         QCOMPARE(tabs->tabText(1), QStringLiteral("Channels"));

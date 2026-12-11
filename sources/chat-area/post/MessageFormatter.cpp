@@ -576,8 +576,27 @@ void restoreQt5InlineCodeFont(QTextDocument& document, const QString& markdown,
     codeFont.setFontFixedPitch(true);
     codeFont.setBackground(background);
 
-    int searchFrom = 0;
+    // Use a second parse with unique placeholders inside code spans to
+    // recover their actual positions. Searching for the code text itself
+    // can accidentally style identical prose that precedes the span.
+    QString prefix = QStringLiteral("MLInlineCodeMarker");
+    while (markdown.contains(prefix) || plain.contains(prefix))
+        prefix += QLatin1Char('X');
+    struct Span {
+        int start;
+        int length;
+        QString content;
+        QString marker;
+    };
+    QVector<Span> spans;
     for (int i = 0; i < markdown.size();) {
+        if (i == 0 || markdown.at(i - 1) == QLatin1Char('\n')) {
+            const int fenceEnd = fencedBlockEnd(markdown, i);
+            if (fenceEnd != -1) {
+                i = fenceEnd;
+                continue;
+            }
+        }
         if (markdown.at(i) == QLatin1Char('\\')
             && i + 1 < markdown.size()) {
             i += 2;
@@ -632,18 +651,39 @@ void restoreQt5InlineCodeFont(QTextDocument& document, const QString& markdown,
             && !content.trimmed().isEmpty()) {
             content = content.mid(1, content.size() - 2);
         }
-        if (!content.isEmpty()) {
-            const int start = plain.indexOf(content, searchFrom);
-            if (start >= 0) {
-                QTextCursor cursor(&document);
-                cursor.setPosition(start);
-                cursor.setPosition(start + content.size(), QTextCursor::KeepAnchor);
-                // Preserve the foreground and other character formatting.
-                cursor.mergeCharFormat(codeFont);
-                searchFrom = start + content.size();
-            }
-        }
+        if (!content.isEmpty())
+            spans.push_back({i, closing - i, content,
+                             prefix + QString::number(spans.size()) + QLatin1Char('Z')});
         i = closing + tickCount;
+    }
+    if (spans.isEmpty())
+        return;
+    QString marked = markdown;
+    for (auto it = spans.crbegin(); it != spans.crend(); ++it)
+        marked.replace(it->start, it->length, it->marker);
+    QTextDocument probe;
+    QTextDocument::MarkdownFeatures features(QTextDocument::MarkdownDialectGitHub);
+    features.setFlag(QTextDocument::MarkdownNoHTML);
+    probe.setMarkdown(preserveUserLineBreaks(marked), features);
+    QString reconstructed = probe.toPlainText();
+    QVector<QPair<int, int>> ranges;
+    int searchFrom = 0;
+    for (const auto& span : spans) {
+        const int start = reconstructed.indexOf(span.marker, searchFrom);
+        if (start < 0)
+            return;
+        reconstructed.replace(start, span.marker.size(), span.content);
+        ranges.push_back({start, span.content.size()});
+        searchFrom = start + span.content.size();
+    }
+    // A malformed or ambiguous Markdown span must not format unrelated text.
+    if (reconstructed != plain)
+        return;
+    for (const auto& range : ranges) {
+        QTextCursor cursor(&document);
+        cursor.setPosition(range.first);
+        cursor.setPosition(range.first + range.second, QTextCursor::KeepAnchor);
+        cursor.mergeCharFormat(codeFont);
     }
 }
 #endif

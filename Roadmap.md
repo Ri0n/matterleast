@@ -35,3 +35,5 @@
 - [x] Drafts sidebar row: account-wide count of non-deleted draft entries (including attachment-only and recovered drafts), bold with count when nonzero on desktop and Android. Live targeted model updates via DraftService; no full tree rebuild or copied/sorted draft list. Regression coverage for count changes across team occurrences; CI pending.
 
 - [x] Desktop Bubble pending delivery: share receipt gutter, font-relative slot size and overlay position with confirmed posts; remove pending-only header items in Bubble. Preserve Modern header/continuation behavior and failure actions. Regression coverage added; CI and visual validation pending.
+
+- [x] CI follow-up: use owned BackendPost test fixtures, verify the Activity read rows/divider and three-tab layout, use the nondeprecated Qt 6.12 drag event constructor, and disambiguate repeated prose/inline-code spans in the Qt 5 Markdown fallback. Full CI rerun pending.

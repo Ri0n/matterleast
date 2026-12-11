@@ -1189,7 +1189,11 @@ private slots:
         QMimeData mime;
         mime.setUrls({QUrl::fromLocalFile(firstPath), QUrl::fromLocalFile(secondPath)});
         mime.setText(firstPath + QLatin1Char('\n') + secondPath);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+        QDragEnterEvent enter(QPointF(4, 4), Qt::CopyAction | Qt::MoveAction,
+#else
         QDragEnterEvent enter(QPoint(4, 4), Qt::CopyAction | Qt::MoveAction,
+#endif
                              &mime, Qt::LeftButton, Qt::NoModifier);
         QApplication::sendEvent(viewport, &enter);
         QVERIFY(enter.isAccepted());
@@ -3567,7 +3571,15 @@ private slots:
         const auto unreadProjection = projection.projectUnread({true, false, false}, {}, nullptr);
         QCOMPARE(unreadProjection.count, 2u);
         projection.reconcile(unreadProjection);
-        QCOMPARE(queueModel.rowCount(), 2);
+        QCOMPARE(queueModel.rowCount(), 5); // two unread threads, divider, two read conversations
+        QVERIFY(queueModel.index(2, 0).data(SidebarItem::QueueDividerRole).toBool());
+        QCOMPARE(queueModel.flags(queueModel.index(2, 0)), Qt::ItemFlags(Qt::NoItemFlags));
+        for (int i = 3; i < 5; ++i) {
+            const auto row = queueModel.index(i, 0);
+            QCOMPARE(row.data(SidebarItem::ChannelIdRole).toString(), QStringLiteral("channel"));
+            QVERIFY(row.data(SidebarItem::ThreadIdRole).toString().isEmpty());
+            QVERIFY(!row.data(SidebarItem::UnreadRole).toBool());
+        }
         QCOMPARE(queueModel.index(0, 0).data(SidebarItem::AccountIdRole).toString(), QStringLiteral("b"));
         QCOMPARE(queueModel.index(0, 0).data(SidebarItem::ThreadIdRole).toString(), QStringLiteral("same-thread"));
         const auto attentionProjection = projection.projectAttention({}, nullptr);
@@ -3581,7 +3593,7 @@ private slots:
         qRegisterMetaType<uint32_t>("uint32_t");
         QSignalSpy counts(&attention, &AttentionList::attentionCountChanged);
         attention.setAccounts({{"a", &accountA}, {"b", &accountB}});
-        QCOMPARE(list.topLevelItemCount(), 2);
+        QCOMPARE(list.topLevelItemCount(), 5);
         QCOMPARE(attention.topLevelItemCount(), 2);
         QCOMPARE(counts.last().at(0).toUInt(), 2u);
         const auto findRow = [](const SidebarTreeView& queue, const QString& account) {
@@ -3628,10 +3640,10 @@ private slots:
         QCOMPARE(attention.topLevelItemCount(), 1);
         QCOMPARE(findRow(attention, "a"), attentionA);
         QCOMPARE(counts.last().at(0).toUInt(), 1u);
-        QCOMPARE(list.topLevelItemCount(), 1);
+        QCOMPARE(list.topLevelItemCount(), 3);
         QCOMPARE(findRow(list, "a"), a);
         secondModel.markPostUnread("channel", "same-thread", "other-post", 4000);
-        QCOMPARE(list.topLevelItemCount(), 1);
+        QCOMPARE(list.topLevelItemCount(), 3);
         QCOMPARE(attention.topLevelItemCount(), 1);
     }
 

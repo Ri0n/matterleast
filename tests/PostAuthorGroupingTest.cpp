@@ -556,12 +556,13 @@ private slots:
             {QStringLiteral("id"), ownId},
             {QStringLiteral("username"), QStringLiteral("me")}}, true);
         const auto time = localMs(QDate(2026, 11, 4), QTime(13, 0));
-        auto local = makePost(backend.getStorage(), QString(), ownId, time);
-        auto confirmed = makePost(backend.getStorage(),
-            QStringLiteral("aaaaaaaaaaaaaaaaaaaaaaaaaa"), ownId, time);
-        PostWidget pending(account, local, nullptr, nullptr,
+        auto local = std::make_shared<BackendPost>(makePost(
+            backend.getStorage(), QString(), ownId, time));
+        auto confirmed = std::make_shared<BackendPost>(makePost(backend.getStorage(),
+            QStringLiteral("aaaaaaaaaaaaaaaaaaaaaaaaaa"), ownId, time));
+        PostWidget pending(account, *local, nullptr, nullptr,
                            PostWidget::PresentationMode::Pending);
-        PostWidget delivered(account, confirmed, nullptr, nullptr);
+        PostWidget delivered(account, *confirmed, nullptr, nullptr);
         auto* spinner = pending.findChild<QWidget*>(QStringLiteral("pendingDeliveryIndicator"));
         auto* receipt = delivered.findChild<QLabel*>(QStringLiteral("postReceiptIndicator"));
         auto* pendingBody = pending.findChild<QWidget*>(QStringLiteral("postBody"));
