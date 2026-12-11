@@ -44,9 +44,12 @@ public:
                     const bool categoryWrite = categoryFixture
                         && requestLine.startsWith("PUT /api/v4/users/")
                         && requestLine.contains("/channels/categories/") && !categoryOrderWrite;
-                    const bool directPreferenceWrite = directVisibilityFixture
+                    const bool directPreferenceWrite = (directVisibilityFixture || bookmarkPreferenceFixture)
                         && requestLine.startsWith("PUT /api/v4/users/")
                         && requestLine.contains("/preferences ");
+                    const bool preferenceDelete = bookmarkPreferenceFixture
+                        && requestLine.startsWith("POST /api/v4/users/")
+                        && requestLine.contains("/preferences/delete ");
                     const bool groupMutation = groupMutationFixture
                         && (requestLine.startsWith("PUT /api/v4/groups/group/patch ")
                             || requestLine.startsWith("POST /api/v4/groups/group/members ")
@@ -64,7 +67,7 @@ public:
                     const bool dialogSubmit = dialogSubmitFixture
                         && requestLine.startsWith("POST /api/v4/actions/dialogs/submit ");
                     if (requestLine.startsWith("POST /api/v4/posts ") || categoryOrderWrite
-                        || directPreferenceWrite || categoryWrite || groupMutation || dialogSubmit || reminderWrite || scheduleWrite || scheduleUpdate || receiptWrite || profileBatch) {
+                        || directPreferenceWrite || preferenceDelete || categoryWrite || groupMutation || dialogSubmit || reminderWrite || scheduleWrite || scheduleUpdate || receiptWrite || profileBatch) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
                         qint64 contentLength = 0;
                         for (const auto& line : incoming.left(headerEnd).split('\n')) {
@@ -368,10 +371,13 @@ public:
                         // Account-owned startup also loads its catalog and sidebar.
                         // This fixture has no teams, memberships or webapp plugins.
                         body = QByteArrayLiteral("[]");
-                    } else if (directPreferenceWrite) {
+                    } else if (directPreferenceWrite || preferenceDelete) {
                         const auto payload = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).array();
-                        directPreferenceWrites.append(payload);
-                        if (rejectDirectVisibility) {
+                        if (preferenceDelete)
+                            preferenceDeleteWrites.append(payload);
+                        else
+                            directPreferenceWrites.append(payload);
+                        if (rejectDirectVisibility || rejectBookmarkWrites) {
                             status = QByteArrayLiteral("400 Bad Request");
                             body = QByteArrayLiteral(R"({"message":"preference rejected"})");
                         } else {
@@ -383,7 +389,8 @@ public:
                                         && existing.value("name") == pref.value("name"))
                                         ownPreferences.removeAt(i);
                                 }
-                                ownPreferences.append(pref);
+                                if (!preferenceDelete)
+                                    ownPreferences.append(pref);
                             }
                             body = QByteArrayLiteral("{}");
                         }
@@ -577,6 +584,9 @@ public:
     QByteArray transientIdentityStatus = QByteArrayLiteral("503 Service Unavailable");
     bool rejectPreferences = false;
     bool directVisibilityFixture = false;
+    bool bookmarkPreferenceFixture = false;
+    bool rejectBookmarkWrites = false;
+    QList<QJsonArray> preferenceDeleteWrites;
     bool rejectDirectVisibility = false;
     QJsonArray ownPreferences;
     QList<QJsonArray> directPreferenceWrites;

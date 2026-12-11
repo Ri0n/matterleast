@@ -62,6 +62,78 @@ private slots:
         QCOMPARE(layout.account("s1")->savedSearches.size(), 1);
     }
 
+    void serverBookmarkSnapshotsAndPendingWrites()
+    {
+        auto layout = sampleLayout();
+        layout.accounts[0].serverBaseUrl = QStringLiteral("https://one.example.invalid");
+        layout.accounts[0].serverUserId = QStringLiteral("user-a");
+        layout.accounts[0].loginName = QStringLiteral("user-a");
+        QVERIFY(layout.saveSearch("s1", {}, "from:user-a", "Local"));
+        const auto id = layout.account("s1")->savedSearches.first().id;
+        QCOMPARE(id.size(), 32);
+        const auto original = layout.account("s1")->pendingSavedSearches.value(id);
+        QVERIFY(original.isString());
+
+        auto otherDevice = sampleLayout();
+        QVERIFY(otherDevice.saveSearch("s1", {}, "from:user-a", "Remote"));
+        QCOMPARE(otherDevice.account("s1")->savedSearches.first().id, id);
+        const auto remote = otherDevice.account("s1")->pendingSavedSearches.value(id);
+        const QJsonObject preference{
+            {"user_id", "user-a"}, {"category", WorkspaceLayout::savedSearchCategory()},
+            {"name", id}, {"value", remote}
+        };
+
+        // A snapshot cannot erase an unacknowledged local edit.
+        QVERIFY(!layout.applySavedSearchPreferences("s1", {preference}, true));
+        QCOMPARE(layout.account("s1")->savedSearches.first().name, QStringLiteral("Local"));
+        QVERIFY(layout.saveSearch("s1", {}, "from:user-a", "Newer"));
+        QVERIFY(!layout.acknowledgeSavedSearch("s1", id, original));
+        const auto latest = layout.account("s1")->pendingSavedSearches.value(id);
+        QVERIFY(layout.acknowledgeSavedSearch("s1", id, latest));
+        QVERIFY(layout.applySavedSearchPreferences("s1", {preference}, false));
+        QCOMPARE(layout.account("s1")->savedSearches.first().name, QStringLiteral("Remote"));
+
+        // Foreign-user updates/deletions and unrelated categories cannot
+        // change an existing bookmark.
+        auto foreign = preference;
+        foreign.insert("user_id", "user-b");
+        QVERIFY(!layout.applySavedSearchPreferences("s1", {foreign}, false, true));
+        auto unrelated = preference;
+        unrelated.insert("category", "flagged_post");
+        QVERIFY(!layout.applySavedSearchPreferences("s1", {unrelated}, false, true));
+
+        QVERIFY(layout.removeSavedSearch("s1", id));
+        const auto restored = WorkspaceLayout::fromJson(layout.toJson());
+        QVERIFY(restored);
+        layout = *restored;
+        QVERIFY(layout.account("s1")->pendingSavedSearches.contains(id));
+        QVERIFY(layout.account("s1")->pendingSavedSearches.value(id).isNull());
+        QVERIFY(!layout.applySavedSearchPreferences("s1", {preference}, true));
+        QVERIFY(layout.account("s1")->savedSearches.isEmpty());
+        QVERIFY(layout.acknowledgeSavedSearch("s1", id, QJsonValue(QJsonValue::Null)));
+        QVERIFY(layout.applySavedSearchPreferences("s1", {preference}, true));
+        QVERIFY(layout.applySavedSearchPreferences("s1", {preference}, false, true));
+        QVERIFY(layout.account("s1")->savedSearches.isEmpty());
+        QVERIFY(layout.account("s2")->savedSearches.isEmpty());
+    }
+
+    void localOnlyBookmarksAreNotMigrated()
+    {
+        const auto layout = sampleLayout();
+        auto root = QJsonDocument::fromJson(layout.toJson()).object();
+        auto accounts = root.value("accounts").toArray();
+        auto account = accounts.first().toObject();
+        account.insert("savedSearches", QJsonArray{QJsonObject{
+            {"id", "legacy-id"}, {"name", "Old"}, {"terms", "word"}, {"teamId", ""}
+        }});
+        accounts[0] = account;
+        root.insert("accounts", accounts);
+        const auto restored = WorkspaceLayout::fromJson(QJsonDocument(root).toJson());
+        QVERIFY(restored);
+        QVERIFY(restored->account("s1")->savedSearches.isEmpty());
+        QVERIFY(restored->account("s1")->pendingSavedSearches.isEmpty());
+    }
+
     void uniqueServerAccountAndActiveProfile()
     {
         auto layout = sampleLayout();

@@ -27,8 +27,15 @@ class ChannelTreeSearchActivationTest : public QObject
 private slots:
     void searchFavoriteActionIsInsideEditor()
     {
-        SingleAccountTestSession fixture(QStringLiteral("favorite-editor"));
-        auto& [accountManager, account, backendSession, backend] = fixture;
+        WorkspaceLayout layout;
+        layout.accounts = {{"favorite-editor", "Example account"}};
+        layout.profiles = {{"profile", "Example profile", {"favorite-editor"}}};
+        layout.views = {{"view", "profile", "Example view", {"favorite-editor"}}};
+        layout.activeViewId = "view";
+        AccountManager accountManager;
+        QVERIFY(accountManager.load(layout.toJson()));
+        auto& account = *accountManager.account("favorite-editor");
+        auto backendSession = AccountTestSession::create(account);
         PostCollectionView view(account, PostCollectionView::Mode::Search);
         view.resize(640, 480);
         view.show();

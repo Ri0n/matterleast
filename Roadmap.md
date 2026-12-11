@@ -94,4 +94,5 @@
 ## Server search bookmarks
 
 - [x] Store bookmarks in Mattermost user preferences with one deterministic key per query/team, shared Account cache and durable pending writes/deletions. No migration of the earlier local-only format. Reuse generic Backend preference fetch and WebSocket events; fence snapshots against intervening mutations and retry queued writes on reconnect. Both UI frontends unchanged.
-- [ ] Verify integration, restart/offline recovery and cross-device synchronization; CI pending.
+- [x] Add catalog regressions for identity, deterministic keys, stale snapshot/pending overlays, acknowledgments, restart tombstones and no legacy import; exercise real HTTP PUT/POST and WebSocket event handlers using two independent catalogs against the loopback fake server. Repair the desktop star test fixture to use a configured account.
+- [ ] Run CI and verify synchronization between physical devices on a real Mattermost instance.

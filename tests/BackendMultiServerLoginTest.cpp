@@ -580,6 +580,68 @@ private slots:
         QCOMPARE(server.categoryWriteRequests, 4);
     }
 
+    void bookmarksUseServerPreferencesAndRecoverFailedWrites()
+    {
+        FakeMattermostServer server("bookmark-user");
+        server.bookmarkPreferenceFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        AccountManager desktop;
+        auto* first = desktop.createAccount();
+        bool firstReady = false;
+        first->login(credentials(server, QStringLiteral("desktop-token")), {},
+            [&](bool ok, const QString&) { firstReady = ok; }, Account::TokenPersistence::AlreadyStored);
+        QTRY_VERIFY(firstReady);
+        QVERIFY(first->saveSearch({}, "from:user-a", "First"));
+        QTRY_COMPARE(server.ownPreferences.size(), 1);
+        QTRY_VERIFY(first->record()->pendingSavedSearches.isEmpty());
+        const auto key = first->savedSearches().first().id;
+        QCOMPARE(key.size(), 32);
+        const auto preference = server.ownPreferences.first().toObject();
+        QCOMPARE(preference.value("user_id").toString(), QStringLiteral("bookmark-user"));
+        QCOMPARE(preference.value("category").toString(), WorkspaceLayout::savedSearchCategory());
+        QCOMPARE(preference.value("name").toString(), key);
+
+        // A separate catalog (another device) reads the same server state.
+        AccountManager mobile;
+        auto* second = mobile.createAccount();
+        bool secondReady = false;
+        second->login(credentials(server, QStringLiteral("mobile-token")), {},
+            [&](bool ok, const QString&) { secondReady = ok; }, Account::TokenPersistence::AlreadyStored);
+        QTRY_VERIFY(secondReady);
+        QTRY_COMPARE(second->savedSearches().size(), 1);
+        QCOMPARE(second->savedSearches().first().id, key);
+
+        QVERIFY(second->saveSearch({}, "from:user-a", "Renamed"));
+        QTRY_VERIFY(second->record()->pendingSavedSearches.isEmpty());
+        QCOMPARE(server.ownPreferences.size(), 1);
+        WebSocketEventHandler desktopEvents(*first->backend());
+        const auto update = QString::fromUtf8(QJsonDocument(server.ownPreferences).toJson(QJsonDocument::Compact));
+        desktopEvents.handleEvent(PreferencesChangedEvent(QJsonObject{{"preferences", update}}, {}));
+        QTRY_COMPARE(first->savedSearches().first().name, QStringLiteral("Renamed"));
+
+        // Reject deletion once; retain the tombstone even across serialization
+        // and a stale server snapshot. Retry on successful refresh.
+        server.rejectBookmarkWrites = true;
+        QVERIFY(second->removeSavedSearch(key));
+        QTRY_COMPARE(server.preferenceDeleteWrites.size(), 1);
+        QVERIFY(second->savedSearches().isEmpty());
+        QVERIFY(second->record()->pendingSavedSearches.value(key).isNull());
+        const auto persisted = WorkspaceLayout::fromJson(mobile.layout().toJson());
+        QVERIFY(persisted);
+        QVERIFY(persisted->account(second->id())->pendingSavedSearches.contains(key));
+        server.rejectBookmarkWrites = false;
+        second->backend()->retrieveUserPreferences();
+        QTRY_VERIFY(server.ownPreferences.isEmpty());
+        QTRY_VERIFY(second->record()->pendingSavedSearches.isEmpty());
+        const auto deletion = QString::fromUtf8(QJsonDocument(QJsonArray{preference}).toJson(QJsonDocument::Compact));
+        desktopEvents.handleEvent(PreferencesDeletedEvent(QJsonObject{{"preferences", deletion}}, {}));
+        QTRY_VERIFY(first->savedSearches().isEmpty());
+
+        // A fresh authoritative read also removes a stale local cache.
+        first->backend()->retrieveUserPreferences();
+        QTRY_VERIFY(first->savedSearches().isEmpty());
+    }
+
     void directVisibilityUsesNormalizedPeerAndConfirmedPreference()
     {
         FakeMattermostServer server("visibility-user");

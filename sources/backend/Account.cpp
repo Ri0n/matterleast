@@ -128,14 +128,20 @@ void Account::flushSavedSearches()
             if (!guard || guard->backend() != session)
                 return;
             guard->_savedSearchWrites.remove(key);
-            if (ok && guard->_manager._layout.acknowledgeSavedSearch(guard->id(), key, value))
+            const bool acknowledged = ok && guard->_manager._layout.acknowledgeSavedSearch(guard->id(), key, value);
+            if (acknowledged)
                 guard->_manager.persist();
             // A newer local edit may have superseded this request. Serialize
             // per key; do not spin on a failed unchanged write.
             const auto* current = guard->record();
             if (current && current->pendingSavedSearches.contains(key)
-                && current->pendingSavedSearches.value(key) != value)
+                && current->pendingSavedSearches.value(key) != value) {
                 guard->flushSavedSearches();
+            } else if (acknowledged) {
+                // Reconcile after the write: a concurrent remote change may
+                // have arrived while the optimistic overlay masked it.
+                session->retrieveUserPreferences();
+            }
         };
         if (value.isNull())
             session->deleteUserPreferences(preference, done);
