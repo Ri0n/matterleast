@@ -44,6 +44,7 @@ class QDragMoveEvent;
 class QDropEvent;
 class QEvent;
 class QHideEvent;
+class QJsonObject;
 class QGraphicsOpacityEffect;
 class QMenu;
 class QPropertyAnimation;
@@ -90,6 +91,7 @@ public:
     /** Last semantic centre captured when an inactive channel view was detached. */
     QString storedNavigationBookmark() const { return storedViewportPostId; }
 	void editPost(BackendPost& post);
+    bool editScheduledPost(const QJsonObject& post);
     /** Navigate to the live edge, reload the persisted draft and focus the composer. */
     void restoreDraftAndFocus(const QString& draftKey = QString());
     /**
