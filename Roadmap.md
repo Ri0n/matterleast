@@ -13,5 +13,5 @@
 
 - [x] Desktop: replace Attention tab with priority group in Unread, independent of additional filters; deduplicate by account and destination. Preserve attention-only desktop tray count.
 - [x] Shared model: non-interactive divider between unread and read when both groups exist. During desktop text filtering the separator is hidden.
-- [ ] Android: remove Attention selector, use shared divider, update history and smoke tests.
+- [x] Android: remove Attention selector, use shared divider, update history and smoke tests.
 - [ ] Verify combined CI and device UI.

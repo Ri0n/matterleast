@@ -69,7 +69,6 @@ class MobileController final : public QObject
     Q_PROPERTY(QAbstractItemModel* queue READ queue CONSTANT)
     Q_PROPERTY(int queueMode READ queueMode NOTIFY queueChanged)
     Q_PROPERTY(uint unreadQueueCount READ unreadQueueCount NOTIFY queueCountsChanged)
-    Q_PROPERTY(uint attentionQueueCount READ attentionQueueCount NOTIFY queueCountsChanged)
     Q_PROPERTY(bool unreadFollowing READ unreadFollowing NOTIFY queueChanged)
     Q_PROPERTY(bool unreadChannels READ unreadChannels NOTIFY queueChanged)
     Q_PROPERTY(bool unreadMuted READ unreadMuted NOTIFY queueChanged)
@@ -162,7 +161,6 @@ public:
     QAbstractItemModel* queue() { return &_queueModel; }
     int queueMode() const { return _queueMode; }
     uint unreadQueueCount() const { return _unreadQueueCount; }
-    uint attentionQueueCount() const { return _attentionQueueCount; }
     bool unreadFollowing() const { return _unreadFilters.following; }
     bool unreadChannels() const { return _unreadFilters.channels; }
     bool unreadMuted() const { return _unreadFilters.muted; }
@@ -436,7 +434,6 @@ private:
     UnreadViewFilters _unreadFilters;
     int _queueMode = 0;
     uint _unreadQueueCount = 0;
-    uint _attentionQueueCount = 0;
     bool _queueRefreshScheduled = false;
     struct NavigationTarget {
         enum Kind { None, Post, Draft, Queue };

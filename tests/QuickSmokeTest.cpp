@@ -982,8 +982,7 @@ QuickLongList {
                 return;
             }
             controller.setUnreadFilters(true, true, false);
-            // Counters must be live while Channels is selected, with neither
-            // queue materialized. The same entry contributes to both tabs.
+            // The combined unread counter remains live while Channels is selected.
             controller.setQueueMode(0);
             // Repeater delegates are visual children, not necessarily QObject
             // descendants of the window (as with inline poll options above).
@@ -991,36 +990,32 @@ QuickLongList {
             auto* unreadBadge = findVisual(modePanel, QStringLiteral("unreadQueueBadge"));
             auto* attentionBadge = findVisual(modePanel, QStringLiteral("attentionQueueBadge"));
             auto* modeFrame = findVisual(modePanel, QStringLiteral("sidebarModeFrame"));
-            if (!unreadBadge || !attentionBadge || !modeFrame || modeFrame->z() <= 0
+            if (!unreadBadge || attentionBadge || !modeFrame || modeFrame->z() <= 0
                 || QQmlProperty::read(modeFrame, QStringLiteral("border.width")).toInt() != 1) {
                 qWarning("Queue badge smoke: missing tab badges or foreground frame");
                 app.exit(1);
                 return;
             }
             const auto previousUnread = controller.unreadQueueCount();
-            const auto previousAttention = controller.attentionQueueCount();
             account->following().markPostUnread(QStringLiteral("smoke-one"), rootId, replyId, 2000);
             if (!waitFor([&] {
                     return controller.unreadQueueCount() == previousUnread + 1
-                        && controller.attentionQueueCount() == previousAttention + 1
-                        && unreadBadge->isVisible() && attentionBadge->isVisible();
+                        && unreadBadge->isVisible();
                 }) || controller.queue()->rowCount() != 0) {
                 qWarning("Queue badge smoke: counters did not update in Channels");
                 app.exit(1);
                 return;
             }
             controller.setUnreadFilters(false, false, false);
-            if (controller.unreadQueueCount() != 0 || unreadBadge->isVisible()
-                || controller.attentionQueueCount() != previousAttention + 1
-                || !attentionBadge->isVisible()) {
-                qWarning("Queue badge smoke: unread filters changed the wrong counter");
+            if (controller.unreadQueueCount() == 0 || !unreadBadge->isVisible()) {
+                qWarning("Queue badge smoke: priority entries disappeared when filters were disabled");
                 app.exit(1);
                 return;
             }
             controller.setUnreadFilters(true, true, false);
             QPointer<QQuickItem> retainedQueue(queue);
-            for (const int mode : {1, 2}) {
-                controller.setQueueMode(mode);
+            for (const bool systemBack : {true, false}) {
+                controller.setQueueMode(1);
                 account->following().markPostUnread(QStringLiteral("smoke-one"), rootId, replyId, 2000);
                 if (!waitFor([&] {
                     const auto* model = controller.queue();
@@ -1035,7 +1030,7 @@ QuickLongList {
                 }
                 controller.activateQueueEntry(QStringLiteral("b"), QStringLiteral("smoke-one"), rootId);
                 if (!waitFor([&] { return controller.rootId() == rootId; })
-                    || controller.historySwipeTitle(false) != (mode == 1 ? QStringLiteral("Unread") : QStringLiteral("Attention"))) {
+                    || controller.historySwipeTitle(false) != QStringLiteral("Unread")) {
                     qWarning("Queue history smoke: failed to open thread directly from list");
                     app.exit(1);
                     return;
@@ -1064,10 +1059,10 @@ QuickLongList {
                     return;
                 }
                 auto* headerBack = window->findChild<QQuickItem*>(QStringLiteral("headerBackButton"));
-                const bool returned = mode == 1 ? pressBack()
+                const bool returned = systemBack ? pressBack()
                     : headerBack && QMetaObject::invokeMethod(headerBack, "clicked");
                 if (!returned || !controller.channelId().isEmpty() || !controller.rootId().isEmpty()
-                    || controller.queueMode() != mode || !retainedQueue || !retainedQueue->isVisible()
+                    || controller.queueMode() != 1 || !retainedQueue || !retainedQueue->isVisible()
                     || !controller.canHistoryForward()) {
                     qWarning("Queue history smoke: Back did not restore the originating queue");
                     app.exit(1);

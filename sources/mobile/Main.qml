@@ -1533,17 +1533,16 @@ ApplicationWindow {
                     anchors.fill: parent
                     anchors.margins: 1
                     Repeater {
-                        model: [qsTr("Channels"), qsTr("Unread"), qsTr("Attention")]
+                        model: [qsTr("Channels"), qsTr("Unread")]
                         delegate: Button {
                             id: modeButton
                             required property int index
                             required property string modelData
-                            width: parent.width / 3
+                            width: parent.width / 2
                             height: parent.height
                             text: modelData
                             readonly property int entryCount: index === 1
-                                ? window.controller.unreadQueueCount : index === 2
-                                    ? window.controller.attentionQueueCount : 0
+                                ? window.controller.unreadQueueCount : 0
                             Accessible.name: entryCount > 0
                                 ? qsTr("%1 (%2)").arg(text).arg(entryCount) : text
                             highlighted: window.controller.queueMode === index
@@ -1565,13 +1564,12 @@ ApplicationWindow {
                                         elide: Text.ElideRight
                                     }
                                     Rectangle {
-                                        objectName: modeButton.index === 1 ? "unreadQueueBadge"
-                                            : modeButton.index === 2 ? "attentionQueueBadge" : ""
+                                        objectName: modeButton.index === 1 ? "unreadQueueBadge" : ""
                                         visible: modeButton.entryCount > 0
                                         Layout.preferredHeight: 20
                                         Layout.preferredWidth: Math.max(20, countLabel.implicitWidth + 10)
                                         radius: 10
-                                        color: modeButton.index === 2 ? MobileTheme.senderText : MobileTheme.accent
+                                        color: MobileTheme.accent
                                         Text {
                                             id: countLabel
                                             anchors.centerIn: parent

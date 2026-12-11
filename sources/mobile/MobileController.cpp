@@ -2426,7 +2426,10 @@ bool MobileController::removeSavedEntry(const QString& key)
 
 void MobileController::setQueueMode(int mode)
 {
-    if (mode < 0 || mode > 2 || _queueMode == mode)
+    // Old navigation snapshots may still contain the retired Attention mode.
+    if (mode == 2)
+        mode = 1;
+    if (mode < 0 || mode > 1 || _queueMode == mode)
         return;
     if (_pendingNavigation.kind == NavigationTarget::Queue)
         cancelPendingNavigation();
@@ -2462,18 +2465,12 @@ void MobileController::refreshQueue()
     const auto unread = _account
         ? _queueSources.projectUnread(_unreadFilters, {}, nullptr, _queueMode == 1)
         : SidebarQueueSources::Projection{};
-    const auto attention = _account
-        ? _queueSources.projectAttention({}, nullptr, _queueMode == 2)
-        : SidebarQueueSources::Projection{};
-    if (_unreadQueueCount != unread.count || _attentionQueueCount != attention.count) {
+    if (_unreadQueueCount != unread.count) {
         _unreadQueueCount = unread.count;
-        _attentionQueueCount = attention.count;
         emit queueCountsChanged();
     }
     if (_queueMode == 1)
         _queueSources.reconcile(unread);
-    else if (_queueMode == 2)
-        _queueSources.reconcile(attention);
     else
         _queueSources.reconcile({});
 }

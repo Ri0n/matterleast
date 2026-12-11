@@ -52,10 +52,23 @@ ColumnLayout {
             required property var mentioned
             required property var muted
             required property var urgent
+            required property var queueDivider
             width: queueView.width
-            height: 56
+            height: queueDivider ? 17 : 56
+            Rectangle {
+                visible: !!queueRow.queueDivider
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: 16
+                anchors.rightMargin: 16
+                height: 1
+                color: MobileTheme.divider
+            }
             ItemDelegate {
                 anchors.fill: parent
+                visible: !queueRow.queueDivider
+                enabled: visible
                 leftPadding: 16
                 rightPadding: 16
                 // Suppress the default pressed/hover fill while flicking.
