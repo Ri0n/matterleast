@@ -708,8 +708,12 @@ void PostWidget::bindSession(Backend* transport)
         auto& receipts = transport->readReceipts();
         connect(&receipts, &ReadReceiptService::changed, sessionConnections_,
             [this](const QString& channelId) {
-                if (channelId.isEmpty() || channelId == post.channel_id)
+                if (channelId.isEmpty() || channelId == post.channel_id) {
+                    if (channelId.isEmpty()) {
+                        if (auto* transport = session()) transport->readReceipts().watchOwn(post);
+                    }
                     updateReceiptIndicator();
+                }
             });
         receipts.watchOwn(post);
     }
