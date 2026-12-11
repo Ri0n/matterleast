@@ -182,7 +182,7 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
     }
     section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Emoji"));
     add(EMOJI_RENDER_CLASSIC, QT_TRANSLATE_NOOP("ApplicationSettings", "Render text smileys as emoji in messages"),
-        "boolean", EMOJI_RENDER_CLASSIC_DEFAULT);
+        "boolean", EMOJI_RENDER_CLASSIC_DEFAULT, {{"objectName", "renderClassicSmileys"}});
     QVariantList tones;
     for (int tone = 0; tone < EmojiSkinTone::COUNT; ++tone)
         tones.append(QVariantMap{{"title", EmojiSkinTone::descriptionString[tone]}, {"value", tone}});
