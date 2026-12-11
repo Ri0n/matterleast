@@ -194,7 +194,10 @@ ApplicationWindow {
             closeChannelSearch()
         else if (showLogin)
             showLogin = false
-        else
+        else if (collectionVisible && pageLoader.item
+            && typeof pageLoader.item.handlePageBack === "function" && pageLoader.item.handlePageBack()) {
+            return
+        } else
             controller.back()
     }
     function backAvailable() {
@@ -854,7 +857,8 @@ ApplicationWindow {
                 readonly property string text: window.loginVisible ? (window.controller.hasAccounts ? qsTr("Sign in") : qsTr("MatterLeast"))
                     : !window.catalogReady ? qsTr("MatterLeast")
                     : window.chatVisible ? window.controller.channelTitle
-                    : window.collectionVisible ? window.controller.collection.title
+                    : window.collectionVisible ? (window.controller.collection.scheduledOpen
+                        ? qsTr("Scheduled messages") : window.controller.collection.title)
                     : window.teamTitleVisible ? window.controller.sidebarTeamTitle
                         + (window.controller.sidebarTeamCount > 1
                             ? "  ·  " + window.controller.sidebarTeamPosition + "/" + window.controller.sidebarTeamCount : "")
@@ -2248,6 +2252,7 @@ ApplicationWindow {
             readonly property var draftState: window.controller.composerDraft
             property bool previewVisible: false
             function handlePageBack() {
+                if (window.controller.cancelScheduledEdit()) return true
                 if (previewVisible) {
                     previewVisible = false
                     return true
@@ -2478,22 +2483,44 @@ ApplicationWindow {
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
             }
-            Button {
-                objectName: "conversationScheduledIndicator"
+            RowLayout {
                 Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                Layout.preferredHeight: 36
-                Layout.maximumHeight: 36
-                visible: window.controller.scheduledCount > 0
-                focusPolicy: Qt.NoFocus
-                icon.source: Qt.resolvedUrl("icons/clock.svg")
-                icon.width: 18
-                icon.height: 18
-                icon.color: MobileTheme.senderText
-                text: qsTr("%n scheduled message(s)", "", window.controller.scheduledCount)
-                palette.buttonText: MobileTheme.senderText
-                background: Rectangle { color: MobileTheme.headerBackground; radius: 6 }
-                onClicked: window.controller.openConversationScheduled()
+                visible: window.controller.scheduledCount > 0 || !!conversation.draftState.scheduledEdit
+                spacing: 4
+                Button {
+                    objectName: "conversationScheduledIndicator"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.preferredHeight: 36
+                    Layout.maximumHeight: 36
+                    visible: window.controller.scheduledCount > 0
+                    focusPolicy: Qt.NoFocus
+                    icon.source: Qt.resolvedUrl("icons/clock.svg")
+                    icon.width: 18
+                    icon.height: 18
+                    icon.color: MobileTheme.senderText
+                    text: qsTr("%n scheduled message(s)", "", window.controller.scheduledCount)
+                    palette.buttonText: MobileTheme.senderText
+                    background: Rectangle { color: MobileTheme.headerBackground; radius: 6 }
+                    onClicked: window.controller.openConversationScheduled()
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: !!conversation.draftState.scheduledEdit
+                    text: visible ? Qt.formatDateTime(new Date(Number(conversation.draftState.scheduledTime)), Qt.DefaultLocaleShortDate) : ""
+                    horizontalAlignment: Text.AlignRight
+                    elide: Text.ElideRight
+                    color: MobileTheme.senderText
+                }
+                ComposerActionButton {
+                    visible: !!conversation.draftState.scheduledEdit
+                    Layout.preferredWidth: 40
+                    Layout.preferredHeight: 36
+                    icon.source: Qt.resolvedUrl("icons/close.svg")
+                    Accessible.name: qsTr("Cancel editing")
+                    enabled: !window.controller.scheduling
+                    onClicked: window.controller.cancelScheduledEdit()
+                }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -2791,7 +2818,7 @@ ApplicationWindow {
                     {command: "schedule", name: qsTr("Schedule message")}
                 ]
                 function available(command) {
-                    if (command === "priority") return !window.controller.rootId.length
+                    if (command === "priority") return !window.controller.rootId.length && !conversation.draftState.scheduledEdit
                     if (command === "schedule") return window.controller.scheduledPostsAvailable
                     return true
                 }
@@ -2829,7 +2856,10 @@ ApplicationWindow {
                         break
                     case "schedule":
                         schedulePopup.destination = editor.loadedDestination
-                        schedulePanel.reset()
+                        schedulePopup.confirmNow = false
+                        if (conversation.draftState.scheduledEdit)
+                            schedulePanel.reset(Number(conversation.draftState.scheduledTime))
+                        else schedulePanel.reset()
                         schedulePopup.open()
                         break
                     default:
@@ -2938,19 +2968,46 @@ ApplicationWindow {
                 property BackLayer backLayer: BackLayer { surface: schedulePopup }
                 property string destination: ""
                 background: Rectangle { color: MobileTheme.surface; radius: 14; border.color: MobileTheme.divider }
-                contentItem: PostTimePanel {
-                    id: schedulePanel
-                    schedule: true
-                    onCancelled: schedulePopup.close()
-                    onChosen: function(value) {
-                        if (schedulePopup.destination !== editor.loadedDestination) {
-                            schedulePopup.close()
-                            return
+                property bool confirmNow: false
+                contentItem: ColumnLayout {
+                    PostTimePanel {
+                        id: schedulePanel
+                        Layout.fillWidth: true
+                        visible: !schedulePopup.confirmNow
+                        schedule: true
+                        onCancelled: schedulePopup.close()
+                        onChosen: function(value) {
+                            if (schedulePopup.destination !== editor.loadedDestination) {
+                                schedulePopup.close()
+                                return
+                            }
+                            if (window.controller.scheduleMessage(editor.text, schedulePopup.destination, value))
+                                schedulePopup.close()
+                            else
+                                error = qsTr("Choose a future time for a valid message.")
                         }
-                        if (window.controller.scheduleMessage(editor.text, schedulePopup.destination, value))
-                            schedulePopup.close()
-                        else
-                            error = qsTr("Choose a future time for a valid message.")
+                    }
+                    Button {
+                        Layout.fillWidth: true
+                        visible: !!conversation.draftState.scheduledEdit && !schedulePopup.confirmNow
+                        text: qsTr("Send now")
+                        onClicked: schedulePopup.confirmNow = true
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: schedulePopup.confirmNow
+                        text: qsTr("Send this message immediately? The scheduled copy will then be deleted.")
+                        wrapMode: Text.Wrap
+                    }
+                    RowLayout {
+                        visible: schedulePopup.confirmNow
+                        Button { text: qsTr("Back"); onClicked: schedulePopup.confirmNow = false }
+                        Item { Layout.fillWidth: true }
+                        Button {
+                            text: qsTr("Send now")
+                            onClicked: if (window.controller.sendScheduledNow(editor.text, schedulePopup.destination))
+                                schedulePopup.close()
+                        }
                     }
                 }
             }
@@ -3070,6 +3127,9 @@ ApplicationWindow {
                             savingDraft = false
                             forceActiveFocus()
                         }
+                        Keys.onEscapePressed: function(event) {
+                            if (window.controller.cancelScheduledEdit()) event.accepted = true
+                        }
                         Keys.onTabPressed: function(event) {
                             if (inputMethodComposing || selectionStart !== selectionEnd)
                                 return
@@ -3121,6 +3181,7 @@ ApplicationWindow {
                             loadedDestination = state.context
                             text = state.message || ""
                             initialized = true
+                            if (state.scheduledEdit) forceActiveFocus()
                             scheduleCompletion()
                         }
                         Connections {
@@ -3166,7 +3227,7 @@ ApplicationWindow {
                     Layout.preferredHeight: 48
                     icon.source: "qrc:/sidebar-icons/paperclip.svg"
                     Accessible.name: qsTr("Attach files")
-                    enabled: !window.controller.importingFiles && !window.controller.voiceBusy
+                    enabled: !window.controller.importingFiles && !window.controller.voiceBusy && !conversation.draftState.scheduledEdit
                     onClicked: {
                         attachmentPicker.destination = conversation.draftState.context
                         attachmentPicker.open()
@@ -3181,7 +3242,7 @@ ApplicationWindow {
                         objectName: "composerSendButton"
                         anchors.fill: parent
                         readonly property bool hasContent: editor.text.trim().length > 0
-                            || (conversation.draftState.attachments || []).length > 0
+                            || (conversation.draftState.attachments || []).length > 0 || !!conversation.draftState.scheduledHasFiles
                         icon.source: hasContent || recordGesture.locked ? Qt.resolvedUrl("icons/send.svg")
                             : "qrc:/sidebar-icons/voice-microphone.svg"
                         readonly property string priority: String(window.controller.composerPriority.value || "")
@@ -3206,7 +3267,7 @@ ApplicationWindow {
                         id: recordGesture
                         anchors.fill: parent
                         z: 1
-                        available: window.controller.canSend && !sendButton.hasContent
+                        available: window.controller.canSend && !sendButton.hasContent && !conversation.draftState.scheduledEdit
                             && !window.controller.importingFiles && !window.controller.voiceBusy && !window.controller.scheduling
                         recording: window.controller.voiceRecording
                         onStartRequested: window.controller.startVoice(editor.loadedDestination)
