@@ -45,6 +45,13 @@ void IndexedPostSource::bindTypingContext(const QString& rootId)
         if (added)
             emit typingChanged();
     });
+    connect(&channel, &BackendChannel::typingProfileResolved, this,
+            [this](const QString& userId) {
+        // A delayed profile must not revive an expired/finished notification
+        // or notify a thread in which the user has not been typing.
+        if (typingUsers().contains(userId))
+            emit typingChanged();
+    });
     connect(&channel, &BackendChannel::typingEnded, this,
             [this](const QString& root, const QString& user) {
         if (!channelGuard || root != typingRootId_)
