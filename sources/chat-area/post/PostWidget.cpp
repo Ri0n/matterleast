@@ -95,6 +95,7 @@
 #include "attachments/PostAttachmentList.h"
 #include "attachments/PostPoll.h"
 #include "backend/Backend.h"
+#include "backend/ReadReceiptService.h"
 #include "backend/MentionGroupService.h"
 #include "backend/PostProps.h"
 #include "backend/PostRepository.h"
@@ -689,6 +690,7 @@ void PostWidget::bindSession(Backend* transport)
     delete sessionConnections_;
     sessionConnections_ = nullptr;
     session_ = transport;
+    updateReceiptIndicator();
     refreshCallActions();
     if (reactionAffordance_) reactionAffordance_->setEnabled(transport != nullptr);
     if (saveAffordance_) {
@@ -702,6 +704,15 @@ void PostWidget::bindSession(Backend* transport)
     emit networkActionsChanged();
     if (!transport) return;
     sessionConnections_ = new QObject(this);
+    if (presentationMode_ == PresentationMode::Interactive) {
+        auto& receipts = transport->readReceipts();
+        connect(&receipts, &ReadReceiptService::changed, sessionConnections_,
+            [this](const QString& channelId) {
+                if (channelId.isEmpty() || channelId == post.channel_id)
+                    updateReceiptIndicator();
+            });
+        receipts.watchOwn(post);
+    }
     connect(transport, &Backend::sessionEnding, sessionConnections_,
             [this] { bindSession(nullptr); });
     connect(transport, &QObject::destroyed, sessionConnections_,
@@ -1255,7 +1266,9 @@ void PostWidget::setAuthorRunContinuation(bool continuation)
 {
     requestedAuthorRunContinuation_ = continuation;
     // An edited message needs its own header for the persistent edit marker.
-    continuation = continuation && !bubbleTheme_ && !post.edit_at && post.priority.isEmpty();
+    continuation = continuation && !bubbleTheme_ && !post.edit_at && post.priority.isEmpty()
+        && !(presentationMode_ == PresentationMode::Interactive && post.isOwnPost()
+             && ReadReceiptService::eligible(post));
     if (authorRunContinuation_ == continuation) {
         return;
     }
@@ -1551,6 +1564,39 @@ void PostWidget::updatePriorityIndicator()
     priorityIndicator_->show();
 }
 
+void PostWidget::updateReceiptIndicator()
+{
+    if (presentationMode_ != PresentationMode::Interactive || !post.isOwnPost()
+        || !ReadReceiptService::eligible(post)) {
+        if (receiptIndicator_) receiptIndicator_->hide();
+        return;
+    }
+    if (!receiptIndicator_) {
+        receiptIndicator_ = new QLabel(ui->postBody);
+        receiptIndicator_->setObjectName(QStringLiteral("postReceiptIndicator"));
+        receiptIndicator_->setTextFormat(Qt::PlainText);
+        ui->horizontalLayout->insertWidget(ui->horizontalLayout->indexOf(ui->time) + 1,
+                                          receiptIndicator_, 0, Qt::AlignVCenter);
+    }
+    auto* transport = session();
+    const auto state = transport ? transport->readReceipts().status(post) : 1;
+    const auto ids = transport ? transport->readReceipts().readers(post) : QStringList{};
+    QStringList names;
+    for (const auto& id : ids) names.append(storage().getUserDisplayNameByUserId(id));
+    const auto description = !names.isEmpty() ? tr("Read by: %1").arg(names.join(QStringLiteral(", ")))
+        : state == 2 ? tr("Conversation viewed by recipient") : tr("Accepted by server");
+    receiptIndicator_->setText(state == 2 ? QStringLiteral("✓✓") : QStringLiteral("✓"));
+    receiptIndicator_->setFont(ui->time->font());
+    receiptIndicator_->setToolTip(description);
+    receiptIndicator_->setAccessibleName(description);
+    auto colors = ui->time->palette();
+    if (state == 2)
+        colors.setColor(QPalette::WindowText, palette().color(QPalette::Highlight));
+    receiptIndicator_->setPalette(colors);
+    receiptIndicator_->setFixedWidth(QFontMetrics(receiptIndicator_->font()).horizontalAdvance(QStringLiteral("✓✓")) + 2);
+    receiptIndicator_->show();
+}
+
 void PostWidget::updateTimestampPalette()
 {
     QColor muted = palette().color(QPalette::WindowText);
@@ -1562,6 +1608,7 @@ void PostWidget::updateTimestampPalette()
     ui->time->setPalette(timePalette);
     updateEditedIndicator();
     updatePriorityIndicator();
+    updateReceiptIndicator();
 
     if (continuationTime_) {
         QColor continuationMuted = palette().color(QPalette::WindowText);
@@ -2380,6 +2427,7 @@ void PostWidget::setEdited(const QString& message)
     setAuthorRunContinuation(requestedAuthorRunContinuation_);
     updateEditedIndicator();
     updatePriorityIndicator();
+    updateReceiptIndicator();
     updateBubbleWidth();
 	messageContent->setMessage(displayMessage(post, message));
     refreshCallActions();
@@ -2868,6 +2916,7 @@ void PostWidget::markAsDeleted()
 	post.isDeleted = true;
     updateEditedIndicator();
     updatePriorityIndicator();
+    updateReceiptIndicator();
     refreshForwardedInfo();
     // A deleted post no longer admits local ephemeral invite actions. An
     // in-flight permission reply must not recreate a button for its tombstone.
