@@ -332,7 +332,16 @@ void ChannelQuickList::releaseSelectionRetention()
 
 void ChannelQuickList::refresh()
 {
-    if (refreshing_) return;
+    if (refreshing_) {
+        if (!refreshDeferred_) {
+            refreshDeferred_ = true;
+            QMetaObject::invokeMethod(this, [this] {
+                refreshDeferred_ = false;
+                refresh();
+            }, Qt::QueuedConnection);
+        }
+        return;
+    }
     QScopedValueRollback<bool> updating(refreshing_, true);
     const auto projection = sources_.projectUnread(unreadFilters_, retainedAccountId_,
         retainedFromFollowing_ && retainedEntry_ ? &*retainedEntry_ : nullptr);
