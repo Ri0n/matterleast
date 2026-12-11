@@ -381,8 +381,19 @@ void FormattingToolbarOverlay::refreshGeometry()
     const int footerTop = composerTop();
     // Attachment and send buttons inset the editor, but not the chat.
     // Cover the entire chat width without arbitrary horizontal gutters.
-    const int width = std::max(1, _pinned && _dockLayout
-        ? _dockLayout->geometry().width() : _host->width());
+    int width = _host->width();
+    if (_pinned && _dockLayout) {
+        // Before the first layout activation the dock rect can still be
+        // empty. Do not calculate a multi-row height for a one-pixel panel.
+        const int dockWidth = _dockLayout->geometry().width();
+        if (dockWidth > 0)
+            width = dockWidth;
+        else if (const auto* layout = _host->layout()) {
+            const auto margins = layout->contentsMargins();
+            width -= margins.left() + margins.right();
+        }
+    }
+    width = std::max(1, width);
     const QMargins margins = _panel->layout()->contentsMargins();
     const int contentWidth = std::max(
         1, width - margins.left() - margins.right() - 2 * _panel->frameWidth());

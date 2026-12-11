@@ -399,6 +399,36 @@ private slots:
         sendWithCtrlEnter->setValue(previous);
     }
 
+    void formattingShortcutsChangeVisibilityWithoutChangingPin()
+    {
+        auto* visible = MLOptions::instance()->optionObject<bool>(
+            COMPOSER_FORMATTING_TOOLBAR_VISIBLE, COMPOSER_FORMATTING_TOOLBAR_VISIBLE_DEFAULT);
+        auto* pinned = MLOptions::instance()->optionObject<bool>(
+            COMPOSER_FORMATTING_TOOLBAR_PINNED, COMPOSER_FORMATTING_TOOLBAR_PINNED_DEFAULT);
+        const bool oldVisible = visible->value().toBool();
+        const bool oldPinned = pinned->value().toBool();
+        MessageTextEditWidget editor;
+        editor.show();
+        editor.setFocus();
+        QApplication::processEvents();
+
+        pinned->setValue(true);
+        visible->setValue(true);
+        QTest::keyClick(&editor, Qt::Key_Down, Qt::ControlModifier);
+        const bool hidden = !visible->value().toBool();
+        const bool stillPinnedAfterHide = pinned->value().toBool();
+        QTest::keyClick(&editor, Qt::Key_Up, Qt::ControlModifier);
+        const bool shown = visible->value().toBool();
+        const bool stillPinnedAfterShow = pinned->value().toBool();
+
+        visible->setValue(oldVisible);
+        pinned->setValue(oldPinned);
+        QVERIFY(hidden);
+        QVERIFY(shown);
+        QVERIFY(stillPinnedAfterHide);
+        QVERIFY(stillPinnedAfterShow);
+    }
+
     void completesAtMentionWithoutReplacingSurroundingMessage()
     {
         QWidget host;
