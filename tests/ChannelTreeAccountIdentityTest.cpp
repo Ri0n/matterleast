@@ -45,7 +45,7 @@ private slots:
     {
         const auto old = QApplication::palette();
         const auto restore = qScopeGuard([&] { QApplication::setPalette(old); });
-        for (const QColor foreground : {QColor("#202020"), QColor("#eeeeee")}) {
+        for (const QColor& foreground : {QColor("#202020"), QColor("#eeeeee")}) {
             auto palette = old;
             palette.setColor(QPalette::Text, foreground);
             QApplication::setPalette(palette);
