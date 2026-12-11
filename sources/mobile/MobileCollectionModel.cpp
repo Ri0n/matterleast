@@ -177,7 +177,7 @@ void MobileCollectionModel::finishScheduledMutation(bool success, const QString&
     if (guard && (success || dirty)) reloadScheduled();
 }
 
-bool MobileCollectionModel::editScheduled(const QString& id, const QString& message, const QString& choice)
+bool MobileCollectionModel::rescheduleScheduled(const QString& id, const QString& choice)
 {
     const auto row = scheduledEntry(id);
     const auto time = PostTimeChoice::resolve(choice);
@@ -191,7 +191,7 @@ bool MobileCollectionModel::editScheduled(const QString& id, const QString& mess
     _scheduledError.clear();
     emit scheduledChanged();
     if (!guard || !session || generation != _scheduledGeneration) return false;
-    session->postCreator().updateScheduledPost(QJsonObject::fromVariantMap(post), message, time.toMSecsSinceEpoch(),
+    session->postCreator().updateScheduledPost(QJsonObject::fromVariantMap(post), post.value(QStringLiteral("message")).toString(), time.toMSecsSinceEpoch(),
         [guard, generation](bool ok, const QString& error) {
             if (guard && generation == guard->_scheduledGeneration) guard->finishScheduledMutation(ok, error);
         });
