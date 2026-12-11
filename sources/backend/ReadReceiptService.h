@@ -45,7 +45,7 @@ private:
     void clear();
     void flushMentions();
     void sendDirect(const QString& channelId);
-    void event(const QString& name, const QJsonObject& data, const QJsonObject& broadcast);
+    void handleCustomEvent(const QString& name, const QJsonObject& data, const QJsonObject& broadcast);
     Backend& backend_;
     QElapsedTimer clock_;
     QTimer batchTimer_;
