@@ -14,6 +14,10 @@
 #include <QTemporaryDir>
 
 #include "backend/emoji/EmojiRegistry.h"
+#include "backend/emoji/ClassicSmiley.h"
+#include "Settings.h"
+#include "options/MLOptions.h"
+#include <QScopeGuard>
 #include "chat-area/post/MessageFormatter.h"
 #include "navigation/HashtagLink.h"
 
@@ -417,6 +421,37 @@ private slots:
 #else
         QSKIP("Qt Markdown renderer is enabled starting with Qt 6.10");
 #endif
+    }
+
+    void classicSmileyRecognition()
+    {
+        const auto match = ClassicSmiley::completed(QStringLiteral("hello :-)"), 9);
+        QVERIFY(match.valid());
+        QCOMPARE(match.start, 6);
+        QCOMPARE(match.name, QStringLiteral("slightly_smiling_face"));
+        QVERIFY(!ClassicSmiley::completed(QStringLiteral("word:)"), 6).valid());
+        QVERIFY(!ClassicSmiley::completed(QStringLiteral("\\:)"), 3).valid());
+        QCOMPARE(int(ClassicSmiley::matches(QStringLiteral(":D ;-) <3")).size()), 3);
+    }
+
+    void classicSmileysArePresentationOnly()
+    {
+        auto* option = MLOptions::instance()->optionObject<bool>(
+            EMOJI_RENDER_CLASSIC, EMOJI_RENDER_CLASSIC_DEFAULT);
+        const auto old = option->value();
+        const auto restore = qScopeGuard([&] { option->setValue(old); });
+        const QString source = QStringLiteral("hello :-) and `:-)`\n\n```\n:-)\n```");
+        QTextDocument document;
+        option->setValue(true);
+        MessageFormatter::buildMarkdownDocument(document, source);
+        QVERIFY(document.toPlainText().startsWith(QStringLiteral("hello 🙂")));
+        QCOMPARE(document.toPlainText().count(QStringLiteral(":-)")), 2);
+        option->setValue(false);
+        MessageFormatter::buildMarkdownDocument(document, source);
+        QCOMPARE(document.toPlainText().count(QStringLiteral(":-)")), 3);
+        option->setValue(true);
+        MessageFormatter::buildMarkdownDocument(document, QStringLiteral("\\:-)"));
+        QVERIFY(document.toPlainText().contains(QStringLiteral(":-)")));
     }
 
     void unicodeEmojiAliasIsExpanded()
