@@ -108,3 +108,5 @@
 - [x] Coalesce superseded unsent writes, never acknowledge a superseded key as the latest durable mutation, project sidebar changes per key, and add a held HTTP snapshot / intervening WS event regression. CI pending.
 
 - [x] Unify the sidebar's snapshot and delta preference projection; remove duplicate category decoding and temporary timestamp maps. Preserve monotonic recency, snapshot defaults and per-key deletion. Extend the sidebar integration test to verify that deleting one visibility preference does not reset another.
+
+- [x] Update headless startup isolation regression to expect one shared preference load per account and wait for completion before explicitly refreshing. Preserve authentication/cookie assertions.
