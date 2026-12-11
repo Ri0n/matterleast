@@ -71,3 +71,8 @@
 - [x] Calls: permit new invitations and joins while an old result remains open; preserve busy/teardown admission and invalidate stale retry callbacks. Android foreground ring uses native incoming-call channel sound, lifetime and sound policy. Regression tests added; CI and device acceptance pending.
 
 - [x] Rapid calls redial: reconcile channel-only end against the captured invitation ID, defer reuse of retired RTC connection during upstream grace period, suppress leave/reconnect on unsent join, and cover retry/cancellation. Correct headless Calls test header include. CI and real device acceptance pending.
+
+## Favorite searches (#511)
+
+- [x] Persist named, account-qualified search queries and optional team scope in the existing workspace catalog; reconcile local virtual rows inside Favorites. Normalize search page ordering by creation time; add catalog and sidebar regression coverage.
+- [ ] Wire desktop and Android favorite editor/activation/removal and verify search ordering across server pages; CI and device acceptance pending.

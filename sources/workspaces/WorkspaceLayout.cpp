@@ -90,6 +90,46 @@ const WorkspaceLayout::Account* WorkspaceLayout::account(const QString& accountI
     return nullptr;
 }
 
+bool WorkspaceLayout::saveSearch(const QString& accountId, const QString& teamId,
+                                 const QString& terms, const QString& name)
+{
+    const QString query = terms.trimmed();
+    const QString label = name.trimmed();
+    if (query.isEmpty() || label.isEmpty())
+        return false;
+    for (auto& account : accounts) {
+        if (account.id != accountId)
+            continue;
+        for (auto& search : account.savedSearches) {
+            if (search.teamId == teamId && search.terms == query) {
+                if (search.name == label)
+                    return false;
+                search.name = label;
+                return true;
+            }
+        }
+        account.savedSearches.append(SavedSearch{
+            QUuid::createUuid().toString(QUuid::WithoutBraces), label, query, teamId});
+        return true;
+    }
+    return false;
+}
+
+bool WorkspaceLayout::removeSavedSearch(const QString& accountId, const QString& searchId)
+{
+    for (auto& account : accounts) {
+        if (account.id != accountId)
+            continue;
+        for (int i = 0; i < account.savedSearches.size(); ++i) {
+            if (account.savedSearches.at(i).id == searchId) {
+                account.savedSearches.removeAt(i);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 QStringList WorkspaceLayout::activeProfileAccountIds() const
 {
     const auto* view = findView(activeViewId);
@@ -334,13 +374,19 @@ QByteArray WorkspaceLayout::toJson() const
     if (!validate()) return {};
 
     QJsonArray accountArray;
-    for (const Account& account : accounts)
+    for (const Account& account : accounts) {
+        QJsonArray searches;
+        for (const auto& search : account.savedSearches)
+            searches.append(QJsonObject{{"id", search.id}, {"name", search.name},
+                                        {"terms", search.terms}, {"teamId", search.teamId}});
         accountArray.append(QJsonObject{
             {QStringLiteral("id"), account.id},
             {QStringLiteral("name"), account.name},
             {QStringLiteral("serverBaseUrl"), account.serverBaseUrl},
             {QStringLiteral("serverUserId"), account.serverUserId},
-            {QStringLiteral("loginName"), account.loginName}});
+            {QStringLiteral("loginName"), account.loginName},
+            {QStringLiteral("savedSearches"), searches}});
+    }
 
     QJsonArray profileArray;
     for (const Profile& profile : profiles)
@@ -415,6 +461,22 @@ WorkspaceLayout::fromJson(const QByteArray& json, QString* error)
             account.serverBaseUrl = object.value(QStringLiteral("serverBaseUrl")).toString();
             account.serverUserId = object.value(QStringLiteral("serverUserId")).toString();
             account.loginName = object.value(QStringLiteral("loginName")).toString();
+        }
+        QSet<QString> searchIds;
+        for (const auto& entry : object.value(QStringLiteral("savedSearches")).toArray()) {
+            const auto search = entry.toObject();
+            SavedSearch value{search.value("id").toString(), search.value("name").toString().trimmed(),
+                              search.value("terms").toString().trimmed(), search.value("teamId").toString()};
+            if (value.id.isEmpty() || value.name.isEmpty() || value.terms.isEmpty()
+                || searchIds.contains(value.id) || !search.value("teamId").isString())
+                continue;
+            bool duplicate = false;
+            for (const auto& existing : account.savedSearches)
+                duplicate = duplicate || (existing.teamId == value.teamId && existing.terms == value.terms);
+            if (!duplicate) {
+                searchIds.insert(value.id);
+                account.savedSearches.append(value);
+            }
         }
         layout.accounts.append(account);
     }

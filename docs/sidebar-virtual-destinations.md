@@ -227,3 +227,7 @@ The persistent post cache may make Saved/Recent Mentions/Search rows paint quick
 entries identify individual posts. It still receives no extra timeline authority from those collections.
 A cached body can satisfy first paint and normal HTTP validation can refresh it, while channel/thread
 sources remain the only owners of conversation placement.
+
+## Favorite searches (#511)
+
+A named search is local account configuration (stable ID, label, canonical query, optional team scope), not a channel or server category membership. Account-wide searches appear in each team's Favorites; team-scoped searches appear only in that team. The shared tree reconciles non-draggable virtual rows after real channels; no changes to server payloads or unread authority. Search responses are sorted newest-first by creation time with an ID tie-break before buffering; page boundaries remain subject to the server's pagination order. A dedicated My recent messages destination is not needed.

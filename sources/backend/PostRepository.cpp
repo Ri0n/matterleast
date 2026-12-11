@@ -549,7 +549,14 @@ void PostRepository::searchPosts(const QString& teamId,
             if (!guard || guard->sessionGeneration != generation)
                 return;
             if (callback) {
-                callback(collectionPageFromDocument(status, doc, safePerPage));
+                auto result = collectionPageFromDocument(status, doc, safePerPage);
+                std::sort(result.posts.begin(), result.posts.end(),
+                    [](const QJsonObject& lhs, const QJsonObject& rhs) {
+                        const auto l = lhs.value("create_at").toVariant().toLongLong();
+                        const auto r = rhs.value("create_at").toVariant().toLongLong();
+                        return l != r ? l > r : lhs.value("id").toString() < rhs.value("id").toString();
+                    });
+                callback(result);
             }
         }));
 }

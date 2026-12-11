@@ -38,6 +38,7 @@ struct SidebarTeamReconcileInput {
     int personalChannelType = 0;
     SidebarUserData personalUser;
     int draftCount = 0;
+    QVector<QPair<QString, QString>> savedSearches; // Stable local ID, label.
     std::function<std::optional<SidebarChannelData>(const QString&)> channel;
 };
 

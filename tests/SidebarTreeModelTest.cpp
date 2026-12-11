@@ -361,6 +361,20 @@ private slots:
         QCOMPARE(removes.count(), 0);
         QCOMPARE(changed.count(), 0);
 
+        input.savedSearches.append(qMakePair(QStringLiteral("local-search"), QStringLiteral("Search A")));
+        QCOMPARE(reconcile().created.size(), 1);
+        auto* shortcut = favoriteNode->childNode(0);
+        QVERIFY(shortcut);
+        const QPersistentModelIndex shortcutIndex(model.indexForNode(shortcut));
+        QCOMPARE(shortcut->data(SidebarItem::DestinationRole).toInt(), int(SidebarItem::SavedSearchDestination));
+        QVERIFY(!(shortcut->flags() & Qt::ItemIsDragEnabled));
+        input.savedSearches[0].second = QStringLiteral("Search B");
+        QVERIFY(reconcile().created.isEmpty());
+        QCOMPARE(shortcutIndex.data().toString(), QStringLiteral("Search B"));
+        input.savedSearches.clear();
+        reconcile();
+        QVERIFY(!shortcutIndex.isValid());
+
         // Keep a filtered occurrence alive; the frontend controls visibility.
         projection.searchMatches.insert(direct.id, QSet<QString>{});
         auto filtered = reconcile();
