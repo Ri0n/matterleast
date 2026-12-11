@@ -116,6 +116,7 @@ public:
     bool setMergedConversationSorting(const QString& sorting);
     QString selectedTeamForAccount(const QString& accountId) const { return _selectedTeams.value(accountId); }
     bool setSelectedTeamForAccount(const QString& accountId, const QString& teamId);
+    bool teamRootVisible(const QString& accountId, const QString& teamId) const;
     void refreshMergedConversations();
     void unregisterAccountBackend(const QString& accountId, const Backend* expected = nullptr,
                                   bool retainAccountData = false);
@@ -190,6 +191,7 @@ public:
 
 
 signals:
+    void teamSelectionChanged();
     void channelActivated();
     // A View-level sidebar has no ChatArea stack of its own. Delegate
     // navigation to the owning account workspace instead of cloning chats.
@@ -321,7 +323,6 @@ private:
     QString _mergedConversationSorting = QStringLiteral("recent");
     QStringList                         _visibleAccountRootIds;
     QHash<QString, QString> _selectedTeams;
-    bool teamRootVisible(const QString& accountId, const QString& teamId) const;
 	bool							renderingSidebar;
     // True during an internal sidebar mouse drag. Structural sidebar
     // mutations from network/realtime callbacks are deferred while this is set.
