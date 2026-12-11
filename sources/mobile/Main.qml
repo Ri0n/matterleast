@@ -74,6 +74,8 @@ ApplicationWindow {
                                         && controller.channelId.length > 0
     readonly property bool collectionVisible: catalogReady && !loginVisible && !chatVisible
                                               && controller.collection.mode > 0
+    onCollectionVisibleChanged: if (!collectionVisible && controller)
+        controller.collection.cancelDraftRemovals()
     readonly property bool channelActionsVisible: catalogReady && !loginVisible && !chatVisible
         && !collectionVisible && controller.accountId.length > 0 && controller.queueMode === 0
     readonly property bool teamTitleVisible: channelActionsVisible && controller.sidebarTeamTitle.length > 0

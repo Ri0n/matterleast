@@ -2397,6 +2397,13 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            auto* undoRemoval = window->findChild<QQuickItem*>(QStringLiteral("undoDraftRemovalButton"));
+            auto* confirmRemovals = window->findChild<QQuickItem*>(QStringLiteral("confirmDraftRemovalsButton"));
+            if (!undoRemoval || !confirmRemovals || !undoRemoval->isVisible() || !confirmRemovals->isVisible()) {
+                qWarning("Draft collection smoke: pending removals must expose header actions");
+                app.exit(1);
+                return;
+            }
             draftCollection->undoDraftRemoval();
             if (draftCollection->pendingDraftRemovalCount() != 1
                 || draftCollection->entry(secondDraft.key()).isEmpty()
@@ -2427,7 +2434,29 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            other->drafts().updateDraft(secondChannel, {}, QStringLiteral("New draft"), {});
+            if (!waitFor([&] { return !draftCollection->entry(secondDraft.key()).isEmpty(); })
+                || !draftCollection->stageDraftRemoval(QStringLiteral("a"), secondDraft.key())) {
+                app.exit(1);
+                return;
+            }
+            other->drafts().updateDraft(secondChannel, {}, QStringLiteral("Changed draft"), {});
+            draftCollection->commitDraftRemovals();
+            if (!other->drafts().findDraftByKey(secondDraft.key(), secondDraft)
+                || secondDraft.message != QStringLiteral("Changed draft")
+                || !draftCollection->stageDraftRemoval(QStringLiteral("a"), secondDraft.key())) {
+                qWarning("Draft collection smoke: stale staged revision must not delete a changed draft");
+                app.exit(1);
+                return;
+            }
             controller.back();
+            if (draftCollection->pendingDraftRemovalCount()
+                || !other->drafts().findDraftByKey(secondDraft.key(), secondDraft)) {
+                qWarning("Draft collection smoke: leaving must cancel pending removals");
+                app.exit(1);
+                return;
+            }
+            other->drafts().removeDraftByKey(secondDraft.key());
             controller.back();
             // Single-account pages show categories directly, not a second
             // copy of the title; a swipe changes the semantic team root.

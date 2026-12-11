@@ -145,3 +145,5 @@
 - [x] Android right-swipe actions in Drafts, Saved and Personal: reuse MessageBubble's directional handler with identity/account scope fencing; short, left and cancelled drags do not commit. Drafts and Personal reuse deletion confirmation, Saved only removes the bookmark; keep long-press fallback without permanent draft trash buttons. Physical touch/scroll arbitration and CI remain to be verified.
 
 - [x] Drafts swipe becomes a reversible view-only removal stack: hide staged rows, undo last, confirm all from header, cancel on leaving, scheduled navigation or application suspend. Fence each key by its revision so a newer remote edit cannot be deleted. Reuse ordinary DraftService only on explicit commit; no per-row confirmation. Quick smoke covers multi-stage, LIFO undo, suspend, account isolation and commit. Personal/Saved behavior unchanged. CI/device verification pending.
+
+- [x] Verify staged draft removal on view hiding/navigation and revision change, including header action visibility. Cancel pending view-only changes when the collection is hidden even if the retained model survives.
