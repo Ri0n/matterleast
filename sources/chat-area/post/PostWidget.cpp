@@ -1599,7 +1599,7 @@ void PostWidget::updateReceiptIndicator()
     for (const auto& id : ids) names.append(storage().getUserDisplayNameByUserId(id));
     const auto description = !names.isEmpty() ? tr("Read by: %1").arg(names.join(QStringLiteral(", ")))
         : state == 2 ? tr("Conversation viewed by recipient") : tr("Accepted by server");
-    receiptIndicator_->setText(state == 2 ? QStringLiteral("✓✓") : QStringLiteral("✓"));
+    receiptIndicator_->setProperty("receiptState", state);
     receiptIndicator_->setFont(ui->time->font());
     receiptIndicator_->setToolTip(authorRunContinuation_
         ? ui->time->toolTip() + QLatin1Char('\n') + description : description);
@@ -1608,7 +1608,22 @@ void PostWidget::updateReceiptIndicator()
     if (state == 2)
         colors.setColor(QPalette::WindowText, palette().color(QPalette::Highlight));
     receiptIndicator_->setPalette(colors);
-    receiptIndicator_->setFixedWidth(QFontMetrics(receiptIndicator_->font()).horizontalAdvance(QStringLiteral("✓✓")) + 2);
+    // Psi's native DeliveryIndicator geometry, shared as SVG with Quick.
+    // Keep the full double-check slot stable when the receipt changes.
+    const QFontMetrics metrics(ui->time->font());
+    const int markHeight = qMax(7, qRound((metrics.xHeight() + metrics.capHeight()) / 2.0));
+    const int readWidth = qRound(markHeight * 1.62);
+    const int markWidth = state == 2 ? readWidth : qRound(markHeight * 1.17);
+    auto pixmap = SvgRasterCache::instance().raster(
+        state == 2 ? QStringLiteral(":/icons/receipt-read") : QStringLiteral(":/icons/receipt-sent"),
+        QSize(markWidth, markHeight), devicePixelRatioF());
+    if (!pixmap.isNull()) {
+        QPainter painter(&pixmap);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        painter.fillRect(QRectF(0, 0, markWidth, markHeight), colors.color(QPalette::WindowText));
+    }
+    receiptIndicator_->setPixmap(pixmap);
+    receiptIndicator_->setFixedSize(readWidth, markHeight);
     receiptIndicator_->show();
     if (bubbleTheme_) {
         const int rightPadding = qMax(10, 6 + receiptIndicator_->width() + 4);

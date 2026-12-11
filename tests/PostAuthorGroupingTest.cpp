@@ -461,7 +461,12 @@ private slots:
         auto* receipt = outgoing.findChild<QLabel*>(QStringLiteral("postReceiptIndicator"));
         auto* header = outgoing.findChild<QHBoxLayout*>(QStringLiteral("horizontalLayout"));
         QVERIFY(receipt && header);
-        QCOMPARE(receipt->text(), QStringLiteral("✓"));
+        QCOMPARE(receipt->property("receiptState").toInt(), 1);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        QVERIFY(!receipt->pixmap().isNull());
+#else
+        QVERIFY(!receipt->pixmap(Qt::ReturnByValue).isNull());
+#endif
         QVERIFY(!receipt->isHidden());
         QCOMPARE(receipt->parentWidget(), &outgoing);
         QCOMPARE(header->indexOf(receipt), -1);

@@ -122,9 +122,11 @@ Item {
     }
     TextMetrics {
         id: timestampMetrics
-        text: footer.text + (root.receipt > 0 ? "  ✓✓" : "")
+        text: footer.text
         font: footer.font
     }
+    readonly property real timestampWidth: Math.ceil(timestampMetrics.advanceWidth)
+        + (root.receipt > 0 ? footer.receiptWidth + 4 : 0)
     Rectangle {
         id: bubble
         readonly property real inset: 12
@@ -563,7 +565,7 @@ Item {
                         + (root.reactionInteractive ? 1 : 0) + (root.scheduledDeleteAvailable ? 1 : 0) - 1) * gap
                 visible: hasActions || footer.visible
                 width: parent.width
-                implicitWidth: actionWidth + (footer.visible ? Math.ceil(timestampMetrics.advanceWidth) + (hasActions ? 6 : 0) : 0)
+                implicitWidth: actionWidth + (footer.visible ? root.timestampWidth + (hasActions ? 6 : 0) : 0)
                 implicitHeight: Math.max(reactionFlow.visible ? reactionFlow.implicitHeight : 0,
                                          footer.visible ? footer.implicitHeight : 0)
                 height: implicitHeight
@@ -693,7 +695,7 @@ Item {
                     anchors.right: parent.right
                     anchors.rightMargin: root.receipt > 0 ? bubble.bottomInset - bubble.inset : 0
                     anchors.bottom: parent.bottom
-                    width: Math.min(Math.ceil(timestampMetrics.advanceWidth), Math.max(0, parent.width -
+                    width: Math.min(root.timestampWidth, Math.max(0, parent.width -
                         (footerRow.hasActions ? Math.min(parent.width * 0.6,
                             (root.threadAvailable ? threadButton.width + footerRow.gap : 0)
                             + (root.reactionInteractive ? addReactionButton.width : 0)
@@ -705,6 +707,9 @@ Item {
                     enabled: root.fullTimestamp.length > 0
                     text: (root.fullTimestampVisible && root.fullTimestamp.length ? root.fullTimestamp : root.timestamp)
                         + (root.delivery.length > 0 ? " · " + root.delivery : "")
+                    readonly property int receiptHeight: Math.max(7, Math.round((receiptFontMetrics.xHeight + receiptFontMetrics.capHeight) / 2))
+                    readonly property int receiptWidth: Math.round(receiptHeight * 1.62)
+                    FontMetrics { id: receiptFontMetrics; font: footer.font }
                     readonly property string receiptDescription: root.receiptReaders.length
                         ? qsTr("Read by: %1").arg(root.receiptReaders.join(", "))
                         : root.receipt === 2 ? qsTr("Conversation viewed by recipient")
@@ -728,16 +733,28 @@ Item {
                             verticalAlignment: Text.AlignBottom
                             wrapMode: Text.Wrap
                         }
-                        Text {
-                            objectName: "messageReceiptIndicator"
+                        Item {
                             visible: root.receipt > 0
-                            Layout.preferredWidth: visible ? receiptMetrics.advanceWidth : 0
+                            Layout.minimumWidth: footer.receiptWidth
+                            Layout.preferredWidth: footer.receiptWidth
+                            Layout.preferredHeight: footer.receiptHeight
                             Layout.alignment: Qt.AlignRight | Qt.AlignBottom
-                            horizontalAlignment: Text.AlignRight
-                            text: root.receipt === 2 ? "✓✓" : "✓"
-                            font: footer.font
-                            color: root.receipt === 2 ? MobileTheme.accent : MobileTheme.secondaryText
-                            TextMetrics { id: receiptMetrics; font: footer.font; text: "✓✓" }
+                            ToolButton {
+                                objectName: "messageReceiptIndicator"
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                width: root.receipt === 2 ? footer.receiptWidth : Math.round(footer.receiptHeight * 1.17)
+                                height: footer.receiptHeight
+                                padding: 0
+                                focusPolicy: Qt.NoFocus
+                                icon.source: root.receipt === 2 ? "qrc:/sidebar-icons/receipt-read.svg"
+                                    : "qrc:/sidebar-icons/receipt-sent.svg"
+                                icon.width: width
+                                icon.height: height
+                                icon.color: root.receipt === 2 ? MobileTheme.accent : MobileTheme.secondaryText
+                                background: Item {}
+                                onClicked: footer.clicked()
+                            }
                         }
                     }
                     onClicked: {

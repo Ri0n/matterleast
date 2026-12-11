@@ -688,15 +688,14 @@ QuickLongList {
             }
             smokeBubble->setProperty("outgoing", true);
             smokeBubble->setProperty("receipt", 1);
-            if (!receipt->isVisible() || receipt->property("text").toString() != QStringLiteral("✓")
-                || receipt->property("horizontalAlignment").toInt() != int(Qt::AlignRight)
+            if (!receipt->isVisible() || !QQmlProperty::read(receipt, QStringLiteral("icon.source")).toUrl().path().endsWith("/receipt-sent.svg")
                 || QQmlProperty::read(stamp, QStringLiteral("anchors.rightMargin")).toReal() != -5) {
                 qWarning("Sent receipt smoke failed");
                 app.exit(1);
                 return;
             }
             smokeBubble->setProperty("receipt", 2);
-            if (!receipt->isVisible() || receipt->property("text").toString() != QStringLiteral("✓✓")) {
+            if (!receipt->isVisible() || !QQmlProperty::read(receipt, QStringLiteral("icon.source")).toUrl().path().endsWith("/receipt-read.svg")) {
                 qWarning("Read receipt smoke failed");
                 app.exit(1);
                 return;
