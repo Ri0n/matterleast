@@ -117,11 +117,13 @@ void Account::flushSavedSearches()
     if (!session || !session->loggedIn() || session->networkSession().retired() || !config)
         return;
     const auto pending = config->pendingSavedSearches;
-    for (auto it = pending.begin(); it != pending.end(); ++it) {
+    for (auto it = pending.constBegin(); it != pending.constEnd(); ++it) {
         const auto key = it.key();
         if (_savedSearchWrites.contains(key))
             continue;
-        const auto value = it.value();
+        // QJsonObject iterators can return a proxy (QJsonValueConstRef on
+        // Qt 6). Capture an owning value, not a reference into this snapshot.
+        const QJsonValue value = it.value();
         _savedSearchWrites.insert(key);
         const BackendUserPreferences preference{WorkspaceLayout::savedSearchCategory(), key, value.toString()};
         const auto done = [guard = QPointer<Account>(this), session, key, value](bool ok) {

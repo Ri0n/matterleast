@@ -592,14 +592,22 @@ private slots:
             [&](bool ok, const QString&) { firstReady = ok; }, Account::TokenPersistence::AlreadyStored);
         QTRY_VERIFY(firstReady);
         QVERIFY(first->saveSearch({}, "from:user-a", "First"));
+        // No event-loop turn between these edits: the first asynchronous
+        // acknowledgment must own its JSON value after flush returns, and
+        // must not clear the newer pending edit of the same key.
+        QVERIFY(first->saveSearch({}, "from:user-a", "Updated before acknowledgment"));
+        QTRY_COMPARE(server.directPreferenceWrites.size(), 2);
         QTRY_COMPARE(server.ownPreferences.size(), 1);
         QTRY_VERIFY(first->record()->pendingSavedSearches.isEmpty());
+        QCOMPARE(first->savedSearches().first().name, QStringLiteral("Updated before acknowledgment"));
         const auto key = first->savedSearches().first().id;
         QCOMPARE(key.size(), 32);
         const auto preference = server.ownPreferences.first().toObject();
         QCOMPARE(preference.value("user_id").toString(), QStringLiteral("bookmark-user"));
         QCOMPARE(preference.value("category").toString(), WorkspaceLayout::savedSearchCategory());
         QCOMPARE(preference.value("name").toString(), key);
+        QCOMPARE(QJsonDocument::fromJson(preference.value("value").toString().toUtf8())
+                     .object().value("name").toString(), QStringLiteral("Updated before acknowledgment"));
 
         // A separate catalog (another device) reads the same server state.
         AccountManager mobile;
@@ -610,6 +618,7 @@ private slots:
         QTRY_VERIFY(secondReady);
         QTRY_COMPARE(second->savedSearches().size(), 1);
         QCOMPARE(second->savedSearches().first().id, key);
+        QCOMPARE(second->savedSearches().first().name, QStringLiteral("Updated before acknowledgment"));
 
         QVERIFY(second->saveSearch({}, "from:user-a", "Renamed"));
         QTRY_VERIFY(second->record()->pendingSavedSearches.isEmpty());
