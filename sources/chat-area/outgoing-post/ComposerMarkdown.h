@@ -17,6 +17,8 @@
 
 namespace Mattermost::ComposerMarkdown {
 
+inline QString italicMarker() { return QStringLiteral("*"); }
+
 // All positions are UTF-16 offsets, matching QTextCursor and Quick TextEdit.
 // A replacement describes a single semantic edit, independent of the editor.
 struct Edit {
@@ -70,7 +72,7 @@ inline Edit format(const QString& text, int start, int end, const QString& comma
     if (command == QLatin1String("bold"))
         return wrap(text, start, end, QStringLiteral("**"), QStringLiteral("**"));
     if (command == QLatin1String("italic"))
-        return wrap(text, start, end, QStringLiteral("_"), QStringLiteral("_"));
+        return wrap(text, start, end, italicMarker(), italicMarker());
     if (command == QLatin1String("strike"))
         return wrap(text, start, end, QStringLiteral("~~"), QStringLiteral("~~"));
     if (command == QLatin1String("code"))

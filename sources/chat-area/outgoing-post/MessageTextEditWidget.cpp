@@ -314,7 +314,7 @@ void MessageTextEditWidget::toggleBold()
 
 void MessageTextEditWidget::toggleItalic()
 {
-    wrapMarkdownSelection(QStringLiteral("_"), QStringLiteral("_"));
+    wrapMarkdownSelection(ComposerMarkdown::italicMarker(), ComposerMarkdown::italicMarker());
 }
 
 void MessageTextEditWidget::toggleStrikeOut()

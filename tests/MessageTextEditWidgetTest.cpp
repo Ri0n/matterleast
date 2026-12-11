@@ -232,7 +232,11 @@ private slots:
         editor.setPlainText(QStringLiteral("hello world"));
         selectRange(editor, 6, 11);
         editor.toggleItalic();
-        QCOMPARE(editor.toPlainText(), QStringLiteral("hello _world_"));
+        QCOMPARE(editor.toPlainText(), QStringLiteral("hello *world*"));
+        editor.setPlainText(QStringLiteral("foobar"));
+        selectRange(editor, 3, 6);
+        editor.toggleItalic();
+        QCOMPARE(editor.toPlainText(), QStringLiteral("foo*bar*"));
 
         editor.setPlainText(QStringLiteral("hello world"));
         selectRange(editor, 6, 11);
@@ -268,7 +272,7 @@ private slots:
         QTest::newRow("bold") << int(Qt::Key_B) << int(Qt::ControlModifier)
             << QStringLiteral("text") << QStringLiteral("**text**");
         QTest::newRow("italic") << int(Qt::Key_I) << int(Qt::ControlModifier)
-            << QStringLiteral("text") << QStringLiteral("_text_");
+            << QStringLiteral("text") << QStringLiteral("*text*");
         QTest::newRow("strike") << int(Qt::Key_X) << int(Qt::ControlModifier | Qt::ShiftModifier)
             << QStringLiteral("text") << QStringLiteral("~~text~~");
         QTest::newRow("inline") << int(Qt::Key_C) << int(Qt::ControlModifier | Qt::AltModifier)

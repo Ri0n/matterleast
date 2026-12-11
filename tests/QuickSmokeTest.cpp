@@ -1761,6 +1761,16 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            if (!editor()->setProperty("text", QStringLiteral("foobar"))
+                || !QMetaObject::invokeMethod(editor(), "select", Q_ARG(int, 3), Q_ARG(int, 6))
+                || !QMetaObject::invokeMethod(editor(), "formatMarkdown", Q_ARG(QVariant, QVariant(QStringLiteral("italic"))))
+                || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("foo*bar*"))) {
+                qWarning("Composer smoke: italic formatting within a word failed");
+                app.exit(1);
+                return;
+            }
+            // Preserve the draft expected by the following attachment checks.
+            editor()->setProperty("text", QStringLiteral("**bold**"));
             QTemporaryFile draftImage(QDir::tempPath() + QStringLiteral("/matterleast-inline-XXXXXX.png"));
             if (!draftImage.open()) {
                 app.exit(1);

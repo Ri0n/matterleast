@@ -25,3 +25,5 @@
 
 - [x] Read per-account MaxPostSize from existing config/client request (legacy fallback 16383); count Unicode code points as Mattermost does. Desktop oversized paste becomes a durable UTF-8 pasted-text.txt attachment; preserve existing text and selection, fall back to normal paste if file creation fails. Validate ordinary desktop submission before sending. Unit tests cover Unicode boundaries and selection replacement.
 - [ ] Android oversized paste integration, final wire validation including quote fallback and all scheduled/edit paths, live server validation and attachment file-size checks.
+
+- [x] Use single asterisks for italic in both composer frontends; keep accepting existing underscore Markdown. No underline extension (not supported by Mattermost Markdown). Cover in-word emphasis and keyboard shortcut in regression tests.
