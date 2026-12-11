@@ -113,6 +113,7 @@ public:
     QString formatForClipboardSelection (FormatType formatType) const;
     void clearTextSelection();
     void activateDefault();
+    bool scheduledActionsEnabled() const { return scheduledActions_; }
     bool containsDefaultClick(const QPoint& position) const;
     void setWholeMessageSelectionMode(bool enabled);
     void setWholeMessageSelected(bool selected);
