@@ -1,5 +1,6 @@
 #include "AccountTrayBadgeMonitor.h"
 
+#include <QLoggingCategory>
 #include <QPointer>
 #include <QSystemTrayIcon>
 
@@ -13,6 +14,8 @@
 #include "ui/TrayBadgePolicy.h"
 
 namespace Mattermost {
+
+Q_LOGGING_CATEGORY(lcTrayActivityTrace, "mattermost.activity.trace", QtWarningMsg)
 
 AccountTrayBadgeMonitor::AccountTrayBadgeMonitor(QSystemTrayIcon& tray)
     : QObject(&tray), tray_(tray)
@@ -55,8 +58,17 @@ void AccountTrayBadgeMonitor::refresh(Account& account, Backend& owner)
     std::uint32_t count = 0;
     for (const auto& entry : account.following().entries()) {
         if (entry.requiresAttention()
-            && attentionMuteAllowsEntry(entry.muted, entry.isThread() && !entry.synthetic))
+            && attentionMuteAllowsEntry(entry.muted, entry.isThread() && !entry.synthetic)) {
             ++count;
+            qCDebug(lcTrayActivityTrace).nospace()
+                << "TRAY_ENTRY account=" << account.id()
+                << " channel=" << entry.channelId << " thread=" << entry.threadId
+                << " channelAvailable=" << (owner.getStorage().getChannelById(entry.channelId) != nullptr)
+                << " unread=" << entry.unread << " mentioned=" << entry.mentioned
+                << " unreadReplies=" << entry.unreadReplies << " unreadMentions=" << entry.unreadMentions
+                << " synthetic=" << entry.synthetic << " muted=" << entry.muted
+                << " readPending=" << entry.readAcknowledgementPending;
+        }
     }
 
     bool unreadChannel = false;
@@ -78,6 +90,9 @@ void AccountTrayBadgeMonitor::refresh(Account& account, Backend& owner)
         }
     }
 
+    qCDebug(lcTrayActivityTrace).nospace()
+        << "TRAY_ACCOUNT account=" << account.id() << " attention=" << count
+        << " unreadChannel=" << unreadChannel;
     badges_.update(&owner, count, unreadChannel);
     updateIcon();
 }
@@ -88,6 +103,9 @@ void AccountTrayBadgeMonitor::updateIcon()
     if (next.attentionCount == displayed_.attentionCount
         && next.hasUnreadChannel == displayed_.hasUnreadChannel)
         return;
+    qCDebug(lcTrayActivityTrace).nospace()
+        << "TRAY_ICON attention=" << next.attentionCount
+        << " unreadChannel=" << next.hasUnreadChannel;
     displayed_ = next;
     tray_.setIcon(IconUtils::applicationIcon(next.attentionCount, next.hasUnreadChannel));
 }
