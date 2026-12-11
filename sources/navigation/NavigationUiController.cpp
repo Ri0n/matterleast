@@ -32,6 +32,7 @@
 
 #include "backend/Backend.h"
 #include "backend/Account.h"
+#include "backend/Storage.h"
 #include "backend/FollowingModel.h"
 #include "backend/ConversationsManager.h"
 #include "backend/types/BackendChannel.h"
