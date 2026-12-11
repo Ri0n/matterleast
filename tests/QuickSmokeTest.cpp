@@ -1682,7 +1682,8 @@ QuickLongList {
             account->drafts().updateDraft(QStringLiteral("smoke-one"), {}, {}, {});
             // Repeater owns its delegates independently of their visual parent.
             auto* priorityAction = findVisual(chatItem, QStringLiteral("messagePriorityAction"));
-            auto* priorityPopup = chatPage->findChild<QObject*>(QStringLiteral("messagePriorityPopup"));
+            // The popup belongs to the application shell, not the loaded chat page.
+            auto* priorityPopup = window->findChild<QObject*>(QStringLiteral("messagePriorityPopup"));
             const bool priorityAccepted = controller.setComposerPriority(firstContext, QStringLiteral("urgent"), true, true);
             if (!priorityAction || !priorityPopup || priorityAction->isEnabled()
                 || priorityAccepted || !controller.composerPriority().value("value").toString().isEmpty()) {
