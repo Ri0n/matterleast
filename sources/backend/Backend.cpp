@@ -59,6 +59,7 @@
 #include "AttachmentUploadService.h"
 #include "PostCreateService.h"
 #include "ReadReceiptService.h"
+#include "UserProfileService.h"
 #include "CustomEmojiService.h"
 #include "UploadTrace.h"
 #include "PublicChannelPaging.h"
@@ -189,6 +190,35 @@ void Backend::noteUserTyping(const QString& channelId, const QString& parentId,
         return;
     emit userTyping(channelId, parentId, userId,
                     std::max(5000, webSocketConnector.typingIntervalMs() + 1800));
+
+    // Typing can precede the user's first post or member-list load. Resolve
+    // the author with the existing batched session profile service, without
+    // turning completion into a second typing event or extending its lifetime.
+    if (_sessionEndingNotified || !loggedIn() || _networkSession.retired()
+        || storage.getUserById(userId) || !storage.getChannelById(channelId)
+        || storage.channelMembershipUnconfirmed(channelId))
+        return;
+    auto& channels = _typingProfileRequests[userId];
+    const bool pending = !channels.isEmpty();
+    channels.insert(channelId);
+    if (pending)
+        return;
+    const QPointer<Backend> guard(this);
+    UserProfileService::instance(*this).ensureUser(userId, [guard, userId](const BackendUser* user) {
+        if (!guard)
+            return;
+        const auto destinations = guard->_typingProfileRequests.take(userId);
+        if (!user || guard->_sessionEndingNotified || !guard->loggedIn()
+            || guard->_networkSession.retired())
+            return;
+        for (const auto& id : destinations) {
+            if (!guard)
+                return;
+            if (guard->getStorage().getChannelById(id)
+                && !guard->getStorage().channelMembershipUnconfirmed(id))
+                emit guard->typingUserResolved(id, userId);
+        }
+    });
 }
 
 void Backend::noteUserPosted(const QString& channelId, const QString& parentId,
@@ -746,6 +776,7 @@ void Backend::notifySessionEnding()
     if (_sessionEndingNotified)
         return;
     _sessionEndingNotified = true;
+    _typingProfileRequests.clear();
     _gapRecoveryPending = false;
     ++_gapRecoveryGeneration;
     emit sessionEnding();
