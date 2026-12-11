@@ -41,6 +41,7 @@
 #include "settings-form/FontCodec.h"
 #include "notifications/AccountNotifications.h"
 #include "crypto/CryptoInitializer.h"
+#include "diagnostics/LoggingConfiguration.h"
 #include "build-config.h"
 
 #ifdef MATTERLEAST_QUICK_SMOKE_TEST
@@ -302,6 +303,7 @@ public:
 
 int main(int argc, char** argv)
 {
+    Mattermost::configureApplicationLogging(Mattermost::verboseLoggingRequested(argc, argv));
 #if defined(Q_OS_ANDROID) && defined(MATTERLEAST_ANDROID_FCM)
     for (int i = 1; i < argc; ++i)
         if (std::strcmp(argv[i], "--cold-call-verifier") == 0)

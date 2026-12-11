@@ -47,3 +47,5 @@
 - [x] Pending outgoing attachment cards and local media: stable local-only metadata, per-file upload/awaiting-response labels, original reuse on server confirmation, local image decoding off the GUI thread, existing desktop gallery/player/save paths. Tests and CI pending; Android UI parity and visual acceptance remain open.
 
 - [x] Follow-up: Quick local image decode and per-file upload labels, independent of media identities; desktop regression verifies local-only image decoding and independent overlay updates without recreating tiles. CI and device acceptance pending.
+
+- [x] Quiet application logging by default: disable Qt debug/info before both frontends initialize, preserve warning/critical/fatal and native rule overrides; opt in with MATTERLEAST_DEBUG=1 or --debug-log. Remove legacy Backend stdout JSON dumps. Reuse mobile clock SVG in desktop Remind me submenu. Logging regression tests added; CI pending.

@@ -1,8 +1,23 @@
 # Debug logging
 
-MatterLeast uses Qt logging categories for high-volume diagnostic traces. Noisy
-categories are disabled by default unless they are useful during normal
-operation. Enable only the subsystem you are investigating.
+MatterLeast disables Qt debug and info messages by default, on desktop and
+Android, including the legacy default category. Warnings, critical and fatal
+messages remain enabled. This prevents ordinary diagnostic traffic from
+filling stderr, the system journal or Android logcat. Qt's native filtering
+suppresses message construction as well as output.
+
+For a broad diagnostic session, restart MatterLeast with either:
+
+```bash
+MATTERLEAST_DEBUG=1 ./matterleast
+./matterleast --debug-log
+```
+
+Both enable debug and info in the default and `mattermost.*` categories;
+unrelated Qt/library debug and info categories stay quiet. These switches
+affect the new process only (exit the existing desktop instance first).
+Use `QT_LOGGING_RULES` for precise overrides, including external categories.
+Qt's standard higher-priority environment/configuration rules still apply.
 
 ## Monotonic timestamps for all Qt logs
 
@@ -34,7 +49,9 @@ usual. For example, to include thread IDs or use a wall-clock timestamp instead:
 QT_MESSAGE_PATTERN='[%{time process}s thread=%{threadid}] %{if-category}%{category}: %{endif}%{message}' ./matterleast
 ```
 
-Plain `stdout`/`stderr` writes that bypass Qt's logging API are unaffected.
+Plain `stdout`/`stderr` writes from external/native libraries that bypass Qt's
+logging API are unaffected. Backend's legacy full JSON dumps to stdout were
+removed; do not reintroduce them or log raw request/response content.
 The legacy `LOG_DEBUG` macro no longer adds a separate wall-clock prefix, so
 its messages follow the same monotonic clock as `qDebug` and `qCInfo`.
 
@@ -43,7 +60,7 @@ its messages follow the same monotonic clock as `qDebug` and `qCInfo`.
 ## Running with logging rules
 
 Qt reads category overrides from `QT_LOGGING_RULES`. Launch MatterLeast from a
-terminal so both Qt logging and legacy stdout/stderr diagnostics are captured:
+terminal to capture explicitly selected diagnostics:
 
 ```bash
 QT_LOGGING_RULES='mattermost.following.debug=true' \
@@ -71,7 +88,7 @@ can be very verbose on active servers.
 | Category | Default | Use |
 | --- | --- | --- |
 | `mattermost.chat.bubble` | warning | Desktop Bubble requested and resolved font, DPI, device pixel ratio, row width, natural/capped/target/actual width (no message content or account IDs) |
-| `mattermost.account.restore` | info | Account state transitions, profile admission, retirement, credential restoration and skipped connection attempts |
+| `mattermost.account.restore` | warning | Account state transitions, profile admission, retirement, credential restoration and skipped connection attempts |
 | `mattermost.upload` | warning | Attachment selection, multipart transport, upload progress, HTTP response, returned `file_id`, and handoff to post creation |
 | `mattermost.following` | warning | Following/Attention thread queries, pagination, merge statistics, unread state |
 | `mattermost.timeline.trace` | warning | Virtualized list requests, visible/materialized ranges, navigation locks and read-cursor triggers |
@@ -88,8 +105,8 @@ QT_LOGGING_RULES='mattermost.following.debug=true' ./matterleast
 QT_LOGGING_RULES='mattermost.timeline.trace.debug=true;mattermost.timeline.channel.debug=true' \
   ./matterleast
 
-# Temporarily silence upload traces
-QT_LOGGING_RULES='mattermost.upload.info=false' ./matterleast
+# Enable upload traces (including the informational transport events)
+QT_LOGGING_RULES='mattermost.upload.debug=true;mattermost.upload.info=true' ./matterleast
 ```
 
 For a blank timeline whose `RANGE_REQUEST` immediately finishes without availability, also enable

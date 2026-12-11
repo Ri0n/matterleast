@@ -2075,7 +2075,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
 
     if (!post.isDeleted && !post.id.isEmpty()
         && QVersionNumber::fromString(session()->serverVersion()) >= QVersionNumber(7, 2)) {
-        auto* reminder = menu.addMenu(tr("Remind me"));
+        auto* reminder = menu.addMenu(icon(QStringLiteral(":/icons/clock")), tr("Remind me"));
         const QPointer<Backend> origin(session());
         const QString postId = post.id;
         PostTimeMenu::populate(*reminder, false, this, [guard = QPointer<PostWidget>(this), origin, postId](QDateTime when) {

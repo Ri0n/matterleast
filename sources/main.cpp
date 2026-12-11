@@ -595,7 +595,7 @@ private:
 int main( int argc, char *argv[])
 {
     // Install before QApplication and Backend constructors emit diagnostics.
-    Mattermost::configureApplicationLogging();
+    Mattermost::configureApplicationLogging(Mattermost::verboseLoggingRequested(argc, argv));
 	QCoreApplication::setOrganizationName("matterleast");
 	QCoreApplication::setApplicationName("MatterLeast");
 #ifdef MATTERLEAST_BUILD_VERSION
