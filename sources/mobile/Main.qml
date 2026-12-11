@@ -3282,9 +3282,12 @@ ApplicationWindow {
                                 return
                             const edit = window.controller.formatComposer(text, selectionStart, selectionEnd,
                                                                           command, loadedDestination)
-                            applyEdit(edit, command)
+                            applyFormattedEdit(edit, command)
                         }
-                        function applyEdit(edit, command) {
+                        function applyEdit(edit) {
+                            applyFormattedEdit(edit, "")
+                        }
+                        function applyFormattedEdit(edit, command) {
                             if (!initialized || inputMethodComposing || edit.start === undefined)
                                 return
                             // Suppress intermediate edits from autosave.

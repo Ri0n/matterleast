@@ -41,10 +41,21 @@ inline bool validRange(const QString& text, int start, int end)
 }
 
 inline Edit wrap(const QString& text, int start, int end,
-                 const QString& before, const QString& after)
+                 const QString& before, const QString& after,
+                 bool trimWhitespace = false)
 {
     if (!validRange(text, start, end))
         return {};
+    // Emphasis delimiters cannot open or close against whitespace. Leave
+    // the original whitespace outside the edit; code spans are different.
+    if (trimWhitespace && start != end) {
+        while (start < end && text.at(start).isSpace())
+            ++start;
+        while (end > start && text.at(end - 1).isSpace())
+            --end;
+        if (start == end)
+            return {};
+    }
     const int selectedStart = start + int(before.size());
     return {start, end, before + text.mid(start, end - start) + after,
             selectedStart, selectedStart + end - start};
@@ -70,11 +81,11 @@ inline Edit prefixLines(const QString& text, int start, int end,
 inline Edit format(const QString& text, int start, int end, const QString& command)
 {
     if (command == QLatin1String("bold"))
-        return wrap(text, start, end, QStringLiteral("**"), QStringLiteral("**"));
+        return wrap(text, start, end, QStringLiteral("**"), QStringLiteral("**"), true);
     if (command == QLatin1String("italic"))
-        return wrap(text, start, end, italicMarker(), italicMarker());
+        return wrap(text, start, end, italicMarker(), italicMarker(), true);
     if (command == QLatin1String("strike"))
-        return wrap(text, start, end, QStringLiteral("~~"), QStringLiteral("~~"));
+        return wrap(text, start, end, QStringLiteral("~~"), QStringLiteral("~~"), true);
     if (command == QLatin1String("code"))
         return wrap(text, start, end, QStringLiteral("`"), QStringLiteral("`"));
     if (command == QLatin1String("block"))

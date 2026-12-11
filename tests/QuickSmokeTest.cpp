@@ -1769,6 +1769,14 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            if (!editor()->setProperty("text", QStringLiteral("  word  with spaces "))
+                || !QMetaObject::invokeMethod(editor(), "select", Q_ARG(int, 0), Q_ARG(int, 20))
+                || !QMetaObject::invokeMethod(editor(), "formatMarkdown", Q_ARG(QVariant, QVariant(QStringLiteral("italic"))))
+                || !verifyEditor(QStringLiteral("smoke-one"), QStringLiteral("  *word  with spaces* "))) {
+                qWarning("Composer smoke: emphasis whitespace boundaries failed");
+                app.exit(1);
+                return;
+            }
             // Preserve the draft expected by the following attachment checks.
             editor()->setProperty("text", QStringLiteral("**bold**"));
             QTemporaryFile draftImage(QDir::tempPath() + QStringLiteral("/matterleast-inline-XXXXXX.png"));

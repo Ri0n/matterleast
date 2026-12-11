@@ -70,7 +70,8 @@ protected:
 
 private:
     void updateHeightToContents();
-    void wrapMarkdownSelection(const QString& before, const QString& after);
+    void wrapMarkdownSelection(const QString& before, const QString& after,
+                               bool trimWhitespace = false);
     void prefixMarkdownLines(const QString& prefix, bool numbered = false);
     void setFormattingToolbarVisible(bool visible);
     bool formattingToolbarPreferredVisible() const;

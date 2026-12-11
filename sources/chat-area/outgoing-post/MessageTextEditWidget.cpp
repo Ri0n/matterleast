@@ -261,11 +261,12 @@ void MessageTextEditWidget::setFormattingToolbarPreferredVisible(bool visible)
 }
 
 void MessageTextEditWidget::wrapMarkdownSelection(const QString& before,
-                                                   const QString& after)
+                                                   const QString& after,
+                                                   bool trimWhitespace)
 {
     QTextCursor cursor = textCursor();
     const auto edit = ComposerMarkdown::wrap(toPlainText(), cursor.selectionStart(),
-        cursor.selectionEnd(), before, after);
+        cursor.selectionEnd(), before, after, trimWhitespace);
     if (!edit.valid())
         return;
     // Insert delimiters without replacing the selected document fragments:
@@ -309,17 +310,17 @@ void MessageTextEditWidget::prefixMarkdownLines(const QString& prefix,
 
 void MessageTextEditWidget::toggleBold()
 {
-    wrapMarkdownSelection(QStringLiteral("**"), QStringLiteral("**"));
+    wrapMarkdownSelection(QStringLiteral("**"), QStringLiteral("**"), true);
 }
 
 void MessageTextEditWidget::toggleItalic()
 {
-    wrapMarkdownSelection(ComposerMarkdown::italicMarker(), ComposerMarkdown::italicMarker());
+    wrapMarkdownSelection(ComposerMarkdown::italicMarker(), ComposerMarkdown::italicMarker(), true);
 }
 
 void MessageTextEditWidget::toggleStrikeOut()
 {
-    wrapMarkdownSelection(QStringLiteral("~~"), QStringLiteral("~~"));
+    wrapMarkdownSelection(QStringLiteral("~~"), QStringLiteral("~~"), true);
 }
 
 void MessageTextEditWidget::toggleInlineCode()

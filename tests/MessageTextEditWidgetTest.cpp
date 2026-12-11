@@ -249,6 +249,42 @@ private slots:
         QCOMPARE(editor.toPlainText(), QStringLiteral("hello `world`"));
     }
 
+    void emphasisLeavesBoundaryWhitespaceOutsideMarkers()
+    {
+        MessageTextEditWidget editor;
+        const auto input = QStringLiteral(" \tword  with spaces\u00a0 ");
+        editor.setPlainText(input);
+        selectDocument(editor);
+        QTest::keyClick(&editor, Qt::Key_I, Qt::ControlModifier);
+        QCOMPARE(editor.toPlainText(), QStringLiteral(" \t*word  with spaces*\u00a0 "));
+        QCOMPARE(editor.textCursor().selectedText(), QStringLiteral("word  with spaces"));
+        editor.undo();
+        QCOMPARE(editor.toPlainText(), input);
+
+        editor.setPlainText(QStringLiteral(" hello "));
+        selectDocument(editor);
+        QTest::keyClick(&editor, Qt::Key_B, Qt::ControlModifier);
+        QCOMPARE(editor.toPlainText(), QStringLiteral(" **hello** "));
+        editor.setPlainText(QStringLiteral(" hello "));
+        selectDocument(editor);
+        QTest::keyClick(&editor, Qt::Key_X, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(editor.toPlainText(), QStringLiteral(" ~~hello~~ "));
+
+        editor.setPlainText(QStringLiteral(" \t "));
+        selectDocument(editor);
+        editor.toggleItalic();
+        QCOMPARE(editor.toPlainText(), QStringLiteral(" \t "));
+        editor.clear();
+        editor.toggleItalic();
+        QCOMPARE(editor.toPlainText(), QStringLiteral("**"));
+        QCOMPARE(editor.textCursor().position(), 1);
+
+        editor.setPlainText(QStringLiteral(" code "));
+        selectDocument(editor);
+        editor.toggleInlineCode();
+        QCOMPARE(editor.toPlainText(), QStringLiteral("` code `"));
+    }
+
     void inlineCodeShortcutWrapsSelection()
     {
         MessageTextEditWidget editor;
