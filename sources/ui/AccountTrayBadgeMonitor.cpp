@@ -38,6 +38,7 @@ void AccountTrayBadgeMonitor::watch(Account& account)
     connect(&following, &FollowingModel::changed, context, changed);
     connect(&account.conversations(), &ConversationsManager::categoriesChanged,
             context, changed);
+    connect(&owner, &Backend::onAllTeamChannelsPopulated, context, changed);
     connect(&owner, &QObject::destroyed, context, [this, key = &owner] {
         unwatch(key);
     });
@@ -59,6 +60,12 @@ void AccountTrayBadgeMonitor::refresh(Account& account, Backend& owner)
     for (const auto& entry : account.following().entries()) {
         if (entry.requiresAttention()
             && attentionMuteAllowsEntry(entry.muted, entry.isThread() && !entry.synthetic)) {
+            if (!entry.isThread() && !owner.getStorage().getChannelById(entry.channelId)) {
+                qCDebug(lcTrayActivityTrace).nospace()
+                    << "TRAY_SKIPPED account=" << account.id() << " channel=" << entry.channelId
+                    << " reason=missing-channel";
+                continue;
+            }
             ++count;
             qCDebug(lcTrayActivityTrace).nospace()
                 << "TRAY_ENTRY account=" << account.id()
