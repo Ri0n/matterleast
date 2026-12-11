@@ -21,6 +21,7 @@
 #include "backend/emoji/ClassicSmiley.h"
 #include "reactions/ReactionUsageTracker.h"
 #include "backend/Backend.h"
+#include "backend/types/BackendChannelProperties.h"
 #include "backend/ConversationsManager.h"
 #include "backend/SidebarConversationSearchPolicy.h"
 #include "backend/FollowingModel.h"
@@ -373,7 +374,8 @@ QVariantMap MobileController::channelDetails() const
     const bool teamChannel = _channel->team && (_channel->type == BackendChannel::publicChannel
         || _channel->type == BackendChannel::privateChannel);
     return {{"context", postActionContext()}, {"title", channelTitle()},
-        {"topic", _channel->header}, {"purpose", _channel->purpose},
+        {"account", accountId()}, {"team", _channel->team ? _channel->team->id : QString()}, {"channel", channelId()},
+        {"displayName", _channel->display_name}, {"topic", _channel->header}, {"purpose", _channel->purpose},
         {"canEdit", canSend() && teamChannel && _rootId.isEmpty()}, {"canLeave", canSend() && teamChannel && _rootId.isEmpty()},
         {"canFavorite", canSend() && !team.isEmpty() && _rootId.isEmpty()},
         {"canConvert", canSend() && _rootId.isEmpty() && _channel->type == BackendChannel::groupChannel},
@@ -392,6 +394,36 @@ void MobileController::saveChannelTopic(const QString& context, const QString& r
         if (guard && guard->conversationRequestCurrent(session.data(), context))
             emit guard->channelActionFinished(context, request, success, error);
     });
+}
+
+void MobileController::saveChannelProperties(const QString& account, const QString& team, const QString& channel,
+    const QString& request, const QVariantMap& original, const QVariantMap& edited)
+{
+    const auto details = sidebarConversationState(account, team, channel);
+    auto* owner = _sidebar.account(account);
+    if (!owner || !details.value("canEdit").toBool()) {
+        emit channelPropertiesFinished(account, channel, request, false, tr("Conversation is no longer available."));
+        return;
+    }
+    auto* target = owner->storage()->getChannelById(channel);
+    auto* session = owner->backend();
+    // Keep fields the user did not edit at their current canonical value.
+    const auto field = [&original, &edited](const QString& key, const QString& current) {
+        return original.value(key) == edited.value(key) ? current : edited.value(key).toString();
+    };
+    const BackendChannelProperties properties{
+        field(QStringLiteral("displayName"), target->display_name),
+        field(QStringLiteral("topic"), target->header),
+        field(QStringLiteral("purpose"), target->purpose)};
+    const QPointer<MobileController> guard(this);
+    const QPointer<Account> accountGuard(owner);
+    const QPointer<Backend> sessionGuard(session);
+    const auto view = _manager.activeViewId();
+    session->editChannelProperties(*target, properties,
+        [guard, accountGuard, sessionGuard, view, account, channel, request](bool ok, const QString& error) {
+            if (guard && guard->sidebarRequestCurrent(accountGuard.data(), sessionGuard.data(), view))
+                emit guard->channelPropertiesFinished(account, channel, request, ok, error);
+        });
 }
 
 void MobileController::setChannelFavorite(const QString& context, const QString& request, bool favorite)
@@ -1504,8 +1536,14 @@ QVariantMap MobileController::sidebarConversationState(const QString& account, c
     const auto teamId = target->team ? target->team->id : team;
     const auto* state = owner->conversations().teamState(teamId);
     const bool favoriteAvailable = connected && state && state->categoryByType(QStringLiteral("favorites"));
-    return {{"title", target->display_name}, {"topic", target->header}, {"purpose", target->purpose},
+    return {{"title", target->display_name}, {"displayName", target->display_name},
+        {"topic", target->header}, {"purpose", target->purpose},
+        {"account", account}, {"team", teamId}, {"channel", channel},
         {"teamChannel", teamChannel}, {"connected", connected},
+        {"canEdit", connected && teamChannel && !target->delete_at
+            && !owner->storage()->channelMembershipUnconfirmed(channel)},
+        {"profileId", target->type == BackendChannel::directChannel ? target->name : QString()},
+        {"canCreateCategory", connected && state},
         {"canLeave", connected && teamChannel && !owner->storage()->channelMembershipUnconfirmed(channel)},
         {"copyReference", connected && !ConversationReference::copyText(*session, *target).isEmpty()},
         {"copyLink", connected && !ConversationReference::webUrl(*session, *target, teamId).isEmpty()},
@@ -1691,8 +1729,21 @@ void MobileController::performSidebarCategoryAction(const QString& account, cons
         return;
     }
     if (action == QLatin1String("create") && !value.trimmed().isEmpty()) {
-        conversations.createCategory(team, value, [done](const SidebarCategory&) { done(true); },
-                                     category, [done] { done(false); });
+        if (channel.isEmpty()) {
+            conversations.createCategory(team, value, [done](const SidebarCategory&) { done(true); },
+                                         category, [done] { done(false); });
+        } else {
+            const auto details = sidebarConversationState(account, team, channel);
+            if (!details.value("canCreateCategory").toBool()) {
+                done(false);
+                return;
+            }
+            conversations.createCategory(team, value, [guard, accountGuard, sessionGuard, view, team, channel, done]
+                (const SidebarCategory& created) {
+                    if (guard && guard->sidebarRequestCurrent(accountGuard.data(), sessionGuard.data(), view))
+                        accountGuard->conversations().moveChannelToCategory(team, channel, created.id, done);
+                }, {}, [done] { done(false); });
+        }
     } else if (action == QLatin1String("delete") && selected && selected->isCustom()) {
         conversations.deleteCategory(team, category, done);
     } else if (action == QLatin1String("read") && selected) {
@@ -1918,15 +1969,41 @@ void MobileController::openConversationPicker(const QString& account)
 
 void MobileController::openInvitePicker()
 {
-    if (canSend() && _channel && _directory.canAddMembers())
-        _userPicker.open(*_account, _channel.data());
+    auto* owner = _directory.owner();
+    auto* channel = _directory.memberChannel();
+    if (owner && channel && _visibleAccountIds.contains(owner->id())
+        && owner->backend() && !_manager.isRetiring(owner->backend()) && _directory.canAddMembers())
+        _userPicker.open(*owner, channel);
+}
+
+bool MobileController::openSidebarMembers(const QString& account, const QString& team, const QString& channel)
+{
+    const auto state = sidebarConversationState(account, team, channel);
+    auto* owner = _sidebar.account(account);
+    if (!owner || !state.value("canEdit").toBool())
+        return false;
+    _directory.openMembers(*owner, *owner->storage()->getChannelById(channel));
+    return _directory.mode() == MobileDirectoryModel::Members;
 }
 
 void MobileController::openMemberDirectory()
 {
-    if (canSend() && _rootId.isEmpty() && (_channel->type == BackendChannel::publicChannel
-        || _channel->type == BackendChannel::privateChannel))
-        _directory.openMembers(*_account, *_channel);
+    if (_channel && _rootId.isEmpty())
+        openSidebarMembers(accountId(), _channel->team ? _channel->team->id : QString(), channelId());
+}
+
+bool MobileController::searchSidebarConversation(const QString& account, const QString& team, const QString& channel)
+{
+    const auto state = sidebarConversationState(account, team, channel);
+    auto* owner = _sidebar.account(account);
+    if (!owner || !state.value("connected").toBool())
+        return false;
+    const auto terms = ConversationReference::searchTerms(*owner->storage()->getChannelById(channel));
+    const auto scope = state.value("team").toString();
+    if (!bindVisibleAccount(account))
+        return false;
+    openCollectionWithTerms(MobileCollectionModel::Search, terms, scope);
+    return true;
 }
 
 void MobileController::openChannel(const QString& id)

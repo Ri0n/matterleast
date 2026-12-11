@@ -23,6 +23,7 @@ class MobileDirectoryModel final : public VirtualListModel
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool mutating READ mutating NOTIFY changed)
     Q_PROPERTY(bool canAddMembers READ canAddMembers NOTIFY changed)
+    Q_PROPERTY(QString accountId READ accountId NOTIFY changed)
 public:
     enum Mode { None, Channels, Members };
     explicit MobileDirectoryModel(QObject* parent = nullptr);
@@ -33,6 +34,9 @@ public:
     bool busy() const { return _requestPending || _opening; }
     bool mutating() const { return _opening; }
     bool canAddMembers() const;
+    QString accountId() const;
+    Account* owner() const;
+    BackendChannel* memberChannel() const;
     void openChannels(Account& owner, BackendTeam& team);
     void openMembers(Account& owner, BackendChannel& channel);
     Q_INVOKABLE void clear();
@@ -57,6 +61,7 @@ private:
     Mode _mode = None;
     QPointer<Account> _owner;
     QPointer<BackendTeam> _team;
+    QPointer<BackendChannel> _memberChannel;
     QPointer<PublicChannelDirectory> _channels;
     QPointer<ChannelMemberDirectory> _members;
     QString _title;

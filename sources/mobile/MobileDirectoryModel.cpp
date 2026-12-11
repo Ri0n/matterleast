@@ -25,6 +25,10 @@ QString MobileDirectoryModel::status() const
     return {};
 }
 
+QString MobileDirectoryModel::accountId() const { return _owner ? _owner->id() : QString(); }
+Account* MobileDirectoryModel::owner() const { return _owner.data(); }
+BackendChannel* MobileDirectoryModel::memberChannel() const { return _memberChannel.data(); }
+
 bool MobileDirectoryModel::canAddMembers() const
 {
     return _members && _members->canAddMembers();
@@ -73,6 +77,7 @@ void MobileDirectoryModel::clear()
     }
     _owner.clear();
     _team.clear();
+    _memberChannel.clear();
     _mode = None;
     _title.clear();
     _search.clear();
@@ -105,6 +110,7 @@ void MobileDirectoryModel::openMembers(Account& owner, BackendChannel& channel)
     if (!owner.backend()) return;
     _owner = &owner;
     _mode = Members;
+    _memberChannel = &channel;
     _title = tr("Members · %1").arg(channel.display_name);
     _members = new ChannelMemberDirectory(*owner.backend(), channel, this);
     auto* source = _members.data();

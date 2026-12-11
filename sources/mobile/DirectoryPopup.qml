@@ -44,6 +44,12 @@ Popup {
         controller.openMemberDirectory()
         if (directory.mode === 2) open()
     }
+    function showSidebarMembers(account, team, channel) {
+        teams = []
+        search.text = ""
+        if (controller.openSidebarMembers(account, team, channel))
+            open()
+    }
     onClosed: { directory.clear(); teams = []; search.text = ""; creating = false }
     Connections {
         target: popup.directory

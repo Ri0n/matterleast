@@ -152,6 +152,8 @@ public:
     Q_INVOKABLE void joinSelectedTeam(const QString& account, const QString& team, const QString& request);
     Q_INVOKABLE void openPublicDirectory(const QString& account, const QString& team);
     Q_INVOKABLE void openMemberDirectory();
+    Q_INVOKABLE bool openSidebarMembers(const QString& account, const QString& team, const QString& channel);
+    Q_INVOKABLE bool searchSidebarConversation(const QString& account, const QString& team, const QString& channel);
     QObject* userPicker() { return &_userPicker; }
     QObject* userGroups() { return &_userGroups; }
     Q_INVOKABLE void openUserGroups(const QString& account);
@@ -182,6 +184,8 @@ public:
     Q_INVOKABLE QVariantMap conversationMenuState() const;
     Q_INVOKABLE QVariantMap channelDetails() const;
     Q_INVOKABLE void saveChannelTopic(const QString& context, const QString& request, const QString& topic);
+    Q_INVOKABLE void saveChannelProperties(const QString& account, const QString& team, const QString& channel,
+        const QString& request, const QVariantMap& original, const QVariantMap& edited);
     Q_INVOKABLE void setChannelFavorite(const QString& context, const QString& request, bool favorite);
     Q_INVOKABLE void leaveCurrentChannel(const QString& context, const QString& request);
     Q_INVOKABLE void requestConversionTeams(const QString& context, const QString& request);
@@ -357,6 +361,8 @@ signals:
     void queueCountsChanged();
     void threadFollowChanged();
     void channelActionFinished(const QString& context, const QString& request, bool success, const QString& error);
+    void channelPropertiesFinished(const QString& account, const QString& channel, const QString& request,
+                                   bool success, const QString& error);
     void conversionTeamsReceived(const QString& context, const QString& request,
                                 const QVariantList& rows, const QString& error);
     void postEditFinished(const QString& key, const QString& context, bool success);
