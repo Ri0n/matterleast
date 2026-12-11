@@ -439,6 +439,62 @@ void PostCreateService::updateScheduledPost(QJsonObject post, const QString& mes
         }));
 }
 
+void PostCreateService::sendScheduledPostNow(const QJsonObject& post, const QString& message,
+                                              MutationCallback callback)
+{
+    const auto id = post.value(QStringLiteral("id")).toString();
+    const auto channelId = post.value(QStringLiteral("channel_id")).toString();
+    const auto root = post.value(QStringLiteral("root_id")).toString();
+    auto* channel = backend.getStorage().getChannelById(channelId);
+    const auto* user = backend.getStorage().loginUser;
+    const auto repeat = post.value(QStringLiteral("repeat_type")).toString();
+    const auto type = post.value(QStringLiteral("type")).toString();
+    const auto files = post.value(QStringLiteral("file_ids")).toArray();
+    if (!scheduledAvailable_ || !backend.loggedIn() || !channel || !user
+        || channel->delete_at || id.isEmpty()
+        || post.value(QStringLiteral("user_id")).toString() != user->id
+        || backend.getStorage().channelMembershipUnconfirmed(channelId)
+        || (!repeat.isEmpty() && repeat != QLatin1String("none")) || !type.isEmpty()
+        || (message.trimmed().isEmpty() && files.isEmpty())
+        || message.trimmed().startsWith(QLatin1Char('/'))) {
+        if (callback) callback(false, QObject::tr("This scheduled message cannot be sent now."));
+        return;
+    }
+    if (scheduledImmediateAttempts_.contains(id)) {
+        if (callback) callback(false, QObject::tr("An immediate send was already attempted. Check the conversation and cancel the schedule if necessary."));
+        return;
+    }
+    // The upstream webapp also creates the ordinary post first, then deletes
+    // the schedule. There is no atomic endpoint. Never blindly repeat a
+    // creation after an uncertain result or after a failed schedule deletion.
+    scheduledImmediateAttempts_.insert(id);
+    QList<QString> fileIds;
+    for (const auto& file : files) fileIds.append(file.toString());
+    QJsonObject metadata;
+    const auto priority = post.value(QStringLiteral("priority")).toObject();
+    if (!priority.isEmpty()) metadata.insert(QStringLiteral("priority"), priority);
+    const QPointer<PostCreateService> guard(this);
+    createPostDetailed(*channel, message, fileIds, root,
+        post.value(QStringLiteral("props")).toObject(), QStringLiteral("scheduled-now-") + id,
+        [guard, id, callback = std::move(callback)](CreatePostResult result) {
+            if (!guard) return;
+            if (!result.success()) {
+                const bool definitiveRejection = result.httpStatus >= 400 && result.httpStatus < 500
+                    && result.httpStatus != 408 && result.httpStatus != 429;
+                if (definitiveRejection) guard->scheduledImmediateAttempts_.remove(id);
+                if (callback) callback(false, definitiveRejection
+                    ? result.errorText : QObject::tr("Immediate delivery not confirmed. Check the conversation and scheduled messages before retrying."));
+                return;
+            }
+            guard->deleteScheduledPost(id, [guard, id, callback](bool deleted, const QString& error) {
+                if (!guard) return;
+                if (deleted) guard->scheduledImmediateAttempts_.remove(id);
+                if (callback) callback(true, deleted ? QString()
+                    : QObject::tr("Message sent, but the schedule could not be deleted. Cancel it to avoid duplicate delivery. %1").arg(error));
+            });
+        }, metadata);
+}
+
 void PostCreateService::deleteScheduledPost(const QString& id, MutationCallback callback)
 {
     if (!scheduledAvailable_ || id.isEmpty()) {
