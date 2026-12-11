@@ -470,7 +470,10 @@ private slots:
         option->setValue(QStringLiteral("bubble"));
         QVERIFY(!outgoing.authorRunContinuation());
         QCOMPARE(receipt->parentWidget(), outBody);
-        QVERIFY(header->indexOf(receipt) >= 0);
+        QCOMPARE(header->indexOf(receipt), -1);
+        QVERIFY(receipt->alignment().testFlag(Qt::AlignRight));
+        QVERIFY(outBody->layout()->contentsMargins().right() >=
+            outBody->layout()->contentsMargins().bottom() + receipt->width());
         QCOMPARE(outgoing.findChild<QWidget*>(QStringLiteral("postBody")), outBody);
         QCOMPARE(incoming.findChild<QWidget*>(QStringLiteral("postBody")), inBody);
 

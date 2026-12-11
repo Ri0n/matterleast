@@ -134,8 +134,9 @@ Item {
         width: Math.min(Math.max(0, root.width - root.avatarSize - root.avatarGap - 2 * root.sideMargin),
                         Math.max(88, Number(root.markdownProjection.naturalWidth || 0) + 2 * inset,
                                  (root.showAuthor ? Math.ceil(senderMetrics.advanceWidth) : 0)
-                                     + (root.edited ? editIndicator.width + (root.showAuthor ? 4 : 0) : 0) + 2 * inset,
-                                 root.hasPriority ? priorityLabel.implicitWidth + 2 * inset + 10 : 0,
+                                     + (root.edited ? editIndicator.width + (root.showAuthor ? 4 : 0) : 0)
+                                     + (root.hasPriority ? priorityLabel.width + (root.showAuthor || root.edited ? 4 : 0) : 0)
+                                     + 2 * inset,
                                  footerRow.implicitWidth + 2 * inset,
                                  root.quote.id || root.previews.length > 0 || root.forwarded.length > 0 ? 220 + 2 * inset : 0,
                                  root.attachments.length > 0 || root.structured.length > 0 || root.poll.options || root.ktalk.link || root.callAction.length > 0 ? 260 + 2 * inset : 0,
@@ -165,14 +166,15 @@ Item {
             spacing: 4
             Row {
                 width: parent.width
-                visible: root.showAuthor || root.edited
+                visible: root.showAuthor || root.edited || root.hasPriority
                 layoutDirection: root.showAuthor ? Qt.LeftToRight : Qt.RightToLeft
                 spacing: 4
                 Text {
                     id: senderName
                     visible: root.showAuthor
                     width: Math.min(implicitWidth, Math.max(0, parent.width
-                        - (root.edited ? editIndicator.width + parent.spacing : 0)))
+                        - (root.edited ? editIndicator.width + parent.spacing : 0)
+                        - (root.hasPriority ? priorityLabel.width + parent.spacing : 0)))
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.author
                     textFormat: Text.PlainText
@@ -200,19 +202,36 @@ Item {
                     Accessible.role: Accessible.StaticText
                     Accessible.name: qsTr("Edited")
                 }
-            }
-            Text {
-                id: priorityLabel
-                objectName: "messagePriorityLabel"
-                width: parent.width
-                visible: root.hasPriority
-                text: root.priority === "urgent" ? qsTr("Urgent") : qsTr("Important")
-                color: root.priority === "urgent"
-                    ? (MobileTheme.dark ? "#ff8585" : "#b42318") : MobileTheme.senderText
-                font.bold: true
-                font.pixelSize: Math.max(11, body.font.pixelSize - 2)
-                elide: Text.ElideRight
-                horizontalAlignment: root.outgoing ? Text.AlignRight : Text.AlignLeft
+                ToolButton {
+                    id: priorityLabel
+                    objectName: "messagePriorityLabel"
+                    visible: root.hasPriority
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.ceil(priorityGlyph.implicitWidth)
+                    height: priorityGlyph.implicitHeight
+                    padding: 0
+                    focusPolicy: Qt.NoFocus
+                    text: root.priority === "urgent" ? "!!" : "!"
+                    readonly property string description: root.priority === "urgent"
+                        ? qsTr("Urgent") : qsTr("Important")
+                    font.bold: true
+                    font.pixelSize: Math.max(11, body.font.pixelSize - 2)
+                    background: null
+                    contentItem: Text {
+                        id: priorityGlyph
+                        text: priorityLabel.text
+                        font: priorityLabel.font
+                        color: root.priority === "urgent"
+                            ? (MobileTheme.dark ? "#ff8585" : "#b42318") : MobileTheme.senderText
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    Accessible.name: description
+                    ToolTip.text: description
+                    ToolTip.visible: hovered || pressed
+                    ToolTip.delay: 400
+                    onClicked: ToolTip.show(description, 1500)
+                }
             }
             Text {
                 width: parent.width
@@ -670,8 +689,9 @@ Item {
                 ToolButton {
                     id: footer
                     objectName: "messageTimestamp"
-                    visible: root.timestamp.length > 0 || root.delivery.length > 0
+                    visible: root.timestamp.length > 0 || root.delivery.length > 0 || root.receipt > 0
                     anchors.right: parent.right
+                    anchors.rightMargin: root.receipt > 0 ? bubble.bottomInset - bubble.inset : 0
                     anchors.bottom: parent.bottom
                     width: Math.min(Math.ceil(timestampMetrics.advanceWidth), Math.max(0, parent.width -
                         (footerRow.hasActions ? Math.min(parent.width * 0.6,
@@ -712,7 +732,8 @@ Item {
                             objectName: "messageReceiptIndicator"
                             visible: root.receipt > 0
                             Layout.preferredWidth: visible ? receiptMetrics.advanceWidth : 0
-                            Layout.alignment: Qt.AlignBottom
+                            Layout.alignment: Qt.AlignRight | Qt.AlignBottom
+                            horizontalAlignment: Text.AlignRight
                             text: root.receipt === 2 ? "✓✓" : "✓"
                             font: footer.font
                             color: root.receipt === 2 ? MobileTheme.accent : MobileTheme.secondaryText

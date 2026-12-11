@@ -658,7 +658,8 @@ QuickLongList {
             if (!priorityLabel || priorityLabel->isVisible()
                 || !smokeBubble->setProperty("priority", QStringLiteral("important"))
                 || !priorityLabel->isVisible()
-                || priorityLabel->property("text").toString() != QStringLiteral("Important")) {
+                || priorityLabel->property("text").toString() != QStringLiteral("!")
+                || priorityLabel->property("description").toString() != QStringLiteral("Important")) {
                 qWarning("Important message marker smoke failed");
                 app.exit(1);
                 return;
@@ -666,7 +667,8 @@ QuickLongList {
             smokeBubble->setProperty("outgoing", true);
             smokeBubble->setProperty("priority", QStringLiteral("urgent"));
             if (!priorityLabel->isVisible()
-                || priorityLabel->property("text").toString() != QStringLiteral("Urgent")) {
+                || priorityLabel->property("text").toString() != QStringLiteral("!!")
+                || priorityLabel->property("description").toString() != QStringLiteral("Urgent")) {
                 qWarning("Outgoing urgent message marker smoke failed");
                 app.exit(1);
                 return;
@@ -686,7 +688,9 @@ QuickLongList {
             }
             smokeBubble->setProperty("outgoing", true);
             smokeBubble->setProperty("receipt", 1);
-            if (!receipt->isVisible() || receipt->property("text").toString() != QStringLiteral("✓")) {
+            if (!receipt->isVisible() || receipt->property("text").toString() != QStringLiteral("✓")
+                || receipt->property("horizontalAlignment").toInt() != int(Qt::AlignRight)
+                || QQmlProperty::read(stamp, QStringLiteral("anchors.rightMargin")).toReal() != -5) {
                 qWarning("Sent receipt smoke failed");
                 app.exit(1);
                 return;

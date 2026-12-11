@@ -857,6 +857,8 @@ void PostWidget::changeEvent(QEvent* event)
 
 bool PostWidget::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == ui->postBody && event && event->type() == QEvent::Resize)
+        updateContinuationChrome(hoverActionsWanted_);
     if (scheduledActions_ && watched == ui->time && event
         && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease
             || event->type() == QEvent::MouseButtonDblClick)) {
@@ -1106,6 +1108,7 @@ void PostWidget::applyChatTheme(const QString& theme)
         const QSignalBlocker blocker(this);
         setAuthorRunContinuation(requestedAuthorRunContinuation_);
     }
+    updateReceiptIndicator();
     updateDayBoundaryTheme();
     updateBubbleWidth();
     row->invalidate();
@@ -1148,7 +1151,7 @@ int PostWidget::bubbleMaximumWidth() const
         CHAT_BUBBLE_COLUMNS, CHAT_BUBBLE_COLUMNS_DEFAULT)->value().toInt(),
         CHAT_BUBBLE_COLUMNS_MIN, CHAT_BUBBLE_COLUMNS_MAX);
     return MessageContentWidget::bubbleTextWidth(chatFont_, this, columns)
-        + padding.left() + padding.right();
+        + 2 * padding.left();
 }
 
 void PostWidget::refreshBubbleColors()
@@ -1542,7 +1545,8 @@ void PostWidget::updatePriorityIndicator()
     }
     const bool urgent = post.priority == QLatin1String("urgent");
     const auto label = urgent ? tr("Urgent") : tr("Important");
-    priorityIndicator_->setText(label);
+    priorityIndicator_->setText(urgent ? QStringLiteral("!!") : QStringLiteral("!"));
+    priorityIndicator_->setToolTip(label);
     priorityIndicator_->setAccessibleName(label);
     auto font = ui->time->font();
     font.setBold(true);
@@ -1560,6 +1564,11 @@ void PostWidget::updateReceiptIndicator()
     if (presentationMode_ != PresentationMode::Interactive || !post.isOwnPost()
         || !ReadReceiptService::eligible(post)) {
         if (receiptIndicator_) receiptIndicator_->hide();
+        if (bubbleTheme_ && ui->verticalLayout->contentsMargins().right() != 10) {
+            ui->verticalLayout->setContentsMargins(10, 6, 10, 6);
+            updateGeometry();
+            emit dimensionsChanged();
+        }
         updateContinuationChrome(hoverActionsWanted_);
         return;
     }
@@ -1567,19 +1576,22 @@ void PostWidget::updateReceiptIndicator()
         receiptIndicator_ = new QLabel(ui->postBody);
         receiptIndicator_->setObjectName(QStringLiteral("postReceiptIndicator"));
         receiptIndicator_->setTextFormat(Qt::PlainText);
-        ui->horizontalLayout->insertWidget(ui->horizontalLayout->indexOf(ui->time) + 1,
-                                          receiptIndicator_, 0, Qt::AlignVCenter);
+        ui->postBody->installEventFilter(this);
     }
-    // Like the pending spinner, a continuation marker must not keep the
-    // collapsed author header alive. Use the already reserved avatar gutter.
-    if (authorRunContinuation_ && receiptIndicator_->parentWidget() != this) {
+    // Bubble receipts occupy a reserved trailing gutter, not an extra row.
+    // Modern continuations keep using the avatar gutter.
+    if (bubbleTheme_ || authorRunContinuation_) {
         ui->horizontalLayout->removeWidget(receiptIndicator_);
-        receiptIndicator_->setParent(this);
-    } else if (!authorRunContinuation_ && receiptIndicator_->parentWidget() == this) {
+        QWidget* parent = bubbleTheme_ ? ui->postBody : this;
+        if (receiptIndicator_->parentWidget() != parent)
+            receiptIndicator_->setParent(parent);
+    } else if (ui->horizontalLayout->indexOf(receiptIndicator_) < 0) {
         receiptIndicator_->setParent(ui->postBody);
         ui->horizontalLayout->insertWidget(ui->horizontalLayout->indexOf(ui->time) + 1,
                                            receiptIndicator_, 0, Qt::AlignVCenter);
     }
+    receiptIndicator_->setAlignment(bubbleTheme_ ? Qt::AlignRight | Qt::AlignVCenter
+                                                 : Qt::AlignLeft | Qt::AlignVCenter);
     auto* transport = session();
     const auto state = transport ? transport->readReceipts().status(post) : 1;
     const auto ids = transport ? transport->readReceipts().readers(post) : QStringList{};
@@ -1598,11 +1610,27 @@ void PostWidget::updateReceiptIndicator()
     receiptIndicator_->setPalette(colors);
     receiptIndicator_->setFixedWidth(QFontMetrics(receiptIndicator_->font()).horizontalAdvance(QStringLiteral("✓✓")) + 2);
     receiptIndicator_->show();
+    if (bubbleTheme_) {
+        const int rightPadding = qMax(10, 6 + receiptIndicator_->width() + 4);
+        if (ui->verticalLayout->contentsMargins().right() != rightPadding) {
+            ui->verticalLayout->setContentsMargins(10, 6, rightPadding, 6);
+            updateGeometry();
+            emit dimensionsChanged();
+        }
+    }
     updateContinuationChrome(hoverActionsWanted_);
 }
 
 void PostWidget::updateContinuationChrome(bool showTime)
 {
+    if (bubbleTheme_ && receiptIndicator_ && !receiptIndicator_->isHidden()
+        && receiptIndicator_->parentWidget() == ui->postBody) {
+        const int inset = ui->verticalLayout->contentsMargins().bottom();
+        receiptIndicator_->adjustSize();
+        receiptIndicator_->move(qMax(0, ui->postBody->width() - inset - receiptIndicator_->width()),
+                                qMax(0, ui->postBody->height() - inset - receiptIndicator_->height()));
+        receiptIndicator_->raise();
+    }
     if (!continuationTime_) return;
     const int top = dayBoundaryWidget_ && !dayBoundaryWidget_->isHidden()
         ? dayBoundaryWidget_->sizeHint().height() : 0;
