@@ -129,6 +129,7 @@ public:
     // List-only date separator. Does not create or affect a semantic post.
     void setDayBoundary(const QDate& day);
     void setShowFullTimestamp(bool enabled);
+    void enableScheduledActions();
     bool authorRunContinuation() const { return authorRunContinuation_; }
 
     bool wholeMessageSelectionMode() const { return wholeMessageSelectionMode_; }
@@ -201,6 +202,8 @@ private slots:
 signals:
     // Collection rows delegate their default activation to the existing jump action.
     void defaultActivated();
+    void timestampActivated();
+    void scheduledDeleteRequested();
     void networkActionsChanged();
 	void dimensionsChanged ();
     void wholeMessageSelectionToggled(const QString& postId, bool selected);
@@ -314,6 +317,7 @@ private:
     QLabel*                            dayBoundaryLabel_ = nullptr;
     QDate                              dayBoundaryDate_;
     bool                               fullTimestampVisible_ = false;
+    bool                               scheduledActions_ = false;
     QGraphicsOpacityEffect*            hoverActionsOpacity_ = nullptr;
     QPropertyAnimation*                hoverActionsAnimation_ = nullptr;
     QTimer*                            hoverActionsHideTimer_ = nullptr;
