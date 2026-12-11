@@ -2396,6 +2396,25 @@ ChatArea* NavigationUiController::activateChannel(Account& account, BackendChann
         channelTree ? channelTree->teamContextFor(channel, team) : team);
 }
 
+void NavigationUiController::editScheduledPost(Account& account, const QJsonObject& post)
+{
+    const auto channelId = post.value(QStringLiteral("channel_id")).toString();
+    const auto rootId = post.value(QStringLiteral("root_id")).toString();
+    if (!canPresentAccount(account) || !account.backend()
+        || !account.storage()->getChannelById(channelId)
+        || account.storage()->channelMembershipUnconfirmed(channelId))
+        return;
+    const QPointer<Account> owner(&account);
+    if (rootId.isEmpty()) account.navigation().openChannel(channelId);
+    else account.navigation().openThread(channelId, rootId);
+    if (!owner) return;
+    auto* area = rootId.isEmpty() ? currentChannelPage()
+        : findThreadForAccount(*owner, channelId, rootId);
+    if (area && area->account() == owner && area->getChannel().id == channelId
+        && area->root_id == rootId && area->isVisible())
+        area->editScheduledPost(post);
+}
+
 void NavigationUiController::presentChannel(ChatArea* area)
 {
     if (!area || area->isThread) {
