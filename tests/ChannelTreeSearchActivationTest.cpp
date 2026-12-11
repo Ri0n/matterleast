@@ -3,6 +3,9 @@
 #include <QItemSelectionModel>
 #include <QJsonObject>
 #include <QStackedWidget>
+#include <QToolButton>
+#include <QTextEdit>
+#include "post-collection/PostCollectionView.h"
 
 #include "AvatarTestData.h"
 #include "backend/Backend.h"
@@ -21,6 +24,28 @@ class ChannelTreeSearchActivationTest : public QObject
     Q_OBJECT
 
 private slots:
+    void searchFavoriteActionIsInsideEditor()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("favorite-editor"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
+        PostCollectionView view(account, PostCollectionView::Mode::Search);
+        view.resize(640, 480);
+        view.show();
+        auto* editor = view.findChild<QTextEdit*>(QStringLiteral("messageSearchEdit"));
+        auto* star = view.findChild<QToolButton*>(QStringLiteral("favoriteSearchAction"));
+        QVERIFY(editor && star);
+        QCOMPARE(star->parentWidget(), static_cast<QWidget*>(editor));
+        editor->setPlainText(QStringLiteral("from:user"));
+        QTRY_VERIFY(star->isVisible() && star->isEnabled());
+        QVERIFY(star->geometry().right() < editor->width());
+        QVERIFY(!star->geometry().intersects(editor->viewport()->geometry()));
+        QVERIFY(star->geometry().left() > editor->viewport()->geometry().right());
+        view.resize(440, 480);
+        QCoreApplication::processEvents();
+        QVERIFY(star->geometry().right() < editor->width());
+        QVERIFY(!star->geometry().intersects(editor->viewport()->geometry()));
+    }
+
     void filteredDmAndGmKeepSelectionUntilFilterClears()
     {
         SingleAccountTestSession fixture(QStringLiteral("search"));

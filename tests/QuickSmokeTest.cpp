@@ -2044,8 +2044,11 @@ QuickLongList {
                         return false;
                     searchField = findVisual(activeCollection, QStringLiteral("collectionSearchEdit"));
                     favoriteButton = findVisual(activeCollection, QStringLiteral("favoriteSearchButton"));
-                    return searchField && favoriteButton && favoriteButton->isVisible()
-                        && favoriteButton->isEnabled()
+                    return searchField && favoriteButton && favoriteButton->parentItem() == searchField
+                        && favoriteButton->x() >= 0
+                        && favoriteButton->x() + favoriteButton->width() <= searchField->width()
+                        && searchField->property("rightPadding").toReal() >= favoriteButton->width()
+                        && favoriteButton->isVisible() && favoriteButton->isEnabled()
                         && searchField->property("text").toString() == QStringLiteral("history smoke");
                 }) || !QMetaObject::invokeMethod(favoriteButton, "clicked")) {
                 qWarning() << "Favorite search smoke: missing enabled star on current page"

@@ -50,29 +50,36 @@ Item {
                 onCommittedTermsChanged: text = committedTerms
                 Component.onCompleted: text = committedTerms
                 onAccepted: page.collection.search(text, String(searchScope.currentValue || ""))
-            }
-            ToolButton {
-                id: favoriteSearchButton
-                objectName: "favoriteSearchButton"
-                readonly property var existing: {
-                    const query = search.text.trim()
-                    const team = String(searchScope.currentValue || "")
-                    const entries = page.collection.savedSearches
-                    for (let i = 0; i < entries.length; ++i)
-                        if (entries[i].terms === query && entries[i].teamId === team)
-                            return entries[i]
-                    return null
-                }
-                text: existing ? "★" : "☆"
-                font.pixelSize: 24
-                enabled: search.text.trim().length > 0
-                Accessible.name: qsTr("Save search to Favorites")
-                onClicked: {
-                    favoritePopup.terms = search.text.trim()
-                    favoritePopup.teamId = String(searchScope.currentValue || "")
-                    favoritePopup.savedId = existing ? existing.id : ""
-                    favoriteName.text = existing ? existing.name : favoritePopup.terms
-                    favoritePopup.open()
+                rightPadding: favoriteSearchButton.width + 6
+                ToolButton {
+                    id: favoriteSearchButton
+                    anchors.right: parent.right
+                    anchors.rightMargin: 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 36
+                    height: Math.max(0, parent.height - 4)
+                    background: null
+                    objectName: "favoriteSearchButton"
+                    readonly property var existing: {
+                        const query = search.text.trim()
+                        const team = String(searchScope.currentValue || "")
+                        const entries = page.collection.savedSearches
+                        for (let i = 0; i < entries.length; ++i)
+                            if (entries[i].terms === query && entries[i].teamId === team)
+                                return entries[i]
+                        return null
+                    }
+                    text: existing ? "★" : "☆"
+                    font.pixelSize: 24
+                    enabled: search.text.trim().length > 0
+                    Accessible.name: qsTr("Save search to Favorites")
+                    onClicked: {
+                        favoritePopup.terms = search.text.trim()
+                        favoritePopup.teamId = String(searchScope.currentValue || "")
+                        favoritePopup.savedId = existing ? existing.id : ""
+                        favoriteName.text = existing ? existing.name : favoritePopup.terms
+                        favoritePopup.open()
+                    }
                 }
             }
             Button {
@@ -325,8 +332,9 @@ Item {
         objectName: "favoriteSearchPopup"
         popupType: Popup.Item
         parent: page
-        x: Math.max(8, page.width - width - 8)
-        y: searchRow.y + searchRow.height
+        x: Math.max(8, Math.min(page.width - width - 8,
+            favoriteSearchButton.mapToItem(page, favoriteSearchButton.width, 0).x - width))
+        y: search.mapToItem(page, 0, search.height).y
         width: Math.min(320, page.width - 16)
         padding: 12
         modal: true

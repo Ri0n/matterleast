@@ -82,3 +82,5 @@
 - [x] Android search team scope, named favorite popup, activation via shared Favorites rows and query scope in Back history. CI/device acceptance pending.
 
 - [x] Search form has a separate 8px horizontal inset in addition to the standard 2px page gutter; keep the result timeline unchanged. Headless test assertions now isolate the shortcut insert/remove phase, and Quick smoke resolves the current Loader item rather than a possibly retired QObject. Prior Debian job failed to pull the Docker image; rerun with the next revision.
+
+- [x] Embed the favorite star in the search editor's trailing edge (desktop and Quick), reserve text space and keep the popup anchored to the star. Existing completion-aware editor and search submission unchanged. Add geometry regressions for both frontends; CI pending.

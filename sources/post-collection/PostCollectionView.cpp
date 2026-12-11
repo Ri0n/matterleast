@@ -25,6 +25,7 @@
 #include <QPalette>
 #include <QPointer>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QTextCursor>
 #include <QTimer>
 #include <QToolButton>
@@ -51,6 +52,36 @@
 
 namespace Mattermost {
 namespace {
+
+// Keep the existing completion-aware QTextEdit, with one flat action inside
+// its trailing edge. Reserve viewport space rather than covering query text.
+class SearchTextEdit final : public InteractiveTextEdit
+{
+public:
+    explicit SearchTextEdit(QWidget* parent)
+        : InteractiveTextEdit(parent), _favorite(new QToolButton(this))
+    {
+        _favorite->setAutoRaise(true);
+        _favorite->setCursor(Qt::PointingHandCursor);
+        _favorite->setFocusPolicy(Qt::TabFocus);
+        _favorite->setStyleSheet(QStringLiteral("QToolButton { border: none; background: transparent; padding: 0; }"));
+        setViewportMargins(0, 0, ActionWidth, 0);
+    }
+
+    QToolButton* favoriteButton() const { return _favorite; }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override
+    {
+        InteractiveTextEdit::resizeEvent(event);
+        const auto area = viewport()->geometry();
+        _favorite->setGeometry(area.right() + 1, area.top(), ActionWidth, area.height());
+    }
+
+private:
+    static constexpr int ActionWidth = 28;
+    QToolButton* _favorite;
+};
 
 // Reuse the same virtualized post renderer as Saved and Search. The
 // scheduled ID is a collection key only, not a repository/timeline identity.
@@ -460,7 +491,9 @@ void PostCollectionView::buildUi()
         scopeCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
         searchRow->addWidget(scopeCombo);
 
-        searchEdit = new InteractiveTextEdit(this);
+        auto* editor = new SearchTextEdit(this);
+        searchEdit = editor;
+        searchEdit->setObjectName(QStringLiteral("messageSearchEdit"));
         searchEdit->setAcceptRichText(false);
         searchEdit->setLineWrapMode(QTextEdit::NoWrap);
         searchEdit->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -474,10 +507,10 @@ void PostCollectionView::buildUi()
         configureSearchCompletions();
         searchRow->addWidget(searchEdit, 1);
 
-        favoriteSearchAction = new QToolButton(this);
+        favoriteSearchAction = editor->favoriteButton();
         favoriteSearchAction->setObjectName(QStringLiteral("favoriteSearchAction"));
-        favoriteSearchAction->setPopupMode(QToolButton::InstantPopup);
         favoriteSearchAction->setToolTip(tr("Save search to Favorites"));
+        favoriteSearchAction->setAccessibleName(tr("Save search to Favorites"));
         auto* favoriteMenu = new QMenu(favoriteSearchAction);
         auto* favoriteForm = new QWidget(favoriteMenu);
         auto* favoriteLayout = new QVBoxLayout(favoriteForm);
@@ -491,8 +524,11 @@ void PostCollectionView::buildUi()
         auto* formAction = new QWidgetAction(favoriteMenu);
         formAction->setDefaultWidget(favoriteForm);
         favoriteMenu->addAction(formAction);
-        favoriteSearchAction->setMenu(favoriteMenu);
-        searchRow->addWidget(favoriteSearchAction);
+        connect(favoriteSearchAction, &QToolButton::clicked, this, [this, favoriteMenu] {
+            favoriteMenu->popup(favoriteSearchAction->mapToGlobal(
+                QPoint(favoriteSearchAction->width() - favoriteMenu->sizeHint().width(),
+                       favoriteSearchAction->height())));
+        });
 
         connect(favoriteMenu, &QMenu::aboutToShow, this, [this, nameEdit, removeButton] {
             const auto terms = searchEdit->toPlainText().trimmed();
