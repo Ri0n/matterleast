@@ -147,6 +147,8 @@ void ReadReceiptService::clear()
     fetched_.clear();
     mark_.clear();
     marked_.clear();
+    markedOrder_.clear();
+    inFlightFetch_.clear();
     fetchBusy_ = markBusy_ = false;
 }
 void ReadReceiptService::refreshDirect(const QString& id)
@@ -224,7 +226,7 @@ void ReadReceiptService::watchOwn(const BackendPost& post)
     if (!ownChannels_.contains(post.id) && ownChannels_.size() >= cacheLimit) {
         // Evict an old completed lookup, never an active request or queue.
         auto it = fetched_.begin();
-        while (it != fetched_.end() && fetch_.contains(*it)) ++it;
+        while (it != fetched_.end() && (fetch_.contains(*it) || inFlightFetch_.contains(*it))) ++it;
         if (it == fetched_.end()) return;
         const auto evicted = *it;
         fetched_.erase(it);
@@ -242,7 +244,7 @@ void ReadReceiptService::observeRead(const BackendPost& post)
         || post.isOwnPost() || post.user_id == backend_.getStorage().loginUser->id
         || !mentionsUser(post, *backend_.getStorage().loginUser) || !validId(post.id)
         || !knownMember(post.channel_id) || marked_.contains(post.id)) return;
-    if (!mark_.contains(post.id) && marked_.size() + mark_.size() >= cacheLimit) return;
+    if (!mark_.contains(post.id) && mark_.size() >= cacheLimit) return;
     mark_.insert(post.id);
     if (!markBusy_ && !batchTimer_.isActive()) batchTimer_.start();
 }
@@ -253,7 +255,7 @@ void ReadReceiptService::flushMentions()
     // An empty, authenticated GET is the non-mutating capability probe.
     if (!fetchBusy_ && (!fetch_.isEmpty() || (mentions_ == Availability::Unknown && !mark_.isEmpty()))) {
         const auto batch = takeBatch(fetch_);
-        for (const auto& id : batch) fetched_.insert(id);
+        for (const auto& id : batch) { fetched_.insert(id); inFlightFetch_.insert(id); }
         fetchBusy_ = true;
         NetworkRequest request(backend_.networkSession(), QString(),
             mentionPath + QStringLiteral("?post_ids=") + batch.join(QLatin1Char(',')));
@@ -261,6 +263,7 @@ void ReadReceiptService::flushMentions()
             [this, generation, batch](const QJsonDocument& doc, const QNetworkReply& reply) {
                 if (generation != generation_ || !usable()) return;
                 fetchBusy_ = false;
+                for (const auto& id : batch) inFlightFetch_.remove(id);
                 if (httpStatus(reply) == 404) {
                     mentions_ = Availability::Missing;
                     fetch_.clear(); mark_.clear();
@@ -296,7 +299,10 @@ void ReadReceiptService::flushMentions()
     if (!markBusy_ && mentions_ == Availability::Available && !mark_.isEmpty()) {
         const auto batch = takeBatch(mark_);
         QJsonArray ids;
-        for (const auto& id : batch) { ids.append(id); marked_.insert(id); }
+        for (const auto& id : batch) {
+            ids.append(id);
+            marked_.insert(id);
+        }
         markBusy_ = true;
         NetworkRequest request(backend_.networkSession(), QString(), mentionPath + QStringLiteral("/mark"));
         backend_.httpTransport().post(request, QJsonDocument(QJsonObject{{QStringLiteral("post_ids"), ids}}),
@@ -313,6 +319,9 @@ void ReadReceiptService::flushMentions()
                     for (const auto& id : batch) marked_.remove(id);
                     return;
                 }
+                for (const auto& id : batch) markedOrder_.enqueue(id);
+                while (markedOrder_.size() > cacheLimit)
+                    marked_.remove(markedOrder_.dequeue());
                 if (!fetch_.isEmpty() || !mark_.isEmpty()) batchTimer_.start();
             }));
     }
