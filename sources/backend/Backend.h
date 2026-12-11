@@ -471,6 +471,7 @@ signals:
     void scheduledSummaryChanged();
     void schedulingDraftChanged();
     void userTyping(const QString& channelId, const QString& parentId, const QString& userId, int lifetimeMs);
+    void typingUserResolved(const QString& channelId, const QString& userId);
     void userPosted(const QString& channelId, const QString& parentId, const QString& userId);
     void serverEphemeralPost(const QJsonObject& post);
     void serverInteractiveDialog(const QJsonObject& dialog, const QString& url,
@@ -518,6 +519,7 @@ private:
     RequestTracker					requestTracker;
     QSet<QString> _flaggedPostIds;
     QHash<QString, qint64> _lastTypingSentMs;
+    QHash<QString, QSet<QString>> _typingProfileRequests;
     QElapsedTimer _typingClock;
     QTimer _savedLoginRetryTimer;
     std::function<void(const QString&)> _savedLoginCompletion;
