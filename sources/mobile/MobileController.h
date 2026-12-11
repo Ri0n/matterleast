@@ -205,6 +205,9 @@ public:
     bool scheduledPostsAvailable() const;
     int scheduledCount() const;
     Q_INVOKABLE void openConversationScheduled();
+    Q_INVOKABLE bool editScheduledMessage(const QString& id);
+    Q_INVOKABLE bool cancelScheduledEdit();
+    Q_INVOKABLE bool sendScheduledNow(const QString& message, const QString& context);
     bool scheduling() const;
     Q_INVOKABLE bool scheduleMessage(const QString& message, const QString& context, const QString& choice);
     bool ktalkAvailable() const;
@@ -409,6 +412,7 @@ private:
     QString postActionContext() const;
     QString composerContext() const;
     void resetComposerPriority();
+    bool submitScheduledEdit(const QString& message, const QString& context, qint64 when, bool now);
     void resetComposerInteraction();
     bool updateComposerDraft(const DraftEntry& entry);
     void refreshComposerQuote();
@@ -452,6 +456,8 @@ private:
     QMetaObject::Connection _scheduledSummaryConnection;
     QMetaObject::Connection _schedulingDraftConnection;
     QString _schedulingContext;
+    QJsonObject _scheduledEdit;
+    QString _scheduledEditText;
     QMetaObject::Connection _mentionGroupsConnection;
     InteractiveDialogModel _interactiveDialog;
     QPointer<Account> _account;
