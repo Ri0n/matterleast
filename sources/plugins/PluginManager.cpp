@@ -6,6 +6,7 @@
 #include <QDebug>
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonDocument>
 #include <QLibrary>
 #include <QPointer>
 #include <QStandardPaths>
@@ -348,6 +349,34 @@ void PluginManager::connectBackendSignals(Backend& backend)
             endIncomingCall(id, channelId, true);
         }
     });
+    // Relay only authenticated terminal call-post metadata, not the chat
+    // text or arbitrary edited posts. The provider matches the exact post ID.
+    connect(&backend, &Backend::serverPostEdited, this,
+            [this, id, owner = &backend](const QString& channelId, const QJsonObject& post) {
+        if (backendForAccount(id) != owner || !owner->loggedIn()
+            || post.value(QStringLiteral("type")).toString() != QLatin1String("custom_calls"))
+            return;
+        const auto props = post.value(QStringLiteral("props")).toObject();
+        if (props.value(QStringLiteral("end_at")).toVariant().toLongLong() <= 0) return;
+        if (auto* provider = callsProvider()) {
+            const auto postChannel = post.value(QStringLiteral("channel_id")).toString();
+            const auto actualChannel = postChannel.isEmpty() ? channelId : postChannel;
+            if (!channelId.isEmpty() && channelId != actualChannel) return;
+            const QJsonObject terminal {
+                {QStringLiteral("channel_id"), actualChannel},
+                {QStringLiteral("id"), post.value(QStringLiteral("id"))},
+                {QStringLiteral("type"), post.value(QStringLiteral("type"))},
+                {QStringLiteral("props"), QJsonObject {
+                    {QStringLiteral("end_at"), props.value(QStringLiteral("end_at"))},
+                    {QStringLiteral("call_status"), props.value(QStringLiteral("call_status"))}
+                }}
+            };
+            provider->onServerEvent(id, QStringLiteral("post_edited"),
+                {{QStringLiteral("post"), QString::fromUtf8(
+                    QJsonDocument(terminal).toJson(QJsonDocument::Compact))}},
+                {{QStringLiteral("channel_id"), actualChannel}});
+        }
+    });
     connect(&backend, &Backend::onWebSocketConnect, this, [this, id, owner = &backend] {
         if (backendForAccount(id) != owner) return;
         if (auto* provider = callsProvider()) provider->onConnectionChanged(id, true);
@@ -554,18 +583,34 @@ MatterLeast::PluginApi::CallsSnapshot PluginManager::callsSnapshot() const
     return {};
 }
 
+bool PluginManager::prepareCallAdmission()
+{
+    using MatterLeast::PluginApi::CallsState;
+    auto* provider = callsProvider();
+    if (!provider) return false;
+    const auto state = provider->snapshot().state;
+    if (!MatterLeast::PluginApi::canStartCall(state)) return false;
+    if (state == CallsState::Failed && !provider->leaveCall()) return false;
+    provider = callsProvider();
+    return provider && provider->snapshot().state == CallsState::Idle;
+}
+
 bool PluginManager::startCall(const QString& accountId, const QString& channelId)
 {
+    auto* backend = backendForAccount(accountId);
+    if (!backend || !backend->loggedIn() || channelId.isEmpty() || !prepareCallAdmission())
+        return false;
     auto* provider = callsProvider();
-    return provider && backendForAccount(accountId) && !channelId.isEmpty()
-        && provider->startCall(accountId, channelId);
+    return provider && provider->startCall(accountId, channelId);
 }
 
 bool PluginManager::joinCall(const QString& accountId, const QString& channelId)
 {
+    auto* backend = backendForAccount(accountId);
+    if (!backend || !backend->loggedIn() || channelId.isEmpty() || !prepareCallAdmission())
+        return false;
     auto* provider = callsProvider();
-    return provider && backendForAccount(accountId) && !channelId.isEmpty()
-        && provider->joinCall(accountId, channelId);
+    return provider && provider->joinCall(accountId, channelId);
 }
 
 bool PluginManager::leaveCall(const QString& accountId)

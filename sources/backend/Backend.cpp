@@ -35,6 +35,7 @@
 #include <QNetworkCookie>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRegularExpression>
 #include <QPointer>
 #include <QSslCipher>
 #include <QSslConfiguration>
@@ -111,13 +112,19 @@ void Backend::requestCallsPlugin(const QString& method,
         }
     };
 
-    // Only official Calls-plugin paths are permitted. URL, host, headers,
+    // Official Calls-plugin paths and a narrowly scoped call-post GET are
+    // permitted. The latter returns only call metadata, not message content.
+    // URL, host, headers,
     // token, and cookies are constructed by the main client's network layer.
     if (!loggedIn()) {
         reject(QStringLiteral("Mattermost session is not authenticated"));
         return;
     }
-    if (!relativePath.startsWith(QStringLiteral("plugins/com.mattermost.calls/"))
+    static const QRegularExpression callPostPath(
+        QStringLiteral("^api/v4/posts/[a-z0-9]{26}$"));
+    const bool callPost = method == QLatin1String("GET")
+        && callPostPath.match(relativePath).hasMatch();
+    if ((!callPost && !relativePath.startsWith(QStringLiteral("plugins/com.mattermost.calls/")))
         || relativePath.contains(QStringLiteral(".."))
         || relativePath.contains(QLatin1Char('\\'))
         || relativePath.contains(QLatin1Char('#'))
@@ -134,8 +141,13 @@ void Backend::requestCallsPlugin(const QString& method,
     // Calls is a server plugin served at /plugins/..., not /api/v4/.
     // Retain the backend authentication while selecting the correct route.
     NetworkRequest request(_networkSession, QString(), relativePath);
+    if (callPost) {
+        request.setTransferTimeout(5000);
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                             QNetworkRequest::SameOriginRedirectPolicy);
+    }
     const HttpResponseCallback handler(
-        [lifetime, pending, method](QVariant, QByteArray payload,
+        [lifetime, pending, method, callPost, relativePath](QVariant, QByteArray payload,
                                     const QNetworkReply& reply) {
             if (!lifetime || !*pending) {
                 return; // Callbacks were cleared before plugin unload.
@@ -143,19 +155,36 @@ void Backend::requestCallsPlugin(const QString& method,
             const int status = reply.attribute(
                 QNetworkRequest::HttpStatusCodeAttribute).toInt();
             if (status < 200 || status >= 300) {
-                // Log the effective URL after redirects, never credentials,
-                // query parameters, cookies or response bodies.
-                const QString url = reply.url().toString(
-                    QUrl::RemoveUserInfo | QUrl::RemoveQuery | QUrl::RemoveFragment);
+                // Do not log deployment URLs, post/channel IDs or bodies.
                 qWarning().noquote()
                     << "MatterLeast Calls HTTP request failed:"
-                    << method << url
+                    << method << (callPost ? "call post" : "plugin route")
                     << "status=" << status
                     << "networkError=" << static_cast<int>(reply.error())
                     << "contentType=" << reply.header(
                            QNetworkRequest::ContentTypeHeader).toString();
             }
-            (*pending)(status, QJsonDocument::fromJson(payload).object());
+            const auto object = QJsonDocument::fromJson(payload).object();
+            if (!callPost) {
+                (*pending)(status, object);
+                return;
+            }
+            if (status < 200 || status >= 300
+                || object.value(QStringLiteral("type")).toString() != QLatin1String("custom_calls")
+                || object.value(QStringLiteral("id")).toString() != relativePath.section('/', -1)) {
+                (*pending)(status, {});
+                return;
+            }
+            const auto props = object.value(QStringLiteral("props")).toObject();
+            (*pending)(status, {
+                {QStringLiteral("id"), object.value(QStringLiteral("id"))},
+                {QStringLiteral("channel_id"), object.value(QStringLiteral("channel_id"))},
+                {QStringLiteral("type"), object.value(QStringLiteral("type"))},
+                {QStringLiteral("props"), QJsonObject {
+                    {QStringLiteral("end_at"), props.value(QStringLiteral("end_at"))},
+                    {QStringLiteral("call_status"), props.value(QStringLiteral("call_status"))}
+                }}
+            });
         });
     if (method == QLatin1String("GET")) {
         httpConnector.get(request, handler);

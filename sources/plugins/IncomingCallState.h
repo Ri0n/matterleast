@@ -14,6 +14,27 @@ inline QString dismissIncomingCallPath(const QString& channelId)
     return QStringLiteral("plugins/com.mattermost.calls/calls/%1/dismiss-notification").arg(channelId);
 }
 
+// Native decline is available in Calls 1.12.5+ and only in DMs.
+// Older versions answer with 404; never retry ambiguous transport errors.
+inline QString declineIncomingCallPath(const QString& channelId, bool direct)
+{
+    return direct
+        ? QStringLiteral("plugins/com.mattermost.calls/calls/%1/decline").arg(channelId)
+        : dismissIncomingCallPath(channelId);
+}
+
+// Calls emits a channel-only call_end. It is not evidence that a newer
+// invitation/expected join has ended. Require a successful fresh snapshot.
+inline bool confirmedCallAbsent(int status, const QJsonObject& response, const QString& expectedId)
+{
+    if (status < 200 || status >= 300 || expectedId.isEmpty()) return false;
+    const auto active = response.value(QStringLiteral("call"));
+    if (active.isUndefined() || active.isNull()) return true;
+    if (!active.isObject()) return false;
+    const auto id = active.toObject().value(QStringLiteral("id")).toString();
+    return !id.isEmpty() && id != expectedId;
+}
+
 inline bool recentIncomingCallStart(qint64 startAt)
 {
     const auto now = QDateTime::currentMSecsSinceEpoch();

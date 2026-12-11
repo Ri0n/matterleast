@@ -124,6 +124,7 @@ private:
 
     static QString incomingKey(const QString& accountId, const QString& channelId);
     Backend* backendForAccount(const QString& accountId) const;
+    bool prepareCallAdmission();
     void handleIncomingCallEvent(const QString& accountId,
                                  const QString& name, const QJsonObject& data,
                                  const QJsonObject& broadcast);

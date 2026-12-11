@@ -7,7 +7,8 @@ Row {
     required property var calls
     signal closeRequested()
     spacing: 0
-    readonly property int slotCount: calls && calls.incoming ? 2 : calls && calls.active ? 4 : 1
+    readonly property bool finished: !!calls && calls.finished === true
+    readonly property int slotCount: calls && calls.incoming ? 2 : calls && calls.active && !finished ? 4 : 1
     readonly property real slotWidth: width / slotCount
     readonly property real buttonSize: Math.max(0, Math.min(62, slotWidth - 12))
     CallControl {
@@ -25,7 +26,7 @@ Row {
     CallControl {
         width: controls.slotWidth
         diameter: controls.buttonSize
-        visible: !!controls.calls && controls.calls.active && !controls.calls.incoming
+        visible: !!controls.calls && controls.calls.active && !controls.calls.incoming && !controls.finished
         buttonName: "muteCallControl"
         caption: controls.calls && controls.calls.muted ? qsTr("Unmute") : qsTr("Mute")
         glyph: "qrc:/sidebar-icons/voice-microphone.svg"
@@ -37,7 +38,7 @@ Row {
     CallControl {
         width: controls.slotWidth
         diameter: controls.buttonSize
-        visible: !!controls.calls && controls.calls.active && !controls.calls.incoming
+        visible: !!controls.calls && controls.calls.active && !controls.calls.incoming && !controls.finished
         buttonName: "cameraCallControl"
         caption: qsTr("Camera")
         glyph: Qt.resolvedUrl("icons/call-video.svg")
@@ -49,7 +50,7 @@ Row {
     CallControl {
         width: controls.slotWidth
         diameter: controls.buttonSize
-        visible: !!controls.calls && controls.calls.active && !controls.calls.incoming
+        visible: !!controls.calls && controls.calls.active && !controls.calls.incoming && !controls.finished
         buttonName: "audioRouteCallControl"
         caption: qsTr("Output")
         glyph: Qt.resolvedUrl("icons/call-audio.svg")
@@ -61,7 +62,7 @@ Row {
         diameter: controls.buttonSize
         buttonName: "endCallControl"
         caption: controls.calls && controls.calls.incoming ? qsTr("Decline")
-            : controls.calls && controls.calls.active ? qsTr("Leave") : qsTr("Close")
+            : controls.calls && controls.calls.active && !controls.finished ? qsTr("Leave") : qsTr("Close")
         glyph: "qrc:/sidebar-icons/call-end.svg"
         tint: "white"
         fill: "#cf464a"

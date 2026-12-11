@@ -5,6 +5,7 @@
 #include "backend/types/BackendChannel.h"
 
 #include <QDateTime>
+#include <QDebug>
 
 #include <algorithm>
 #include <utility>
@@ -59,9 +60,32 @@ void PluginManager::handleIncomingCallEvent(const QString& accountId,
         return;
     }
     if (event == QLatin1String("call_end")) {
-        callReconciliations_.remove(incomingKey(accountId, channelId));
-        cancelExpectedJoin(accountId, channelId);
-        endIncomingCall(accountId, channelId, true);
+        // The event contains no call identity. A stale end must not dismiss
+        // a newer invitation or cancel its join. Exact terminal post events
+        // still take the immediate path in PluginManager.
+        const auto key = incomingKey(accountId, channelId);
+        const auto pending = incomingCalls_.constFind(key);
+        const auto expected = pending != incomingCalls_.cend() ? pending->call.id
+            : joiningCall_.accountId == accountId && joiningCall_.channelId == channelId
+                ? joiningCall_.id : QString();
+        if (expected.isEmpty() || channelId.isEmpty()) return;
+        const QPointer<Backend> owner(backend);
+        const auto generation = incomingCallsGeneration_;
+        const auto accountGeneration = incomingCallsAccountGeneration_.value(accountId);
+        backend->requestCallsPlugin(QStringLiteral("GET"), QLatin1String(CallsApiRoot) + channelId,
+            {}, this, [this, owner, accountId, channelId, key, expected, generation, accountGeneration]
+            (int status, const QJsonObject& response) {
+                if (!owner || backendForAccount(accountId) != owner.data()
+                    || generation != incomingCallsGeneration_
+                    || accountGeneration != incomingCallsAccountGeneration_.value(accountId)
+                    || !confirmedCallAbsent(status, response, expected)) return;
+                if (joiningCall_.accountId == accountId && joiningCall_.channelId == channelId
+                    && joiningCall_.id == expected)
+                    cancelExpectedJoin(accountId, channelId);
+                const auto current = incomingCalls_.constFind(key);
+                if (current != incomingCalls_.cend() && current->call.id == expected)
+                    endIncomingCall(accountId, channelId, true);
+            });
         return;
     }
     if (event != QLatin1String("call_start")) {
@@ -192,7 +216,7 @@ QString PluginManager::callCardAction(const QString& accountId, const QString& c
 {
     auto* backend = backendForAccount(accountId);
     if (!callsAvailable() || !backend || !backend->loggedIn() || postId.isEmpty()
-        || callsSnapshot().state != CallsState::Idle) return {};
+        || !MatterLeast::PluginApi::canStartCall(callsSnapshot().state)) return {};
     const auto* channel = backend->getStorage().getChannelById(channelId);
     if (!channel) return {};
     if (ended) {
@@ -213,7 +237,7 @@ bool PluginManager::activateCallCard(const QString& accountId, const QString& ch
     if (action == QLatin1String("accept") || action == QLatin1String("decline")) {
         const auto callId = incomingCallForPost(accountId, postId);
         if (callId.isEmpty() || (action == QLatin1String("accept")
-                                && callsSnapshot().state != CallsState::Idle)) return false;
+                                && !MatterLeast::PluginApi::canStartCall(callsSnapshot().state))) return false;
         answerIncomingCall(accountId, callId, action == QLatin1String("accept"));
         if (completed) completed(true);
         return true;
@@ -243,7 +267,8 @@ bool PluginManager::activateCallCard(const QString& accountId, const QString& ch
             const auto active = response.value(QStringLiteral("call")).toObject();
             const auto id = active.value(QStringLiteral("id")).toString();
             if (action == QLatin1String("join") && !id.isEmpty()
-                && active.value(QStringLiteral("post_id")).toString() == postId) {
+                && active.value(QStringLiteral("post_id")).toString() == postId
+                && prepareCallAdmission()) {
                 joiningCall_ = {accountId, id, channelId, postId, {}, {}};
                 ok = joinCall(accountId, channelId);
                 if (!ok) joiningCall_ = {};
@@ -261,7 +286,7 @@ void PluginManager::answerIncomingCall(const QString& accountId,
 {
     Backend* backend = backendForAccount(accountId);
     if (!backend || callId.isEmpty() || !callsAvailable() || !backend->loggedIn()
-        || (accept && callsSnapshot().state != CallsState::Idle)) {
+        || (accept && !MatterLeast::PluginApi::canStartCall(callsSnapshot().state))) {
         if (accept) emit incomingCallAnswerFailed(accountId, callId);
         return;
     }
@@ -311,13 +336,65 @@ void PluginManager::answerIncomingCall(const QString& accountId,
         }
 
         if (!accept) {
-            backendForAccount(accountId)->requestCallsPlugin(QStringLiteral("POST"),
-                dismissIncomingCallPath(channelId),
-                {}, this, [](int, const QJsonObject&) {});
-        } else if (callsSnapshot().state == CallsState::Idle) {
-            // The provider can still be waiting for ICE configuration after
-            // joinCall(). An end event for this invitation cancels that join.
-            joiningCall_ = current->call;
+            auto* source = backendForAccount(accountId);
+            const auto* channel = source->getStorage().getChannelById(channelId);
+            const bool direct = channel && channel->type == BackendChannel::directChannel;
+            const QPointer<Backend> owner(source);
+            // Only a DM decline ends the call for the other party. Group
+            // invitations retain the original dismiss-notification behavior.
+            source->requestCallsPlugin(QStringLiteral("POST"),
+                declineIncomingCallPath(channelId, direct), {}, this,
+                [this, owner, accountId, callId, channelId, generation,
+                 accountGeneration, direct](int code, const QJsonObject&) {
+                if (code >= 200 && code < 300) return;
+                if (!owner || backendForAccount(accountId) != owner.data()
+                    || generation != incomingCallsGeneration_
+                    || accountGeneration != incomingCallsAccountGeneration_.value(accountId))
+                    return;
+                if (!direct || code != 404) {
+                    qWarning() << "Calls invitation dismissal failed, HTTP" << code;
+                    return;
+                }
+                // A missing route on an older plugin is a definitive failure,
+                // unlike a timeout or 5xx. Verify the same call again before
+                // the channel-scoped compatibility request.
+                const auto current = incomingCalls_.constFind(incomingKey(accountId, channelId));
+                if (current == incomingCalls_.cend() || current->pending
+                    || current->call.id != callId) return;
+                owner->requestCallsPlugin(QStringLiteral("GET"), QLatin1String(CallsApiRoot) + channelId,
+                    {}, this, [this, owner, accountId, channelId, callId, generation,
+                               accountGeneration](int status, const QJsonObject& response) {
+                    if (!owner || backendForAccount(accountId) != owner.data()
+                        || generation != incomingCallsGeneration_
+                        || accountGeneration != incomingCallsAccountGeneration_.value(accountId)
+                        || status < 200 || status >= 300) return;
+                    const auto current = incomingCalls_.constFind(incomingKey(accountId, channelId));
+                    if (current == incomingCalls_.cend() || current->pending
+                        || current->call.id != callId
+                        || response.value(QStringLiteral("call")).toObject()
+                               .value(QStringLiteral("id")).toString() != callId) return;
+                    owner->requestCallsPlugin(QStringLiteral("POST"), dismissIncomingCallPath(channelId),
+                        {}, this, [](int result, const QJsonObject&) {
+                        if (result < 200 || result >= 300)
+                            qWarning() << "Calls invitation dismissal failed, HTTP" << result;
+                    });
+                });
+            });
+        } else if (MatterLeast::PluginApi::canStartCall(callsSnapshot().state)) {
+            // Retire an old terminal result before arming the new expected
+            // join. Its Idle/Leaving signals must not cancel this invitation.
+            const auto invitation = current->call;
+            if (!prepareCallAdmission()) {
+                emit incomingCallAnswerFailed(accountId, callId);
+                return;
+            }
+            const auto live = incomingCalls_.constFind(incomingKey(accountId, channelId));
+            if (live == incomingCalls_.cend() || !live->pending || live->call.id != callId) {
+                emit incomingCallAnswerFailed(accountId, callId);
+                return;
+            }
+            // An end event during ICE configuration cancels the new join.
+            joiningCall_ = invitation;
             if (!joinCall(accountId, channelId)) {
                 joiningCall_ = {};
                 emit incomingCallAnswerFailed(accountId, callId);

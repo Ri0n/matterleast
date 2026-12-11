@@ -28,8 +28,9 @@ public:
     virtual bool leaveCall() = 0;
     virtual bool setMicrophoneMuted(bool muted) = 0;
 
-    // Only custom_* Mattermost WebSocket events reach this method. The
-    // provider filters Calls event names and owns all call-specific parsing.
+    // Calls custom_* WebSocket events and filtered terminal custom_calls
+    // post_edited metadata reach this method. The provider matches the
+    // account/channel/call post and owns call-specific parsing.
     virtual void onServerEvent(const QString& accountId,
                                const QString& eventName,
                                const QJsonObject& data,

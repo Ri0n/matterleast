@@ -9,8 +9,6 @@
 #include "calls/CallsSession.h"
 #include "notifications/NotificationTarget.h"
 
-class QSoundEffect;
-
 namespace Mattermost {
 class PluginManager;
 class AccountNotifications;
@@ -24,6 +22,9 @@ class MobileCalls final : public QAbstractListModel
     Q_PROPERTY(bool active READ active NOTIFY changed)
     Q_PROPERTY(bool pending READ pending NOTIFY changed)
     Q_PROPERTY(bool connected READ connected NOTIFY changed)
+    Q_PROPERTY(bool finished READ finished NOTIFY changed)
+    Q_PROPERTY(bool declined READ declined NOTIFY changed)
+    Q_PROPERTY(bool retrying READ retrying NOTIFY changed)
     Q_PROPERTY(bool muted READ muted NOTIFY changed)
     Q_PROPERTY(bool cameraAvailable READ cameraAvailable NOTIFY changed)
     Q_PROPERTY(bool cameraEnabled READ cameraEnabled NOTIFY changed)
@@ -37,6 +38,7 @@ class MobileCalls final : public QAbstractListModel
     Q_PROPERTY(QString featuredSessionId READ featuredSessionId NOTIFY presentationChanged)
 public:
     MobileCalls(PluginManager& manager, CallsSession& session);
+    ~MobileCalls() override;
     void bindNotifications(AccountNotifications& notifications);
     void notificationAction(const NotificationTarget& target, const QString& action);
     bool incoming() const { return incoming_.isValid(); }
@@ -50,6 +52,10 @@ public:
     bool active() const;
     bool pending() const { return pending_; }
     bool connected() const;
+    bool finished() const;
+    bool declined() const;
+    bool retrying() const;
+    Q_INVOKABLE void callAgain();
     bool muted() const { return snapshot_.microphoneMuted; }
     bool cameraAvailable() const { return cameraAvailable_; }
     bool cameraEnabled() const { return cameraEnabled_; }
@@ -100,7 +106,6 @@ private:
     NotificationTarget incoming_;
     QString incomingCaller_;
     qint64 ringDeadlineMs_ = 0;
-    QSoundEffect* ringtone_ = nullptr;
     bool ringing_ = false;
     bool answering_ = false;
     MatterLeast::PluginApi::CallsSnapshot snapshot_;

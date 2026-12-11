@@ -14,6 +14,13 @@ enum class CallsState {
     Failed
 };
 
+// A terminal result may still have a visible window, but it does not
+// reserve the next call. Leaving remains busy until teardown completes.
+inline constexpr bool canStartCall(CallsState state)
+{
+    return state == CallsState::Idle || state == CallsState::Failed;
+}
+
 struct CallsParticipant {
     QString userId;
     QString sessionId;

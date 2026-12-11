@@ -32,6 +32,7 @@ class CallsWindow final : public QDialog
 public:
     using MuteHandler = std::function<bool(bool muted)>;
     using EndHandler = std::function<void()>;
+    using RetryHandler = std::function<void()>;
     using CameraHandler = std::function<bool(bool enabled)>;
     using DeviceSelectionHandler = std::function<void(const QString& id)>;
     using RefreshDevicesHandler = std::function<void()>;
@@ -41,7 +42,9 @@ public:
 
     void showForCall(const MatterLeast::PluginApi::CallsSnapshot& state,
                      const QString& conversationTitle);
-    void updateSnapshot(const MatterLeast::PluginApi::CallsSnapshot& state);
+    void updateSnapshot(const MatterLeast::PluginApi::CallsSnapshot& state,
+                        bool declined = false, bool retryPending = false);
+    void setRetryHandler(RetryHandler retry);
     void setMicrophoneDeviceHandlers(DeviceSelectionHandler choose,
                                      RefreshDevicesHandler refresh);
     void setMicrophoneDevices(const QList<CallsMediaDevice>& available,
@@ -91,6 +94,9 @@ private:
 
     MuteHandler mute_;
     EndHandler end_;
+    RetryHandler retry_;
+    bool declined_ = false;
+    bool retryPending_ = false;
     CameraHandler toggleCamera_;
     DeviceSelectionHandler chooseCamera_;
     QList<CallsMediaDevice> availableCameras_;
@@ -124,6 +130,8 @@ private:
     QToolButton* cameraButton_ = nullptr;
     QToolButton* cameraDevices_ = nullptr;
     QPushButton* endButton_ = nullptr;
+    QPushButton* retryButton_ = nullptr;
+    QWidget* resultPanel_ = nullptr;
     QTimer elapsedTick_;
     QElapsedTimer elapsedTime_;
     bool connectedOnce_ = false;
