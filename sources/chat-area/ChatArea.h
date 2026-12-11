@@ -196,8 +196,7 @@ private:
     void updateTypingOverlay();
     void setTypingOverlayVisible(bool visible, bool immediate = false);
 	void focusComposer();
-	void beginMessageLoading();
-	void endMessageLoading();
+	void updateMessageLoading();
     void bindDirectPeer();
     void refreshPeerStatus();
     QPointer<BackendUser> directPeer_;
@@ -223,7 +222,6 @@ private:
     QPointer<ViewChannelMembersListDialog> channelMembersDialog;
 	QStackedWidget* contentStack = nullptr;
 	PostCollectionView* pinnedPostsView = nullptr;
-	int pendingMessageLoads = 0;
     int channelMemberCount = -1;
     int scheduledIndicatorCount_ = 0;
     int defaultOuterLeftMargin = 0;
