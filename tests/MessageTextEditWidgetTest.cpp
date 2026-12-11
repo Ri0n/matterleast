@@ -252,11 +252,11 @@ private slots:
     void emphasisLeavesBoundaryWhitespaceOutsideMarkers()
     {
         MessageTextEditWidget editor;
-        const auto input = QStringLiteral(" \tword  with spaces\u00a0 ");
+        const auto input = QStringLiteral(" \tword  with spaces\u2003 ");
         editor.setPlainText(input);
         selectDocument(editor);
         QTest::keyClick(&editor, Qt::Key_I, Qt::ControlModifier);
-        QCOMPARE(editor.toPlainText(), QStringLiteral(" \t*word  with spaces*\u00a0 "));
+        QCOMPARE(editor.toPlainText(), QStringLiteral(" \t*word  with spaces*\u2003 "));
         QCOMPARE(editor.textCursor().selectedText(), QStringLiteral("word  with spaces"));
         editor.undo();
         QCOMPARE(editor.toPlainText(), input);
