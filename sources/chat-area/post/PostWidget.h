@@ -187,6 +187,7 @@ public:
             && messageContent->inlineAttachmentFileIds().contains(fileId);
     }
 
+    void setPendingAttachmentLabels(const QHash<QString, QString>& labels);
     void setPendingDeliveryPresentation(const QString& statusText,
                                         bool failed,
                                         std::function<void()> retry,

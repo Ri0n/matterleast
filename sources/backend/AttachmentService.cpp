@@ -3,6 +3,8 @@
 #include <utility>
 
 #include <QFileInfo>
+#include <QFile>
+#include <QThread>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
@@ -97,7 +99,8 @@ void AttachmentService::setCacheScope(PostCacheService& cache, const QString& se
 
 void AttachmentService::requestMediaMetadata(const QString& fileId)
 {
-    if (!cacheService || fileId.isEmpty() || pendingMetadataReads.contains(fileId))
+    if (!cacheService || fileId.isEmpty() || isLocalOnlyFileId(fileId)
+        || pendingMetadataReads.contains(fileId))
         return;
     const auto sequence = ++metadataReadSequence;
     pendingMetadataReads.insert(fileId, {sequence, {}});
@@ -142,7 +145,7 @@ void AttachmentService::updateMediaMetadata(const QString& fileId, const QVarian
         for (auto it = fields.constBegin(); it != fields.constEnd(); ++it)
             pending->newerFields.insert(it.key(), it.value());
     }
-    if (cacheService)
+    if (cacheService && !isLocalOnlyFileId(fileId))
         cacheService->updateAttachmentMetadata(cacheServer, cacheUserId, fileId, fields);
     emit mediaMetadataChanged(fileId, fields.toVariantMap());
 }
@@ -196,14 +199,31 @@ QString AttachmentService::localFilePath(const QString& fileId, qint64 expectedS
 
 bool AttachmentService::hasCachedOriginal(const QString& fileId) const
 {
-    if (!backend || fileId.isEmpty()) return false;
+    if (!backend || fileId.isEmpty() || isLocalOnlyFileId(fileId)) return false;
     const NetworkRequest request(backend->networkSession(), QStringLiteral("files/") + fileId, true);
     return backend->httpTransport().hasCompleteCachedResponse(request.url());
 }
 
 void AttachmentService::retrieveFile(const QString& fileId, Callback callback)
 {
-    if (fileId.isEmpty()) {
+    const auto local = localFilePath(fileId);
+    if (!local.isEmpty()) {
+        auto data = QSharedPointer<QByteArray>::create();
+        auto* worker = QThread::create([local, data] {
+            QFile file(local);
+            if (file.open(QIODevice::ReadOnly))
+                *data = file.readAll();
+        });
+        const auto generation = dataGeneration();
+        connect(worker, &QThread::finished, this, [this, generation, data, callback = std::move(callback)] {
+            if (dataGeneration() == generation && callback)
+                callback(*data);
+        });
+        connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+        worker->start();
+        return;
+    }
+    if (fileId.isEmpty() || isLocalOnlyFileId(fileId)) {
         QTimer::singleShot(0, this, [callback = std::move(callback)] {
             if (callback) {
                 callback(QByteArray());
@@ -217,7 +237,7 @@ void AttachmentService::retrieveFile(const QString& fileId, Callback callback)
 
 void AttachmentService::downloadFile(const QString& fileId, DownloadCallback callback)
 {
-    if (fileId.isEmpty()) {
+    if (fileId.isEmpty() || isLocalOnlyFileId(fileId)) {
         if (callback) callback({}, tr("Missing file ID"));
         return;
     }
@@ -226,7 +246,7 @@ void AttachmentService::downloadFile(const QString& fileId, DownloadCallback cal
 
 void AttachmentService::retrievePreview(const QString& fileId, Callback callback)
 {
-    if (fileId.isEmpty()) {
+    if (fileId.isEmpty() || isLocalOnlyFileId(fileId)) {
         QTimer::singleShot(0, this, [callback = std::move(callback)] {
             if (callback) {
                 callback(QByteArray());
@@ -241,7 +261,7 @@ void AttachmentService::retrievePreview(const QString& fileId, Callback callback
 
 void AttachmentService::retrieveThumbnail(const QString& fileId, Callback callback)
 {
-    if (fileId.isEmpty()) {
+    if (fileId.isEmpty() || isLocalOnlyFileId(fileId)) {
         QTimer::singleShot(0, this, [callback = std::move(callback)] {
             if (callback) {
                 callback(QByteArray());
@@ -335,8 +355,8 @@ QNetworkReply* AttachmentService::downloadToFile(
     const QString& fileId, const QString& path,
     ProgressCallback progress, CompletionCallback completed)
 {
-    if (fileId.isEmpty()) {
-        if (completed) completed(tr("Missing file ID"));
+    if (fileId.isEmpty() || isLocalOnlyFileId(fileId)) {
+        if (completed) completed(tr("Remote file is not available"));
         return nullptr;
     }
 

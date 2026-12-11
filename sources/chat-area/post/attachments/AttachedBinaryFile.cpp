@@ -39,6 +39,7 @@
 #include "Settings.h"
 #include "AttachedBinaryFile.h"
 #include "AttachmentPresentation.h"
+#include "AttachmentSaveFile.h"
 #include "ui_AttachedBinaryFile.h"
 #include "backend/AttachmentService.h"
 #include "backend/types/BackendFile.h"
@@ -134,6 +135,11 @@ AttachedBinaryFile::AttachedBinaryFile(AttachmentService& attachments, const Bac
 
     connect(ui->downloadButton, &QPushButton::clicked, this,
             [this, &attachments, fileId, fileName, fileSize, cancelButton, revealButton] {
+        if (const auto local = attachments.localFilePath(fileId, static_cast<qint64>(fileSize));
+            !local.isEmpty()) {
+            AttachmentSaveFile::chooseAndSave(attachments, fileId, fileName, this, local);
+            return;
+        }
         auto* options = MLOptions::instance();
         const QString defaultDownloadDir =
             QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);

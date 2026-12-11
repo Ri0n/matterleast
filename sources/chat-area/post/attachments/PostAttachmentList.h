@@ -21,6 +21,7 @@
 #define MESSAGEATTACHMENTLIST_H
 
 #include <QWidget>
+#include <QHash>
 #include <list>
 
 namespace Ui {
@@ -50,6 +51,7 @@ public:
     bool imagePreviewsVisible() const { return _imagePreviewsVisible; }
     bool filesInitialized() const { return _filesInitialized; }
     void updateDimensions ();
+    void setUploadLabels(const QHash<QString, QString>& labels);
 
 signals:
     void dimensionsChanged();
@@ -62,6 +64,8 @@ private:
     void refreshItemSizeHints();
     void setExpanded(bool expanded);
     void updateExpandLink();
+    QHash<QString, QString> _uploadLabels;
+    QHash<QString, QWidget*> _uploadBadges;
     int _lastMeasuredViewportWidth = -1;
     bool _compact = false;
     bool _imagePreviewsVisible = true;

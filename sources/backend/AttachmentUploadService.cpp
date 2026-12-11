@@ -508,6 +508,9 @@ void AttachmentUploadService::start(const QString& uploadId)
     it->progressPercent = -1;
     const quint64 generation = it->generation = ++nextGeneration;
     const QString path = it->path;
+    const QFileInfo sourceInfo(path);
+    it->sourceSize = sourceInfo.isFile() ? sourceInfo.size() : -1;
+    it->sourceModified = sourceInfo.lastModified();
     qCInfo(lcUploadTrace).nospace()
         << "ATTACHMENT_UPLOAD_START id=" << uploadId
         << " generation=" << generation
@@ -534,9 +537,9 @@ void AttachmentUploadService::start(const QString& uploadId)
             current->state = fileId.isEmpty()
                 ? AttachmentUploadState::Failed
                 : AttachmentUploadState::Ready;
-            if (current->state == AttachmentUploadState::Ready
-                && current->bytesTotal > 0) {
-                current->bytesSent = current->bytesTotal;
+            if (current->state == AttachmentUploadState::Ready) {
+                if (current->bytesTotal > 0)
+                    current->bytesSent = current->bytesTotal;
                 current->progressPercent = 100;
             }
             if (current->state == AttachmentUploadState::Ready) {

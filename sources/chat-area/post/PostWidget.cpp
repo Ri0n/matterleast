@@ -2340,6 +2340,12 @@ void PostWidget::inviteEphemeralMentionedUsers()
     }
 }
 
+void PostWidget::setPendingAttachmentLabels(const QHash<QString, QString>& labels)
+{
+    if (presentationMode_ == PresentationMode::Pending && attachments)
+        attachments->setUploadLabels(labels);
+}
+
 void PostWidget::setPendingDeliveryPresentation(
     const QString& statusText,
     bool failed,

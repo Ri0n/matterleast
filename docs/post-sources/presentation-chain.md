@@ -706,3 +706,17 @@ header layout without recreating the post widget. Regression coverage lives
 in `PostAuthorGroupingTest::pendingContinuationSpinnerDoesNotChangeRowHeight`.
 
 `OutboxPostSource::create` constructs this same chain; Account reattaches and retains it for an account-qualified channel/root and QObject presentation owner. A retained chain stays on its channel until a presentation reacquires it or the last semantic destination closes. A backend-less owner can acquire cached rows without reconstructing the source. The source's recovery operation targets the authoritative layer; viewport activation decides when to request it.
+
+### Local outgoing attachment presentation
+
+Pending snapshots include attachment metadata from the local paths and stable
+local-only IDs (never sent to Mattermost or written to the authoritative cache).
+The account attachment service resolves those IDs to validated local files;
+progress is a separate per-file presentation update, not a source mutation or
+widget replacement. Qt upload progress measures the request body: 100% means
+waiting for the server until an actual file ID is returned. Desktop reuses its
+ordinary attachment cards, image grids and players, with transparent upload
+badges. A server-confirmed file ID can reuse the original only if the upload
+source size and modification time still match. Confirmed managed originals are
+retained until the existing startup orphan sweep; cancelled ones are released
+as before. Android upload overlays and native-device testing are follow-up work.

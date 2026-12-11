@@ -1580,6 +1580,7 @@ void ChatLogWidget::applyPendingPresentation(PostWidget& widget, const PendingPo
         return;
     const QString pendingId = pending.pendingPostId;
     const QPointer<PendingPostService> service = outbox_;
+    widget.setPendingAttachmentLabels(service->attachmentUploadLabels(pending));
     widget.setPendingDeliveryPresentation(
         PendingPostService::stateText(pending.state, pending.attemptCount,
             pending.interveningPostCount, pending.failureText,

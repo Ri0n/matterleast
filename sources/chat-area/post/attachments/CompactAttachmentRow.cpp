@@ -25,6 +25,7 @@
 #include "AttachedImageFile.h"
 #include "AttachedVideoFile.h"
 #include "AttachmentSavePaths.h"
+#include "AttachmentSaveFile.h"
 #include "Settings.h"
 #include "backend/AttachmentService.h"
 #include "backend/Backend.h"
@@ -99,6 +100,10 @@ CompactAttachmentRow::CompactAttachmentRow(
     });
     connect(_saveButton, &QToolButton::clicked, this, [this] {
         if (_downloadReply) {
+            return;
+        }
+        if (const auto local = _attachments.localFilePath(_fileId, _fileSize); !local.isEmpty()) {
+            AttachmentSaveFile::chooseAndSave(_attachments, _fileId, _fileName, this, local);
             return;
         }
         const QString downloads =

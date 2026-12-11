@@ -12,6 +12,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonValue>
+#include <QMimeDatabase>
 #include <QPointer>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -20,6 +21,7 @@
 
 #include "Backend.h"
 #include "AttachmentUploadService.h"
+#include "AttachmentService.h"
 #include "DraftService.h"
 #include "NetworkRequest.h"
 #include "PostCreateService.h"
@@ -63,6 +65,11 @@ QString conversationKey(const QString& channelId, const QString& rootId)
 PendingPostService::PendingPostService(Storage& accountStorage, DraftService& drafts, QObject* parent)
     : QObject(parent), storage(accountStorage), drafts_(drafts)
 {
+}
+
+void PendingPostService::setAttachmentService(AttachmentService& service)
+{
+    attachmentService_ = &service;
 }
 
 bool PendingPostService::isSchedulingDraft(const QString& key) const
@@ -282,6 +289,17 @@ QString PendingPostService::enqueue(BackendChannel& channel,
         return {};
     }
 
+    // Register local-only identities before any frontend materializes the row.
+    if (attachmentService_) {
+        const auto* accepted = pendingPost(id);
+        for (int i = 0; i < accepted->attachments.size(); ++i) {
+            const auto& attachment = accepted->attachments.at(i);
+            if (!attachment.path.isEmpty())
+                attachmentService_->rememberLocalFile(
+                    attachmentPresentationId(*accepted, i), attachment.path);
+        }
+    }
+
     // Direct postAdded observers may close the originating conversation or
     // retire the account. Copy the destination before notifying them.
     const QString channelId = channel.id;
@@ -381,6 +399,18 @@ QString PendingPostService::firstPendingId(const QString& channelId,
     return {};
 }
 
+QString PendingPostService::attachmentPresentationId(const PendingPost& post, int index)
+{
+    const auto& attachment = post.attachments.at(index);
+    if (attachment.path.isEmpty())
+        return attachment.fileId;
+    // Stable for the lifetime of the optimistic row, independent of upload
+    // completion and retry. This ID is never a Mattermost wire identity.
+    return QStringLiteral("local-pending-") + QString::fromLatin1(
+        QCryptographicHash::hash(post.pendingPostId.toUtf8() + ':' + QByteArray::number(index),
+                                 QCryptographicHash::Sha256).toHex());
+}
+
 void PendingPostService::rebuildSnapshot(PendingPost& post)
 {
     QJsonObject raw {
@@ -397,6 +427,19 @@ void PendingPostService::rebuildSnapshot(PendingPost& post)
         {QStringLiteral("_mmqt_sender_name"), storage.loginUser ? storage.loginUser->getDisplayName() : QString()},
     };
     post.snapshot = std::make_shared<BackendPost>(raw, storage);
+    for (int i = 0; i < post.attachments.size(); ++i) {
+        const auto& attachment = post.attachments.at(i);
+        const QFileInfo info(attachment.path);
+        const auto name = info.fileName().isEmpty() ? attachment.fileId : info.fileName();
+        const auto mime = QMimeDatabase().mimeTypeForFile(name, QMimeDatabase::MatchExtension).name();
+        post.snapshot->files.emplace_back(QJsonObject{
+            {QStringLiteral("id"), attachmentPresentationId(post, i)},
+            {QStringLiteral("name"), name},
+            {QStringLiteral("mime_type"), mime},
+            {QStringLiteral("extension"), info.suffix()},
+            {QStringLiteral("size"), QJsonValue::fromVariant(info.isFile() ? info.size() : qint64(0))}
+        });
+    }
 }
 
 quint64 PendingPostService::conversationTailAtEnqueue(
@@ -793,11 +836,26 @@ void PendingPostService::confirm(const QString& pendingPostId,
         });
     }
 
+    // Associate acknowledged server IDs with the very files whose upload
+    // was started. Do not label a modified/replaced file as the remote original.
+    if (attachmentService_ && backend) {
+        const auto* post = pendingPost(pendingPostId);
+        const auto& uploads = AttachmentUploadService::instance(*backend);
+        for (const auto& attachment : post->attachments) {
+            const auto* upload = uploads.upload(attachment.uploadId);
+            const QFileInfo info(attachment.path);
+            if (upload && upload->state == AttachmentUploadState::Ready
+                && upload->fileId == attachment.fileId && upload->path == attachment.path
+                && info.isFile() && info.size() == upload->sourceSize
+                && info.lastModified() == upload->sourceModified)
+                attachmentService_->rememberLocalFile(attachment.fileId, attachment.path);
+        }
+    }
     emit postConfirmed(pendingPostId, serverPostId);
-    remove(pendingPostId, true);
+    remove(pendingPostId, true, true);
 }
 
-void PendingPostService::remove(const QString& pendingPostId, bool startNext)
+void PendingPostService::remove(const QString& pendingPostId, bool startNext, bool confirmed)
 {
     PendingPost* current = mutablePost(pendingPostId);
     if (!current) {
@@ -833,7 +891,10 @@ void PendingPostService::remove(const QString& pendingPostId, bool startNext)
     const bool durableRemoval = persistBestEffort();
     // Never delete files before durable removal. Failed persistence may leave
     // a recoverable record on disk; retaining a file is safer than data loss.
-    if (durableRemoval && !managedPaths.isEmpty()) {
+    // A confirmed message and an open local media viewer can still use these
+    // originals. The existing orphan sweep reclaims app-owned copies at a
+    // later startup; cancellation still releases them immediately.
+    if (durableRemoval && !confirmed && !managedPaths.isEmpty()) {
         for (const auto& post : posts)
             for (const auto& attachment : post->attachments)
                 managedPaths.remove(attachment.path);
@@ -1016,7 +1077,6 @@ void PendingPostService::handleAttachmentUploadChanged(
         }
 
         conversations.insert(conversationKey(post->channelId, post->rootId));
-        rebuildSnapshot(*post);
 
         if (upload->state == AttachmentUploadState::Failed) {
             if (post->state != PendingPostState::Failed) {
@@ -1095,6 +1155,32 @@ int PendingPostService::attachmentUploadProgress(
     return qBound(0, static_cast<int>((sent * 100) / total), 100);
 }
 
+QHash<QString, QString> PendingPostService::attachmentUploadLabels(const PendingPost& post) const
+{
+    QHash<QString, QString> labels;
+    const auto* uploads = backend ? &AttachmentUploadService::instance(*backend) : nullptr;
+    for (int i = 0; i < post.attachments.size(); ++i) {
+        const auto& attachment = post.attachments.at(i);
+        if (!attachment.fileId.isEmpty())
+            continue;
+        const auto* upload = uploads ? uploads->upload(attachment.uploadId) : nullptr;
+        QString label;
+        if (!upload || upload->state == AttachmentUploadState::Failed)
+            label = tr("Upload failed");
+        else if (upload->state == AttachmentUploadState::Uploading) {
+            if (upload->progressPercent >= 100)
+                label = tr("Waiting for server…");
+            else if (upload->progressPercent >= 0)
+                label = tr("Uploading %1%").arg(upload->progressPercent);
+            else
+                label = tr("Uploading…");
+        }
+        if (!label.isEmpty())
+            labels.insert(attachmentPresentationId(post, i), label);
+    }
+    return labels;
+}
+
 void PendingPostService::handleAttachmentUploadProgress(
     const QString& uploadId)
 {
@@ -1129,6 +1215,8 @@ QString PendingPostService::stateText(PendingPostState state,
 {
     switch (state) {
     case PendingPostState::Uploading:
+        if (uploadPercent >= 100)
+            return QObject::tr("Waiting for server…");
         return uploadPercent >= 0
             ? QObject::tr("Uploading attachment… %1%").arg(uploadPercent)
             : QObject::tr("Uploading attachment…");

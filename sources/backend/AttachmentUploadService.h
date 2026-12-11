@@ -36,6 +36,8 @@ struct AttachmentUpload
     qint64 bytesSent = 0;
     qint64 bytesTotal = 0;
     int progressPercent = -1;
+    qint64 sourceSize = -1;
+    QDateTime sourceModified;
     AttachmentUploadState state = AttachmentUploadState::Uploading;
     quint64 generation = 0;
     int batchHolds = 0;

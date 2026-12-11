@@ -38,6 +38,7 @@
 #include "AttachedImageFile.h"
 #include "AttachedVideoFile.h"
 #include "backend/types/BackendFile.h"
+#include "backend/AttachmentService.h"
 #include "chat-area/post/PostWidget.h"
 #include "chat-area/ImageGridLayout.h"
 #include "Settings.h"
@@ -81,6 +82,57 @@ public:
 
 private:
     QVector<AttachedImageFile*> images;
+};
+
+// A presentation-only overlay follows its own card, never the post's
+// geometry. Mouse interaction continues to reach the existing media widget.
+class UploadBadge final : public QLabel
+{
+public:
+    UploadBadge(QWidget* card, bool centered) : QLabel(card), centered_(centered)
+    {
+        setObjectName(QStringLiteral("attachmentUploadBadge"));
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAlignment(Qt::AlignCenter);
+        setMargin(4);
+        setStyleSheet(QStringLiteral("QLabel { background: palette(window); color: palette(window-text); border: 1px solid palette(mid); border-radius: 5px; }"));
+        card->installEventFilter(this);
+        hide();
+    }
+
+    void setStatus(const QString& value)
+    {
+        setText(value);
+        setToolTip(value);
+        setVisible(!value.isEmpty());
+        reposition();
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (watched == parentWidget()
+            && (event->type() == QEvent::Resize || event->type() == QEvent::Show
+                || event->type() == QEvent::LayoutRequest))
+            reposition();
+        return false;
+    }
+
+private:
+    void reposition()
+    {
+        auto* card = parentWidget();
+        if (!card || isHidden())
+            return;
+        const int w = std::min(sizeHint().width(), card->width());
+        const int h = std::min(sizeHint().height(), card->height());
+        resize(std::max(1, w), std::max(1, h));
+        move(centered_ ? std::max(0, (card->width() - width()) / 2)
+                       : std::max(0, card->width() - width() - 4),
+             centered_ ? std::max(0, (card->height() - height()) / 2) : 0);
+        raise();
+    }
+    bool centered_;
 };
 
 bool isImage(const BackendFile* file)
@@ -172,6 +224,7 @@ void PostAttachmentList::setFiles(
 {
     _imagePreviewsVisible = showImagePreviews;
     _filesInitialized = true;
+    _uploadBadges.clear();
     ui->listWidget->clear();
     if (_expandButton) {
         ui->verticalLayout->removeWidget(_expandButton);
@@ -194,6 +247,13 @@ void PostAttachmentList::setFiles(
             visibleFiles.push_back(&file);
         }
     }
+    const auto addUploadBadge = [this](QWidget* card, const BackendFile& file, bool centered) {
+        if (!AttachmentService::isLocalOnlyFileId(file.id))
+            return;
+        auto* badge = new UploadBadge(card, centered);
+        _uploadBadges.insert(file.id, badge);
+        badge->setStatus(_uploadLabels.value(file.id));
+    };
     const bool multipleImages = std::count_if(visibleFiles.cbegin(), visibleFiles.cend(), isImage) > 1;
     const bool useGrid = showImagePreviews && multipleImages;
     _compact = !multipleImages && files.size() > 3;
@@ -214,6 +274,7 @@ void PostAttachmentList::setFiles(
                 auto* image = new AttachedImageFile(
                     attachments, *visibleFiles[index], authorName, grid);
                 grid->addImage(image);
+                addUploadBadge(image, *visibleFiles[index], true);
                 connect(image, &AttachedImageFile::dimensionsChanged, this, [this] {
                     refreshItemSizeHints();
                     updateDimensions();
@@ -260,6 +321,9 @@ void PostAttachmentList::setFiles(
             }
         }
 
+        if (!dynamic_cast<ImageAttachmentGrid*>(fileWidget))
+            addUploadBadge(fileWidget, *file, showImagePreviews && !_compact
+                && (isImage(file) || file->mediaKind() == BackendFile::MediaKind::Video));
         ui->listWidget->addItem(item);
         ui->listWidget->setItemWidget(item, fileWidget);
         if (_compact && ui->listWidget->count() > 3) {
@@ -282,6 +346,13 @@ void PostAttachmentList::setFiles(
 
     refreshItemSizeHints();
     updateDimensions();
+}
+
+void PostAttachmentList::setUploadLabels(const QHash<QString, QString>& labels)
+{
+    _uploadLabels = labels;
+    for (auto it = _uploadBadges.cbegin(); it != _uploadBadges.cend(); ++it)
+        static_cast<UploadBadge*>(it.value())->setStatus(labels.value(it.key()));
 }
 
 void PostAttachmentList::setExpanded(bool expanded)
