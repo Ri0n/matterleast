@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QTimer>
 
@@ -112,6 +113,8 @@ private:
     void retryNow();
     void onNetworkChanged();
     void bindSessionServices(Backend* session);
+    void flushSavedSearches();
+    void applySavedSearchPreferences(const QJsonArray& preferences, bool snapshot, bool deleted = false);
     void observeBackend(Backend* session);
     void cancelPending(AccountConnectionState nextState);
     void suspendBackend();
@@ -140,6 +143,7 @@ private:
     std::unique_ptr<AttachmentService> _attachments;
     // The only owned session. Connecting hides its unverified identity.
     QPointer<Backend> _session;
+    QSet<QString> _savedSearchWrites;
     QTimer _retryTimer;
     int _retryFailures = 0;
     bool _manuallyDisconnected = false;

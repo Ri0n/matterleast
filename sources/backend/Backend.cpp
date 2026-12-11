@@ -311,6 +311,7 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
         }
     });
     _typingClock.start();
+    connect(this, &Backend::userPreferencesChanged, this, [this] { ++_preferenceRevision; });
     connect(&webSocketConnector, &WebSocketConnector::onConnect, this,
             [this](bool isReconnect, bool needsHttpResync) {
         if (!isLoggedIn)
@@ -706,6 +707,7 @@ void Backend::reconcileAfterReliableReplay()
     if (!isLoggedIn)
         return;
     HTTPConnector::restartSessionTransports(&_networkSession);
+    retrieveUserPreferences();
     // Guaranteed event replay preserves Storage identity, but independent
     // REST-backed projections (materialized threads, visible timelines, etc.)
     // must still reconcile with the authoritative server.
@@ -935,13 +937,24 @@ void Backend::retrieveUser (const QString & userID, std::function<void(const Bac
 
 void Backend::retrieveUserPreferences ()
 {
+    if (!storage.loginUser || _networkSession.retired())
+        return;
+    const auto generation = ++_preferenceRequest;
+    const auto revision = _preferenceRevision;
 	NetworkRequest request (_networkSession, "users/" + getLoginUser().id + "/preferences");
 
-	httpConnector.get (request, HttpResponseCallback ([this](const QJsonDocument& doc, const QNetworkReply& reply) {
+	httpConnector.get (request, HttpResponseCallback ([this, generation, revision](const QJsonDocument& doc, const QNetworkReply& reply) {
 
 		LOG_DEBUG ("retrieveUserPreferences reply");
 
-        if (reply.error() != QNetworkReply::NoError || !doc.isArray()) return;
+        if (generation != _preferenceRequest || reply.error() != QNetworkReply::NoError || !doc.isArray())
+            return;
+        // A snapshot started before a realtime delta or acknowledged write
+        // cannot supersede that observation. Refresh only on this race.
+        if (revision != _preferenceRevision) {
+            retrieveUserPreferences();
+            return;
+        }
         QSet<QString> known;
         for (const QJsonValue& entry : doc.array()) {
             const QJsonObject pref = entry.toObject();
@@ -961,6 +974,7 @@ void Backend::retrieveUserPreferences ()
         for (const QString& id : previous) {
             if (!known.contains(id)) emit onFlaggedPostChanged(id, false);
         }
+        emit userPreferencesReceived(doc.array());
 	}));
 }
 
@@ -979,7 +993,7 @@ void Backend::setPostSaved(const QString& postId, bool saved)
     }
 }
 
-void Backend::updateUserPreferences (const BackendUserPreferences& preferences)
+void Backend::updateUserPreferences(const BackendUserPreferences& preferences, PreferenceWriteResult callback)
 {
 	NetworkRequest request (_networkSession, "users/" + getLoginUser().id + "/preferences");
 
@@ -992,13 +1006,19 @@ void Backend::updateUserPreferences (const BackendUserPreferences& preferences)
 	});
 
     httpConnector.put(request, jsonArr, HttpResponseCallback(
-        [](const QJsonDocument&) {}));
+        [this, callback = std::move(callback)](const QJsonDocument&, const QNetworkReply& reply) {
+            const bool ok = reply.error() == QNetworkReply::NoError;
+            if (ok)
+                ++_preferenceRevision;
+            if (callback)
+                callback(ok);
+        }));
     if (preferences.category == QLatin1String("flagged_post"))
         emit onFlaggedPostChanged(preferences.name,
                                  preferences.value == QLatin1String("true"));
 }
 
-void Backend::deleteUserPreferences (const BackendUserPreferences& preferences)
+void Backend::deleteUserPreferences(const BackendUserPreferences& preferences, PreferenceWriteResult callback)
 {
     NetworkRequest request(_networkSession, "users/" + getLoginUser().id + "/preferences/delete");
 
@@ -1010,7 +1030,14 @@ void Backend::deleteUserPreferences (const BackendUserPreferences& preferences)
         {"value", preferences.value},
     });
 
-    httpConnector.post(request, jsonArr, HttpResponseCallback([](const QJsonDocument&) {}));
+    httpConnector.post(request, jsonArr, HttpResponseCallback(
+        [this, callback = std::move(callback)](const QJsonDocument&, const QNetworkReply& reply) {
+            const bool ok = reply.error() == QNetworkReply::NoError;
+            if (ok)
+                ++_preferenceRevision;
+            if (callback)
+                callback(ok);
+        }));
     if (preferences.category == QLatin1String("flagged_post"))
         emit onFlaggedPostChanged(preferences.name, false);
 }

@@ -86,6 +86,7 @@ bool Account::saveSearch(const QString& teamId, const QString& terms, const QStr
         return false;
     _manager.persist();
     emit savedSearchesChanged();
+    flushSavedSearches();
     return true;
 }
 
@@ -95,7 +96,52 @@ bool Account::removeSavedSearch(const QString& searchId)
         return false;
     _manager.persist();
     emit savedSearchesChanged();
+    flushSavedSearches();
     return true;
+}
+
+void Account::applySavedSearchPreferences(const QJsonArray& preferences, bool snapshot, bool deleted)
+{
+    if (_manager._layout.applySavedSearchPreferences(id(), preferences, snapshot, deleted)) {
+        _manager.persist();
+        emit savedSearchesChanged();
+    }
+    if (snapshot)
+        flushSavedSearches();
+}
+
+void Account::flushSavedSearches()
+{
+    auto* session = backend();
+    const auto* config = record();
+    if (!session || !session->loggedIn() || session->networkSession().retired() || !config)
+        return;
+    const auto pending = config->pendingSavedSearches;
+    for (auto it = pending.begin(); it != pending.end(); ++it) {
+        const auto key = it.key();
+        if (_savedSearchWrites.contains(key))
+            continue;
+        const auto value = it.value();
+        _savedSearchWrites.insert(key);
+        const BackendUserPreferences preference{WorkspaceLayout::savedSearchCategory(), key, value.toString()};
+        const auto done = [guard = QPointer<Account>(this), session, key, value](bool ok) {
+            if (!guard || guard->backend() != session)
+                return;
+            guard->_savedSearchWrites.remove(key);
+            if (ok && guard->_manager._layout.acknowledgeSavedSearch(guard->id(), key, value))
+                guard->_manager.persist();
+            // A newer local edit may have superseded this request. Serialize
+            // per key; do not spin on a failed unchanged write.
+            const auto* current = guard->record();
+            if (current && current->pendingSavedSearches.contains(key)
+                && current->pendingSavedSearches.value(key) != value)
+                guard->flushSavedSearches();
+        };
+        if (value.isNull())
+            session->deleteUserPreferences(preference, done);
+        else
+            session->updateUserPreferences(preference, done);
+    }
 }
 
 PostRepository& Account::posts()
@@ -490,6 +536,15 @@ void Account::bindSessionServices(Backend* session)
 
 void Account::observeBackend(Backend* session)
 {
+    connect(session, &Backend::userPreferencesReceived, this, [this, session](const QJsonArray& preferences) {
+        if (backend() == session)
+            applySavedSearchPreferences(preferences, true);
+    });
+    connect(session, &Backend::userPreferencesChanged, this,
+            [this, session](const QJsonArray& preferences, bool deleted) {
+        if (backend() == session)
+            applySavedSearchPreferences(preferences, false, deleted);
+    });
     connect(session, &Backend::userTyping, this,
             [this, session](const QString& channelId, const QString& rootId,
                             const QString& userId, int lifetimeMs) {
@@ -635,6 +690,7 @@ void Account::retireSession()
     auto* session = _session.data();
     Q_ASSERT(session);
     _session.clear();
+    _savedSearchWrites.clear();
     emit typingReset();
     disconnect(session, nullptr, this, nullptr);
     disconnect(this, nullptr, session, nullptr);

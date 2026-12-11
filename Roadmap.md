@@ -90,3 +90,8 @@
 - [x] Optically balance saved-search sidebar magnifiers at 20px inside the unchanged icon slot; enlarge the embedded star and simplify both bookmark forms to Edit bookmark / Name / Save / Delete, with compact action rows. Fix the Qt 5 CI range-loop-copy warning in the icon regression. CI pending.
 
 - [x] Center the desktop bookmark star using outline/filled SVG masks rendered by ThemeIconButton instead of font-dependent star glyph metrics; keep the editor inset and popup unchanged. CI and visual confirmation pending.
+
+## Server search bookmarks
+
+- [x] Store bookmarks in Mattermost user preferences with one deterministic key per query/team, shared Account cache and durable pending writes/deletions. No migration of the earlier local-only format. Reuse generic Backend preference fetch and WebSocket events; fence snapshots against intervening mutations and retry queued writes on reconnect. Both UI frontends unchanged.
+- [ ] Verify integration, restart/offline recovery and cross-device synchronization; CI pending.

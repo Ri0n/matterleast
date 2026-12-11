@@ -13,6 +13,12 @@ namespace Mattermost {
 void WebSocketEventHandler::handlePreferences(const QVector<QJsonObject>& preferences,
                                               bool deleted)
 {
+    QJsonArray changes;
+    for (const auto& preference : preferences)
+        changes.append(preference);
+    if (!changes.isEmpty())
+        emit backend.userPreferencesChanged(changes, deleted);
+
     for (const QJsonObject& preference : preferences) {
         if (preference.value(QStringLiteral("category")).toString()
             != QLatin1String("flagged_post")) {

@@ -111,8 +111,9 @@ public:
     bool isPostFlagged(const QString& postId) const { return _flaggedPostIds.contains(postId); }
     void setPostSaved(const QString& postId, bool saved);
 
-	void updateUserPreferences (const BackendUserPreferences& preferences);
-	void deleteUserPreferences (const BackendUserPreferences& preferences);
+    using PreferenceWriteResult = std::function<void(bool)>;
+    void updateUserPreferences(const BackendUserPreferences& preferences, PreferenceWriteResult callback = {});
+    void deleteUserPreferences(const BackendUserPreferences& preferences, PreferenceWriteResult callback = {});
 
     using StatusUpdateResult = std::function<void(bool success, const QString& error)>;
     // Attach a mobile push address to this authenticated session, not the account catalog.
@@ -440,6 +441,8 @@ signals:
 
     /** Emitted when the logged-in user's flagged_post preference changes. */
     void onFlaggedPostChanged (const QString& postId, bool flagged);
+    void userPreferencesReceived(const QJsonArray& preferences);
+    void userPreferencesChanged(const QJsonArray& preferences, bool deleted);
 
     void onOwnCustomStatusChanged();
     void onNetworkError (uint32_t errorNumber, const QString& errorText);
@@ -518,6 +521,8 @@ private:
     BackendLoginData				loginData;
     RequestTracker					requestTracker;
     QSet<QString> _flaggedPostIds;
+    quint64 _preferenceRevision = 0;
+    quint64 _preferenceRequest = 0;
     QHash<QString, qint64> _lastTypingSentMs;
     QHash<QString, QSet<QString>> _typingProfileRequests;
     QElapsedTimer _typingClock;
