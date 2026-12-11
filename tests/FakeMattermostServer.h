@@ -92,7 +92,7 @@ public:
                     if (dmReceipt || mentionReceipt) {
                         receiptRequests.append(requestLine);
                         receiptCookies.append(cookie);
-                        if (dmReceipt && !dmReceiptAvailable || mentionReceipt && !mentionReceiptAvailable) {
+                        if ((dmReceipt && !dmReceiptAvailable) || (mentionReceipt && !mentionReceiptAvailable)) {
                             status = QByteArrayLiteral("404 Not Found");
                             body = QByteArrayLiteral("{}");
                         } else if (dmReceipt) {
