@@ -52,13 +52,13 @@ private slots:
 
     void rootSlashDoesNotChangeStoredKey()
     {
-        const QString user = QStringLiteral("s.ilinykh");
+        const QString user = QStringLiteral("alice");
         const QString plain = SessionTokenStore::keyFor(
-            QStringLiteral("https://chat.yadro.com"), user);
+            QStringLiteral("https://chat.example.invalid"), user);
         const QString slash = SessionTokenStore::keyFor(
-            QStringLiteral("https://chat.yadro.com/"), user);
+            QStringLiteral("https://chat.example.invalid/"), user);
         QCOMPARE(slash, plain);
-        QVERIFY(plain.startsWith(QStringLiteral("login-token-v1-2cac322444b6")));
+        QVERIFY(plain.startsWith(QStringLiteral("login-token-v1-a7ef21a1ddcc")));
     }
 
     void differentAccountOrInstallationPathRemainsDistinct()

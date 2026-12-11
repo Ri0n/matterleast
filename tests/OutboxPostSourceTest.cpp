@@ -2,6 +2,7 @@
 #include <vector>
 
 #include <QDir>
+#include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
@@ -20,6 +21,7 @@
 #include "chat-area/QuotedReplyFormat.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "backend/DraftService.h"
+#include "backend/LocalMessageCrypto.h"
 #include "application/ComposerDraftSession.h"
 #include "backend/PostProps.h"
 #include "backend/Storage.h"
@@ -161,6 +163,83 @@ private slots:
         QCOMPARE(PendingPostService::stateText(
             PendingPostState::Uploading, 0, 0, QString(), 100),
             QStringLiteral("Waiting for server…"));
+    }
+
+    void startupRecoveryWaitsForDraftKeyWithoutLosingNewPendingPosts()
+    {
+        if (!LocalMessageCrypto::isAvailable())
+            QSKIP("Local content encryption is unavailable");
+        Backend backend;
+        const QString userId = QStringLiteral("delayed-draft-key-recovery");
+        auto& storage = backend.getStorage();
+        storage.addUser(QJsonObject{{"id", userId}, {"username", userId}}, true);
+        BackendChannel channel(storage, channelJson());
+
+        const auto identity = [userId](const QString& server) {
+            QByteArray bytes = server.toUtf8();
+            bytes.append('\0');
+            bytes.append(userId.toUtf8());
+            return QString::fromLatin1(QCryptographicHash::hash(
+                bytes, QCryptographicHash::Sha256).toHex());
+        };
+        const QDir data(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+        const QString outboxPath = data.filePath(QStringLiteral("outbox/")
+            + identity(backend.networkSession().host()) + QStringLiteral(".json"));
+        const QString draftPath = data.filePath(QStringLiteral("drafts/")
+            + identity(storage.serverEndpoint()) + QStringLiteral(".json"));
+        QVERIFY(QDir().mkpath(QFileInfo(outboxPath).absolutePath()));
+        QFile::remove(draftPath);
+        QFile file(outboxPath);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        const QByteArray record = QJsonDocument(QJsonObject{
+            {"version", 2}, {"posts", QJsonArray{QJsonObject{
+                {"pending_post_id", "old-pending"}, {"channel_id", channel.id},
+                {"message", "unsent before restart"}}}}}).toJson(QJsonDocument::Compact);
+        QCOMPARE(file.write(record), qint64(record.size()));
+        file.close();
+
+        LocalContentKeyStore::Callback deliverKey;
+        DraftService drafts(storage, nullptr,
+            [&deliverKey](QObject*, LocalContentKeyStore::Callback callback) {
+                deliverKey = std::move(callback);
+            });
+        drafts.setBackend(&backend);
+        QVERIFY(bool(deliverKey));
+        PendingPostService outbox(storage, drafts);
+        outbox.setBackend(&backend);
+        QVERIFY(!drafts.localStoreLoaded());
+        QVERIFY(drafts.drafts().isEmpty());
+        QVERIFY(QFile::exists(outboxPath));
+
+        QCOMPARE(outbox.enqueue(channel, QStringLiteral("new live post"), {},
+                                {}, {}, QStringLiteral("new-pending")),
+                 QStringLiteral("new-pending"));
+        QVERIFY(outbox.pendingPost(QStringLiteral("new-pending")));
+
+        deliverKey(QByteArray(LocalMessageCrypto::KeyBytes, 'k'));
+        QVERIFY(drafts.localStoreLoaded());
+        // Deliver the queued recovery without running the new post's send timer.
+        QCoreApplication::sendPostedEvents(&outbox, QEvent::MetaCall);
+        const auto recovered = drafts.drafts();
+        QCOMPARE(recovered.size(), 1);
+        QCOMPARE(recovered.first().recoveryId, QStringLiteral("old-pending"));
+        QCOMPARE(recovered.first().message, QStringLiteral("unsent before restart"));
+        QVERIFY(outbox.pendingPost(QStringLiteral("new-pending")));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto remaining = QJsonDocument::fromJson(file.readAll())
+            .object().value(QStringLiteral("posts")).toArray();
+        file.close();
+        QCOMPARE(remaining.size(), 1);
+        QCOMPARE(remaining.first().toObject().value(QStringLiteral("pending_post_id")).toString(),
+                 QStringLiteral("new-pending"));
+        bool loaded = false;
+        const auto durable = DraftStore::load(draftPath,
+            QByteArray(LocalMessageCrypto::KeyBytes, 'k'), &loaded);
+        QVERIFY(loaded);
+        QCOMPARE(durable.size(), 1);
+        QCOMPARE(durable.first().recoveryId, QStringLiteral("old-pending"));
+        QVERIFY(outbox.cancel(QStringLiteral("new-pending")));
+        QVERIFY(QFile::remove(draftPath));
     }
 
     void sharedComposerDraftIdentityAndTransientQuote()
