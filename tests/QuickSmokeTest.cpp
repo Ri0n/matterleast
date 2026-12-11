@@ -678,6 +678,27 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            auto* receipt = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageReceiptIndicator"));
+            if (!receipt || receipt->isVisible()) {
+                qWarning("Message receipt must be hidden without an authoritative status");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("outgoing", true);
+            smokeBubble->setProperty("receipt", 1);
+            if (!receipt->isVisible() || receipt->property("text").toString() != QStringLiteral("✓")) {
+                qWarning("Sent receipt smoke failed");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("receipt", 2);
+            if (!receipt->isVisible() || receipt->property("text").toString() != QStringLiteral("✓✓")) {
+                qWarning("Read receipt smoke failed");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("receipt", 0);
+            smokeBubble->setProperty("outgoing", false);
             smokeBubble->setProperty("replyCount", 0);
             smokeBubble->setProperty("reactions", QVariantList{});
             if (!thread->isVisible() || !thread->property("text").toString().isEmpty()
