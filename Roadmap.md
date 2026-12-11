@@ -39,3 +39,5 @@
 - [x] CI follow-up: use owned BackendPost test fixtures, verify the Activity read rows/divider and three-tab layout, use the nondeprecated Qt 6.12 drag event constructor, and disambiguate repeated prose/inline-code spans in the Qt 5 Markdown fallback. Full CI rerun pending.
 
 - [x] Desktop chat unread-entry marker: fixed semantic post ID, full-width separator outside bubble/date chrome, replaces first-unread navigation flash; no additional source row or read-state changes. Widget regression test added; CI and visual validation pending. Android parity not included.
+
+- [x] Unread marker lifecycle: clear on timeline departure, resnapshot on entry before viewport read observation, retain while reading; regression test for retained thread re-entry. CI pending.

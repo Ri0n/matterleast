@@ -155,13 +155,16 @@ Widgets and Quick share `UnreadEdgeShortcut`: observing the actual lower edge of
 
 ### Desktop unread entry boundary
 
-When explicit navigation targets the current first unread authoritative row,
-ChatLogWidget snapshots its semantic post ID before positioning the viewport.
-A full-width Unread line replaces that navigation flash. It stays at that ID
-while the read cursor advances, survives virtualization, and is replaced on a
-new unread-entry navigation or cleared when the source changes. The unread
-edge arrow may establish a boundary when none exists. A different permalink
-still uses the ordinary navigation highlight. The separator belongs to the
+On entering a visible timeline, ChatLogWidget snapshots the first unread
+authoritative post ID before visibility can advance the read cursor. Explicit
+unread entry navigation can establish the same boundary before positioning.
+A full-width Unread line replaces the navigation flash on that row. It stays
+at that ID while reading and survives virtualization. Hiding the timeline
+(e.g. switching tabs) or replacing the source clears the presentation
+boundary; re-entry snapshots the then-current unread state, leaving the line
+absent when nothing is unread. Window activation alone does not reset it.
+The unread edge arrow may establish a boundary when none exists. A different
+permalink still uses the ordinary navigation highlight. The separator belongs to the
 outer PostWidget layout after the date header and before the message body;
 it is not a source row and does not alter read acknowledgement, indices, or
 server requests. A Modern author run starts anew at the marker. Desktop only;

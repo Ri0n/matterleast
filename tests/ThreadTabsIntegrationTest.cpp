@@ -3187,6 +3187,62 @@ private slots:
         QVERIFY(!account.posts().isPostLeased(channel->id, root));
     }
 
+    void unreadBoundaryResetsWhenThreadIsReentered()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
+        auto& storage = backend.getStorage();
+        storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        auto* channel = storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}});
+        QVERIFY(channel);
+        const int thread = 720;
+        auto root = post(thread);
+        root.insert("reply_count", 2);
+        channel->addPost(root);
+        auto* first = channel->addPost(post(thread, 1));
+        auto* second = channel->addPost(post(thread, 2));
+        QVERIFY(first && second);
+        auto& following = account.following();
+        following.markPostUnread(channel->id, rootId(thread), first->id, first->create_at);
+
+        ChatArea area(&account, *channel, rootId(thread), nullptr);
+        // Freeze automatic read progress using the existing bookmark gate;
+        // the test controls acknowledgement independently of window activation.
+        area.setProperty("sessionBookmark", QStringLiteral("test-bookmark"));
+        area.resize(850, 650);
+        area.show();
+        auto* list = area.findChild<ChatLogWidget*>(QStringLiteral("listWidget"));
+        QVERIFY(list);
+        const auto hasBoundary = [list](const QString& id) {
+            auto* row = list->findPost(id);
+            auto* divider = row ? row->findChild<QWidget*>(QStringLiteral("postUnreadBoundary")) : nullptr;
+            return divider && !divider->isHidden();
+        };
+        QTRY_VERIFY(hasBoundary(first->id));
+        QVERIFY(!hasBoundary(second->id));
+        QCOMPARE(list->itemCount(), 3);
+        following.observeVisiblePost(account.conversations(), *channel, rootId(thread),
+                                     *second, true, true);
+        QCoreApplication::processEvents();
+        QVERIFY(hasBoundary(first->id));
+        QVERIFY(!hasBoundary(second->id));
+
+        area.hide();
+        QVERIFY(!hasBoundary(first->id));
+        area.show();
+        QTRY_VERIFY(list->findPost(first->id));
+        QCoreApplication::processEvents();
+        QVERIFY(!hasBoundary(first->id));
+        QVERIFY(!hasBoundary(second->id));
+
+        area.hide();
+        following.markPostUnread(channel->id, rootId(thread), second->id, second->create_at);
+        area.show();
+        QTRY_VERIFY(hasBoundary(second->id));
+        QVERIFY(!hasBoundary(first->id));
+        QCOMPARE(list->itemCount(), 3);
+    }
+
     void threadTimelineHasDaySeparatorsAndRetainsRelativeTimestamps()
     {
         auto* formatOption = MLOptions::instance()->optionObject<bool>(

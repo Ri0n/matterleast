@@ -291,6 +291,7 @@ void ChatLogWidget::setSource(AbstractPostSource* sourceInstance)
     _attentionFlashLifetime = std::make_unique<AttentionFlashLifetime>();
     unreadBoundaryPostId_.clear();
     unreadNavigationTarget_.clear();
+    unreadBoundaryEntryPending_ = true;
     manualUnreadGate_.clear();
     manualUnreadTail_ = false;
     unreadEdgeShortcut_.reset();
@@ -681,6 +682,16 @@ void ChatLogWidget::refreshReadState()
 
 bool ChatLogWidget::event(QEvent* event)
 {
+    // Tab/page changes hide the actual timeline, including retained thread
+    // views whose source is not detached. Window activation alone is not a
+    // new entry, nor is a spontaneous window-system hide (e.g. minimize).
+    if (event->type() == QEvent::Hide && !event->spontaneous()) {
+        unreadBoundaryEntryPending_ = true;
+        unreadNavigationTarget_.clear();
+        setUnreadBoundaryPost({});
+    } else if (event->type() == QEvent::Show && !event->spontaneous()) {
+        scheduleReadCursorUpdate();
+    }
     if (event->type() == OverlayScrollToEndEvent::eventType()
         && navigateToUnreadEdge()) {
         event->accept();
@@ -773,8 +784,10 @@ void ChatLogWidget::finalizeUnreadEdgeTarget()
         || !postSource->isAuthoritativeRow(index)) {
         return;
     }
-    if (unreadBoundaryPostId_.isEmpty())
+    if (unreadBoundaryPostId_.isEmpty()) {
+        unreadBoundaryEntryPending_ = false;
         setUnreadBoundaryPost(post->id);
+    }
     const Alignment alignment = widget->sizeHint().height() > viewport()->height()
         ? Alignment::Top : Alignment::Bottom;
     if (lockNavigationToPost(post->id, alignment, 0)) {
@@ -835,10 +848,13 @@ bool ChatLogWidget::lockNavigationToPost(const QString& postId,
     navigationLockPending = true;
     navigationRecenterPending = false;
     unreadNavigationTarget_.clear();
-    if (markUnreadEntry && index == firstUnreadEdgeIndex()
-        && postSource->isAuthoritativeRow(index)) {
-        unreadNavigationTarget_ = postId;
-        setUnreadBoundaryPost(postId);
+    if (markUnreadEntry && postSource->isAuthoritativeRow(index)) {
+        if (unreadBoundaryEntryPending_ && index == firstUnreadEdgeIndex()) {
+            unreadBoundaryEntryPending_ = false;
+            setUnreadBoundaryPost(postId);
+        }
+        if (postId == unreadBoundaryPostId_)
+            unreadNavigationTarget_ = postId;
     }
 
     // First move the correct logical identity into the materialization window.
@@ -915,6 +931,25 @@ void ChatLogWidget::scheduleNavigationFinalize()
     });
 }
 
+void ChatLogWidget::captureUnreadEntryBoundary()
+{
+    if (!unreadBoundaryEntryPending_ || !isVisible() || !postSource
+        || !following_ || !conversations_ || !chatArea)
+        return;
+    if (!unreadEdgeCount()) {
+        unreadBoundaryEntryPending_ = false;
+        return;
+    }
+    const int index = firstUnreadEdgeIndex();
+    if (index < 0 || !postSource->isAuthoritativeRow(index))
+        return;
+    const auto postId = postSource->postIdAt(index);
+    if (postId.isEmpty())
+        return; // Wait for the authoritative identity, not a provisional slot.
+    unreadBoundaryEntryPending_ = false;
+    setUnreadBoundaryPost(postId);
+}
+
 void ChatLogWidget::setUnreadBoundaryPost(const QString& postId)
 {
     if (unreadBoundaryPostId_ == postId)
@@ -989,6 +1024,9 @@ void ChatLogWidget::scheduleReadCursorUpdate()
 
 void ChatLogWidget::updateReadCursorFromVisibility()
 {
+    // Snapshot the entry boundary before visibility can consume its unread
+    // state. This also covers a reopened thread retaining its old source.
+    captureUnreadEntryBoundary();
     if (!following_ || !conversations_ || !chatArea || !postSource || !chatArea->isVisible()
         || !chatArea->isActiveWindow()
         || !chatArea->property("sessionBookmark").toString().isEmpty()) {

@@ -140,6 +140,7 @@ private:
     void finalizeUnreadEdgeTarget();
     void reconcileUnreadTarget(bool remapped = false);
     void setUnreadBoundaryPost(const QString& postId);
+    void captureUnreadEntryBoundary();
     void queueReadProgress(const BackendPost& post, int index);
     void flushReadProgress();
     void applyAuthorRunPresentation(int index, PostWidget& widget);
@@ -183,6 +184,7 @@ private:
     QString pendingHighlightPostId;
     QString unreadBoundaryPostId_;
     QString unreadNavigationTarget_;
+    bool unreadBoundaryEntryPending_ = true;
     int navigationLogicalIndex = -1;
     Alignment navigationAlignment = Alignment::Center;
     std::optional<SemanticViewportBookmark> _navigationSemanticBookmark;
