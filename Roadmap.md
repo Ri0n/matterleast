@@ -98,3 +98,5 @@
 - [ ] Run CI and verify synchronization between physical devices on a real Mattermost instance.
 
 - [x] Fix asynchronous preference acknowledgments capturing a Qt JSON iterator proxy instead of an owning value. Cover superseding an in-flight rename before its acknowledgment, and record the Qt proxy lifetime rule in AGENTS.md. CI and real-device retest pending.
+
+- [x] Correct account isolation regression expectations for deterministic keys (same key in distinct accounts is valid); fix MSVC shadowed-local warning. CI pending.

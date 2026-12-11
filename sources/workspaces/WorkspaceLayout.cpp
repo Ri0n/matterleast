@@ -571,8 +571,8 @@ WorkspaceLayout::fromJson(const QByteArray& json, QString* error)
         // No import of the earlier local-only bookmark format.
         const auto cache = object.value(QStringLiteral("savedSearchCache")).toArray();
         for (const auto& entry : cache) {
-            const auto item = entry.toObject();
-            applySavedSearchValue(account.savedSearches, item.value("id").toString(), item.value("value"));
+            const auto cachedSearch = entry.toObject();
+            applySavedSearchValue(account.savedSearches, cachedSearch.value("id").toString(), cachedSearch.value("value"));
         }
         const auto pending = object.value(QStringLiteral("pendingSavedSearches")).toObject();
         for (auto it = pending.begin(); it != pending.end(); ++it) {

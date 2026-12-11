@@ -57,6 +57,13 @@ private slots:
         QCOMPARE(restored->account("s1")->savedSearches.first().name, QStringLiteral("Renamed"));
         QCOMPARE(restored->account("s1")->savedSearches.first().terms, QStringLiteral("from:user"));
         QCOMPARE(restored->account("s1")->savedSearches.first().teamId, QStringLiteral("team"));
+        // The same query/scope intentionally has the same server key in
+        // separate accounts. Removing it must affect only its owning account.
+        QCOMPARE(layout.account("s2")->savedSearches.first().id, id);
+        QVERIFY(layout.removeSavedSearch("s2", id));
+        QVERIFY(layout.account("s2")->savedSearches.isEmpty());
+        QCOMPARE(layout.account("s1")->savedSearches.size(), 2);
+        QCOMPARE(layout.account("s1")->savedSearches.first().name, QStringLiteral("Renamed"));
         QVERIFY(!layout.removeSavedSearch("s2", id));
         QVERIFY(layout.removeSavedSearch("s1", id));
         QCOMPARE(layout.account("s1")->savedSearches.size(), 1);
