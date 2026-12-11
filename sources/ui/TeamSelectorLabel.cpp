@@ -23,6 +23,9 @@
 #include <QShowEvent>
 #include <QSizePolicy>
 #include <QTimer>
+#include <QWheelEvent>
+#include <QActionGroup>
+#include <QSignalBlocker>
 
 #include "backend/Backend.h"
 #include "backend/Account.h"
@@ -88,7 +91,7 @@ TeamSelectorLabel::TeamSelectorLabel(QWidget* parent)
     // The hidden selector is only the team context controller.
 }
 
-bool TeamSelectorLabel::activateTeam(QWidget* context, const QString& teamId)
+bool TeamSelectorLabel::activateTeam(QWidget* context, const QString& teamId, const QString& accountId)
 {
     if (!context || teamId.isEmpty()) {
         return false;
@@ -97,7 +100,10 @@ bool TeamSelectorLabel::activateTeam(QWidget* context, const QString& teamId)
     auto* selector = root
         ? root->findChild<TeamSelectorLabel*>(QStringLiteral("teamSelectorLabel"))
         : nullptr;
-    return selector && selector->setActiveTeam(teamId, true);
+    if (!selector) return false;
+    if (selector->merged())
+        return !accountId.isEmpty() && selector->selectMergedTeam(accountId, teamId, true);
+    return selector->setActiveTeam(teamId, true);
 }
 
 
@@ -126,7 +132,8 @@ protected:
         QFont f = font();
         f.setBold(isChecked());
         p.setFont(f);
-        p.setPen(palette().color(QPalette::Text));
+        const auto tint = property("teamColor").value<QColor>();
+        p.setPen(tint.isValid() ? tint : palette().color(QPalette::Text));
         p.drawText(rect().adjusted(9, 0, -8, 0),
                    Qt::AlignLeft | Qt::AlignVCenter, text());
     }
@@ -346,6 +353,17 @@ void TeamSelectorLabel::refreshTeamToolbarIcons()
 void TeamSelectorLabel::rebuildTeamToolbar()
 {
     if (!_teamButtonsHost || !_teamButtonsLayout) return;
+    if (merged()) {
+        rebuildMergedToolbar();
+        return;
+    }
+    if (mergedToolbar_) {
+        mergedToolbar_ = false;
+        while (auto* item = _teamButtonsLayout->takeAt(0)) {
+            if (auto* widget = item->widget()) { widget->hide(); widget->deleteLater(); }
+            delete item;
+        }
+    }
     const int buttonHeight = std::max(28, _teamToolbar->fontMetrics().height() + 8);
     _teamToolbar->setFixedHeight(buttonHeight + 6);
     if (auto* scroll = _teamToolbar->findChild<QScrollArea*>(
@@ -461,6 +479,16 @@ void TeamSelectorLabel::rebuildTeamToolbar()
 void TeamSelectorLabel::updateTeamToolbarSelection()
 {
     if (!_teamButtonsHost) return;
+    if (merged()) {
+        for (int i = 0; i < _teamButtonsLayout->count(); ++i) {
+            auto* button = qobject_cast<QToolButton*>(_teamButtonsLayout->itemAt(i)->widget());
+            if (!button) continue;
+            button->setChecked(tree_->selectedTeamForAccount(button->property("accountId").toString())
+                               == button->property("teamId").toString());
+            button->update();
+        }
+        return;
+    }
     QToolButton* selected = nullptr;
     for (auto* button : _teamButtonsHost->findChildren<QToolButton*>(
              QStringLiteral("teamToolbarTeamButton"))) {
@@ -507,6 +535,20 @@ void TeamSelectorLabel::changeEvent(QEvent* event)
 
 bool TeamSelectorLabel::eventFilter(QObject* watched, QEvent* event)
 {
+    if (event && event->type() == QEvent::Wheel && merged()) {
+        auto* button = qobject_cast<QToolButton*>(watched);
+        if (button && button->objectName() == QLatin1String("teamToolbarTeamButton")) {
+            const QString id = button->property("accountId").toString();
+            const auto ids = teamsForAccount(id);
+            auto* wheel = static_cast<QWheelEvent*>(event);
+            const int delta = wheel->angleDelta().y();
+            if (ids.size() > 1 && delta != 0) {
+                const int current = ids.indexOf(tree_->selectedTeamForAccount(id));
+                selectMergedTeam(id, ids.at((current + ids.size() + (delta > 0 ? -1 : 1)) % ids.size()), true);
+                return true;
+            }
+        }
+    }
     if (watched == _teamToolbar && event
         && (event->type() == QEvent::PaletteChange
             || event->type() == QEvent::ApplicationPaletteChange
@@ -561,7 +603,10 @@ void TeamSelectorLabel::attachTree()
     tree_ = tree;
 
     auto refreshLater = [this] {
+        if (refreshScheduled_) return;
+        refreshScheduled_ = true;
         QTimer::singleShot(0, this, [this] {
+            refreshScheduled_ = false;
             refreshTeams();
             rebuildTeamToolbar();
         });
@@ -608,6 +653,10 @@ void TeamSelectorLabel::refreshTeams()
     if (!tree_) {
         return;
     }
+    if (merged()) {
+        refreshMergedTeams();
+        return;
+    }
     Backend* backend = tree_->backendInstance();
     if (!backend) {
         tree_->setRootIndex(QModelIndex());
@@ -652,6 +701,16 @@ void TeamSelectorLabel::refreshTeams()
         return;
     }
 
+    const QString accountSelection = tree_->selectedTeamForAccount(tree_->boundAccountId());
+    if (!accountSelection.isEmpty() && hasTeamRoot(accountSelection)) {
+        setActiveTeam(accountSelection, false);
+        return;
+    }
+    const QString saved = MLOptions::instance()->value<QString>(QStringLiteral("sidebar/active_team/") + tree_->boundAccountId());
+    if (!saved.isEmpty() && hasTeamRoot(saved)) {
+        setActiveTeam(saved, false);
+        return;
+    }
     if (!activeTeamId_.isEmpty() && hasTeamRoot(activeTeamId_)) {
         setActiveTeam(activeTeamId_, false);
         return;
@@ -705,6 +764,7 @@ bool TeamSelectorLabel::setActiveTeam(const QString& teamId, bool persist)
     }
 
     activeTeamId_ = teamId;
+    tree_->setSelectedTeamForAccount(tree_->boundAccountId(), teamId);
     preferredTeamId_.clear();
     tree_->setProperty("_mmqt_active_team_id", teamId);
 
@@ -718,10 +778,165 @@ bool TeamSelectorLabel::setActiveTeam(const QString& teamId, bool persist)
     if (persist) {
         MLOptions::instance()->setValue(
             QString::fromLatin1(ActiveTeamSetting), activeTeamId_);
+        MLOptions::instance()->setValue(QStringLiteral("sidebar/active_team/") + tree_->boundAccountId(), teamId);
     }
     tree_->viewport()->update();
     updateTeamToolbarSelection();
     return true;
+}
+
+bool TeamSelectorLabel::merged() const
+{
+    return tree_ && tree_->visibleAccountRoots().size() > 1;
+}
+
+QStringList TeamSelectorLabel::teamsForAccount(const QString& accountId) const
+{
+    QStringList ids;
+    auto* account = liveAccount(accountId);
+    if (!account) return ids;
+    const auto& roots = tree_->sidebarModel()->teamRows();
+    for (auto it = roots.cbegin(); it != roots.cend(); ++it) {
+        if (it.key().first == accountId && account->storage()->getTeamById(it.key().second))
+            ids.append(it.key().second);
+    }
+    std::sort(ids.begin(), ids.end(), [account](const QString& a, const QString& b) {
+        const int order = teamLabel(*account->storage()->getTeamById(a)).compare(
+            teamLabel(*account->storage()->getTeamById(b)), Qt::CaseInsensitive);
+        return order == 0 ? a < b : order < 0;
+    });
+    return ids;
+}
+
+bool TeamSelectorLabel::selectMergedTeam(const QString& accountId, const QString& teamId, bool persist)
+{
+    if (!merged() || !teamsForAccount(accountId).contains(teamId)
+        || !tree_->setSelectedTeamForAccount(accountId, teamId))
+        return false;
+    if (persist)
+        MLOptions::instance()->setValue(QStringLiteral("sidebar/active_team/") + accountId, teamId);
+    updateTeamToolbarSelection();
+    return true;
+}
+
+void TeamSelectorLabel::refreshMergedTeams()
+{
+    tree_->setRootIndex(QModelIndex());
+    activeTeamId_.clear();
+    for (const auto& accountId : tree_->visibleAccountRoots()) {
+        const auto ids = teamsForAccount(accountId);
+        if (ids.isEmpty()) continue;
+        QString selected = tree_->selectedTeamForAccount(accountId);
+        bool persist = false;
+        if (pendingJoinedAccountId_ == accountId && ids.contains(pendingJoinedTeamId_)) {
+            selected = pendingJoinedTeamId_;
+            pendingJoinedAccountId_.clear();
+            pendingJoinedTeamId_.clear();
+            persist = true;
+        }
+        if (!ids.contains(selected))
+            selected = MLOptions::instance()->value<QString>(QStringLiteral("sidebar/active_team/") + accountId);
+        if (!ids.contains(selected))
+            selected = ids.first();
+        selectMergedTeam(accountId, selected, persist);
+    }
+}
+
+void TeamSelectorLabel::showTeamMenu(QWidget* anchor)
+{
+    if (!anchor || !merged()) return;
+    QMenu menu(anchor);
+    for (const auto& accountId : tree_->visibleAccountRoots()) {
+        auto* account = liveAccount(accountId);
+        const auto ids = teamsForAccount(accountId);
+        if (!account || ids.isEmpty()) continue;
+        const auto* record = account->record();
+        const QString label = record && !record->name.isEmpty() ? record->name : accountId;
+        auto* sub = menu.addMenu(label);
+        auto* group = new QActionGroup(sub);
+        group->setExclusive(true);
+        for (const auto& id : ids) {
+            auto* action = sub->addAction(teamLabel(*account->storage()->getTeamById(id)));
+            action->setCheckable(true);
+            action->setChecked(tree_->selectedTeamForAccount(accountId) == id);
+            group->addAction(action);
+            connect(action, &QAction::triggered, this, [this, accountId, id] {
+                selectMergedTeam(accountId, id, true);
+            });
+        }
+    }
+    if (!menu.isEmpty())
+        menu.exec(anchor->mapToGlobal(QPoint(0, anchor->height())));
+}
+
+void TeamSelectorLabel::rebuildMergedToolbar()
+{
+    const int height = std::max(28, _teamToolbar->fontMetrics().height() + 8);
+    _teamToolbar->setFixedHeight(height + 6);
+    if (auto* scroll = _teamToolbar->findChild<QScrollArea*>(QStringLiteral("teamButtonScrollArea")))
+        scroll->setFixedHeight(height + 2);
+    const auto accounts = tree_->visibleAccountRoots();
+    QVector<QPair<QString, QString>> desired, existing;
+    bool multipleTeams = false;
+    for (const auto& accountId : accounts) {
+        const auto ids = teamsForAccount(accountId);
+        multipleTeams |= ids.size() > 1;
+        for (const auto& id : ids) desired.append(qMakePair(accountId, id));
+    }
+    for (int i = 0; i < _teamButtonsLayout->count(); ++i) {
+        if (auto* button = qobject_cast<QToolButton*>(_teamButtonsLayout->itemAt(i)->widget()))
+            existing.append(qMakePair(button->property("accountId").toString(),
+                                      button->property("teamId").toString()));
+    }
+    if (!mergedToolbar_ || existing != desired) {
+        mergedToolbar_ = true;
+        while (auto* item = _teamButtonsLayout->takeAt(0)) {
+            if (auto* widget = item->widget()) { widget->hide(); widget->deleteLater(); }
+            delete item;
+        }
+        for (const auto& key : desired) {
+            auto* button = new TeamPillButton(_teamButtonsHost);
+            button->setObjectName(QStringLiteral("teamToolbarTeamButton"));
+            button->setProperty("accountId", key.first);
+            button->setProperty("teamId", key.second);
+            button->setCheckable(true);
+            button->installEventFilter(this);
+            connect(button, &QToolButton::clicked, this, [this, button] {
+                updateTeamToolbarSelection();
+                showTeamMenu(button);
+            });
+            _teamButtonsLayout->addWidget(button);
+        }
+    }
+    const int spacing = std::max(8, 2 * _teamToolbar->fontMetrics().horizontalAdvance(QLatin1Char(' ')));
+    _teamButtonsLayout->setSpacing(spacing);
+    int width = 0;
+    for (int i = 0; i < _teamButtonsLayout->count(); ++i) {
+        auto* button = qobject_cast<QToolButton*>(_teamButtonsLayout->itemAt(i)->widget());
+        if (!button) continue;
+        const auto accountId = button->property("accountId").toString();
+        auto* account = liveAccount(accountId);
+        auto* team = account ? account->storage()->getTeamById(button->property("teamId").toString()) : nullptr;
+        if (!team) continue;
+        const QString name = teamLabel(*team);
+        const auto* record = account->record();
+        button->setToolTip((record && !record->name.isEmpty() ? record->name : accountId)
+                           + QStringLiteral(" — ") + name);
+        button->setAccessibleName(button->toolTip());
+        button->setText(button->fontMetrics().elidedText(name, Qt::ElideRight, 175));
+        const int index = accounts.indexOf(accountId);
+        const bool dark = button->palette().color(QPalette::Base).lightness() < 128;
+        const QColor tint = multipleTeams ? QColor::fromHsl((index * 137 + 205) % 360, 175, dark ? 185 : 88) : QColor();
+        button->setProperty("teamColor", tint);
+        QFont bold = button->font();
+        bold.setBold(true);
+        button->setFixedSize(std::max(40, QFontMetrics(bold).horizontalAdvance(button->text()) + 20), height);
+        width += button->width();
+    }
+    width += std::max(0, static_cast<int>(desired.size()) - 1) * spacing;
+    _teamButtonsHost->setMinimumWidth(std::max(1, width));
+    _teamButtonsHost->adjustSize();
+    updateTeamToolbarSelection();
 }
 
 Account* TeamSelectorLabel::liveAccount(const QString& accountId) const
@@ -806,7 +1021,7 @@ void TeamSelectorLabel::addAnotherTeam(const QString& accountId)
             if (!current || !session || current->backend() != session.data())
                 return;
             const auto teamId = choices.at(index).second;
-            if (guard->tree_->boundAccountId() == accountId) {
+            if (guard->tree_->accountVisible(accountId)) {
                 guard->pendingJoinedAccountId_ = accountId;
                 guard->pendingJoinedTeamId_ = teamId;
             }
