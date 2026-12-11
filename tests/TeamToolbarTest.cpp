@@ -67,6 +67,7 @@ private slots:
         QWidget window;
         auto* layout = new QVBoxLayout(&window);
         auto* selector = new TeamSelectorLabel(&window);
+        selector->setObjectName(QStringLiteral("teamSelectorLabel"));
         auto* tree = new ChannelTree(&window);
         tree->setObjectName(QStringLiteral("channelList"));
         layout->addWidget(selector);
@@ -111,6 +112,19 @@ private slots:
 
         QVERIFY(refresh());
         QCOMPARE(channels->menu()->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly).size(), 2);
+        auto* second = aliceSession->getStorage().addTeam(QJsonObject{
+            {"id", "another-team"}, {"name", "another"}, {"display_name", "Another team"}
+        });
+        QVERIFY(second);
+        tree->addTeam(*aliceSession, *second);
+        selector->refreshPresentation();
+        QTRY_COMPARE(toolbar->findChildren<QToolButton*>(QStringLiteral("teamToolbarTeamButton")).size(), 3);
+        QVERIFY(TeamSelectorLabel::activateTeam(&window, QStringLiteral("another-team"), alice.id()));
+        QCOMPARE(tree->selectedTeamForAccount(alice.id()), QStringLiteral("another-team"));
+        QCOMPARE(tree->selectedTeamForAccount(bob.id()), QStringLiteral("same-team"));
+        const auto& roots = tree->sidebarModel()->teamRows();
+        QVERIFY(tree->isNodeHidden(roots.value({alice.id(), QStringLiteral("same-team")})));
+        QVERIFY(!tree->isNodeHidden(roots.value({bob.id(), QStringLiteral("same-team")})));
         bobSession.reset();
         QVERIFY(refresh());
         QCOMPARE(chats->menu()->actions().size(), 1);
