@@ -50,6 +50,7 @@
 #include "backend/Backend.h"
 #include "backend/PostRepository.h"
 #include "backend/PostCreateService.h"
+#include "backend/ReadReceiptService.h"
 #include <QPushButton>
 #include <QGraphicsOpacityEffect>
 #include <QPropertyAnimation>
@@ -519,6 +520,10 @@ void ChatArea::bindSession(Backend* transport)
     connect(transport, &QObject::destroyed, context, [this] { bindSession(nullptr); });
     bindComposerSession(*context);
     connect(transport, &Backend::scheduledSummaryChanged, context, [this] { refreshScheduledIndicator(); });
+    connect(transport, &Backend::onRealtimeRecovered, context, [this] {
+        if (auto* current = session(); current && isVisible())
+            current->readReceipts().refreshDirect(channel.id);
+    });
     connect(transport, &Backend::scheduledPostsAvailabilityChanged, context, [this] { refreshScheduledIndicator(); });
     if (isVisible()) setSessionViewVisible(transport, true);
     if (!isThread) {
@@ -1066,8 +1071,10 @@ void ChatArea::refreshScheduledIndicator()
 
 void ChatArea::setSessionViewVisible(Backend* transport, bool visible)
 {
-    if (transport && visible)
+    if (transport && visible) {
         transport->postCreator().ensureScheduledSummary();
+        transport->readReceipts().refreshDirect(channel.id);
+    }
     if (postSource) {
         auto* source = postSource->authoritativeSource();
         source->setTypingRequested(transport && visible);
