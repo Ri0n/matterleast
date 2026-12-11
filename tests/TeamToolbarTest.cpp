@@ -5,6 +5,10 @@
 #include <QMenu>
 #include <QStandardPaths>
 #include <QToolButton>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QWheelEvent>
+#include <QContextMenuEvent>
 #include <QVBoxLayout>
 
 #include "backend/Backend.h"
@@ -120,6 +124,44 @@ private slots:
         selector->refreshPresentation();
         QTRY_COMPARE(toolbar->findChildren<QToolButton*>(QStringLiteral("teamToolbarTeamButton")).size(), 3);
         QVERIFY(TeamSelectorLabel::activateTeam(&window, QStringLiteral("another-team"), alice.id()));
+        QCOMPARE(tree->selectedTeamForAccount(alice.id()), QStringLiteral("another-team"));
+        QCOMPARE(tree->selectedTeamForAccount(bob.id()), QStringLiteral("same-team"));
+        // Overflow scrolling must not change the per-account team selection.
+        auto* strip = toolbar->findChild<QScrollArea*>(QStringLiteral("teamButtonScrollArea"));
+        QVERIFY(strip);
+        strip->setFixedWidth(90);
+        window.show();
+        auto* horizontal = strip->horizontalScrollBar();
+        QTRY_VERIFY(horizontal->maximum() > 0);
+        horizontal->setValue(horizontal->minimum());
+        const QPoint pos = strip->viewport()->rect().center();
+        QWheelEvent wheel(QPointF(pos), QPointF(strip->viewport()->mapToGlobal(pos)),
+            QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(strip->viewport(), &wheel);
+        QTRY_VERIFY(horizontal->value() > horizontal->minimum());
+        QCOMPARE(tree->selectedTeamForAccount(alice.id()), QStringLiteral("another-team"));
+        QCOMPARE(tree->selectedTeamForAccount(bob.id()), QStringLiteral("same-team"));
+        QToolButton* other = nullptr;
+        for (auto* button : toolbar->findChildren<QToolButton*>(QStringLiteral("teamToolbarTeamButton"))) {
+            if (button->property("accountId").toString() == alice.id()
+                && button->property("teamId").toString() == QLatin1String("same-team"))
+                other = button;
+        }
+        QVERIFY(other);
+        other->click();
+        QCOMPARE(tree->selectedTeamForAccount(alice.id()), QStringLiteral("same-team"));
+        QContextMenuEvent context(QContextMenuEvent::Mouse, pos, strip->viewport()->mapToGlobal(pos));
+        QApplication::sendEvent(strip->viewport(), &context);
+        auto* selection = toolbar->findChild<QMenu*>(QStringLiteral("teamToolbarSelectionMenu"));
+        QVERIFY(selection);
+        QCOMPARE(selection->actions().size(), 2);
+        auto* accountMenu = selection->actions().first()->menu();
+        QVERIFY(accountMenu);
+        for (auto* action : accountMenu->actions()) {
+            if (action->property("teamId").toString() == QLatin1String("another-team"))
+                action->trigger();
+        }
+        selection->hide();
         QCOMPARE(tree->selectedTeamForAccount(alice.id()), QStringLiteral("another-team"));
         QCOMPARE(tree->selectedTeamForAccount(bob.id()), QStringLiteral("same-team"));
         const auto& roots = tree->sidebarModel()->teamRows();
