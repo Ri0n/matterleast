@@ -1742,6 +1742,7 @@ void MobileController::activateSidebar(const QModelIndex& index)
     const auto channel = row->data(SidebarItem::ChannelIdRole).toString();
     const auto team = row->data(SidebarItem::TeamIdRole).toString();
     const auto destination = row->data(SidebarItem::DestinationRole).toInt();
+    const auto searchId = row->data(SidebarItem::IdRole).toString();
     if (!_channel && _collection.mode() == MobileCollectionModel::None)
         recordHistoryLocation();
     if (!bindVisibleAccount(account))
@@ -1755,6 +1756,15 @@ void MobileController::activateSidebar(const QModelIndex& index)
     if (destination == SidebarItem::SavedDestination) { openCollection(MobileCollectionModel::Saved); return; }
     if (destination == SidebarItem::DraftsDestination) { openCollection(MobileCollectionModel::Drafts); return; }
     if (destination == SidebarItem::RecentMentionsDestination) { openCollection(MobileCollectionModel::RecentMentions); return; }
+    if (destination == SidebarItem::SavedSearchDestination) {
+        for (const auto& search : _account->savedSearches())
+            if (search.id == searchId
+                && (search.teamId.isEmpty() || _account->storage()->getTeamById(search.teamId))) {
+                openCollectionWithTerms(MobileCollectionModel::Search, search.terms, search.teamId);
+                break;
+            }
+        return;
+    }
     if (destination != SidebarItem::PersonalDestination)
         return;
     auto* self = _account->storage()->loginUser;
@@ -2362,14 +2372,14 @@ void MobileController::openHashtagSearch(const QString& link)
         openCollectionWithTerms(MobileCollectionModel::Search, term);
 }
 
-void MobileController::openCollectionWithTerms(int mode, const QString& terms)
+void MobileController::openCollectionWithTerms(int mode, const QString& terms, const QString& teamId)
 {
     if (!_account || mode < MobileCollectionModel::Saved || mode > MobileCollectionModel::Search)
         return;
     saveHistoryLocation();
     closeChannel();
     closeCollection();
-    _collection.open(*_account, static_cast<MobileCollectionModel::Mode>(mode), terms);
+    _collection.open(*_account, static_cast<MobileCollectionModel::Mode>(mode), terms, teamId);
     recordHistoryLocation();
     setStatus({});
 }

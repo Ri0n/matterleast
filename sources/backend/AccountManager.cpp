@@ -193,6 +193,9 @@ bool AccountManager::applyLayoutEdits(const WorkspaceLayout& proposed,
     // Topology editors may have been opened before a branch was toggled.
     // Preserve current local presentation state for every surviving view.
     auto updated = proposed;
+    for (auto& account : updated.accounts)
+        if (const auto* previous = _layout.account(account.id))
+            account.savedSearches = previous->savedSearches;
     for (auto& view : updated.views)
         for (const auto& previous : _layout.views)
             if (view.id == previous.id) {

@@ -35,6 +35,7 @@ public:
         QString teamContextId;
         QString searchTerms;
         int queueMode = 0;
+        QString searchTeamId; // Empty means account-wide search.
 
         bool isChat() const { return kind == Kind::Chat; }
         bool valid() const {

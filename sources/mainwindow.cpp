@@ -121,6 +121,24 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
             emit serverOpenRequested(accountId);
         openAccountDestination(*account, destination, teamId);
     });
+    connect(ui->channelList, &ChannelTree::savedSearchRequested,
+            this, [this](const QString& accountId, const QString& searchId) {
+        auto* account = navigationAccount(accountId);
+        if (!account || !NavigationUiController::instance(*this).canPresentAccount(*account))
+            return;
+        for (const auto& search : account->savedSearches()) {
+            if (search.id != searchId)
+                continue;
+            if (!search.teamId.isEmpty() && !account->storage()->getTeamById(search.teamId))
+                return;
+            if (auto* source = navigationBackend(accountId); source && backendOrNull() != source)
+                emit serverOpenRequested(accountId);
+            auto* page = searchPageForAccount(*account);
+            showCollectionPage(page);
+            page->activateSearch(search.teamId, search.terms, true, true);
+            return;
+        }
+    });
     if (auto* delegate = qobject_cast<ChannelItemDelegate*>(
             ui->channelList->itemDelegate())) {
         connect(delegate, &ChannelItemDelegate::categoryActionRequested,
@@ -1005,8 +1023,17 @@ void MainWindow::refreshChannelUnreadFilter()
             row->setData(Qt::ToolTipRole, direct ? tr("Start conversation")
                 : (channels ? tr("Browse public channels") : QString()));
             bool visibleChannels = false;
-            for (int j = 0; j < row->childCount(); ++j)
-                visibleChannels = filterChannel(row->childNode(j), context, direct) || visibleChannels;
+            for (int j = 0; j < row->childCount(); ++j) {
+                auto* child = row->childNode(j);
+                if (child->data(SidebarItem::KindRole).toInt() == SidebarItem::VirtualDestination) {
+                    const bool visible = SidebarUnreadPolicy::virtualDestinationVisible(
+                        textFilterActive, child->text().contains(filterText, Qt::CaseInsensitive));
+                    tree->setNodeHidden(child, !visible);
+                    visibleChannels = visibleChannels || visible;
+                } else {
+                    visibleChannels = filterChannel(child, context, direct) || visibleChannels;
+                }
+            }
             tree->setNodeHidden(row, anyFilterActive && !visibleChannels);
             hasVisibleRows = hasVisibleRows || visibleChannels;
         }
@@ -1065,16 +1092,13 @@ void MainWindow::openMessageSearchInChannel(const QString& channelId)
     openMessageSearchForBackend(backendInstance(), channelId);
 }
 
-void MainWindow::openMessageSearchForBackend(Backend& source, const QString& channelId,
-                                            const QString& hashtag)
+PostCollectionView* MainWindow::searchPageForAccount(Account& account)
 {
-    auto* account = navigationAccount(ui->channelList->accountIdForBackend(&source));
-    if (!account || !NavigationUiController::instance(*this).canPresentBackend(source)) return;
-    if (!searchMessagesPage || searchMessagesPage->account() != account) {
+    if (!searchMessagesPage || searchMessagesPage->account() != &account) {
         searchMessagesPage = nullptr;
         for (auto* page : ui->chatAreaStackedWidget->findChildren<PostCollectionView*>(
                 QString(), Qt::FindDirectChildrenOnly)) {
-            if (page->account() == account
+            if (page->account() == &account
                 && page->viewMode() == PostCollectionView::Mode::Search) {
                 searchMessagesPage = page;
                 break;
@@ -1083,8 +1107,17 @@ void MainWindow::openMessageSearchForBackend(Backend& source, const QString& cha
     }
     if (!searchMessagesPage) {
         searchMessagesPage = new PostCollectionView(
-            *account, PostCollectionView::Mode::Search, ui->chatAreaStackedWidget);
+            account, PostCollectionView::Mode::Search, ui->chatAreaStackedWidget);
     }
+    return searchMessagesPage;
+}
+
+void MainWindow::openMessageSearchForBackend(Backend& source, const QString& channelId,
+                                            const QString& hashtag)
+{
+    auto* account = navigationAccount(ui->channelList->accountIdForBackend(&source));
+    if (!account || !NavigationUiController::instance(*this).canPresentBackend(source)) return;
+    searchPageForAccount(*account);
 
     const bool scopedSearch = !channelId.isEmpty();
     auto* active = ui->channelList->getCurrentPage();

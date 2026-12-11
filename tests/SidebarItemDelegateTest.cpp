@@ -24,7 +24,8 @@ class SidebarItemDelegateTest : public QObject
 
 private:
     static QImage renderItem(SidebarItem::Kind kind, int channelType, const QString& presence,
-                             bool unread = false)
+                             bool unread = false, int destination = 0,
+                             const QColor& iconColor = {}, bool selected = false)
     {
         QStandardItemModel model;
         auto* item = new QStandardItem(QStringLiteral("conversation"));
@@ -32,6 +33,7 @@ private:
         item->setData(channelType, SidebarItem::ChannelTypeRole);
         item->setData(presence, SidebarItem::PresenceRole);
         item->setData(unread, SidebarItem::UnreadRole);
+        item->setData(destination, SidebarItem::DestinationRole);
 
         QPixmap avatar(24, 24);
         avatar.fill(Qt::black);
@@ -49,6 +51,14 @@ private:
         option.widget = &view;
         option.rect = QRect(0, 0, 240, 32);
         option.state = QStyle::State_Enabled;
+        if (selected)
+            option.state |= QStyle::State_Selected;
+        if (iconColor.isValid()) {
+            option.palette.setColor(QPalette::Window, iconColor.lightness() > 128 ? QColor(25, 25, 25) : QColor(245, 245, 245));
+            option.palette.setColor(QPalette::Text, selected ? QColor(Qt::black) : iconColor);
+            option.palette.setColor(QPalette::HighlightedText, selected ? iconColor : QColor(Qt::black));
+            option.palette.setColor(QPalette::Highlight, Qt::darkGray);
+        }
 
         QImage image(option.rect.size(), QImage::Format_ARGB32_Premultiplied);
         image.fill(Qt::transparent);
@@ -60,6 +70,34 @@ private:
     }
 
 private slots:
+    void savedSearchIconUsesLivePaletteAndSelection()
+    {
+        for (bool selected : {false, true}) {
+            for (const QColor& color : {QColor(210, 230, 250), QColor(32, 48, 72)}) {
+                const auto image = renderItem(SidebarItem::VirtualDestination, 0, {}, false,
+                                              SidebarItem::SavedSearchDestination, color, selected);
+                QColor expected = color;
+#ifdef Q_OS_WIN
+                // The delegate deliberately substitutes contrast-safe native
+                // selection colors on Windows; verify that effective palette.
+                if (selected)
+                    expected = color.lightness() > 128 ? QColor(250, 250, 252) : QColor(24, 40, 62);
+#endif
+                int matching = 0;
+                for (int y = 0; y < image.height(); ++y) {
+                    for (int x = 4; x < 28; ++x) {
+                        const auto pixel = image.pixelColor(x, y);
+                        if (pixel.alpha() > 180 && qAbs(pixel.red() - expected.red()) < 8
+                            && qAbs(pixel.green() - expected.green()) < 8
+                            && qAbs(pixel.blue() - expected.blue()) < 8)
+                            ++matching;
+                    }
+                }
+                QVERIFY(matching > 4);
+            }
+        }
+    }
+
     void growsConversationRowsForLargeInterfaceFonts()
     {
         QStandardItemModel model;

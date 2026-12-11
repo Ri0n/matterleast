@@ -43,6 +43,7 @@ enum Destination {
     SavedDestination,
     DraftsDestination,
     RecentMentionsDestination,
+    SavedSearchDestination,
 };
 
 /**

@@ -1,4 +1,5 @@
 #include "PostRepository.h"
+#include "PostSearchOrder.h"
 
 #include "PostPageCursorMetadata.h"
 #include "QByteArrayCreator.h"
@@ -549,7 +550,14 @@ void PostRepository::searchPosts(const QString& teamId,
             if (!guard || guard->sessionGeneration != generation)
                 return;
             if (callback) {
-                callback(collectionPageFromDocument(status, doc, safePerPage));
+                auto result = collectionPageFromDocument(status, doc, safePerPage);
+                std::sort(result.posts.begin(), result.posts.end(),
+                    [](const QJsonObject& lhs, const QJsonObject& rhs) {
+                        return PostSearchOrder::precedes(
+                            lhs.value("create_at").toVariant().toULongLong(), lhs.value("id").toString(),
+                            rhs.value("create_at").toVariant().toULongLong(), rhs.value("id").toString());
+                    });
+                callback(result);
             }
         }));
 }

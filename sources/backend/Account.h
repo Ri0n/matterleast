@@ -49,6 +49,9 @@ public:
     QString id() const { return _accountId; }
     const WorkspaceLayout::Account* record() const;
     Backend* backend() const;
+    QVector<WorkspaceLayout::SavedSearch> savedSearches() const;
+    bool saveSearch(const QString& teamId, const QString& terms, const QString& name);
+    bool removeSavedSearch(const QString& searchId);
     // The same data store is retained across every network session.
     Storage* storage() const { return _storage.get(); }
     PostRepository& posts();
@@ -81,6 +84,7 @@ public:
 
 signals:
     void stateChanged();
+    void savedSearchesChanged();
     // Published only for authenticated sessions, and cleared on retirement.
     void sessionChanged(Backend* session);
     // Optional frontend services invalidate account-bound data before retirement.

@@ -16,7 +16,6 @@
 class QAbstractButton;
 class QComboBox;
 class QLabel;
-class QToolButton;
 
 namespace Mattermost {
 
@@ -65,7 +64,8 @@ public:
     static void showScheduled(Account& account, QWidget* parent, const QString& channel = {}, const QString& root = {});
     void activateRecentMentions();
     void activateSearch(const QString& preferredTeamId = QString(),
-                        const QString& presetTerms = QString(), bool submit = false);
+                        const QString& presetTerms = QString(), bool submit = false,
+                        bool exactScope = false);
     void activatePinned(BackendChannel& channel);
 
     // Feed the logged-in user's realtime flagged_post preference changes into
@@ -91,6 +91,7 @@ private:
     void configureSearchCompletions();
     void insertSearchToken(const QString& token);
     void startSearch();
+    void updateSearchFavorite();
     void refreshDrafts();
     void resetCollection();
     void loadNextPage();
@@ -113,7 +114,8 @@ private:
     QLabel* statusLabel = nullptr;
     InteractiveTextEdit* searchEdit = nullptr;
     QComboBox* scopeCombo = nullptr;
-    QToolButton* searchAction = nullptr;
+    ThemeIconButton* searchAction = nullptr;
+    ThemeIconButton* favoriteSearchAction = nullptr;
     BackendChannel* pinnedChannel = nullptr;
 
     QLabel* _titleLabel = nullptr;

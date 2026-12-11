@@ -22,6 +22,7 @@ namespace {
 
 constexpr int ChannelRowHeight = 32;
 constexpr int AvatarSize = 24;
+constexpr int SavedSearchIconSize = 20;
 constexpr int StatusSize = 12;
 constexpr int MuteIconSize = 16;
 constexpr int HorizontalMargin = 4;
@@ -48,12 +49,6 @@ bool isConversationRow(const QModelIndex& index)
     return kind == SidebarItem::Channel
         || kind == SidebarItem::Thread
         || kind == SidebarItem::VirtualDestination;
-}
-
-bool isSavedDestination(const QModelIndex& index)
-{
-    return index.data(SidebarItem::DestinationRole).toInt()
-        == SidebarItem::SavedDestination;
 }
 
 bool isDraftsDestination(const QModelIndex& index)
@@ -275,13 +270,24 @@ void ChannelItemDelegate::paint(QPainter* painter,
     const int type = channelType(index);
     const bool selected = content.state.testFlag(QStyle::State_Selected);
 
-    if (isSavedDestination(index) || isDraftsDestination(index)) {
+    QString iconPath;
+    switch (index.data(SidebarItem::DestinationRole).toInt()) {
+    case SidebarItem::SavedDestination:
+        iconPath = QStringLiteral(":/icons/bookmark");
+        break;
+    case SidebarItem::DraftsDestination:
+        iconPath = QStringLiteral(":/icons/edit");
+        break;
+    case SidebarItem::SavedSearchDestination:
+        iconPath = QStringLiteral(":/icons/search");
+        break;
+    default:
+        break;
+    }
+    if (!iconPath.isEmpty()) {
         const QColor iconColor = selected
             ? content.palette.color(QPalette::HighlightedText)
             : content.palette.color(QPalette::Text);
-        const QString iconPath = isSavedDestination(index)
-            ? QStringLiteral(":/icons/bookmark")
-            : QStringLiteral(":/icons/edit");
         icon = symbolicDestinationIcon(iconPath, iconColor);
     }
 
@@ -303,7 +309,12 @@ void ChannelItemDelegate::paint(QPainter* painter,
                              contentRect.center().y() - AvatarSize / 2,
                              AvatarSize,
                              AvatarSize);
-        const QPixmap pixmap = icon.pixmap(AvatarSize, AvatarSize);
+        // Keep the common avatar slot and align the magnifier optically
+        // with the smaller wire-style lock/group glyphs.
+        const int inset = index.data(SidebarItem::DestinationRole).toInt() == SidebarItem::SavedSearchDestination
+            ? (AvatarSize - SavedSearchIconSize) / 2 : 0;
+        const QRect glyphRect = iconRect.adjusted(inset, inset, -inset, -inset);
+        const QPixmap pixmap = icon.pixmap(glyphRect.size());
 
         const QString status = type == BackendChannel::directChannel
             ? index.data(SidebarItem::PresenceRole).toString()
@@ -316,7 +327,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
             clip.addEllipse(iconRect);
             painter->setClipPath(clip);
         }
-        painter->drawPixmap(iconRect, pixmap);
+        painter->drawPixmap(glyphRect, pixmap);
         painter->restore();
 
         if (!status.isEmpty()) {

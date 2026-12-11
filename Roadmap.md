@@ -71,3 +71,22 @@
 - [x] Calls: permit new invitations and joins while an old result remains open; preserve busy/teardown admission and invalidate stale retry callbacks. Android foreground ring uses native incoming-call channel sound, lifetime and sound policy. Regression tests added; CI and device acceptance pending.
 
 - [x] Rapid calls redial: reconcile channel-only end against the captured invitation ID, defer reuse of retired RTC connection during upstream grace period, suppress leave/reconnect on unsent join, and cover retry/cancellation. Correct headless Calls test header include. CI and real device acceptance pending.
+
+## Favorite searches (#511)
+
+- [x] Persist named, account-qualified search queries and optional team scope in the existing workspace catalog; reconcile local virtual rows inside Favorites. Normalize search page ordering by creation time; add catalog and sidebar regression coverage.
+- [x] Merge later search pages chronologically via exact LongListWidget/model row insertion, without reloading existing rows. Server relevance pagination can still reveal newer matches later; no eager search exhaustion.
+- [ ] Verify CI and physical-device acceptance, including pagination against SQL and search-engine servers.
+
+- [x] Desktop search star opens a named save/remove popup; restore exact team scope through existing Search page and provide Favorites row context removal. CI pending.
+- [x] Android search team scope, named favorite popup, activation via shared Favorites rows and query scope in Back history. CI/device acceptance pending.
+
+- [x] Search form has a separate 8px horizontal inset in addition to the standard 2px page gutter; keep the result timeline unchanged. Headless test assertions now isolate the shortcut insert/remove phase, and Quick smoke resolves the current Loader item rather than a possibly retired QObject. Prior Debian job failed to pull the Docker image; rerun with the next revision.
+
+- [x] Embed the favorite star in the search editor's trailing edge (desktop and Quick), reserve text space and keep the popup anchored to the star. Existing completion-aware editor and search submission unchanged. Add geometry regressions for both frontends; CI pending.
+
+- [x] Use the existing palette-aware sidebar delegate and action-button rendering for saved search and submit magnifiers; Quick submit uses a live theme tint. Record the reusable icon rules in AGENTS.md and test light/dark and selected colors. CI pending.
+
+- [x] Optically balance saved-search sidebar magnifiers at 20px inside the unchanged icon slot; enlarge the embedded star and simplify both bookmark forms to Edit bookmark / Name / Save / Delete, with compact action rows. Fix the Qt 5 CI range-loop-copy warning in the icon regression. CI pending.
+
+- [x] Center the desktop bookmark star using outline/filled SVG masks rendered by ThemeIconButton instead of font-dependent star glyph metrics; keep the editor inset and popup unchanged. CI and visual confirmation pending.

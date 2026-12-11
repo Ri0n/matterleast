@@ -20,10 +20,12 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLocale>
+#include <QLineEdit>
 #include <QMenu>
 #include <QPalette>
 #include <QPointer>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QTextCursor>
 #include <QTimer>
 #include <QToolButton>
@@ -35,6 +37,7 @@
 #include "backend/DraftService.h"
 #include "backend/PostProps.h"
 #include "backend/PostRepository.h"
+#include "backend/PostSearchOrder.h"
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
@@ -49,6 +52,37 @@
 
 namespace Mattermost {
 namespace {
+
+// Keep the existing completion-aware QTextEdit, with one flat action inside
+// its trailing edge. Reserve viewport space rather than covering query text.
+class SearchTextEdit final : public InteractiveTextEdit
+{
+public:
+    explicit SearchTextEdit(QWidget* parent)
+        : InteractiveTextEdit(parent), _favorite(new ThemeIconButton(this))
+    {
+        _favorite->setFocusPolicy(Qt::TabFocus);
+        // A symbolic glyph has a centered optical box independent of the
+        // fallback font's star baseline and ascent/descent.
+        _favorite->setIconSize(QSize(20, 20));
+        _favorite->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/star-outline"));
+        setViewportMargins(0, 0, ActionWidth, 0);
+    }
+
+    ThemeIconButton* favoriteButton() const { return _favorite; }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override
+    {
+        InteractiveTextEdit::resizeEvent(event);
+        const auto area = viewport()->geometry();
+        _favorite->setGeometry(area.right() + 1, area.top(), ActionWidth, area.height());
+    }
+
+private:
+    static constexpr int ActionWidth = 28;
+    ThemeIconButton* _favorite;
+};
 
 // Reuse the same virtualized post renderer as Saved and Search. The
 // scheduled ID is a collection key only, not a repository/timeline identity.
@@ -348,7 +382,7 @@ void PostCollectionView::bindSession(Backend* session)
     _pager.sessionChanged(session != nullptr);
     emit networkAvailabilityChanged(session != nullptr);
     updateStatus();
-    if (session && _pager.retryPending())
+    if (session && (_pager.retryPending() || (mode == Mode::Search && !activeTerms.isEmpty() && posts.empty())))
         loadNextPage();
 }
 
@@ -372,6 +406,16 @@ void PostCollectionView::buildUi()
     const int outerMargin = mode == Mode::Pinned ? 0 : 2;
     root->setContentsMargins(outerMargin, outerMargin, outerMargin, outerMargin);
     root->setSpacing(6);
+
+    // Keep the shared message viewport gutter unchanged. The search form
+    // itself needs more breathing room than the timeline.
+    auto* controls = root;
+    if (mode == Mode::Search) {
+        controls = new QVBoxLayout;
+        controls->setContentsMargins(8, 4, 8, 2);
+        controls->setSpacing(8);
+        root->addLayout(controls);
+    }
 
     auto* header = new QHBoxLayout;
     QString titleText;
@@ -440,7 +484,7 @@ void PostCollectionView::buildUi()
         }
         header->addWidget(_refreshButton);
     }
-    root->addLayout(header);
+    controls->addLayout(header);
 
     if (mode == Mode::Search) {
         auto* searchRow = new QHBoxLayout;
@@ -448,7 +492,9 @@ void PostCollectionView::buildUi()
         scopeCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
         searchRow->addWidget(scopeCombo);
 
-        searchEdit = new InteractiveTextEdit(this);
+        auto* editor = new SearchTextEdit(this);
+        searchEdit = editor;
+        searchEdit->setObjectName(QStringLiteral("messageSearchEdit"));
         searchEdit->setAcceptRichText(false);
         searchEdit->setLineWrapMode(QTextEdit::NoWrap);
         searchEdit->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -462,11 +508,90 @@ void PostCollectionView::buildUi()
         configureSearchCompletions();
         searchRow->addWidget(searchEdit, 1);
 
-        searchAction = new QToolButton(this);
-        searchAction->setText(tr("Search"));
-        searchAction->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        favoriteSearchAction = editor->favoriteButton();
+        favoriteSearchAction->setObjectName(QStringLiteral("favoriteSearchAction"));
+        favoriteSearchAction->setToolTip(tr("Save search to Favorites"));
+        favoriteSearchAction->setAccessibleName(tr("Save search to Favorites"));
+        auto* favoriteMenu = new QMenu(favoriteSearchAction);
+        auto* favoriteForm = new QWidget(favoriteMenu);
+        auto* favoriteLayout = new QVBoxLayout(favoriteForm);
+        auto* bookmarkTitle = new QLabel(tr("Edit bookmark"), favoriteForm);
+        QFont bookmarkTitleFont = bookmarkTitle->font();
+        bookmarkTitleFont.setBold(true);
+        bookmarkTitle->setFont(bookmarkTitleFont);
+        favoriteLayout->addWidget(bookmarkTitle);
+        favoriteLayout->addWidget(new QLabel(tr("Name"), favoriteForm));
+        auto* nameEdit = new QLineEdit(favoriteForm);
+        favoriteLayout->addWidget(nameEdit);
+        auto* saveButton = new QPushButton(tr("Save"), favoriteForm);
+        auto* removeButton = new QPushButton(tr("Delete"), favoriteForm);
+        auto* bookmarkActions = new QHBoxLayout;
+        bookmarkActions->addWidget(saveButton);
+        bookmarkActions->addWidget(removeButton);
+        favoriteLayout->addLayout(bookmarkActions);
+        auto* formAction = new QWidgetAction(favoriteMenu);
+        formAction->setDefaultWidget(favoriteForm);
+        favoriteMenu->addAction(formAction);
+        connect(favoriteSearchAction, &QPushButton::clicked, this, [this, favoriteMenu] {
+            favoriteMenu->popup(favoriteSearchAction->mapToGlobal(
+                QPoint(favoriteSearchAction->width() - favoriteMenu->sizeHint().width(),
+                       favoriteSearchAction->height())));
+        });
+
+        connect(favoriteMenu, &QMenu::aboutToShow, this, [this, nameEdit, removeButton] {
+            const auto terms = searchEdit->toPlainText().trimmed();
+            const auto team = scopeCombo->currentData().toString();
+            nameEdit->setText(terms);
+            removeButton->setVisible(false);
+            if (_account) {
+                for (const auto& search : _account->savedSearches()) {
+                    if (search.teamId == team && search.terms == terms) {
+                        nameEdit->setText(search.name);
+                        removeButton->setVisible(true);
+                        break;
+                    }
+                }
+            }
+            nameEdit->selectAll();
+            nameEdit->setFocus();
+        });
+        connect(nameEdit, &QLineEdit::textChanged, saveButton, [saveButton](const QString& text) {
+            saveButton->setEnabled(!text.trimmed().isEmpty());
+        });
+        const auto save = [this, nameEdit, favoriteMenu] {
+            if (_account && !nameEdit->text().trimmed().isEmpty())
+                _account->saveSearch(scopeCombo->currentData().toString(),
+                    searchEdit->toPlainText(), nameEdit->text());
+            favoriteMenu->close();
+        };
+        connect(saveButton, &QPushButton::clicked, this, save);
+        connect(nameEdit, &QLineEdit::returnPressed, this, save);
+        connect(removeButton, &QPushButton::clicked, this, [this, favoriteMenu] {
+            if (_account)
+                for (const auto& search : _account->savedSearches())
+                    if (search.teamId == scopeCombo->currentData().toString()
+                        && search.terms == searchEdit->toPlainText().trimmed()) {
+                        _account->removeSavedSearch(search.id);
+                        break;
+                    }
+            favoriteMenu->close();
+        });
+        connect(searchEdit, &QTextEdit::textChanged, this, &PostCollectionView::updateSearchFavorite);
+        connect(scopeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+                this, &PostCollectionView::updateSearchFavorite);
+        connect(_account.data(), &Account::savedSearchesChanged,
+                this, &PostCollectionView::updateSearchFavorite);
+        updateSearchFavorite();
+
+        searchAction = new ThemeIconButton(this);
+        searchAction->setObjectName(QStringLiteral("messageSearchAction"));
+        searchAction->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/search"));
+        searchAction->setIconSize(QSize(20, 20));
+        searchAction->setFixedSize(32, searchEdit->height());
+        searchAction->setToolTip(tr("Search"));
+        searchAction->setAccessibleName(tr("Search"));
         searchRow->addWidget(searchAction);
-        root->addLayout(searchRow);
+        controls->addLayout(searchRow);
 
         auto* modifiers = new QHBoxLayout;
         auto addModifier = [this, modifiers](const QString& label, const QString& token) {
@@ -505,7 +630,7 @@ void PostCollectionView::buildUi()
         addDateModifier(QStringLiteral("after:"), QStringLiteral("after:"));
         addDateModifier(QStringLiteral("on:"), QStringLiteral("on:"));
         modifiers->addStretch();
-        root->addLayout(modifiers);
+        controls->addLayout(modifiers);
 
         auto* syntax = new QLabel(
             tr("Syntax: from:user  in:channel  before:YYYY-MM-DD  after:YYYY-MM-DD  "
@@ -516,15 +641,15 @@ void PostCollectionView::buildUi()
         mutedPalette.setColor(QPalette::WindowText,
                               mutedPalette.color(QPalette::Disabled, QPalette::Text));
         syntax->setPalette(mutedPalette);
-        root->addWidget(syntax);
+        controls->addWidget(syntax);
 
-        connect(searchAction, &QToolButton::clicked,
+        connect(searchAction, &QPushButton::clicked,
                 this, &PostCollectionView::startSearch);
     }
 
     statusLabel = new QLabel(this);
     statusLabel->setWordWrap(true);
-    root->addWidget(statusLabel);
+    controls->addWidget(statusLabel);
 
     list = new CollectionList(*this, this);
     root->addWidget(list, 1);
@@ -689,14 +814,20 @@ void PostCollectionView::refreshDrafts()
 }
 
 void PostCollectionView::activateSearch(const QString& preferredTeamId,
-                                        const QString& presetTerms, bool submit)
+                                        const QString& presetTerms, bool submit, bool exactScope)
 {
     if (mode != Mode::Search) {
         return;
     }
     rebuildSearchScopes(preferredTeamId);
-    if (submit && scopeCombo)
-        scopeCombo->setCurrentIndex(0); // Match the account-wide mobile search.
+    if (exactScope && scopeCombo) {
+        const int index = scopeCombo->findData(preferredTeamId);
+        if (index < 0)
+            return; // Never silently broaden a saved search with a missing team.
+        scopeCombo->setCurrentIndex(index);
+    } else if (submit && scopeCombo) {
+        scopeCombo->setCurrentIndex(0); // Contextual hashtag search is account-wide.
+    }
     if (!searchEdit) {
         return;
     }
@@ -889,9 +1020,28 @@ void PostCollectionView::insertSearchToken(const QString& token)
     searchEdit->setFocus(Qt::ShortcutFocusReason);
 }
 
+void PostCollectionView::updateSearchFavorite()
+{
+    if (!favoriteSearchAction || !searchEdit || !scopeCombo)
+        return;
+    const auto terms = searchEdit->toPlainText().trimmed();
+    const auto team = scopeCombo->currentData().toString();
+    bool saved = false;
+    if (_account)
+        for (const auto& search : _account->savedSearches())
+            if (search.teamId == team && search.terms == terms) {
+                saved = true;
+                break;
+            }
+    favoriteSearchAction->setProperty(ThemeIconResourceProperty,
+        saved ? QStringLiteral(":/icons/star-filled") : QStringLiteral(":/icons/star-outline"));
+    favoriteSearchAction->update();
+    favoriteSearchAction->setEnabled(_account && !terms.isEmpty());
+}
+
 void PostCollectionView::startSearch()
 {
-    if (mode != Mode::Search || !searchEdit || !session_) {
+    if (mode != Mode::Search || !searchEdit) {
         return;
     }
 
@@ -935,7 +1085,23 @@ void PostCollectionView::appendPosts(const QVector<QJsonObject>& rawPosts)
             continue;
         }
         postIds.insert(postId);
-        posts.push_back(std::make_shared<BackendPost>(raw, *_account->storage()));
+        auto post = std::make_shared<BackendPost>(raw, *_account->storage());
+        if (mode == Mode::Search) {
+            // Search engines may return relevance-ordered pages. Insert by
+            // creation time without remapping existing materialized widgets.
+            const auto position = std::lower_bound(posts.begin(), posts.end(), post,
+                [](const auto& lhs, const auto& rhs) {
+                    return PostSearchOrder::precedes(lhs->create_at, lhs->id, rhs->create_at, rhs->id);
+                });
+            const int index = int(position - posts.begin());
+            posts.insert(position, std::move(post));
+            if (list) {
+                list->insertItems(index, 1, LongListWidget::InsertViewportPolicy::PreserveVisibleContent);
+                list->setRangeAvailable(index, index, true);
+            }
+        } else {
+            posts.push_back(std::move(post));
+        }
     }
 
     const int newCount = static_cast<int>(posts.size());
@@ -943,9 +1109,10 @@ void PostCollectionView::appendPosts(const QVector<QJsonObject>& rawPosts)
         return;
     }
 
-    list->setItemCount(newCount);
-    for (int index = oldCount; index < newCount; ++index) {
-        list->setRangeAvailable(index, index, true);
+    if (mode != Mode::Search) {
+        list->setItemCount(newCount);
+        for (int index = oldCount; index < newCount; ++index)
+            list->setRangeAvailable(index, index, true);
     }
 
     // Result collections have a meaningful server-defined origin. The first

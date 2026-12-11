@@ -1998,6 +1998,7 @@ ApplicationWindow {
                             case 2: return "saved"
                             case 3: return "drafts"
                             case 4: return "mentions"
+                            case 5: return "search"
                             }
                         }
                         if (kind === 4)
@@ -2100,7 +2101,7 @@ ApplicationWindow {
                                 }
                                 Image {
                                     anchors.centerIn: parent
-                                    width: entry.section ? 20 : 24
+                                    width: entry.section || entry.symbol === "search" ? 20 : 24
                                     height: width
                                     sourceSize: Qt.size(72, 72)
                                     visible: !entry.userId && entry.symbol.length > 0

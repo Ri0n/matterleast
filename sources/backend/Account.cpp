@@ -69,6 +69,35 @@ const WorkspaceLayout::Account* Account::record() const
     return _manager.layout().account(_accountId);
 }
 
+QVector<WorkspaceLayout::SavedSearch> Account::savedSearches() const
+{
+    const auto* config = record();
+    return config ? config->savedSearches : QVector<WorkspaceLayout::SavedSearch>{};
+}
+
+bool Account::saveSearch(const QString& teamId, const QString& terms, const QString& name)
+{
+    if (!teamId.isEmpty()) {
+        const auto* team = _storage->getTeamById(teamId);
+        if (!team || team->delete_at)
+            return false;
+    }
+    if (!_manager._layout.saveSearch(id(), teamId, terms, name))
+        return false;
+    _manager.persist();
+    emit savedSearchesChanged();
+    return true;
+}
+
+bool Account::removeSavedSearch(const QString& searchId)
+{
+    if (!_manager._layout.removeSavedSearch(id(), searchId))
+        return false;
+    _manager.persist();
+    emit savedSearchesChanged();
+    return true;
+}
+
 PostRepository& Account::posts()
 {
     if (!_posts)

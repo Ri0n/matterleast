@@ -22,24 +22,75 @@ Item {
         anchors.fill: parent
         visible: !page.collection.scheduledOpen
         spacing: 4
+        ComboBox {
+            id: searchScope
+            objectName: "searchScope"
+            visible: page.collection.mode === 4
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            model: visible ? page.collection.searchScopes : []
+            textRole: "label"
+            valueRole: "id"
+            currentIndex: Math.max(0, indexOfValue(page.collection.searchTeamId))
+            onActivated: page.collection.search(search.text, String(currentValue || ""))
+        }
         RowLayout {
+            id: searchRow
             visible: page.collection.mode === 4
             Layout.fillWidth: true
             Layout.margins: 8
             TextField {
                 id: search
+                objectName: "collectionSearchEdit"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 placeholderText: qsTr("Search messages")
                 property string committedTerms: page.collection.searchTerms
                 onCommittedTermsChanged: text = committedTerms
                 Component.onCompleted: text = committedTerms
-                onAccepted: page.collection.search(text)
+                onAccepted: page.collection.search(text, String(searchScope.currentValue || ""))
+                rightPadding: favoriteSearchButton.width + 6
+                ToolButton {
+                    id: favoriteSearchButton
+                    anchors.right: parent.right
+                    anchors.rightMargin: 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 36
+                    height: Math.max(0, parent.height - 4)
+                    background: null
+                    objectName: "favoriteSearchButton"
+                    readonly property var existing: {
+                        const query = search.text.trim()
+                        const team = String(searchScope.currentValue || "")
+                        const entries = page.collection.savedSearches
+                        for (let i = 0; i < entries.length; ++i)
+                            if (entries[i].terms === query && entries[i].teamId === team)
+                                return entries[i]
+                        return null
+                    }
+                    text: existing ? "★" : "☆"
+                    font.pixelSize: 28
+                    enabled: search.text.trim().length > 0
+                    Accessible.name: qsTr("Save search to Favorites")
+                    onClicked: {
+                        favoritePopup.terms = search.text.trim()
+                        favoritePopup.teamId = String(searchScope.currentValue || "")
+                        favoritePopup.savedId = existing ? existing.id : ""
+                        favoriteName.text = existing ? existing.name : favoritePopup.terms
+                        favoritePopup.open()
+                    }
+                }
             }
-            Button {
-                text: qsTr("Search")
+            ToolButton {
+                objectName: "collectionSearchAction"
+                icon.source: "qrc:/sidebar-icons/search.svg"
+                icon.width: 22
+                icon.height: 22
+                icon.color: enabled ? MobileTheme.primaryText : MobileTheme.secondaryText
+                Accessible.name: qsTr("Search")
                 enabled: !page.collection.loading
-                onClicked: page.collection.search(search.text)
+                onClicked: page.collection.search(search.text, String(searchScope.currentValue || ""))
             }
         }
         Label {
@@ -279,6 +330,62 @@ Item {
             visible: !page.collection.scheduledBusy && !page.collection.scheduledRows.length
                 && !page.collection.scheduledError.length
             text: qsTr("No scheduled messages")
+        }
+    }
+    Popup {
+        id: favoritePopup
+        objectName: "favoriteSearchPopup"
+        popupType: Popup.Item
+        parent: page
+        x: Math.max(8, Math.min(page.width - width - 8,
+            favoriteSearchButton.mapToItem(page, favoriteSearchButton.width, 0).x - width))
+        y: search.mapToItem(page, 0, search.height).y
+        width: Math.min(320, page.width - 16)
+        padding: 12
+        modal: true
+        focus: true
+        property BackLayer backLayer: BackLayer { surface: favoritePopup }
+        property string terms: ""
+        property string teamId: ""
+        property string savedId: ""
+        onOpened: { favoriteName.forceActiveFocus(); favoriteName.selectAll() }
+        background: Rectangle { color: MobileTheme.surface; radius: 10; border.color: MobileTheme.divider }
+        function save() {
+            if (favoriteName.text.trim().length) {
+                page.collection.saveSearchFavorite(teamId, terms, favoriteName.text)
+                close()
+            }
+        }
+        contentItem: ColumnLayout {
+            Label {
+                text: qsTr("Edit bookmark")
+                font.bold: true
+            }
+            Label { text: qsTr("Name") }
+            TextField {
+                id: favoriteName
+                objectName: "favoriteSearchName"
+                Layout.fillWidth: true
+                onAccepted: favoritePopup.save()
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Button {
+                    Layout.fillWidth: true
+                    text: qsTr("Save")
+                    enabled: favoriteName.text.trim().length > 0
+                    onClicked: favoritePopup.save()
+                }
+                Button {
+                    Layout.fillWidth: true
+                    visible: favoritePopup.savedId.length > 0
+                    text: qsTr("Delete")
+                    onClicked: {
+                        page.collection.removeSearchFavorite(favoritePopup.savedId)
+                        favoritePopup.close()
+                    }
+                }
+            }
         }
     }
     Popup {

@@ -276,6 +276,8 @@ public:
             icon = QIcon(QStringLiteral(":/sidebar-icons/bookmark.svg"));
         else if (name == QLatin1String("drafts"))
             icon = QIcon(QStringLiteral(":/sidebar-icons/edit.svg"));
+        else if (name == QLatin1String("search"))
+            icon = QIcon(QStringLiteral(":/sidebar-icons/search.svg"));
         else if (name == QLatin1String("favorite"))
             icon = QIcon(QStringLiteral(":/sidebar-icons/heart-filled.svg"));
         else if (name == QLatin1String("download"))

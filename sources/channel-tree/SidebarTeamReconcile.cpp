@@ -310,6 +310,34 @@ SidebarTeamReconcileResult reconcileSidebarTeam(
                 result.searchVisibilityChanged.push_back(row);
             row->setData(SidebarItem::ConversationSearchExcludedRole, excluded);
         }
+        if (entry.category->type == QLatin1String("favorites")) {
+            for (const auto& search : input.savedSearches) {
+                SidebarTreeNode* row = nullptr;
+                for (int i = rowIndex; i < categoryItem->childCount(); ++i) {
+                    auto* candidate = categoryItem->childNode(i);
+                    if (candidate->data(SidebarItem::KindRole).toInt() == SidebarItem::VirtualDestination
+                        && candidate->data(SidebarItem::DestinationRole).toInt() == SidebarItem::SavedSearchDestination
+                        && candidate->data(SidebarItem::IdRole).toString() == search.first) {
+                        row = candidate;
+                        break;
+                    }
+                }
+                if (!row) {
+                    row = new SidebarTreeNode;
+                    row->setData(SidebarItem::KindRole, SidebarItem::VirtualDestination);
+                    row->setData(SidebarItem::DestinationRole, SidebarItem::SavedSearchDestination);
+                    row->setData(SidebarItem::IdRole, search.first);
+                    row->setData(SidebarItem::AccountIdRole, accountId);
+                    row->setData(SidebarItem::TeamIdRole, teamId);
+                    row->setFlags(row->flags()
+                        & ~(Qt::ItemIsDragEnabled | Qt::ItemIsDropEnabled | Qt::ItemIsEditable));
+                    categoryItem->addChild(row);
+                    result.created.push_back(row);
+                }
+                row->setText(search.second);
+                moveChild(*categoryItem, row, rowIndex++);
+            }
+        }
         entry.desiredRows = rowIndex;
     }
 

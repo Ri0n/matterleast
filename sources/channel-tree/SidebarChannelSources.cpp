@@ -109,6 +109,17 @@ bool SidebarChannelSources::admitAccount(Account& account)
         detach(id, false);
         emit accountRemoved(id);
     });
+    connect(&account, &Account::savedSearchesChanged, context, [this, id] {
+        const auto* owner = this->account(id);
+        if (!owner)
+            return;
+        QStringList teamIds;
+        for (const auto& entry : owner->storage()->teams)
+            if (!entry.second.delete_at)
+                teamIds.append(entry.first);
+        for (const auto& teamId : teamIds)
+            emit categoriesChanged(id, teamId);
+    });
     auto& sidebar = account.conversations();
     connect(&account.drafts(), &DraftService::draftsChanged, context,
         [this, id] {
@@ -587,6 +598,9 @@ SidebarTeamReconcileResult SidebarChannelSources::reconcileTeam(
     SidebarTeamReconcileInput input;
     input.destinationLabels = destinationLabels;
     input.draftCount = owner->drafts().draftCount();
+    for (const auto& search : owner->savedSearches())
+        if (search.teamId.isEmpty() || search.teamId == team.data(SidebarItem::TeamIdRole).toString())
+            input.savedSearches.append(qMakePair(search.id, search.name));
     input.personalChannelId = personal ? personal->id : QString();
     input.personalChannelType = BackendChannel::directChannel;
     if (storage.loginUser) {

@@ -378,7 +378,7 @@ private:
     void dispatchPostAction(const BackendPost& post, const QString& action,
                             std::function<void(bool, const QString&)> finished);
     void openConversation(const QString& channelId, const QString& rootId, bool restoreBookmark = true);
-    void openCollectionWithTerms(int mode, const QString& terms);
+    void openCollectionWithTerms(int mode, const QString& terms, const QString& teamId = {});
     void closeCollection();
     ViewNavigationSession* historySession() const;
     ViewNavigationSession::Location currentHistoryLocation() const;

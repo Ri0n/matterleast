@@ -84,7 +84,7 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
     auto* sidebarIcons = static_cast<QQuickImageProvider*>(engine.imageProvider(QStringLiteral("sidebar-icons")));
     // Verify the resource aliases and shared glyphs before exercising QML.
     for (const auto* name : {"group", "private", "member", "thread",
-                             "mentions", "saved", "drafts", "favorite"}) {
+                             "mentions", "saved", "drafts", "favorite", "search"}) {
         if (sidebarIcons->requestPixmap(QString::fromLatin1(name) + QStringLiteral("/b7ced9"),
                                          nullptr, QSize(72, 72)).isNull())
             return 1;
@@ -2032,6 +2032,54 @@ QuickLongList {
                 return;
             }
             searchCollection->search(QStringLiteral("history smoke"));
+            QQuickItem* activeCollection = nullptr;
+            QQuickItem* favoriteButton = nullptr;
+            QQuickItem* searchField = nullptr;
+            // The previous Loader item can still exist in the QObject tree
+            // until deferred deletion. Exercise only the current visual page.
+            if (!waitFor([&] {
+                    auto* loader = window->findChild<QObject*>(QStringLiteral("mobilePageLoader"));
+                    activeCollection = loader ? qobject_cast<QQuickItem*>(loader->property("item").value<QObject*>()) : nullptr;
+                    if (!activeCollection || activeCollection->objectName() != QStringLiteral("mobileCollectionPage"))
+                        return false;
+                    searchField = findVisual(activeCollection, QStringLiteral("collectionSearchEdit"));
+                    favoriteButton = findVisual(activeCollection, QStringLiteral("favoriteSearchButton"));
+                    return searchField && favoriteButton && favoriteButton->parentItem() == searchField
+                        && favoriteButton->x() >= 0
+                        && favoriteButton->x() + favoriteButton->width() <= searchField->width()
+                        && searchField->property("rightPadding").toReal() >= favoriteButton->width()
+                        && favoriteButton->isVisible() && favoriteButton->isEnabled()
+                        && searchField->property("text").toString() == QStringLiteral("history smoke");
+                }) || !QMetaObject::invokeMethod(favoriteButton, "clicked")) {
+                qWarning() << "Favorite search smoke: missing enabled star on current page"
+                           << activeCollection << favoriteButton
+                           << (searchField ? searchField->property("text") : QVariant());
+                app.exit(1);
+                return;
+            }
+            auto* favoritePopup = activeCollection->findChild<QObject*>(QStringLiteral("favoriteSearchPopup"));
+            auto* favoriteName = favoritePopup ? favoritePopup->findChild<QQuickItem*>(QStringLiteral("favoriteSearchName")) : nullptr;
+            if (!favoritePopup || !favoriteName
+                || !waitFor([&] { return favoritePopup->property("opened").toBool(); })
+                || !favoriteName->setProperty("text", QStringLiteral("Search A"))
+                || !QMetaObject::invokeMethod(favoritePopup, "save")
+                || !waitFor([&] {
+                    return !favoritePopup->property("visible").toBool()
+                        && favoriteButton->property("text").toString() == QStringLiteral("★");
+                })) {
+                qWarning("Favorite search smoke: named save popup failed");
+                app.exit(1);
+                return;
+            }
+            const auto favorites = account->savedSearches();
+            if (favorites.size() != 1 || favorites.first().terms != QStringLiteral("history smoke")
+                || favorites.first().name != QStringLiteral("Search A")
+                || !searchCollection->removeSearchFavorite(favorites.first().id)
+                || !account->savedSearches().isEmpty()) {
+                qWarning("Favorite search smoke: wrong account/query or removal failed");
+                app.exit(1);
+                return;
+            }
             if (!controller.historyBack()
                 || !verifyEditor(QStringLiteral("smoke-two"), QStringLiteral("second draft"))
                 || !controller.historyForward()

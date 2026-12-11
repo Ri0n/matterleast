@@ -41,6 +41,27 @@ class WorkspaceLayoutTest : public QObject
     Q_OBJECT
 
 private slots:
+    void savedSearchesRoundTripAndIsolation()
+    {
+        auto layout = sampleLayout();
+        QVERIFY(layout.saveSearch("s1", "team", "  from:user  ", "My posts"));
+        QVERIFY(layout.saveSearch("s1", {}, "from:user", "All teams"));
+        QVERIFY(layout.saveSearch("s2", "team", "from:user", "Other account"));
+        QVERIFY(!layout.saveSearch("s1", "team", "from:user", "My posts"));
+        const auto id = layout.account("s1")->savedSearches.first().id;
+        QVERIFY(layout.saveSearch("s1", "team", "from:user", "Renamed"));
+        QCOMPARE(layout.account("s1")->savedSearches.first().id, id);
+        const auto restored = WorkspaceLayout::fromJson(layout.toJson());
+        QVERIFY(restored);
+        QCOMPARE(restored->account("s1")->savedSearches.size(), 2);
+        QCOMPARE(restored->account("s1")->savedSearches.first().name, QStringLiteral("Renamed"));
+        QCOMPARE(restored->account("s1")->savedSearches.first().terms, QStringLiteral("from:user"));
+        QCOMPARE(restored->account("s1")->savedSearches.first().teamId, QStringLiteral("team"));
+        QVERIFY(!layout.removeSavedSearch("s2", id));
+        QVERIFY(layout.removeSavedSearch("s1", id));
+        QCOMPARE(layout.account("s1")->savedSearches.size(), 1);
+    }
+
     void uniqueServerAccountAndActiveProfile()
     {
         auto layout = sampleLayout();

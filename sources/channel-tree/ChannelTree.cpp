@@ -765,6 +765,9 @@ void ChannelTree::decorateVirtualDestination(SidebarTreeNode& row)
     case SidebarItem::RecentMentionsDestination:
         row.setData(Qt::DecorationRole, recentMentionsIcon(palette()));
         break;
+    case SidebarItem::SavedSearchDestination:
+        // ChannelItemDelegate resolves the symbolic icon from the live palette.
+        break;
     default:
         break;
     }
@@ -966,6 +969,10 @@ void ChannelTree::activateVirtualDestination(SidebarTreeNode* item)
     if (!account || !account->storage()->loginUser)
         return;
     const int destination = item->data(ItemDestinationRole).toInt();
+    if (destination == SidebarItem::SavedSearchDestination) {
+        emit savedSearchRequested(accountId, item->data(ItemIdRole).toString());
+        return;
+    }
     if (destination == SidebarItem::SavedDestination
         || destination == SidebarItem::DraftsDestination
         || destination == SidebarItem::RecentMentionsDestination) {
@@ -1130,6 +1137,18 @@ void ChannelTree::showContextMenu (const QPoint& pos)
     }
 
     const int kind = item->data(ItemKindRole).toInt();
+    if (kind == VirtualDestinationItemKind
+        && item->data(ItemDestinationRole).toInt() == SidebarItem::SavedSearchDestination) {
+        const QPointer<Account> owner(accountForId(item->data(ItemAccountIdRole).toString()));
+        const auto id = item->data(ItemIdRole).toString();
+        QMenu menu(this);
+        menu.addAction(tr("Remove from Favorites"), [owner, id] {
+            if (owner)
+                owner->removeSavedSearch(id);
+        });
+        menu.exec(viewport()->mapToGlobal(pos));
+        return;
+    }
     if (kind != TeamItemKind && kind != ChannelItemKind) {
         return;
     }
