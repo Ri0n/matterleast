@@ -22,6 +22,7 @@ namespace {
 
 constexpr int ChannelRowHeight = 32;
 constexpr int AvatarSize = 24;
+constexpr int SavedSearchIconSize = 20;
 constexpr int StatusSize = 12;
 constexpr int MuteIconSize = 16;
 constexpr int HorizontalMargin = 4;
@@ -308,7 +309,12 @@ void ChannelItemDelegate::paint(QPainter* painter,
                              contentRect.center().y() - AvatarSize / 2,
                              AvatarSize,
                              AvatarSize);
-        const QPixmap pixmap = icon.pixmap(AvatarSize, AvatarSize);
+        // Keep the common avatar slot and align the magnifier optically
+        // with the smaller wire-style lock/group glyphs.
+        const int inset = index.data(SidebarItem::DestinationRole).toInt() == SidebarItem::SavedSearchDestination
+            ? (AvatarSize - SavedSearchIconSize) / 2 : 0;
+        const QRect glyphRect = iconRect.adjusted(inset, inset, -inset, -inset);
+        const QPixmap pixmap = icon.pixmap(glyphRect.size());
 
         const QString status = type == BackendChannel::directChannel
             ? index.data(SidebarItem::PresenceRole).toString()
@@ -321,7 +327,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
             clip.addEllipse(iconRect);
             painter->setClipPath(clip);
         }
-        painter->drawPixmap(iconRect, pixmap);
+        painter->drawPixmap(glyphRect, pixmap);
         painter->restore();
 
         if (!status.isEmpty()) {

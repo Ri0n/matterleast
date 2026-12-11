@@ -73,7 +73,7 @@ private slots:
     void savedSearchIconUsesLivePaletteAndSelection()
     {
         for (bool selected : {false, true}) {
-            for (const QColor color : {QColor(210, 230, 250), QColor(32, 48, 72)}) {
+            for (const QColor& color : {QColor(210, 230, 250), QColor(32, 48, 72)}) {
                 const auto image = renderItem(SidebarItem::VirtualDestination, 0, {}, false,
                                               SidebarItem::SavedSearchDestination, color, selected);
                 QColor expected = color;

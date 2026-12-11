@@ -70,7 +70,7 @@ Item {
                         return null
                     }
                     text: existing ? "★" : "☆"
-                    font.pixelSize: 24
+                    font.pixelSize: 28
                     enabled: search.text.trim().length > 0
                     Accessible.name: qsTr("Save search to Favorites")
                     onClicked: {
@@ -357,26 +357,33 @@ Item {
             }
         }
         contentItem: ColumnLayout {
-            Label { text: qsTr("Saved search name") }
+            Label {
+                text: qsTr("Edit bookmark")
+                font.bold: true
+            }
+            Label { text: qsTr("Name") }
             TextField {
                 id: favoriteName
                 objectName: "favoriteSearchName"
                 Layout.fillWidth: true
                 onAccepted: favoritePopup.save()
             }
-            Button {
+            RowLayout {
                 Layout.fillWidth: true
-                text: qsTr("Save")
-                enabled: favoriteName.text.trim().length > 0
-                onClicked: favoritePopup.save()
-            }
-            Button {
-                Layout.fillWidth: true
-                visible: favoritePopup.savedId.length > 0
-                text: qsTr("Remove from Favorites")
-                onClicked: {
-                    page.collection.removeSearchFavorite(favoritePopup.savedId)
-                    favoritePopup.close()
+                Button {
+                    Layout.fillWidth: true
+                    text: qsTr("Save")
+                    enabled: favoriteName.text.trim().length > 0
+                    onClicked: favoritePopup.save()
+                }
+                Button {
+                    Layout.fillWidth: true
+                    visible: favoritePopup.savedId.length > 0
+                    text: qsTr("Delete")
+                    onClicked: {
+                        page.collection.removeSearchFavorite(favoritePopup.savedId)
+                        favoritePopup.close()
+                    }
                 }
             }
         }

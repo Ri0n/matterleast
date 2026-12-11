@@ -64,6 +64,9 @@ public:
         _favorite->setAutoRaise(true);
         _favorite->setCursor(Qt::PointingHandCursor);
         _favorite->setFocusPolicy(Qt::TabFocus);
+        QFont starFont = _favorite->font();
+        starFont.setPixelSize(22);
+        _favorite->setFont(starFont);
         _favorite->setStyleSheet(QStringLiteral("QToolButton { border: none; background: transparent; padding: 0; }"));
         setViewportMargins(0, 0, ActionWidth, 0);
     }
@@ -514,13 +517,20 @@ void PostCollectionView::buildUi()
         auto* favoriteMenu = new QMenu(favoriteSearchAction);
         auto* favoriteForm = new QWidget(favoriteMenu);
         auto* favoriteLayout = new QVBoxLayout(favoriteForm);
-        favoriteLayout->addWidget(new QLabel(tr("Saved search name"), favoriteForm));
+        auto* bookmarkTitle = new QLabel(tr("Edit bookmark"), favoriteForm);
+        QFont bookmarkTitleFont = bookmarkTitle->font();
+        bookmarkTitleFont.setBold(true);
+        bookmarkTitle->setFont(bookmarkTitleFont);
+        favoriteLayout->addWidget(bookmarkTitle);
+        favoriteLayout->addWidget(new QLabel(tr("Name"), favoriteForm));
         auto* nameEdit = new QLineEdit(favoriteForm);
         favoriteLayout->addWidget(nameEdit);
         auto* saveButton = new QPushButton(tr("Save"), favoriteForm);
-        auto* removeButton = new QPushButton(tr("Remove from Favorites"), favoriteForm);
-        favoriteLayout->addWidget(saveButton);
-        favoriteLayout->addWidget(removeButton);
+        auto* removeButton = new QPushButton(tr("Delete"), favoriteForm);
+        auto* bookmarkActions = new QHBoxLayout;
+        bookmarkActions->addWidget(saveButton);
+        bookmarkActions->addWidget(removeButton);
+        favoriteLayout->addLayout(bookmarkActions);
         auto* formAction = new QWidgetAction(favoriteMenu);
         formAction->setDefaultWidget(favoriteForm);
         favoriteMenu->addAction(formAction);

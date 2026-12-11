@@ -2101,7 +2101,7 @@ ApplicationWindow {
                                 }
                                 Image {
                                     anchors.centerIn: parent
-                                    width: entry.section ? 20 : 24
+                                    width: entry.section || entry.symbol === "search" ? 20 : 24
                                     height: width
                                     sourceSize: Qt.size(72, 72)
                                     visible: !entry.userId && entry.symbol.length > 0
