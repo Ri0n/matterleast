@@ -2382,6 +2382,10 @@ ApplicationWindow {
                         replyCount: rowData.replyCount || 0
                         onThreadRequested: window.controller.openThread(rowKey)
                         onActionsRequested: postActions.openFor(rowKey)
+                        rightSwipeAction: window.controller.personalConversation && window.controller.canSend
+                            && !!rowData.outgoing && !rowData.delivery ? "delete" : ""
+                        rightSwipeScope: window.controller.accountId + "/" + window.controller.channelId + "/" + window.controller.rootId
+                        onRightSwipeRequested: postActions.openFor(rowKey, "delete")
                         author: rowData.author
                         profileInteractive: !!rowData.authorId
                         onProfileRequested: profilePopup.showProfile(window.controller.accountId, rowData.authorId)

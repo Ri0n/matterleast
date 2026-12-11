@@ -59,6 +59,15 @@ Item {
     signal threadRequested()
     signal actionsRequested()
     signal activated()
+    // A single directional gesture, enabled only by the owning presentation.
+    property string rightSwipeAction: ""
+    property string rightSwipeScope: ""
+    property real rightSwipeOffset: 0
+    readonly property real rightSwipeThreshold: 72
+    signal rightSwipeRequested()
+    onPostIdChanged: rightSwipeOffset = 0
+    onRightSwipeScopeChanged: rightSwipeOffset = 0
+    onRightSwipeActionChanged: rightSwipeOffset = 0
     property bool profileInteractive: false
     signal profileRequested()
     property url avatarSource: ""
@@ -87,6 +96,7 @@ Item {
     property bool unreadBoundary: false
     readonly property real boundaryHeight: unreadBoundary ? boundary.implicitHeight + 8 : 0
     implicitHeight: Math.max(bubble.implicitHeight, avatarSize) + 6 + boundaryHeight
+    clip: rightSwipeOffset > 0
 
     RowLayout {
         id: boundary
@@ -107,8 +117,32 @@ Item {
         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: MobileTheme.accent }
     }
 
+    // Only paint an affordance where the translated bubble has exposed it.
+    // The surrounding chat geometry and unread separator do not move.
+    Rectangle {
+        visible: root.rightSwipeOffset > 0
+        x: Math.max(root.sideMargin, Math.min(root.width - width, bubble.x + 4))
+        y: bubble.y + Math.max(0, (bubble.height - height) / 2)
+        width: 36
+        height: 36
+        radius: 18
+        opacity: Math.min(1, root.rightSwipeOffset / 44)
+        color: root.rightSwipeOffset >= root.rightSwipeThreshold ? MobileTheme.accent : MobileTheme.surface
+        ToolButton {
+            anchors.fill: parent
+            enabled: false
+            focusPolicy: Qt.NoFocus
+            icon.source: root.rightSwipeAction === "unsave" ? "qrc:/sidebar-icons/bookmark.svg" : "qrc:/sidebar-icons/trash.svg"
+            icon.width: 21
+            icon.height: 21
+            icon.color: root.rightSwipeOffset >= root.rightSwipeThreshold ? MobileTheme.accentText : MobileTheme.secondaryText
+            background: null
+        }
+    }
+
     Rectangle {
         id: avatar
+        transform: Translate { x: root.rightSwipeOffset }
         width: root.avatarSize
         height: width
         radius: width / 2
@@ -172,6 +206,42 @@ Item {
         topLeftRadius: root.outgoing ? radius : 0
         topRightRadius: root.outgoing ? 0 : radius
         color: root.outgoing ? MobileTheme.outgoingBubble : MobileTheme.incomingBubble
+        transform: Translate { x: root.rightSwipeOffset }
+        DragHandler {
+            id: rightSwipe
+            objectName: "messageRightSwipe"
+            enabled: root.rightSwipeAction.length > 0
+            target: null
+            xAxis.enabled: true
+            yAxis.enabled: false
+            property string capturedPost: ""
+            property string capturedScope: ""
+            property string capturedAction: ""
+            function current() {
+                return capturedPost.length > 0 && capturedPost === root.postId
+                    && capturedScope === root.rightSwipeScope && capturedAction === root.rightSwipeAction
+            }
+            function updateOffset() {
+                if (current()) root.rightSwipeOffset = Math.min(104, Math.max(0, activeTranslation.x))
+            }
+            function finish(commit) {
+                const triggered = commit && current() && root.rightSwipeOffset >= root.rightSwipeThreshold
+                capturedPost = ""
+                root.rightSwipeOffset = 0
+                if (triggered) root.rightSwipeRequested()
+            }
+            onActiveChanged: if (active) {
+                capturedPost = root.postId
+                capturedScope = root.rightSwipeScope
+                capturedAction = root.rightSwipeAction
+                updateOffset()
+            }
+            onActiveTranslationChanged: if (active) updateOffset()
+            onGrabChanged: function(transition, point) {
+                if (transition === PointerDevice.UngrabExclusive) finish(true)
+                else if (transition === PointerDevice.CancelGrabExclusive) finish(false)
+            }
+        }
         TapHandler {
             acceptedButtons: Qt.LeftButton
             gesturePolicy: TapHandler.DragThreshold

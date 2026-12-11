@@ -1662,6 +1662,11 @@ QuickLongList {
                 return;
             }
             const auto firstContext = controller.composerDraft().value("context").toString();
+            if (controller.personalConversation()) {
+                qWarning("Personal swipe smoke: ordinary channel must not enable personal deletion");
+                app.exit(1);
+                return;
+            }
             // The edit affordance is part of the ordinary composer, not a
             // second text editor. It must not appear without an active edit.
             auto* editBanner = chatPage->findChild<QQuickItem*>(QStringLiteral("composerPostEditBanner"));

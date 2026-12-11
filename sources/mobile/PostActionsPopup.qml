@@ -85,13 +85,14 @@ Popup {
     function sameConversation() { return currentConversation() === conversation }
     function openFor(postId, initialMode) {
         let info = controller.postActionDetails(postId)
-        if (info.context === undefined || (initialMode === "react" && info.online !== true))
+        if (info.context === undefined || (initialMode === "react" && info.online !== true)
+            || (initialMode === "delete" && (info.online !== true || info.own !== true)))
             return
         key = postId
         details = info
         conversation = currentConversation()
         directReaction = initialMode === "react"
-        mode = directReaction ? "react" : "actions"
+        mode = directReaction ? "react" : initialMode === "delete" ? "delete" : "actions"
         submitting = false
         error = ""
         open()

@@ -141,3 +141,5 @@
 - [x] Android ordinary Drafts: add explicit account-qualified trash action and reuse the scheduled confirmation dialog. Delegate deletion to DraftService for ordinary, recovered and offline drafts; smoke covers wrong-account rejection and local removal. Server attachment draft synchronization remains separate.
 
 - [x] Draft sync recovery (#502): recover unpublished dirty text drafts after a complete server list, without overwriting an existing server draft; do not treat a failed team list as an account-wide unsupported API, re-probe on replacement session and resync after realtime recovery. Shared loopback fixture covers missing flush, existing server copy, local attachments and a transient team-list 404. CI and actual-device reproduction pending.
+
+- [x] Android right-swipe actions in Drafts, Saved and Personal: reuse MessageBubble's directional handler with identity/account scope fencing; short, left and cancelled drags do not commit. Drafts and Personal reuse deletion confirmation, Saved only removes the bookmark; keep long-press fallback without permanent draft trash buttons. Physical touch/scroll arbitration and CI remain to be verified.

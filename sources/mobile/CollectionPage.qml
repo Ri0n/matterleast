@@ -129,38 +129,21 @@ Item {
                 required property var rowData
                 width: results.width
                 spacing: 2
-                RowLayout {
+                function requestDraftDeletion() {
+                    deleteScheduledPopup.postId = String(rowData.key)
+                    deleteScheduledPopup.accountId = page.controller.accountId
+                    deleteScheduledPopup.ordinaryDraft = true
+                    deleteScheduledPopup.open()
+                }
+                Label {
                     width: parent.width
-                    spacing: 4
-                    Label {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        leftPadding: 12
-                        rightPadding: 12
-                        font.bold: true
-                        color: MobileTheme.senderText
-                        text: String(result.rowData.origin || "")
-                        elide: Text.ElideRight
-                        TapHandler { onTapped: page.controller.activateCollectionEntry(result.rowData.key) }
-                    }
-                    ToolButton {
-                        objectName: "draftDeleteButton"
-                        visible: page.collection.mode === 2 && !!result.rowData.draft
-                        Layout.preferredWidth: 44
-                        Layout.preferredHeight: 44
-                        focusPolicy: Qt.NoFocus
-                        icon.source: "qrc:/sidebar-icons/trash.svg"
-                        icon.width: 22
-                        icon.height: 22
-                        icon.color: MobileTheme.secondaryText
-                        Accessible.name: qsTr("Delete draft")
-                        onClicked: {
-                            deleteScheduledPopup.postId = String(result.rowData.key)
-                            deleteScheduledPopup.accountId = page.controller.accountId
-                            deleteScheduledPopup.ordinaryDraft = true
-                            deleteScheduledPopup.open()
-                        }
-                    }
+                    leftPadding: 12
+                    rightPadding: 12
+                    font.bold: true
+                    color: MobileTheme.senderText
+                    text: String(result.rowData.origin || "")
+                    elide: Text.ElideRight
+                    TapHandler { onTapped: page.controller.activateCollectionEntry(result.rowData.key) }
                 }
                 MessageBubble {
                     width: result.width
@@ -193,9 +176,17 @@ Item {
                     emojiController: page.controller
                     attachmentService: page.controller.attachmentService
                     audioSession: page.audioSession
+                    rightSwipeAction: page.collection.mode === 2 ? "delete"
+                        : page.collection.mode === 1 && page.collection.online ? "unsave" : ""
+                    rightSwipeScope: page.controller.accountId + "/" + page.collection.mode
+                    onRightSwipeRequested: {
+                        if (page.collection.mode === 2) result.requestDraftDeletion()
+                        else if (page.collection.mode === 1) page.controller.removeSavedEntry(result.rowData.key)
+                    }
                     onActivated: page.controller.activateCollectionEntry(result.rowData.key)
                     onActionsRequested: {
-                        if (page.collection.mode === 1 || page.collection.mode === 5) {
+                        if (page.collection.mode === 2) result.requestDraftDeletion()
+                        else if (page.collection.mode === 1 || page.collection.mode === 5) {
                             savedMenu.postKey = result.rowData.key
                             savedMenu.open()
                         }

@@ -352,6 +352,12 @@ QString MobileController::channelProfileId() const
         ? _channel->name : QString();
 }
 
+bool MobileController::personalConversation() const
+{
+    return _account && _channel && _rootId.isEmpty() && _account->storage()->loginUser
+        && _account->storage()->getDirectChannelByUserId(_account->storage()->loginUser->id) == _channel.data();
+}
+
 bool MobileController::channelMuted() const
 {
     return _account && _channel && _account->conversations().isChannelMuted(*_channel);
