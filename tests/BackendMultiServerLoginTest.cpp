@@ -364,6 +364,51 @@ private slots:
         QTRY_VERIFY(done);
         QVERIFY(ok);
         QCOMPARE(server.scheduledDeletes, 1);
+
+        // The final remote URL can be longer or shorter than its local marker.
+        const auto fileId = QString(26, QLatin1Char('f'));
+        const auto expanding = QString(25, QLatin1Char('x'))
+            + QStringLiteral("![a](matterleast-attachment:a@0)");
+        QVERIFY(expanding.size() <= 64);
+        locallyRejected = false;
+        service.createPostDetailed(channel, expanding, {fileId}, {}, {}, {},
+            [&](PostCreateService::CreatePostResult result) { locallyRejected = result.localRejection; });
+        QVERIFY(locallyRejected);
+        QVERIFY(server.postCreates.isEmpty());
+
+        const auto shrinking = QString(12, QLatin1Char('x'))
+            + QStringLiteral("![a](matterleast-attachment:01234567-89ab-cdef-0123-456789abcdef@0)");
+        QVERIFY(shrinking.size() > 64);
+        done = false;
+        service.createPostDetailed(channel, shrinking, {fileId}, {}, {}, {},
+            [&](PostCreateService::CreatePostResult result) {
+                ok = !result.localRejection && result.httpStatus == 400;
+                done = true;
+            });
+        QTRY_VERIFY(done);
+        QVERIFY(ok); // The fixture rejects the actual POST; local validation admitted it.
+        QCOMPARE(server.postCreates.size(), 1);
+        QCOMPARE(server.postCreates.last().value("message").toString(),
+            QString(12, QLatin1Char('x')) + QStringLiteral("![a](/api/v4/files/") + fileId + QLatin1Char(')'));
+
+        // A local Send Now rejection cannot consume the attempt or delete the schedule.
+        QVERIFY(backend.getStorage().addOwnChannel(QJsonObject{{"id", channel.id},
+            {"team_id", "schedule-team"}, {"type", "O"}, {"name", "channel"}}));
+        scheduled.insert("user_id", backend.getStorage().loginUser->id);
+        done = false;
+        service.sendScheduledPostNow(scheduled, oversized,
+            [&](bool success, const QString& error) { ok = success; done = !error.isEmpty(); });
+        QVERIFY(done);
+        QVERIFY(!ok);
+        QCOMPARE(server.postCreates.size(), 1);
+        QCOMPARE(server.scheduledDeletes, 1);
+        done = false;
+        service.sendScheduledPostNow(scheduled, QStringLiteral("Short message"),
+            [&](bool success, const QString& error) { ok = success; done = !error.isEmpty(); });
+        QTRY_VERIFY(done);
+        QVERIFY(!ok); // The fake server returns 400, not an uncertain result.
+        QCOMPARE(server.postCreates.size(), 2);
+        QCOMPARE(server.scheduledDeletes, 1);
     }
 
     void postTimePresets()

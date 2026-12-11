@@ -840,7 +840,7 @@ void OutgoingPostCreator::submitComposer(qint64 scheduledAt)
 
 	const QString message = messageText();
     const auto lengthError = PostLengthPolicy::deliveryError(message, maxPostSize());
-    if (!lengthError.isEmpty()) {
+    if (!lengthError.isEmpty() && LocalAttachmentMarkdown::imageReferences(message).isEmpty()) {
         setStatusLabelText(lengthError);
         return;
     }

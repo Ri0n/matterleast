@@ -3064,6 +3064,10 @@ bool MobileController::validateComposerLength(const QString& message, const QStr
             wire.prepend(QuotedReplyFormat::buildFallback(quoted->id, quoted->getDisplayAuthorName(),
                                                          quoted->message, !quoted->files.empty()));
     }
+    // Local image placeholders can be longer than their server URLs.
+    // PostCreateService validates the resolved body after upload.
+    if (!LocalAttachmentMarkdown::imageReferences(wire).isEmpty())
+        return true;
     const auto error = PostLengthPolicy::deliveryError(wire, _account->conversations().maxPostSize());
     if (error.isEmpty())
         return true;
