@@ -60,10 +60,11 @@ public:
                     const bool mentionReceipt = receiptFixture
                         && requestLine.contains("/plugins/mention-read-receipts/api/v1/read-receipts");
                     const bool receiptWrite = (dmReceipt || mentionReceipt) && requestLine.startsWith("POST ");
+                    const bool profileBatch = typingProfileFixture && requestLine.startsWith("POST /api/v4/users/ids ");
                     const bool dialogSubmit = dialogSubmitFixture
                         && requestLine.startsWith("POST /api/v4/actions/dialogs/submit ");
                     if (requestLine.startsWith("POST /api/v4/posts ") || categoryOrderWrite
-                        || directPreferenceWrite || categoryWrite || groupMutation || dialogSubmit || reminderWrite || scheduleWrite || scheduleUpdate || receiptWrite) {
+                        || directPreferenceWrite || categoryWrite || groupMutation || dialogSubmit || reminderWrite || scheduleWrite || scheduleUpdate || receiptWrite || profileBatch) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
                         qint64 contentLength = 0;
                         for (const auto& line : incoming.left(headerEnd).split('\n')) {
@@ -415,6 +416,15 @@ public:
                         // has no avatar image; use a real missing-image response.
                         status = QByteArrayLiteral("404 Not Found");
                         body = QByteArrayLiteral("{}");
+                    } else if (profileBatch) {
+                        const auto ids = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).array();
+                        typingProfileBatches.append(ids);
+                        QJsonArray profiles;
+                        for (const auto& value : ids) {
+                            const auto profile = typingProfiles.value(value.toString());
+                            if (profile.isObject()) profiles.append(profile);
+                        }
+                        body = QJsonDocument(profiles).toJson(QJsonDocument::Compact);
                     } else if (requestLine.startsWith("POST /api/v4/users/status/ids ")) {
                         body = QByteArrayLiteral("[]");
                     } else if (requestLine.startsWith("GET /api/v4/users/")) {
@@ -582,6 +592,9 @@ public:
     int logoutRequests = 0;
     int preferencesRequests = 0;
     int profileRequests = 0;
+    bool typingProfileFixture = false;
+    QJsonObject typingProfiles;
+    QList<QJsonArray> typingProfileBatches;
     QByteArray avatarCacheUserId;
     QByteArray redAvatar, blueAvatar;
     int avatarCacheRequests = 0;
