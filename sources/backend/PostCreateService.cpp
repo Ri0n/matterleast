@@ -486,9 +486,8 @@ void PostCreateService::sendScheduledPostNow(const QJsonObject& post, const QStr
                     ? result.errorText : QObject::tr("Immediate delivery not confirmed. Check the conversation and scheduled messages before retrying."));
                 return;
             }
-            guard->deleteScheduledPost(id, [guard, id, callback](bool deleted, const QString& error) {
+            guard->deleteScheduledPost(id, [guard, callback](bool deleted, const QString& error) {
                 if (!guard) return;
-                if (deleted) guard->scheduledImmediateAttempts_.remove(id);
                 if (callback) callback(true, deleted ? QString()
                     : QObject::tr("Message sent, but the schedule could not be deleted. Cancel it to avoid duplicate delivery. %1").arg(error));
             });
