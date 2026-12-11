@@ -207,8 +207,6 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
             // The filters govern the additional rows.
             const bool attention = entry.requiresAttention()
                 && attentionMuteAllowsEntry(entry.muted, entry.isThread() && !entry.synthetic);
-            if (attention)
-                ++result.attentionCount;
             if (!attention && !includeFollowingInUnread(entry.isThread(), entry.muted, filters))
                 continue;
             if (!attention && entry.isThread() && !account->storage()->getChannelById(entry.channelId))
@@ -230,10 +228,12 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
                         << " thread=" << entry.threadId << " reason=missing-channel";
                 continue;
             }
-            if (attention)
+            if (attention) {
+                ++result.attentionCount;
                 qCDebug(lcSidebarActivityTrace).nospace()
                     << "ACTIVITY_ENTRY account=" << accountId << " channel=" << entry.channelId
                     << " thread=" << entry.threadId;
+            }
             const bool unread = entry.requiresAttention();
             if (unread)
                 ++result.count;
