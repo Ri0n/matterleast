@@ -1155,7 +1155,7 @@ QuickLongList {
             // Diagnostics are not a public hamburger action, even on builds
             // that provide the native probe.
             auto* aboutAction = window->findChild<QObject*>(QStringLiteral("aboutAction"));
-            if (!channelMenu || channelMenu->property("count").toInt() != 8
+            if (!channelMenu || channelMenu->property("count").toInt() != 9
                 || !aboutAction || window->findChild<QObject*>(QStringLiteral("rtcProbeAction"))) {
                 qWarning("Channels smoke: unexpected menu or diagnostic visibility");
                 app.exit(1);
@@ -1163,7 +1163,7 @@ QuickLongList {
             }
             // All public channel menu actions use a consistently sized icon.
             for (const auto* name : {"searchMessagesAction", "newConversationAction",
-                                     "browsePublicChannelsAction", "addTeamAction",
+                                     "newChannelAction", "browsePublicChannelsAction", "addTeamAction",
                                      "userGroupsAction", "applicationSettingsAction",
                                      "aboutAction", "myProfileAction"}) {
                 auto* action = window->findChild<QObject*>(QString::fromLatin1(name));

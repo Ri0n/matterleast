@@ -147,3 +147,5 @@
 - [x] Drafts swipe becomes a reversible view-only removal stack: hide staged rows, undo last, confirm all from header, cancel on leaving, scheduled navigation or application suspend. Fence each key by its revision so a newer remote edit cannot be deleted. Reuse ordinary DraftService only on explicit commit; no per-row confirmation. Quick smoke covers multi-stage, LIFO undo, suspend, account isolation and commit. Personal/Saved behavior unchanged. CI/device verification pending.
 
 - [x] Verify staged draft removal on view hiding/navigation and revision change, including header action visibility. Cancel pending view-only changes when the collection is hidden even if the retained model survives.
+
+- [x] Android channel creation: direct New channel header-menu entry reuses the public-directory form; automatically select the only connected account/team in either browse or create mode, retain an explicit account-qualified choice for multiple teams. Menu icon smoke updated. CI and physical-device acceptance pending.

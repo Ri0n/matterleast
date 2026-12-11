@@ -579,10 +579,16 @@ ApplicationWindow {
                         onTriggered: if (window.channelActionsVisible) userPickerPopup.showConversations()
                     }
                     HeaderActionItem {
+                        objectName: "newChannelAction"
+                        text: qsTr("New channel")
+                        icon.source: "qrc:/sidebar-icons/add.svg"
+                        onTriggered: if (window.channelActionsVisible) directoryPopup.chooseTeam(true)
+                    }
+                    HeaderActionItem {
                         objectName: "browsePublicChannelsAction"
                         text: qsTr("Browse public channels")
                         icon.source: "qrc:/sidebar-icons/menu-folder.svg"
-                        onTriggered: if (window.channelActionsVisible) directoryPopup.chooseTeam()
+                        onTriggered: if (window.channelActionsVisible) directoryPopup.chooseTeam(false)
                     }
                     HeaderActionItem {
                         objectName: "addTeamAction"
