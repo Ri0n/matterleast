@@ -124,7 +124,7 @@ CallsWindow::CallsWindow(MuteHandler mute, EndHandler end,
     callTitle_->setWordWrap(true);
     QFont titleFont = callTitle_->font();
     titleFont.setBold(true);
-    if (titleFont.pointSize() > 0) titleFont.setPointSize(titleFont.pointSize() + 2);
+    if (titleFont.pointSize() > 0) titleFont.setPointSize(titleFont.pointSize() + 5);
     callTitle_->setFont(titleFont);
     callSubtitle_ = new QLabel(this);
     callSubtitle_->setObjectName(QStringLiteral("callsHeaderSubtitle"));
@@ -167,12 +167,27 @@ CallsWindow::CallsWindow(MuteHandler mute, EndHandler end,
     participantsScroll_->viewport()->installEventFilter(this);
     stageLayout->addWidget(participantsScroll_, 1);
 
-    placeholder_ = new QLabel(stage);
+    resultPanel_ = new QWidget(stage);
+    auto* resultLayout = new QVBoxLayout(resultPanel_);
+    resultLayout->setContentsMargins(0, 0, 0, 0);
+    resultLayout->setSpacing(16);
+    resultLayout->addStretch(1);
+    placeholder_ = new QLabel(resultPanel_);
     placeholder_->setObjectName(QStringLiteral("callsPlaceholder"));
     placeholder_->setAlignment(Qt::AlignCenter);
     placeholder_->setWordWrap(true);
     placeholder_->setTextFormat(Qt::PlainText);
-    stageLayout->addWidget(placeholder_, 1);
+    QFont resultFont = placeholder_->font();
+    if (resultFont.pointSize() > 0) resultFont.setPointSize(resultFont.pointSize() + 4);
+    placeholder_->setFont(resultFont);
+    resultLayout->addWidget(placeholder_);
+    retryButton_ = new QPushButton(tr("Call again"), resultPanel_);
+    retryButton_->setObjectName(QStringLiteral("callsRetry"));
+    retryButton_->setMinimumSize(150, 44);
+    connect(retryButton_, &QPushButton::clicked, this, [this] { if (retry_) retry_(); });
+    resultLayout->addWidget(retryButton_, 0, Qt::AlignHCenter);
+    resultLayout->addStretch(1);
+    stageLayout->addWidget(resultPanel_, 1);
     layout->addWidget(stage, 1);
 
     // Psi-like one-row controls. Disabled camera controls explain missing
@@ -673,19 +688,28 @@ void CallsWindow::updateHeader()
     case CallsState::Connecting: status = tr("Connecting…"); break;
     case CallsState::Connected:  status = tr("Audio call connected"); break;
     case CallsState::Leaving:    status = tr("Leaving call…"); break;
-    case CallsState::Failed:     status = tr("Call failed"); break;
+    case CallsState::Failed:     break;
     }
     callSubtitle_->setText(status);
+    callSubtitle_->setVisible(!status.isEmpty());
     const int count = tileOrder_.size();
     participantCount_->setVisible(count > 0 && snapshot_.state == CallsState::Connected);
     participantCount_->setText(count == 1 ? tr("1 participant")
                                           : tr("%1 participants").arg(count));
 }
 
-void CallsWindow::updateSnapshot(const CallsSnapshot& state)
+void CallsWindow::setRetryHandler(RetryHandler retry)
 {
+    retry_ = std::move(retry);
+    updateControls();
+}
+
+void CallsWindow::updateSnapshot(const CallsSnapshot& state, bool declined, bool retryPending)
+{
+    declined_ = declined;
+    retryPending_ = retryPending;
     // A new call in a different conversation must not inherit the old timer.
-    if (state.state == CallsState::Idle
+    if (state.state == CallsState::Idle || state.state == CallsState::Failed
         || (!snapshot_.channelId.isEmpty() && !state.channelId.isEmpty()
             && snapshot_.channelId != state.channelId)) {
         connectedOnce_ = false;
@@ -733,7 +757,7 @@ void CallsWindow::updateSnapshot(const CallsSnapshot& state)
     const bool showingParticipants = state.state == CallsState::Connected
                                      && !tileOrder_.isEmpty();
     participantsScroll_->setVisible(showingParticipants);
-    placeholder_->setVisible(!showingParticipants);
+    resultPanel_->setVisible(!showingParticipants);
     updateControls();
     if (state.state == CallsState::Idle) hide();
 }
@@ -750,6 +774,14 @@ void CallsWindow::updateMicrophoneIcon()
 void CallsWindow::updateControls()
 {
     const bool connected = snapshot_.state == CallsState::Connected;
+    const bool finished = snapshot_.state == CallsState::Failed;
+    microphone_->setVisible(!finished);
+    microphoneDevices_->setVisible(!finished);
+    cameraButton_->setVisible(!finished);
+    cameraDevices_->setVisible(!finished);
+    retryButton_->setVisible(finished && declined_ && bool(retry_));
+    retryButton_->setEnabled(!retryPending_);
+    retryButton_->setText(retryPending_ ? tr("Checking…") : tr("Call again"));
     {
         const QSignalBlocker guard(microphone_);
         microphone_->setChecked(connected && !snapshot_.microphoneMuted);

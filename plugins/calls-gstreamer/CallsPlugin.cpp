@@ -114,7 +114,7 @@ public:
             || !callsHost()->authenticated(selectedAccountId) || !threadRootId.isEmpty()) {
             return {};
         }
-        const bool active = snapshot().state != CallsState::Idle;
+        const bool active = !MatterLeast::PluginApi::canStartCall(snapshot().state);
         if (active && (selectedAccountId != snapshot().accountId
                        || conversationId != snapshot().channelId)) return {};
         return {{
@@ -163,7 +163,11 @@ private:
                 [this](const QString& id) {
                     setVideoInputDevice(id);
                 });
-            connect(this, &CallsSession::snapshotChanged, window_.get(), &CallsWindow::updateSnapshot);
+            window_->setRetryHandler([this] { retryDeclinedCall(); });
+            connect(this, &CallsSession::snapshotChanged, window_.get(),
+                    [this](const auto& state) {
+                window_->updateSnapshot(state, declined(), retryPending());
+            });
             connect(this, &CallsSession::devicesChanged, window_.get(),
                     [this](const auto& devices, const QString& microphone, const QString& camera) {
                 window_->setMicrophoneDevices(devices, microphone);

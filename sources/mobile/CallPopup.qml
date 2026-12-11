@@ -18,6 +18,7 @@ Popup {
     property BackLayer backLayer: BackLayer { surface: popup }
     background: Rectangle { color: MobileTheme.windowBackground }
     property int elapsed: 0
+    readonly property bool finished: !!calls && calls.finished === true
     function updateElapsed() {
         elapsed = calls ? calls.elapsedSeconds() : 0
     }
@@ -54,8 +55,11 @@ Popup {
                 icon.source: Qt.resolvedUrl("icons/down.svg")
                 icon.width: 24
                 icon.height: 24
-                Accessible.name: qsTr("Minimize call")
-                onClicked: popup.close()
+                Accessible.name: popup.finished ? qsTr("Close") : qsTr("Minimize call")
+                onClicked: {
+                    if (popup.finished) popup.calls.leave()
+                    popup.close()
+                }
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -63,7 +67,7 @@ Popup {
                 Label {
                     Layout.fillWidth: true
                     text: popup.calls && popup.calls.title.length ? popup.calls.title : qsTr("Audio call")
-                    font.pixelSize: 20
+                    font.pixelSize: 28
                     font.bold: true
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
@@ -73,6 +77,7 @@ Popup {
                     text: !popup.calls ? "" : popup.calls.connected
                         ? popup.duration() + " · " + qsTr("%n participant(s)", "", popup.calls.count)
                         : popup.calls.status
+                    visible: !popup.finished
                     color: MobileTheme.secondaryText
                     horizontalAlignment: Text.AlignHCenter
                 }
@@ -81,11 +86,40 @@ Popup {
         }
         Label {
             Layout.fillWidth: true
-            visible: !!popup.calls && popup.calls.error.length > 0
+            visible: !!popup.calls && !popup.finished && popup.calls.error.length > 0
             text: popup.calls ? popup.calls.error : ""
             wrapMode: Text.Wrap
             horizontalAlignment: Text.AlignHCenter
             color: "#ef9a9a"
+        }
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: popup.finished
+            ColumnLayout {
+                anchors.centerIn: parent
+                width: Math.min(parent.width, 360)
+                spacing: 22
+                Label {
+                    Layout.fillWidth: true
+                    text: popup.calls && popup.calls.error.length ? popup.calls.error : qsTr("Call finished")
+                    font.pixelSize: 24
+                    font.bold: true
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                }
+                Button {
+                    objectName: "callAgainButton"
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.minimumWidth: 168
+                    Layout.minimumHeight: 48
+                    visible: !!popup.calls && popup.calls.declined === true
+                    enabled: visible && !popup.calls.retrying
+                    text: popup.calls && popup.calls.retrying ? qsTr("Checking…") : qsTr("Call again")
+                    icon.source: "qrc:/sidebar-icons/call-start.svg"
+                    onClicked: popup.calls.callAgain()
+                }
+            }
         }
         Item {
             Layout.fillWidth: true
@@ -102,7 +136,7 @@ Popup {
         }
         Flickable {
             id: participants
-            visible: !popup.calls || !popup.calls.incoming
+            visible: !popup.finished && (!popup.calls || !popup.calls.incoming)
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true

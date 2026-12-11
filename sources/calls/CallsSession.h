@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QHash>
+#include <QDeadlineTimer>
 #include <QSet>
 #include <QString>
 #include <QJsonObject>
@@ -33,6 +34,9 @@ public:
     bool startCall(const QString& accountId, const QString& channelId) override;
     bool joinCall(const QString& accountId, const QString& channelId) override;
     bool leaveCall() override;
+    bool declined() const { return declined_; }
+    bool retryPending() const { return retryPending_; }
+    bool retryDeclinedCall();
     bool setMicrophoneMuted(bool muted) override;
     void onServerEvent(const QString& accountId, const QString& name,
                        const QJsonObject& data, const QJsonObject& broadcast) override;
@@ -66,7 +70,11 @@ protected:
 
 private:
     void beginMedia();
+    void sendJoin(quint64 generation);
     void fail(const QString& error);
+    void finishCall(const QString& serverOutcome = {});
+    bool applyTerminalPost(const QJsonObject& post);
+    void reconcileTerminalPost();
     void changed();
 
     CallsMediaFactory factory_;
@@ -85,6 +93,13 @@ private:
     bool cameraPending_ = false;
     QString originalConnectionId_;
     QString previousConnectionId_;
+    QString callPostId_;
+    bool terminalPostRequestPending_ = false;
+    bool declined_ = false;
+    bool retryPending_ = false;
+    bool joinSent_ = false;
+    // One retirement deadline per account; never blocks a new connection ID.
+    QHash<QString, QPair<QString, QDeadlineTimer>> retiringConnections_;
     quint64 generation_ = 0;
     bool enabled_ = false;
 };

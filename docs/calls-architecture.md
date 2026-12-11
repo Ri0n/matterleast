@@ -62,9 +62,13 @@ The core tracks live DM/GM invitations per account from the authenticated Calls
 WebSocket while a Calls provider is available. Notification and invitation
 identities are scoped to the originating account. The invitation binds one call ID to its
 server-created `custom_calls` post. The chat card and desktop actions use the
-same state. Decline dismisses the invitation for the current user through the
-Calls API. Accept and Decline verify the active call ID before sending
-channel-scoped actions. A server end event or a new call in the channel cancels
+same state. Decline in a DM uses the native Calls `/calls/{channel_id}/decline`
+endpoint (verified in upstream v1.12.5 and v1.12.6, absent in v1.12.3).
+It ends the waiting call on the server; group invitations only use
+`dismiss-notification`. Only HTTP 404 triggers the compatibility fallback,
+after a fresh same-call identity check. Older servers cannot notify the caller
+of a decline via their dismiss endpoint. Accept and Decline verify the active
+call ID before sending channel-scoped actions. A server end event or a new call in the channel cancels
 an in-progress join of the previous invitation. The server takes a channel ID
 for these actions, so the check and the action cannot be atomic.
 
@@ -268,3 +272,70 @@ Maintain the existing CallsSession, single PeerConnection, account-scoped signal
 - Physical retest after MJPEG PAR normalization: maintainer reports correct desktop camera geometry, but Android local preview flickers on consecutive frames. The model already updates only VideoFrame, without a per-frame reset. Replace the painted item with a backend-created scene graph image node: update its texture during synchronization, preserve aspect fit, retain the previous texture until a replacement exists, and emit readyChanged only on null/non-null transitions. No changes to WebView transport or the desktop renderer. Extend Quick smoke with actual item grabs across distinct frames, transparent margins and readiness transitions; physical flicker cannot be established by offscreen smoke alone. CI/device verification pending.
 
 - Replace the intermediate custom scene graph implementation (host pixel-grab smoke failed) with Qt Multimedia VideoOutput and its QVideoSink, as agreed with the maintainer. Qt 6.8 is already the Quick minimum and Multimedia is already required. A nonvisual adapter only converts the current QImage to QVideoFrame and signals readiness on null/non-null transitions; the built-in output owns rendering and aspect fit. No new dependencies, media transport changes or custom texture ownership. Explicit empty frames clear the sink, transient gaps do not. Existing Quick smoke checks actual sink frame replacement, contentRect and readiness/clear transitions rather than pixel grabs on the software/offscreen host. Device flicker still requires Android retest.
+
+### Remote call completion
+
+Upstream Calls v1.12.5+ writes `props.call_status` (`declined`, `no_answer`,
+`ended`, or `canceled_by_caller`) and `end_at` to the exact custom_calls post,
+then publishes channel-scoped `call_end`. The host forwards only terminal
+call-post metadata to the provider. Both native and Android providers use the
+shared CallsSession to match the post ID learned from the authoritative
+call_state, disconnect media immediately, and retain the result until the user
+closes the call window. No plugin ABI layout changes, no polling, and no
+inference of decline from a disconnect. A channel-only call_end (without a
+matching post update) triggers a single generation-fenced GET to check that
+the known call is no longer active; it reports Call ended, not Call declined.
+An exact late post update may refine the terminal status. Terminal sessions
+cannot be resurrected by reconnect or late signaling. The channel-scoped
+GET/action sequence is not atomic; failures other than unsupported route do
+not trigger another mutation.
+
+References: upstream mattermost-plugin-calls v1.12.6 server/api.go,
+server/api_router.go, server/plugin.go and server/dm_timer.go.
+
+Physical Android acceptance of #569 showed a transport failure instead of the
+remote call result. Preserve the creator's call_start identity independently
+of call_state; match terminal post metadata using its own channel_id when the
+broadcast omits it. On exceptional media failure or confirmed channel end,
+perform one generation-fenced GET of the exact known call post, with a bounded
+request timeout. The host accepts only a syntactically valid post ID and
+returns filtered custom_calls metadata, never message bodies. No polling and
+no inference from the media error text. The existing native provider test now
+loses both terminal WS events and requires the HTTP-confirmed outcome. Device
+retest and CI remain pending.
+
+Decline-result UX: both frontends keep a single prominent terminal outcome,
+remove inactive media controls and offer Call again only on confirmed decline.
+The shared session retains a typed decline flag rather than testing translated
+strings. Retry is explicit, generation-fenced, and checks the original
+account/channel for another active call before a new start. The Android
+presentation rechecks microphone permission. Group decline still dismisses
+only the local notification; public channels do not enter DM invitation
+admission. Sound-on-confirmed-decline is tracked in #516, not implemented here.
+Host widget and Quick control tests extended; physical UI and CI pending.
+
+Repeated-call admission: a retained terminal result does not reserve the call
+slot. The shared manager retires it before arming a new expected join, and the
+provider also accepts direct new-call requests from a terminal state. Android
+replaces an old result with the new incoming presentation. Active and Leaving
+sessions still block new admission. Foreground Android ringing uses the native
+incoming-call channel sound and ring stream via RingtoneManager, with a bounded
+lifetime and explicit stops on answer, dismissal, expiry and backgrounding.
+Silent/vibrate, zero volume, blocked/silent channel and DND suppress this local
+player; background notifications retain their existing OS-owned sound. The
+foreground priority-DND policy is deliberately conservative. No extra player
+or custom ringtone asset is needed on Android. Device verification pending.
+
+Rapid redial: upstream Calls v1.12.6 emits channel-only call_end and can defer
+RTC session closure for five seconds; its in-process RTC server closes by
+connection ID. The shared Mattermost WS connection may be reused on redial.
+Treat a channel-only end as a reconciliation trigger, never immediate
+cancellation of a pending invitation/expected join. Match the captured call
+identity after the GET; exact post events remain immediate. The provider
+holds a six-second retirement deadline for the old connection after server
+completion (not for unrelated accounts or a fresh connection), deferring
+only the new join action. Before sending it, ignore old socket events and
+never send leave/reconnect for an unsent join. Deferred actions are fenced by
+session generation. This is a bounded compatibility workaround, not a server
+acknowledgment of RTC teardown. Tests cover the end decision, rapid retry and
+cancel before join. Physical two-client verification still required.

@@ -9,6 +9,10 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Person;
 import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.media.Ringtone;
+import android.os.Handler;
+import android.os.Looper;
 import android.media.RingtoneManager;
 import android.content.Context;
 import android.content.BroadcastReceiver;
@@ -27,6 +31,70 @@ public final class CallNotifications {
     static final String ACTION_OPEN = "io.github.ri0n.matterleast.OPEN_NOTIFICATION";
     private static final int NOTIFICATION_ID = 1;
     private static native void nativeOpened(String token);
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static Ringtone foregroundRingtone;
+    private static final Runnable STOP_FOREGROUND_RING = CallNotifications::stopForegroundRinging;
+
+    private static void stopForegroundRinging() {
+        MAIN.removeCallbacks(STOP_FOREGROUND_RING);
+        if (foregroundRingtone != null) {
+            foregroundRingtone.stop();
+            foregroundRingtone = null;
+        }
+    }
+
+    // Qt owns the live invitation and supplies its remaining lifetime.
+    // Use the incoming-call channel's actual sound and native ring stream,
+    // not a multimedia/music stream. A background notification owns its own
+    // ringtone; Qt sends zero whenever it is no longer in the foreground.
+    public static void setForegroundRinging(Context context, int remainingMs) {
+        Context app = context == null ? null : context.getApplicationContext();
+        MAIN.post(() -> {
+            if (remainingMs <= 0 || app == null) {
+                stopForegroundRinging();
+                return;
+            }
+            ensureChannels(app);
+            NotificationManager notifications = manager(app);
+            AudioManager audio = app.getSystemService(AudioManager.class);
+            NotificationChannel channel = notifications == null ? null
+                    : notifications.getNotificationChannel(CALL_CHANNEL);
+            // Do not try to bypass silent/vibrate or DND. In priority-only
+            // DND the native notification path, not an in-app player, decides
+            // which interruptions are permitted.
+            if (channel == null || channel.getImportance() < NotificationManager.IMPORTANCE_DEFAULT
+                    || channel.getSound() == null || audio == null
+                    || audio.getRingerMode() != AudioManager.RINGER_MODE_NORMAL
+                    || audio.getStreamVolume(AudioManager.STREAM_RING) == 0
+                    || notifications.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_ALL) {
+                stopForegroundRinging();
+                android.util.Log.d("MatterLeast", "Foreground call ring suppressed by sound policy");
+                return;
+            }
+            try {
+                if (foregroundRingtone == null || !foregroundRingtone.isPlaying()) {
+                    stopForegroundRinging();
+                    foregroundRingtone = RingtoneManager.getRingtone(app, channel.getSound());
+                    if (foregroundRingtone == null) {
+                        android.util.Log.w("MatterLeast", "Foreground call ringtone unavailable");
+                        return;
+                    }
+                    foregroundRingtone.setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+                    foregroundRingtone.setLooping(true);
+                    foregroundRingtone.play();
+                    android.util.Log.d("MatterLeast", "Foreground call ringtone started");
+                }
+                MAIN.removeCallbacks(STOP_FOREGROUND_RING);
+                MAIN.postDelayed(STOP_FOREGROUND_RING, Math.min(remainingMs, 30000));
+            } catch (RuntimeException failure) {
+                stopForegroundRinging();
+                android.util.Log.w("MatterLeast", "Foreground call ringtone failed: "
+                        + failure.getClass().getSimpleName());
+            }
+        });
+    }
 
     static void dispatchNotificationAction(String token) {
         try {

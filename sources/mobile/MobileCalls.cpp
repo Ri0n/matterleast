@@ -10,7 +10,6 @@
 #include <QJniObject>
 #include <QDateTime>
 #include <QPermissions>
-#include <QSoundEffect>
 #include <QUrl>
 
 namespace Mattermost {
@@ -94,6 +93,15 @@ MobileCalls::MobileCalls(PluginManager& manager, CallsSession& session)
     refresh();
 }
 
+MobileCalls::~MobileCalls()
+{
+    // The native player belongs to the live foreground presentation, not
+    // to the activity or the media session.
+    QJniObject::callStaticMethod<void>(
+        "io/github/ri0n/matterleast/CallNotifications", "setForegroundRinging",
+        "(Landroid/content/Context;I)V", QNativeInterface::QAndroidApplication::context().object(), jint(0));
+}
+
 void MobileCalls::bindNotifications(AccountNotifications& notifications)
 {
     Q_ASSERT(!notifications_);
@@ -106,7 +114,11 @@ void MobileCalls::bindNotifications(AccountNotifications& notifications)
     });
     connect(&notifications, &AccountNotifications::notificationRequested, this,
         [this](const QString&, const QString& caller, const NotificationTarget& target, bool) {
-        if (target.callId.isEmpty() || !target.isValid() || active() || pending_ || incoming()) return;
+        if (target.callId.isEmpty() || !target.isValid() || incoming()
+            || (active() && !finished()) || (pending_ && !finished())) return;
+        // A fresh invitation supersedes a completed call screen and any
+        // in-flight retry of it. Do not require the user to press Close.
+        if (finished()) leave();
         incoming_ = target;
         ringing_ = true;
         incomingCaller_ = caller;
@@ -154,20 +166,15 @@ void MobileCalls::publishBackgroundInvitation()
 
 void MobileCalls::updateRingtone()
 {
-    const bool play = incoming() && ringing_ && !answering_
-        && QDateTime::currentMSecsSinceEpoch() < ringDeadlineMs_
+    const auto remaining = ringDeadlineMs_ - QDateTime::currentMSecsSinceEpoch();
+    const bool play = incoming() && ringing_ && !answering_ && remaining > 0
         && qGuiApp->applicationState() == Qt::ApplicationActive;
-    if (!play) {
-        if (ringtone_) ringtone_->stop();
-        return;
-    }
-    if (!ringtone_) {
-        ringtone_ = new QSoundEffect(this);
-        ringtone_->setVolume(0.45f);
-        ringtone_->setLoopCount(QSoundEffect::Infinite);
-        ringtone_->setSource(QUrl(QStringLiteral("qrc:/sounds/incoming-call.wav")));
-    }
-    if (!ringtone_->isPlaying()) ringtone_->play();
+    // The background path is already owned by Android's call notification.
+    // In foreground use the same configured channel ringtone and ring stream.
+    QJniObject::callStaticMethod<void>(
+        "io/github/ri0n/matterleast/CallNotifications", "setForegroundRinging",
+        "(Landroid/content/Context;I)V", QNativeInterface::QAndroidApplication::context().object(),
+        jint(play ? qMin<qint64>(remaining, AccountNotifications::RingingDurationMs) : 0));
 }
 
 void MobileCalls::clearIncoming()
@@ -187,7 +194,7 @@ void MobileCalls::clearIncoming()
 
 void MobileCalls::answerIncoming(bool accept)
 {
-    if (!incoming() || !notifications_ || active()) return;
+    if (!incoming() || !notifications_ || (active() && !finished())) return;
     const auto target = incoming_;
     if (!accept) {
         notifications_->answerIncomingCall(target, false);
@@ -257,6 +264,44 @@ QHash<int, QByteArray> MobileCalls::roleNames() const
 
 bool MobileCalls::active() const { return snapshot_.state != CallsState::Idle; }
 bool MobileCalls::connected() const { return snapshot_.state == CallsState::Connected; }
+bool MobileCalls::finished() const { return snapshot_.state == CallsState::Failed; }
+bool MobileCalls::declined() const { return finished() && session_ && session_->declined(); }
+bool MobileCalls::retrying() const { return pending_ || (session_ && session_->retryPending()); }
+
+void MobileCalls::callAgain()
+{
+    if (!declined() || retrying() || incoming()
+        || qGuiApp->applicationState() != Qt::ApplicationActive) return;
+    localError_.clear();
+    QMicrophonePermission permission;
+    if (qGuiApp->checkPermission(permission) == Qt::PermissionStatus::Granted) {
+        if (!session_->retryDeclinedCall()) {
+            localError_ = tr("Could not start another call. Check the server connection.");
+            emit changed();
+        }
+        return;
+    }
+    const auto generation = ++requestGeneration_;
+    const auto callId = snapshot_.callId;
+    pending_ = true;
+    emit changed();
+    qGuiApp->requestPermission(permission, this, [this, generation, callId](const QPermission& result) {
+        if (generation != requestGeneration_) return;
+        pending_ = false;
+        if (!declined() || snapshot_.callId != callId || incoming()
+            || qGuiApp->applicationState() != Qt::ApplicationActive) {
+            emit changed();
+            return;
+        }
+        if (result.status() == Qt::PermissionStatus::Granted) {
+            if (!session_->retryDeclinedCall())
+                localError_ = tr("Could not start another call. Check the server connection.");
+        } else {
+            localError_ = tr("Microphone permission was denied. Allow it in Android app settings.");
+        }
+        emit changed();
+    });
+}
 
 QString MobileCalls::status() const
 {
@@ -266,7 +311,7 @@ QString MobileCalls::status() const
     case CallsState::Connecting: return tr("Connecting…");
     case CallsState::Connected: return tr("Connected");
     case CallsState::Leaving: return tr("Leaving…");
-    case CallsState::Failed: return tr("Call failed");
+    case CallsState::Failed: return snapshot_.errorMessage.isEmpty() ? tr("Call finished") : QString();
     default: return {};
     }
 }
@@ -335,6 +380,8 @@ void MobileCalls::updatePresentation()
 void MobileCalls::refresh()
 {
     const auto next = manager_.callsSnapshot();
+    if (next.state == CallsState::Failed || next.state == CallsState::Leaving)
+        elapsed_.invalidate();
     if (next.state == CallsState::Idle) {
         elapsed_.invalidate();
         cameraAvailable_ = cameraEnabled_ = cameraBusy_ = false;
@@ -377,7 +424,7 @@ void MobileCalls::refresh()
 QString MobileCalls::cardAction(const QString& account, const QString& channel,
                                 const QString& post, bool ended) const
 {
-    if (pending_ || active()) return {};
+    if (pending_ || (active() && !finished())) return {};
     const auto action = manager_.callCardAction(account, channel, post, ended);
     if (incoming()) {
         auto* source = qobject_cast<Backend*>(incoming_.accountSession.data());
@@ -390,7 +437,7 @@ QString MobileCalls::cardAction(const QString& account, const QString& channel,
 void MobileCalls::activateCard(const QString& account, const QString& channel,
                                const QString& title, const QString& post, const QString& action)
 {
-    if (post.isEmpty() || pending_ || active()) return;
+    if (post.isEmpty() || pending_ || (active() && !finished())) return;
     if (action == QLatin1String("decline")) {
         if (cardAction(account, channel, post, false) != QLatin1String("accept")) return;
         manager_.activateCallCard(account, channel, post, action, this);
@@ -413,11 +460,12 @@ void MobileCalls::join(const QString& account, const QString& channel, const QSt
 void MobileCalls::requestJoin(const QString& account, const QString& channel, const QString& title,
                               const QString& post, const QString& action)
 {
-    if (active() || pending_ || incoming()) {
+    if ((active() && !finished()) || pending_ || incoming()) {
         emit showRequested();
         return;
     }
     if (account.isEmpty() || channel.isEmpty()) return;
+    if (finished()) leave();
     requestedAccount_ = account;
     requestedChannel_ = channel;
     title_ = title;

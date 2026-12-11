@@ -3,14 +3,21 @@
 
 #include <utility>
 #include <QDebug>
+#include <QLoggingCategory>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QTimer>
 
 #include "plugins/api/CallsHostInterface.h"
 
 namespace {
+Q_LOGGING_CATEGORY(callsLifecycleLog, "mattermost.calls.lifecycle")
 constexpr auto CallsPrefix = "custom_com.mattermost.calls_";
 constexpr auto CallsHttpRoot = "plugins/com.mattermost.calls/";
+// Calls 1.12.x defers RTC CloseSession(connID) for five seconds after
+// publishing call_end. On the shared Mattermost socket this ID is reused.
+// Allow the upstream grace period plus a small scheduling margin.
+constexpr int RetiredConnectionGraceMs = 6000;
 }
 
 CallsSession::CallsSession(CallsMediaFactory factory, QObject* parent)
@@ -53,9 +60,13 @@ bool CallsSession::joinCall(const QString& accountId, const QString& channelId)
     using MatterLeast::PluginApi::CallsState;
     if (!enabled_ || accountId.isEmpty() || !host_->authenticated(accountId)
         || host_->connectionId(accountId).isEmpty()
-        || channelId.isEmpty() || snapshot_.state != CallsState::Idle) {
+        || channelId.isEmpty() || !MatterLeast::PluginApi::canStartCall(snapshot_.state)) {
         return false;
     }
+
+    // Also support direct provider/menu calls. Invalidate callbacks from the
+    // previous result, including a pending Call again availability request.
+    if (snapshot_.state == CallsState::Failed) finishCall();
 
     const QString unavailable = factory_.checkRuntime();
     if (!unavailable.isEmpty()) {
@@ -74,6 +85,9 @@ bool CallsSession::joinCall(const QString& accountId, const QString& channelId)
     }
 
     const quint64 generation = ++generation_;
+    callPostId_.clear();
+    terminalPostRequestPending_ = false;
+    declined_ = retryPending_ = joinSent_ = false;
     snapshot_ = {};
     snapshot_.state = CallsState::Connecting;
     snapshot_.accountId = accountId;
@@ -124,12 +138,40 @@ bool CallsSession::joinCall(const QString& accountId, const QString& channelId)
             videoUnavailableReason_ = tr("Preparing camera media…");
         }
         emit cameraAvailableChanged(false, videoUnavailableReason_);
-        if (!host_->sendAction(snapshot_.accountId, QLatin1String(CallsPrefix) + QStringLiteral("join"),
-                               {{QStringLiteral("channelID"), snapshot_.channelId}})) {
-            fail(QStringLiteral("Could not send Mattermost Calls join request"));
-        }
+        sendJoin(generation);
     });
     return true;
+}
+
+void CallsSession::sendJoin(quint64 generation)
+{
+    using MatterLeast::PluginApi::CallsState;
+    if (generation != generation_ || !enabled_ || joinSent_
+        || snapshot_.state != CallsState::Connecting) return;
+    const auto account = snapshot_.accountId;
+    const auto connection = host_->connectionId(account);
+    if (!host_->authenticated(account) || connection.isEmpty()) {
+        fail(tr("Account is not connected"));
+        return;
+    }
+    auto retired = retiringConnections_.find(account);
+    if (retired != retiringConnections_.end()) {
+        if (retired->first == connection && !retired->second.hasExpired()) {
+            const auto delay = retired->second.remainingTime();
+            qCDebug(callsLifecycleLog) << "CALL_JOIN_DEFERRED remainingMs=" << delay;
+            QTimer::singleShot(int(qMax<qint64>(1, delay)), this,
+                               [this, generation] { sendJoin(generation); });
+            return;
+        }
+        retiringConnections_.erase(retired);
+    }
+    originalConnectionId_ = connection;
+    joinSent_ = true;
+    if (!host_->sendAction(account, QLatin1String(CallsPrefix) + QStringLiteral("join"),
+                           {{QStringLiteral("channelID"), snapshot_.channelId}})) {
+        joinSent_ = false;
+        fail(tr("Could not send Mattermost Calls join request"));
+    }
 }
 
 bool CallsSession::leaveCall()
@@ -137,14 +179,90 @@ bool CallsSession::leaveCall()
     using MatterLeast::PluginApi::CallsState;
     if (!enabled_ || snapshot_.state == CallsState::Idle) return false;
 
+    finishCall();
+    return true;
+}
+
+bool CallsSession::retryDeclinedCall()
+{
+    using MatterLeast::PluginApi::CallsState;
+    if (!enabled_ || !declined_ || retryPending_ || snapshot_.state != CallsState::Failed
+        || !host_->authenticated(snapshot_.accountId)) return false;
+    const auto account = snapshot_.accountId;
+    const auto channel = snapshot_.channelId;
+    const auto generation = generation_;
+    retryPending_ = true;
+    changed();
+    // Native decline is DM-only. The same account/channel must still be
+    // available and idle on the server; do not silently join a replacement.
+    host_->request(account, QStringLiteral("GET"),
+        QLatin1String(CallsHttpRoot) + channel, {}, this,
+        [this, account, channel, generation](int status, const QJsonObject& response) {
+        if (generation != generation_ || !retryPending_) return;
+        retryPending_ = false;
+        if (snapshot_.state != CallsState::Failed || !declined_) {
+            changed();
+            return;
+        }
+        if (status < 200 || status >= 300) {
+            snapshot_.errorMessage = tr("Could not check call availability");
+            changed();
+            return;
+        }
+        if (!response.value(QStringLiteral("call")).toObject()
+                 .value(QStringLiteral("id")).toString().isEmpty()) {
+            snapshot_.errorMessage = tr("Another call is already active");
+            changed();
+            return;
+        }
+        if (!host_->authenticated(account)) {
+            snapshot_.errorMessage = tr("Account is not connected");
+            changed();
+            return;
+        }
+        leaveCall();
+        startCall(account, channel);
+    });
+    return true;
+}
+
+void CallsSession::finishCall(const QString& serverOutcome)
+{
+    using MatterLeast::PluginApi::CallsState;
+    const auto accountId = snapshot_.accountId;
+    const auto channelId = snapshot_.channelId;
+    const auto callId = snapshot_.callId;
     ++generation_;
+    terminalPostRequestPending_ = false;
+    retryPending_ = false;
+    if (serverOutcome.isEmpty()) declined_ = false;
     snapshot_.state = CallsState::Leaving;
     changed();
-    // The Calls WS protocol has no leave acknowledgement. Always clean
-    // up locally, even when the backend connection is already offline.
-    host_->sendAction(snapshot_.accountId, QLatin1String(CallsPrefix) + QStringLiteral("leave"), {});
-    engine_.reset(); // Stop the platform media engine and its callbacks.
+    // The server expects the client to disconnect after call_end. Close the
+    // media once, but keep a terminal result visible until the user closes it.
+    if (joinSent_ && !originalConnectionId_.isEmpty()) {
+        if (!serverOutcome.isEmpty()) {
+            // A deferred upstream close is still possible even after our
+            // own leave succeeds. Do not reuse this RTC session ID yet.
+            retiringConnections_.insert(accountId,
+                qMakePair(originalConnectionId_, QDeadlineTimer(RetiredConnectionGraceMs, Qt::PreciseTimer)));
+        }
+        host_->sendAction(accountId, QLatin1String(CallsPrefix) + QStringLiteral("leave"), {});
+    }
+    joinSent_ = false;
+    engine_.reset();
     snapshot_ = {};
+    if (!serverOutcome.isEmpty()) {
+        // Reuse the existing terminal-result presentation (no plugin ABI
+        // change). In particular this is not a transport/media failure.
+        snapshot_.state = CallsState::Failed;
+        snapshot_.accountId = accountId;
+        snapshot_.channelId = channelId;
+        snapshot_.callId = callId;
+        snapshot_.errorMessage = serverOutcome;
+    } else {
+        callPostId_.clear();
+    }
     iceConfig_ = {};
     videoAvailable_ = false;
     videoUnavailableReason_.clear();
@@ -157,8 +275,8 @@ bool CallsSession::leaveCall()
     emit cameraStateChanged(false);
     emit cameraAvailableChanged(false, tr("No active call"));
     originalConnectionId_.clear();
+    previousConnectionId_.clear();
     changed();
-    return true;
 }
 
 bool CallsSession::setMicrophoneMuted(bool muted)
@@ -190,10 +308,22 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
 {
     using MatterLeast::PluginApi::CallsState;
     if (!enabled_ || snapshot_.accountId != accountId
-        || snapshot_.state == CallsState::Idle
-        || !name.startsWith(QLatin1String(CallsPrefix))) {
+        || snapshot_.state == CallsState::Idle || snapshot_.state == CallsState::Leaving) {
         return;
     }
+
+    if (name == QLatin1String("post_edited")) {
+        auto post = QJsonDocument::fromJson(
+            data.value(QStringLiteral("post")).toString().toUtf8()).object();
+        if (post.value(QStringLiteral("channel_id")).toString().isEmpty())
+            post.insert(QStringLiteral("channel_id"), broadcast.value(QStringLiteral("channel_id")));
+        applyTerminalPost(post);
+        return;
+    }
+    // While waiting to send a new join, socket events can only belong to
+    // the preceding session. Do not create media or adopt its call identity.
+    if (!joinSent_ || snapshot_.state == CallsState::Failed || !name.startsWith(QLatin1String(CallsPrefix)))
+        return;
     const QString channel = data.value(QStringLiteral("channelID")).toString();
     const QString broadcastChannel =
         broadcast.value(QStringLiteral("channel_id")).toString();
@@ -205,6 +335,51 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
     const bool isOurChannel = channel == snapshot_.channelId
         || broadcastChannel == snapshot_.channelId
         || data.value(QStringLiteral("channel_id")).toString() == snapshot_.channelId;
+
+    // The creator's call_start may arrive before call_state. Preserve
+    // its identity even if the state snapshot is delayed or omitted.
+    if (name == QLatin1String("custom_com.mattermost.calls_call_start")) {
+        const auto id = data.value(QStringLiteral("id")).toString();
+        const auto postId = data.value(QStringLiteral("post_id")).toString();
+        if (isOurChannel && snapshot_.callId.isEmpty() && !id.isEmpty()
+            && !postId.isEmpty()
+            && data.value(QStringLiteral("owner_id")).toString() == host_->localUserId(accountId)) {
+            snapshot_.callId = id;
+            callPostId_ = postId;
+            qCDebug(callsLifecycleLog) << "CALL_IDENTITY source=call_start";
+            changed();
+        }
+        return;
+    }
+
+    // call_end has no session_id and must be handled before participant
+    // events. Do not claim a decline without the exact call post status.
+    if (name == QLatin1String("custom_com.mattermost.calls_call_end")) {
+        if (isOurChannel && !snapshot_.callId.isEmpty()) {
+            // On servers that only supply the channel, reconcile the current
+            // call ID once. A delayed end for an older call must not close a
+            // newer one in the same DM.
+            const auto generation = generation_;
+            const auto callId = snapshot_.callId;
+            host_->request(accountId, QStringLiteral("GET"),
+                QLatin1String(CallsHttpRoot) + snapshot_.channelId, {}, this,
+                [this, generation, callId](int status, const QJsonObject& response) {
+                if (generation != generation_ || snapshot_.callId != callId
+                    || (snapshot_.state != CallsState::Connecting
+                        && snapshot_.state != CallsState::Connected)) return;
+                if (status < 200 || status >= 300) {
+                    reconcileTerminalPost();
+                    return;
+                }
+                if (response.value(QStringLiteral("call")).toObject()
+                           .value(QStringLiteral("id")).toString() == callId)
+                    return;
+                finishCall(tr("Call ended"));
+                reconcileTerminalPost();
+            });
+        }
+        return;
+    }
 
     if (name == QLatin1String("custom_com.mattermost.calls_error")
         && isOurSession) {
@@ -284,7 +459,11 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
                 participants.append(participant);
             }
         }
+        if (snapshot_.callId != id) callPostId_.clear();
         snapshot_.callId = id;
+        const QString postId = call.value(QStringLiteral("post_id")).toString();
+        if (!postId.isEmpty()) callPostId_ = postId;
+        qCDebug(callsLifecycleLog) << "CALL_IDENTITY source=call_state postKnown=" << !callPostId_.isEmpty();
         snapshot_.participants = std::move(participants);
         QSet<QString> sessionsPresent;
         for (const auto& participant : snapshot_.participants)
@@ -453,7 +632,14 @@ void CallsSession::onConnectionChanged(const QString& accountId, bool connected)
 {
     using MatterLeast::PluginApi::CallsState;
     if (!enabled_ || snapshot_.accountId != accountId
-        || snapshot_.state == CallsState::Idle) return;
+        || (snapshot_.state != CallsState::Connecting
+            && snapshot_.state != CallsState::Connected)) return;
+    if (!joinSent_) {
+        // No server-side session exists yet; reconnect must never address
+        // the retired session. The generation fence cancels deferred join.
+        if (!connected) fail(tr("Connection lost before joining the call"));
+        return;
+    }
     if (!connected) {
         // Preserve media/session state until the app's established
         // WebSocket attempts its normal reconnect.
@@ -579,21 +765,78 @@ void CallsSession::beginMedia()
     emit cameraAvailableChanged(false, videoUnavailableReason_);
 }
 
+bool CallsSession::applyTerminalPost(const QJsonObject& post)
+{
+    using MatterLeast::PluginApi::CallsState;
+    if (callPostId_.isEmpty()
+        || post.value(QStringLiteral("type")).toString() != QLatin1String("custom_calls")
+        || post.value(QStringLiteral("id")).toString() != callPostId_
+        || post.value(QStringLiteral("channel_id")).toString() != snapshot_.channelId)
+        return false;
+    const auto props = post.value(QStringLiteral("props")).toObject();
+    if (props.value(QStringLiteral("end_at")).toVariant().toLongLong() <= 0)
+        return false;
+
+    const auto status = props.value(QStringLiteral("call_status")).toString();
+    declined_ = status == QLatin1String("declined");
+    const QString outcome = status == QLatin1String("declined") ? tr("Call declined")
+        : status == QLatin1String("no_answer") ? tr("No answer")
+        : tr("Call ended");
+    const bool knownStatus = status == QLatin1String("declined") || status == QLatin1String("no_answer")
+        || status == QLatin1String("ended") || status == QLatin1String("canceled_by_caller");
+    qCDebug(callsLifecycleLog) << "CALL_TERMINAL_POST status="
+                             << (knownStatus ? status : QStringLiteral("unknown"));
+    if (snapshot_.state == CallsState::Failed && originalConnectionId_.isEmpty()) {
+        if (snapshot_.errorMessage != outcome) {
+            snapshot_.errorMessage = outcome;
+            changed();
+        }
+    } else {
+        finishCall(outcome);
+    }
+    return true;
+}
+
+void CallsSession::reconcileTerminalPost()
+{
+    using MatterLeast::PluginApi::CallsState;
+    if (callPostId_.isEmpty() || terminalPostRequestPending_
+        || snapshot_.state == CallsState::Idle || snapshot_.state == CallsState::Leaving)
+        return;
+    terminalPostRequestPending_ = true;
+    const auto generation = generation_;
+    const auto postId = callPostId_;
+    // Exactly one bounded read on an exceptional completion path. Never
+    // classify a media failure as declined unless the server confirms it.
+    host_->request(snapshot_.accountId, QStringLiteral("GET"),
+        QStringLiteral("api/v4/posts/") + postId, {}, this,
+        [this, generation, postId](int status, const QJsonObject& response) {
+        if (generation != generation_) return;
+        terminalPostRequestPending_ = false;
+        if (postId != callPostId_) return;
+        const bool confirmed = status >= 200 && status < 300 && applyTerminalPost(response);
+        qCDebug(callsLifecycleLog) << "CALL_TERMINAL_GET HTTP=" << status
+                                 << "confirmed=" << confirmed;
+    });
+}
+
 void CallsSession::fail(const QString& error)
 {
-    snapshot_.state = MatterLeast::PluginApi::CallsState::Failed;
+    using MatterLeast::PluginApi::CallsState;
+    if (snapshot_.state != CallsState::Connecting && snapshot_.state != CallsState::Connected)
+        return;
+    snapshot_.state = CallsState::Failed;
     snapshot_.errorMessage = error;
     qWarning() << "MatterLeast Calls:" << error;
     // Media failures can arrive from inside an engine callback. Defer
-    // destruction until it returns; fence against a newer call generation.
-    if (engine_) {
-        const auto generation = generation_;
-        QMetaObject::invokeMethod(this, [this, generation] {
-            if (generation == generation_
-                && snapshot_.state == MatterLeast::PluginApi::CallsState::Failed)
-                engine_.reset();
-        }, Qt::QueuedConnection);
-    }
+    // destruction and recovery until it returns; fence newer calls.
+    const auto generation = generation_;
+    QMetaObject::invokeMethod(this, [this, generation] {
+        if (generation != generation_
+            || snapshot_.state != MatterLeast::PluginApi::CallsState::Failed) return;
+        engine_.reset();
+        reconcileTerminalPost();
+    }, Qt::QueuedConnection);
     changed();
 }
 

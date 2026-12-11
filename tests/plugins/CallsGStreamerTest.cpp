@@ -59,6 +59,17 @@ public:
     {
         lastRequestMethod = method;
         lastRequestPath = path;
+        if (method == QLatin1String("GET") && path.startsWith(QLatin1String("api/v4/posts/"))) {
+            ++terminalRequests;
+            QTimer::singleShot(0, context, [this, callback] { callback(200, terminalPost); });
+            return;
+        }
+        if (method == QLatin1String("GET")
+            && path == QLatin1String("plugins/com.mattermost.calls/channel-A")) {
+            ++retryRequests;
+            QTimer::singleShot(0, context, [this, callback] { callback(200, retryResponse); });
+            return;
+        }
         ++configRequests;
         const bool valid = method == QLatin1String("GET")
             && path == QLatin1String("plugins/com.mattermost.calls/config");
@@ -97,6 +108,10 @@ public:
     bool signedIn = true;
     bool enableVideo = true;
     int configStatus = 200;
+    int retryRequests = 0;
+    QJsonObject retryResponse;
+    int terminalRequests = 0;
+    QJsonObject terminalPost;
     int configRequests = 0;
     int configReplies = 0;
     int changed = 0;
@@ -195,6 +210,14 @@ private slots:
 
         // Official Calls sends a full state snapshot after join. A late
         // participant did not receive the existing peers' earlier joins.
+        // A creator's call_start supplies the post identity even if a
+        // subsequent state snapshot does not contain post_id.
+        provider->onServerEvent(QStringLiteral("account-A"),
+            QStringLiteral("custom_com.mattermost.calls_call_start"),
+            {{QStringLiteral("id"), QStringLiteral("call-abc")},
+             {QStringLiteral("post_id"), QStringLiteral("test-call-post")},
+             {QStringLiteral("owner_id"), QStringLiteral("user-A")},
+             {QStringLiteral("channelID"), QStringLiteral("channel-A")}}, {});
         const QJsonObject callState {
             {QStringLiteral("id"), QStringLiteral("call-abc")},
             {QStringLiteral("sessions"), QJsonArray {
@@ -348,7 +371,92 @@ private slots:
 
         // Native plugin must refuse to unload with a live media pipeline.
         QVERIFY(!loader.disableAndUnload());
+        // The server's terminal post is exact-account/channel/post evidence,
+        // and does not need a participant session_id.
+        const auto terminalEvent = [](const QString& postId, const QString& status) {
+            const QJsonObject post {
+                {QStringLiteral("id"), postId},
+                {QStringLiteral("type"), QStringLiteral("custom_calls")},
+                {QStringLiteral("props"), QJsonObject {
+                    {QStringLiteral("end_at"), 1000},
+                    {QStringLiteral("call_status"), status}
+                }}
+            };
+            return QJsonObject{{QStringLiteral("post"), QString::fromUtf8(
+                QJsonDocument(post).toJson(QJsonDocument::Compact))}};
+        };
+        const QJsonObject broadcast{{QStringLiteral("channel_id"), QStringLiteral("channel-A")}};
+        provider->onServerEvent(QStringLiteral("account-B"), QStringLiteral("post_edited"),
+            terminalEvent(QStringLiteral("test-call-post"), QStringLiteral("declined")), broadcast);
+        provider->onServerEvent(QStringLiteral("account-A"), QStringLiteral("post_edited"),
+            terminalEvent(QStringLiteral("other-call-post"), QStringLiteral("declined")), broadcast);
+        QVERIFY(provider->snapshot().state != MatterLeast::PluginApi::CallsState::Failed);
+        // Lose both terminal WebSocket events. A media error must recover
+        // the exact server post instead of leaving an erroneous failure.
+        calls.terminalPost = QJsonDocument::fromJson(terminalEvent(
+            QStringLiteral("test-call-post"), QStringLiteral("declined"))
+            .value(QStringLiteral("post")).toString().toUtf8()).object();
+        calls.terminalPost.insert(QStringLiteral("channel_id"), QStringLiteral("channel-A"));
+        provider->onServerEvent(QStringLiteral("account-A"),
+            QStringLiteral("custom_com.mattermost.calls_error"),
+            {{QStringLiteral("connID"), QStringLiteral("conn-A")},
+             {QStringLiteral("data"), QStringLiteral("Synthetic transport failure")}}, {});
+        QTRY_COMPARE(provider->snapshot().errorMessage, QStringLiteral("Call declined"));
+        QCOMPARE(calls.terminalRequests, 1);
+        QCOMPARE(provider->snapshot().state, MatterLeast::PluginApi::CallsState::Failed);
+        QCOMPARE(provider->snapshot().errorMessage, QStringLiteral("Call declined"));
+        QVERIFY(provider->snapshot().participants.isEmpty());
+        const auto leaves = calls.actions.count(QStringLiteral("custom_com.mattermost.calls_leave"));
+        QCOMPARE(leaves, 1);
+        provider->onConnectionChanged(QStringLiteral("account-A"), false);
+        QCOMPARE(provider->snapshot().errorMessage, QStringLiteral("Call declined"));
+        provider->onServerEvent(QStringLiteral("account-A"),
+            QStringLiteral("custom_com.mattermost.calls_call_end"), {}, broadcast);
+        QCOMPARE(provider->snapshot().errorMessage, QStringLiteral("Call declined"));
+        auto* retry = window->findChild<QPushButton*>(QStringLiteral("callsRetry"));
+        auto* subtitle = window->findChild<QLabel*>(QStringLiteral("callsHeaderSubtitle"));
+        QVERIFY(retry && retry->isVisible() && retry->isEnabled());
+        QVERIFY(subtitle && !subtitle->isVisible());
+        // Do not join another call that was started while showing the result.
+        calls.retryResponse = {{QStringLiteral("call"), QJsonObject{
+            {QStringLiteral("id"), QStringLiteral("another-call")}}}};
+        retry->click();
+        QTRY_COMPARE(provider->snapshot().errorMessage, QStringLiteral("Another call is already active"));
+        QCOMPARE(calls.retryRequests, 1);
+        QVERIFY(retry->isEnabled());
+        calls.retryResponse = {};
+        const int joins = calls.actions.count(QStringLiteral("custom_com.mattermost.calls_join"));
+        retry->click();
+        QTRY_COMPARE(calls.retryRequests, 2);
+        // A rapid retry must not reuse the previous RTC connection ID
+        // inside the upstream delayed-close grace period.
+        QCOMPARE(calls.actions.count(QStringLiteral("custom_com.mattermost.calls_join")), joins);
+        QTRY_COMPARE_WITH_TIMEOUT(calls.actions.count(
+            QStringLiteral("custom_com.mattermost.calls_join")), joins + 1, 10000);
+        QCOMPARE(provider->snapshot().accountId, QStringLiteral("account-A"));
+        QCOMPARE(provider->snapshot().channelId, QStringLiteral("channel-A"));
+        QVERIFY(!retry->isVisible());
+        QCOMPARE(calls.actions.count(QStringLiteral("custom_com.mattermost.calls_leave")), leaves);
+        // Finish this call without closing its result window, then join a
+        // new call. A stale result or retry must not block admission.
+        provider->onServerEvent(QStringLiteral("account-A"),
+            QStringLiteral("custom_com.mattermost.calls_call_start"),
+            {{QStringLiteral("id"), QStringLiteral("second-call")},
+             {QStringLiteral("post_id"), QStringLiteral("second-call-post")},
+             {QStringLiteral("owner_id"), QStringLiteral("user-A")},
+             {QStringLiteral("channelID"), QStringLiteral("channel-A")}}, {});
+        provider->onServerEvent(QStringLiteral("account-A"), QStringLiteral("post_edited"),
+            terminalEvent(QStringLiteral("second-call-post"), QStringLiteral("ended")), broadcast);
+        QCOMPARE(provider->snapshot().state, MatterLeast::PluginApi::CallsState::Failed);
+        QVERIFY(window->isVisible());
+        QVERIFY(provider->joinCall(QStringLiteral("account-A"), QStringLiteral("channel-A")));
+        QCOMPARE(provider->snapshot().state, MatterLeast::PluginApi::CallsState::Connecting);
+        QVERIFY(!retry->isVisible());
+        QVERIFY(!provider->joinCall(QStringLiteral("account-A"), QStringLiteral("channel-A")));
+        const int beforeCancel = calls.actions.count(QStringLiteral("custom_com.mattermost.calls_leave"));
         QVERIFY(provider->leaveCall());
+        // Cancel during retirement: no leave may target an unsent join.
+        QCOMPARE(calls.actions.count(QStringLiteral("custom_com.mattermost.calls_leave")), beforeCancel);
         QCOMPARE(provider->snapshot().state,
                  MatterLeast::PluginApi::CallsState::Idle);
         QVERIFY(loader.disableAndUnload());

@@ -392,7 +392,7 @@ QuickLongList {
         component.loadFromModule(QStringLiteral("MatterLeast.Mobile"), QStringLiteral("CallControls"));
         const auto state = [](bool incoming) {
             return QVariantMap{{"incoming", incoming}, {"active", !incoming},
-                {"pending", false}, {"connected", !incoming}, {"muted", false},
+                {"pending", false}, {"connected", !incoming}, {"muted", false}, {"finished", false},
                 {"cameraEnabled", false}, {"cameraAvailable", false}, {"cameraBusy", false}};
         };
         std::unique_ptr<QObject> item(component.createWithInitialProperties({
@@ -432,6 +432,23 @@ QuickLongList {
                     return 1;
                 }
             }
+        }
+        auto finished = state(false);
+        finished.insert(QStringLiteral("finished"), true);
+        finished.insert(QStringLiteral("connected"), false);
+        row->setProperty("calls", finished);
+        if (!waitFor([&] {
+            auto* end = row->findChild<QQuickItem*>(QStringLiteral("endCallControl"));
+            auto* mute = row->findChild<QQuickItem*>(QStringLiteral("muteCallControl"));
+            auto* camera = row->findChild<QQuickItem*>(QStringLiteral("cameraCallControl"));
+            auto* output = row->findChild<QQuickItem*>(QStringLiteral("audioRouteCallControl"));
+            return end && mute && camera && output && end->isVisible()
+                && !mute->isVisible() && !camera->isVisible() && !output->isVisible()
+                && qAbs(end->mapToItem(row, QPointF(end->width()/2, end->height()/2)).x()
+                        - row->width()/2) < 0.5;
+        })) {
+            qWarning("Finished call controls smoke failed");
+            return 1;
         }
     }
     const auto topBackLayer = [window] {

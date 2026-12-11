@@ -35,7 +35,8 @@ public:
                             const QJsonObject& data) = 0;
 
     // Calls API path relative to server root, e.g.
-    // plugins/com.mattermost.calls/config. It is NOT under /api/v4/.
+    // plugins/com.mattermost.calls/config. The only main API exception is
+    // GET api/v4/posts/<id> for filtered call-post completion metadata.
     // Only GET/POST/PUT are
     // supported. A request is discarded after 'context' is destroyed; pass
     // the provider's QObject as context to avoid callbacks after unloading.

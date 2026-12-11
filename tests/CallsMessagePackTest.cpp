@@ -4,11 +4,47 @@
 #include <QtEndian>
 
 #include "backend/CallsMessagePack.h"
+#include "plugins/IncomingCallState.h"
+#include "../plugins/api/CallsTypes.h"
 
 class CallsMessagePackTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void terminalPresentationDoesNotReserveCall()
+    {
+        using namespace MatterLeast::PluginApi;
+        QVERIFY(canStartCall(CallsState::Idle));
+        QVERIFY(canStartCall(CallsState::Failed));
+        QVERIFY(!canStartCall(CallsState::Connecting));
+        QVERIFY(!canStartCall(CallsState::Connected));
+        QVERIFY(!canStartCall(CallsState::Leaving));
+    }
+
+    void delayedEndDoesNotCancelReplacement()
+    {
+        const auto active = [](const QString& id) {
+            return QJsonObject{{QStringLiteral("call"), QJsonObject{
+                {QStringLiteral("id"), id}}}};
+        };
+        const auto expected = QStringLiteral("call-new");
+        QVERIFY(!Mattermost::confirmedCallAbsent(200, active(expected), expected));
+        QVERIFY(!Mattermost::confirmedCallAbsent(503, {}, expected));
+        QVERIFY(!Mattermost::confirmedCallAbsent(200,
+            {{QStringLiteral("call"), QJsonObject{}}}, expected));
+        QVERIFY(Mattermost::confirmedCallAbsent(200, {}, expected));
+        QVERIFY(Mattermost::confirmedCallAbsent(200, active(QStringLiteral("call-other")), expected));
+    }
+
+    void invitationDeclineRoutes()
+    {
+        const auto channel = QStringLiteral("test-channel");
+        QCOMPARE(Mattermost::declineIncomingCallPath(channel, true),
+                 QStringLiteral("plugins/com.mattermost.calls/calls/test-channel/decline"));
+        QCOMPARE(Mattermost::declineIncomingCallPath(channel, false),
+                 Mattermost::dismissIncomingCallPath(channel));
+    }
+
     void encodesRealCallsBinarySdp()
     {
         const QJsonObject offer {

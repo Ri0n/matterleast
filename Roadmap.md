@@ -59,3 +59,13 @@
 - [x] Defer startup outbox-to-drafts recovery until encrypted draft storage is loaded; preserve the backlog during live enqueue and suppress spurious empty-path save warnings without hiding real disk errors. Deterministic delayed-key regression added. CI pending.
 
 - [x] Replace deployment-derived credential-key test inputs and golden digest with synthetic fixtures; explicitly require synthetic reproduction data and sanitized publication metadata. Further historical review remains separate.
+
+- [x] Calls: use the native DM decline endpoint where available, keep group dismissal and revalidated older-server fallback, consume authoritative call completion/status in shared CallsSession. Add account/post isolation and terminal teardown regression coverage. CI and real two-client acceptance pending.
+
+- [x] Calls decline follow-up: retain call_start identity, reconcile the exact terminal call post on media failure, preserve genuine failures without server evidence, and avoid deployment URLs/IDs in Calls HTTP diagnostics. Regression simulates missing terminal WebSocket events; CI/device retest pending.
+
+- [x] Calls terminal UI: larger title and single result, center Call again after confirmed decline, hide inactive media controls; retry checks the original account/channel is idle. Track decline sound in #516. CI/device acceptance pending.
+
+- [x] Calls: permit new invitations and joins while an old result remains open; preserve busy/teardown admission and invalidate stale retry callbacks. Android foreground ring uses native incoming-call channel sound, lifetime and sound policy. Regression tests added; CI and device acceptance pending.
+
+- [x] Rapid calls redial: reconcile channel-only end against the captured invitation ID, defer reuse of retired RTC connection during upstream grace period, suppress leave/reconnect on unsent join, and cover retry/cancellation. Correct headless Calls test header include. CI and real device acceptance pending.
