@@ -162,6 +162,7 @@ void LongListWidget::setItemCount(int count)
         core.takeAvailabilityProgress();
     }
     core.resize(count, defaultHeight);
+    reportPendingRequests();
 
     for (int index = oldCount; index < count; ++index) {
         core.setValue(index, estimatedItemHeight(index));
@@ -330,6 +331,7 @@ void LongListWidget::replaceItem(int index)
 
     dirtyGeometry.remove(index);
     core.setAvailable(index, nowAvailable, false);
+    reportPendingRequests();
 
     if (!wasMaterialized || !nowAvailable) {
         const ViewAnchor anchor = captureAnchor();
@@ -1539,6 +1541,7 @@ void LongListWidget::onSliderMoved(int value)
 
     if (!core.beginSeek(target))
         return;
+    reportPendingRequests();
     seekTimer.start(seekDebounceInterval);
 }
 
