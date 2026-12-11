@@ -70,8 +70,8 @@ constexpr int ActionIconExtent = 24;
 
 void ChatArea::setupComposerUi()
 {
-    // Detach the formatting row from the footer layout: this overlay may
-    // cover the log when editing, but never changes the log's viewport height.
+    // A single panel switches between the floating overlay and the dock row
+    // above the entire composer footer (including staged attachments).
     auto* formattingOverlay = new FormattingToolbarOverlay(
         *this, *ui->outgoingPostCreator, *ui->formattingToolbar,
         *ui->footerLayout);
@@ -113,6 +113,38 @@ void ChatArea::setupComposerUi()
     previewContent->setEmojiRegistry(&emojiRegistry());
     previewScroll->setWidget(previewContent);
     formattingOverlay->installPreview(*previewScroll, *previewToggle);
+
+    auto* pinToggle = new ThemeIconButton(formattingOverlay->panel());
+    pinToggle->setObjectName(QStringLiteral("composerFormattingToolbarPin"));
+    pinToggle->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/pin"));
+    pinToggle->setCheckable(true);
+    pinToggle->setFlat(true);
+    pinToggle->setFocusPolicy(Qt::NoFocus);
+    pinToggle->setFixedSize(30, 30);
+    pinToggle->setIconSize(QSize(19, 19));
+    pinToggle->setToolTip(tr("Pin toolbar") + QLatin1Char('\n')
+        + tr("Use Ctrl+Up and Ctrl+Down to control visibility"));
+    pinToggle->setAccessibleName(tr("Pin toolbar"));
+    formattingOverlay->installPin(*pinToggle, *ui->composerPanelLayout);
+
+    auto* visibleOption = MLOptions::instance()->optionObject<bool>(
+        COMPOSER_FORMATTING_TOOLBAR_VISIBLE, COMPOSER_FORMATTING_TOOLBAR_VISIBLE_DEFAULT);
+    auto* pinnedOption = MLOptions::instance()->optionObject<bool>(
+        COMPOSER_FORMATTING_TOOLBAR_PINNED, COMPOSER_FORMATTING_TOOLBAR_PINNED_DEFAULT);
+    connect(visibleOption, &MLOptionObject::changed, formattingOverlay,
+            [formattingOverlay](const QVariant& value) {
+        formattingOverlay->setPreferredVisible(value.toBool());
+    });
+    connect(pinnedOption, &MLOptionObject::changed, formattingOverlay,
+            [formattingOverlay, pinToggle](const QVariant& value) {
+        pinToggle->setChecked(value.toBool());
+        formattingOverlay->setPinned(value.toBool());
+    });
+    connect(pinToggle, &QPushButton::toggled, formattingOverlay,
+            [pinnedOption](bool checked) { pinnedOption->setValue(checked); });
+    formattingOverlay->setPreferredVisible(visibleOption->value().toBool());
+    pinToggle->setChecked(pinnedOption->value().toBool());
+    formattingOverlay->setPinned(pinnedOption->value().toBool());
 
     // Only render while the preview is open. The debounce prevents rebuilding
     // nested quote/code widgets and decoding images on every keystroke.

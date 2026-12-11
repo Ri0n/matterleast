@@ -15,10 +15,9 @@ class QWidget;
 
 namespace Mattermost {
 
-// Owns the formatting bar as an overlay above the composer. Unlike a toolbar
-// in the footer's QVBoxLayout, this does not alter the chat log viewport when
-// the editor gains or loses focus. The editor's original focus policy remains
-// the single visibility authority.
+// Owns a single formatting panel, either a floating overlay or a real
+// layout row above the composer footer. The visibility preference remains
+// independent of pinning and the floating focus/hover policy.
 class FormattingToolbarOverlay final : public QObject
 {
     Q_OBJECT
@@ -28,6 +27,9 @@ public:
     QWidget* panel() const;
     void installPreview(QWidget& preview, QWidget& toggleButton);
     void setPreviewVisible(bool visible);
+    void installPin(QWidget& button, QVBoxLayout& dockLayout);
+    void setPinned(bool pinned);
+    void setPreferredVisible(bool visible);
 
 public slots:
     void setExpanded(bool expanded);
@@ -51,6 +53,8 @@ private:
     QPointer<QWidget> _editorViewport;
     QPointer<QWidget> _preview;
     QPointer<QWidget> _previewToggle;
+    QPointer<QWidget> _pinToggle;
+    QPointer<QVBoxLayout> _dockLayout;
     QVBoxLayout* _panelLayout = nullptr;
     QHBoxLayout* _toolbarRow = nullptr;
     QTimer* _hideTimer = nullptr;
@@ -60,6 +64,8 @@ private:
     QVariantAnimation* _animation = nullptr;
     qreal _progress = 0.0;
     bool _expanded = false;
+    bool _pinned = false;
+    bool _preferredVisible = false;
     bool _focusRequested = false;
     bool _editorHovered = false;
     bool _panelHovered = false;

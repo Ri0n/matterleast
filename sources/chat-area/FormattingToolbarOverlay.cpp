@@ -21,7 +21,6 @@ namespace Mattermost {
 namespace {
 
 constexpr int AnimationDurationMs = 110;
-constexpr int OverlayGap = 3;
 constexpr int SlideDistance = 7;
 
 } // namespace
@@ -62,11 +61,10 @@ FormattingToolbarOverlay::FormattingToolbarOverlay(
     toolbar.setParent(_panel);
     toolbar.setMinimumHeight(0);
     toolbar.setMaximumHeight(QWIDGETSIZE_MAX);
-    // The standard toolbar may wrap onto multiple rows (FlowLayout). Its
-    // bottom padding separates the lowest buttons from the panel frame.
+    // Keep the panel flush with the composer in both modes.
     if (QLayout* contentLayout = toolbar.layout()) {
         QMargins margins = contentLayout->contentsMargins();
-        margins.setBottom(std::max(margins.bottom(), 2));
+        margins.setBottom(0);
         contentLayout->setContentsMargins(margins);
     }
     _toolbarRow->addWidget(&toolbar, 1, Qt::AlignTop);
@@ -172,6 +170,53 @@ void FormattingToolbarOverlay::setPreviewVisible(bool visible)
     scheduleGeometryRefresh();
 }
 
+void FormattingToolbarOverlay::installPin(QWidget& button, QVBoxLayout& dockLayout)
+{
+    _pinToggle = &button;
+    _dockLayout = &dockLayout;
+    _toolbarRow->addWidget(&button, 0, Qt::AlignTop);
+    button.show();
+    button.installEventFilter(this);
+    scheduleGeometryRefresh();
+}
+
+void FormattingToolbarOverlay::setPinned(bool pinned)
+{
+    if (_pinned == pinned || !_dockLayout || !_panel || !_host)
+        return;
+
+    _animation->stop();
+    _hideTimer->stop();
+    _boundaryTimer->stop();
+    _pinned = pinned;
+    if (pinned) {
+        _dockLayout->insertWidget(0, _panel);
+        updateHoverVisibility();
+    } else {
+        _panelHovered = _panel->isVisible()
+            && _panel->rect().contains(_panel->mapFromGlobal(QCursor::pos()));
+        _editorHovered = _editor && _editor->isVisible()
+            && _editor->rect().contains(_editor->mapFromGlobal(QCursor::pos()));
+        _dockLayout->removeWidget(_panel);
+        if (_panel->parentWidget() != _host)
+            _panel->setParent(_host);
+        _panel->setMinimumHeight(0);
+        _panel->setMaximumHeight(QWIDGETSIZE_MAX);
+        _panel->hide();
+        _expanded = false;
+        applyProgress(0.0);
+        updateHoverVisibility();
+    }
+    scheduleGeometryRefresh();
+}
+
+void FormattingToolbarOverlay::setPreferredVisible(bool visible)
+{
+    _preferredVisible = visible;
+    if (_pinned)
+        updateHoverVisibility();
+}
+
 void FormattingToolbarOverlay::setExpanded(bool focused)
 {
     _focusRequested = focused;
@@ -180,6 +225,10 @@ void FormattingToolbarOverlay::setExpanded(bool focused)
 
 void FormattingToolbarOverlay::updateHoverVisibility()
 {
+    if (_pinned) {
+        animateExpanded(_preferredVisible);
+        return;
+    }
     if (_focusRequested && (_editorHovered || _panelHovered)) {
         _hideTimer->stop();
         animateExpanded(true);
@@ -212,12 +261,23 @@ void FormattingToolbarOverlay::clearHoverOnWindowExit()
     _editorHovered = false;
     _panelHovered = false;
     _hideTimer->stop();
-    animateExpanded(false);
+    if (!_pinned)
+        animateExpanded(false);
 }
 
 void FormattingToolbarOverlay::animateExpanded(bool expanded)
 {
-    if (_expanded == expanded || !_panel) {
+    if (!_panel)
+        return;
+    if (_pinned) {
+        // Layout changes are deliberate only on explicit visibility changes.
+        // Never animate viewport height or run the hover watchdog while docked.
+        _expanded = expanded;
+        applyProgress(expanded ? 1.0 : 0.0);
+        _panel->setVisible(expanded);
+        return;
+    }
+    if (_expanded == expanded) {
         return;
     }
     _expanded = expanded;
@@ -262,7 +322,7 @@ bool FormattingToolbarOverlay::eventFilter(QObject* watched, QEvent* event)
     }
     const bool editorSurface = watched == _editor || watched == _editorViewport;
     const bool toolbarSurface = watched == _panel || watched == _toolbar
-        || watched == _preview || watched == _previewToggle;
+        || watched == _preview || watched == _previewToggle || watched == _pinToggle;
     if ((editorSurface || toolbarSurface)
         && (type == QEvent::Enter || type == QEvent::Leave
             || type == QEvent::MouseButtonPress)) {
@@ -279,7 +339,7 @@ bool FormattingToolbarOverlay::eventFilter(QObject* watched, QEvent* event)
         // Position after the whole footer (including staged attachments) has
         // settled rather than reacting to an intermediate editor geometry.
         scheduleGeometryRefresh();
-    } else if ((watched == _toolbar || watched == _previewToggle)
+    } else if ((watched == _toolbar || watched == _previewToggle || watched == _pinToggle)
                && (type == QEvent::LayoutRequest || type == QEvent::FontChange
                    || type == QEvent::StyleChange)) {
         scheduleGeometryRefresh();
@@ -321,7 +381,8 @@ void FormattingToolbarOverlay::refreshGeometry()
     const int footerTop = composerTop();
     // Attachment and send buttons inset the editor, but not the chat.
     // Cover the entire chat width without arbitrary horizontal gutters.
-    const int width = std::max(1, _host->width());
+    const int width = std::max(1, _pinned && _dockLayout
+        ? _dockLayout->geometry().width() : _host->width());
     const QMargins margins = _panel->layout()->contentsMargins();
     const int contentWidth = std::max(
         1, width - margins.left() - margins.right() - 2 * _panel->frameWidth());
@@ -330,8 +391,9 @@ void FormattingToolbarOverlay::refreshGeometry()
         return;
     }
 
-    const int toggleWidth = _previewToggle
-        ? _previewToggle->width() + _toolbarRow->spacing() : 0;
+    const int toggleWidth = (_previewToggle
+        ? _previewToggle->width() + _toolbarRow->spacing() : 0)
+        + (_pinToggle ? _pinToggle->width() + _toolbarRow->spacing() : 0);
     const int toolbarWidth = std::max(1, contentWidth - toggleWidth);
     const int toolbarHeight = std::max(1, contentLayout->hasHeightForWidth()
         ? contentLayout->heightForWidth(toolbarWidth)
@@ -340,11 +402,12 @@ void FormattingToolbarOverlay::refreshGeometry()
         || _toolbar->minimumHeight() != toolbarHeight) {
         _toolbar->setFixedHeight(toolbarHeight);
     }
-    const int controlsHeight = std::max(toolbarHeight, _previewToggle
-        ? _previewToggle->sizeHint().height() : 0);
+    const int controlsHeight = std::max({toolbarHeight,
+        _previewToggle ? _previewToggle->height() : 0,
+        _pinToggle ? _pinToggle->height() : 0});
     int previewHeight = 0;
     if (_previewVisible && _preview) {
-        const int available = std::max(0, footerTop - OverlayGap
+        const int available = std::max(0, footerTop
             - controlsHeight - _panelLayout->spacing() - 4);
         previewHeight = std::min({280, std::max(100, _host->height() / 3),
                                   available});
@@ -355,9 +418,14 @@ void FormattingToolbarOverlay::refreshGeometry()
     const int height = std::max(1, controlsHeight + previewHeight
         + (previewHeight > 0 ? _panelLayout->spacing() : 0)
         + margins.top() + margins.bottom() + 2 * _panel->frameWidth());
+    if (_pinned) {
+        if (_panel->minimumHeight() != height || _panel->maximumHeight() != height)
+            _panel->setFixedHeight(height);
+        return;
+    }
     const int shift = qRound((1.0 - _progress) * SlideDistance);
     const QRect target(0,
-                       footerTop - height - OverlayGap + shift,
+                       footerTop - height + shift,
                        width, height);
     if (_panel->geometry() != target) {
         _panel->setGeometry(target);

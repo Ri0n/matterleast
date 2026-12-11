@@ -111,6 +111,13 @@
     </widget>
    </item>
    <item>
+    <layout class="QVBoxLayout" name="composerPanelLayout">
+     <property name="spacing"><number>0</number></property>
+     <property name="leftMargin"><number>0</number></property>
+     <property name="topMargin"><number>0</number></property>
+     <property name="rightMargin"><number>0</number></property>
+     <property name="bottomMargin"><number>0</number></property>
+     <item>
     <layout class="QVBoxLayout" name="footerLayout">
      <property name="spacing"><number>0</number></property>
      <property name="leftMargin"><number>0</number></property>
@@ -158,7 +165,7 @@
         <widget class="QWidget" name="composerInputContainer">
          <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Preferred"><horstretch>1</horstretch><verstretch>0</verstretch></sizepolicy></property>
          <layout class="QVBoxLayout" name="composerInputLayout">
-          <property name="spacing"><number>2</number></property>
+          <property name="spacing"><number>0</number></property>
           <property name="leftMargin"><number>0</number></property>
           <property name="topMargin"><number>0</number></property>
           <property name="rightMargin"><number>0</number></property>
@@ -213,6 +220,8 @@
         </widget>
        </item>
       </layout>
+     </item>
+    </layout>
      </item>
     </layout>
    </item>
