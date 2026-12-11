@@ -21,6 +21,7 @@
 #include "OutboxPostSource.h"
 #include "backend/Account.h"
 #include "backend/Backend.h"
+#include "backend/ReadReceiptService.h"
 #include "backend/ServerUiService.h"
 #include "backend/FollowingModel.h"
 #include "backend/PendingPostService.h"
@@ -1017,6 +1018,18 @@ void ChatLogWidget::updateReadCursorFromVisibility()
 
     if (!readPost || readIndex < 0) {
         return;
+    }
+
+    // Mention receipts require evidence for each actual post, not merely
+    // the newest read watermark. Never include offscreen or missing rows.
+    if (backend && backend->loggedIn()) {
+        for (int index : materializedIndices()) {
+            if (!postSource->isAuthoritativeRow(index)
+                || !itemVisibility(index).testFlag(ItemVisibility::Bottom)) continue;
+            const auto* visible = postSource->postAt(index);
+            if (visible && postSource->isPostPositionAuthoritative(visible->id))
+                backend->readReceipts().observeRead(*visible);
+        }
     }
 
     // The automatic unread-head shortcut becomes armed only when that
