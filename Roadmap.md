@@ -102,3 +102,5 @@
 - [x] Correct account isolation regression expectations for deterministic keys (same key in distinct accounts is valid); fix MSVC shadowed-local warning. CI pending.
 
 - [x] Extract reusable session-scoped UserPreferencesSync: one REST/WS cache, coalesced reads, ordered writes, stale snapshot fencing and typed completion signals. Move bookmark wire serialization, flags and sidebar consumers onto the shared stream; retain durable bookmark policy in Account. CI pending.
+
+- [x] Coalesce superseded unsent writes, never acknowledge a superseded key as the latest durable mutation, project sidebar changes per key, and add a held HTTP snapshot / intervening WS event regression. CI pending.

@@ -184,6 +184,7 @@ private:
     void finishMembershipLoad();
     void finishPreferenceLoad();
     void applyChannelPreferences(const QJsonArray& preferences);
+    void applyChannelPreferenceChanges(const QJsonArray& preferences, bool deleted);
     void storeCategories(QString teamId, SidebarTeamState state,
                          std::function<void(const SidebarTeamState&)> callback,
                          std::function<void()> errorCallback, bool storeResponse);

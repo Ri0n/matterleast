@@ -199,12 +199,18 @@ void UserPreferencesSync::enqueue(const QVector<BackendUserPreferences>& prefere
             return false;
         };
         bool found = false;
-        for (int i = _queue.size() - 1; i >= 0; --i) {
-            const auto& queued = _queue.at(i);
+        for (auto i = _queue.size(); i > 0; --i) {
+            auto& queued = _queue[i - 1];
             if (!touches(queued))
                 continue;
             if (queued.payload == payload && queued.deleted == deleted)
                 return;
+            if (!queued.done && queued.payload.size() == 1) {
+                // Coalesce unsent event-only edits of the same key. Keep
+                // explicit completion callbacks and multi-key batches intact.
+                queued = Mutation{payload, deleted, {}};
+                return;
+            }
             found = true;
             break;
         }
@@ -238,6 +244,20 @@ void UserPreferencesSync::write()
         // Domain owners can now remove their durable optimistic overlay.
         for (const auto& entry : mutation.payload) {
             const auto object = entry.toObject();
+            const auto target = key(object);
+            bool superseded = false;
+            for (const auto& queued : std::as_const(guard->_queue)) {
+                for (const auto& pending : queued.payload) {
+                    if (key(pending.toObject()) == target) {
+                        superseded = true;
+                        break;
+                    }
+                }
+                if (superseded)
+                    break;
+            }
+            if (superseded)
+                continue;
             const QJsonValue value = mutation.deleted ? QJsonValue(QJsonValue::Null) : object.value("value");
             emit guard->writeFinished(object.value("category").toString(),
                                       object.value("name").toString(), value, ok);

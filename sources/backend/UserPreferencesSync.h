@@ -4,6 +4,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMap>
+#include <QPair>
 #include <QObject>
 #include <QQueue>
 #include <QTimer>
@@ -39,6 +40,8 @@ public:
 signals:
     void snapshotReceived(const QJsonArray& preferences);
     void changed(const QJsonArray& preferences, bool deleted);
+    // Completion of the latest submitted mutation of this key. Older
+    // superseded writes still invoke their explicit completion callback.
     void writeFinished(const QString& category, const QString& name,
                        const QJsonValue& value, bool success);
 

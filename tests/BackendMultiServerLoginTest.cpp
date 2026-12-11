@@ -581,6 +581,41 @@ private slots:
         QCOMPARE(server.categoryWriteRequests, 4);
     }
 
+    void preferencesCoalesceReadsAndDiscardStaleSnapshots()
+    {
+        FakeMattermostServer server("preference-user");
+        const auto pref = [](const QString& value) {
+            return QJsonObject{{"user_id", "preference-user"}, {"category", "example"},
+                               {"name", "setting"}, {"value", value}};
+        };
+        server.ownPreferences = QJsonArray{pref("old")};
+        server.holdPreferenceSnapshot = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        QSignalSpy snapshots(&backend.preferences(), &UserPreferencesSync::snapshotReceived);
+        QSignalSpy changes(&backend.preferences(), &UserPreferencesSync::changed);
+        bool ready = false;
+        backend.login(credentials(server, QStringLiteral("preference-token")),
+            [&](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        QTRY_COMPARE(server.heldPreferenceSnapshots.size(), 1);
+        backend.retrieveUserPreferences();
+        backend.preferences().ensureLoaded();
+        QCOMPARE(server.preferencesRequests, 1);
+
+        server.ownPreferences = QJsonArray{pref("new")};
+        WebSocketEventHandler events(backend);
+        const auto eventData = QString::fromUtf8(QJsonDocument(server.ownPreferences).toJson(QJsonDocument::Compact));
+        events.handleEvent(PreferencesChangedEvent(QJsonObject{{"preferences", eventData}}, {}));
+        QCOMPARE(changes.count(), 1);
+        QCOMPARE(snapshots.count(), 0);
+        server.releasePreferenceSnapshots();
+        QTRY_VERIFY(backend.preferences().loaded());
+        QCOMPARE(server.preferencesRequests, 2);
+        QCOMPARE(snapshots.count(), 1);
+        QCOMPARE(backend.preferences().snapshot().first().toObject().value("value").toString(), QStringLiteral("new"));
+    }
+
     void bookmarksUseServerPreferencesAndRecoverFailedWrites()
     {
         FakeMattermostServer server("bookmark-user");
@@ -596,6 +631,8 @@ private slots:
         // No event-loop turn between these edits: the first asynchronous
         // acknowledgment must own its JSON value after flush returns, and
         // must not clear the newer pending edit of the same key.
+        QVERIFY(first->saveSearch({}, "from:user-a", "Intermediate"));
+        QVERIFY(first->saveSearch({}, "from:user-a", "First"));
         QVERIFY(first->saveSearch({}, "from:user-a", "Updated before acknowledgment"));
         QTRY_COMPARE(server.directPreferenceWrites.size(), 2);
         QTRY_COMPARE(server.ownPreferences.size(), 1);

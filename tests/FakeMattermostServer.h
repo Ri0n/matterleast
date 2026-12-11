@@ -477,6 +477,11 @@ public:
                         heldCategoryOrderResponse = response;
                         return;
                     }
+                    if (holdPreferenceSnapshot && requestLine.startsWith("GET /api/v4/users/")
+                        && requestLine.contains("/preferences ")) {
+                        heldPreferenceSnapshots.append(qMakePair(QPointer<QTcpSocket>(socket), response));
+                        return;
+                    }
                     if (holdSecondUserPage
                         && requestLine.startsWith("GET /api/v4/users?per_page=200&active=true&page=1 ")) {
                         heldSecondPages.append(qMakePair(QPointer<QTcpSocket>(socket), response));
@@ -492,6 +497,19 @@ public:
     QString origin() const
     {
         return QStringLiteral("http://127.0.0.1:%1/").arg(serverPort());
+    }
+
+    void releasePreferenceSnapshots()
+    {
+        holdPreferenceSnapshot = false;
+        const auto held = std::move(heldPreferenceSnapshots);
+        heldPreferenceSnapshots.clear();
+        for (const auto& item : held) {
+            if (item.first) {
+                item.first->write(item.second);
+                item.first->disconnectFromHost();
+            }
+        }
     }
 
     void releaseSecondUserPages()
@@ -583,6 +601,8 @@ public:
     int transientIdentityResponses = 0;
     QByteArray transientIdentityStatus = QByteArrayLiteral("503 Service Unavailable");
     bool rejectPreferences = false;
+    bool holdPreferenceSnapshot = false;
+    QVector<QPair<QPointer<QTcpSocket>, QByteArray>> heldPreferenceSnapshots;
     bool directVisibilityFixture = false;
     bool bookmarkPreferenceFixture = false;
     bool rejectBookmarkWrites = false;
