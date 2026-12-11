@@ -454,6 +454,7 @@ private:
     QMetaObject::Connection _ktalkAvailabilityConnection;
     QMetaObject::Connection _scheduledAvailabilityConnection;
     QMetaObject::Connection _scheduledSummaryConnection;
+    QMetaObject::Connection _receiptRecoveryConnection;
     QMetaObject::Connection _schedulingDraftConnection;
     QString _schedulingContext;
     QJsonObject _scheduledEdit;
