@@ -458,14 +458,26 @@ private slots:
         auto* inBody = incoming.findChild<QWidget*>(QStringLiteral("postBody"));
         QVERIFY(outBody && inBody);
         QVERIFY(outgoing.authorRunContinuation());
+        auto* receipt = outgoing.findChild<QLabel*>(QStringLiteral("postReceiptIndicator"));
+        auto* header = outgoing.findChild<QHBoxLayout*>(QStringLiteral("horizontalLayout"));
+        QVERIFY(receipt && header);
+        QCOMPARE(receipt->text(), QStringLiteral("✓"));
+        QVERIFY(!receipt->isHidden());
+        QCOMPARE(receipt->parentWidget(), &outgoing);
+        QCOMPARE(header->indexOf(receipt), -1);
+        QVERIFY(!incoming.findChild<QLabel*>(QStringLiteral("postReceiptIndicator")));
 
         option->setValue(QStringLiteral("bubble"));
         QVERIFY(!outgoing.authorRunContinuation());
+        QCOMPARE(receipt->parentWidget(), outBody);
+        QVERIFY(header->indexOf(receipt) >= 0);
         QCOMPARE(outgoing.findChild<QWidget*>(QStringLiteral("postBody")), outBody);
         QCOMPARE(incoming.findChild<QWidget*>(QStringLiteral("postBody")), inBody);
 
         option->setValue(QStringLiteral("modern"));
         QVERIFY(outgoing.authorRunContinuation());
+        QCOMPARE(receipt->parentWidget(), &outgoing);
+        QCOMPARE(header->indexOf(receipt), -1);
         QCOMPARE(outgoing.findChild<QWidget*>(QStringLiteral("postBody")), outBody);
         QCOMPARE(incoming.findChild<QWidget*>(QStringLiteral("postBody")), inBody);
         QCOMPARE(outBody->maximumWidth(), QWIDGETSIZE_MAX);
