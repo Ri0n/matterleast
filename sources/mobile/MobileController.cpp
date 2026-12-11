@@ -3164,7 +3164,8 @@ QString MobileController::typingText() const
     QStringList names;
     for (const auto& id : _timeline.source()->authoritativeSource()->typingUsers()) {
         const auto* user = _account->storage()->getUserById(id);
-        names.append(user ? user->getDisplayName() : id.left(8));
+        const auto name = user ? user->getDisplayName() : QString();
+        names.append(name.isEmpty() ? tr("Someone") : name);
     }
     if (names.isEmpty()) return {};
     if (names.size() == 1) return tr("%1 is typing…").arg(names.first());
