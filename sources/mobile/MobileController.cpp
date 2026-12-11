@@ -2303,6 +2303,8 @@ void MobileController::closeChannel(bool flush)
         _importThread->requestInterruption();
     _quoteModel.clear();
     _draftSession.clear();
+    _scheduledEdit = {};
+    _scheduledEditText.clear();
     ++_composerRevision;
     emit schedulingChanged();
     resetComposerPriority();
@@ -2539,7 +2541,7 @@ bool MobileController::setComposerPriority(const QString& context, const QString
                                             bool requestedAck, bool persistentNotifications)
 {
     if (!canSend() || !_rootId.isEmpty() || context != composerContext()
-        || voiceBusy() || scheduling() || importingFiles() || !PostPriority::valid(priority))
+        || !_scheduledEdit.isEmpty() || voiceBusy() || scheduling() || importingFiles() || !PostPriority::valid(priority))
         return false;
     const PostPriority next{priority, !priority.isEmpty() && requestedAck,
                             priority == QLatin1String("urgent") && persistentNotifications};
@@ -2561,6 +2563,14 @@ void MobileController::resetComposerPriority()
 
 QVariantMap MobileController::composerDraft() const
 {
+    if (!_scheduledEdit.isEmpty()) {
+        const auto time = _scheduledEdit.value(QStringLiteral("scheduled_at")).toDouble();
+        return {{QStringLiteral("context"), composerContext()},
+                {QStringLiteral("message"), _scheduledEditText},
+                {QStringLiteral("scheduledEdit"), true},
+                {QStringLiteral("scheduledTime"), time},
+                {QStringLiteral("scheduledHasFiles"), !_scheduledEdit.value(QStringLiteral("file_ids")).toArray().isEmpty()}};
+    }
     const auto entry = _draftSession.snapshot();
     const auto* quoted = _quoteModel.post();
     const bool hasBody = quoted && quoted->id == entry.replyToPostId && !quoted->isDeleted;
@@ -2651,7 +2661,7 @@ QString MobileController::voiceElapsed() const
 
 void MobileController::startVoice(const QString& context)
 {
-    if (!canSend() || context != composerContext() || voiceBusy() || _importThread)
+    if (!canSend() || context != composerContext() || voiceBusy() || _importThread || !_scheduledEdit.isEmpty())
         return;
     const auto draft = _draftSession.snapshot();
     if (!VoiceRecordingPolicy::canOfferMicrophone(!draft.message.trimmed().isEmpty(),
@@ -2814,6 +2824,10 @@ void MobileController::saveDraft(const QString& message, const QString& context)
 {
     if (context != composerContext() || !_channel)
         return;
+    if (!_scheduledEdit.isEmpty()) {
+        _scheduledEditText = message;
+        return;
+    }
     auto entry = _draftSession.snapshot();
     entry.message = message;
     updateComposerDraft(entry);
@@ -2822,7 +2836,7 @@ void MobileController::saveDraft(const QString& message, const QString& context)
 bool MobileController::addDraftFiles(const QList<QUrl>& urls, const QString& context)
 {
     if (!_channel || !_account || context != composerContext() || _importThread || voiceBusy()
-        || scheduling() || urls.isEmpty())
+        || !_scheduledEdit.isEmpty() || scheduling() || urls.isEmpty())
         return false;
     QStringList sources;
     for (const auto& url : urls) {
@@ -2971,6 +2985,72 @@ void MobileController::openConversationScheduled()
         guard->_collection.openScheduledFor(channel, root);
 }
 
+bool MobileController::editScheduledMessage(const QString& id)
+{
+    if (!_account || !_collection.scheduledOpen() || _collection.scheduledBusy() || !scheduledPostsAvailable())
+        return false;
+    const auto post = QJsonObject::fromVariantMap(_collection.scheduledEntry(id));
+    const auto channel = post.value(QStringLiteral("channel_id")).toString();
+    const auto root = post.value(QStringLiteral("root_id")).toString();
+    const auto* user = _account->storage()->loginUser;
+    if (post.isEmpty() || !user || post.value(QStringLiteral("user_id")).toString() != user->id)
+        return false;
+    const QPointer<MobileController> guard(this);
+    const QPointer<Account> origin(_account);
+    cancelPendingNavigation();
+    openConversation(channel, root);
+    if (!guard || !origin || _account != origin || channelId() != channel || _rootId != root || !canSend())
+        return false;
+    _collection.closeScheduled();
+    _scheduledEdit = post;
+    _scheduledEditText = post.value(QStringLiteral("message")).toString();
+    ++_composerRevision;
+    emit draftChanged();
+    return true;
+}
+
+bool MobileController::cancelScheduledEdit()
+{
+    if (_scheduledEdit.isEmpty() || scheduling()) return false;
+    _scheduledEdit = {};
+    _scheduledEditText.clear();
+    ++_composerRevision;
+    refreshComposerQuote();
+    emit draftChanged();
+    return true;
+}
+
+bool MobileController::submitScheduledEdit(const QString& message, const QString& context, qint64 when, bool now)
+{
+    if (_scheduledEdit.isEmpty() || !canSend() || !scheduledPostsAvailable()
+        || scheduling() || context != composerContext() || !_account || !_account->backend())
+        return false;
+    const auto post = _scheduledEdit;
+    const QPointer<Backend> origin(_account->backend());
+    const QPointer<MobileController> guard(this);
+    _scheduledEditText = message;
+    _schedulingContext = context;
+    emit schedulingChanged();
+    if (!guard || !origin || context != composerContext()) return false;
+    const auto done = [guard, origin, context](bool ok, const QString& error) {
+        if (!guard || !origin || guard->_schedulingContext != context) return;
+        guard->_schedulingContext.clear();
+        emit guard->schedulingChanged();
+        if (!guard || !guard->_account || guard->_account->backend() != origin
+            || context != guard->composerContext()) return;
+        if (ok) guard->cancelScheduledEdit();
+        if (guard && !error.isEmpty()) guard->setConversationNotice(error);
+    };
+    if (now) origin->postCreator().sendScheduledPostNow(post, message, done);
+    else origin->postCreator().updateScheduledPost(post, message, when, done);
+    return true;
+}
+
+bool MobileController::sendScheduledNow(const QString& message, const QString& context)
+{
+    return submitScheduledEdit(message, context, 0, true);
+}
+
 bool MobileController::scheduling() const
 {
     return (!_schedulingContext.isEmpty() && _schedulingContext == composerContext())
@@ -2981,6 +3061,8 @@ bool MobileController::scheduling() const
 bool MobileController::scheduleMessage(const QString& message, const QString& context, const QString& choice)
 {
     const auto when = PostTimeChoice::resolve(choice);
+    if (!_scheduledEdit.isEmpty())
+        return when.isValid() && submitScheduledEdit(message, context, when.toMSecsSinceEpoch(), false);
     if (!canSend() || !scheduledPostsAvailable() || scheduling() || _importThread || voiceBusy()
         || context != composerContext() || !when.isValid() || when <= QDateTime::currentDateTime()
         || message.trimmed().startsWith(QLatin1Char('/')))
@@ -3031,6 +3113,8 @@ bool MobileController::scheduleMessage(const QString& message, const QString& co
 
 bool MobileController::send(const QString& message, const QString& context)
 {
+    if (!_scheduledEdit.isEmpty())
+        return submitScheduledEdit(message, context, qint64(_scheduledEdit.value(QStringLiteral("scheduled_at")).toDouble()), false);
     if (!canSend() || scheduling() || _importThread || voiceBusy() || context != composerContext())
         return false;
     auto entry = _draftSession.snapshot();
@@ -3083,7 +3167,7 @@ QString MobileController::typingText() const
 
 void MobileController::publishTyping()
 {
-    if (_applicationActive && canSend())
+    if (_applicationActive && canSend() && _scheduledEdit.isEmpty())
         _account->backend()->publishUserTyping(channelId(), _rootId, _channel->member_count);
 }
 
@@ -3498,6 +3582,7 @@ void MobileController::bindServerUi()
     if (_serverUiSession)
         ServerUiService::instance(*_serverUiSession).unregisterEphemeralPostHandler(this);
     _serverUiSession = session;
+    if (!_scheduledEdit.isEmpty()) cancelScheduledEdit();
     emit scheduledCountChanged();
     ++_mentionRevision;
     emit mentionsChanged();
