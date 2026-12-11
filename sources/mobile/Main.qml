@@ -846,6 +846,44 @@ ApplicationWindow {
                 background: Rectangle { color: "transparent" }
                 onTextChanged: if (window.channelSearchActive) window.controller.setConversationSearch(text)
             }
+            Row {
+                id: draftRemovalActions
+                objectName: "draftRemovalActions"
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+                visible: window.collectionVisible && !window.loginVisible
+                    && window.controller.collection.mode === 2
+                    && !window.controller.collection.scheduledOpen
+                    && window.controller.collection.pendingDraftRemovalCount > 0
+                ToolButton {
+                    objectName: "undoDraftRemovalButton"
+                    width: 44
+                    height: 48
+                    icon.source: Qt.resolvedUrl("icons/reply.svg")
+                    icon.width: 24
+                    icon.height: 24
+                    icon.color: MobileTheme.headerText
+                    Accessible.name: qsTr("Undo last draft removal")
+                    onClicked: window.controller.collection.undoDraftRemoval()
+                }
+                ToolButton {
+                    id: confirmDraftRemovals
+                    objectName: "confirmDraftRemovalsButton"
+                    width: Math.max(56, implicitWidth)
+                    height: 48
+                    icon.source: "qrc:/sidebar-icons/trash.svg"
+                    icon.width: 22
+                    icon.height: 22
+                    icon.color: MobileTheme.headerText
+                    display: AbstractButton.TextBesideIcon
+                    text: String(window.controller.collection.pendingDraftRemovalCount)
+                    Accessible.name: qsTr("Delete %n draft(s)", "", window.controller.collection.pendingDraftRemovalCount)
+                    palette.buttonText: MobileTheme.headerText
+                    font.bold: true
+                    onClicked: window.controller.collection.commitDraftRemovals()
+                }
+            }
             Item {
                 id: navigationTitle
                 objectName: "mobileNavigationTitle"
@@ -854,7 +892,8 @@ ApplicationWindow {
                 width: Math.max(0, parent.width - 2 * (Math.max(backButton.visible ? backButton.width : 0,
                         (conversationMenuButton.visible ? conversationMenuButton.width : 0)
                             + (channelSearchButton.visible ? channelSearchButton.width : 0),
-                        addServerButton.visible ? addServerButton.width : 0) + 4))
+                        addServerButton.visible ? addServerButton.width : 0,
+                        draftRemovalActions.visible ? draftRemovalActions.width : 0) + 4))
                 height: parent.height
                 clip: true
                 readonly property string text: window.loginVisible ? (window.controller.hasAccounts ? qsTr("Sign in") : qsTr("MatterLeast"))

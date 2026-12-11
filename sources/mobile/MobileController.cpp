@@ -2225,6 +2225,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
 void MobileController::checkpointForSuspend()
 {
     _applicationActive = false;
+    _collection.cancelDraftRemovals();
     ++_serverActionEpoch;
     _interactiveDialog.clear();
     clearConversationNotice();

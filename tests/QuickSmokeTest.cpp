@@ -2381,11 +2381,49 @@ QuickLongList {
                 return;
             }
             auto* draftCollection = qobject_cast<Mattermost::MobileCollectionModel*>(controller.collection());
-            if (!draftCollection || draftCollection->removeDraft(QStringLiteral("b"), deletionDraft.key())
-                || !draftCollection->removeDraft(QStringLiteral("a"), deletionDraft.key())
-                || other->drafts().findDraft(QStringLiteral("draft-delete-smoke"), {}, deletionDraft)
-                || !waitFor([&] { return draftCollection->entry(deletionDraft.key()).isEmpty(); })) {
-                qWarning("Draft collection smoke: offline deletion or account isolation failed");
+            const QString deletionKey = deletionDraft.key();
+            const auto secondChannel = QStringLiteral("draft-delete-second");
+            other->drafts().updateDraft(secondChannel, {}, QStringLiteral("Second discard"), {});
+            Mattermost::DraftEntry secondDraft;
+            if (!draftCollection || !other->drafts().findDraft(secondChannel, {}, secondDraft)
+                || !waitFor([&] { return !draftCollection->entry(secondDraft.key()).isEmpty(); })
+                || draftCollection->stageDraftRemoval(QStringLiteral("b"), deletionKey)
+                || !draftCollection->stageDraftRemoval(QStringLiteral("a"), deletionKey)
+                || !draftCollection->stageDraftRemoval(QStringLiteral("a"), secondDraft.key())
+                || draftCollection->pendingDraftRemovalCount() != 2
+                || !draftCollection->entry(deletionKey).isEmpty()
+                || !other->drafts().findDraftByKey(deletionKey, deletionDraft)) {
+                qWarning("Draft collection smoke: staging must hide without deleting");
+                app.exit(1);
+                return;
+            }
+            draftCollection->undoDraftRemoval();
+            if (draftCollection->pendingDraftRemovalCount() != 1
+                || draftCollection->entry(secondDraft.key()).isEmpty()
+                || !draftCollection->entry(deletionKey).isEmpty()) {
+                qWarning("Draft collection smoke: undo must restore the last row");
+                app.exit(1);
+                return;
+            }
+            controller.setApplicationActive(true);
+            controller.setApplicationActive(false);
+            if (draftCollection->pendingDraftRemovalCount() || draftCollection->entry(deletionKey).isEmpty()
+                || !other->drafts().findDraftByKey(deletionKey, deletionDraft)) {
+                qWarning("Draft collection smoke: suspend must cancel unconfirmed deletion");
+                app.exit(1);
+                return;
+            }
+            controller.setApplicationActive(true);
+            if (!draftCollection->stageDraftRemoval(QStringLiteral("a"), deletionKey)
+                || !draftCollection->stageDraftRemoval(QStringLiteral("a"), secondDraft.key())) {
+                app.exit(1);
+                return;
+            }
+            draftCollection->commitDraftRemovals();
+            if (draftCollection->pendingDraftRemovalCount()
+                || other->drafts().findDraftByKey(deletionKey, deletionDraft)
+                || other->drafts().findDraftByKey(secondDraft.key(), secondDraft)) {
+                qWarning("Draft collection smoke: only explicit commit deletes the staged rows");
                 app.exit(1);
                 return;
             }

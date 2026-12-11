@@ -130,10 +130,7 @@ Item {
                 width: results.width
                 spacing: 2
                 function requestDraftDeletion() {
-                    deleteScheduledPopup.postId = String(rowData.key)
-                    deleteScheduledPopup.accountId = page.controller.accountId
-                    deleteScheduledPopup.ordinaryDraft = true
-                    deleteScheduledPopup.open()
+                    page.collection.stageDraftRemoval(page.controller.accountId, String(rowData.key))
                 }
                 Label {
                     width: parent.width
@@ -176,7 +173,8 @@ Item {
                     emojiController: page.controller
                     attachmentService: page.controller.attachmentService
                     audioSession: page.audioSession
-                    rightSwipeAction: page.collection.mode === 2 ? "delete"
+                    rightSwipeAction: Qt.application.state !== Qt.ApplicationActive ? ""
+                        : page.collection.mode === 2 ? "delete"
                         : page.collection.mode === 1 && page.collection.online ? "unsave" : ""
                     rightSwipeScope: page.controller.accountId + "/" + page.collection.mode
                     onRightSwipeRequested: {
@@ -306,7 +304,6 @@ Item {
                     onScheduledDeleteRequested: {
                         deleteScheduledPopup.postId = String(scheduledRow.modelData.id)
                         deleteScheduledPopup.accountId = page.controller.accountId
-                        deleteScheduledPopup.ordinaryDraft = false
                         deleteScheduledPopup.open()
                     }
                     priority: String(scheduledRow.post.priority || "")
@@ -441,33 +438,30 @@ Item {
         padding: 16
         modal: true
         focus: true
-        objectName: "deleteDraftConfirmation"
+        objectName: "deleteScheduledConfirmation"
         property BackLayer backLayer: BackLayer { surface: deleteScheduledPopup }
         property string postId: ""
         property string accountId: ""
-        property bool ordinaryDraft: false
         background: Rectangle { color: MobileTheme.surface; radius: 14; border.color: MobileTheme.divider }
         contentItem: ColumnLayout {
             Label {
                 Layout.fillWidth: true
-                text: deleteScheduledPopup.ordinaryDraft ? qsTr("Delete this draft?") : qsTr("Delete this scheduled message?")
+                text: qsTr("Delete this scheduled message?")
                 wrapMode: Text.Wrap
             }
             RowLayout {
                 Button { text: qsTr("Cancel"); onClicked: deleteScheduledPopup.close() }
                 Item { Layout.fillWidth: true }
                 Button {
-                    objectName: "confirmDraftDeletion"
+                    objectName: "confirmScheduledDeletion"
                     text: qsTr("Delete")
                     onClicked: {
                         if (deleteScheduledPopup.accountId !== page.controller.accountId) {
                             deleteScheduledPopup.close()
                             return
                         }
-                        const removed = deleteScheduledPopup.ordinaryDraft
-                            ? page.collection.removeDraft(deleteScheduledPopup.accountId, deleteScheduledPopup.postId)
-                            : page.collection.cancelScheduled(deleteScheduledPopup.postId)
-                        if (removed) deleteScheduledPopup.close()
+                        if (page.collection.cancelScheduled(deleteScheduledPopup.postId))
+                            deleteScheduledPopup.close()
                     }
                 }
             }

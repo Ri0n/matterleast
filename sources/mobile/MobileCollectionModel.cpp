@@ -76,7 +76,11 @@ QString MobileCollectionModel::status() const
     if (_failed) return tr("Could not load messages. Retry.");
     if (loading()) return tr("Loading…");
     if (!online() && _mode != Drafts) return tr("Offline");
-    if (_rows.isEmpty()) return _mode == Drafts ? tr("No drafts") : tr("No messages");
+    if (_rows.isEmpty()) {
+        if (_mode == Drafts && pendingDraftRemovalCount())
+            return tr("Confirm deletion in the header or undo to restore drafts.");
+        return _mode == Drafts ? tr("No drafts") : tr("No messages");
+    }
     return {};
 }
 
@@ -96,6 +100,7 @@ void MobileCollectionModel::openScheduled()
 void MobileCollectionModel::openScheduledFor(const QString& channel, const QString& root)
 {
     if (!scheduledAvailable()) return;
+    cancelDraftRemovals();
     _scheduledChannel = channel;
     _scheduledRoot = root;
     _scheduledOpen = true;
@@ -224,6 +229,7 @@ bool MobileCollectionModel::canLoad() const
 void MobileCollectionModel::clear()
 {
     const bool wasSearch = _mode == Search;
+    _pendingDraftRemovals.clear();
     closeScheduled();
     disconnect(_scheduledConnection);
     disconnect(_scheduledAvailability);
@@ -536,8 +542,25 @@ void MobileCollectionModel::refreshDrafts()
 {
     if (_mode != Drafts || !_account)
         return;
+    const auto drafts = _account->drafts().drafts();
+    QSet<QString> hidden;
+    // A server update or deletion may arrive while a draft is hidden.
+    // Never delete a newer revision merely because its key is unchanged.
+    for (auto it = _pendingDraftRemovals.begin(); it != _pendingDraftRemovals.end();) {
+        const auto match = std::find_if(drafts.cbegin(), drafts.cend(), [&it](const DraftEntry& draft) {
+            return draft.key() == it->first && draft.updateAt == it->second;
+        });
+        if (match == drafts.cend())
+            it = _pendingDraftRemovals.erase(it);
+        else {
+            hidden.insert(it->first);
+            ++it;
+        }
+    }
     QVector<QVariantMap> rows;
-    for (const auto& draft : _account->drafts().drafts()) {
+    for (const auto& draft : drafts) {
+        if (hidden.contains(draft.key()))
+            continue;
         QString message = draft.message;
         if (!draft.attachmentPaths.isEmpty()) message += tr("\n[Attachments]");
         rows.append({{QStringLiteral("key"), draft.key()},
@@ -597,15 +620,49 @@ bool MobileCollectionModel::removePinned(const QString& key)
     return true;
 }
 
-bool MobileCollectionModel::removeDraft(const QString& accountId, const QString& key)
+bool MobileCollectionModel::stageDraftRemoval(const QString& accountId, const QString& key)
 {
-    if (_mode != Drafts || !_account || _account->id() != accountId || key.isEmpty())
+    if (_mode != Drafts || _scheduledOpen || !_account || _account->id() != accountId
+        || key.isEmpty() || entry(key).isEmpty())
         return false;
     DraftEntry draft;
     if (!_account->drafts().findDraftByKey(key, draft))
         return false;
-    _account->drafts().removeDraftByKey(key);
+    _pendingDraftRemovals.append(qMakePair(key, draft.updateAt));
+    refreshDrafts();
     return true;
+}
+
+void MobileCollectionModel::undoDraftRemoval()
+{
+    if (_pendingDraftRemovals.isEmpty())
+        return;
+    _pendingDraftRemovals.removeLast();
+    refreshDrafts();
+}
+
+void MobileCollectionModel::cancelDraftRemovals()
+{
+    if (_pendingDraftRemovals.isEmpty())
+        return;
+    _pendingDraftRemovals.clear();
+    refreshDrafts();
+}
+
+void MobileCollectionModel::commitDraftRemovals()
+{
+    if (_mode != Drafts || _scheduledOpen || !_account || _pendingDraftRemovals.isEmpty())
+        return;
+    const QPointer<Account> owner = _account;
+    const auto pending = std::exchange(_pendingDraftRemovals, {});
+    for (const auto& removal : pending) {
+        if (!owner || _account != owner || _mode != Drafts)
+            break;
+        DraftEntry current;
+        if (owner->drafts().findDraftByKey(removal.first, current) && current.updateAt == removal.second)
+            owner->drafts().removeDraftByKey(removal.first);
+    }
+    refreshDrafts();
 }
 
 bool MobileCollectionModel::removeSaved(const QString& key)
