@@ -4,7 +4,7 @@
 - [x] Merge #565 (first-run sign-in, consistent channel icons).
 - [x] Merge #566 (thread root permalink).
 - [ ] Verify combined CI and fix regressions.
-- [ ] Finish Android composer classic smiley conversion and Backspace/IME behavior.
+- [x] Android composer classic smiley conversion, wire serialization, draft autosave and immediate Backspace via hardware/IME deletion implemented; on-device IME and native undo still need verification.
 - [ ] Verify desktop composer draft reload, formatting/serialization and precise escaping; refresh existing rendered messages on option change.
 - [ ] Add further user feedback fixes in this branch.
 - [ ] Merge into master only after readiness and green CI; retry 3.1 release separately.

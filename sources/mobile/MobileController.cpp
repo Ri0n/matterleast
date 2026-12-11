@@ -18,6 +18,7 @@
 #include "backend/AttachmentService.h"
 #include "backend/CustomEmojiService.h"
 #include "backend/emoji/EmojiInfo.h"
+#include "backend/emoji/ClassicSmiley.h"
 #include "reactions/ReactionUsageTracker.h"
 #include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
@@ -2816,6 +2817,48 @@ QString MobileController::composerEmoji(const QString& name, const QString& cont
         || !_account->emojiRegistry().resolveByName(name))
         return {};
     return QStringLiteral(" :%1: ").arg(name);
+}
+
+
+QVariantMap MobileController::composerClassicSmiley(const QString& text, int cursor,
+                                                   const QString& context) const
+{
+    if (!_channel || context != composerContext() || cursor <= 0 || cursor > text.size()
+        || !MLOptions::instance()->value<bool>(EMOJI_CONVERT_CLASSIC, EMOJI_CONVERT_CLASSIC_DEFAULT))
+        return {};
+    const auto match = ClassicSmiley::typed(text, cursor, text.at(cursor - 1));
+    if (!match.valid())
+        return {};
+    const auto emoji = EmojiInfo::resolveBuiltInByName(match.name);
+    if (!emoji || emoji->unicodeString.isEmpty() || emoji->unicodeString.contains(QLatin1String("<img")))
+        return {};
+    return {{QStringLiteral("start"), match.start}, {QStringLiteral("end"), match.start + match.length},
+            {QStringLiteral("glyph"), emoji->unicodeString}, {QStringLiteral("name"), match.name},
+            {QStringLiteral("alias"), text.mid(match.start, match.length)}};
+}
+
+QString MobileController::composerClassicWireText(const QString& text, const QVariantList& marks) const
+{
+    QString result;
+    int copied = 0;
+    for (const auto& value : marks) {
+        const auto mark = value.toMap();
+        const int start = mark.value(QStringLiteral("start")).toInt();
+        const QString glyph = mark.value(QStringLiteral("glyph")).toString();
+        const QString name = mark.value(QStringLiteral("name")).toString();
+        if (start < copied || glyph.isEmpty() || start > text.size()
+            || glyph.size() > text.size() - start || text.mid(start, glyph.size()) != glyph)
+            continue;
+        const auto emoji = EmojiInfo::resolveBuiltInByName(name);
+        if (!emoji || emoji->unicodeString != glyph
+            || ClassicSmiley::protectedContext(text, start))
+            continue;
+        result += text.mid(copied, start - copied);
+        result += QStringLiteral(":%1:").arg(name);
+        copied = start + int(glyph.size());
+    }
+    result += text.mid(copied);
+    return result;
 }
 
 QVariantMap MobileController::formatComposer(const QString& text, int start, int end,
