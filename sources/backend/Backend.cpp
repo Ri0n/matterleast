@@ -294,6 +294,9 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
             this, &Backend::onWebSocketConnectionStateChanged);
     connect(&webSocketConnector, &WebSocketConnector::serverVersionChanged,
             this, &Backend::serverVersionChanged);
+    connect(this, &Backend::onRealtimeRecovered, this, &Backend::scheduledPostsChanged);
+    connect(&webSocketConnector, &WebSocketConnector::clientConfigReceived, this,
+            [this](const QJsonObject& config) { postCreator().applyScheduledConfig(config); });
     connect(&webSocketConnector, &WebSocketConnector::connectionStateChanged,
             this, [this](WebSocketConnector::ConnectionState state) {
         if (state != WebSocketConnector::ConnectionState::Connected) {

@@ -4,6 +4,7 @@
 #include <QScopeGuard>
 #include <utility>
 #include "backend/PendingPostService.h"
+#include "backend/PostCreateService.h"
 #include "backend/types/BackendChannel.h"
 
 namespace Mattermost {
@@ -68,6 +69,15 @@ DraftEntry ComposerDraftSession::snapshot() const
     return entry;
 }
 
+QString ComposerDraftSession::key() const
+{
+    DraftEntry entry;
+    entry.channelId = _channel;
+    entry.rootId = _root;
+    entry.recoveryId = _recovery;
+    return entry.key();
+}
+
 bool ComposerDraftSession::matches(const DraftEntry& entry) const
 {
     return active() && entry.channelId == _channel && entry.rootId == _root
@@ -127,6 +137,45 @@ void ComposerDraftSession::discard()
         _drafts->removeDraft(entry.channelId, entry.rootId);
 }
 
+bool ComposerDraftSession::schedule(PostCreateService& service, BackendChannel& channel, DraftEntry entry,
+    QList<PendingAttachment> attachments, qint64 targetMillis, QJsonObject metadata,
+    std::function<void(bool, const QString&)> callback)
+{
+    if (!matches(entry) || !_drafts->ownsStorage(channel.storage) || entry.channelId != channel.id
+        || !service.scheduledPostsAvailable() || service.isSchedulingDraft(entry.key()))
+        return false;
+    const auto previous = snapshot();
+    if (previous.updateAt != entry.updateAt
+        && (previous.message != entry.message || previous.replyToPostId != entry.replyToPostId
+            || previous.attachmentPaths != entry.attachmentPaths))
+        return false;
+    const QPointer<DraftService> drafts(_drafts);
+    // Commit the editor snapshot before the async upload/REST path. If a
+    // newer local or remote draft wins while in flight, preserve it.
+    const QPointer<ComposerDraftSession> guard(this);
+    const QPointer<PostCreateService> serviceGuard(&service);
+    const QPointer<BackendChannel> channelGuard(&channel);
+    if (!update(entry) || !guard || !drafts || !serviceGuard || !channelGuard || !matches(entry))
+        return false;
+    const auto submitted = snapshot();
+    if (submitted.message != entry.message || submitted.replyToPostId != entry.replyToPostId
+        || submitted.attachmentPaths != entry.attachmentPaths || submitted.key() != entry.key())
+        return false;
+    serviceGuard->schedulePost(*channelGuard, submitted, attachments, targetMillis, metadata,
+        [drafts, submitted, callback = std::move(callback)](bool success, const QString& error) {
+            if (success && drafts) {
+                DraftEntry current;
+                if (drafts->findDraftByKey(submitted.key(), current)
+                    && current.updateAt == submitted.updateAt && current.message == submitted.message
+                    && current.replyToPostId == submitted.replyToPostId
+                    && current.attachmentPaths == submitted.attachmentPaths)
+                    drafts->removeDraftByKey(submitted.key());
+            }
+            if (callback) callback(success, error);
+        });
+    return true;
+}
+
 ComposerDraftSession::Submission ComposerDraftSession::submit(
     PendingPostService& outbox, BackendChannel& channel, DraftEntry entry,
     const QList<PendingAttachment>& attachments, const QString& pendingId,
@@ -134,6 +183,8 @@ ComposerDraftSession::Submission ComposerDraftSession::submit(
 {
     if (!matches(entry) || !outbox.ownsDrafts(*_drafts) || channel.id != entry.channelId)
         return {{}, QObject::tr("The composer destination has changed.")};
+    if (outbox.isSchedulingDraft(entry.key()))
+        return {{}, QObject::tr("This draft is being scheduled. Wait for the server response.")};
     if (entry.message.trimmed().isEmpty() && attachments.isEmpty())
         return {{}, QObject::tr("Enter a message or attach a file.")};
     for (const auto& attachment : attachments) {

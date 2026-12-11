@@ -4,6 +4,7 @@
 #include <functional>
 
 #include <QObject>
+#include <QJsonObject>
 #include <QPointer>
 #include <QStringList>
 #include <QUrl>
@@ -56,6 +57,7 @@ public:
 signals:
     /** Emitted synchronously whenever a newer semantic navigation supersedes pending work. */
     void navigationStarted();
+    void requestScheduledEdit(const QJsonObject& post);
     void externalUrlRequested(const QUrl& url);
     void hashtagSearchRequested(const QString& term);
 

@@ -66,7 +66,14 @@ Item {
     property string timestamp: ""
     property string fullTimestamp: ""
     property bool edited: false
+    property string priority: ""
+    readonly property bool hasPriority: priority === "important" || priority === "urgent"
     property bool fullTimestampVisible: false
+    property bool scheduledTimestamp: false
+    signal timestampActivated()
+    property bool scheduledDeleteAvailable: false
+    property bool scheduledDeleteEnabled: true
+    signal scheduledDeleteRequested()
     onFullTimestampChanged: fullTimestampVisible = false
     property bool pending: false
     property string delivery: pending ? qsTr("Sending…") : ""
@@ -126,6 +133,7 @@ Item {
                         Math.max(88, Number(root.markdownProjection.naturalWidth || 0) + 2 * inset,
                                  (root.showAuthor ? Math.ceil(senderMetrics.advanceWidth) : 0)
                                      + (root.edited ? editIndicator.width + (root.showAuthor ? 4 : 0) : 0) + 2 * inset,
+                                 root.hasPriority ? priorityLabel.implicitWidth + 2 * inset + 10 : 0,
                                  footerRow.implicitWidth + 2 * inset,
                                  root.quote.id || root.previews.length > 0 || root.forwarded.length > 0 ? 220 + 2 * inset : 0,
                                  root.attachments.length > 0 || root.structured.length > 0 || root.poll.options || root.ktalk.link || root.callAction.length > 0 ? 260 + 2 * inset : 0,
@@ -190,6 +198,19 @@ Item {
                     Accessible.role: Accessible.StaticText
                     Accessible.name: qsTr("Edited")
                 }
+            }
+            Text {
+                id: priorityLabel
+                objectName: "messagePriorityLabel"
+                width: parent.width
+                visible: root.hasPriority
+                text: root.priority === "urgent" ? qsTr("Urgent") : qsTr("Important")
+                color: root.priority === "urgent"
+                    ? (MobileTheme.dark ? "#ff8585" : "#b42318") : MobileTheme.senderText
+                font.bold: true
+                font.pixelSize: Math.max(11, body.font.pixelSize - 2)
+                elide: Text.ElideRight
+                horizontalAlignment: root.outgoing ? Text.AlignRight : Text.AlignLeft
             }
             Text {
                 width: parent.width
@@ -499,7 +520,7 @@ Item {
                 readonly property real chipRadius: 9
                 readonly property real gap: 4
                 readonly property bool hasActions: root.threadAvailable || root.reactions.length > 0
-                    || root.reactionInteractive
+                    || root.reactionInteractive || root.scheduledDeleteAvailable
                 property int reactionMetricsRevision: 0
                 readonly property real reactionWidth: {
                     // Delegate implicit widths are unconstrained by the flow.
@@ -516,8 +537,9 @@ Item {
                     + (root.reactions.length ? gap : 0) : 0)
                     + (root.reactionInteractive ? addReactionButton.width : 0)
                     + reactionWidth
+                    + (root.scheduledDeleteAvailable ? scheduledDeleteButton.width : 0)
                     + Math.max(0, root.reactions.length + (root.threadAvailable ? 1 : 0)
-                        + (root.reactionInteractive ? 1 : 0) - 1) * gap
+                        + (root.reactionInteractive ? 1 : 0) + (root.scheduledDeleteAvailable ? 1 : 0) - 1) * gap
                 visible: hasActions || footer.visible
                 width: parent.width
                 implicitWidth: actionWidth + (footer.visible ? Math.ceil(timestampMetrics.advanceWidth) + (hasActions ? 6 : 0) : 0)
@@ -604,6 +626,26 @@ Item {
                         }
                     }
                     ToolButton {
+                        id: scheduledDeleteButton
+                        objectName: "scheduledDeleteButton"
+                        visible: root.scheduledDeleteAvailable
+                        enabled: root.scheduledDeleteEnabled
+                        width: footerRow.chipHeight
+                        height: footerRow.chipHeight
+                        padding: 4
+                        focusPolicy: Qt.NoFocus
+                        icon.source: "qrc:/sidebar-icons/trash.svg"
+                        icon.width: 18
+                        icon.height: 18
+                        icon.color: MobileTheme.secondaryText
+                        Accessible.name: qsTr("Delete scheduled message")
+                        background: Rectangle {
+                            radius: footerRow.chipRadius
+                            color: scheduledDeleteButton.down ? MobileTheme.surface : "transparent"
+                        }
+                        onClicked: root.scheduledDeleteRequested()
+                    }
+                    ToolButton {
                         id: addReactionButton
                         objectName: "messageAddReactionButton"
                         visible: root.reactionInteractive
@@ -633,7 +675,8 @@ Item {
                         (footerRow.hasActions ? Math.min(parent.width * 0.6,
                             (root.threadAvailable ? threadButton.width + footerRow.gap : 0)
                             + (root.reactionInteractive ? addReactionButton.width : 0)
-                            + (root.reactions.length ? 40 : 0)) + 6 : 0)))
+                            + (root.reactions.length ? 40 : 0)
+                            + (root.scheduledDeleteAvailable ? scheduledDeleteButton.width : 0)) + 6 : 0)))
                     height: implicitHeight
                     padding: 0
                     focusPolicy: Qt.NoFocus
@@ -652,7 +695,10 @@ Item {
                         verticalAlignment: Text.AlignBottom
                         wrapMode: Text.Wrap
                     }
-                    onClicked: root.fullTimestampVisible = !root.fullTimestampVisible
+                    onClicked: {
+                        if (root.scheduledTimestamp) root.timestampActivated()
+                        else root.fullTimestampVisible = !root.fullTimestampVisible
+                    }
                 }
             }
             Button {

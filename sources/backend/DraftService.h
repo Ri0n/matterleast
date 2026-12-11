@@ -33,6 +33,7 @@ public:
     void detachBackend(Backend& backend);
     void clear();
     bool initialized() const { return keyRequested; }
+    bool ownsStorage(const Storage& value) const { return &storage == &value; }
 
     QVector<DraftEntry> drafts();
     bool findDraft(const QString& channelId, const QString& rootId,

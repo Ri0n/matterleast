@@ -90,6 +90,7 @@ public:
     void handleEvent (const PreferencesDeletedEvent& event);
     void handleEphemeralMessage(const QJsonObject& data);
     void handleDraftEvent(const QJsonObject& data, bool deleted);
+    void handleScheduledPostEvent();
     void handlePostUnreadEvent(const QJsonObject& data,
                                const QJsonObject& broadcast);
     void handleCustomEvent(const QString& eventName,

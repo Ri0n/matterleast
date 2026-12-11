@@ -194,7 +194,10 @@ ApplicationWindow {
             closeChannelSearch()
         else if (showLogin)
             showLogin = false
-        else
+        else if (collectionVisible && pageLoader.item
+            && typeof pageLoader.item.handlePageBack === "function" && pageLoader.item.handlePageBack()) {
+            return
+        } else
             controller.back()
     }
     function backAvailable() {
@@ -727,15 +730,6 @@ ApplicationWindow {
                         onTriggered: ktalkPopup.confirmMeeting()
                     }
                     HeaderActionItem {
-                        objectName: "messagePriorityAction"
-                        visible: !window.controller.rootId.length
-                        text: qsTr("Message priority")
-                        icon.source: "qrc:/sidebar-icons/message-priority.svg"
-                        enabled: window.controller.canSend && !window.controller.voiceBusy
-                            && !window.controller.importingFiles
-                        onTriggered: priorityPopup.showEditor()
-                    }
-                    HeaderActionItem {
                         objectName: "createPollAction"
                         text: qsTr("Create poll")
                         icon.source: "qrc:/sidebar-icons/menu-poll.svg"
@@ -863,7 +857,8 @@ ApplicationWindow {
                 readonly property string text: window.loginVisible ? (window.controller.hasAccounts ? qsTr("Sign in") : qsTr("MatterLeast"))
                     : !window.catalogReady ? qsTr("MatterLeast")
                     : window.chatVisible ? window.controller.channelTitle
-                    : window.collectionVisible ? window.controller.collection.title
+                    : window.collectionVisible ? (window.controller.collection.scheduledOpen
+                        ? qsTr("Scheduled messages") : window.controller.collection.title)
                     : window.teamTitleVisible ? window.controller.sidebarTeamTitle
                         + (window.controller.sidebarTeamCount > 1
                             ? "  ·  " + window.controller.sidebarTeamPosition + "/" + window.controller.sidebarTeamCount : "")
@@ -2257,6 +2252,7 @@ ApplicationWindow {
             readonly property var draftState: window.controller.composerDraft
             property bool previewVisible: false
             function handlePageBack() {
+                if (window.controller.cancelScheduledEdit()) return true
                 if (previewVisible) {
                     previewVisible = false
                     return true
@@ -2385,6 +2381,7 @@ ApplicationWindow {
                         timestamp: rowData.timestamp
                         fullTimestamp: rowData.fullTimestamp || ""
                         edited: !!rowData.edited
+                        priority: String(rowData.priority || "")
                         delivery: rowData.delivery
                         failed: rowData.failed
                         onRetryRequested: window.controller.retryPost(rowKey)
@@ -2485,6 +2482,45 @@ ApplicationWindow {
                 text: window.controller.conversationNotice
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                visible: window.controller.scheduledCount > 0 || !!conversation.draftState.scheduledEdit
+                spacing: 4
+                Button {
+                    objectName: "conversationScheduledIndicator"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.preferredHeight: 36
+                    Layout.maximumHeight: 36
+                    visible: window.controller.scheduledCount > 0
+                    focusPolicy: Qt.NoFocus
+                    icon.source: Qt.resolvedUrl("icons/clock.svg")
+                    icon.width: 18
+                    icon.height: 18
+                    icon.color: MobileTheme.senderText
+                    text: qsTr("%n scheduled message(s)", "", window.controller.scheduledCount)
+                    palette.buttonText: MobileTheme.senderText
+                    background: Rectangle { color: MobileTheme.headerBackground; radius: 6 }
+                    onClicked: window.controller.openConversationScheduled()
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: !!conversation.draftState.scheduledEdit
+                    text: visible ? Qt.formatDateTime(new Date(Number(conversation.draftState.scheduledTime)), Qt.locale().dateTimeFormat(Locale.ShortFormat)) : ""
+                    horizontalAlignment: Text.AlignRight
+                    elide: Text.ElideRight
+                    color: MobileTheme.senderText
+                }
+                ComposerActionButton {
+                    visible: !!conversation.draftState.scheduledEdit
+                    Layout.preferredWidth: 40
+                    Layout.preferredHeight: 36
+                    icon.source: Qt.resolvedUrl("icons/close.svg")
+                    Accessible.name: qsTr("Cancel editing")
+                    enabled: !window.controller.scheduling
+                    onClicked: window.controller.cancelScheduledEdit()
+                }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -2753,65 +2789,225 @@ ApplicationWindow {
                     }
                 }
             }
-            Flickable {
+            Item {
+                id: formattingToolbar
                 objectName: "composerFormattingToolbar"
                 property bool keyboardVisible: Qt.inputMethod.visible
-                visible: editor.activeFocus && keyboardVisible
+                visible: keyboardVisible && (editor.activeFocus || formattingMenu.visible)
                 Layout.fillWidth: true
-                Layout.preferredHeight: 40
-                enabled: !window.controller.voiceBusy
-                contentWidth: formatRow.implicitWidth
-                contentHeight: height
-                clip: true
-                flickableDirection: Flickable.HorizontalFlick
-                Row {
-                    id: formatRow
-                    height: parent.height
-                    Repeater {
-                        model: [
-                            {label: "B", command: "bold", name: qsTr("Bold")},
-                            {label: "I", command: "italic", name: qsTr("Italic")},
-                            {label: "S", command: "strike", name: qsTr("Strikethrough")},
-                            {label: "</>", command: "code", name: qsTr("Inline code")},
-                            {label: "```", command: "block", name: qsTr("Code block")},
-                            {label: "❝", command: "quote", name: qsTr("Quote")},
-                            {glyph: "format-bullet-list.svg", command: "bullet", name: qsTr("Bulleted list")},
-                            {glyph: "format-numbered-list.svg", command: "number", name: qsTr("Numbered list")}
-                        ]
-                        delegate: ComposerActionButton {
-                            required property var modelData
-                            width: 44
-                            height: 40
-                            text: modelData.label || ""
-                            icon.source: modelData.glyph ? "qrc:/sidebar-icons/" + modelData.glyph : ""
-                            icon.width: 22
-                            icon.height: 22
-                            font.bold: modelData.command === "bold"
-                            font.italic: modelData.command === "italic"
-                            font.strikeout: modelData.command === "strike"
-                            Accessible.name: modelData.name
-                            onClicked: editor.formatMarkdown(modelData.command)
+                Layout.minimumWidth: 0
+                Layout.minimumHeight: implicitHeight
+                Layout.preferredHeight: implicitHeight
+                Layout.maximumHeight: implicitHeight
+                implicitHeight: 40
+                enabled: !window.controller.voiceBusy && !window.controller.scheduling
+
+                // The scroll strip and its menu share the command list and dispatch.
+                readonly property var commands: [
+                    {label: "B", command: "bold", name: qsTr("Bold")},
+                    {label: "I", command: "italic", name: qsTr("Italic")},
+                    {label: "S", command: "strike", name: qsTr("Strikethrough")},
+                    {label: "</>", command: "code", name: qsTr("Inline code")},
+                    {label: "```", command: "block", name: qsTr("Code block")},
+                    {label: "❝", command: "quote", name: qsTr("Quote")},
+                    {glyph: "format-bullet-list.svg", command: "bullet", name: qsTr("Bulleted list")},
+                    {glyph: "format-numbered-list.svg", command: "number", name: qsTr("Numbered list")},
+                    {glyph: "link.svg", command: "link", name: qsTr("Link")},
+                    {glyph: "eye.svg", command: "preview", name: qsTr("Preview")},
+                    {glyph: "message-priority.svg", command: "priority", name: qsTr("Message priority")},
+                    {command: "schedule", name: qsTr("Schedule message")}
+                ]
+                function available(command) {
+                    if (command === "priority") return !window.controller.rootId.length && !conversation.draftState.scheduledEdit
+                    if (command === "schedule") return window.controller.scheduledPostsAvailable
+                    return true
+                }
+                function canInvoke(command) {
+                    if (!enabled || !available(command)) return false
+                    if (command === "priority" || command === "schedule") {
+                        if (!window.controller.canSend || window.controller.importingFiles)
+                            return false
+                        if (command === "schedule")
+                            return sendButton.hasContent && !editor.text.trim().startsWith("/")
+                    }
+                    return true
+                }
+                function selected(command) {
+                    if (command === "preview") return conversation.previewVisible
+                    if (command === "priority")
+                        return String(window.controller.composerPriority.value || "").length > 0
+                    return false
+                }
+                function glyphSource(entry) {
+                    if (entry.command === "schedule") return Qt.resolvedUrl("icons/clock.svg")
+                    return entry.glyph ? "qrc:/sidebar-icons/" + entry.glyph : ""
+                }
+                function invoke(command) {
+                    if (!canInvoke(command)) return
+                    switch (command) {
+                    case "link":
+                        composerLinkPopup.showForEditor()
+                        break
+                    case "preview":
+                        conversation.previewVisible = !conversation.previewVisible
+                        break
+                    case "priority":
+                        priorityPopup.showEditor()
+                        break
+                    case "schedule":
+                        schedulePopup.destination = editor.loadedDestination
+                        schedulePopup.confirmNow = false
+                        if (conversation.draftState.scheduledEdit)
+                            schedulePanel.reset(Number(conversation.draftState.scheduledTime))
+                        else schedulePanel.reset()
+                        schedulePopup.open()
+                        break
+                    default:
+                        editor.formatMarkdown(command)
+                    }
+                }
+
+                // The viewport and pinned menu cannot stretch the outer layout.
+                Flickable {
+                    id: formatScroll
+                    objectName: "composerFormattingScroll"
+                    anchors.left: parent.left
+                    anchors.right: formattingMenuButton.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    contentWidth: formatRow.implicitWidth
+                    contentHeight: height
+                    clip: true
+                    flickableDirection: Flickable.HorizontalFlick
+                    boundsBehavior: Flickable.StopAtBounds
+                    interactive: contentWidth > width
+                    Row {
+                        id: formatRow
+                        height: formatScroll.height
+                        Repeater {
+                            model: formattingToolbar.commands
+                            delegate: ComposerActionButton {
+                                required property var modelData
+                                objectName: modelData.command === "priority" ? "messagePriorityAction"
+                                    : modelData.command === "schedule" ? "scheduleMessageAction"
+                                    : "composerFormat-" + modelData.command
+                                width: 44
+                                height: formatScroll.height
+                                visible: formattingToolbar.available(modelData.command)
+                                enabled: formattingToolbar.canInvoke(modelData.command)
+                                text: modelData.label || ""
+                                icon.source: formattingToolbar.glyphSource(modelData)
+                                icon.width: 22
+                                icon.height: 22
+                                font.bold: modelData.command === "bold"
+                                font.italic: modelData.command === "italic"
+                                font.strikeout: modelData.command === "strike"
+                                checked: formattingToolbar.selected(modelData.command)
+                                Accessible.name: modelData.name
+                                onClicked: formattingToolbar.invoke(modelData.command)
+                            }
                         }
                     }
-                    ComposerActionButton {
-                        width: 44
-                        height: 40
-                        icon.source: "qrc:/sidebar-icons/link.svg"
-                        icon.width: 22
-                        icon.height: 22
-                        Accessible.name: qsTr("Link")
-                        onClicked: composerLinkPopup.showForEditor()
+                }
+                ComposerActionButton {
+                    id: formattingMenuButton
+                    objectName: "composerFormattingMenuButton"
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: 44
+                    icon.source: "qrc:/sidebar-icons/burger_icon.svg"
+                    Accessible.name: qsTr("Formatting and message actions")
+                    onClicked: formattingMenu.open()
+                    Menu {
+                        id: formattingMenu
+                        objectName: "composerFormattingMenu"
+                        property BackLayer backLayer: BackLayer { surface: formattingMenu }
+                        popupType: Popup.Item
+                        focus: false
+                        width: Math.min(280, window.width - 16)
+                        x: formattingMenuButton.width - width
+                        y: -height
+                        margins: 8
+                        padding: 6
+                        background: Rectangle {
+                            radius: 12
+                            color: MobileTheme.surface
+                            border.color: MobileTheme.divider
+                            border.width: 1
+                        }
+                        Instantiator {
+                            model: formattingToolbar.commands
+                            onObjectAdded: function(index, object) { formattingMenu.insertItem(index, object) }
+                            onObjectRemoved: function(index, object) { formattingMenu.removeItem(object) }
+                            delegate: HeaderActionItem {
+                                required property var modelData
+                                objectName: "composerMenu-" + modelData.command
+                                text: modelData.name
+                                icon.source: formattingToolbar.glyphSource(modelData)
+                                visible: formattingToolbar.available(modelData.command)
+                                enabled: formattingToolbar.canInvoke(modelData.command)
+                                checkable: modelData.command === "preview"
+                                checked: formattingToolbar.selected(modelData.command)
+                                onTriggered: formattingToolbar.invoke(modelData.command)
+                            }
+                        }
                     }
-                    ComposerActionButton {
-                        width: 44
-                        height: 40
-                        icon.source: "qrc:/sidebar-icons/eye.svg"
-                        icon.width: 22
-                        icon.height: 22
-                        Accessible.name: qsTr("Preview")
-                        checkable: true
-                        checked: conversation.previewVisible
-                        onClicked: conversation.previewVisible = checked
+                }
+            }
+            Popup {
+                id: schedulePopup
+                objectName: "scheduleMessagePopup"
+                parent: Overlay.overlay
+                anchors.centerIn: parent
+                width: Math.min(340, parent.width - 24)
+                padding: 16
+                modal: true
+                focus: true
+                popupType: Popup.Item
+                property BackLayer backLayer: BackLayer { surface: schedulePopup }
+                property string destination: ""
+                background: Rectangle { color: MobileTheme.surface; radius: 14; border.color: MobileTheme.divider }
+                property bool confirmNow: false
+                contentItem: ColumnLayout {
+                    PostTimePanel {
+                        id: schedulePanel
+                        Layout.fillWidth: true
+                        visible: !schedulePopup.confirmNow
+                        schedule: true
+                        onCancelled: schedulePopup.close()
+                        onChosen: function(value) {
+                            if (schedulePopup.destination !== editor.loadedDestination) {
+                                schedulePopup.close()
+                                return
+                            }
+                            if (window.controller.scheduleMessage(editor.text, schedulePopup.destination, value))
+                                schedulePopup.close()
+                            else
+                                error = qsTr("Choose a future time for a valid message.")
+                        }
+                    }
+                    Button {
+                        Layout.fillWidth: true
+                        visible: !!conversation.draftState.scheduledEdit && !schedulePopup.confirmNow
+                        text: qsTr("Send now")
+                        onClicked: schedulePopup.confirmNow = true
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: schedulePopup.confirmNow
+                        text: qsTr("Send this message immediately? The scheduled copy will then be deleted.")
+                        wrapMode: Text.Wrap
+                    }
+                    RowLayout {
+                        visible: schedulePopup.confirmNow
+                        Button { text: qsTr("Back"); onClicked: schedulePopup.confirmNow = false }
+                        Item { Layout.fillWidth: true }
+                        Button {
+                            text: qsTr("Send now")
+                            onClicked: if (window.controller.sendScheduledNow(editor.text, schedulePopup.destination))
+                                schedulePopup.close()
+                        }
                     }
                 }
             }
@@ -2931,6 +3127,9 @@ ApplicationWindow {
                             savingDraft = false
                             forceActiveFocus()
                         }
+                        Keys.onEscapePressed: function(event) {
+                            if (window.controller.cancelScheduledEdit()) event.accepted = true
+                        }
                         Keys.onTabPressed: function(event) {
                             if (inputMethodComposing || selectionStart !== selectionEnd)
                                 return
@@ -2982,6 +3181,7 @@ ApplicationWindow {
                             loadedDestination = state.context
                             text = state.message || ""
                             initialized = true
+                            if (state.scheduledEdit) forceActiveFocus()
                             scheduleCompletion()
                         }
                         Connections {
@@ -2994,7 +3194,7 @@ ApplicationWindow {
                                 editor.scheduleCompletion()
                             }
                         }
-                        readOnly: window.controller.voiceBusy
+                        readOnly: window.controller.voiceBusy || window.controller.scheduling
                         placeholderText: window.controller.rootId.length ? qsTr("Reply") : qsTr("Message")
                         placeholderTextColor: MobileTheme.placeholderText
                         font: MobileTheme.customChatFont ? MobileTheme.chatFont : Qt.font({pixelSize: 16})
@@ -3027,7 +3227,7 @@ ApplicationWindow {
                     Layout.preferredHeight: 48
                     icon.source: "qrc:/sidebar-icons/paperclip.svg"
                     Accessible.name: qsTr("Attach files")
-                    enabled: !window.controller.importingFiles && !window.controller.voiceBusy
+                    enabled: !window.controller.importingFiles && !window.controller.voiceBusy && !conversation.draftState.scheduledEdit
                     onClicked: {
                         attachmentPicker.destination = conversation.draftState.context
                         attachmentPicker.open()
@@ -3042,7 +3242,7 @@ ApplicationWindow {
                         objectName: "composerSendButton"
                         anchors.fill: parent
                         readonly property bool hasContent: editor.text.trim().length > 0
-                            || (conversation.draftState.attachments || []).length > 0
+                            || (conversation.draftState.attachments || []).length > 0 || !!conversation.draftState.scheduledHasFiles
                         icon.source: hasContent || recordGesture.locked ? Qt.resolvedUrl("icons/send.svg")
                             : "qrc:/sidebar-icons/voice-microphone.svg"
                         readonly property string priority: String(window.controller.composerPriority.value || "")
@@ -3053,7 +3253,8 @@ ApplicationWindow {
                             + (priority === "urgent" ? " · " + qsTr("Urgent")
                                 : priority === "important" ? " · " + qsTr("Important") : "")
                         enabled: recordGesture.holding || (recordGesture.locked && window.controller.voiceRecording)
-                            || (window.controller.canSend && !window.controller.importingFiles && !window.controller.voiceBusy)
+                            || (window.controller.canSend && !window.controller.importingFiles && !window.controller.voiceBusy
+                                && !window.controller.scheduling)
                         down: recordGesture.holding || pressed
                         onClicked: {
                             if (recordGesture.locked && window.controller.voiceRecording)
@@ -3066,8 +3267,8 @@ ApplicationWindow {
                         id: recordGesture
                         anchors.fill: parent
                         z: 1
-                        available: window.controller.canSend && !sendButton.hasContent
-                            && !window.controller.importingFiles && !window.controller.voiceBusy
+                        available: window.controller.canSend && !sendButton.hasContent && !conversation.draftState.scheduledEdit
+                            && !window.controller.importingFiles && !window.controller.voiceBusy && !window.controller.scheduling
                         recording: window.controller.voiceRecording
                         onStartRequested: window.controller.startVoice(editor.loadedDestination)
                         onFinishRequested: function(send) { window.controller.finishVoice(send) }

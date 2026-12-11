@@ -52,6 +52,10 @@
 #include <QLoggingCategory>
 #include <QLocale>
 #include <QMenu>
+#include <QMessageBox>
+#include <QVersionNumber>
+#include "backend/PostCreateService.h"
+#include "widgets/PostTimeMenu.h"
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QMoveEvent>
@@ -114,6 +118,7 @@
 #include "ui/AvatarUtils.h"
 #include "ui/BusyIndicator.h"
 #include "ui/IconUtils.h"
+#include "ui/ThemeIconWidgets.h"
 #include "ui/SvgRasterCache.h"
 #include "ui/EmojiFont.h"
 #include "ui/UserStatusEmoji.h"
@@ -837,6 +842,16 @@ void PostWidget::changeEvent(QEvent* event)
 
 bool PostWidget::eventFilter(QObject* watched, QEvent* event)
 {
+    if (scheduledActions_ && watched == ui->time && event
+        && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease
+            || event->type() == QEvent::MouseButtonDblClick)) {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        if (mouse->button() == Qt::LeftButton) {
+            if (event->type() == QEvent::MouseButtonRelease)
+                emit timestampActivated();
+            return true;
+        }
+    }
     QWidget* watchedWidget = qobject_cast<QWidget*>(watched);
     if (event && hoverActions_ && watchedWidget
         && (watchedWidget == hoverActions_
@@ -1240,7 +1255,7 @@ void PostWidget::setAuthorRunContinuation(bool continuation)
 {
     requestedAuthorRunContinuation_ = continuation;
     // An edited message needs its own header for the persistent edit marker.
-    continuation = continuation && !bubbleTheme_ && !post.edit_at;
+    continuation = continuation && !bubbleTheme_ && !post.edit_at && post.priority.isEmpty();
     if (authorRunContinuation_ == continuation) {
         return;
     }
@@ -1345,6 +1360,25 @@ void PostWidget::setDayBoundary(const QDate& day)
     positionHoverActions();
     updateGeometry();
     emit dimensionsChanged();
+}
+
+void PostWidget::enableScheduledActions()
+{
+    if (scheduledActions_) return;
+    scheduledActions_ = true;
+    ui->time->setCursor(Qt::PointingHandCursor);
+    ui->time->installEventFilter(this);
+    ui->time->setAccessibleName(tr("Change scheduled time"));
+    auto* remove = new ThemeIconButton(ui->postBody);
+    remove->setObjectName(QStringLiteral("scheduledDeleteButton"));
+    remove->setFixedSize(26, 24);
+    remove->setIconSize(QSize(16, 16));
+    remove->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/trash"));
+    remove->setToolTip(tr("Delete scheduled message"));
+    remove->setAccessibleName(remove->toolTip());
+    ui->horizontalLayout->addWidget(remove);
+    connect(remove, &QPushButton::clicked, this, &PostWidget::scheduledDeleteRequested);
+    updateBubbleWidth();
 }
 
 void PostWidget::setShowFullTimestamp(bool enabled)
@@ -1488,6 +1522,35 @@ void PostWidget::updateEditedIndicator()
     editedIndicator_->show();
 }
 
+void PostWidget::updatePriorityIndicator()
+{
+    if (post.isDeleted || post.priority.isEmpty()) {
+        if (priorityIndicator_)
+            priorityIndicator_->hide();
+        return;
+    }
+    if (!priorityIndicator_) {
+        priorityIndicator_ = new QLabel(ui->postBody);
+        priorityIndicator_->setObjectName(QStringLiteral("postPriorityIndicator"));
+        priorityIndicator_->setTextFormat(Qt::PlainText);
+        ui->horizontalLayout->insertWidget(ui->horizontalLayout->indexOf(ui->time) + 1,
+                                            priorityIndicator_, 0, Qt::AlignVCenter);
+    }
+    const bool urgent = post.priority == QLatin1String("urgent");
+    const auto label = urgent ? tr("Urgent") : tr("Important");
+    priorityIndicator_->setText(label);
+    priorityIndicator_->setAccessibleName(label);
+    auto font = ui->time->font();
+    font.setBold(true);
+    priorityIndicator_->setFont(font);
+    auto colors = priorityIndicator_->palette();
+    const bool dark = palette().color(QPalette::Window).lightness() < 128;
+    colors.setColor(QPalette::WindowText, urgent
+        ? QColor(dark ? "#ff8585" : "#b42318") : palette().color(QPalette::WindowText));
+    priorityIndicator_->setPalette(colors);
+    priorityIndicator_->show();
+}
+
 void PostWidget::updateTimestampPalette()
 {
     QColor muted = palette().color(QPalette::WindowText);
@@ -1498,6 +1561,7 @@ void PostWidget::updateTimestampPalette()
     timePalette.setColor(QPalette::Text, muted);
     ui->time->setPalette(timePalette);
     updateEditedIndicator();
+    updatePriorityIndicator();
 
     if (continuationTime_) {
         QColor continuationMuted = palette().color(QPalette::WindowText);
@@ -1838,6 +1902,23 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
             session()->setPostSaved(post.id, !saved);
         }
     });
+
+    if (!post.isDeleted && !post.id.isEmpty()
+        && QVersionNumber::fromString(session()->serverVersion()) >= QVersionNumber(7, 2)) {
+        auto* reminder = menu.addMenu(tr("Remind me"));
+        const QPointer<Backend> origin(session());
+        const QString postId = post.id;
+        PostTimeMenu::populate(*reminder, false, this, [guard = QPointer<PostWidget>(this), origin, postId](QDateTime when) {
+            if (!guard || !origin || guard->session() != origin || guard->post.isDeleted)
+                return;
+            origin->postCreator().remindPost(postId, when.toSecsSinceEpoch(),
+                [guard, origin](bool success, const QString& error) {
+                    if (!success && guard && origin && guard->session() == origin)
+                        QMessageBox::warning(guard, guard->tr("Reminder failed"), error);
+                    // Success is confirmed by the server's ephemeral post.
+                });
+        });
+    }
 
     const bool pinned = post.is_pinned;
     QAction* pinAction = menu.addAction(
@@ -2298,6 +2379,7 @@ void PostWidget::setEdited(const QString& message)
 {
     setAuthorRunContinuation(requestedAuthorRunContinuation_);
     updateEditedIndicator();
+    updatePriorityIndicator();
     updateBubbleWidth();
 	messageContent->setMessage(displayMessage(post, message));
     refreshCallActions();
@@ -2785,6 +2867,7 @@ void PostWidget::markAsDeleted()
 {
 	post.isDeleted = true;
     updateEditedIndicator();
+    updatePriorityIndicator();
     refreshForwardedInfo();
     // A deleted post no longer admits local ephemeral invite actions. An
     // in-flight permission reply must not recreate a button for its tombstone.

@@ -113,6 +113,7 @@ public:
     QString formatForClipboardSelection (FormatType formatType) const;
     void clearTextSelection();
     void activateDefault();
+    bool scheduledActionsEnabled() const { return scheduledActions_; }
     bool containsDefaultClick(const QPoint& position) const;
     void setWholeMessageSelectionMode(bool enabled);
     void setWholeMessageSelected(bool selected);
@@ -129,6 +130,7 @@ public:
     // List-only date separator. Does not create or affect a semantic post.
     void setDayBoundary(const QDate& day);
     void setShowFullTimestamp(bool enabled);
+    void enableScheduledActions();
     bool authorRunContinuation() const { return authorRunContinuation_; }
 
     bool wholeMessageSelectionMode() const { return wholeMessageSelectionMode_; }
@@ -201,6 +203,8 @@ private slots:
 signals:
     // Collection rows delegate their default activation to the existing jump action.
     void defaultActivated();
+    void timestampActivated();
+    void scheduledDeleteRequested();
     void networkActionsChanged();
 	void dimensionsChanged ();
     void wholeMessageSelectionToggled(const QString& postId, bool selected);
@@ -229,6 +233,7 @@ private:
     void updateTimestampPresentation();
     void updateTimestampPalette();
     void updateEditedIndicator();
+    void updatePriorityIndicator();
     void applyChatTheme(const QString& theme);
     void updateBubbleWidth();
     void rebuildPostRow(bool trailing);
@@ -305,6 +310,7 @@ private:
     QPushButton*                       moreAffordance_ = nullptr;
     QLabel*                            continuationTime_ = nullptr;
     QLabel*                            editedIndicator_ = nullptr;
+    QLabel*                            priorityIndicator_ = nullptr;
     QLabel*                            statusEmojiLabel_ = nullptr;
     QLabel*                            forwardedInfoLabel_ = nullptr;
     QString                            requestedForwardedAuthorId_;
@@ -312,6 +318,7 @@ private:
     QLabel*                            dayBoundaryLabel_ = nullptr;
     QDate                              dayBoundaryDate_;
     bool                               fullTimestampVisible_ = false;
+    bool                               scheduledActions_ = false;
     QGraphicsOpacityEffect*            hoverActionsOpacity_ = nullptr;
     QPropertyAnimation*                hoverActionsAnimation_ = nullptr;
     QTimer*                            hoverActionsHideTimer_ = nullptr;

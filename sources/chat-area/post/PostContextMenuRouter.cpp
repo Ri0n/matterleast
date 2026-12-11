@@ -145,7 +145,18 @@ protected:
         }
 
         if (event->type() == QEvent::MouseButtonDblClick) {
+            auto* mouse = static_cast<QMouseEvent*>(event);
+            auto* post = enclosingPost(widget);
+            const bool scheduled = post && post->scheduledActionsEnabled();
             cancelDefaultClick();
+            if (scheduled && mouse->button() == Qt::LeftButton) {
+                rememberDefaultPress(widget, mouse);
+                if (!clickBlocked_ && post->containsDefaultClick(post->mapFromGlobal(globalMousePosition(mouse)))) {
+                    cancelDefaultClick();
+                    post->activateDefault();
+                    return true;
+                }
+            }
         }
 
         if (event->type() == QEvent::MouseButtonPress) {
@@ -256,6 +267,10 @@ protected:
                     QPointer<PostWidget> target = clickOrigin_;
                     const bool selectableText = clickOnText_;
                     cancelDefaultClick();
+                    if (target && target->scheduledActionsEnabled()) {
+                        // A scheduled snapshot enters the composer on double click only.
+                        return QObject::eventFilter(watched, event);
+                    }
                     if (selectableText) {
                         // Preserve double-click word selection. Only text
                         // clicks wait for the platform double-click interval.

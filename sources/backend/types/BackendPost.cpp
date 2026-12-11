@@ -83,6 +83,10 @@ BackendPost::BackendPost (const QJsonObject& jsonObject, const Storage& storage)
 
 	QJsonObject metadata = jsonObject.value("metadata").toObject();
 	embeds = metadata.value(QStringLiteral("embeds")).toArray();
+	const auto value = metadata.value(QStringLiteral("priority")).toObject()
+		.value(QStringLiteral("priority")).toString();
+	if (value == QLatin1String("important") || value == QLatin1String("urgent"))
+		priority = value;
 
 	for (const auto &fileElement: metadata.value("files").toArray()) {
 		files.emplace_back (fileElement.toObject());
@@ -310,6 +314,7 @@ bool BackendPost::updatePostEdits (BackendPost& editedPost)
 		|| !sameFiles(files, editedPost.files)
 		|| !sameReactions(reactions, editedPost.reactions)
 		|| embeds != editedPost.embeds
+		|| priority != editedPost.priority
 		|| reply_count != editedPost.reply_count
 		|| last_reply_at != editedPost.last_reply_at
 		|| threadParticipantUserIds != editedPost.threadParticipantUserIds
@@ -350,6 +355,7 @@ bool BackendPost::updatePostEdits (BackendPost& editedPost)
 	files = std::move(editedPost.files);
 	reactions = std::move(editedPost.reactions);
 	embeds = std::move(editedPost.embeds);
+	priority = std::move(editedPost.priority);
 	reply_count = editedPost.reply_count;
 	last_reply_at = editedPost.last_reply_at;
 	threadParticipantUserIds = std::move(editedPost.threadParticipantUserIds);

@@ -49,7 +49,7 @@ void ChatArea::setupTypingOverlay()
     // restoration and message editing must not announce a new post.
     connect(ui->outgoingPostCreator, &QTextEdit::textChanged, this, [this] {
         auto* editor = ui->outgoingPostCreator;
-        if (isVisible() && editor->hasFocus() && !editor->editingPost()
+        if (isVisible() && editor->hasFocus() && !editor->editingPost() && !editor->isScheduledEditing()
             && !editor->toPlainText().trimmed().isEmpty()) {
             if (auto* transport = session())
                 transport->publishUserTyping(channel.id, root_id, channel.member_count);

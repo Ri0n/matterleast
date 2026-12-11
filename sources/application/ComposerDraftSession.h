@@ -7,6 +7,7 @@
 
 namespace Mattermost {
 class PendingPostService;
+class PostCreateService;
 
 // One composer view's draft identity, not a second draft cache. DraftService
 // remains the authoritative account-owned storage, including across reconnects.
@@ -22,6 +23,7 @@ public:
     bool selectDraft(const QString& key, bool recoveredOnly = false);
     void selectOrdinary();
     DraftEntry snapshot() const;
+    QString key() const;
     bool matches(const DraftEntry& entry) const;
     // A quote without content stays transient. A cleared recovered entry can
     // be recreated using the same identity, never overwriting the ordinary draft.
@@ -36,6 +38,10 @@ public:
     };
     // Hand the immutable editor payload to the account outbox. Only an
     // accepted durable enqueue may consume the selected draft.
+    // Schedule on the server, consuming only the exact persisted draft on success.
+    bool schedule(PostCreateService& service, BackendChannel& channel, DraftEntry entry,
+                  QList<PendingAttachment> attachments, qint64 targetMillis,
+                  QJsonObject metadata, std::function<void(bool, const QString&)> callback);
     Submission submit(PendingPostService& outbox, BackendChannel& channel,
                       DraftEntry entry, const QList<PendingAttachment>& attachments,
                       const QString& pendingId, const QJsonObject& metadata = {});

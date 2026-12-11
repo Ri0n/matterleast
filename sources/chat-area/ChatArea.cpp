@@ -29,6 +29,7 @@
 #include <QClipboard>
 #include <QIcon>
 #include <QMenu>
+#include <QLocale>
 #include <QMargins>
 #include <QMouseEvent>
 #include <QPointer>
@@ -48,6 +49,10 @@
 #include "options/MLOptions.h"
 #include "backend/Backend.h"
 #include "backend/PostRepository.h"
+#include "backend/PostCreateService.h"
+#include <QPushButton>
+#include <QGraphicsOpacityEffect>
+#include <QPropertyAnimation>
 #include "backend/MentionGroupService.h"
 #include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
@@ -122,6 +127,16 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContex
     ui->listWidget->configure(account_, *this);
     setupHeaderUi();
     setupComposerUi();
+    connect(ui->outgoingPostCreator, &OutgoingPostCreator::scheduledEditChanged, this, [this] {
+        const auto time = ui->outgoingPostCreator->scheduledEditTime();
+        ui->scheduledEditTime->setText(time.isValid()
+            ? QLocale().toString(time, QLocale::ShortFormat) : QString());
+        ui->scheduledEditTime->setVisible(time.isValid());
+    });
+    connect(ui->scheduledIndicator, &QPushButton::clicked, this, [this] {
+        if (auto* transport = session(); transport && transport->postCreator().scheduledPostsAvailable())
+            PostCollectionView::showScheduled(account_, this, this->channel.id, root_id);
+    });
     setupTypingOverlay();
 
     ui->outgoingPostCreator->init(account_, channel, *ui->listWidget,
@@ -172,6 +187,16 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
     ui->listWidget->configure(account_, *this);
     setupHeaderUi();
     setupComposerUi();
+    connect(ui->outgoingPostCreator, &OutgoingPostCreator::scheduledEditChanged, this, [this] {
+        const auto time = ui->outgoingPostCreator->scheduledEditTime();
+        ui->scheduledEditTime->setText(time.isValid()
+            ? QLocale().toString(time, QLocale::ShortFormat) : QString());
+        ui->scheduledEditTime->setVisible(time.isValid());
+    });
+    connect(ui->scheduledIndicator, &QPushButton::clicked, this, [this] {
+        if (auto* transport = session(); transport && transport->postCreator().scheduledPostsAvailable())
+            PostCollectionView::showScheduled(account_, this, this->channel.id, root_id);
+    });
     setupTypingOverlay();
 
     ui->outgoingPostCreator->init(account_, channel, *ui->listWidget,
@@ -470,6 +495,7 @@ void ChatArea::bindSession(Backend* transport)
     delete sessionConnections_;
     sessionConnections_ = nullptr;
     session_ = transport;
+    refreshScheduledIndicator();
 
     // Member management is session-bound. Pinned presentation keeps the
     // account-owned channel and cached rows while its actions are rebound.
@@ -492,6 +518,8 @@ void ChatArea::bindSession(Backend* transport)
     connect(transport, &Backend::sessionEnding, context, [this] { bindSession(nullptr); });
     connect(transport, &QObject::destroyed, context, [this] { bindSession(nullptr); });
     bindComposerSession(*context);
+    connect(transport, &Backend::scheduledSummaryChanged, context, [this] { refreshScheduledIndicator(); });
+    connect(transport, &Backend::scheduledPostsAvailabilityChanged, context, [this] { refreshScheduledIndicator(); });
     if (isVisible()) setSessionViewVisible(transport, true);
     if (!isThread) {
         if (channel.type == BackendChannel::directChannel) {
@@ -998,8 +1026,48 @@ void ChatArea::updatePinnedPostsButton()
     ui->pinnedPostsButton->show();
 }
 
+bool ChatArea::editScheduledPost(const QJsonObject& post)
+{
+    return ui->outgoingPostCreator->beginScheduledEdit(post);
+}
+
+void ChatArea::refreshScheduledIndicator()
+{
+    auto* transport = session();
+    const int count = transport ? transport->postCreator().scheduledCount(channel.id, root_id) : 0;
+    auto* indicator = ui->scheduledIndicator;
+    const bool increased = count > scheduledIndicatorCount_;
+    if (count == scheduledIndicatorCount_ && indicator->isHidden() == (count == 0))
+        return;
+    scheduledIndicatorCount_ = count;
+    indicator->setText(tr("%n scheduled message(s)", nullptr, count));
+    indicator->setVisible(count > 0);
+    if (!count) {
+        indicator->setGraphicsEffect(nullptr);
+        return;
+    }
+    if (!increased || !indicator->isVisible())
+        return;
+
+    // A single short pulse confirms an increase without another notification
+    // or any geometry change. The count itself comes from the server summary.
+    auto* effect = new QGraphicsOpacityEffect(indicator);
+    indicator->setGraphicsEffect(effect);
+    auto* animation = new QPropertyAnimation(effect, "opacity", effect);
+    animation->setDuration(450);
+    animation->setStartValue(1.0);
+    animation->setKeyValueAt(0.3, 0.4);
+    animation->setEndValue(1.0);
+    connect(animation, &QPropertyAnimation::finished, effect, [effect] {
+        effect->setEnabled(false);
+    });
+    animation->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
 void ChatArea::setSessionViewVisible(Backend* transport, bool visible)
 {
+    if (transport && visible)
+        transport->postCreator().ensureScheduledSummary();
     if (postSource) {
         auto* source = postSource->authoritativeSource();
         source->setTypingRequested(transport && visible);

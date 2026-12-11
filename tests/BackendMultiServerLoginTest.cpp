@@ -43,6 +43,10 @@
 #include "backend/FollowingModel.h"
 #include "backend/ConversationsManager.h"
 #include "backend/PendingPostService.h"
+#include "backend/PostCreateService.h"
+#include "backend/types/BackendChannel.h"
+#include "application/PostTimeChoice.h"
+#include "application/ScheduledPostPresentation.h"
 #include "backend/DraftService.h"
 #include "chat-area/ChannelPostSource.h"
 #include "chat-area/ChatArea.h"
@@ -82,6 +86,143 @@ private slots:
         QCoreApplication::setOrganizationName(QStringLiteral("matterleast-tests"));
         QCoreApplication::setApplicationName(QStringLiteral("backend-multi-server-login-test"));
         QStandardPaths::setTestModeEnabled(true);
+    }
+
+    void nativeRemindersAndScheduledPosts()
+    {
+        FakeMattermostServer server("schedule-user");
+        server.scheduledFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("schedule-token")),
+                             [&](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        auto& service = backend.postCreator();
+        QTRY_VERIFY(service.scheduledPostsAvailable());
+        QVERIFY(server.licenseRequests > 0);
+
+        const qint64 seconds = QDateTime::currentSecsSinceEpoch() + 3600;
+        bool done = false, ok = false;
+        service.remindPost(QStringLiteral("post-id"), seconds,
+                           [&](bool success, const QString&) { ok = success; done = true; });
+        QTRY_VERIFY(done);
+        QVERIFY(ok);
+        QCOMPARE(server.reminderRequests.size(), 1);
+        QVERIFY(server.reminderRequests.first().startsWith("POST /api/v4/users/schedule-user/posts/post-id/reminder "));
+        QCOMPARE(server.reminderPayloads.first().value("target_time").toVariant().toLongLong(), seconds);
+        checkCookies(server.reminderCookies, "schedule-token", "other-token");
+
+        BackendChannel channel(backend.getStorage(), QJsonObject{{"id", "channel-id"}, {"type", "O"}});
+        DraftEntry draft;
+        draft.channelId = channel.id;
+        draft.message = QStringLiteral("Scheduled content");
+        const qint64 millis = seconds * 1000;
+        const QJsonObject metadata{{"priority", QJsonObject{{"priority", "important"},
+                                                           {"requested_ack", true}}}};
+        server.rejectScheduled = true;
+        done = false;
+        service.schedulePost(channel, draft, {}, millis, metadata,
+                             [&](bool success, const QString&) { ok = success; done = true; });
+        QTRY_VERIFY(done);
+        QVERIFY(!ok);
+        server.rejectScheduled = false;
+        done = false;
+        service.schedulePost(channel, draft, {}, millis, metadata,
+                             [&](bool success, const QString&) { ok = success; done = true; });
+        QVERIFY(service.isSchedulingDraft(draft.key()));
+        bool duplicateRejected = false;
+        service.schedulePost(channel, draft, {}, millis, metadata,
+                             [&](bool success, const QString&) { duplicateRejected = !success; });
+        QVERIFY(duplicateRejected);
+        QTRY_VERIFY(done);
+        QVERIFY(!service.isSchedulingDraft(draft.key()));
+        QVERIFY(ok);
+        QCOMPARE(server.scheduledCreates.size(), 2);
+        const auto payload = server.scheduledCreates.last();
+        QCOMPARE(payload.value("scheduled_at").toVariant().toLongLong(), millis);
+        QCOMPARE(payload.value("channel_id").toString(), channel.id);
+        QCOMPARE(payload.value("message").toString(), draft.message);
+        QCOMPARE(payload.value("priority").toObject().value("requested_ack").toBool(), true);
+        QVERIFY(payload.value("priority").toObject().value("persistent_notifications").isBool());
+        QVERIFY(server.postCreates.isEmpty());
+        checkCookies(server.scheduledCookies, "schedule-token", "other-token");
+
+        // The summary is server state, not the number of locally accepted
+        // sends. Channel scope includes its threads; thread scope is exact.
+        QVERIFY(backend.getStorage().addTeam(QJsonObject{{"id", "schedule-team"}, {"display_name", "Team"}}));
+        server.scheduledListRows = QJsonArray{
+            QJsonObject{{"id", "scheduled-root"}, {"channel_id", channel.id}, {"scheduled_at", double(millis)}},
+            QJsonObject{{"id", "scheduled-reply"}, {"channel_id", channel.id}, {"root_id", "root-a"}, {"scheduled_at", double(millis)}},
+            QJsonObject{{"id", "other-channel"}, {"channel_id", "other"}, {"scheduled_at", double(millis)}}
+        };
+        service.ensureScheduledSummary();
+        service.ensureScheduledSummary();
+        QTRY_COMPARE(service.scheduledCount(channel.id), 2);
+        QCOMPARE(service.scheduledCount(channel.id, "root-a"), 1);
+        QCOMPARE(service.scheduledCount(channel.id, "root-b"), 0);
+        QCOMPARE(service.scheduledCount("other"), 1);
+        QCOMPARE(server.scheduledListRequests, 1);
+        service.ensureScheduledSummary();
+        QCOMPARE(server.scheduledListRequests, 1);
+        server.scheduledListRows = QJsonArray{};
+        emit backend.scheduledPostsChanged();
+        QTRY_COMPARE(service.scheduledCount(channel.id), 0);
+        QCOMPARE(service.scheduledCount("other"), 0);
+        QCOMPARE(server.scheduledListRequests, 2);
+
+        QJsonObject raw{{"id", "priority-post"}, {"channel_id", channel.id},
+                        {"create_at", 1}, {"update_at", 1}, {"metadata", metadata}};
+        BackendPost incoming(raw, backend.getStorage());
+        QCOMPARE(incoming.priority, QStringLiteral("important"));
+        raw.insert("metadata", QJsonObject{{"priority", QJsonObject{{"priority", "urgent"}}}});
+        QVERIFY(incoming.refreshFromJson(raw, backend.getStorage()));
+        QCOMPARE(incoming.priority, QStringLiteral("urgent"));
+        raw.insert("metadata", QJsonObject{});
+        QVERIFY(incoming.refreshFromJson(raw, backend.getStorage()));
+        QVERIFY(incoming.priority.isEmpty());
+
+        auto scheduled = payload;
+        scheduled.insert("id", "scheduled-id");
+        scheduled.insert("create_at", 1);
+        scheduled.insert("root_id", "root-a");
+        scheduled.insert("file_ids", QJsonArray{"file-a"});
+        const auto projected = scheduledPostPresentation(scheduled);
+        QCOMPARE(scheduled.value("create_at").toInt(), 1);
+        QCOMPARE(projected.value("create_at").toVariant().toLongLong(), millis);
+        QCOMPARE(projected.value("metadata").toObject().value("priority"), scheduled.value("priority"));
+        QCOMPARE(projected.value("metadata").toObject().value("files").toArray().first().toObject().value("id").toString(), QStringLiteral("file-a"));
+
+        done = false;
+        service.updateScheduledPost(scheduled, QStringLiteral("Edited text"), millis + 60000,
+                                    [&](bool success, const QString&) { ok = success; done = true; });
+        QTRY_VERIFY(done);
+        QVERIFY(ok);
+        QCOMPARE(server.scheduledUpdates.size(), 1);
+        const auto edited = server.scheduledUpdates.first();
+        QCOMPARE(edited.value("message").toString(), QStringLiteral("Edited text"));
+        QCOMPARE(edited.value("scheduled_at").toVariant().toLongLong(), millis + 60000);
+        QCOMPARE(edited.value("root_id"), scheduled.value("root_id"));
+        QCOMPARE(edited.value("file_ids"), scheduled.value("file_ids"));
+        QCOMPARE(edited.value("priority"), scheduled.value("priority"));
+
+        done = false;
+        service.deleteScheduledPost(QStringLiteral("scheduled-id"),
+                                    [&](bool success, const QString&) { ok = success; done = true; });
+        QTRY_VERIFY(done);
+        QVERIFY(ok);
+        QCOMPARE(server.scheduledDeletes, 1);
+    }
+
+    void postTimePresets()
+    {
+        const QDateTime now(QDate(2026, 12, 11), QTime(22, 30), QTimeZone::utc());
+        QCOMPARE(PostTimeChoice::resolve(QStringLiteral("30m"), now), now.addSecs(1800));
+        QCOMPARE(PostTimeChoice::resolve(QStringLiteral("tomorrow"), now),
+                 QDateTime(QDate(2026, 12, 12), QTime(9, 0), QTimeZone::utc()));
+        QCOMPARE(PostTimeChoice::resolve(QStringLiteral("monday"), now),
+                 QDateTime(QDate(2026, 12, 14), QTime(9, 0), QTimeZone::utc()));
+        QVERIFY(!PostTimeChoice::resolve(QStringLiteral("2026-02-30T09:00"), now).isValid());
     }
 
     void serverDialogsRetainActionContextAndRequireBothEvents()
@@ -1003,6 +1144,7 @@ private slots:
         QVERIFY(outbox->pendingPost(pendingId)->wireMessage != QStringLiteral("Unsent"));
         const auto* pendingSnapshot = outbox->snapshot(pendingId);
         QVERIFY(pendingSnapshot);
+        QCOMPARE(pendingSnapshot->priority, QStringLiteral("urgent"));
         QVERIFY(manager.disconnectAccount(account->id()));
         manager.finishSessionRetirement(account, oldBackend);
         QVERIFY(persistentSource);

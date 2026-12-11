@@ -654,6 +654,30 @@ QuickLongList {
             }
             smokeBubble->setProperty("outgoing", false);
             smokeBubble->setProperty("edited", false);
+            auto* priorityLabel = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messagePriorityLabel"));
+            if (!priorityLabel || priorityLabel->isVisible()
+                || !smokeBubble->setProperty("priority", QStringLiteral("important"))
+                || !priorityLabel->isVisible()
+                || priorityLabel->property("text").toString() != QStringLiteral("Important")) {
+                qWarning("Important message marker smoke failed");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("outgoing", true);
+            smokeBubble->setProperty("priority", QStringLiteral("urgent"));
+            if (!priorityLabel->isVisible()
+                || priorityLabel->property("text").toString() != QStringLiteral("Urgent")) {
+                qWarning("Outgoing urgent message marker smoke failed");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("priority", QString());
+            smokeBubble->setProperty("outgoing", false);
+            if (priorityLabel->isVisible()) {
+                qWarning("Ordinary message must not show a priority marker");
+                app.exit(1);
+                return;
+            }
             smokeBubble->setProperty("replyCount", 0);
             smokeBubble->setProperty("reactions", QVariantList{});
             if (!thread->isVisible() || !thread->property("text").toString().isEmpty()
@@ -1456,6 +1480,38 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            // Narrow viewports must not stretch the strip or move its menu.
+            auto* formatScroll = chatPage->findChild<QQuickItem*>(QStringLiteral("composerFormattingScroll"));
+            auto* formatMenuButton = chatPage->findChild<QQuickItem*>(QStringLiteral("composerFormattingMenuButton"));
+            auto* formatMenu = chatPage->findChild<QObject*>(QStringLiteral("composerFormattingMenu"));
+            const int toolbarTestWidth = mainWindow->width();
+            for (const int width : {240, 320, 400}) {
+                mainWindow->resize(width, mainWindow->height());
+                if (!formatScroll || !formatMenuButton || !formatMenu || !waitFor([&] {
+                    return formattingToolbar->isVisible()
+                        && qAbs(formattingToolbar->height() - 40) < 1
+                        && qAbs(formatScroll->height() - formattingToolbar->height()) < 1
+                        && qAbs(formatMenuButton->height() - formattingToolbar->height()) < 1
+                        && qAbs(formatMenuButton->x() + formatMenuButton->width() - formattingToolbar->width()) < 1
+                        && qAbs(formatScroll->width() - formatMenuButton->x()) < 1
+                        && formatScroll->property("contentWidth").toReal() > formatScroll->width();
+                })) {
+                    qWarning() << "Composer smoke: formatting strip overflows at width" << width;
+                    app.exit(1);
+                    return;
+                }
+                const auto end = formatScroll->property("contentWidth").toReal() - formatScroll->width();
+                if (!formatScroll->setProperty("contentX", end)
+                    || qAbs(formatScroll->property("contentX").toReal() - end) > 1
+                    || qAbs(formatMenuButton->x() + formatMenuButton->width() - formattingToolbar->width()) > 1
+                    || formatMenu->property("count").toInt() != 12) {
+                    qWarning("Composer smoke: formatting scroll or complete menu unavailable");
+                    app.exit(1);
+                    return;
+                }
+                formatScroll->setProperty("contentX", 0);
+            }
+            mainWindow->resize(toolbarTestWidth, mainWindow->height());
             chatItem->forceActiveFocus();
             if (formattingToolbar->isVisible()) {
                 qWarning("Composer smoke: formatting toolbar must hide when editor loses focus");
@@ -1603,12 +1659,16 @@ QuickLongList {
             }
             window->setProperty("keyboardTop", -1);
             account->drafts().updateDraft(QStringLiteral("smoke-one"), {}, {}, {});
-            auto* priorityAction = window->findChild<QObject*>(QStringLiteral("messagePriorityAction"));
-            auto* priorityPopup = window->findChild<QObject*>(QStringLiteral("messagePriorityPopup"));
-            if (!priorityAction || !priorityPopup || priorityAction->property("enabled").toBool()
-                || controller.setComposerPriority(firstContext, QStringLiteral("urgent"), true, true)
-                || !controller.composerPriority().value("value").toString().isEmpty()) {
-                qWarning("Priority smoke: offline composer must not accept priority mutation");
+            // Repeater owns its delegates independently of their visual parent.
+            auto* priorityAction = findVisual(chatItem, QStringLiteral("messagePriorityAction"));
+            auto* priorityPopup = chatPage->findChild<QObject*>(QStringLiteral("messagePriorityPopup"));
+            const bool priorityAccepted = controller.setComposerPriority(firstContext, QStringLiteral("urgent"), true, true);
+            if (!priorityAction || !priorityPopup || priorityAction->isEnabled()
+                || priorityAccepted || !controller.composerPriority().value("value").toString().isEmpty()) {
+                qWarning() << "Priority smoke: offline composer must not accept priority mutation"
+                           << "action" << bool(priorityAction) << "popup" << bool(priorityPopup)
+                           << "enabled" << (priorityAction && priorityAction->isEnabled())
+                           << "accepted" << priorityAccepted << controller.composerPriority();
                 app.exit(1);
                 return;
             }

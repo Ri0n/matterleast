@@ -99,6 +99,9 @@ class MobileController final : public QObject
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
     Q_PROPERTY(QVariantMap notification READ notification NOTIFY notificationChanged)
     Q_PROPERTY(bool canSend READ canSend NOTIFY accountChanged)
+    Q_PROPERTY(bool scheduledPostsAvailable READ scheduledPostsAvailable NOTIFY accountChanged)
+    Q_PROPERTY(bool scheduling READ scheduling NOTIFY schedulingChanged)
+    Q_PROPERTY(int scheduledCount READ scheduledCount NOTIFY scheduledCountChanged)
     Q_PROPERTY(bool ktalkAvailable READ ktalkAvailable NOTIFY ktalkChanged)
     Q_PROPERTY(QVariantMap composerDraft READ composerDraft NOTIFY draftChanged)
     Q_PROPERTY(QVariantMap composerPriority READ composerPriority NOTIFY composerPriorityChanged)
@@ -199,6 +202,14 @@ public:
     Q_INVOKABLE QVariantMap pollDefinition(const QString& key, const QString& context) const;
     bool busy() const { return _busy; }
     bool canSend() const;
+    bool scheduledPostsAvailable() const;
+    int scheduledCount() const;
+    Q_INVOKABLE void openConversationScheduled();
+    Q_INVOKABLE bool editScheduledMessage(const QString& id);
+    Q_INVOKABLE bool cancelScheduledEdit();
+    Q_INVOKABLE bool sendScheduledNow(const QString& message, const QString& context);
+    bool scheduling() const;
+    Q_INVOKABLE bool scheduleMessage(const QString& message, const QString& context, const QString& choice);
     bool ktalkAvailable() const;
     Q_INVOKABLE bool startKTalk(const QString& context, bool callEveryone);
     Q_INVOKABLE void openKTalkMeeting(const QUrl& url);
@@ -321,6 +332,8 @@ signals:
     void notificationChanged();
     void loginSucceeded();
     void draftChanged();
+    void schedulingChanged();
+    void scheduledCountChanged();
     void composerPriorityChanged();
     void composerCompletionsChanged();
     void importingFilesChanged();
@@ -399,6 +412,7 @@ private:
     QString postActionContext() const;
     QString composerContext() const;
     void resetComposerPriority();
+    bool submitScheduledEdit(const QString& message, const QString& context, qint64 when, bool now);
     void resetComposerInteraction();
     bool updateComposerDraft(const DraftEntry& entry);
     void refreshComposerQuote();
@@ -438,6 +452,12 @@ private:
     QTimer _conversationNoticeTimer;
     QMetaObject::Connection _serverDialogConnection;
     QMetaObject::Connection _ktalkAvailabilityConnection;
+    QMetaObject::Connection _scheduledAvailabilityConnection;
+    QMetaObject::Connection _scheduledSummaryConnection;
+    QMetaObject::Connection _schedulingDraftConnection;
+    QString _schedulingContext;
+    QJsonObject _scheduledEdit;
+    QString _scheduledEditText;
     QMetaObject::Connection _mentionGroupsConnection;
     InteractiveDialogModel _interactiveDialog;
     QPointer<Account> _account;

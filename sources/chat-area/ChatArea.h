@@ -44,6 +44,7 @@ class QDragMoveEvent;
 class QDropEvent;
 class QEvent;
 class QHideEvent;
+class QJsonObject;
 class QGraphicsOpacityEffect;
 class QMenu;
 class QPropertyAnimation;
@@ -90,6 +91,7 @@ public:
     /** Last semantic centre captured when an inactive channel view was detached. */
     QString storedNavigationBookmark() const { return storedViewportPostId; }
 	void editPost(BackendPost& post);
+    bool editScheduledPost(const QJsonObject& post);
     /** Navigate to the live edge, reload the persisted draft and focus the composer. */
     void restoreDraftAndFocus(const QString& draftKey = QString());
     /**
@@ -180,6 +182,7 @@ private:
     void bindSession(Backend* session);
     void setSessionViewVisible(Backend* session, bool visible);
     void bindComposerSession(QObject& context);
+    void refreshScheduledIndicator();
     void refreshThreadFollowButton();
     void refreshCallButton();
 	void refreshHeaderActionIcons();
@@ -222,6 +225,7 @@ private:
 	PostCollectionView* pinnedPostsView = nullptr;
 	int pendingMessageLoads = 0;
     int channelMemberCount = -1;
+    int scheduledIndicatorCount_ = 0;
     int defaultOuterLeftMargin = 0;
     int defaultOuterRightMargin = 0;
     TypingIndicatorToast* _typingToast = nullptr;

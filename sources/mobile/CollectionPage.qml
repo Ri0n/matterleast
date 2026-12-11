@@ -10,9 +10,17 @@ Item {
     readonly property var collection: controller.collection
     signal fileRequested(var file)
     signal mediaRequested(var media, int index)
+    function handlePageBack() {
+        if (!collection.scheduledOpen) return false
+        const scoped = collection.scheduledScoped
+        collection.closeScheduled()
+        if (scoped) controller.back()
+        return true
+    }
     ChatBackground { anchors.fill: parent }
     ColumnLayout {
         anchors.fill: parent
+        visible: !page.collection.scheduledOpen
         spacing: 4
         RowLayout {
             visible: page.collection.mode === 4
@@ -50,6 +58,13 @@ Item {
             text: qsTr("Retry")
             onClicked: page.collection.refresh()
         }
+        Button {
+            visible: page.collection.scheduledAvailable
+            text: qsTr("Scheduled")
+            Layout.alignment: Qt.AlignRight
+            Layout.rightMargin: 8
+            onClicked: page.collection.openScheduled()
+        }
         ListView {
             id: results
             Layout.fillWidth: true
@@ -85,6 +100,7 @@ Item {
                     timestamp: String(result.rowData.timestamp || "")
                     fullTimestamp: String(result.rowData.fullTimestamp || "")
                     edited: !!result.rowData.edited
+                    priority: String(result.rowData.priority || "")
                     avatarSource: page.controller.avatarSource(String(result.rowData.authorId || ""),
                         String(result.rowData.avatarDigest || ""), page.controller.avatarRevision)
                     media: result.rowData.media || []
@@ -126,6 +142,196 @@ Item {
             visible: page.collection.canLoad
             text: qsTr("Load more")
             onClicked: page.collection.loadMore()
+        }
+    }
+    ColumnLayout {
+        id: scheduledPage
+        objectName: "scheduledPostsPage"
+        anchors.fill: parent
+        visible: page.collection.scheduledOpen
+        spacing: 4
+        property string focusId: ""
+        property bool restoreFocus: false
+        Connections {
+            target: page.collection
+            function onScheduledMutationFinished(success) {
+                if (success && scheduledPage.focusId.length)
+                    scheduledPage.restoreFocus = true
+                if (!success)
+                    scheduledPage.focusId = ""
+            }
+            function onScheduledChanged() {
+                if (!scheduledPage.restoreFocus || page.collection.scheduledBusy) return
+                Qt.callLater(function() {
+                    if (!scheduledPage.restoreFocus || page.collection.scheduledBusy) return
+                    const rows = page.collection.scheduledRows
+                    for (let i = 0; i < rows.length; ++i) {
+                        if (String(rows[i].id) === scheduledPage.focusId) {
+                            scheduledList.positionViewAtIndex(i, ListView.Center)
+                            break
+                        }
+                    }
+                    scheduledPage.restoreFocus = false
+                    scheduledPage.focusId = ""
+                })
+            }
+        }
+        Label {
+            Layout.fillWidth: true
+            Layout.margins: 8
+            visible: text.length > 0
+            text: page.collection.scheduledError
+            wrapMode: Text.Wrap
+            color: MobileTheme.primaryText
+        }
+        BusyIndicator {
+            Layout.alignment: Qt.AlignHCenter
+            running: page.collection.scheduledBusy
+            visible: running
+            Layout.preferredHeight: 24
+        }
+        ListView {
+            id: scheduledList
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            model: page.collection.scheduledRows
+            reuseItems: true
+            spacing: 4
+            delegate: Column {
+                id: scheduledRow
+                required property var modelData
+                readonly property var post: modelData.presentation || ({})
+                width: scheduledList.width
+                spacing: 3
+                Label {
+                    width: parent.width
+                    visible: text.length > 0
+                    text: String(scheduledRow.modelData.dayLabel || "")
+                    horizontalAlignment: Text.AlignHCenter
+                    color: MobileTheme.secondaryText
+                    topPadding: 8
+                    bottomPadding: 4
+                }
+                Label {
+                    width: parent.width
+                    leftPadding: 12
+                    rightPadding: 12
+                    color: MobileTheme.senderText
+                    elide: Text.ElideRight
+                    visible: text.length > 0
+                    text: !page.collection.scheduledScoped || String(scheduledRow.post.root || "").length
+                        ? String(scheduledRow.post.origin || "") : ""
+                }
+                MessageBubble {
+                    width: parent.width
+                    height: implicitHeight
+                    postId: String(scheduledRow.modelData.id)
+                    channelId: String(scheduledRow.post.channel || "")
+                    outgoing: true
+                    message: String(scheduledRow.post.message || "")
+                    author: String(scheduledRow.post.author || "")
+                    avatarSource: page.controller.avatarSource(String(scheduledRow.post.authorId || ""),
+                        String(scheduledRow.post.avatarDigest || ""), page.controller.avatarRevision)
+                    timestamp: String(scheduledRow.post.timestamp || "")
+                    fullTimestamp: String(scheduledRow.post.fullTimestamp || "")
+                    scheduledTimestamp: true
+                    scheduledDeleteAvailable: true
+                    scheduledDeleteEnabled: !page.collection.scheduledBusy
+                    onScheduledDeleteRequested: {
+                        deleteScheduledPopup.postId = String(scheduledRow.modelData.id)
+                        deleteScheduledPopup.open()
+                    }
+                    priority: String(scheduledRow.post.priority || "")
+                    media: scheduledRow.post.media || []
+                    attachments: scheduledRow.post.attachments || []
+                    quote: scheduledRow.post.quote || ({})
+                    attachmentService: page.controller.attachmentService
+                    audioSession: page.audioSession
+                    emojiController: page.controller
+                    onFileActivated: function(file) { page.fileRequested(file) }
+                    onMediaActivated: function(index) { page.mediaRequested(media, index) }
+                    onAudioActivated: function(file) { page.mediaRequested([file], 0) }
+                    onTimestampActivated: {
+                        if (page.collection.scheduledBusy) return
+                        reschedulePopup.postId = String(scheduledRow.modelData.id)
+                        rescheduleTime.reset(Number(scheduledRow.modelData.wire.scheduled_at))
+                        reschedulePopup.open()
+                    }
+                    onActivated: if (!page.collection.scheduledBusy)
+                        page.controller.editScheduledMessage(String(scheduledRow.modelData.id))
+                }
+                Label {
+                    width: parent.width
+                    visible: text.length > 0
+                    text: scheduledRow.modelData.wire.error_code
+                        ? qsTr("Failed: %1").arg(scheduledRow.modelData.wire.error_code) : ""
+                    color: MobileTheme.secondaryText
+                    wrapMode: Text.Wrap
+                    horizontalAlignment: Text.AlignRight
+                    rightPadding: 12
+                }
+            }
+            ScrollBar.vertical: ScrollBar {}
+        }
+        Label {
+            Layout.alignment: Qt.AlignHCenter
+            visible: !page.collection.scheduledBusy && !page.collection.scheduledRows.length
+                && !page.collection.scheduledError.length
+            text: qsTr("No scheduled messages")
+        }
+    }
+    Popup {
+        id: reschedulePopup
+        objectName: "scheduledReschedulePopup"
+        popupType: Popup.Item
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(340, parent.width - 24)
+        padding: 16
+        modal: true
+        focus: true
+        property BackLayer backLayer: BackLayer { surface: reschedulePopup }
+        property string postId: ""
+        background: Rectangle { color: MobileTheme.surface; radius: 14; border.color: MobileTheme.divider }
+        contentItem: PostTimePanel {
+            id: rescheduleTime
+            schedule: true
+            onCancelled: reschedulePopup.close()
+            onChosen: function(value) {
+                scheduledPage.focusId = reschedulePopup.postId
+                if (page.collection.rescheduleScheduled(reschedulePopup.postId, value))
+                    reschedulePopup.close()
+                else {
+                    scheduledPage.focusId = ""
+                    error = qsTr("Choose a valid future time.")
+                }
+            }
+        }
+    }
+    Popup {
+        id: deleteScheduledPopup
+        popupType: Popup.Item
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(340, parent.width - 24)
+        padding: 16
+        modal: true
+        focus: true
+        property BackLayer backLayer: BackLayer { surface: deleteScheduledPopup }
+        property string postId: ""
+        background: Rectangle { color: MobileTheme.surface; radius: 14; border.color: MobileTheme.divider }
+        contentItem: ColumnLayout {
+            Label { Layout.fillWidth: true; text: qsTr("Delete this scheduled message?"); wrapMode: Text.Wrap }
+            RowLayout {
+                Button { text: qsTr("Cancel"); onClicked: deleteScheduledPopup.close() }
+                Item { Layout.fillWidth: true }
+                Button {
+                    text: qsTr("Delete")
+                    onClicked: if (page.collection.cancelScheduled(deleteScheduledPopup.postId))
+                        deleteScheduledPopup.close()
+                }
+            }
         }
     }
     Menu {

@@ -38,6 +38,8 @@ struct AttachmentUpload
     int progressPercent = -1;
     AttachmentUploadState state = AttachmentUploadState::Uploading;
     quint64 generation = 0;
+    int batchHolds = 0;
+    bool releasePending = false;
 };
 
 /**

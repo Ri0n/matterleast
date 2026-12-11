@@ -3,11 +3,13 @@
 #include <functional>
 
 #include <QJsonObject>
+#include <QJsonArray>
 #include <QNetworkReply>
 #include <QList>
 #include <QObject>
 #include <QString>
 #include <QSet>
+#include <QHash>
 
 #include "HTTPConnector.h"
 
@@ -16,6 +18,8 @@ namespace Mattermost {
 class Backend;
 class BackendChannel;
 class BackendPost;
+struct DraftEntry;
+struct PendingAttachment;
 struct BackendNewPollData;
 
 /**
@@ -51,6 +55,22 @@ public:
     using PostCallback = std::function<void(BackendPost*)>;
     using CreatePostCallback = std::function<void(CreatePostResult)>;
     using ResultCallback = std::function<void(bool)>;
+    using MutationCallback = std::function<void(bool, const QString&)>;
+    void remindPost(const QString& postId, qint64 targetSeconds, MutationCallback callback);
+    bool scheduledPostsAvailable() const { return scheduledAvailable_; }
+    bool isSchedulingDraft(const QString& key) const { return activeSchedules_.contains(key); }
+    void applyScheduledConfig(const QJsonObject& config);
+    void schedulePost(BackendChannel& channel, const DraftEntry& draft,
+                      const QList<PendingAttachment>& attachments, qint64 targetMillis,
+                      const QJsonObject& metadata, MutationCallback callback);
+    using ScheduledListCallback = std::function<void(const QJsonArray&, const QString&)>;
+    void retrieveScheduledPosts(ScheduledListCallback callback);
+    int scheduledCount(const QString& channelId, const QString& rootId = {}) const;
+    void ensureScheduledSummary();
+    void updateScheduledPost(QJsonObject post, const QString& message, qint64 targetMillis, MutationCallback callback);
+    void deleteScheduledPost(const QString& id, MutationCallback callback);
+    // success means the ordinary post was confirmed; error may warn that the schedule remains.
+    void sendScheduledPostNow(const QJsonObject& post, const QString& message, MutationCallback callback);
 
     static PostCreateService& instance(Backend& backend);
 
@@ -140,6 +160,15 @@ private:
     Backend& backend;
     HTTPConnector& httpConnector;
     QSet<QString> activePolls_;
+    bool scheduledAvailable_ = false;
+    QSet<QString> activeSchedules_;
+    QSet<QString> scheduledImmediateAttempts_;
+    quint64 scheduledAvailabilityGeneration_ = 0;
+    QHash<QString, int> scheduledCounts_;
+    quint64 scheduledSummaryGeneration_ = 0;
+    bool scheduledSummaryWanted_ = false;
+    bool scheduledSummaryLoaded_ = false;
+    bool scheduledSummaryFetching_ = false;
 };
 
 } // namespace Mattermost
