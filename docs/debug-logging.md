@@ -90,6 +90,7 @@ can be very verbose on active servers.
 | `mattermost.chat.bubble` | warning | Desktop Bubble requested and resolved font, DPI, device pixel ratio, row width, natural/capped/target/actual width (no message content or account IDs) |
 | `mattermost.account.restore` | warning | Account state transitions, profile admission, retirement, credential restoration and skipped connection attempts |
 | `mattermost.upload` | warning | Attachment selection, multipart transport, upload progress, HTTP response, returned `file_id`, and handoff to post creation |
+| `mattermost.activity.trace` | warning | Tray attention contributors, Activity account scope, skipped destinations and counts (opaque account/channel/thread IDs; no message text) |
 | `mattermost.following` | warning | Following/Attention thread queries, pagination, merge statistics, unread state |
 | `mattermost.timeline.trace` | warning | Virtualized list requests, visible/materialized ranges, navigation locks and read-cursor triggers |
 | `mattermost.timeline.channel` | warning | Channel source paging, boundary reconciliation and logical placement |
@@ -247,3 +248,21 @@ through the final success/error event. For upload problems, include the complete
 Enable `mattermost.timeline.*.debug=true` to capture repository `GET_FINISHED elapsedMs`, `CACHE_TAIL_RESULT`, controller `OPEN_CLOSE_PREVIOUS` / `OPEN_SOURCE` / `OPEN_BOUND`, and model `REFRESH` / `FIRST_MEASURED_VISIBLE`. HTTP duration includes delivery to the repository callback; cache duration includes worker queue/read time; the first measured visible row is not an actual GPU frame timestamp. No per-message text is logged by channel ingestion.
 
 `REFRESH` also reports `payloadMs`, `prepareMs` and `reconcileMs` separately. Reconciliation includes synchronous delegate creation triggered by model signals, not deferred layout/rendering.
+
+## Investigating a red tray badge missing from Activity
+
+Exit the existing desktop process and start the diagnostic build with:
+
+```bash
+QT_LOGGING_RULES='mattermost.activity.trace.debug=true' ./matterleast 2>&1 | tee activity-trace.log
+```
+
+Reproduce the disagreement and clear any sidebar text search. Compare `TRAY_ENTRY`
+with `ACTIVITY_ENTRY` for the same account, channel and thread. `ACTIVITY_ACCOUNT`
+identifies the current View's scope, `ACTIVITY_SKIPPED` records duplicate or missing
+channel exclusions, and `TRAY_ICON` records the actual aggregate passed to icon
+painting when it changes. `TRAY_ACCOUNT` also records ordinary channel activity.
+A tray entry outside the Activity scope is not necessarily stale. These traces
+are observational only and do not change acknowledgement or unread state.
+The log includes opaque runtime identifiers: redact consistently before sharing;
+never commit a real capture or reuse it as test fixture data.
