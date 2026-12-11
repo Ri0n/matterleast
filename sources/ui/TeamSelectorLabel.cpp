@@ -359,6 +359,7 @@ void TeamSelectorLabel::rebuildTeamToolbar()
     }
     if (mergedToolbar_) {
         mergedToolbar_ = false;
+        _teamButtonsLayout->setSpacing(3);
         while (auto* item = _teamButtonsLayout->takeAt(0)) {
             if (auto* widget = item->widget()) { widget->hide(); widget->deleteLater(); }
             delete item;
@@ -555,7 +556,7 @@ bool TeamSelectorLabel::eventFilter(QObject* watched, QEvent* event)
             || event->type() == QEvent::StyleChange)) {
         // The detached toolbar receives its own palette events; the hidden
         // TeamSelectorLabel controller is not a parent of these buttons.
-        QTimer::singleShot(0, this, [this] { refreshTeamToolbarIcons(); });
+        QTimer::singleShot(0, this, [this] { rebuildTeamToolbar(); refreshTeamToolbarIcons(); });
     }
     return QToolButton::eventFilter(watched, event);
 }
@@ -845,7 +846,8 @@ void TeamSelectorLabel::refreshMergedTeams()
 void TeamSelectorLabel::showTeamMenu(QWidget* anchor)
 {
     if (!anchor || !merged()) return;
-    QMenu menu(anchor);
+    QMenu menu;
+    const QPoint position = anchor->mapToGlobal(QPoint(0, anchor->height()));
     for (const auto& accountId : tree_->visibleAccountRoots()) {
         auto* account = liveAccount(accountId);
         const auto ids = teamsForAccount(accountId);
@@ -866,7 +868,7 @@ void TeamSelectorLabel::showTeamMenu(QWidget* anchor)
         }
     }
     if (!menu.isEmpty())
-        menu.exec(anchor->mapToGlobal(QPoint(0, anchor->height())));
+        menu.exec(position);
 }
 
 void TeamSelectorLabel::rebuildMergedToolbar()
