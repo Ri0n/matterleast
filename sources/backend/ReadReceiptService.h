@@ -7,6 +7,8 @@
 #include <QElapsedTimer>
 #include <QStringList>
 
+class QJsonObject;
+
 namespace Mattermost {
 class Backend;
 class BackendPost;
@@ -33,9 +35,11 @@ private:
         qint64 requestedAt = -10000;
         quint64 revision = 0;
         bool fetching = false;
+        bool supported = false;
         bool notifyPending = false;
     };
     QString directPeer(const QString& channelId) const;
+    bool knownMember(const QString& channelId) const;
     bool usable() const;
     void clear();
     void flushMentions();
