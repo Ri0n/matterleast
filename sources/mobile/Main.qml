@@ -1953,6 +1953,7 @@ ApplicationWindow {
                     required property var accountId
                     required property var unread
                     required property var mentioned
+                    required property var draftCount
                     required property var muted
                     required property var userId
                     required property var presence
@@ -2130,9 +2131,11 @@ ApplicationWindow {
                                 font.pixelSize: entry.kind === 2 ? 15 : 16
                                 Layout.alignment: Qt.AlignVCenter
                                 verticalAlignment: Text.AlignVCenter
-                                text: String(entry.display || "")
+                                text: String(entry.display || "") + (entry.destination === 3 && Number(entry.draftCount) > 0
+                                    ? " (" + String(entry.draftCount) + ")" : "")
                                 elide: Text.ElideRight
                                 font.bold: entry.section || !!entry.unread || !!entry.mentioned
+                                    || (entry.destination === 3 && Number(entry.draftCount) > 0)
                                 color: MobileTheme.sidebarTextColor(!enabled || !!entry.muted,
                                     entry.kind !== 3 || !!entry.unread || !!entry.mentioned)
                             }

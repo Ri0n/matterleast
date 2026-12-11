@@ -29,3 +29,5 @@
 - [x] Use single asterisks for italic in both composer frontends; keep accepting existing underscore Markdown. No underline extension (not supported by Mattermost Markdown). Cover in-word emphasis and keyboard shortcut in regression tests.
 
 - [x] Trim leading/trailing Unicode whitespace from emphasis edit ranges (bold, italic, strike) on both frontends; preserve all original whitespace and internal content, no-op for whitespace-only selections, retain empty-selection typing and code formatting behavior. Regression coverage added; CI pending.
+
+- [x] Drafts sidebar row: account-wide count of non-deleted draft entries (including attachment-only and recovered drafts), bold with count when nonzero on desktop and Android. Live targeted model updates via DraftService; no full tree rebuild or copied/sorted draft list. Regression coverage for count changes across team occurrences; CI pending.

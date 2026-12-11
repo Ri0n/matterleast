@@ -84,6 +84,7 @@ enum Role {
     CustomStatusTextRole,
     CategoryTypeRole,
     QueueDividerRole, // Non-interactive boundary between unread and read rows
+    DraftCountRole, // Account-wide count, only for the Drafts destination
 };
 
 } // namespace SidebarItem

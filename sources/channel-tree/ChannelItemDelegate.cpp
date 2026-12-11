@@ -150,7 +150,8 @@ void ChannelItemDelegate::initStyleOption(QStyleOptionViewItem* option,
 
     const bool unread = index.data(SidebarItem::UnreadRole).toBool();
     const bool mentioned = index.data(SidebarItem::MentionedRole).toBool();
-    option->font.setBold(unread || mentioned);
+    option->font.setBold(unread || mentioned
+        || (isDraftsDestination(index) && index.data(SidebarItem::DraftCountRole).toInt() > 0));
 }
 
 QSize ChannelItemDelegate::sizeHint(const QStyleOptionViewItem& option,
@@ -266,7 +267,10 @@ void ChannelItemDelegate::paint(QPainter* painter,
 
     QStyleOptionViewItem base(content);
     initStyleOption(&base, index);
-    const QString text = base.text;
+    QString text = base.text;
+    const int draftCount = index.data(SidebarItem::DraftCountRole).toInt();
+    if (isDraftsDestination(index) && draftCount > 0)
+        text += QStringLiteral(" (%1)").arg(draftCount);
     QIcon icon = base.icon;
     const int type = channelType(index);
     const bool selected = content.state.testFlag(QStyle::State_Selected);
