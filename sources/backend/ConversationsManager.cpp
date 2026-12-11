@@ -81,7 +81,7 @@ void ConversationsManager::setBackend(Backend* session)
     connect(&session->preferences(), &UserPreferencesSync::changed, context,
             [this, session](const QJsonArray& values, bool deleted) {
         if (session->preferences().loaded())
-            applyChannelPreferenceChanges(values, deleted);
+            applyChannelPreferences(values, false, deleted);
     });
     connect(session, &Backend::sessionEnding, context,
             [this, session] { detachBackend(*session); });
@@ -1333,63 +1333,17 @@ void ConversationsManager::retrieveChannelPreferences(std::function<void()> call
         backend->preferences().ensureLoaded();
 }
 
-void ConversationsManager::applyChannelPreferences(const QJsonArray& preferences)
+void ConversationsManager::applyChannelPreferences(const QJsonArray& preferences, bool snapshot, bool deleted)
 {
-    QMap<QString, uint64_t> approximateViewTimes;
-    QMap<QString, uint64_t> openTimes;
-    directChannelVisibility.clear();
-    groupChannelVisibility.clear();
-    visibleDirectMessagesLimit = defaultVisibleDirectMessages;
-    hasCollapsedThreadsPreference = false;
-
-    for (const auto& value : preferences) {
-        const QJsonObject object = value.toObject();
-        const QString category = object.value(QStringLiteral("category")).toString();
-        const QString name = object.value(QStringLiteral("name")).toString();
-        const QString preferenceValue = object.value(QStringLiteral("value")).toString();
-
-        if (category == channelApproximateViewTimeCategory) {
-            approximateViewTimes.insert(name, preferenceValue.toULongLong());
-        } else if (category == channelOpenTimeCategory) {
-            openTimes.insert(name, preferenceValue.toULongLong());
-        } else if (category == displaySettingsCategory && name == collapsedReplyThreadsName) {
-            hasCollapsedThreadsPreference = true;
-            collapsedThreadsPreference = preferenceValue == QStringLiteral("on");
-        } else if (category == sidebarSettingsCategory && name == visibleDirectMessagesName) {
-            bool ok = false;
-            const int limit = preferenceValue.toInt(&ok);
-            if (ok && limit > 0) {
-                visibleDirectMessagesLimit = std::min(limit, defaultVisibleDirectMessages);
-            }
-        } else if (category == directChannelShowCategory) {
-            directChannelVisibility.insert(name, preferenceValue != QStringLiteral("false"));
-        } else if (category == groupChannelShowCategory) {
-            groupChannelVisibility.insert(name, preferenceValue != QStringLiteral("false"));
-        }
+    if (snapshot) {
+        directChannelVisibility.clear();
+        groupChannelVisibility.clear();
+        visibleDirectMessagesLimit = defaultVisibleDirectMessages;
+        hasCollapsedThreadsPreference = false;
+        collapsedThreadsPreference = false;
     }
 
-    QSet<QString> channelIds;
-    for (auto it = approximateViewTimes.cbegin(); it != approximateViewTimes.cend(); ++it) {
-        channelIds.insert(it.key());
-    }
-    for (auto it = openTimes.cbegin(); it != openTimes.cend(); ++it) {
-        channelIds.insert(it.key());
-    }
-    for (const QString& channelId : channelIds) {
-        activityTracker.setRecencyTimes(
-            channelId,
-            approximateViewTimes.value(channelId, 0),
-            openTimes.value(channelId, 0));
-    }
-
-    updateCollapsedThreadsMode();
-    emit channelActivityReset();
-    finishPreferenceLoad();
-}
-
-void ConversationsManager::applyChannelPreferenceChanges(const QJsonArray& preferences, bool deleted)
-{
-    bool relevant = false;
+    bool relevant = snapshot;
     for (const auto& entry : preferences) {
         const auto object = entry.toObject();
         const auto category = object.value("category").toString();
@@ -1406,9 +1360,10 @@ void ConversationsManager::applyChannelPreferenceChanges(const QJsonArray& prefe
                 visibility.insert(name, visible);
             }
         } else if (category == displaySettingsCategory && name == collapsedReplyThreadsName) {
+            const bool enabled = !deleted && value == QLatin1String("on");
+            relevant |= hasCollapsedThreadsPreference != !deleted || collapsedThreadsPreference != enabled;
             hasCollapsedThreadsPreference = !deleted;
-            collapsedThreadsPreference = !deleted && value == QLatin1String("on");
-            updateCollapsedThreadsMode();
+            collapsedThreadsPreference = enabled;
         } else if (category == sidebarSettingsCategory && name == visibleDirectMessagesName) {
             bool ok = false;
             const int limit = value.toInt(&ok);
@@ -1417,6 +1372,7 @@ void ConversationsManager::applyChannelPreferenceChanges(const QJsonArray& prefe
             relevant |= visibleDirectMessagesLimit != next;
             visibleDirectMessagesLimit = next;
         } else if (!deleted && category == channelApproximateViewTimeCategory) {
+            // The tracker merges these independent timestamps monotonically.
             activityTracker.setRecencyTimes(name, value.toULongLong(), 0);
             relevant = true;
         } else if (!deleted && category == channelOpenTimeCategory) {
@@ -1424,8 +1380,12 @@ void ConversationsManager::applyChannelPreferenceChanges(const QJsonArray& prefe
             relevant = true;
         }
     }
-    if (relevant)
+    if (relevant) {
+        updateCollapsedThreadsMode();
         emit channelActivityReset();
+    }
+    if (snapshot)
+        finishPreferenceLoad();
 }
 
 void ConversationsManager::retrieveClientConfig(std::function<void()> callback)

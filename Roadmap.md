@@ -104,3 +104,5 @@
 - [x] Extract reusable session-scoped UserPreferencesSync: one REST/WS cache, coalesced reads, ordered writes, stale snapshot fencing and typed completion signals. Move bookmark wire serialization, flags and sidebar consumers onto the shared stream; retain durable bookmark policy in Account. CI pending.
 
 - [x] Coalesce superseded unsent writes, never acknowledge a superseded key as the latest durable mutation, project sidebar changes per key, and add a held HTTP snapshot / intervening WS event regression. CI pending.
+
+- [x] Unify the sidebar's snapshot and delta preference projection; remove duplicate category decoding and temporary timestamp maps. Preserve monotonic recency, snapshot defaults and per-key deletion. Extend the sidebar integration test to verify that deleting one visibility preference does not reset another.

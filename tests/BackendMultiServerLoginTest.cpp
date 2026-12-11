@@ -713,6 +713,31 @@ private slots:
         auto* group = storage->addGroupChannel(QJsonObject{{"id", "visibility-gm"}, {"type", "G"}, {"name", "group"}});
         QVERIFY(direct && group);
         QCOMPARE(direct->name, QStringLiteral("visibility-peer"));
+
+        // A complete snapshot and subsequent single-key deltas use the
+        // same projection. Removing one visibility preference must not
+        // reset another conversation's explicit hide.
+        const QJsonObject hiddenDirect{{"user_id", "visibility-user"},
+            {"category", "direct_channel_show"}, {"name", direct->name}, {"value", "false"}};
+        const QJsonObject hiddenGroup{{"user_id", "visibility-user"},
+            {"category", "group_channel_show"}, {"name", group->id}, {"value", "false"}};
+        server.ownPreferences = QJsonArray{hiddenDirect, hiddenGroup};
+        fixture.backend.retrieveUserPreferences();
+        QTRY_VERIFY(!conversations.visibleDirectConversationIds().contains(direct->id)
+                    && !conversations.visibleDirectConversationIds().contains(group->id));
+        WebSocketEventHandler events(fixture.backend);
+        const auto removePreference = [&events](const QJsonObject& preference) {
+            const auto data = QString::fromUtf8(QJsonDocument(QJsonArray{preference}).toJson(QJsonDocument::Compact));
+            events.handleEvent(PreferencesDeletedEvent(QJsonObject{{"preferences", data}}, {}));
+        };
+        server.ownPreferences = QJsonArray{hiddenGroup};
+        removePreference(hiddenDirect);
+        QVERIFY(conversations.visibleDirectConversationIds().contains(direct->id));
+        QVERIFY(!conversations.visibleDirectConversationIds().contains(group->id));
+        server.ownPreferences = {};
+        removePreference(hiddenGroup);
+        QVERIFY(conversations.visibleDirectConversationIds().contains(group->id));
+
         for (auto* channel : {direct, group}) {
             QVERIFY(conversations.canHideDirectConversation(*channel));
             QVERIFY(conversations.visibleDirectConversationIds().contains(channel->id));
