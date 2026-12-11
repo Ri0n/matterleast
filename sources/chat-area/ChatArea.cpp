@@ -29,6 +29,7 @@
 #include <QClipboard>
 #include <QIcon>
 #include <QMenu>
+#include <QLocale>
 #include <QMargins>
 #include <QMouseEvent>
 #include <QPointer>
@@ -126,6 +127,12 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContex
     ui->listWidget->configure(account_, *this);
     setupHeaderUi();
     setupComposerUi();
+    connect(ui->outgoingPostCreator, &OutgoingPostCreator::scheduledEditChanged, this, [this] {
+        const auto time = ui->outgoingPostCreator->scheduledEditTime();
+        ui->scheduledEditTime->setText(time.isValid()
+            ? QLocale().toString(time, QLocale::ShortFormat) : QString());
+        ui->scheduledEditTime->setVisible(time.isValid());
+    });
     connect(ui->scheduledIndicator, &QPushButton::clicked, this, [this] {
         if (auto* transport = session(); transport && transport->postCreator().scheduledPostsAvailable())
             PostCollectionView::showScheduled(account_, this, this->channel.id, root_id);
@@ -180,6 +187,12 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
     ui->listWidget->configure(account_, *this);
     setupHeaderUi();
     setupComposerUi();
+    connect(ui->outgoingPostCreator, &OutgoingPostCreator::scheduledEditChanged, this, [this] {
+        const auto time = ui->outgoingPostCreator->scheduledEditTime();
+        ui->scheduledEditTime->setText(time.isValid()
+            ? QLocale().toString(time, QLocale::ShortFormat) : QString());
+        ui->scheduledEditTime->setVisible(time.isValid());
+    });
     connect(ui->scheduledIndicator, &QPushButton::clicked, this, [this] {
         if (auto* transport = session(); transport && transport->postCreator().scheduledPostsAvailable())
             PostCollectionView::showScheduled(account_, this, this->channel.id, root_id);
@@ -1011,6 +1024,11 @@ void ChatArea::updatePinnedPostsButton()
     ui->pinnedPostsButton->setToolTip(tooltip);
     ui->pinnedPostsButton->setAccessibleName(tooltip);
     ui->pinnedPostsButton->show();
+}
+
+bool ChatArea::editScheduledPost(const QJsonObject& post)
+{
+    return ui->outgoingPostCreator->beginScheduledEdit(post);
 }
 
 void ChatArea::refreshScheduledIndicator()
