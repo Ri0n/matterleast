@@ -110,3 +110,8 @@
 - [x] Unify the sidebar's snapshot and delta preference projection; remove duplicate category decoding and temporary timestamp maps. Preserve monotonic recency, snapshot defaults and per-key deletion. Extend the sidebar integration test to verify that deleting one visibility preference does not reset another.
 
 - [x] Update headless startup isolation regression to expect one shared preference load per account and wait for completion before explicitly refreshing. Preserve authentication/cookie assertions.
+
+## Android daily-workflow parity (#502)
+
+- [x] Establish UI quality requirements in AGENTS.md; consolidate channel property and topic writes into a shared acknowledged changed-field PATCH.
+- [ ] Android properties editor and scoped sidebar actions, oversized paste, unread entry separator, local attachment preview/progress, channel links, CI and physical device acceptance.

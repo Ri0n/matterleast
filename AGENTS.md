@@ -24,6 +24,13 @@ This file is the entry point for automated coding agents working in this reposit
 - Merge ordinary code changes to `master` with GitHub squash merge. The requirement for one meaningful commit applies only to the resulting squash-merge commit on `master`, not to the commits inside the PR branch. Its title/body must describe the implemented behavior, not merely the issue number or a generic "fix".
 - Do not merge code changes until required CI is green for the code state being merged.
 
+## Frontend UI quality
+
+- Match neighboring production UI and platform conventions: consistent baselines, margins, icon sizes, palette roles and touch targets. Use existing theme-aware SVG actions.
+- Prefer concise labels, semantic grouping, predictable Back/Cancel and fixed primary actions outside scrollable forms. Check narrow screens, long translations/data, light/dark themes, IME, focus and busy/error states; avoid overlapping or unreachable controls.
+- Every visible action must operate on its exact account/team/channel target, preserve unsaved input on rejection, avoid duplicate submission and give useful feedback. Do not count stubs as parity.
+- Reuse shared command/model state. Extend existing tests with meaningful geometry, visibility and scope assertions. Distinguish automated tests from physical-device or screenshot verification.
+
 ## Symbolic icons and themes
 
 - Never display a monochrome SVG directly via a raw `QIcon(":/icons/...")` and assume Qt will recolor it. The SVG is an alpha mask, not the final color. Reuse the existing palette-aware rendering path; do not create parallel tint helpers or hardcode black/white.

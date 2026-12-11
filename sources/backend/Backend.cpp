@@ -1734,28 +1734,6 @@ void Backend::markChannelAsViewed (BackendChannel& channel)
         }));
 }
 
-void Backend::editChannelProperties (BackendChannel& channel, const BackendChannelProperties& newProperties)
-{
-	QJsonObject  json {
-		{"id", channel.id},
-		{"name", channel.name},
-		{"display_name", newProperties.displayName},
-		{"purpose", newProperties.purpose},
-		{"header", newProperties.header},
-	};
-
-    LOG_DEBUG ("editChannelProperties request");
-
-	QByteArray data (QJsonDocument (json).toJson(QJsonDocument::Compact));
-
-	NetworkRequest request (_networkSession, "channels/" + channel.id);
-	request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-
-	httpConnector.put (request, data, HttpResponseCallback ([](QVariant, QByteArray) {
-
-	}));
-}
-
 void Backend::addPost(BackendChannel& channel, const QString& message,
                       const QList<QString>& attachments, const QString& rootId)
 {
