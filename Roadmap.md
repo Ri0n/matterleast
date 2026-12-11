@@ -12,6 +12,9 @@
 
 ## Unified Activity sidebar
 
+- [x] Add opt-in tray/Activity comparison traces for contributing entries, View scope, excluded destinations and badge aggregate. Keep current read-state and badge behavior unchanged during diagnosis.
+- [ ] Reproduce the reported red badge without a visible Activity row; distinguish View scope, missing channel, duplicate identity and stale Following state before choosing a fix. Build/CI and runtime verification pending.
+
 - [x] Rename the former Unread tab to Activity on both frontends, including history swipe titles and count updates. Preserve unread counter semantics, stored preferences and model identifiers.
 
 - [x] Desktop: replace Attention tab with priority group in Unread, independent of additional filters; deduplicate by account and destination. Preserve attention-only desktop tray count.
