@@ -85,6 +85,10 @@ public:
     }
 
     int count() const { return static_cast<int>(entries_.size()); }
+    QJsonObject entry(const QString& id) const {
+        const int index = indexOf(id);
+        return index < 0 ? QJsonObject{} : entries_[index].raw;
+    }
     std::function<void(const QJsonObject&)> reschedule;
     std::function<void(const QJsonObject&)> remove;
     std::function<void(const QJsonObject&)> edit;
@@ -192,7 +196,7 @@ void PostCollectionView::showScheduled(Account& account, QWidget* parent,
         state->mutating = true;
         origin->postCreator().deleteScheduledPost(post.value("id").toString(), finish);
     };
-    list->reschedule = [guard, origin, state, finish](const QJsonObject& post) {
+    list->reschedule = [guard, origin, state, finish, list](const QJsonObject& post) {
         if (!guard || !origin || state->mutating || state->loading) return;
         auto* editor = new QDialog(guard);
         editor->setAttribute(Qt::WA_DeleteOnClose);
@@ -206,18 +210,28 @@ void PostCollectionView::showScheduled(Account& account, QWidget* parent,
         auto* actions = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, editor);
         form->addWidget(actions);
         connect(actions, &QDialogButtonBox::rejected, editor, &QDialog::reject);
-        connect(actions, &QDialogButtonBox::accepted, editor, [editor, origin, state, post, when, finish] {
-            if (!origin || state->mutating) return;
+        connect(actions, &QDialogButtonBox::accepted, editor, [editor, origin, state, post, when, finish, list] {
+            if (!origin || state->mutating || state->loading) return;
+            const auto current = list->entry(post.value("id").toString());
+            if (current.isEmpty()) { editor->reject(); return; }
             state->mutating = true;
             state->focus = post.value("id").toString();
             const auto time = when->dateTime().toMSecsSinceEpoch();
             editor->accept();
-            origin->postCreator().updateScheduledPost(post, post.value("message").toString(), time, finish);
+            origin->postCreator().updateScheduledPost(current, current.value("message").toString(), time, finish);
         });
         editor->open();
     };
-    list->edit = [guard, owner](const QJsonObject& post) {
-        if (!guard || !owner) return;
+    list->edit = [guard, owner, status, state](const QJsonObject& post) {
+        if (!guard || !owner || state->mutating || state->loading) return;
+        if (auto* chat = qobject_cast<ChatArea*>(guard->parentWidget())) {
+            if (chat->getChannel().id == post.value("channel_id").toString()
+                && chat->root_id == post.value("root_id").toString()) {
+                if (chat->editScheduledPost(post)) guard->accept();
+                else status->setText(tr("Finish the current composer operation first."));
+                return;
+            }
+        }
         owner->navigation().requestScheduledEdit(post);
         if (guard) guard->accept();
     };
