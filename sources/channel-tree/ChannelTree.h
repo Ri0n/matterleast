@@ -114,6 +114,8 @@ public:
     // Must not cause another fetch of the server's sidebar categories.
     void synchronizeAccountSidebar(const QString& accountId);
     bool setMergedConversationSorting(const QString& sorting);
+    QString selectedTeamForAccount(const QString& accountId) const { return _selectedTeams.value(accountId); }
+    bool setSelectedTeamForAccount(const QString& accountId, const QString& teamId);
     void refreshMergedConversations();
     void unregisterAccountBackend(const QString& accountId, const Backend* expected = nullptr,
                                   bool retainAccountData = false);
@@ -318,6 +320,8 @@ private:
     SidebarTreeNode* _sharedConversationsRoot = nullptr;
     QString _mergedConversationSorting = QStringLiteral("recent");
     QStringList                         _visibleAccountRootIds;
+    QHash<QString, QString> _selectedTeams;
+    bool teamRootVisible(const QString& accountId, const QString& teamId) const;
 	bool							renderingSidebar;
     // True during an internal sidebar mouse drag. Structural sidebar
     // mutations from network/realtime callbacks are deferred while this is set.
