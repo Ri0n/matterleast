@@ -384,7 +384,7 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
     connect(this, &Backend::onRealtimeRecovered, this, &Backend::scheduledPostsChanged);
     connect(&webSocketConnector, &WebSocketConnector::clientConfigReceived, this,
             [this](const QJsonObject& config) {
-                storage.applyPostLengthConfig(config);
+                storage.applyClientLimits(config);
                 postCreator().applyScheduledConfig(config);
             });
     connect(&webSocketConnector, &WebSocketConnector::connectionStateChanged,
@@ -1914,6 +1914,13 @@ void Backend::uploadFile(
         return;
     }
 
+    const QString limitError = storage.attachmentLimits().error(file->size());
+    if (!limitError.isEmpty()) {
+        if (responseHandler)
+            responseHandler(QString(), limitError);
+        return;
+    }
+
     QString escapedName = fileInfo.fileName();
     escapedName.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
     escapedName.replace(QLatin1Char('"'), QStringLiteral("\\\""));
@@ -2000,7 +2007,9 @@ void Backend::uploadFile(
 
                 const QJsonDocument document = QJsonDocument::fromJson(data);
                 if (status.toInt() != QNetworkReply::NoError) {
-                    QString error = reply.errorString();
+                    QString error = httpStatus == 413
+                        ? QObject::tr("Attachment rejected: server or proxy upload size limit exceeded.")
+                        : reply.errorString();
                     if (document.isObject()) {
                         const QString serverMessage =
                             document.object().value("message").toString();

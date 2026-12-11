@@ -3037,7 +3037,7 @@ bool MobileController::attachOversizedPaste(const QString& existing, const QStri
         return false;
     }
     QString error;
-    const auto path = AttachmentUploadService::storePastedText(pasted, error);
+    const auto path = AttachmentUploadService::storePastedText(pasted, error, _channel->storage.attachmentLimits());
     if (path.isEmpty()) {
         setStatus(tr("Cannot attach pasted text: %1").arg(error));
         return false;
@@ -3109,10 +3109,11 @@ bool MobileController::addDraftFiles(const QList<QUrl>& urls, const QString& con
     auto result = std::make_shared<ImportResult>();
     // The worker owns no Account, Backend, QObject view or mutable draft.
     // Android document providers may block while streaming their contents.
-    auto* worker = QThread::create([sources, result] {
+    const auto limits = _channel->storage.attachmentLimits();
+    auto* worker = QThread::create([sources, result, limits] {
         const auto keepGoing = [] { return !QThread::currentThread()->isInterruptionRequested(); };
         for (const auto& source : sources) {
-            const auto path = AttachmentUploadService::importLocalFile(source, result->error, keepGoing);
+            const auto path = AttachmentUploadService::importLocalFile(source, result->error, keepGoing, limits);
             if (path.isEmpty())
                 break;
             result->paths.append(path);

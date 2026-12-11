@@ -38,6 +38,7 @@
 #include "options/MLOptions.h"
 #include "Settings.h"
 #include "backend/AttachmentService.h"
+#include "backend/AttachmentUploadService.h"
 #include "backend/ChannelReferenceService.h"
 #include "backend/Storage.h"
 #include "backend/PostRepository.h"
@@ -208,6 +209,81 @@ private slots:
             QJsonObject{{"channel_id", channelId}});
         QCOMPARE(receipts.readers(incoming), QStringList{});
         checkCookies(server.receiptCookies, "receipt-token", "other-token");
+    }
+
+    void attachmentLimitsAreAccountScopedAndCheckedBeforeUpload()
+    {
+        FakeMattermostServer server("upload-user");
+        server.maxFileSize = 64;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("upload-token")),
+                             [&](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        QTRY_COMPARE(backend.getStorage().attachmentLimits().maxBytes, qint64(64));
+        Storage other;
+        other.applyClientLimits(QJsonObject{{"MaxFileSize", QStringLiteral("4294967296")},
+                                            {"EnableFileAttachments", false}});
+        QCOMPARE(other.attachmentLimits().maxBytes, qint64(4294967296LL));
+        QVERIFY(!other.attachmentLimits().enabled);
+        other.applyClientLimits(QJsonObject{{"MaxFileSize", "invalid"}});
+        QCOMPARE(other.attachmentLimits().maxBytes, qint64(4294967296LL));
+        QVERIFY(!other.attachmentLimits().enabled);
+        QVERIFY(backend.getStorage().attachmentLimits().enabled);
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile file(dir.filePath(QStringLiteral("attachment.bin")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(QByteArray(64, 'x')), qint64(64));
+        file.close();
+        BackendChannel channel(backend.getStorage(), QJsonObject{{"id", "upload-channel"}, {"type", "O"}});
+        bool done = false;
+        QString fileId, error;
+        const auto upload = [&] {
+            done = false;
+            backend.uploadFile(channel, file.fileName(), [&](QString id, QString reason) {
+                fileId = id;
+                error = reason;
+                done = true;
+            });
+        };
+        upload();
+        QTRY_VERIFY(done);
+        QCOMPARE(fileId, QStringLiteral("uploaded-file"));
+        QCOMPARE(server.uploadRequests, 1);
+
+        const auto limits = backend.getStorage().attachmentLimits();
+        QString importError;
+        auto imported = AttachmentUploadService::importLocalFile(file.fileName(), importError, {}, limits);
+        QVERIFY2(!imported.isEmpty(), qPrintable(importError));
+        AttachmentUploadService::removeManagedLocalFile(imported);
+        QVERIFY(file.open(QIODevice::Append));
+        QCOMPARE(file.write("x", 1), qint64(1));
+        file.close();
+        upload();
+        QVERIFY(done);
+        QVERIFY(fileId.isEmpty());
+        QVERIFY(!error.isEmpty());
+        QCOMPARE(server.uploadRequests, 1);
+        QVERIFY(AttachmentUploadService::importLocalFile(file.fileName(), importError, {}, limits).isEmpty());
+        QCOMPARE(importError, limits.error(65));
+        QVERIFY(AttachmentUploadService::storePastedText(QString(33, QChar(0x00e9)), importError, limits).isEmpty());
+        QCOMPARE(importError, limits.error(66));
+
+        backend.getStorage().applyClientLimits(QJsonObject{{"MaxFileSize", "128"}, {"EnableFileAttachments", false}});
+        upload();
+        QVERIFY(done);
+        QVERIFY(fileId.isEmpty());
+        QCOMPARE(server.uploadRequests, 1);
+        backend.getStorage().applyClientLimits(QJsonObject{{"EnableFileAttachments", true}});
+        server.rejectUploadSize = true;
+        upload();
+        QTRY_VERIFY(done);
+        QVERIFY(fileId.isEmpty());
+        QVERIFY(!error.isEmpty());
+        QCOMPARE(server.uploadRequests, 2);
     }
 
     void nativeRemindersAndScheduledPosts()

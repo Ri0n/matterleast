@@ -582,6 +582,11 @@ void OutgoingPostCreator::bindSession(Backend* session)
             if (!attachmentList) return;
             for (const auto& item : attachmentList->attachments()) {
                 if (item.id == uploadId) {
+                    if (backend) {
+                        const auto* upload = backend->attachmentUploads().upload(uploadId);
+                        if (upload && upload->state == AttachmentUploadState::Failed)
+                            setStatusLabelText(upload->error);
+                    }
                     updateSendButtonState();
                     return;
                 }

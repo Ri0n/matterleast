@@ -12,6 +12,14 @@ namespace Mattermost {
 class Backend;
 class BackendChannel;
 
+// Immutable snapshot for provider workers; zero means no advertised size limit.
+struct AttachmentUploadLimits
+{
+    qint64 maxBytes = 0;
+    bool enabled = true;
+    QString error(qint64 bytes) const;
+};
+
 // Immutable input identity shared by the editor and the durable outbox.
 struct PendingAttachment
 {
@@ -63,12 +71,14 @@ public:
     static QString newClipboardFilePath();
     // Store oversized pasted text in the same durable attachment store as
     // imported documents. Empty result means no file was admitted.
-    static QString storePastedText(const QString& text, QString& error);
+    static QString storePastedText(const QString& text, QString& error,
+                                   AttachmentUploadLimits limits = {});
     // Copy a picker-provided local file (including Qt's Android content
     // file engine) to an app-owned path, preserving the visible filename.
     // May block on provider I/O; call off the GUI thread.
     static QString importLocalFile(const QString& source, QString& error,
-                                   const std::function<bool()>& keepGoing = {});
+                                   const std::function<bool()>& keepGoing = {},
+                                   AttachmentUploadLimits limits = {});
     static bool isManagedLocalFile(const QString& path);
     static void removeManagedLocalFile(const QString& path);
     // Call once under the single-instance lock, before opening accounts.

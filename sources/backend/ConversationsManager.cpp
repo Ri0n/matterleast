@@ -1401,7 +1401,7 @@ void ConversationsManager::retrieveClientConfig(std::function<void()> callback)
     NetworkRequest request(backend->networkSession(), QStringLiteral("config/client?format=old"));
     httpConnector->get(request, HttpResponseCallback([this, callback](const QJsonDocument& doc) {
         const auto config = doc.object();
-        storage_.applyPostLengthConfig(config);
+        storage_.applyClientLimits(config);
         collapsedThreadsConfig = config.value(QStringLiteral("CollapsedThreads")).toString();
         updateCollapsedThreadsMode();
         if (callback) {

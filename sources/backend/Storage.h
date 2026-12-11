@@ -31,6 +31,7 @@
 #include <QSharedPointer>
 #include "backend/LocalPostDeleteTracker.h"
 #include "backend/PostLengthPolicy.h"
+#include "backend/AttachmentUploadService.h"
 #include "backend/types/BackendUser.h"
 #include "backend/types/BackendTeam.h"
 #include "backend/types/BackendDirectChannelsTeam.h"
@@ -44,7 +45,8 @@ public:
     explicit Storage(const NetworkSessionContext* session = nullptr);
     QString serverEndpoint() const;
     int maxPostSize() const { return maxPostSize_; }
-    void applyPostLengthConfig(const QJsonObject& config);
+    AttachmentUploadLimits attachmentLimits() const { return attachmentLimits_; }
+    void applyClientLimits(const QJsonObject& config);
     // Preserve the server identity after the transport session is retired.
     void attachSession(const NetworkSessionContext* session);
     void detachSession(const NetworkSessionContext* session);
@@ -121,6 +123,7 @@ private:
     const NetworkSessionContext* session_;
     QString detachedEndpoint_;
     int maxPostSize_ = PostLengthPolicy::FallbackMaxPostSize;
+    AttachmentUploadLimits attachmentLimits_;
     QSet<QString> ownChannelIds_;
     QSet<QString> lookupOnlyTeamChannels_;
 };

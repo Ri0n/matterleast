@@ -19,6 +19,8 @@
 #include "OutgoingAttachmentList.h"
 #include "backend/PostLengthPolicy.h"
 #include "backend/AttachmentUploadService.h"
+#include "backend/types/BackendChannel.h"
+#include "backend/Storage.h"
 
 namespace Mattermost {
 
@@ -41,7 +43,8 @@ bool OutgoingPostCreator::attachOversizedPaste(const QString& text)
         return false; // Keep normal paste available; Send validates the limit.
     }
     QString error;
-    const QString path = AttachmentUploadService::storePastedText(text, error);
+    const QString path = AttachmentUploadService::storePastedText(text, error,
+        channel ? channel->storage.attachmentLimits() : AttachmentUploadLimits{});
     if (path.isEmpty()) {
         setStatusLabelText(tr("Cannot attach pasted text: %1").arg(error));
         return false;
