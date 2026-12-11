@@ -2507,7 +2507,7 @@ ApplicationWindow {
                 Label {
                     Layout.fillWidth: true
                     visible: !!conversation.draftState.scheduledEdit
-                    text: visible ? Qt.formatDateTime(new Date(Number(conversation.draftState.scheduledTime)), Qt.DefaultLocaleShortDate) : ""
+                    text: visible ? Qt.formatDateTime(new Date(Number(conversation.draftState.scheduledTime)), Qt.locale().dateTimeFormat(Locale.ShortFormat)) : ""
                     horizontalAlignment: Text.AlignRight
                     elide: Text.ElideRight
                     color: MobileTheme.senderText
