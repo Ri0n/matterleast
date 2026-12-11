@@ -269,6 +269,15 @@ void ChannelItemDelegate::paint(QPainter* painter,
     QIcon icon = base.icon;
     const int type = channelType(index);
     const bool selected = content.state.testFlag(QStyle::State_Selected);
+    const bool muted = index.data(SidebarItem::MutedRole).toBool();
+    const bool unread = index.data(SidebarItem::UnreadRole).toBool()
+        || index.data(SidebarItem::MentionedRole).toBool();
+    const bool channel = index.data(SidebarItem::KindRole).toInt() == SidebarItem::Channel;
+    // Match Mattermost's sidebar: read labels use 64% of the theme
+    // foreground, and muting multiplies that opacity by 0.4.
+    // Keep selected rows and virtual destinations contrast-safe.
+    const qreal rowOpacity = selected ? 1.0
+        : (channel && !unread ? 0.64 : 1.0) * (muted ? 0.4 : 1.0);
 
     QString iconPath;
     switch (index.data(SidebarItem::DestinationRole).toInt()) {
@@ -327,6 +336,10 @@ void ChannelItemDelegate::paint(QPainter* painter,
             clip.addEllipse(iconRect);
             painter->setClipPath(clip);
         }
+        // Channel glyphs follow their label; full-color DM avatars and
+        // presence badges retain their own rendering.
+        if (channel && type != BackendChannel::directChannel)
+            painter->setOpacity(painter->opacity() * rowOpacity);
         painter->drawPixmap(glyphRect, pixmap);
         painter->restore();
 
@@ -359,25 +372,8 @@ void ChannelItemDelegate::paint(QPainter* painter,
     const QFont font = base.font;
     painter->setFont(font);
 
-    const bool muted = index.data(SidebarItem::MutedRole).toBool();
-    const QColor normalText = content.palette.color(QPalette::Text);
-    const QColor mutedText = content.palette.color(QPalette::Disabled, QPalette::Text);
-    QColor textColor = selected ? content.palette.color(QPalette::HighlightedText)
-                                : (muted ? mutedText : normalText);
-    if (!selected && !muted
-        && index.data(SidebarItem::KindRole).toInt() == SidebarItem::Channel
-        && !index.data(SidebarItem::UnreadRole).toBool()
-        && !index.data(SidebarItem::MentionedRole).toBool()) {
-        // Keep ordinary read names closer to the normal palette text than
-        // to muted text. Unread names also retain their existing bold font.
-        constexpr qreal mutedWeight = 0.30;
-        constexpr qreal normalWeight = 1.0 - mutedWeight;
-        textColor = QColor::fromRgbF(
-            normalText.redF() * normalWeight + mutedText.redF() * mutedWeight,
-            normalText.greenF() * normalWeight + mutedText.greenF() * mutedWeight,
-            normalText.blueF() * normalWeight + mutedText.blueF() * mutedWeight,
-            normalText.alphaF() * normalWeight + mutedText.alphaF() * mutedWeight);
-    }
+    QColor textColor = content.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+    textColor.setAlphaF(textColor.alphaF() * rowOpacity);
     painter->setPen(textColor);
 
     const QFontMetrics metrics(font);
