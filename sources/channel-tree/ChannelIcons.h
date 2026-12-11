@@ -104,7 +104,12 @@ inline QIcon groupConversation()
             QPainter painter(&pixmap);
             painter.setRenderHint(QPainter::Antialiasing, true);
             painter.scale(edge / 24.0, edge / 24.0);
-            painter.setPen(QPen(color, 1.65, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            // Optically balance the wider two-person outline with the lock.
+            // Keep the icon slot and approximately the same stroke weight.
+            painter.translate(12.0, 12.0);
+            painter.scale(0.85, 0.85);
+            painter.translate(-12.0, -12.0);
+            painter.setPen(QPen(color, 1.9, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             painter.setBrush(Qt::NoBrush);
 
             // Rear member: exposed head and shoulder contours only.
