@@ -382,20 +382,6 @@ QVariantMap MobileController::channelDetails() const
         {"favorite", !team.isEmpty() && _account->conversations().isChannelFavorite(*_channel, team)}};
 }
 
-void MobileController::saveChannelTopic(const QString& context, const QString& request, const QString& topic)
-{
-    if (context != postActionContext() || !channelDetails().value("canEdit").toBool()) {
-        emit channelActionFinished(context, request, false, tr("Conversation is no longer available."));
-        return;
-    }
-    const QPointer<MobileController> guard(this);
-    const QPointer<Backend> session(_account->backend());
-    session->editChannelHeader(*_channel, topic, [guard, session, context, request](bool success, const QString& error) {
-        if (guard && guard->conversationRequestCurrent(session.data(), context))
-            emit guard->channelActionFinished(context, request, success, error);
-    });
-}
-
 void MobileController::saveChannelProperties(const QString& account, const QString& team, const QString& channel,
     const QString& request, const QVariantMap& original, const QVariantMap& edited)
 {

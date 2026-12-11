@@ -23,7 +23,9 @@ Popup {
     required property var controller
     property var target: ({})
     property var conversation: ({})
-    signal channelDetailsRequested(var details)
+    signal channelDetailsRequested(var details, string action)
+    signal membersRequested(string account, string team, string channel)
+    signal profileRequested(string account, string user)
     property var teams: []
     property var categories: []
     readonly property var currentCategory: categories.find(item => item.current) || ({})
@@ -62,14 +64,14 @@ Popup {
         conversation = target.channel
             ? controller.sidebarConversationState(String(target.account), team, String(target.channel)) : ({})
     }
-    function showChannelDetails() {
+    function showChannelDetails(action) {
         const details = controller.sidebarConversationState(String(target.account), team, String(target.channel))
         if (!details.teamChannel) {
             error = qsTr("Conversation is no longer available.")
             return
         }
         close()
-        channelDetailsRequested(details)
+        channelDetailsRequested(details, action || "")
     }
     function submit(action, value) {
         if (busy)
@@ -216,7 +218,46 @@ Popup {
                     visible: popup.menuMode && !!popup.conversation.teamChannel
                     text: qsTr("View channel details")
                     icon.source: "qrc:/sidebar-icons/menu-info.svg"
-                    onClicked: popup.showChannelDetails()
+                    onClicked: popup.showChannelDetails("")
+                }
+                ActionRow {
+                    visible: popup.menuMode && !!popup.conversation.canEdit
+                    text: qsTr("Edit channel properties…")
+                    icon.source: "qrc:/sidebar-icons/edit.svg"
+                    onClicked: popup.showChannelDetails("properties")
+                }
+                ActionRow {
+                    visible: popup.menuMode && !!popup.conversation.canEdit
+                    text: qsTr("View channel members")
+                    icon.source: "qrc:/sidebar-icons/members.svg"
+                    onClicked: {
+                        const account = String(popup.target.account)
+                        const team = String(popup.team)
+                        const channel = String(popup.target.channel)
+                        popup.close()
+                        popup.membersRequested(account, team, channel)
+                    }
+                }
+                ActionRow {
+                    visible: popup.menuMode && !!popup.conversation.profileId
+                    text: qsTr("View profile")
+                    icon.source: "qrc:/sidebar-icons/members.svg"
+                    onClicked: {
+                        const account = String(popup.target.account)
+                        const user = String(popup.conversation.profileId)
+                        popup.close()
+                        popup.profileRequested(account, user)
+                    }
+                }
+                ActionRow {
+                    visible: popup.menuMode && !!popup.conversation.connected
+                    text: qsTr("Search in conversation")
+                    icon.source: "qrc:/sidebar-icons/search.svg"
+                    onClicked: {
+                        if (popup.controller.searchSidebarConversation(String(popup.target.account),
+                            popup.team, String(popup.target.channel)))
+                            popup.close()
+                    }
                 }
                 ActionRow {
                     visible: popup.menuMode && !!popup.conversation.canFavorite
@@ -293,9 +334,9 @@ Popup {
                 }
                 ActionRow {
                     Layout.fillWidth: true
-                    visible: !!popup.target.canCreateCategory && popup.mode === ""
+                    visible: (!!popup.target.canCreateCategory || !!popup.conversation.canCreateCategory) && popup.mode === ""
                     enabled: !popup.busy
-                    text: qsTr("Create category")
+                    text: popup.target.channel ? qsTr("Create category and move…") : qsTr("Create category")
                     icon.source: "qrc:/sidebar-icons/add.svg"
                     onClicked: { nameField.text = ""; popup.mode = "create" }
                 }
@@ -374,7 +415,7 @@ Popup {
                     visible: popup.mode.length > 0 && popup.mode !== "sort" && popup.mode !== "move"
                     enabled: !popup.busy && (["delete", "read", "hide", "leaveTeam", "leaveChannel"].indexOf(popup.mode) >= 0
                         || nameField.text.trim().length > 0)
-                    text: qsTr("Confirm")
+                    text: popup.mode === "create" ? qsTr("Create") : popup.mode === "rename" ? qsTr("Save") : qsTr("Confirm")
                     onClicked: popup.submit(popup.mode, nameField.text)
                 }
                 BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: popup.busy; visible: running }

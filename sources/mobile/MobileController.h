@@ -183,7 +183,6 @@ public:
     Q_INVOKABLE void searchConversation();
     Q_INVOKABLE QVariantMap conversationMenuState() const;
     Q_INVOKABLE QVariantMap channelDetails() const;
-    Q_INVOKABLE void saveChannelTopic(const QString& context, const QString& request, const QString& topic);
     Q_INVOKABLE void saveChannelProperties(const QString& account, const QString& team, const QString& channel,
         const QString& request, const QVariantMap& original, const QVariantMap& edited);
     Q_INVOKABLE void setChannelFavorite(const QString& context, const QString& request, bool favorite);

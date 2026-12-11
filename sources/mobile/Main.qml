@@ -389,7 +389,9 @@ ApplicationWindow {
         id: categoryPopup
         parent: Overlay.overlay
         controller: window.controller
-        onChannelDetailsRequested: function(details) { channelDetailsPopup.showSidebarDetails(details) }
+        onChannelDetailsRequested: function(details, action) { channelDetailsPopup.showSidebarDetails(details, action) }
+        onMembersRequested: function(account, team, channel) { directoryPopup.showSidebarMembers(account, team, channel) }
+        onProfileRequested: function(account, user) { profilePopup.showProfile(account, user) }
     }
     UserProfilePopup {
         id: profilePopup
@@ -407,7 +409,7 @@ ApplicationWindow {
         parent: Overlay.overlay
         controller: window.controller
         onProfileRequested: function(userId) {
-            const owner = window.controller.accountId
+            const owner = String(window.controller.directory.accountId)
             directoryPopup.close()
             profilePopup.showProfile(owner, userId)
         }
@@ -772,9 +774,9 @@ ApplicationWindow {
                         objectName: "editChannelTopicAction"
                         visible: !conversationMenu.thread && !!conversationMenu.state.teamChannel
                         enabled: window.controller.canSend
-                        text: qsTr("Edit channel topic…")
+                        text: qsTr("Edit channel properties…")
                         icon.source: "qrc:/sidebar-icons/edit.svg"
-                        onTriggered: channelDetailsPopup.showDetails("topic")
+                        onTriggered: channelDetailsPopup.showDetails("properties")
                     }
                     HeaderActionItem {
                         objectName: "leaveConversationAction"
