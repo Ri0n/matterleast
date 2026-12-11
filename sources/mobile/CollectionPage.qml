@@ -22,7 +22,21 @@ Item {
         anchors.fill: parent
         visible: !page.collection.scheduledOpen
         spacing: 4
+        ComboBox {
+            id: searchScope
+            objectName: "searchScope"
+            visible: page.collection.mode === 4
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            model: visible ? page.collection.searchScopes : []
+            textRole: "label"
+            valueRole: "id"
+            currentIndex: Math.max(0, indexOfValue(page.collection.searchTeamId))
+            onActivated: page.collection.search(search.text, String(currentValue || ""))
+        }
         RowLayout {
+            id: searchRow
             visible: page.collection.mode === 4
             Layout.fillWidth: true
             Layout.margins: 8
@@ -34,12 +48,32 @@ Item {
                 property string committedTerms: page.collection.searchTerms
                 onCommittedTermsChanged: text = committedTerms
                 Component.onCompleted: text = committedTerms
-                onAccepted: page.collection.search(text)
+                onAccepted: page.collection.search(text, String(searchScope.currentValue || ""))
+            }
+            ToolButton {
+                id: favoriteSearchButton
+                objectName: "favoriteSearchButton"
+                readonly property var existing: {
+                    const query = search.text.trim()
+                    const team = String(searchScope.currentValue || "")
+                    return page.collection.savedSearches.find(item => item.terms === query && item.teamId === team) || null
+                }
+                text: existing ? "★" : "☆"
+                font.pixelSize: 24
+                enabled: search.text.trim().length > 0
+                Accessible.name: qsTr("Save search to Favorites")
+                onClicked: {
+                    favoritePopup.terms = search.text.trim()
+                    favoritePopup.teamId = String(searchScope.currentValue || "")
+                    favoritePopup.savedId = existing ? existing.id : ""
+                    favoriteName.text = existing ? existing.name : favoritePopup.terms
+                    favoritePopup.open()
+                }
             }
             Button {
                 text: qsTr("Search")
                 enabled: !page.collection.loading
-                onClicked: page.collection.search(search.text)
+                onClicked: page.collection.search(search.text, String(searchScope.currentValue || ""))
             }
         }
         Label {
@@ -279,6 +313,54 @@ Item {
             visible: !page.collection.scheduledBusy && !page.collection.scheduledRows.length
                 && !page.collection.scheduledError.length
             text: qsTr("No scheduled messages")
+        }
+    }
+    Popup {
+        id: favoritePopup
+        objectName: "favoriteSearchPopup"
+        popupType: Popup.Item
+        parent: page
+        x: Math.max(8, page.width - width - 8)
+        y: searchRow.y + searchRow.height
+        width: Math.min(320, page.width - 16)
+        padding: 12
+        modal: true
+        focus: true
+        property BackLayer backLayer: BackLayer { surface: favoritePopup }
+        property string terms: ""
+        property string teamId: ""
+        property string savedId: ""
+        onOpened: { favoriteName.forceActiveFocus(); favoriteName.selectAll() }
+        background: Rectangle { color: MobileTheme.surface; radius: 10; border.color: MobileTheme.divider }
+        function save() {
+            if (favoriteName.text.trim().length) {
+                page.collection.saveSearchFavorite(teamId, terms, favoriteName.text)
+                close()
+            }
+        }
+        contentItem: ColumnLayout {
+            Label { text: qsTr("Saved search name") }
+            TextField {
+                id: favoriteName
+                objectName: "favoriteSearchName"
+                Layout.fillWidth: true
+                onAccepted: favoritePopup.save()
+            }
+            Button {
+                Layout.fillWidth: true
+                text: qsTr("Save")
+                enabled: favoriteName.text.trim().length > 0
+                onClicked: favoritePopup.save()
+            }
+            Button {
+                Layout.fillWidth: true
+                visible: favoritePopup.savedId.length > 0
+                text: qsTr("Remove from Favorites")
+                onClicked: {
+                    page.collection.removeSearchFavorite(favoritePopup.savedId)
+                    favoritePopup.close()
+                }
+            }
         }
     }
     Popup {

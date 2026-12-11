@@ -1998,6 +1998,7 @@ ApplicationWindow {
                             case 2: return "saved"
                             case 3: return "drafts"
                             case 4: return "mentions"
+                            case 5: return "search"
                             }
                         }
                         if (kind === 4)

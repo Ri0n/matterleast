@@ -42,6 +42,8 @@ QJsonObject encodeLocation(const Location& location)
         object.insert("team_context", location.teamContextId);
     if (!location.searchTerms.isEmpty())
         object.insert("search_terms", location.searchTerms);
+    if (!location.searchTeamId.isEmpty())
+        object.insert("search_team", location.searchTeamId);
     if (location.queueMode)
         object.insert("queue_mode", location.queueMode);
     return object;
@@ -66,12 +68,15 @@ bool decodeLocation(const QJsonValue& value, Location& result, bool allowEmpty)
     const auto team = object.value("team_context");
     const auto search = object.value("search_terms");
     const auto queue = object.value("queue_mode");
+    const auto searchTeam = object.value("search_team");
     if ((!team.isUndefined() && !team.isString())
         || (!search.isUndefined() && !search.isString())
+        || (!searchTeam.isUndefined() && !searchTeam.isString())
         || (!queue.isUndefined() && (!queue.isDouble() || queue.toDouble() != queue.toInt(-1))))
         return false;
     result.teamContextId = team.toString();
     result.searchTerms = search.toString();
+    result.searchTeamId = searchTeam.toString();
     result.queueMode = queue.isUndefined() ? 0 : queue.toInt(-1);
     return decodeAnchor(object.value("anchor"), result.viewportAnchor)
         && result.valid();

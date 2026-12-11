@@ -20,6 +20,7 @@
 #include <QTimer>
 #include <QSet>
 #include <utility>
+#include <algorithm>
 
 namespace Mattermost {
 
@@ -235,6 +236,7 @@ void MobileCollectionModel::clear()
     _account.clear();
     _mode = None;
     _terms.clear();
+    _searchTeamId.clear();
     _failed = false;
     beginResetModel();
     _rows.clear();
@@ -242,14 +244,22 @@ void MobileCollectionModel::clear()
     emit changed();
 }
 
-void MobileCollectionModel::open(Account& account, Mode mode, const QString& terms)
+void MobileCollectionModel::open(Account& account, Mode mode, const QString& terms, const QString& teamId)
 {
     clear();
     _account = &account;
     _mode = mode;
-    if (mode == Search)
+    if (mode == Search) {
         _terms = terms.trimmed();
+        _searchTeamId = teamId;
+    }
     _connections = std::make_unique<QObject>();
+    if (mode == Search) {
+        connect(&account, &Account::savedSearchesChanged, _connections.get(),
+                [this] { emit savedSearchesChanged(); });
+        emit searchScopesChanged();
+        emit savedSearchesChanged();
+    }
     if (mode != Drafts) {
         _pager = std::make_unique<PostCollectionPager>(account);
         connect(_pager.get(), &PostCollectionPager::pageReady, this, &MobileCollectionModel::appendPosts);
@@ -388,11 +398,52 @@ void MobileCollectionModel::refresh()
     emit changed();
 }
 
-void MobileCollectionModel::search(const QString& terms)
+QVariantList MobileCollectionModel::searchScopes() const
 {
-    if (_mode != Search)
+    QVariantList scopes{QVariantMap{{"id", QString()}, {"label", tr("All teams")}}};
+    if (!_account || _mode != Search)
+        return scopes;
+    QVector<const BackendTeam*> teams;
+    for (const auto& entry : _account->storage()->teams)
+        if (!entry.second.delete_at)
+            teams.append(&entry.second);
+    std::sort(teams.begin(), teams.end(), [](const BackendTeam* a, const BackendTeam* b) {
+        return QString::localeAwareCompare(a->display_name, b->display_name) < 0;
+    });
+    for (const auto* team : teams)
+        scopes.append(QVariantMap{{"id", team->id}, {"label", team->display_name}});
+    return scopes;
+}
+
+QVariantList MobileCollectionModel::savedSearches() const
+{
+    QVariantList result;
+    if (_account && _mode == Search)
+        for (const auto& search : _account->savedSearches())
+            result.append(QVariantMap{{"id", search.id}, {"name", search.name},
+                                      {"terms", search.terms}, {"teamId", search.teamId}});
+    return result;
+}
+
+bool MobileCollectionModel::saveSearchFavorite(const QString& teamId, const QString& terms, const QString& name)
+{
+    if (!_account || _mode != Search)
+        return false;
+    return _account->saveSearch(teamId, terms, name);
+}
+
+bool MobileCollectionModel::removeSearchFavorite(const QString& id)
+{
+    return _account && _mode == Search && _account->removeSavedSearch(id);
+}
+
+void MobileCollectionModel::search(const QString& terms, const QString& teamId)
+{
+    if (_mode != Search || !_account
+        || (!teamId.isEmpty() && !_account->storage()->getTeamById(teamId)))
         return;
     _terms = terms.trimmed();
+    _searchTeamId = teamId;
     refresh();
 }
 
@@ -404,7 +455,7 @@ void MobileCollectionModel::loadMore()
     const auto kind = _mode == Saved ? PostCollectionPager::Kind::Saved
         : _mode == RecentMentions ? PostCollectionPager::Kind::RecentMentions
                                   : PostCollectionPager::Kind::Search;
-    _pager->loadNext(kind, {}, _terms);
+    _pager->loadNext(kind, _searchTeamId, _terms);
 }
 
 QString MobileCollectionModel::origin(const QString& channel, const QString& root) const

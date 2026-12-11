@@ -35,6 +35,7 @@ Location MobileController::currentHistoryLocation() const
         case MobileCollectionModel::Search:
             location.kind = Location::Kind::Search;
             location.searchTerms = _collection.searchTerms();
+            location.searchTeamId = _collection.searchTeamId();
             break;
         case MobileCollectionModel::Pinned:
             location.kind = Location::Kind::Pinned;
@@ -79,6 +80,7 @@ void MobileController::saveHistoryLocation()
     auto updated = session->currentLocation();
     updated.teamContextId = location.teamContextId;
     updated.searchTerms = location.searchTerms;
+    updated.searchTeamId = location.searchTeamId;
     updated.queueMode = location.queueMode;
     session->updateCurrentBookmark(updated);
 }
@@ -211,7 +213,9 @@ bool MobileController::presentHistoryLocation(const Location& location)
     case Location::Kind::Drafts: _collection.open(*_account, MobileCollectionModel::Drafts); break;
     case Location::Kind::RecentMentions: _collection.open(*_account, MobileCollectionModel::RecentMentions); break;
     case Location::Kind::Search:
-        _collection.open(*_account, MobileCollectionModel::Search, location.searchTerms);
+        if (!location.searchTeamId.isEmpty() && !_account->storage()->getTeamById(location.searchTeamId))
+            return false;
+        _collection.open(*_account, MobileCollectionModel::Search, location.searchTerms, location.searchTeamId);
         break;
     default: return false;
     }

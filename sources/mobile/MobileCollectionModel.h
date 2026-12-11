@@ -61,15 +61,23 @@ public:
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
     QVariantMap entry(const QString& key) const;
-    void open(Account& account, Mode mode, const QString& terms = {});
+    void open(Account& account, Mode mode, const QString& terms = {}, const QString& teamId = {});
     void openPinned(Account& account, BackendChannel& channel);
     QString pinnedChannelId() const { return _pinnedChannelId; }
     Q_PROPERTY(QString searchTerms READ searchTerms NOTIFY changed)
     QString searchTerms() const { return _terms; }
+    Q_PROPERTY(QString searchTeamId READ searchTeamId NOTIFY changed)
+    QString searchTeamId() const { return _searchTeamId; }
+    Q_PROPERTY(QVariantList searchScopes READ searchScopes NOTIFY searchScopesChanged)
+    QVariantList searchScopes() const;
+    Q_PROPERTY(QVariantList savedSearches READ savedSearches NOTIFY savedSearchesChanged)
+    QVariantList savedSearches() const;
+    Q_INVOKABLE bool saveSearchFavorite(const QString& teamId, const QString& terms, const QString& name);
+    Q_INVOKABLE bool removeSearchFavorite(const QString& id);
     bool removePinned(const QString& key);
     void clear();
     Q_INVOKABLE void refresh();
-    Q_INVOKABLE void search(const QString& terms);
+    Q_INVOKABLE void search(const QString& terms, const QString& teamId = {});
     Q_INVOKABLE void loadMore();
     bool removeSaved(const QString& key);
 private:
@@ -96,6 +104,7 @@ private:
     bool _scheduledOpen = false, _scheduledBusy = false, _scheduledDirty = false;
     QVector<QVariantMap> _rows;
     QString _terms;
+    QString _searchTeamId;
     bool _failed = false;
     QPointer<BackendChannel> _pinnedChannel;
     QString _pinnedChannelId;
@@ -104,6 +113,8 @@ private:
 signals:
     void changed();
     void scheduledChanged();
+    void searchScopesChanged();
+    void savedSearchesChanged();
     void scheduledMutationFinished(bool success);
 };
 }
