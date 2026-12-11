@@ -3580,6 +3580,7 @@ void MobileController::bindServerUi()
     disconnect(_ktalkAvailabilityConnection);
     disconnect(_scheduledAvailabilityConnection);
     disconnect(_scheduledSummaryConnection);
+    disconnect(_receiptRecoveryConnection);
     disconnect(_schedulingDraftConnection);
     if (!_schedulingContext.isEmpty()) {
         _schedulingContext.clear();
@@ -3590,7 +3591,13 @@ void MobileController::bindServerUi()
         ServerUiService::instance(*_serverUiSession).unregisterEphemeralPostHandler(this);
     _serverUiSession = session;
     _timeline.bindReadReceipts(session ? &session->readReceipts() : nullptr);
-    if (session && _channel) session->readReceipts().refreshDirect(_channel->id);
+    if (session) {
+        if (_channel) session->readReceipts().refreshDirect(_channel->id);
+        _receiptRecoveryConnection = connect(session, &Backend::onRealtimeRecovered, this, [this] {
+            if (_channel && _account && _account->backend())
+                _account->backend()->readReceipts().refreshDirect(_channel->id);
+        }, Qt::QueuedConnection);
+    }
     if (!_scheduledEdit.isEmpty()) cancelScheduledEdit();
     emit scheduledCountChanged();
     ++_mentionRevision;
