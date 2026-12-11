@@ -1,5 +1,6 @@
 #pragma once
 #include <QString>
+#include <QCoreApplication>
 #include <QJsonValue>
 #include <limits>
 
@@ -29,6 +30,14 @@ inline qsizetype runeCount(const QString& text)
         ++count;
     }
     return count;
+}
+
+// Validate the actual Markdown sent to the server, not the editor buffer.
+inline QString deliveryError(const QString& wire, int limit)
+{
+    if (wire.size() <= limit || runeCount(wire) <= limit)
+        return {};
+    return QCoreApplication::translate("PostLengthPolicy", "Message exceeds the server limit of %1 characters.").arg(limit);
 }
 
 inline bool pasteExceedsLimit(const QString& existing, const QString& selected,

@@ -214,6 +214,7 @@ private slots:
     {
         FakeMattermostServer server("schedule-user");
         server.scheduledFixture = true;
+        server.maxPostSize = 64;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         Backend backend;
         bool ready = false;
@@ -240,6 +241,28 @@ private slots:
         draft.channelId = channel.id;
         draft.message = QStringLiteral("Scheduled content");
         const qint64 millis = seconds * 1000;
+        QCOMPARE(backend.getStorage().maxPostSize(), 64);
+        const auto oversized = QStringLiteral("🙂").repeated(65);
+        bool locallyRejected = false;
+        service.createPostDetailed(channel, oversized, {}, {}, {}, {},
+            [&](PostCreateService::CreatePostResult result) {
+                locallyRejected = result.localRejection && !result.retryable() && !result.errorText.isEmpty();
+            });
+        QVERIFY(locallyRejected);
+        QVERIFY(server.postCreates.isEmpty());
+        locallyRejected = false;
+        service.editPost(QStringLiteral("post-id"), oversized, {},
+            [&](BackendPost* result) { locallyRejected = result == nullptr; });
+        QVERIFY(locallyRejected); // synchronous: no HTTP mutation
+        auto longDraft = draft;
+        longDraft.message = oversized;
+        done = false;
+        service.schedulePost(channel, longDraft, {}, millis, {},
+            [&](bool success, const QString& error) { ok = success; done = !error.isEmpty(); });
+        QTRY_VERIFY(done);
+        QVERIFY(!ok);
+        QVERIFY(!service.isSchedulingDraft(longDraft.key()));
+        QVERIFY(server.scheduledCreates.isEmpty());
         const QJsonObject metadata{{"priority", QJsonObject{{"priority", "important"},
                                                            {"requested_ack", true}}}};
         server.rejectScheduled = true;
@@ -314,6 +337,13 @@ private slots:
         QCOMPARE(projected.value("create_at").toVariant().toLongLong(), millis);
         QCOMPARE(projected.value("metadata").toObject().value("priority"), scheduled.value("priority"));
         QCOMPARE(projected.value("metadata").toObject().value("files").toArray().first().toObject().value("id").toString(), QStringLiteral("file-a"));
+
+        done = false;
+        service.updateScheduledPost(scheduled, oversized, millis + 60000,
+                                    [&](bool success, const QString& error) { ok = success; done = !error.isEmpty(); });
+        QVERIFY(done);
+        QVERIFY(!ok);
+        QVERIFY(server.scheduledUpdates.isEmpty());
 
         done = false;
         service.updateScheduledPost(scheduled, QStringLiteral("Edited text"), millis + 60000,

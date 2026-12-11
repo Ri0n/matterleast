@@ -236,6 +236,7 @@ public:
                              QStringLiteral("https://canonical-%1.example.test")
                                  .arg(QString::fromUtf8(id))},
                             {QStringLiteral("EnablePermalinkPreviews"), QStringLiteral("true")},
+                            {QStringLiteral("MaxPostSize"), QString::number(maxPostSize)},
                             {QStringLiteral("ScheduledPosts"), scheduledFixture ? QStringLiteral("true") : QStringLiteral("false")}
                         }).toJson(QJsonDocument::Compact);
                     } else if (requestLine.startsWith("POST /api/v4/posts ")) {
@@ -545,6 +546,7 @@ public:
     QList<QByteArray> receiptRequests, receiptCookies;
 
     bool scheduledFixture = false;
+    int maxPostSize = 16383;
     bool scheduledLicensed = true;
     bool rejectScheduled = false;
     int licenseRequests = 0;

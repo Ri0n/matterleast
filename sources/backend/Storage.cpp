@@ -59,8 +59,16 @@ void Storage::detachSession(const NetworkSessionContext* session)
     session_ = nullptr;
 }
 
+void Storage::applyPostLengthConfig(const QJsonObject& config)
+{
+    // Failed/empty config retrieval must not replace a known server limit.
+    if (!config.isEmpty())
+        maxPostSize_ = PostLengthPolicy::maxPostSize(config.value(QStringLiteral("MaxPostSize")));
+}
+
 void Storage::reset ()
 {
+    maxPostSize_ = PostLengthPolicy::FallbackMaxPostSize;
     localPostDeleteTracker.clear();
     ownChannelIds_.clear();
     lookupOnlyTeamChannels_.clear();

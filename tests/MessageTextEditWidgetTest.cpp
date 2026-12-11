@@ -415,6 +415,8 @@ private slots:
         QCOMPARE(maxPostSize(QJsonValue(QStringLiteral("0"))), FallbackMaxPostSize);
         const auto emoji = QStringLiteral("🙂");
         QCOMPARE(runeCount(emoji), qsizetype(1));
+        QVERIFY(deliveryError(emoji.repeated(64), 64).isEmpty());
+        QVERIFY(!deliveryError(emoji.repeated(65), 64).isEmpty());
         QCOMPARE(runeCount(QStringLiteral("Привет") + emoji), qsizetype(7));
         QVERIFY(!pasteExceedsLimit(QString(), QString(), emoji.repeated(16383), 16383));
         QVERIFY(pasteExceedsLimit(QString(), QString(), emoji.repeated(16384), 16383));

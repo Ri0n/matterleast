@@ -1388,6 +1388,11 @@ void ConversationsManager::applyChannelPreferences(const QJsonArray& preferences
         finishPreferenceLoad();
 }
 
+int ConversationsManager::maxPostSize() const
+{
+    return storage_.maxPostSize();
+}
+
 void ConversationsManager::retrieveClientConfig(std::function<void()> callback)
 {
     if (!backend || !httpConnector) {
@@ -1396,7 +1401,7 @@ void ConversationsManager::retrieveClientConfig(std::function<void()> callback)
     NetworkRequest request(backend->networkSession(), QStringLiteral("config/client?format=old"));
     httpConnector->get(request, HttpResponseCallback([this, callback](const QJsonDocument& doc) {
         const auto config = doc.object();
-        maxPostSize_ = PostLengthPolicy::maxPostSize(config.value(QStringLiteral("MaxPostSize")));
+        storage_.applyPostLengthConfig(config);
         collapsedThreadsConfig = config.value(QStringLiteral("CollapsedThreads")).toString();
         updateCollapsedThreadsMode();
         if (callback) {

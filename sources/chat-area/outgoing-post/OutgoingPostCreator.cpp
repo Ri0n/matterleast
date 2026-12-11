@@ -839,9 +839,9 @@ void OutgoingPostCreator::submitComposer(qint64 scheduledAt)
 	}
 
 	const QString message = messageText();
-    if (message.size() > maxPostSize() && PostLengthPolicy::runeCount(message) > maxPostSize()) {
-        setStatusLabelText(tr("Message is too long (maximum %1 characters). Shorten it or attach the text as a file.")
-                               .arg(maxPostSize()));
+    const auto lengthError = PostLengthPolicy::deliveryError(message, maxPostSize());
+    if (!lengthError.isEmpty()) {
+        setStatusLabelText(lengthError);
         return;
     }
 	if ((postToEdit ? message.isEmpty() : message.trimmed().isEmpty()) && !attachmentList) {
@@ -1049,6 +1049,11 @@ void OutgoingPostCreator::sendPost()
             added.push_back(attachment.fileId);
         QString error;
         if (!request.appendFiles(added, error)) {
+            failBeforeAdmission(error);
+            return;
+        }
+        error = PostLengthPolicy::deliveryError(request.wireMessage, maxPostSize());
+        if (!error.isEmpty()) {
             failBeforeAdmission(error);
             return;
         }

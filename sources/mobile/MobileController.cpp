@@ -3064,10 +3064,10 @@ bool MobileController::validateComposerLength(const QString& message, const QStr
             wire.prepend(QuotedReplyFormat::buildFallback(quoted->id, quoted->getDisplayAuthorName(),
                                                          quoted->message, !quoted->files.empty()));
     }
-    const int limit = _account->conversations().maxPostSize();
-    if (wire.size() <= limit || PostLengthPolicy::runeCount(wire) <= limit)
+    const auto error = PostLengthPolicy::deliveryError(wire, _account->conversations().maxPostSize());
+    if (error.isEmpty())
         return true;
-    setStatus(tr("Message exceeds the server limit of %1 characters.").arg(limit));
+    setStatus(error);
     return false;
 }
 
@@ -3981,6 +3981,11 @@ bool MobileController::performPostAction(const QString& key, const QString& cont
         backend->deletePost(key);
     } else if (action == QLatin1String("edit") && post->isOwnPost() && !value.trimmed().isEmpty()) {
         const auto request = PostCreateService::captureEdit(*post, value);
+        const auto error = PostLengthPolicy::deliveryError(request.wireMessage, _account->conversations().maxPostSize());
+        if (!error.isEmpty()) {
+            setStatus(error);
+            return false;
+        }
         const QPointer<MobileController> guard(this);
         const QPointer<Backend> session(backend);
         backend->postCreator().editPost(request,

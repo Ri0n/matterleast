@@ -123,3 +123,5 @@
 - [x] Reuse account-owned local attachment registration and existing asynchronous raster/video/file viewers; expose per-file upload progress and waiting-for-post-confirmation labels from the shared outbox, show compact progress on media and file cards. Enable team-qualified channel links through the shared linkifier/router. Cross-account profile popup and Message action use the selected account. Teamless channel links remain undefined.
 
 - [x] Extend channel PATCH and Quick smoke tests for changed properties, unread divider geometry and durable oversized paste. CI pending.
+
+- [x] Enforce the account server post limit at the shared final wire boundary for creation/forwarding, editing, scheduling and scheduled updates/Send Now. Store the parsed limit once in account Storage, use both existing config consumers, and retain the last value on empty config. Local rejection is definitive, not a retryable or ambiguous delivery; edit UI keeps input and displays the limit. Extend existing Unicode and native scheduling transport tests. CI, actual server and physical-device acceptance remain pending; file-size checks and native IME/paste remain open.

@@ -260,3 +260,5 @@ The previous profile-only Android APK succeeded on 3019fca0. Later intermediate 
 - Native server reminders and scheduled messages (#558, #559): shared post mutation service; composer priority and schedule actions on the formatting toolbar; server-backed management via Drafts. See [A7](a7-composer-post-actions.md). CI and device acceptance pending.
 
 - Favorite searches (#511): Quick search has a team scope selector and a star/name popup, with existing favorite rename/removal. Reuse account-owned catalog and existing Search collection; preserve team scope in navigation history. Device and CI acceptance pending.
+
+- #502 follow-up: shared post-length enforcement covers final wire creation/edit/schedule/update and Send Now, with account-scoped configuration and definitive local rejection. No new transport or config request; editors keep input. Existing Unicode and scheduling tests extended; CI and device acceptance pending.

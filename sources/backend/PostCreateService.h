@@ -37,6 +37,7 @@ public:
         QNetworkReply::NetworkError networkError = QNetworkReply::NoError;
         int httpStatus = 0;
         QString errorText;
+        bool localRejection = false; // no HTTP request was issued
 
         bool success() const { return post != nullptr; }
         bool retryable() const

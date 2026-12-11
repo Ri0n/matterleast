@@ -9,6 +9,7 @@
 #include "DraftStore.h"
 #include "AttachmentUploadService.h"
 #include "PostProps.h"
+#include "PostLengthPolicy.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkReply>
@@ -293,6 +294,8 @@ void PostCreateService::schedulePost(BackendChannel& channel, const DraftEntry& 
         if (error.isEmpty() && !LocalAttachmentMarkdown::resolveForDelivery(message, ids, wire, error)) {
             if (error.isEmpty()) error = QObject::tr("Invalid attachment reference.");
         }
+        if (error.isEmpty())
+            error = PostLengthPolicy::deliveryError(wire, guard->backend.getStorage().maxPostSize());
         if (error.isEmpty() && targetMillis <= QDateTime::currentMSecsSinceEpoch())
             error = QObject::tr("The scheduled time has passed.");
         if (!error.isEmpty()) {
@@ -427,6 +430,11 @@ void PostCreateService::updateScheduledPost(QJsonObject post, const QString& mes
         if (callback) callback(false, QObject::tr("Invalid scheduled message or time."));
         return;
     }
+    const auto lengthError = PostLengthPolicy::deliveryError(message, backend.getStorage().maxPostSize());
+    if (!lengthError.isEmpty()) {
+        if (callback) callback(false, lengthError);
+        return;
+    }
     post.insert(QStringLiteral("message"), message);
     post.insert(QStringLiteral("scheduled_at"), double(targetMillis));
     NetworkRequest request(backend.networkSession(), QStringLiteral("posts/schedule/") + id);
@@ -479,8 +487,8 @@ void PostCreateService::sendScheduledPostNow(const QJsonObject& post, const QStr
         [guard, id, callback = std::move(callback)](CreatePostResult result) {
             if (!guard) return;
             if (!result.success()) {
-                const bool definitiveRejection = result.httpStatus >= 400 && result.httpStatus < 500
-                    && result.httpStatus != 408 && result.httpStatus != 429;
+                const bool definitiveRejection = result.localRejection || (result.httpStatus >= 400 && result.httpStatus < 500
+                    && result.httpStatus != 408 && result.httpStatus != 429);
                 if (definitiveRejection) guard->scheduledImmediateAttempts_.remove(id);
                 if (callback) callback(false, definitiveRejection
                     ? result.errorText : QObject::tr("Immediate delivery not confirmed. Check the conversation and scheduled messages before retrying."));
@@ -539,9 +547,13 @@ void PostCreateService::createPostDetailed(
 {
     QString wireMessage;
     QString localReferenceError;
-    if (!LocalAttachmentMarkdown::resolveForDelivery(
-            message, attachments, wireMessage, localReferenceError)) {
+    const bool resolved = LocalAttachmentMarkdown::resolveForDelivery(
+        message, attachments, wireMessage, localReferenceError);
+    if (resolved)
+        localReferenceError = PostLengthPolicy::deliveryError(wireMessage, backend.getStorage().maxPostSize());
+    if (!resolved || !localReferenceError.isEmpty()) {
         CreatePostResult result;
+        result.localRejection = true;
         result.errorText = localReferenceError;
         if (callback) {
             callback(std::move(result));
@@ -616,11 +628,12 @@ void PostCreateService::editPost(const QString& postId,
 {
     QString wireMessage;
     QString localReferenceError;
-    if (!LocalAttachmentMarkdown::resolveForDelivery(
-            message, attachments, wireMessage, localReferenceError)) {
-        qWarning().noquote()
-            << "Cannot edit post with unresolved inline attachment:"
-            << localReferenceError;
+    const bool resolved = LocalAttachmentMarkdown::resolveForDelivery(
+        message, attachments, wireMessage, localReferenceError);
+    if (resolved)
+        localReferenceError = PostLengthPolicy::deliveryError(wireMessage, backend.getStorage().maxPostSize());
+    if (!resolved || !localReferenceError.isEmpty()) {
+        qWarning().noquote() << "Cannot edit post:" << localReferenceError;
         if (callback) {
             callback(nullptr);
         }
