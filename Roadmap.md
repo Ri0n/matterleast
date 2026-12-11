@@ -20,6 +20,7 @@
 - [ ] Verify CI and reproduce red badge, spinner, and merged team switching on the physical client. The precise runtime source of the original stale Activity entry remains unconfirmed.
 
 - [x] Rename the former Unread tab to Activity on both frontends, including history swipe titles and count updates. Preserve unread counter semantics, stored preferences and model identifiers.
+- [x] Android Channels/Activity strip: derive separator count and segment geometry from the actual button count. Extend Quick smoke with a single centered divider assertion; CI and device verification pending.
 
 - [x] Desktop: replace Attention tab with priority group in Unread, independent of additional filters; deduplicate by account and destination. Preserve attention-only desktop tray count.
 - [x] Shared model: non-interactive divider between unread and read when both groups exist. During desktop text filtering the separator is hidden.
