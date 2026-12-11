@@ -499,7 +499,7 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("public-directory"));
         auto& backend = fixture.backend;
         backend.networkSession().setHost(serverBaseUrl(server));
-        backend.getStorage().addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject{{"id", "user"}, {"username", "tester"}});
         auto* team = backend.getStorage().addTeam(
             QJsonObject{{"id", "team"}, {"name", "team"}, {"display_name", "Team"}});
         QVERIFY(team);
@@ -564,7 +564,7 @@ private slots:
         auto& backend = fixture.backend;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject{{"id", "user"}, {"username", "tester"}});
         auto* channel = storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}});
         QVERIFY(channel);
         auto* item = channel->addPost(post(1));
@@ -603,7 +603,7 @@ private slots:
         auto& backend = fixture.backend;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject{{"id", "user"}, {"username", "tester"}});
         auto* channel = storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}});
         QVERIFY(channel);
         auto data = PostCreateService::parsePollCommand(
@@ -654,7 +654,7 @@ private slots:
         auto& backend = fixture.backend;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject{{"id", "user"}, {"username", "tester"}});
         auto* channel = storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}});
         QVERIFY(channel);
         QTemporaryDir directory;
@@ -806,10 +806,8 @@ private slots:
     {
         Backend first;
         Backend second;
-        auto* firstUser = first.getStorage().addUser(
-            QJsonObject {{"id", "same-user"}, {"username", "first"}}, true);
-        auto* secondUser = second.getStorage().addUser(
-            QJsonObject {{"id", "same-user"}, {"username", "second"}}, true);
+        auto* firstUser = AccountTestSession::seedLoginUser(first, QJsonObject {{"id", "same-user"}, {"username", "first"}});
+        auto* secondUser = AccountTestSession::seedLoginUser(second, QJsonObject {{"id", "same-user"}, {"username", "second"}});
         QVERIFY(firstUser);
         QVERIFY(secondUser);
 
@@ -839,8 +837,7 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
-        backend.getStorage().addUser(
-            QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), QByteArray());
 
         backend.startAccountData();
@@ -877,8 +874,7 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
-        backend.getStorage().addUser(
-            QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), QByteArray());
 
         QSystemTrayIcon tray;
@@ -927,8 +923,7 @@ private slots:
 
         Backend backend;
         backend.networkSession().setHost(serverBaseUrl(server));
-        backend.getStorage().addUser(
-            QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         auto* channel = backend.getStorage().addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"}});
         QVERIFY(channel);
@@ -971,7 +966,7 @@ private slots:
         auto& backend = fixture.backend;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        QVERIFY(storage.addUser({{"id", "user"}, {"username", "tester"}}, true));
+        QVERIFY(AccountTestSession::seedLoginUser(backend, {{"id", "user"}, {"username", "tester"}}));
         auto* team = storage.addTeam({{"id", "team"}, {"name", "team"}});
         QVERIFY(team);
         auto* channel = storage.addTeamChannel(*team, {
@@ -1017,7 +1012,7 @@ private slots:
         auto& backend = fixture.backend;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        QVERIFY(storage.addUser({{"id", "user"}, {"username", "tester"}}, true));
+        QVERIFY(AccountTestSession::seedLoginUser(backend, {{"id", "user"}, {"username", "tester"}}));
         QVERIFY(storage.addUser({{"id", "peer"}, {"username", "peer"}}));
         auto* team = storage.addTeam({{"id", "team"}, {"name", "team"}});
         QVERIFY(team);
@@ -1075,7 +1070,7 @@ private slots:
         Backend backend;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         auto* channel = storage.addGroupChannel(QJsonObject {{"id", "channel"}, {"type", "G"}});
         auto* root = channel->addPost(post(300));
         auto repositoryOwner = std::make_unique<PostRepository>(storage);
@@ -1103,8 +1098,7 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
-        backend.getStorage().addUser(
-            QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
         QVERIFY(attachSnapshotFixture(window, account));
@@ -1132,7 +1126,7 @@ private slots:
         Backend backend;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         QVERIFY(storage.addTeam(QJsonObject {{"id", "team"}, {"name", "old"}}));
         backend.retrieveOwnChannelMemberships();
         QTRY_COMPARE(server.accountChannelLookups.size(), 1);
@@ -1164,7 +1158,7 @@ private slots:
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject{{"id", "user"}, {"username", "tester"}});
         auto* team = storage.addTeam(QJsonObject{{"id", "team"}, {"name", "team"}});
         QVERIFY(team);
         auto* channel = storage.addTeamChannel(*team, QJsonObject{
@@ -1228,10 +1222,10 @@ private slots:
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject {
+        AccountTestSession::seedLoginUser(backend, QJsonObject {
             {QStringLiteral("id"), QStringLiteral("user")},
             {QStringLiteral("username"), QStringLiteral("tester")}
-        }, true);
+        });
         auto* team = storage.addTeam(QJsonObject {
             {QStringLiteral("id"), QStringLiteral("team")},
             {QStringLiteral("name"), QStringLiteral("team")}
@@ -1317,7 +1311,7 @@ private slots:
             SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
             auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
-            backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+            AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
             MainWindow window(nullptr, tray);
             QVERIFY(attachSnapshotFixture(window, account));
             window.show();
@@ -1377,7 +1371,7 @@ private slots:
             SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
             auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
-            backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+            AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
             MainWindow window(nullptr, tray);
             QVERIFY(attachSnapshotFixture(window, account));
             window.show();
@@ -1428,8 +1422,7 @@ private slots:
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser(
-            QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         auto* channel = storage.addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"}});
         QVERIFY(channel);
@@ -1467,7 +1460,7 @@ private slots:
         auto& [manager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         auto* channel = storage.addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"}});
         QVERIFY(channel);
@@ -1550,8 +1543,7 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
-        backend.getStorage().addUser(
-            QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
         QVERIFY(attachSnapshotFixture(window, account));
@@ -1602,8 +1594,7 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
-        backend.getStorage().addUser(
-            QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
         QVERIFY(attachSnapshotFixture(window, account));
@@ -1669,8 +1660,7 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
-        backend.getStorage().addUser(
-            QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
         QVERIFY(attachSnapshotFixture(window, account));
@@ -1760,8 +1750,7 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
-        backend.getStorage().addUser(
-            QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
         QVERIFY(attachSnapshotFixture(window, account));
@@ -1892,7 +1881,7 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
-        backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
         QVERIFY(attachSnapshotFixture(window, account));
@@ -1924,7 +1913,7 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
-        backend.getStorage().addUser(QJsonObject {{"id", "other-user"}, {"username", "other"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "other-user"}, {"username", "other"}});
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
         QVERIFY(attachSnapshotFixture(window, account));
@@ -1944,7 +1933,7 @@ private slots:
         // production conversations or diagnostic logs.
         Backend backend;
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject {{"id", "tester"}, {"username", "me"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "tester"}, {"username", "me"}});
         storage.addUser(QJsonObject {{"id", "sender"}, {"username", "colleague"}});
         auto* channel = storage.addGroupChannel(
             QJsonObject {{"id", "test-channel"}, {"type", "G"}});
@@ -1997,7 +1986,7 @@ private slots:
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         storage.addUser(QJsonObject {{"id", "peer"}, {"username", "peer"}});
         auto* channel = storage.addGroupChannel(QJsonObject {
             {"id", "channel"}, {"type", "G"}, {"display_name", "Test DM"},
@@ -2048,7 +2037,7 @@ private slots:
         auto session = AccountTestSession::create(account);
         session->networkSession().setHost(serverBaseUrl(server));
         auto& storage = session->getStorage();
-        QVERIFY(storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true));
+        QVERIFY(AccountTestSession::seedLoginUser(*session, QJsonObject{{"id", "user"}, {"username", "tester"}}));
         auto* team = storage.addTeam(QJsonObject{{"id", "team"}, {"name", "team"}});
         QVERIFY(team);
         QVERIFY(storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}}));
@@ -2084,7 +2073,7 @@ private slots:
         auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        QVERIFY(storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true));
+        QVERIFY(AccountTestSession::seedLoginUser(backend, QJsonObject{{"id", "user"}, {"username", "tester"}}));
         auto* team = storage.addTeam(QJsonObject{{"id", "team"}, {"name", "team"}});
         QVERIFY(team);
         QVERIFY(storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}}));
@@ -2139,7 +2128,7 @@ private slots:
         auto session = AccountTestSession::create(account);
         session->networkSession().setHost(serverBaseUrl(server));
         auto& storage = session->getStorage();
-        QVERIFY(storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true));
+        QVERIFY(AccountTestSession::seedLoginUser(*session, QJsonObject{{"id", "user"}, {"username", "tester"}}));
         QVERIFY(storage.addTeam(QJsonObject{{"id", "team"}, {"name", "team"}}));
         QVERIFY(storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}}));
 
@@ -2195,7 +2184,7 @@ private slots:
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         auto* team = storage.addTeam(QJsonObject {{"id", "team"}, {"name", "team"}});
         auto* channel = storage.addGroupChannel(QJsonObject {{"id", "channel"}, {"type", "G"},
                                                             {"display_name", "Test chat"}});
@@ -2264,7 +2253,7 @@ private slots:
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
         QVERIFY(attachSnapshotFixture(window, account));
@@ -2386,7 +2375,7 @@ private slots:
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         auto* team = storage.addTeam(QJsonObject {{"id", "team"}, {"name", "team"}});
         auto* channel = storage.addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"},
@@ -2498,7 +2487,7 @@ private slots:
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         auto* team = storage.addTeam(QJsonObject {{"id", "team"}, {"name", "team"}});
         auto* channel = storage.addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"},
@@ -2604,7 +2593,7 @@ private slots:
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
         QVERIFY(attachSnapshotFixture(window, account));
@@ -2769,7 +2758,7 @@ private slots:
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
         QVERIFY(attachSnapshotFixture(window, account));
@@ -2897,7 +2886,7 @@ private slots:
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
         QVERIFY(attachSnapshotFixture(window, account));
@@ -2979,7 +2968,7 @@ private slots:
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         auto* team = storage.addTeam(QJsonObject {{"id", "team"}, {"name", "team"}});
         auto* channel = storage.addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"},
@@ -3053,7 +3042,7 @@ private slots:
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         auto* team = storage.addTeam(QJsonObject {{"id", "team"}, {"name", "team"}});
         auto* channel = storage.addGroupChannel(QJsonObject {{"id", "channel"}, {"type", "G"},
                                                             {"display_name", "Test chat"}});
@@ -3143,7 +3132,7 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("missingRootFailureCanBeRetried"));
         auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
-        backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         auto* channel = backend.getStorage().addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"}});
         ThreadPostSource source(account.posts(), *channel, rootId(90));
@@ -3172,7 +3161,7 @@ private slots:
     {
         SingleAccountTestSession fixture(QStringLiteral("rootDeliveredByAnotherRequestResolvesSummary"));
         auto& [manager, account, session, backend] = fixture;
-        backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         auto* channel = backend.getStorage().addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"}});
         const QString root = rootId(94);
@@ -3192,7 +3181,7 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
         auto& [accountManager, account, backendSession, backend] = fixture;
         auto& storage = backend.getStorage();
-        storage.addUser(QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject{{"id", "user"}, {"username", "tester"}});
         auto* channel = storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}});
         QVERIFY(channel);
         const int thread = 720;
@@ -3261,8 +3250,7 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
         auto& [accountManager, account, backendSession, backend] = fixture;
         auto& storage = backend.getStorage();
-        storage.addUser(
-            QJsonObject{{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject{{"id", "user"}, {"username", "tester"}});
         auto* channel = storage.addGroupChannel(
             QJsonObject{{"id", "channel"}, {"type", "G"}});
         QVERIFY(channel);
@@ -3405,7 +3393,7 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
-        backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         auto* channel = backend.getStorage().addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"}});
         const int thread = explicitRoot ? 93 : 92;
@@ -3439,7 +3427,7 @@ private slots:
         SingleAccountTestSession fixture(QStringLiteral("closingSourceDuringRootRetrievalIsSafe"));
         auto& [manager, account, session, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
-        backend.getStorage().addUser(QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         auto* channel = backend.getStorage().addGroupChannel(
             QJsonObject {{"id", "channel"}, {"type", "G"}});
         auto source = std::make_unique<ThreadPostSource>(account.posts(), *channel, rootId(91));
@@ -3462,8 +3450,7 @@ private slots:
         Backend& first = *firstSession;
         Backend& second = *secondSession;
         for (auto* owner : {&first, &second}) {
-            owner->getStorage().addUser(
-                QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+            AccountTestSession::seedLoginUser(*owner, QJsonObject {{"id", "user"}, {"username", "tester"}});
             owner->getStorage().addUser(
                 QJsonObject {{"id", "sender"}, {"username", "sender"}}, false);
             QVERIFY(owner->getStorage().addGroupChannel(
@@ -3518,8 +3505,7 @@ private slots:
         Backend& first = *firstSession;
         Backend& second = *secondSession;
         for (Backend* owner : {&first, &second}) {
-            owner->getStorage().addUser(
-                QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+            AccountTestSession::seedLoginUser(*owner, QJsonObject {{"id", "user"}, {"username", "tester"}});
             QVERIFY(owner->getStorage().addGroupChannel(
                 QJsonObject {{"id", "channel"}, {"type", "G"}, {"display_name", "Test"}}));
         }
@@ -3553,7 +3539,7 @@ private slots:
         auto& backend = fixture.backend;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        QVERIFY(storage.addUser({{"id", "user"}, {"username", "tester"}}, true));
+        QVERIFY(AccountTestSession::seedLoginUser(backend, {{"id", "user"}, {"username", "tester"}}));
         QVERIFY(storage.addUser({{"id", "peer"}, {"username", "peer"}}));
         auto* team = storage.addTeam({{"id", "team"}, {"name", "team"}});
         QVERIFY(team);
@@ -3620,8 +3606,7 @@ private slots:
         Backend& first = *firstSession;
         Backend& second = *secondSession;
         for (Backend* owner : {&first, &second}) {
-            owner->getStorage().addUser(
-                QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+            AccountTestSession::seedLoginUser(*owner, QJsonObject {{"id", "user"}, {"username", "tester"}});
             QVERIFY(owner->getStorage().addGroupChannel(
                 QJsonObject {{"id", "channel"}, {"type", "G"}, {"display_name", "Test"}}));
         }
@@ -3763,8 +3748,7 @@ private slots:
         QTRY_VERIFY(host->isVisible() && host->width() > 200);
         QTRY_VERIFY(surface->isVisible() && surface->width() > 200);
 
-        backend.getStorage().addUser(
-            QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, QJsonObject {{"id", "user"}, {"username", "tester"}});
         backend.startAccountData();
         QVERIFY(AccountTestSession::present(window, account));
         window.selectPresentationBackend(&backend);
@@ -3879,7 +3863,7 @@ private slots:
         auto& account = fixture.account;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        QVERIFY(storage.addUser({{"id", "user"}, {"username", "tester"}}, true));
+        QVERIFY(AccountTestSession::seedLoginUser(backend, {{"id", "user"}, {"username", "tester"}}));
         auto* team = storage.addTeam({{"id", "team"}, {"name", "team"}, {"display_name", "Team"}});
         QVERIFY(team);
         const auto addGroup = [&](const QString& id, int time) {
@@ -3957,7 +3941,7 @@ private slots:
         auto& [accountManager, account, backendSession, backend] = fixture;
         backend.networkSession().setHost(serverBaseUrl(server));
         auto& storage = backend.getStorage();
-        storage.addUser({{"id", "user"}, {"username", "tester"}}, true);
+        AccountTestSession::seedLoginUser(backend, {{"id", "user"}, {"username", "tester"}});
         QVERIFY(storage.addTeam({{"id", "team"}, {"display_name", "Team"}}));
 
         QSystemTrayIcon tray;
@@ -4016,8 +4000,7 @@ private slots:
         first.networkSession().setHost(serverBaseUrl(serverA));
         second.networkSession().setHost(serverBaseUrl(serverB));
         for (auto* owner : {&first, &second}) {
-            owner->getStorage().addUser(
-                QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+            AccountTestSession::seedLoginUser(*owner, QJsonObject {{"id", "user"}, {"username", "tester"}});
             owner->startAccountData();
         }
         QSystemTrayIcon tray;
@@ -4248,8 +4231,7 @@ private slots:
         auto backendBSession = AccountTestSession::create(accountB);
         Backend& backendB = *backendBSession;
         for (Backend* owner : {&backendA, &backendB}) {
-            owner->getStorage().addUser(
-                QJsonObject {{"id", "user"}, {"username", "tester"}}, true);
+            AccountTestSession::seedLoginUser(*owner, QJsonObject {{"id", "user"}, {"username", "tester"}});
         }
         backendA.networkSession().setHost(serverBaseUrl(serverA));
         backendB.networkSession().setHost(serverBaseUrl(serverB));
@@ -4344,10 +4326,8 @@ private slots:
         Backend& backendB = *backendBSession;
         backendA.networkSession().setHost(serverBaseUrl(serverA));
         backendB.networkSession().setHost(serverBaseUrl(serverB));
-        backendA.getStorage().addUser(
-            QJsonObject {{"id", "user"}, {"username", "tester-a"}}, true);
-        backendB.getStorage().addUser(
-            QJsonObject {{"id", "user"}, {"username", "tester-b"}}, true);
+        AccountTestSession::seedLoginUser(backendA, QJsonObject {{"id", "user"}, {"username", "tester-a"}});
+        AccountTestSession::seedLoginUser(backendB, QJsonObject {{"id", "user"}, {"username", "tester-b"}});
         MLOptions::instance()->setValue(sessionKey(serverBaseUrl(serverA)), QByteArray());
         MLOptions::instance()->setValue(sessionKey(serverBaseUrl(serverB)), QByteArray());
 

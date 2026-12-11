@@ -7,6 +7,7 @@
 #include "backend/AttachmentService.h"
 #include "backend/Backend.h"
 #include "backend/Storage.h"
+#include "backend/UserPreferencesSync.h"
 #include "backend/PostRepository.h"
 #include "backend/ConversationsManager.h"
 #include "backend/FollowingModel.h"
@@ -39,12 +40,24 @@ public:
         account.releaseBackend();
     }
 
+    // Synthetic authentication must initialize the session-owned preference
+    // stream just as Backend's real login completion does.
+    static BackendUser* seedLoginUser(Backend& backend, const QJsonObject& user)
+    {
+        auto* result = backend.getStorage().addUser(user, true);
+        if (result)
+            backend.preferences().start(result->id);
+        return result;
+    }
+
     static std::unique_ptr<Backend> create(Account& account)
     {
         auto session = std::unique_ptr<Backend>(account.createPendingBackend());
         if (!session)
             qFatal("AccountTestSession requires an empty account session");
         account.storage()->attachSession(&session->networkSession());
+        if (const auto* user = account.storage()->loginUser)
+            session->preferences().start(user->id);
         account.bindSessionServices(session.get());
         account.observeBackend(session.get());
         account.setState(AccountConnectionState::Connected);
