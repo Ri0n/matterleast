@@ -55,10 +55,15 @@ public:
                         && requestLine.contains("/posts/") && requestLine.contains("/reminder ");
                     const bool scheduleWrite = scheduledFixture && requestLine.startsWith("POST /api/v4/posts/schedule ");
                     const bool scheduleUpdate = scheduledFixture && requestLine.startsWith("PUT /api/v4/posts/schedule/");
+                    const bool dmReceipt = receiptFixture
+                        && requestLine.contains("/plugins/io.github.686f6c61.read-receipts/seen/");
+                    const bool mentionReceipt = receiptFixture
+                        && requestLine.contains("/plugins/mention-read-receipts/api/v1/read-receipts");
+                    const bool receiptWrite = (dmReceipt || mentionReceipt) && requestLine.startsWith("POST ");
                     const bool dialogSubmit = dialogSubmitFixture
                         && requestLine.startsWith("POST /api/v4/actions/dialogs/submit ");
                     if (requestLine.startsWith("POST /api/v4/posts ") || categoryOrderWrite
-                        || directPreferenceWrite || categoryWrite || groupMutation || dialogSubmit || reminderWrite || scheduleWrite || scheduleUpdate) {
+                        || directPreferenceWrite || categoryWrite || groupMutation || dialogSubmit || reminderWrite || scheduleWrite || scheduleUpdate || receiptWrite) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
                         qint64 contentLength = 0;
                         for (const auto& line : incoming.left(headerEnd).split('\n')) {
@@ -84,7 +89,31 @@ public:
                             + avatarCacheUserId + "/image?_=1 ");
                     const bool holdRejectedOrder = categoryOrderWrite && holdFirstCategoryOrder
                         && categoryOrderRequests == 0;
-                    if (reminderWrite || scheduleWrite) {
+                    if (dmReceipt || mentionReceipt) {
+                        receiptRequests.append(requestLine);
+                        receiptCookies.append(cookie);
+                        if (dmReceipt && !dmReceiptAvailable || mentionReceipt && !mentionReceiptAvailable) {
+                            status = QByteArrayLiteral("404 Not Found");
+                            body = QByteArrayLiteral("{}");
+                        } else if (dmReceipt) {
+                            if (receiptWrite) {
+                                ++dmReceiptNotifications;
+                            } else {
+                                ++dmReceiptLookups;
+                                body = QJsonDocument(QJsonObject{
+                                    {"reader_id", receiptPeer}, {"last_viewed_at", double(receiptViewedAt)}
+                                }).toJson(QJsonDocument::Compact);
+                            }
+                        } else if (receiptWrite) {
+                            mentionMarks.append(QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4))
+                                .object().value("post_ids").toArray());
+                            body = QByteArrayLiteral(R"({"status":"ok"})");
+                        } else {
+                            ++mentionLookups;
+                            body = QJsonDocument(QJsonObject{{"receipts", mentionReceipts}})
+                                .toJson(QJsonDocument::Compact);
+                        }
+                    } else if (reminderWrite || scheduleWrite) {
                         auto payload = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).object();
                         if (reminderWrite) {
                             reminderRequests.append(requestLine);
@@ -470,6 +499,15 @@ public:
         heldCategoryOrder.clear();
         heldCategoryOrderResponse.clear();
     }
+
+    bool receiptFixture = false;
+    bool dmReceiptAvailable = true, mentionReceiptAvailable = true;
+    QString receiptPeer;
+    qint64 receiptViewedAt = 0;
+    int dmReceiptLookups = 0, dmReceiptNotifications = 0, mentionLookups = 0;
+    QJsonObject mentionReceipts;
+    QList<QJsonArray> mentionMarks;
+    QList<QByteArray> receiptRequests, receiptCookies;
 
     bool scheduledFixture = false;
     bool scheduledLicensed = true;
