@@ -76,6 +76,8 @@ Item {
     signal scheduledDeleteRequested()
     onFullTimestampChanged: fullTimestampVisible = false
     property bool pending: false
+    property int receipt: 0
+    property var receiptReaders: []
     property string delivery: pending ? qsTr("Sending…") : ""
     property bool failed: false
     signal retryRequested()
@@ -120,7 +122,7 @@ Item {
     }
     TextMetrics {
         id: timestampMetrics
-        text: footer.text
+        text: footer.text + (root.receipt > 0 ? "  ✓✓" : "")
         font: footer.font
     }
     Rectangle {
@@ -683,17 +685,38 @@ Item {
                     enabled: root.fullTimestamp.length > 0
                     text: (root.fullTimestampVisible && root.fullTimestamp.length ? root.fullTimestamp : root.timestamp)
                         + (root.delivery.length > 0 ? " · " + root.delivery : "")
-                    Accessible.name: root.fullTimestamp.length ? root.fullTimestamp : text
+                    readonly property string receiptDescription: root.receiptReaders.length
+                        ? qsTr("Read by: %1").arg(root.receiptReaders.join(", "))
+                        : root.receipt === 2 ? qsTr("Conversation viewed by recipient")
+                        : root.receipt === 1 ? qsTr("Accepted by server") : ""
+                    Accessible.name: (root.fullTimestamp.length ? root.fullTimestamp : text)
+                        + (receiptDescription.length ? " · " + receiptDescription : "")
+                    ToolTip.visible: root.receipt > 0 && hovered
+                    ToolTip.text: receiptDescription
                     font.pixelSize: Math.max(10, body.font.pixelSize * 0.8)
                     background: Rectangle { color: "transparent" }
-                    contentItem: Text {
-                        text: footer.text
-                        textFormat: Text.PlainText
-                        font: footer.font
-                        color: MobileTheme.secondaryText
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignBottom
-                        wrapMode: Text.Wrap
+                    contentItem: RowLayout {
+                        spacing: 4
+                        Text {
+                            Layout.fillWidth: true
+                            text: footer.text
+                            textFormat: Text.PlainText
+                            font: footer.font
+                            color: MobileTheme.secondaryText
+                            horizontalAlignment: Text.AlignRight
+                            verticalAlignment: Text.AlignBottom
+                            wrapMode: Text.Wrap
+                        }
+                        Text {
+                            objectName: "messageReceiptIndicator"
+                            visible: root.receipt > 0
+                            Layout.preferredWidth: visible ? receiptMetrics.advanceWidth : 0
+                            Layout.alignment: Qt.AlignBottom
+                            text: root.receipt === 2 ? "✓✓" : "✓"
+                            font: footer.font
+                            color: root.receipt === 2 ? MobileTheme.accent : MobileTheme.secondaryText
+                            TextMetrics { id: receiptMetrics; font: footer.font; text: "✓✓" }
+                        }
                     }
                     onClicked: {
                         if (root.scheduledTimestamp) root.timestampActivated()
