@@ -691,8 +691,9 @@ Item {
                         : root.receipt === 1 ? qsTr("Accepted by server") : ""
                     Accessible.name: (root.fullTimestamp.length ? root.fullTimestamp : text)
                         + (receiptDescription.length ? " · " + receiptDescription : "")
-                    ToolTip.visible: root.receipt > 0 && hovered
+                    ToolTip.visible: root.receipt > 0 && (hovered || pressed)
                     ToolTip.text: receiptDescription
+                    ToolTip.delay: 400
                     font.pixelSize: Math.max(10, body.font.pixelSize * 0.8)
                     background: Rectangle { color: "transparent" }
                     contentItem: RowLayout {
