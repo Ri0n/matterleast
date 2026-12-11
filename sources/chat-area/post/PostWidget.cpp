@@ -982,9 +982,8 @@ void PostWidget::paintEvent(QPaintEvent* event)
     selected.setAlpha(34);
     QPainter painter(this);
     QRect selectedArea = rect();
-    // The date divider is not part of the selected message chrome.
-    if (dayBoundaryWidget_ && !dayBoundaryWidget_->isHidden())
-        selectedArea.setTop(dayBoundaryWidget_->sizeHint().height());
+    // Separators are not part of the selected message chrome.
+    selectedArea.setTop(presentationHeaderHeight());
     painter.fillRect(selectedArea, selected);
 }
 
@@ -1344,6 +1343,55 @@ void PostWidget::setDayBoundary(const QDate& day)
     emit dimensionsChanged();
 }
 
+int PostWidget::presentationHeaderHeight() const
+{
+    int height = 0;
+    for (auto* divider : {dayBoundaryWidget_, unreadBoundaryWidget_}) {
+        if (divider && !divider->isHidden())
+            height += divider->sizeHint().height();
+    }
+    return height;
+}
+
+void PostWidget::setUnreadBoundary(bool visible)
+{
+    if (!unreadBoundaryWidget_ && !visible)
+        return;
+    if (unreadBoundaryWidget_ && visible == !unreadBoundaryWidget_->isHidden())
+        return;
+    if (!unreadBoundaryWidget_) {
+        unreadBoundaryWidget_ = new QWidget(this);
+        unreadBoundaryWidget_->setObjectName(QStringLiteral("postUnreadBoundary"));
+        auto* layout = new QHBoxLayout(unreadBoundaryWidget_);
+        layout->setContentsMargins(12, 6, 12, 6);
+        layout->setSpacing(10);
+        const auto addRule = [&] {
+            auto* rule = new QWidget(unreadBoundaryWidget_);
+            rule->setFixedHeight(1);
+            rule->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+            rule->setBackgroundRole(QPalette::Link);
+            rule->setAutoFillBackground(true);
+            layout->addWidget(rule, 1);
+        };
+        addRule();
+        unreadBoundaryLabel_ = new QLabel(tr("Unread"), unreadBoundaryWidget_);
+        unreadBoundaryLabel_->setObjectName(QStringLiteral("postUnreadBoundaryLabel"));
+        unreadBoundaryLabel_->setFont(chatFont_);
+        unreadBoundaryLabel_->setForegroundRole(QPalette::Link);
+        unreadBoundaryLabel_->setAlignment(Qt::AlignCenter);
+        layout->addWidget(unreadBoundaryLabel_);
+        addRule();
+        // The date (if any) precedes the unread line; both are outside
+        // the body and are measured as part of the existing semantic row.
+        ui->postRootLayout->insertWidget(dayBoundaryWidget_ ? 1 : 0, unreadBoundaryWidget_);
+    }
+    unreadBoundaryWidget_->setVisible(visible);
+    ui->postRootLayout->invalidate();
+    positionHoverActions();
+    updateGeometry();
+    emit dimensionsChanged();
+}
+
 void PostWidget::enableScheduledActions()
 {
     if (scheduledActions_) return;
@@ -1654,8 +1702,7 @@ void PostWidget::updateContinuationChrome(bool showTime)
         delivery->raise();
     }
     if (!continuationTime_) return;
-    const int top = dayBoundaryWidget_ && !dayBoundaryWidget_->isHidden()
-        ? dayBoundaryWidget_->sizeHint().height() : 0;
+    const int top = presentationHeaderHeight();
     const int gutter = ui->authorAvatar->width();
     int clockWidth = gutter;
     if (authorRunContinuation_ && receiptIndicator_ && !receiptIndicator_->isHidden()
@@ -1760,10 +1807,8 @@ void PostWidget::updateHoverActionsPalette()
 
 void PostWidget::positionHoverActions()
 {
-    // The date header is a presentation adornment, not part of the post
-    // itself. Anchor floating actions to the actual message, below the date.
-    const int contentTop = dayBoundaryWidget_ && !dayBoundaryWidget_->isHidden()
-        ? dayBoundaryWidget_->sizeHint().height() : 0;
+    // Anchor floating actions to the message, below its presentation dividers.
+    const int contentTop = presentationHeaderHeight();
     updateContinuationChrome(hoverActionsWanted_);
 
     if (!bubbleTheme_ && authorRunContinuation_ && pendingDeliveryIndicator_) {
@@ -2650,6 +2695,8 @@ void PostWidget::applyChatFont(const QString& serializedFont,
     chatFont_ = nextFont;
     if (dayBoundaryLabel_)
         dayBoundaryLabel_->setFont(chatFont_);
+    if (unreadBoundaryLabel_)
+        unreadBoundaryLabel_->setFont(chatFont_);
     if (forwardedInfoLabel_) {
         QFont forwardedFont = chatFont_;
         forwardedFont.setItalic(true);
@@ -2956,7 +3003,7 @@ void PostWidget::addThreadButton()
 bool PostWidget::containsDefaultClick(const QPoint& position) const
 {
     return bubbleTheme_ ? ui->postBody->geometry().contains(position)
-                        : rect().contains(position);
+                        : rect().contains(position) && position.y() >= presentationHeaderHeight();
 }
 
 void PostWidget::activateDefault()

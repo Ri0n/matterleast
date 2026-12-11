@@ -272,6 +272,52 @@ private slots:
         QCOMPARE(widget.sizeHint().height(), originalHeight);
     }
 
+    void unreadDividerIsOutsideBubbleAndIndependentOfDate()
+    {
+        auto* theme = MLOptions::instance()->optionObject<QString>(
+            CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
+        const auto saved = theme->value();
+        const auto restore = qScopeGuard([&] { theme->setValue(saved); });
+        theme->setValue(QStringLiteral("bubble"));
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
+        auto owner = std::make_shared<BackendPost>(makePost(backend.getStorage(),
+            QStringLiteral("dddddddddddddddddddddddddd"), QStringLiteral("user"),
+            localMs(QDate(2026, 11, 4), QTime(12, 0))));
+        PostWidget widget(account, *owner, nullptr, nullptr);
+        auto* body = widget.findChild<QWidget*>(QStringLiteral("postBody"));
+        QVERIFY(body);
+        QVERIFY(!widget.findChild<QWidget*>(QStringLiteral("postUnreadBoundary")));
+        widget.setDayBoundary(QDate(2026, 11, 4));
+        const int originalHeight = widget.sizeHint().height();
+        QSignalSpy changed(&widget, &PostWidget::dimensionsChanged);
+        widget.setUnreadBoundary(true);
+        auto* divider = widget.findChild<QWidget*>(QStringLiteral("postUnreadBoundary"));
+        auto* day = widget.findChild<QWidget*>(QStringLiteral("postDayBoundary"));
+        auto* caption = widget.findChild<QLabel*>(QStringLiteral("postUnreadBoundaryLabel"));
+        auto* root = widget.layout();
+        QVERIFY(divider && day && caption && root);
+        QCOMPARE(divider->parentWidget(), &widget);
+        QVERIFY(!body->isAncestorOf(divider));
+        QCOMPARE(root->indexOf(day), 0);
+        QCOMPARE(root->indexOf(divider), 1);
+        QVERIFY(!caption->text().isEmpty());
+        QVERIFY(!divider->isHidden());
+        QVERIFY(widget.sizeHint().height() > originalHeight);
+        QCOMPARE(changed.count(), 1);
+        widget.setUnreadBoundary(true);
+        QCOMPARE(changed.count(), 1);
+        widget.setUnreadBoundary(false);
+        QVERIFY(divider->isHidden());
+        QCOMPARE(widget.sizeHint().height(), originalHeight);
+        QCOMPARE(changed.count(), 2);
+        widget.setUnreadBoundary(true);
+        theme->setValue(QStringLiteral("modern"));
+        QVERIFY(!divider->isHidden());
+        QCOMPARE(root->indexOf(divider), 1);
+        QVERIFY(!widget.containsDefaultClick(QPoint(2, 1)));
+    }
+
     void dateDividerCaptionFollowsLightAndDarkPalettes()
     {
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));

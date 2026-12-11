@@ -130,6 +130,7 @@ public:
     void setAuthorRunContinuation(bool continuation);
     // List-only date separator. Does not create or affect a semantic post.
     void setDayBoundary(const QDate& day);
+    void setUnreadBoundary(bool visible);
     void setShowFullTimestamp(bool enabled);
     void enableScheduledActions();
     bool authorRunContinuation() const { return authorRunContinuation_; }
@@ -245,6 +246,7 @@ private:
     bool bubbleOutgoing() const;
     int hoverAnchorRight() const;
     void updateDayBoundaryTheme();
+    int presentationHeaderHeight() const;
     bool usesRelativeTimestamp() const;
     void setAuthor(const BackendUser* user);
     void bindSession(Backend* session);
@@ -322,6 +324,8 @@ private:
     QWidget*                           dayBoundaryWidget_ = nullptr;
     QLabel*                            dayBoundaryLabel_ = nullptr;
     QDate                              dayBoundaryDate_;
+    QWidget*                           unreadBoundaryWidget_ = nullptr;
+    QLabel*                            unreadBoundaryLabel_ = nullptr;
     bool                               fullTimestampVisible_ = false;
     bool                               scheduledActions_ = false;
     QGraphicsOpacityEffect*            hoverActionsOpacity_ = nullptr;

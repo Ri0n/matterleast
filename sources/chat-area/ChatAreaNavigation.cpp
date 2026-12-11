@@ -57,7 +57,7 @@ bool ChatArea::lockNavigationToPost(const QString& postId, int quietPeriodMs)
     // locked logical identity without creating a visible jump.
     return ui->listWidget->lockNavigationToPost(postId,
                                                 LongListWidget::Alignment::Center,
-                                                quietPeriodMs);
+                                                quietPeriodMs, std::nullopt, true);
 }
 
 void ChatArea::highlightPostWhenReady(const QString& postId,

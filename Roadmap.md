@@ -37,3 +37,5 @@
 - [x] Desktop Bubble pending delivery: share receipt gutter, font-relative slot size and overlay position with confirmed posts; remove pending-only header items in Bubble. Preserve Modern header/continuation behavior and failure actions. Regression coverage added; CI and visual validation pending.
 
 - [x] CI follow-up: use owned BackendPost test fixtures, verify the Activity read rows/divider and three-tab layout, use the nondeprecated Qt 6.12 drag event constructor, and disambiguate repeated prose/inline-code spans in the Qt 5 Markdown fallback. Full CI rerun pending.
+
+- [x] Desktop chat unread-entry marker: fixed semantic post ID, full-width separator outside bubble/date chrome, replaces first-unread navigation flash; no additional source row or read-state changes. Widget regression test added; CI and visual validation pending. Android parity not included.
