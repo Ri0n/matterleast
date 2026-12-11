@@ -51,6 +51,7 @@
 #include "application/PostTimeChoice.h"
 #include "application/ScheduledPostPresentation.h"
 #include "backend/DraftService.h"
+#include "backend/LocalMessageCrypto.h"
 #include "chat-area/ChannelPostSource.h"
 #include "chat-area/ThreadPostSource.h"
 #include "chat-area/ChatArea.h"
@@ -286,6 +287,57 @@ private slots:
         QVERIFY(fileId.isEmpty());
         QVERIFY(!error.isEmpty());
         QCOMPARE(server.uploadRequests, 2);
+    }
+
+    void draftSyncRecoversMissingLocalTextAfterMissedFlush()
+    {
+        FakeMattermostServer server("draft-user");
+        server.draftFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("draft-token")),
+                             [&](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addTeam(QJsonObject{{"id", "draft-team"}, {"name", "drafts"}}));
+        DraftService drafts(storage, nullptr, [](QObject*, LocalContentKeyStore::Callback callback) {
+            callback(QByteArray(LocalMessageCrypto::KeyBytes, 'd'));
+        });
+        drafts.setBackend(&backend);
+        const auto missing = QStringLiteral("missing-draft");
+        const auto existing = QStringLiteral("existing-draft");
+        const auto attachment = QStringLiteral("attachment-draft");
+        drafts.updateDraft(missing, {}, QStringLiteral("Local only"), {});
+        drafts.updateDraft(existing, {}, QStringLiteral("Unflushed local edit"), {});
+        drafts.updateDraft(attachment, {}, QStringLiteral("Local attachment"), {}, {QStringLiteral("/tmp/file")});
+        DraftEntry entry;
+        QVERIFY(drafts.findDraft(missing, {}, entry));
+        QVERIFY(entry.dirty);
+        QVERIFY(!entry.syncRequested);
+        server.remoteDraftRows = QJsonArray{QJsonObject{{"channel_id", existing},
+            {"message", "Server copy"}, {"update_at", double(QDateTime::currentMSecsSinceEpoch())}}};
+
+        server.rejectDraftList = true;
+        drafts.syncAllTeams();
+        QTRY_COMPARE(server.draftReads, 1);
+        QTest::qWait(30);
+        QVERIFY(server.draftWrites.isEmpty());
+        server.rejectDraftList = false;
+        drafts.syncAllTeams();
+        QTRY_COMPARE(server.draftWrites.size(), 1);
+        QCOMPARE(server.draftWrites.first().value("channel_id").toString(), missing);
+        QCOMPARE(server.draftWrites.first().value("message").toString(), QStringLiteral("Local only"));
+        QTRY_VERIFY(drafts.findDraft(missing, {}, entry) && !entry.dirty && entry.remotePresent);
+        QVERIFY(drafts.findDraft(existing, {}, entry));
+        QVERIFY(entry.dirty);
+        QCOMPARE(entry.message, QStringLiteral("Unflushed local edit"));
+        QVERIFY(drafts.findDraft(attachment, {}, entry));
+        QVERIFY(!entry.attachmentPaths.isEmpty());
+        drafts.removeDraft(missing, {});
+        QTRY_COMPARE(server.draftWrites.size(), 2);
+        drafts.removeDraft(existing, {});
+        drafts.removeDraft(attachment, {});
     }
 
     void editingPostPreservesOldFilesAndResolvesOnlyNewInlineFiles()

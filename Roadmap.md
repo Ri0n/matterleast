@@ -139,3 +139,5 @@
 - [x] Fix reply action admission: BackendPost::hidden describes parent timeline topology, so it must not block actions inside the correct thread. Add offline Quick copy regression and shared patch fixture assertions for original attachment retention, new inline references, rejection and confirmed retry. Connected Quick edit acceptance still pending.
 
 - [x] Android ordinary Drafts: add explicit account-qualified trash action and reuse the scheduled confirmation dialog. Delegate deletion to DraftService for ordinary, recovered and offline drafts; smoke covers wrong-account rejection and local removal. Server attachment draft synchronization remains separate.
+
+- [x] Draft sync recovery (#502): recover never-published dirty text drafts after a complete server list, without overwriting an existing server draft; do not treat a failed team list as an account-wide unsupported API, re-probe on replacement session and resync after realtime recovery. Shared loopback fixture covers missing flush, existing server copy, local attachments and a transient team-list 404. CI and actual-device reproduction pending.
