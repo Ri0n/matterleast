@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QHash>
 #include <QSet>
+#include <QQueue>
 #include <QTimer>
 #include <QElapsedTimer>
 #include <QStringList>
@@ -56,6 +57,8 @@ private:
     QHash<QString, QString> ownChannels_;
     QHash<QString, QStringList> readers_;
     QSet<QString> fetch_, fetched_, mark_, marked_;
+    QQueue<QString> markedOrder_;
+    QSet<QString> inFlightFetch_;
     bool fetchBusy_ = false;
     bool markBusy_ = false;
 };
