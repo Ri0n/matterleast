@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QJsonObject>
 #include <optional>
 #include <QPointer>
 #include <QSet>
@@ -59,6 +60,7 @@ public:
     ChatArea* activateChannel(Account& account, BackendChannel& channel);
     void presentChannel(ChatArea* area);
     void presentThread(ChatArea* area);
+    void editScheduledPost(Account& account, const QJsonObject& post);
     /** Choose the parent channel tab for an ordinary contextual thread click. */
     void selectContextualThreadTab(Account& account, const QString& channelId,
                                    const QString& rootId);
