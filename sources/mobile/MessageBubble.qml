@@ -69,6 +69,8 @@ Item {
     property string priority: ""
     readonly property bool hasPriority: priority === "important" || priority === "urgent"
     property bool fullTimestampVisible: false
+    property bool scheduledTimestamp: false
+    signal timestampActivated()
     onFullTimestampChanged: fullTimestampVisible = false
     property bool pending: false
     property string delivery: pending ? qsTr("Sending…") : ""
@@ -668,7 +670,10 @@ Item {
                         verticalAlignment: Text.AlignBottom
                         wrapMode: Text.Wrap
                     }
-                    onClicked: root.fullTimestampVisible = !root.fullTimestampVisible
+                    onClicked: {
+                        if (root.scheduledTimestamp) root.timestampActivated()
+                        else root.fullTimestampVisible = !root.fullTimestampVisible
+                    }
                 }
             }
             Button {
