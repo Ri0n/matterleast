@@ -9,6 +9,8 @@
 #include "backend/PostCollectionPager.h"
 #include "backend/PostCreateService.h"
 #include "application/PostTimeChoice.h"
+#include "application/ScheduledPostPresentation.h"
+#include "chat-area/post/PostDateBoundaryPresentation.h"
 #include <QLocale>
 #include <QJsonArray>
 #include "backend/Storage.h"
@@ -125,6 +127,7 @@ void MobileCollectionModel::reloadScheduled()
             return;
         if (error.isEmpty() || !rows.isEmpty()) {
             guard->_scheduledRows.clear();
+            QDate previousDay;
             for (const auto& value : rows) {
                 const auto post = value.toObject();
                 if (!guard->_scheduledChannel.isEmpty()
@@ -133,11 +136,16 @@ void MobileCollectionModel::reloadScheduled()
                 if (!guard->_scheduledRoot.isEmpty()
                     && post.value(QStringLiteral("root_id")).toString() != guard->_scheduledRoot)
                     continue;
-                auto row = post.toVariantMap();
-                row.insert(QStringLiteral("originLabel"), guard->origin(post.value("channel_id").toString(),
-                                                                        post.value("root_id").toString()));
-                row.insert(QStringLiteral("timeLabel"), QLocale().toString(QDateTime::fromMSecsSinceEpoch(
-                    qint64(post.value("scheduled_at").toDouble())), QLocale::ShortFormat));
+                if (!guard->_account) break;
+                BackendPost snapshot(scheduledPostPresentation(post), *guard->_account->storage());
+                const auto time = snapshot.getCreationTime();
+                const auto day = time.date();
+                QVariantMap row{{QStringLiteral("wire"), post.toVariantMap()},
+                    {QStringLiteral("id"), snapshot.id},
+                    {QStringLiteral("presentation"), guard->postRow(snapshot)},
+                    {QStringLiteral("dayLabel"), day != previousDay
+                        ? PostDateBoundaryPresentation::label(day) : QString()}};
+                previousDay = day;
                 guard->_scheduledRows.append(row);
             }
         }
@@ -153,7 +161,7 @@ QVariantMap MobileCollectionModel::scheduledEntry(const QString& id) const
 {
     for (const auto& row : _scheduledRows)
         if (row.toMap().value(QStringLiteral("id")).toString() == id)
-            return row.toMap();
+            return row.toMap().value(QStringLiteral("wire")).toMap();
     return {};
 }
 
@@ -175,9 +183,7 @@ bool MobileCollectionModel::editScheduled(const QString& id, const QString& mess
     const auto time = PostTimeChoice::resolve(choice);
     if (!_scheduledOpen || _scheduledBusy || !scheduledAvailable() || row.isEmpty()
         || !time.isValid() || time <= QDateTime::currentDateTime()) return false;
-    auto post = row;
-    post.remove(QStringLiteral("originLabel"));
-    post.remove(QStringLiteral("timeLabel"));
+    const auto post = row;
     const auto generation = ++_scheduledGeneration;
     const QPointer<MobileCollectionModel> guard(this);
     const QPointer<Backend> session(_session);
