@@ -46,6 +46,7 @@
 #include "backend/PostCreateService.h"
 #include "backend/types/BackendChannel.h"
 #include "application/PostTimeChoice.h"
+#include "application/ScheduledPostPresentation.h"
 #include "backend/DraftService.h"
 #include "chat-area/ChannelPostSource.h"
 #include "chat-area/ChatArea.h"
@@ -180,6 +181,37 @@ private slots:
         raw.insert("metadata", QJsonObject{});
         QVERIFY(incoming.refreshFromJson(raw, backend.getStorage()));
         QVERIFY(incoming.priority.isEmpty());
+
+        auto scheduled = payload;
+        scheduled.insert("id", "scheduled-id");
+        scheduled.insert("create_at", 1);
+        scheduled.insert("root_id", "root-a");
+        scheduled.insert("file_ids", QJsonArray{"file-a"});
+        const auto projected = scheduledPostPresentation(scheduled);
+        QCOMPARE(scheduled.value("create_at").toInt(), 1);
+        QCOMPARE(projected.value("create_at").toVariant().toLongLong(), millis);
+        QCOMPARE(projected.value("metadata").toObject().value("priority"), scheduled.value("priority"));
+        QCOMPARE(projected.value("metadata").toObject().value("files").toArray().first().toObject().value("id").toString(), QStringLiteral("file-a"));
+
+        done = false;
+        service.updateScheduledPost(scheduled, QStringLiteral("Edited text"), millis + 60000,
+                                    [&](bool success, const QString&) { ok = success; done = true; });
+        QTRY_VERIFY(done);
+        QVERIFY(ok);
+        QCOMPARE(server.scheduledUpdates.size(), 1);
+        const auto edited = server.scheduledUpdates.first();
+        QCOMPARE(edited.value("message").toString(), QStringLiteral("Edited text"));
+        QCOMPARE(edited.value("scheduled_at").toVariant().toLongLong(), millis + 60000);
+        QCOMPARE(edited.value("root_id"), scheduled.value("root_id"));
+        QCOMPARE(edited.value("file_ids"), scheduled.value("file_ids"));
+        QCOMPARE(edited.value("priority"), scheduled.value("priority"));
+
+        done = false;
+        service.deleteScheduledPost(QStringLiteral("scheduled-id"),
+                                    [&](bool success, const QString&) { ok = success; done = true; });
+        QTRY_VERIFY(done);
+        QVERIFY(ok);
+        QCOMPARE(server.scheduledDeletes, 1);
     }
 
     void postTimePresets()
