@@ -731,6 +731,19 @@ ApplicationWindow {
                             id: channelActionsMenu
                             property BackLayer backLayer: BackLayer { surface: channelActionsMenu }
                             objectName: "channelActionsMenu"
+                            property var pendingAction: null
+                            function deferAction(callback) {
+                                pendingAction = callback
+                                if (visible) close()
+                                else Qt.callLater(dispatchAction)
+                            }
+                            function dispatchAction() {
+                                if (visible || !pendingAction) return
+                                const callback = pendingAction
+                                pendingAction = null
+                                if (window.channelActionsVisible) callback()
+                            }
+                            onClosed: Qt.callLater(dispatchAction)
                             popupType: Popup.Item
                             width: Math.min(280, window.width - 24)
                             x: conversationMenuButton.width - width
@@ -761,8 +774,7 @@ ApplicationWindow {
                                 icon.source: "qrc:/sidebar-icons/add.svg"
                                 onTriggered: {
                                     const target = window.controller.sidebarTeamTarget()
-                                    channelActionsMenu.close()
-                                    Qt.callLater(function() { window.openChannelCreation(String(target.account || ""), String(target.team || "")) })
+                                    channelActionsMenu.deferAction(function() { window.openChannelCreation(String(target.account || ""), String(target.team || "")) })
                                 }
                             }
                             HeaderActionItem {
@@ -811,8 +823,7 @@ ApplicationWindow {
                                 onTriggered: {
                                     const account = window.controller.accountId
                                     const user = window.controller.ownProfileId()
-                                    channelActionsMenu.close()
-                                    Qt.callLater(function() { ownStatusPopup.showStatus(account, user) })
+                                    channelActionsMenu.deferAction(function() { ownStatusPopup.showStatus(account, user) })
                                 }
                             }
                         }
