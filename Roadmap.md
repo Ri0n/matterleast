@@ -168,3 +168,5 @@
 - [x] Android jumbo Unicode emoji and compact singleton image bubbles: reuse QtCore emoji-only classification and graphical Jumbo sizing, measure a single preview using the existing layout. Quick smoke extended; CI and physical-device review pending. Account-scoped custom/image-backed emoji remain in #579.
 
 - [x] #580 Quick smoke follow-up: Android native build passed; Linux QML smoke reported cyclic IME bottom-margin bindings in both channel editor pages and a missing optional video flag in the singleton media fixture. Clamp to the containing item's height, not the dependent layout height, and coerce the optional flag to Boolean. Retain strict QML warning failure and the new geometry regression test. Fresh CI pending.
+
+- [x] 3.1 preparation: address Fedora Qt 6.11.3 encoded bare URL anchor regression without weakening tests or altering explicit links; add focused Fedora Markdown PR verification and diagnostics. #494: foreground call window screen-on flag tied to active visible call, with native lifecycle cleanup and Quick regression coverage. New CI/Fedora verification and physical Android timeout check pending; do not tag until green.
