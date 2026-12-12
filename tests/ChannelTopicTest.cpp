@@ -67,7 +67,7 @@ public:
                         data.mid(headerEnd + 4, contentLength)).object();
 
                     const bool allowed = httpStatus == 200;
-                    const QJsonObject response = allowed
+                    QJsonObject response = allowed
                         ? QJsonObject {
                             {"id", "test-channel"},
                             {"type", "O"},
@@ -77,6 +77,12 @@ public:
                             {"purpose", returnedPurpose}
                         }
                         : QJsonObject{{"message", "Permission denied"}};
+                    if (allowed && requestMethod == "POST" && requestPath.endsWith("/channels")) {
+                        response.insert(QStringLiteral("id"), QStringLiteral("created-channel"));
+                        response.insert(QStringLiteral("team_id"), requestBody.value(QStringLiteral("team_id")));
+                        response.insert(QStringLiteral("type"), requestBody.value(QStringLiteral("type")));
+                        response.insert(QStringLiteral("name"), requestBody.value(QStringLiteral("name")));
+                    }
                     QJsonDocument responseDocument(response);
                     if (allowed && requestPath.endsWith("/roles/names")) {
                         responseDocument = QJsonDocument(QJsonArray{QJsonObject{
@@ -130,6 +136,41 @@ class ChannelTopicTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void createChannelWithTopicAndPurpose()
+    {
+        FakeChannelServer server;
+        QVERIFY(prepare(server));
+        server.returnedHeader = QStringLiteral("Initial **topic**");
+        server.returnedName = QStringLiteral("Channel A");
+        server.returnedPurpose = QStringLiteral("Planning");
+        Backend backend;
+        backend.networkSession().setHost(
+            QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        auto* existing = makeChannel(backend);
+        QVERIFY(existing && existing->team);
+        int failures = 0;
+        BackendChannel* created = nullptr;
+        backend.createChannel(*existing->team, QStringLiteral("channel-a"),
+            server.returnedName, server.returnedPurpose, true,
+            [&](BackendChannel& channel) { created = &channel; },
+            [&](const QString&) { ++failures; }, server.returnedHeader);
+        QTRY_VERIFY(created);
+        QCOMPARE(failures, 0);
+        QCOMPARE(server.requests, 1);
+        QCOMPARE(server.requestMethod, QByteArrayLiteral("POST"));
+        QVERIFY(server.requestPath.endsWith(QByteArrayLiteral("/channels")));
+        QCOMPARE(server.requestBody.value(QStringLiteral("header")).toString(), server.returnedHeader);
+        QCOMPARE(server.requestBody.value(QStringLiteral("purpose")).toString(), server.returnedPurpose);
+        QCOMPARE(server.requestBody.value(QStringLiteral("type")).toString(), QStringLiteral("P"));
+        QCOMPARE(created->header, server.returnedHeader);
+        QCOMPARE(created->purpose, server.returnedPurpose);
+        backend.createChannel(*existing->team, QStringLiteral("channel-b"),
+            QStringLiteral("Channel B"), QString(), false, {},
+            [&](const QString&) { ++failures; }, QString(1025, QLatin1Char('x')));
+        QCOMPARE(failures, 1);
+        QCOMPARE(server.requests, 1);
+    }
+
     void patchOnlyHeaderAndUpdateCanonicalChannel()
     {
         FakeChannelServer server;
