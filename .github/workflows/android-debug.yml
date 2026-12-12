@@ -37,6 +37,10 @@ on:
         description: Build the versioned APK for the release package matrix
         type: boolean
         default: true
+      extra_ca:
+        description: Build the separate APK with the operator-supplied CA bundle
+        type: boolean
+        default: false
       source_ref:
         description: Optional immutable source SHA for an APK-only release backfill
         type: string
@@ -44,7 +48,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.extra_ca && 'extra-ca' || 'standard' }}
   cancel-in-progress: true
 jobs:
   android:
@@ -142,7 +146,7 @@ jobs:
           git -C android-openssl fetch --depth=1 --filter=blob:none origin "$openssl_commit"
           git -C android-openssl checkout --detach FETCH_HEAD
       - name: Prepare opt-in additional CA bundle
-        if: github.event_name == 'workflow_dispatch' && inputs.extra_ca
+        if: inputs.extra_ca
         env:
           EXTRA_CA_PEM: ${{ secrets.MATTERLEAST_EXTRA_CA_PEM }}
           FIREBASE_APK: ${{ inputs.firebase_apk }}
@@ -153,6 +157,8 @@ jobs:
             echo "::error::Extra CA APK requires Release, an explicit version, and no Firebase variant"
             exit 1
           fi
+          # Fail closed if the selected source predates the extra CA mechanism.
+          grep -Fq 'matterleast_embed_extra_ca(matterleast-core ${MATTERLEAST_EXTRA_CA_CERTIFICATES})' CMakeLists.txt
           : "${EXTRA_CA_PEM:?Set repository secret MATTERLEAST_EXTRA_CA_PEM to the PEM CA bundle}"
           umask 077
           bundle="$RUNNER_TEMP/matterleast-extra-ca.pem"
