@@ -21,6 +21,6 @@ QVariantMap MobileImageLayout::calculate(const QVariantList& media, int width) c
     for (const auto& rect : layout.items)
         tiles.append(QVariantMap{{"x", rect.x()}, {"y", rect.y()},
                                  {"tileWidth", rect.width()}, {"tileHeight", rect.height()}});
-    return {{"height", layout.size.height()}, {"items", tiles}};
+    return {{"width", layout.size.width()}, {"height", layout.size.height()}, {"items", tiles}};
 }
 }

@@ -156,6 +156,37 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
         || !html.contains(QStringLiteral("https://example.com"))
         || markdown.openLink(QStringLiteral("file:///private.png")))
         return 1;
+    // Emoji-only posts use the shared desktop Jumbo policy; secondary
+    // rich text, mixed prose, literal code and draft previews do not.
+    const auto fire = QString::fromUtf8("\xF0\x9F\x94\xA5");
+    QFont pointFont = app.font();
+    pointFont.setPointSizeF(12);
+    const auto projectedEmoji = [&](const QString& message, const QFont& font) {
+        return markdown.project(message, {}, font, QColor(Qt::white), QColor(Qt::cyan));
+    };
+    const auto emojiFormat = [&](const QString& source) {
+        QTextDocument document;
+        document.setHtml(source);
+        return document.find(fire).charFormat();
+    };
+    const auto jumbo = projectedEmoji(fire, pointFont);
+    const auto jumboShortcode = projectedEmoji(QStringLiteral(":fire:"), pointFont);
+    const auto mixed = projectedEmoji(QStringLiteral("A ") + fire, pointFont);
+    const auto code = projectedEmoji(QLatin1Char('`') + fire + QLatin1Char('`'), pointFont);
+    QFont pixelFont = pointFont;
+    pixelFont.setPixelSize(16);
+    const auto pixelJumbo = projectedEmoji(fire, pixelFont);
+    if (emojiFormat(jumbo.value("html").toString()).fontPointSize() != 48
+        || emojiFormat(jumboShortcode.value("html").toString()).fontPointSize() != 48
+        || emojiFormat(mixed.value("html").toString()).fontPointSize() >= 48
+        || emojiFormat(code.value("html").toString()).fontPointSize() >= 48
+        || emojiFormat(markdown.render(fire, pointFont, QColor(Qt::white), QColor(Qt::cyan))).fontPointSize() >= 48
+        || emojiFormat(markdown.projectDraft(fire, {}, pointFont, QColor(Qt::white), QColor(Qt::cyan))
+            .value("html").toString()).fontPointSize() >= 48
+        || emojiFormat(pixelJumbo.value("html").toString()).font().pixelSize() != 64) {
+        qWarning("Emoji smoke: jumbo formatting, shortcode, font units or non-jumbo contexts");
+        return 1;
+    }
     const auto tagHtml = markdown.render(QStringLiteral("#testing `#code`"),
         app.font(), QColor(Qt::white), QColor(Qt::cyan));
     if (!tagHtml.contains(QStringLiteral("mattermost-hashtag:/testing"))
@@ -755,6 +786,35 @@ QuickLongList {
                     }
                     return nullptr;
                 };
+            // A standalone square preview is narrower than the available
+            // conversation width. Its bubble must follow the tile, not a
+            // fixed maximum-media-width reservation.
+            const auto previousMessage = smokeBubble->property("message");
+            const auto previousMedia = smokeBubble->property("media");
+            const auto previousAttachments = smokeBubble->property("attachments");
+            const auto previousThread = smokeBubble->property("threadAvailable");
+            smokeBubble->setProperty("message", QString());
+            smokeBubble->setProperty("attachments", QVariantList{});
+            smokeBubble->setProperty("threadAvailable", false);
+            smokeBubble->setProperty("outgoing", true);
+            smokeBubble->setProperty("media", QVariantList{
+                QVariantMap{{"id", "square"}, {"name", "Image"}, {"width", 240}, {"height", 240}}});
+            auto* surface = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageBubbleSurface"));
+            if (!surface || !waitFor([&] {
+                auto* tile = findVisual(qobject_cast<QQuickItem*>(smokeBubble.get()), QStringLiteral("imagePreviewTile"));
+                return tile && tile->width() > 0
+                    && qAbs(surface->width() - tile->width() - 24) <= 1
+                    && surface->width() < 280;
+            })) {
+                qWarning("Image bubble smoke: singleton preview leaves excess horizontal space");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("message", previousMessage);
+            smokeBubble->setProperty("media", previousMedia);
+            smokeBubble->setProperty("attachments", previousAttachments);
+            smokeBubble->setProperty("threadAvailable", previousThread);
+            smokeBubble->setProperty("outgoing", false);
             // Long voting labels must remain usable in the actual narrow
             // message delegate, including read-only/offline cards.
             const QString longOption = QStringLiteral("A long answer that needs to wrap inside a narrow message bubble without losing its beginning or end.");

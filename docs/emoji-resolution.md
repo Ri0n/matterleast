@@ -257,3 +257,7 @@ The common `ClassicSmiley` matcher maps aliases to Mattermost built-in names. Th
 - [ ] Android graphical composer substitution and IME; desktop IME, draft reload presentation and rich formatting edge cases still need verification.
 
 Desktop uses an explicit QTextCharFormat property for auto-converted glyphs. Only marked glyphs serialize to `:name:`; native Unicode is unchanged. Punctuation aliases such as ` :)` convert immediately, ambiguous alphabetic/URL-like aliases wait for a typed space to avoid hijacking shortcode completion. A raw Markdown context check protects unfinished code spans and fences; automatic conversion is independent of received rendering. The persisted draft holds ordinary Markdown, not editor-only metadata.
+
+## Emoji-only post presentation
+
+The QtCore `EmojiMessagePolicy` classifier is shared by Widgets and Quick: a nonempty sequence of recognized emoji graphemes or shortcodes separated by whitespace selects Jumbo. Graphical Unicode formatting uses the same 4x font scale in both frontends, with explicit point/pixel font support. Quick applies it to actual post projections, not draft previews or secondary rich text. Quick's account-scoped custom/image-backed emoji resolution and trusted image projection remain part of #579; this slice does not loosen the arbitrary Markdown image-source restrictions or introduce another resolver.

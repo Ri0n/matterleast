@@ -6,6 +6,7 @@
 #include <QImageReader>
 #include <QRegularExpression>
 #include <QTextBlock>
+#include <QTextBoundaryFinder>
 #include <QTextCharFormat>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -16,6 +17,7 @@
 #include "EmojiFont.h"
 #include "EmojiRaster.h"
 #include "backend/emoji/EmojiRegistry.h"
+#include "backend/emoji/EmojiInfo.h"
 
 namespace Mattermost::EmojiPresentation {
 
@@ -48,6 +50,59 @@ inline qreal fontScale(Mode mode)
         return 3.0;
     }
     return InlineScale;
+}
+
+inline void applyUnicode(QTextDocument& document, Mode mode)
+{
+    const QString text = document.toPlainText();
+    if (text.isEmpty()) {
+        return;
+    }
+
+    const qreal scale = fontScale(mode);
+    const QString emojiFamily = EmojiFont::legacyEmojiFontFamily();
+    QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, text);
+    finder.toStart();
+
+    int start = 0;
+    while (true) {
+        const int end = finder.toNextBoundary();
+        if (end < 0) {
+            break;
+        }
+
+        const QString grapheme = text.mid(start, end - start);
+        if (!EmojiInfo::builtInNameForUnicode(grapheme).isEmpty()) {
+            QTextCursor cursor(&document);
+            cursor.setPosition(start);
+
+            qreal pointSize = cursor.charFormat().fontPointSize();
+            if (pointSize <= 0.0) {
+                pointSize = document.defaultFont().pointSizeF();
+            }
+
+            const int pixelSize = cursor.charFormat().font().pixelSize() > 0
+                ? cursor.charFormat().font().pixelSize() : document.defaultFont().pixelSize();
+            if (pointSize > 0.0 || pixelSize > 0) {
+                cursor.setPosition(end, QTextCursor::KeepAnchor);
+                QTextCharFormat emojiFormat;
+                if (pointSize > 0.0)
+                    emojiFormat.setFontPointSize(pointSize * scale);
+                else
+                    emojiFormat.setProperty(QTextFormat::FontPixelSize, qMax(1, qRound(pixelSize * scale)));
+                if (!emojiFamily.isEmpty()) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+                    emojiFormat.setFontFamilies(QStringList {emojiFamily});
+#else
+                    emojiFormat.setFontFamily(emojiFamily);
+#endif
+                }
+                cursor.mergeCharFormat(emojiFormat);
+            }
+        }
+
+        start = end;
+    }
 }
 
 inline QFont fontForMode(QFont font, Mode mode)

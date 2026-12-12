@@ -16,28 +16,26 @@
 #include <QVector>
 
 #include "chat-area/post/MessageFormatter.h"
+#include "backend/emoji/EmojiMessagePolicy.h"
+#include "ui/EmojiPresentation.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include <functional>
 
 namespace Mattermost {
-
-QString MobileMarkdown::render(const QString& message, const QFont& font,
-                               const QColor& textColor, const QColor& linkColor,
-                               const QVariantMap& groupMentionIds) const
-{
-    return project(message, {}, font, textColor, linkColor, groupMentionIds).value(QStringLiteral("html")).toString();
-}
 
 namespace {
 
 QVariantMap projectImages(const QString& message, int mediaCount,
     const std::function<int(const QString&)>& resolve, const QFont& font,
     const QColor& textColor, const QColor& linkColor,
-    const QVariantMap* groupMentionIds = nullptr, const QString& teamName = {})
+    const QVariantMap* groupMentionIds = nullptr, const QString& teamName = {},
+    bool enlargeEmojiOnly = false)
 {
     QTextDocument document;
     document.setDefaultFont(font);
     MessageFormatter::buildMarkdownDocument(document, message, nullptr, textColor);
+    if (enlargeEmojiOnly && isEmojiOnlyMessage(message, nullptr))
+        EmojiPresentation::applyUnicode(document, EmojiPresentation::Mode::Jumbo);
     if (groupMentionIds) {
         QPalette palette;
         palette.setColor(QPalette::Text, textColor);
@@ -143,6 +141,14 @@ QVariantMap projectImages(const QString& message, int mediaCount,
 
 } // namespace
 
+QString MobileMarkdown::render(const QString& message, const QFont& font,
+                               const QColor& textColor, const QColor& linkColor,
+                               const QVariantMap& groupMentionIds) const
+{
+    return projectImages(message, 0, [](const QString&) { return -1; },
+        font, textColor, linkColor, &groupMentionIds).value(QStringLiteral("html")).toString();
+}
+
 QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& media,
                                     const QFont& font, const QColor& textColor,
                                     const QColor& linkColor, const QVariantMap& groupMentionIds,
@@ -157,7 +163,7 @@ QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& 
     }
     return projectImages(message, int(media.size()), [&allowed](const QString& source) {
         return allowed.value(MessageFormatter::attachmentFileIdForImageSource(source), -1);
-    }, font, textColor, linkColor, &groupMentionIds, teamName);
+    }, font, textColor, linkColor, &groupMentionIds, teamName, true);
 }
 
 QVariantMap MobileMarkdown::projectDraft(const QString& message, const QVariantList& imageFlags,
