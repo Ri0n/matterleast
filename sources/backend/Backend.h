@@ -269,7 +269,8 @@ public:
 	                   const QString& purpose,
 	                   bool privateChannel,
 	                   std::function<void(BackendChannel&)> callback = {},
-                           std::function<void(const QString&)> failure = {});
+                           std::function<void(const QString&)> failure = {},
+                           const QString& topic = {});
 
 	//create a direct channel with given user (/channels/direct)
 	void createDirectChannel(const BackendUser& user,
