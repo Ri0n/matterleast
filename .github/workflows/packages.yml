@@ -33,6 +33,11 @@ on:
         required: false
         type: string
         default: ''
+      include_ubuntu_2610:
+        description: Include the additional non-LTS Ubuntu release package
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -56,10 +61,13 @@ jobs:
       package_release: true
 
   debian:
-    name: Ubuntu ${{ matrix.ubuntu-version }} — DEB — Qt ${{ matrix.qt-version }}
+    name: Ubuntu ${{ matrix.ubuntu-version }} — DEB — Qt ${{ matrix.qt-version || '6 (distribution)' }}
     strategy:
       fail-fast: false
       matrix:
+        # Include 26.10 only when Release explicitly requests it. The three
+        # existing include entries enrich the axis, never add an extra job.
+        ubuntu-version: ${{ fromJSON(inputs.include_ubuntu_2610 && '["22.04","24.04","26.04","26.10"]' || '["22.04","24.04","26.04"]') }}
         include:
           - ubuntu-version: "22.04"
             runner: ubuntu-22.04
@@ -81,10 +89,30 @@ jobs:
             qt6: "ON"
             build-runtime-packages: "libqt6sql6-sqlite libqt6svg6 qt6-svg-plugins"
             debian-extra-depends: "libqt6svg6, qt6-svg-plugins"
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner || 'ubuntu-26.04' }}
+    # Non-LTS Ubuntu releases do not have their own hosted runner.
+    # An empty container expression leaves the existing jobs on their VM.
+    container: ${{ matrix.ubuntu-version == '26.10' && 'ubuntu:26.10' || '' }}
     timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      PACKAGE_QT6: ${{ matrix.qt6 || 'ON' }}
+      PACKAGE_RUNTIME_DEPS: ${{ matrix.build-runtime-packages || 'libqt6sql6-sqlite libqt6svg6 qt6-svg-plugins' }}
+      PACKAGE_EXTRA_DEPS: ${{ matrix.debian-extra-depends || 'libqt6svg6, qt6-svg-plugins' }}
 
     steps:
+      - name: Bootstrap Ubuntu 26.10 container
+        if: matrix.ubuntu-version == '26.10'
+        run: |
+          set -euo pipefail
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git ca-certificates cmake file libssl-dev
+          . /etc/os-release
+          test "$VERSION_ID" = "26.10"
+
       - name: Checkout
         uses: actions/checkout@v7
 
@@ -97,16 +125,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update
+          apt=(apt-get)
+          if (( EUID != 0 )); then apt=(sudo apt-get); fi
+          "${apt[@]}" update
           packages=(build-essential dpkg-dev fakeroot libxss-dev libhunspell-dev pkg-config)
-          if [[ "${{ matrix.qt6 }}" == "ON" ]]; then
+          if [[ "$PACKAGE_QT6" == "ON" ]]; then
             packages+=(qt6-base-dev qt6-svg-dev qt6-multimedia-dev qt6-websockets-dev qtkeychain-qt6-dev libqca-qt6-dev libqca-qt6-plugins)
           else
             packages+=(qtbase5-dev libqt5svg5-dev qtmultimedia5-dev libqt5websockets5-dev qtkeychain-qt5-dev libqca-qt5-2-dev libqca-qt5-2-plugins)
           fi
-          read -r -a runtime_packages <<< "${{ matrix.build-runtime-packages }}"
+          read -r -a runtime_packages <<< "$PACKAGE_RUNTIME_DEPS"
           packages+=("${runtime_packages[@]}")
-          sudo apt-get install -y --no-install-recommends "${packages[@]}"
+          "${apt[@]}" install -y --no-install-recommends "${packages[@]}"
 
       - name: Configure
         shell: bash
@@ -115,12 +145,12 @@ jobs:
           cmake -S . -B build \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_INSTALL_PREFIX=/usr \
-            -DQT_6=${{ matrix.qt6 }} \
+            -DQT_6="$PACKAGE_QT6" \
             -DMATTERLEAST_USE_KEYCHAIN=ON \
             -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON \
             -DBUILD_TESTING=ON -DBUILD_MULTIMEDIA=ON \
             -DWARNINGS_AS_ERRORS=ON \
-            -DMATTERLEAST_DEBIAN_EXTRA_DEPENDS="${{ matrix.debian-extra-depends }}"
+            -DMATTERLEAST_DEBIAN_EXTRA_DEPENDS="$PACKAGE_EXTRA_DEPS"
 
           version=$(tr -d '[:space:]' < build/matterleast-version.txt)
           test -n "$version"
@@ -164,7 +194,7 @@ jobs:
             echo "::error::DEB must depend on system QtKeychain, not install bundled QtKeychain files"
             exit 1
           fi
-          if [[ "${{ matrix.qt6 }}" == "ON" ]]; then
+          if [[ "$PACKAGE_QT6" == "ON" ]]; then
             keychain_dep=libqt6keychain1
             multimedia_dep=libqt6multimedia6
           else
@@ -182,7 +212,7 @@ jobs:
           case "${{ matrix.ubuntu-version }}" in
             22.04) required_deps=(libqt5sql5-sqlite libqt5svg5 libqt5multimedia5-plugins gstreamer1.0-libav) ;;
             24.04) required_deps=(libqt6sql6-sqlite libqt6svg6 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav) ;;
-            26.04) required_deps=(libqt6sql6-sqlite libqt6svg6 qt6-svg-plugins) ;;
+            26.04|26.10) required_deps=(libqt6sql6-sqlite libqt6svg6 qt6-svg-plugins) ;;
             *) echo "::error::Unknown Ubuntu version"; exit 1 ;;
           esac
           for dep in "${required_deps[@]}"; do
