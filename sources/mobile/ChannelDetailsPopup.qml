@@ -12,17 +12,7 @@ Popup {
         dismiss: function() {
             if (popup.operation.length)
                 return
-            if (popup.confirmingLeave) {
-                popup.confirmingLeave = false
-            } else if (popup.converting) {
-                popup.converting = false
-                popup.feedback = ""
-            } else if (popup.editing) {
-                popup.editing = false
-                popup.feedback = ""
-            } else {
-                popup.close()
-            }
+            popup.close()
         }
     }
     required property var controller
@@ -55,7 +45,9 @@ Popup {
     property bool converting: false
     property var conversionTeams: []
     property bool sidebarSnapshot: false
-    readonly property bool showingActions: !editing && !converting && !confirmingLeave
+    readonly property bool propertiesMode: !converting && !confirmingLeave
+    property string permissionRequest: ""
+    property bool permissionGranted: false
     readonly property color fieldBackground: MobileTheme.windowBackground
 
     component FieldLabel: Label {
@@ -96,27 +88,6 @@ Popup {
             border.color: input.activeFocus ? MobileTheme.accent : MobileTheme.secondaryText
         }
     }
-    component ActionRow: ItemDelegate {
-        id: action
-        Layout.fillWidth: true
-        Layout.minimumHeight: 44
-        Layout.preferredHeight: Math.max(48, implicitHeight)
-        leftPadding: 10
-        rightPadding: 10
-        topPadding: 10
-        bottomPadding: 10
-        font.pixelSize: 16
-        icon.width: 22
-        icon.height: 22
-        icon.color: enabled ? MobileTheme.secondaryText : MobileTheme.placeholderText
-        spacing: 12
-        palette.text: MobileTheme.primaryText
-        palette.buttonText: MobileTheme.primaryText
-        background: Rectangle {
-            radius: 8
-            color: action.down || action.highlighted ? MobileTheme.headerBackground : "transparent"
-        }
-    }
     component FooterButton: Button {
         id: control
         property bool primary: false
@@ -154,7 +125,7 @@ Popup {
         openDetails(action || "", snapshot)
     }
     function beginProperties() {
-        if (operation.length || !details.canEdit)
+        if (operation.length || !permissionGranted)
             return
         originalProperties = {displayName: String(details.displayName || ""),
                               topic: String(details.topic || ""),
@@ -175,16 +146,24 @@ Popup {
         confirmingLeave = false
         converting = false
         conversionTeams = []
-        topic.text = details.topic || ""
-        // Set the requested page before opening: otherwise the popup changes
-        // size and hit geometry while the launching menu is being dismissed.
-        if (action === "properties" && details.canEdit)
-            beginProperties()
-        else if (action === "leave" && details.canLeave)
+        permissionRequest = ""
+        permissionGranted = false
+        scroll.contentY = 0
+        if (action === "leave") {
+            if (!details.canLeave) return
             confirmingLeave = true
+        } else if (action === "convert") {
+            if (!details.canConvert) return
+            converting = true
+        }
         open()
-        if (action === "convert" && details.canConvert)
-            beginConversion()
+        if (converting) beginConversion()
+        else if (propertiesMode && details.canEdit) checkPermission()
+    }
+    function checkPermission() {
+        permissionRequest = String(++requestSerial)
+        controller.requestChannelPropertiesPermission(String(details.account), String(details.team),
+            String(details.channel), permissionRequest)
     }
     function beginConversion() {
         converting = true
@@ -195,32 +174,54 @@ Popup {
         controller.requestConversionTeams(details.context, beginOperation("conversionTeams"))
     }
     onAboutToHide: {
+        permissionRequest = ""
+        permissionGranted = false
         request = ""
         operation = ""
     }
     Connections {
         target: popup.controller
         function onChannelChanged() {
-            if (!popup.opened || popup.sidebarSnapshot) return
+            if (!popup.visible || popup.sidebarSnapshot) return
             const next = popup.controller.channelDetails()
             if (next.context !== popup.details.context) popup.close()
             else if (!popup.editing && !popup.operation.length) popup.details = next
         }
         function onAccountChanged() {
-            if (popup.visible && popup.sidebarSnapshot) {
-                const next = popup.controller.sidebarConversationState(String(popup.details.account),
+            if (!popup.visible) return
+            const next = popup.sidebarSnapshot
+                ? popup.controller.sidebarConversationState(String(popup.details.account),
                     String(popup.details.team), String(popup.details.channel))
-                if (!next.teamChannel) popup.close()
-                else if (!next.connected) {
-                    popup.operation = ""
-                    popup.feedback = qsTr("Connection lost.")
-                } else if (!popup.editing && !popup.operation.length) popup.details = next
+                : popup.controller.channelDetails()
+            if (popup.sidebarSnapshot ? !next.teamChannel : next.context !== popup.details.context) {
+                popup.close()
                 return
             }
-            if (popup.opened && popup.operation.length && !popup.controller.canSend) {
+            if (!next.canEdit && popup.propertiesMode) {
+                if (popup.permissionGranted || popup.permissionRequest.length || popup.operation.length)
+                    popup.feedback = qsTr("Connection lost.")
+                popup.permissionRequest = ""
+                popup.permissionGranted = false
+                popup.operation = ""
+            } else if (popup.propertiesMode && !popup.permissionGranted && !popup.permissionRequest.length
+                       && !popup.details.canEdit) {
+                popup.details = next
+                popup.checkPermission()
+            }
+            if (!popup.operation.length) popup.details = next
+            if (!popup.propertiesMode && !popup.controller.canSend && popup.operation.length) {
                 popup.operation = ""
                 popup.feedback = qsTr("Connection lost.")
             }
+        }
+        function onChannelPropertiesPermissionReceived(account, channel, request, allowed) {
+            if (!popup.visible || !popup.propertiesMode || popup.permissionRequest !== request
+                || account !== popup.details.account || channel !== popup.details.channel)
+                return
+            popup.permissionRequest = ""
+            popup.permissionGranted = allowed
+            if (allowed && !popup.editing) popup.beginProperties()
+            else if (allowed) popup.feedback = ""
         }
         function onConversionTeamsReceived(context, request, rows, error) {
             if (!popup.visible || context !== popup.details.context || request !== popup.request
@@ -248,13 +249,7 @@ Popup {
                 return
             }
             popup.feedback = ""
-            if (action === "leave") { popup.close(); return }
-            if (action === "convert") {
-                popup.converting = false
-                popup.conversionTeams = []
-            }
-            popup.details = popup.controller.channelDetails()
-            popup.editing = false
+            if (action === "leave" || action === "convert") popup.close()
         }
     }
     contentItem: ColumnLayout {
@@ -263,9 +258,8 @@ Popup {
         Label {
             id: heading
             Layout.fillWidth: true
-            text: popup.editing ? qsTr("Edit channel properties")
-                : popup.confirmingLeave ? qsTr("Leave channel")
-                : popup.converting ? qsTr("Convert to private channel") : String(popup.details.title || "")
+            text: popup.confirmingLeave ? qsTr("Leave channel")
+                : popup.converting ? qsTr("Convert to private channel") : qsTr("Channel properties")
             textFormat: Text.PlainText
             elide: Text.ElideRight
             font.bold: true
@@ -299,7 +293,7 @@ Popup {
                         FieldInput {
                             id: displayName
                             objectName: "channelDisplayNameField"
-                            enabled: !popup.operation.length
+                            enabled: popup.permissionGranted && !popup.operation.length
                             Accessible.name: qsTr("Display name")
                             placeholderText: qsTr("Channel name")
                         }
@@ -313,7 +307,7 @@ Popup {
                             objectName: "channelTopicField"
                             Layout.minimumHeight: 80
                             Layout.preferredHeight: Math.max(80, implicitHeight)
-                            enabled: !popup.operation.length
+                            enabled: popup.permissionGranted && !popup.operation.length
                             Accessible.name: qsTr("Topic")
                             placeholderText: qsTr("Add a topic")
                         }
@@ -327,17 +321,25 @@ Popup {
                             objectName: "channelPurposeField"
                             Layout.minimumHeight: 72
                             Layout.preferredHeight: Math.max(72, implicitHeight)
-                            enabled: !popup.operation.length
+                            enabled: popup.permissionGranted && !popup.operation.length
                             Accessible.name: qsTr("Purpose")
                             placeholderText: qsTr("Describe what this channel is for")
                         }
                     }
                 }
                 ColumnLayout {
-                    visible: popup.showingActions
+                    visible: popup.propertiesMode && !popup.editing
                     Layout.fillWidth: true
                     spacing: 5
-                    FieldLabel { text: qsTr("Topic") }
+                    FieldLabel { text: qsTr("Display name") }
+                    Label {
+                        Layout.fillWidth: true
+                        text: String(popup.details.displayName || popup.details.title || "")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: MobileTheme.primaryText
+                    }
+                    FieldLabel { text: qsTr("Topic"); Layout.topMargin: 6 }
                     Text {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
@@ -355,48 +357,6 @@ Popup {
                         wrapMode: Text.Wrap
                         color: popup.details.purpose ? MobileTheme.primaryText : MobileTheme.placeholderText
                     }
-                }
-                Rectangle {
-                    visible: popup.showingActions && (!!popup.details.canEdit || !!popup.details.canFavorite
-                        || !!popup.details.canConvert || !!popup.details.canLeave)
-                    Layout.fillWidth: true
-                    Layout.topMargin: 6
-                    Layout.bottomMargin: 2
-                    implicitHeight: 1
-                    color: MobileTheme.divider
-                }
-                ActionRow {
-                    objectName: "editChannelPropertiesAction"
-                    visible: popup.showingActions && !!popup.details.canEdit
-                    enabled: !popup.operation.length
-                    text: qsTr("Edit properties")
-                    icon.source: "qrc:/sidebar-icons/edit.svg"
-                    onClicked: {
-                        const account = String(popup.details.account)
-                        const channel = String(popup.details.channel)
-                        Qt.callLater(function() {
-                            if (popup.opened && popup.showingActions
-                                && String(popup.details.account) === account
-                                && String(popup.details.channel) === channel)
-                                popup.beginProperties()
-                        })
-                    }
-                }
-                ActionRow {
-                    visible: popup.showingActions && !popup.sidebarSnapshot && !!popup.details.canFavorite
-                    enabled: popup.controller.canSend && !popup.operation.length
-                    text: popup.details.favorite ? qsTr("Remove from Favorites") : qsTr("Add to Favorites")
-                    icon.source: "qrc:/sidebar-icons/heart-filled.svg"
-                    onClicked: {
-                        popup.controller.setChannelFavorite(popup.details.context, popup.beginOperation("favorite"), !popup.details.favorite)
-                    }
-                }
-                ActionRow {
-                    visible: popup.showingActions && !!popup.details.canConvert
-                    enabled: popup.controller.canSend && !popup.operation.length
-                    text: qsTr("Convert to private channel")
-                    icon.source: "qrc:/sidebar-icons/menu-folder.svg"
-                    onClicked: popup.beginConversion()
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -431,7 +391,7 @@ Popup {
                         Layout.fillWidth: true
                         Button {
                             text: qsTr("Cancel")
-                            onClicked: { popup.converting = false; popup.feedback = "" }
+                            onClicked: popup.close()
                         }
                         Item { Layout.fillWidth: true }
                         Button {
@@ -444,13 +404,6 @@ Popup {
                         }
                     }
                 }
-                ActionRow {
-                    visible: popup.showingActions && !popup.sidebarSnapshot && !!popup.details.canLeave
-                    enabled: popup.controller.canSend && !popup.operation.length
-                    text: qsTr("Leave channel…")
-                    icon.source: "qrc:/sidebar-icons/menu-logout.svg"
-                    onClicked: popup.confirmingLeave = true
-                }
                 Label {
                     Layout.fillWidth: true
                     visible: popup.confirmingLeave
@@ -462,7 +415,7 @@ Popup {
                     Button {
                         text: qsTr("Cancel")
                         enabled: !popup.operation.length
-                        onClicked: popup.confirmingLeave = false
+                        onClicked: popup.close()
                     }
                     Button {
                         text: qsTr("Leave")
@@ -475,7 +428,8 @@ Popup {
                 Label {
                     Layout.fillWidth: true
                     visible: text.length > 0
-                    text: popup.feedback || (popup.operation.length ? qsTr("Working…") : "")
+                    text: popup.feedback || (popup.operation.length ? qsTr("Working…")
+                        : popup.permissionRequest.length ? qsTr("Checking editing permissions…") : "")
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     color: MobileTheme.secondaryText
@@ -491,13 +445,16 @@ Popup {
                 visible: popup.editing
                 enabled: !popup.operation.length
                 text: qsTr("Cancel")
-                onClicked: { popup.editing = false; popup.feedback = "" }
+                onClicked: popup.close()
             }
             FooterButton {
                 objectName: "saveChannelPropertiesButton"
                 visible: popup.editing
-                enabled: !popup.operation.length && topic.text.length <= 1024
+                enabled: popup.permissionGranted && !popup.operation.length && topic.text.length <= 1024
                     && displayName.text.trim().length > 0
+                    && (displayName.text !== popup.originalProperties.displayName
+                        || topic.text !== popup.originalProperties.topic
+                        || purposeField.text !== popup.originalProperties.purpose)
                 text: qsTr("Save")
                 primary: true
                 onClicked: popup.controller.saveChannelProperties(String(popup.details.account),
@@ -505,7 +462,7 @@ Popup {
                     popup.originalProperties, {displayName: displayName.text, topic: topic.text, purpose: purposeField.text})
             }
             FooterButton {
-                visible: !popup.editing
+                visible: popup.propertiesMode && !popup.editing
                 enabled: !popup.operation.length
                 text: qsTr("Close")
                 onClicked: popup.close()
