@@ -33,22 +33,26 @@ public final class CallsConnectionService extends ConnectionService {
     private static final String TOKEN = "io.github.ri0n.matterleast.CALL_TOKEN";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static Entry current;
-    private static WeakReference<MatterLeastActivity> screenObserver = new WeakReference<>(null);
+    interface CallScreenObserver {
+        void updateCallScreenPolicy();
+    }
+
+    private static WeakReference<CallScreenObserver> screenObserver = new WeakReference<>(null);
 
     // Observer registration and delivery are confined to the Android main
     // thread; read the current entry at delivery time, never a queued route.
-    static void observeCallScreen(MatterLeastActivity activity) {
-        screenObserver = new WeakReference<>(activity);
+    static void observeCallScreen(CallScreenObserver observer) {
+        screenObserver = new WeakReference<>(observer);
     }
 
-    static void stopObservingCallScreen(MatterLeastActivity activity) {
-        if (screenObserver.get() == activity) screenObserver.clear();
+    static void stopObservingCallScreen(CallScreenObserver observer) {
+        if (screenObserver.get() == observer) screenObserver.clear();
     }
 
     private static void callScreenChanged() {
         MAIN.post(() -> {
-            MatterLeastActivity activity = screenObserver.get();
-            if (activity != null) activity.updateCallScreenPolicy();
+            CallScreenObserver observer = screenObserver.get();
+            if (observer != null) observer.updateCallScreenPolicy();
         });
     }
 
