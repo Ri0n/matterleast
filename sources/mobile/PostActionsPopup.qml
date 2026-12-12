@@ -85,13 +85,14 @@ Popup {
     function sameConversation() { return currentConversation() === conversation }
     function openFor(postId, initialMode) {
         let info = controller.postActionDetails(postId)
-        if (info.context === undefined || (initialMode === "react" && info.online !== true))
+        if (info.context === undefined || (initialMode === "react" && info.online !== true)
+            || (initialMode === "delete" && (info.online !== true || info.own !== true)))
             return
         key = postId
         details = info
         conversation = currentConversation()
         directReaction = initialMode === "react"
-        mode = directReaction ? "react" : "actions"
+        mode = directReaction ? "react" : initialMode === "delete" ? "delete" : "actions"
         submitting = false
         error = ""
         open()
@@ -134,15 +135,7 @@ Popup {
             else
                 popup.error = message || qsTr("The message could not be forwarded.")
         }
-        function onPostEditFinished(key, context, success) {
-            if (!popup.opened || popup.key !== key || popup.details.context !== context || !popup.submitting)
-                return
-            popup.submitting = false
-            if (success)
-                popup.close()
-            else
-                popup.error = qsTr("Edit failed. Your text is retained.")
-        }
+
     }
     // The same controls are used for all message actions. Only implemented
     // actions are offered; own-post actions are checked again by C++.
@@ -216,6 +209,7 @@ Popup {
                     onClicked: popup.invoke("copy")
                 }
                 ActionRow {
+                    visible: popup.details.quote === true
                     text: qsTr("Quote message")
                     icon.source: Qt.resolvedUrl("icons/reply.svg")
                     onClicked: popup.invoke("quote")
@@ -263,14 +257,10 @@ Popup {
                     onClicked: popup.invoke("unread")
                 }
                 ActionRow {
-                    visible: popup.details.online === true && popup.details.own === true
+                    visible: popup.details.edit === true
                     text: qsTr("Edit")
                     icon.source: "qrc:/sidebar-icons/edit.svg"
-                    onClicked: {
-                        editText.text = popup.details.message || ""
-                        popup.mode = "edit"
-                        editText.forceActiveFocus()
-                    }
+                    onClicked: popup.invoke("edit")
                 }
                 ActionRow {
                     visible: popup.details.online === true && popup.details.own === true
@@ -402,36 +392,6 @@ Popup {
                         popup.close()
                     else
                         popup.mode = "actions"
-                }
-            }
-            Column {
-                width: parent.width
-                spacing: 8
-                visible: popup.mode === "edit"
-                Label { text: qsTr("Edit message"); font.bold: true; font.pixelSize: 18 }
-                TextArea {
-                    id: editText
-                    width: parent.width
-                    height: Math.max(100, Math.min(240, contentHeight + 24))
-                    wrapMode: TextEdit.Wrap
-                    enabled: !popup.submitting
-                }
-                RowLayout {
-                    width: parent.width
-                    Button { text: qsTr("Cancel"); enabled: !popup.submitting; onClicked: popup.close() }
-                    Item { Layout.fillWidth: true }
-                    Button {
-                        text: popup.submitting ? qsTr("Saving…") : qsTr("Save")
-                        enabled: !popup.submitting && editText.text.trim().length > 0
-                        onClicked: {
-                            popup.error = ""
-                            popup.submitting = true
-                            if (!popup.controller.performPostAction(popup.key, popup.details.context, "edit", editText.text)) {
-                                popup.submitting = false
-                                popup.error = qsTr("Message is no longer available for editing.")
-                            }
-                        }
-                    }
                 }
             }
             Column {

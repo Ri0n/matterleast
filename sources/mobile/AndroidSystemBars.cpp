@@ -89,6 +89,18 @@ void AndroidSystemBars::setAppearance(const QColor& background, const QColor& he
     });
 }
 
+void AndroidSystemBars::backgroundTask()
+{
+    // Android owns task visibility. Do not close the Qt window or terminate
+    // the process; calls and notifications retain their ordinary lifecycle.
+    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([]() -> QVariant {
+        const auto activity = QNativeInterface::QAndroidApplication::context();
+        if (activity.isValid())
+            activity.callMethod<jboolean>("moveTaskToBack", jboolean(true));
+        return {};
+    });
+}
+
 void AndroidSystemBars::setImmersive(bool enabled)
 {
     QNativeInterface::QAndroidApplication::runOnAndroidMainThread([enabled]() -> QVariant {

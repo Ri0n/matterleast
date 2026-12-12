@@ -51,11 +51,14 @@
 #include "application/PostTimeChoice.h"
 #include "application/ScheduledPostPresentation.h"
 #include "backend/DraftService.h"
+#include "backend/LocalMessageCrypto.h"
 #include "chat-area/ChannelPostSource.h"
 #include "chat-area/ThreadPostSource.h"
 #include "chat-area/ChatArea.h"
 #include "chat-area/OutboxPostSource.h"
 #include "chat-area/post/PostPermalinkService.h"
+#include "chat-area/QuotedReplyFormat.h"
+#include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "navigation/AppNavigationService.h"
 #include "backend/types/BackendLoginData.h"
 #include "backend/types/BackendPost.h"
@@ -284,6 +287,122 @@ private slots:
         QVERIFY(fileId.isEmpty());
         QVERIFY(!error.isEmpty());
         QCOMPARE(server.uploadRequests, 2);
+    }
+
+    void draftSyncRecoversMissingLocalTextAfterMissedFlush()
+    {
+        FakeMattermostServer server("draft-user");
+        server.draftFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("draft-token")),
+                             [&](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addTeam(QJsonObject{{"id", "draft-team"}, {"name", "drafts"}}));
+        DraftService drafts(storage, nullptr, [](QObject*, LocalContentKeyStore::Callback callback) {
+            callback(QByteArray(LocalMessageCrypto::KeyBytes, 'd'));
+        });
+        drafts.setBackend(&backend);
+        const auto missing = QStringLiteral("missing-draft");
+        const auto existing = QStringLiteral("existing-draft");
+        const auto attachment = QStringLiteral("attachment-draft");
+        drafts.updateDraft(missing, {}, QStringLiteral("Local only"), {});
+        drafts.updateDraft(existing, {}, QStringLiteral("Unflushed local edit"), {});
+        drafts.updateDraft(attachment, {}, QStringLiteral("Local attachment"), {}, {QStringLiteral("/tmp/file")});
+        DraftEntry entry;
+        QVERIFY(drafts.findDraft(missing, {}, entry));
+        QVERIFY(entry.dirty);
+        QVERIFY(!entry.syncRequested);
+        server.remoteDraftRows = QJsonArray{QJsonObject{{"channel_id", existing},
+            {"message", "Server copy"}, {"update_at", double(QDateTime::currentMSecsSinceEpoch())}}};
+
+        server.rejectDraftList = true;
+        drafts.syncAllTeams();
+        QTRY_COMPARE(server.draftReads, 1);
+        QTest::qWait(30);
+        QVERIFY(server.draftWrites.isEmpty());
+        server.rejectDraftList = false;
+        drafts.syncAllTeams();
+        QTRY_COMPARE(server.draftWrites.size(), 1);
+        QCOMPARE(server.draftWrites.first().value("channel_id").toString(), missing);
+        QCOMPARE(server.draftWrites.first().value("message").toString(), QStringLiteral("Local only"));
+        QTRY_VERIFY(drafts.findDraft(missing, {}, entry) && !entry.dirty && entry.remotePresent);
+        QVERIFY(drafts.findDraft(existing, {}, entry));
+        QVERIFY(entry.dirty);
+        QCOMPARE(entry.message, QStringLiteral("Unflushed local edit"));
+        QVERIFY(drafts.findDraft(attachment, {}, entry));
+        QVERIFY(!entry.attachmentPaths.isEmpty());
+        drafts.removeDraft(missing, {});
+        QTRY_COMPARE(server.draftWrites.size(), 2);
+        drafts.removeDraft(existing, {});
+        drafts.removeDraft(attachment, {});
+    }
+
+    void editingPostPreservesOldFilesAndResolvesOnlyNewInlineFiles()
+    {
+        FakeMattermostServer server("edit-user");
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("edit-token")),
+                             [&](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addTeam(QJsonObject{{"id", "edit-team"}, {"name", "edit"}}));
+        auto* channel = storage.addOwnChannel(QJsonObject{{"id", "edit-channel"},
+            {"team_id", "edit-team"}, {"type", "O"}, {"name", "edit"}});
+        QVERIFY(channel);
+        const QString prefix = QuotedReplyFormat::buildFallback(
+            QStringLiteral("quoted-post"), QStringLiteral("Author"), QStringLiteral("Quoted text"), false);
+        const QJsonObject originalFile{{"id", "old-file"}, {"name", "old.txt"}, {"mime_type", "text/plain"}};
+        QJsonObject raw{{"id", "edit-post"}, {"channel_id", channel->id},
+            {"user_id", "edit-user"}, {"create_at", 1000}, {"update_at", 1000},
+            {"message", prefix + QStringLiteral("Original")},
+            {"file_ids", QJsonArray{QStringLiteral("old-file")}},
+            {"metadata", QJsonObject{{"files", QJsonArray{originalFile}}}}};
+        auto* original = channel->addPost(raw);
+        QVERIFY(original);
+        QVERIFY(original->isOwnPost());
+
+        const auto localImage = LocalAttachmentMarkdown::image(QStringLiteral("New"), QStringLiteral("abcd"), 0);
+        const QString newText = QStringLiteral("Edited ") + localImage;
+        auto request = PostCreateService::captureEdit(*original, newText);
+        QCOMPARE(request.fileIds, (QList<QString>{QStringLiteral("old-file")}));
+        QString error;
+        QVERIFY(request.appendFiles({QStringLiteral("new-file")}, error));
+        QCOMPARE(request.fileIds, (QList<QString>{QStringLiteral("old-file"), QStringLiteral("new-file")}));
+        const QString expected = prefix + QStringLiteral("Edited ![New](/api/v4/files/new-file)");
+        QCOMPARE(request.wireMessage, expected);
+
+        bool done = false;
+        BackendPost* edited = nullptr;
+        backend.postCreator().editPost(request, [&](BackendPost* result) { edited = result; done = true; });
+        QTRY_VERIFY(done);
+        QVERIFY(!edited);
+        QCOMPARE(server.postEdits.size(), 1);
+        QCOMPARE(original->message, raw.value("message").toString());
+        QCOMPARE(server.postEdits.last().value("message").toString(), expected);
+        const QJsonArray fileIds{QStringLiteral("old-file"), QStringLiteral("new-file")};
+        QCOMPARE(server.postEdits.last().value("file_ids").toArray(), fileIds);
+
+        raw.insert("message", expected);
+        raw.insert("file_ids", fileIds);
+        raw.insert("update_at", 2000);
+        raw.insert("edit_at", 2000);
+        raw.insert("metadata", QJsonObject{{"files", QJsonArray{originalFile,
+            QJsonObject{{"id", "new-file"}, {"name", "new.png"}, {"mime_type", "image/png"}}}}});
+        server.editedPostResponse = raw;
+        done = false;
+        backend.postCreator().editPost(request, [&](BackendPost* result) { edited = result; done = true; });
+        QTRY_VERIFY(done);
+        QCOMPARE(edited, original);
+        QCOMPARE(edited->message, expected);
+        QCOMPARE(int(edited->files.size()), 2);
+        QCOMPARE(server.postEdits.size(), 2);
+        QCOMPARE(server.postEdits.first(), server.postEdits.last());
+        QVERIFY(server.postCreates.isEmpty());
     }
 
     void nativeRemindersAndScheduledPosts()

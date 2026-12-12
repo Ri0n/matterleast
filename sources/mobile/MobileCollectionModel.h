@@ -2,6 +2,7 @@
 #pragma once
 #include <QAbstractListModel>
 #include <QPointer>
+#include <QPair>
 #include <QVariantMap>
 #include <QVector>
 #include <memory>
@@ -19,6 +20,7 @@ class MobileCollectionModel final : public QAbstractListModel
 {
     Q_OBJECT
     Q_PROPERTY(int mode READ mode NOTIFY changed)
+    Q_PROPERTY(int pendingDraftRemovalCount READ pendingDraftRemovalCount NOTIFY changed)
     Q_PROPERTY(QString title READ title NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(bool loading READ loading NOTIFY changed)
@@ -80,6 +82,11 @@ public:
     Q_INVOKABLE void search(const QString& terms, const QString& teamId = {});
     Q_INVOKABLE void loadMore();
     bool removeSaved(const QString& key);
+    int pendingDraftRemovalCount() const { return int(_pendingDraftRemovals.size()); }
+    Q_INVOKABLE bool stageDraftRemoval(const QString& accountId, const QString& key);
+    Q_INVOKABLE void undoDraftRemoval();
+    Q_INVOKABLE void cancelDraftRemovals();
+    Q_INVOKABLE void commitDraftRemovals();
 private:
     void bindSession(Backend* session);
     void finishScheduledMutation(bool success, const QString& error);
@@ -103,6 +110,8 @@ private:
     quint64 _scheduledGeneration = 0;
     bool _scheduledOpen = false, _scheduledBusy = false, _scheduledDirty = false;
     QVector<QVariantMap> _rows;
+    // View-only ordered stack of keys and revisions, never persisted.
+    QVector<QPair<QString, qint64>> _pendingDraftRemovals;
     QString _terms;
     QString _searchTeamId;
     bool _failed = false;

@@ -276,8 +276,9 @@ void MobileController::back()
     // On mobile the sidebar and collections occupy the whole screen. Return
     // to the actual entry that launched the content, not a synthesized
     // parent channel (notably when opening a thread directly from a queue).
-    // Ordinary chat-to-chat navigation retains the existing parent Back
-    // behavior; chronological chat switching is available via title swipes.
+    // Search is a child destination of its launching conversation, including
+    // a thread. Ordinary chat-to-chat navigation retains parent Back behavior;
+    // chronological chat switching is available via title swipes.
     if (session && !_draftSession.recovered()
         && (_channel || _collection.mode() != MobileCollectionModel::None)
         && session->currentLocation().sameDestination(currentHistoryLocation())) {
@@ -285,7 +286,7 @@ void MobileController::back()
         if (!snapshot.back.isEmpty()) {
             const auto& previous = snapshot.back.last();
             const bool thread = _channel && !_rootId.isEmpty();
-            if (thread || !previous.isChat()) {
+            if (thread || !previous.isChat() || _collection.mode() == MobileCollectionModel::Search) {
                 if (historyBack())
                     return;
                 // Do not open an unrelated parent if a recorded predecessor

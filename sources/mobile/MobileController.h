@@ -85,6 +85,7 @@ class MobileController final : public QObject
     Q_PROPERTY(bool canHistoryForward READ canHistoryForward NOTIFY historyChanged)
     Q_PROPERTY(QString channelTitle READ channelTitle NOTIFY channelChanged)
     Q_PROPERTY(QString channelProfileId READ channelProfileId NOTIFY channelChanged)
+    Q_PROPERTY(bool personalConversation READ personalConversation NOTIFY channelChanged)
     Q_PROPERTY(bool channelMuted READ channelMuted NOTIFY channelChanged)
     Q_PROPERTY(bool canCopyChannelReference READ canCopyChannelReference NOTIFY channelChanged)
     Q_PROPERTY(bool threadFollowing READ threadFollowing NOTIFY threadFollowChanged)
@@ -151,6 +152,7 @@ public:
     Q_INVOKABLE void requestJoinableTeams(const QString& account, const QString& request);
     Q_INVOKABLE void joinSelectedTeam(const QString& account, const QString& team, const QString& request);
     Q_INVOKABLE void openPublicDirectory(const QString& account, const QString& team);
+    Q_INVOKABLE bool openChannelCreation(const QString& account, const QString& team);
     Q_INVOKABLE void openMemberDirectory();
     Q_INVOKABLE bool openSidebarMembers(const QString& account, const QString& team, const QString& channel);
     Q_INVOKABLE bool searchSidebarConversation(const QString& account, const QString& team, const QString& channel);
@@ -175,6 +177,7 @@ public:
     QString rootId() const { return _rootId; }
     QString channelTitle() const;
     QString channelProfileId() const;
+    bool personalConversation() const;
     bool channelMuted() const;
     bool canCopyChannelReference() const;
     Q_INVOKABLE void toggleChannelMuted();
@@ -183,6 +186,8 @@ public:
     Q_INVOKABLE void searchConversation();
     Q_INVOKABLE QVariantMap conversationMenuState() const;
     Q_INVOKABLE QVariantMap channelDetails() const;
+    Q_INVOKABLE void requestChannelPropertiesPermission(const QString& account, const QString& team,
+                                                       const QString& channel, const QString& request);
     Q_INVOKABLE void saveChannelProperties(const QString& account, const QString& team, const QString& channel,
         const QString& request, const QVariantMap& original, const QVariantMap& edited);
     Q_INVOKABLE void setChannelFavorite(const QString& context, const QString& request, bool favorite);
@@ -208,6 +213,7 @@ public:
     Q_INVOKABLE void openConversationScheduled();
     Q_INVOKABLE bool editScheduledMessage(const QString& id);
     Q_INVOKABLE bool cancelScheduledEdit();
+    Q_INVOKABLE bool cancelPostEdit();
     Q_INVOKABLE bool sendScheduledNow(const QString& message, const QString& context);
     bool scheduling() const;
     Q_INVOKABLE bool scheduleMessage(const QString& message, const QString& context, const QString& choice);
@@ -324,6 +330,7 @@ public:
     QString typingText() const;
 
 signals:
+    void scopedSearchInputRequested();
     void accountsChanged();
     void activeViewChanged();
     void accountChanged();
@@ -363,11 +370,12 @@ signals:
     void queueCountsChanged();
     void threadFollowChanged();
     void channelActionFinished(const QString& context, const QString& request, bool success, const QString& error);
+    void channelPropertiesPermissionReceived(const QString& account, const QString& channel,
+                                             const QString& request, bool allowed);
     void channelPropertiesFinished(const QString& account, const QString& channel, const QString& request,
                                    bool success, const QString& error);
     void conversionTeamsReceived(const QString& context, const QString& request,
                                 const QVariantList& rows, const QString& error);
-    void postEditFinished(const QString& key, const QString& context, bool success);
     void forwardFinished(const QString& context, bool success, const QString& error);
     void forwardUsersFound(const QString& context, const QString& term, const QVariantList& rows);
 
@@ -426,6 +434,11 @@ private:
     bool submitScheduledEdit(const QString& message, const QString& context, qint64 when, bool now);
     void resetComposerInteraction();
     bool updateComposerDraft(const DraftEntry& entry);
+    DraftEntry composerEntry() const;
+    bool beginPostEdit(const BackendPost& post);
+    bool submitPostEdit(const QString& message, const QString& context);
+    void clearPostEdit();
+    bool editTargetUnchanged() const;
     bool validateComposerLength(const QString& message, const QString& replyTo = {});
     void refreshComposerQuote();
     void activateRecoveredDraft(const QString& key);
@@ -482,6 +495,13 @@ private:
     QString _composerTeamContext;
     ComposerAutocomplete* _autocomplete = nullptr;
     ComposerDraftSession _draftSession;
+    QString _editPostId;
+    QString _editOriginalMessage;
+    QList<QString> _editOriginalFiles;
+    DraftEntry _editDraft;
+    PostResidencyLease _editLease;
+    QHash<QString, QString> _editUploadIds;
+    QPointer<Backend> _editUploadSession;
     ComposerQuoteModel _quoteModel;
     quint64 _composerRevision = 0;
     PostPriority _composerPriority;

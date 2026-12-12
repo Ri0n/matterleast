@@ -1,6 +1,7 @@
 #include <QtTest>
 
 #include <QDialog>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
@@ -31,6 +32,7 @@ public:
     QByteArray requestPath;
     QJsonObject requestBody;
     int requests = 0;
+    QJsonArray rolePermissions;
 
     FakeChannelServer()
     {
@@ -65,7 +67,7 @@ public:
                         data.mid(headerEnd + 4, contentLength)).object();
 
                     const bool allowed = httpStatus == 200;
-                    const QJsonObject response = allowed
+                    QJsonObject response = allowed
                         ? QJsonObject {
                             {"id", "test-channel"},
                             {"type", "O"},
@@ -75,8 +77,21 @@ public:
                             {"purpose", returnedPurpose}
                         }
                         : QJsonObject{{"message", "Permission denied"}};
-                    const QByteArray body =
-                        QJsonDocument(response).toJson(QJsonDocument::Compact);
+                    if (allowed && requestMethod == "POST" && requestPath.endsWith("/channels")) {
+                        response.insert(QStringLiteral("id"), QStringLiteral("created-channel"));
+                        response.insert(QStringLiteral("team_id"), requestBody.value(QStringLiteral("team_id")));
+                        response.insert(QStringLiteral("type"), requestBody.value(QStringLiteral("type")));
+                        response.insert(QStringLiteral("name"), requestBody.value(QStringLiteral("name")));
+                    }
+                    QJsonDocument responseDocument(response);
+                    if (allowed && requestPath.endsWith("/roles/names")) {
+                        responseDocument = QJsonDocument(QJsonArray{QJsonObject{
+                            {"name", "custom_role"}, {"permissions", rolePermissions}}});
+                    } else if (allowed && requestPath.contains("/members/")) {
+                        responseDocument = QJsonDocument(QJsonObject{
+                            {"user_id", "user"}, {"roles", "custom_role"}});
+                    }
+                    const QByteArray body = responseDocument.toJson(QJsonDocument::Compact);
                     const QByteArray wire =
                         QByteArrayLiteral("HTTP/1.1 ")
                         + (allowed ? QByteArrayLiteral("200 OK")
@@ -121,6 +136,41 @@ class ChannelTopicTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void createChannelWithTopicAndPurpose()
+    {
+        FakeChannelServer server;
+        QVERIFY(prepare(server));
+        server.returnedHeader = QStringLiteral("Initial **topic**");
+        server.returnedName = QStringLiteral("Channel A");
+        server.returnedPurpose = QStringLiteral("Planning");
+        Backend backend;
+        backend.networkSession().setHost(
+            QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        auto* existing = makeChannel(backend);
+        QVERIFY(existing && existing->team);
+        int failures = 0;
+        BackendChannel* created = nullptr;
+        backend.createChannel(*existing->team, QStringLiteral("channel-a"),
+            server.returnedName, server.returnedPurpose, true,
+            [&](BackendChannel& channel) { created = &channel; },
+            [&](const QString&) { ++failures; }, server.returnedHeader);
+        QTRY_VERIFY(created);
+        QCOMPARE(failures, 0);
+        QCOMPARE(server.requests, 1);
+        QCOMPARE(server.requestMethod, QByteArrayLiteral("POST"));
+        QVERIFY(server.requestPath.endsWith(QByteArrayLiteral("/channels")));
+        QCOMPARE(server.requestBody.value(QStringLiteral("header")).toString(), server.returnedHeader);
+        QCOMPARE(server.requestBody.value(QStringLiteral("purpose")).toString(), server.returnedPurpose);
+        QCOMPARE(server.requestBody.value(QStringLiteral("type")).toString(), QStringLiteral("P"));
+        QCOMPARE(created->header, server.returnedHeader);
+        QCOMPARE(created->purpose, server.returnedPurpose);
+        backend.createChannel(*existing->team, QStringLiteral("channel-b"),
+            QStringLiteral("Channel B"), QString(), false, {},
+            [&](const QString&) { ++failures; }, QString(1025, QLatin1Char('x')));
+        QCOMPARE(failures, 1);
+        QCOMPARE(server.requests, 1);
+    }
+
     void patchOnlyHeaderAndUpdateCanonicalChannel()
     {
         FakeChannelServer server;
@@ -154,6 +204,33 @@ private slots:
         QCOMPARE(channel->purpose, QStringLiteral("Planning"));
         QCOMPARE(channel->display_name, QStringLiteral("Engineering"));
         QCOMPARE(changed.count(), 1);
+    }
+
+    void propertiesPermissionUsesEffectiveRole()
+    {
+        FakeChannelServer server;
+        QVERIFY(prepare(server));
+        Backend backend;
+        backend.networkSession().setHost(
+            QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        auto* channel = makeChannel(backend);
+        QVERIFY(channel);
+        int responses = 0;
+        bool allowed = false;
+        const auto completed = [&](bool result) { allowed = result; ++responses; };
+
+        server.rolePermissions = QJsonArray{QStringLiteral("manage_public_channel_properties")};
+        backend.canEditChannelProperties(*channel, completed);
+        QTRY_COMPARE(responses, 1);
+        QVERIFY(allowed);
+        QCOMPARE(server.requests, 3);
+
+        server.rolePermissions = QJsonArray{QStringLiteral("manage_private_channel_properties"),
+            QStringLiteral("manage_public_channel_members")};
+        backend.canEditChannelProperties(*channel, completed);
+        QTRY_COMPARE(responses, 2);
+        QVERIFY(!allowed);
+        QCOMPARE(server.requests, 6);
     }
 
     void propertiesPatchPreservesUneditedTopic()

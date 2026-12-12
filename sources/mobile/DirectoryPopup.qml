@@ -13,12 +13,7 @@ Popup {
         dismiss: function() {
             if (popup.directory.mutating)
                 return
-            if (popup.creating) {
-                if (!popup.directory.busy)
-                    popup.creating = false
-            } else {
-                popup.close()
-            }
+            popup.backOrClose()
         }
     }
     required property var controller
@@ -30,12 +25,27 @@ Popup {
     focus: true
     padding: 10
     property var teams: []
-    property bool creating: false
+    property var pendingCreation: null
+    signal creationRequested(string account, string team)
     signal addMembersRequested()
     signal profileRequested(string userId)
+    function backOrClose() {
+        if (!directory.mutating) close()
+    }
+    function beginCreation() {
+        pendingCreation = {account: directory.accountId, team: directory.teamId}
+        close()
+    }
+    function selectTeam(index) {
+        const item = teams[index]
+        if (!item) return
+        search.text = ""
+        controller.openPublicDirectory(item.account, item.team)
+    }
     function chooseTeam() {
         teams = controller.directoryTeams()
         search.text = ""
+        if (teams.length === 1) selectTeam(0)
         open()
     }
     function showMembers() {
@@ -50,7 +60,15 @@ Popup {
         if (controller.openSidebarMembers(account, team, channel))
             open()
     }
-    onClosed: { directory.clear(); teams = []; search.text = ""; creating = false }
+    closePolicy: directory.mutating ? Popup.NoAutoClose : Popup.CloseOnPressOutside
+    onClosed: {
+        const target = pendingCreation
+        pendingCreation = null
+        directory.clear()
+        teams = []
+        search.text = ""
+        if (target) Qt.callLater(function() { popup.creationRequested(target.account, target.team) })
+    }
     Connections {
         target: popup.directory
         function onChannelSelected(account, channel) { popup.close() }
@@ -69,22 +87,26 @@ Popup {
         BackComboBox {
             id: team
             Layout.fillWidth: true
-            visible: popup.teams.length > 0 && !popup.creating
+            objectName: "directoryTeamPicker"
+            visible: popup.teams.length > 1
             enabled: !popup.directory.mutating
             model: popup.teams
             textRole: "label"
-            onActivated: function(index) {
-                search.text = ""
-                const item = popup.teams[index]
-                popup.controller.openPublicDirectory(item.account, item.team)
-            }
+            onActivated: function(index) { popup.selectTeam(index) }
             onModelChanged: if (popup.teams.length) currentIndex = -1
             displayText: currentIndex < 0 ? qsTr("Choose team") : currentText
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: popup.directory.mode === 0 && !popup.teams.length
+            text: qsTr("No connected teams available.")
+            color: MobileTheme.secondaryText
+            wrapMode: Text.WordWrap
         }
         TextField {
             id: search
             Layout.fillWidth: true
-            visible: !popup.creating
+
             enabled: popup.directory.mode !== 0 && !popup.directory.mutating
             placeholderText: qsTr("Search")
             onTextEdited: popup.directory.search(text)
@@ -97,39 +119,9 @@ Popup {
             wrapMode: Text.Wrap
             color: MobileTheme.secondaryText
         }
-        ColumnLayout {
-            visible: popup.creating
-            Layout.fillWidth: true
-            TextField {
-                id: displayName
-                Layout.fillWidth: true
-                placeholderText: qsTr("Display name")
-                onTextEdited: if (!urlName.edited) urlName.text = popup.directory.generateName(text)
-            }
-            TextField {
-                id: urlName
-                property bool edited: false
-                Layout.fillWidth: true
-                placeholderText: qsTr("URL name")
-                onTextEdited: edited = true
-            }
-            TextArea {
-                id: purpose
-                Layout.fillWidth: true
-                placeholderText: qsTr("Purpose")
-                wrapMode: Text.Wrap
-            }
-            CheckBox { id: privateChannel; text: qsTr("Private channel") }
-            Button {
-                text: qsTr("Create")
-                enabled: !popup.directory.busy && displayName.text.trim().length > 0 && popup.directory.validName(urlName.text)
-                onClicked: popup.directory.createChannel(displayName.text, urlName.text, purpose.text, privateChannel.checked)
-            }
-            Item { Layout.fillHeight: true }
-        }
         QuickLongList {
             id: list
-            visible: !popup.creating
+
             Layout.fillWidth: true
             Layout.fillHeight: true
             listModel: popup.directory
@@ -194,7 +186,11 @@ Popup {
         }
         RowLayout {
             Layout.fillWidth: true
-            Button { text: popup.creating ? qsTr("Back") : qsTr("Close"); onClicked: { if (popup.creating && !popup.directory.busy) popup.creating = false; else popup.close() } }
+            Button {
+                text: qsTr("Close")
+                enabled: !popup.directory.mutating
+                onClicked: popup.backOrClose()
+            }
             Item { Layout.fillWidth: true }
             Button {
                 visible: popup.directory.mode === 2 && popup.directory.canAddMembers
@@ -202,13 +198,13 @@ Popup {
                 onClicked: popup.addMembersRequested()
             }
             Button {
-                visible: popup.directory.mode === 1 && !popup.creating
+                visible: popup.directory.mode === 1
                 enabled: !popup.directory.busy
                 text: qsTr("New channel")
-                onClicked: { displayName.clear(); urlName.clear(); urlName.edited = false; purpose.clear(); privateChannel.checked = false; popup.creating = true }
+                onClicked: popup.beginCreation()
             }
             Button {
-                visible: !popup.creating
+
                 text: qsTr("Retry")
                 enabled: popup.directory.mode !== 0 && !popup.directory.busy
                 onClicked: popup.directory.retry()

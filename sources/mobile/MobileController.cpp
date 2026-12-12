@@ -13,6 +13,7 @@
 #include <QUuid>
 #include <QSet>
 #include <algorithm>
+#include <utility>
 
 #include "backend/AccountManager.h"
 #include "backend/AttachmentService.h"
@@ -351,6 +352,12 @@ QString MobileController::channelProfileId() const
         ? _channel->name : QString();
 }
 
+bool MobileController::personalConversation() const
+{
+    return _account && _channel && _rootId.isEmpty() && _account->storage()->loginUser
+        && _account->storage()->getDirectChannelByUserId(_account->storage()->loginUser->id) == _channel.data();
+}
+
 bool MobileController::channelMuted() const
 {
     return _account && _channel && _account->conversations().isChannelMuted(*_channel);
@@ -379,10 +386,36 @@ QVariantMap MobileController::channelDetails() const
     return {{"context", postActionContext()}, {"title", channelTitle()},
         {"account", accountId()}, {"team", _channel->team ? _channel->team->id : QString()}, {"channel", channelId()},
         {"displayName", _channel->display_name}, {"topic", _channel->header}, {"purpose", _channel->purpose},
+        {"teamChannel", teamChannel},
         {"canEdit", canSend() && teamChannel && _rootId.isEmpty()}, {"canLeave", canSend() && teamChannel && _rootId.isEmpty()},
         {"canFavorite", canSend() && !team.isEmpty() && _rootId.isEmpty()},
         {"canConvert", canSend() && _rootId.isEmpty() && _channel->type == BackendChannel::groupChannel},
         {"favorite", !team.isEmpty() && _account->conversations().isChannelFavorite(*_channel, team)}};
+}
+
+void MobileController::requestChannelPropertiesPermission(const QString& account, const QString& team,
+                                                          const QString& channel, const QString& request)
+{
+    const auto details = sidebarConversationState(account, team, channel);
+    auto* owner = _sidebar.account(account);
+    if (!owner || !details.value("canEdit").toBool()) {
+        emit channelPropertiesPermissionReceived(account, channel, request, false);
+        return;
+    }
+    auto* target = owner->storage()->getChannelById(channel);
+    auto* session = owner->backend();
+    const QPointer<MobileController> guard(this);
+    const QPointer<Account> accountGuard(owner);
+    const QPointer<Backend> sessionGuard(session);
+    const auto view = _manager.activeViewId();
+    session->canEditChannelProperties(*target,
+        [guard, accountGuard, sessionGuard, view, account, team, channel, request](bool allowed) {
+            if (!guard || !guard->sidebarRequestCurrent(accountGuard.data(), sessionGuard.data(), view))
+                return;
+            const auto current = guard->sidebarConversationState(account, team, channel);
+            emit guard->channelPropertiesPermissionReceived(account, channel, request,
+                allowed && current.value("canEdit").toBool());
+        });
 }
 
 void MobileController::saveChannelProperties(const QString& account, const QString& team, const QString& channel,
@@ -551,8 +584,10 @@ void MobileController::copyChannelLink()
 
 void MobileController::searchConversation()
 {
-    if (_channel && _account)
+    if (_channel && _account) {
         openCollectionWithTerms(MobileCollectionModel::Search, ConversationReference::searchTerms(*_channel));
+        emit scopedSearchInputRequested();
+    }
 }
 
 QVariantMap MobileController::conversationMenuState() const
@@ -1979,6 +2014,18 @@ void MobileController::openPublicDirectory(const QString& account, const QString
         _directory.clear();
 }
 
+bool MobileController::openChannelCreation(const QString& account, const QString& team)
+{
+    auto* owner = _visibleAccountIds.contains(account) ? _manager.account(account) : nullptr;
+    if (!owner || !owner->backend() || _manager.isRetiring(owner->backend()))
+        return false;
+    auto* target = owner->storage()->getTeamById(team);
+    if (!target || target->delete_at)
+        return false;
+    _directory.openCreation(*owner, *target);
+    return _directory.mode() == MobileDirectoryModel::Creation;
+}
+
 QVariantList MobileController::pickerAccounts() const
 {
     QVariantList rows;
@@ -2046,6 +2093,7 @@ bool MobileController::searchSidebarConversation(const QString& account, const Q
     if (!bindVisibleAccount(account))
         return false;
     openCollectionWithTerms(MobileCollectionModel::Search, terms, scope);
+    emit scopedSearchInputRequested();
     return true;
 }
 
@@ -2218,6 +2266,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
 void MobileController::checkpointForSuspend()
 {
     _applicationActive = false;
+    _collection.cancelDraftRemovals();
     ++_serverActionEpoch;
     _interactiveDialog.clear();
     clearConversationNotice();
@@ -2441,6 +2490,7 @@ void MobileController::closeChannel(bool flush)
     if (_importThread)
         _importThread->requestInterruption();
     _quoteModel.clear();
+    clearPostEdit();
     _draftSession.clear();
     _scheduledEdit = {};
     _scheduledEditText.clear();
@@ -2685,7 +2735,7 @@ bool MobileController::setComposerPriority(const QString& context, const QString
                                             bool requestedAck, bool persistentNotifications)
 {
     if (!canSend() || !_rootId.isEmpty() || context != composerContext()
-        || !_scheduledEdit.isEmpty() || voiceBusy() || scheduling() || importingFiles() || !PostPriority::valid(priority))
+        || !_editPostId.isEmpty() || !_scheduledEdit.isEmpty() || voiceBusy() || scheduling() || importingFiles() || !PostPriority::valid(priority))
         return false;
     const PostPriority next{priority, !priority.isEmpty() && requestedAck,
                             priority == QLatin1String("urgent") && persistentNotifications};
@@ -2715,7 +2765,7 @@ QVariantMap MobileController::composerDraft() const
                 {QStringLiteral("scheduledTime"), time},
                 {QStringLiteral("scheduledHasFiles"), !_scheduledEdit.value(QStringLiteral("file_ids")).toArray().isEmpty()}};
     }
-    const auto entry = _draftSession.snapshot();
+    const auto entry = composerEntry();
     const auto* quoted = _quoteModel.post();
     const bool hasBody = quoted && quoted->id == entry.replyToPostId && !quoted->isDeleted;
     QVariantList inlineImages;
@@ -2728,7 +2778,9 @@ QVariantMap MobileController::composerDraft() const
             {QStringLiteral("quote"), entry.replyToPostId},
             {QStringLiteral("quoteAuthor"), hasBody ? quoted->getDisplayAuthorName() : QString()},
             {QStringLiteral("quoteText"), hasBody ? QuotedReplyFormat::stripFallback(quoted->message) : QString()},
-            {QStringLiteral("recovered"), entry.isRecovered()}};
+            {QStringLiteral("recovered"), entry.isRecovered()},
+            {QStringLiteral("editPost"), _editPostId},
+            {QStringLiteral("editExistingFiles"), int(_editOriginalFiles.size())}};
 }
 
 void MobileController::refreshComposerQuote()
@@ -2749,7 +2801,8 @@ void MobileController::activateRecoveredDraft(const QString& key)
 
 void MobileController::finishRecoveredDraft(const QString& context)
 {
-    if (context != composerContext() || !_draftSession.recovered())
+    if (context != composerContext() || !_editPostId.isEmpty() || !_scheduledEdit.isEmpty()
+        || !_draftSession.recovered())
         return;
     _draftSession.selectOrdinary();
     resetComposerInteraction();
@@ -2769,8 +2822,21 @@ void MobileController::resetComposerInteraction()
     emit draftChanged();
 }
 
+DraftEntry MobileController::composerEntry() const
+{
+    return _editPostId.isEmpty() ? _draftSession.snapshot() : _editDraft;
+}
+
 bool MobileController::updateComposerDraft(const DraftEntry& entry)
 {
+    if (!_editPostId.isEmpty()) {
+        if (entry.channelId != _editDraft.channelId || entry.rootId != _editDraft.rootId
+            || !entry.replyToPostId.isEmpty() || entry.isRecovered() || scheduling())
+            return false;
+        _editDraft = entry;
+        emit draftChanged();
+        return true;
+    }
     if (!_scheduledEdit.isEmpty() || !_draftSession.matches(entry))
         return false;
     const auto context = composerContext();
@@ -2805,7 +2871,7 @@ QString MobileController::voiceElapsed() const
 
 void MobileController::startVoice(const QString& context)
 {
-    if (!canSend() || context != composerContext() || voiceBusy() || _importThread || !_scheduledEdit.isEmpty())
+    if (!canSend() || context != composerContext() || voiceBusy() || _importThread || !_editPostId.isEmpty() || !_scheduledEdit.isEmpty())
         return;
     const auto draft = _draftSession.snapshot();
     if (!VoiceRecordingPolicy::canOfferMicrophone(!draft.message.trimmed().isEmpty(),
@@ -3037,7 +3103,7 @@ void MobileController::saveDraft(const QString& message, const QString& context)
         _scheduledEditText = message;
         return;
     }
-    auto entry = _draftSession.snapshot();
+    auto entry = composerEntry();
     entry.message = message;
     updateComposerDraft(entry);
 }
@@ -3049,8 +3115,8 @@ bool MobileController::attachOversizedPaste(const QString& existing, const QStri
         || !_scheduledEdit.isEmpty() || scheduling() || pasted.isEmpty()
         || !PostLengthPolicy::pasteExceedsLimit(existing, selected, pasted, _account->conversations().maxPostSize()))
         return false;
-    auto entry = _draftSession.snapshot();
-    if (entry.attachmentPaths.size() >= PostLengthPolicy::MaxAttachments) {
+    auto entry = composerEntry();
+    if (entry.attachmentPaths.size() + _editOriginalFiles.size() >= PostLengthPolicy::MaxAttachments) {
         setStatus(tr("Cannot attach pasted text: attachment limit reached."));
         return false;
     }
@@ -3112,6 +3178,11 @@ bool MobileController::addDraftFiles(const QList<QUrl>& urls, const QString& con
         }
     }
     sources.removeDuplicates();
+    if (sources.size() + composerEntry().attachmentPaths.size() + _editOriginalFiles.size()
+        > PostLengthPolicy::MaxAttachments) {
+        setStatus(tr("Attachment limit reached."));
+        return false;
+    }
     struct ImportResult {
         QStringList paths;
         QString error;
@@ -3151,7 +3222,13 @@ bool MobileController::addDraftFiles(const QList<QUrl>& urls, const QString& con
             } else {
                 // Merge into the original draft and transfer ownership once.
                 // The result destructor removes only unclaimed imports.
-                auto entry = _draftSession.snapshot();
+                auto entry = composerEntry();
+                if (entry.attachmentPaths.size() + result->paths.size() + _editOriginalFiles.size()
+                    > PostLengthPolicy::MaxAttachments) {
+                    setStatus(tr("Attachment limit reached."));
+                    if (guard) emit importingFilesChanged();
+                    return;
+                }
                 entry.attachmentPaths.append(result->paths);
                 if (updateComposerDraft(entry)) {
                     result->paths.clear();
@@ -3172,7 +3249,7 @@ bool MobileController::addDraftFiles(const QList<QUrl>& urls, const QString& con
 QUrl MobileController::draftImageSource(int index, const QString& path, const QString& context) const
 {
     if (!_channel || context != composerContext()) return {};
-    const auto entry = _draftSession.snapshot();
+    const auto entry = composerEntry();
     if (index < 0 || index >= entry.attachmentPaths.size() || entry.attachmentPaths.at(index) != path
         || !isInlineImagePath(path))
         return {};
@@ -3187,7 +3264,7 @@ QVariantMap MobileController::makeInlineAttachment(const QString& text, int star
         return {};
     // The current draft owns the attachment order. Never accept an arbitrary
     // file path from the editor, or an old ordinal after removal/reordering.
-    const auto entry = _draftSession.snapshot();
+    const auto entry = composerEntry();
     if (entry.message != text || index < 0 || index >= entry.attachmentPaths.size()
         || entry.attachmentPaths.at(index) != path || !isInlineImagePath(path))
         return {};
@@ -3206,17 +3283,23 @@ void MobileController::removeDraftFile(int index, const QString& path, const QSt
 {
     if (context != composerContext() || !_channel || scheduling())
         return;
-    auto entry = _draftSession.snapshot();
+    auto entry = composerEntry();
     if (index < 0 || index >= entry.attachmentPaths.size() || entry.attachmentPaths.at(index) != path)
         return;
     entry.message = LocalAttachmentMarkdown::removeAttachmentAt(entry.message, index);
     entry.attachmentPaths.removeAt(index);
+    if (!_editPostId.isEmpty()) {
+        const auto uploadId = _editUploadIds.take(path);
+        if (_editUploadSession && !uploadId.isEmpty())
+            _editUploadSession->attachmentUploads().release(uploadId);
+        AttachmentUploadService::removeManagedLocalFile(path);
+    }
     updateComposerDraft(entry);
 }
 
 void MobileController::clearDraftQuote(const QString& context)
 {
-    if (context != composerContext() || !_channel || scheduling())
+    if (context != composerContext() || !_channel || scheduling() || !_editPostId.isEmpty())
         return;
     auto entry = _draftSession.snapshot();
     entry.replyToPostId.clear();
@@ -3248,7 +3331,7 @@ void MobileController::openConversationScheduled()
 
 bool MobileController::editScheduledMessage(const QString& id)
 {
-    if (!_account || !_collection.scheduledOpen() || _collection.scheduledBusy() || !scheduledPostsAvailable())
+    if (!_editPostId.isEmpty() || !_account || !_collection.scheduledOpen() || _collection.scheduledBusy() || !scheduledPostsAvailable())
         return false;
     const auto post = QJsonObject::fromVariantMap(_collection.scheduledEntry(id));
     const auto channel = post.value(QStringLiteral("channel_id")).toString();
@@ -3323,6 +3406,8 @@ bool MobileController::scheduling() const
 
 bool MobileController::scheduleMessage(const QString& message, const QString& context, const QString& choice)
 {
+    if (!_editPostId.isEmpty())
+        return false;
     const auto when = PostTimeChoice::resolve(choice);
     if (!_scheduledEdit.isEmpty())
         return when.isValid() && submitScheduledEdit(message, context, when.toMSecsSinceEpoch(), false);
@@ -3376,8 +3461,159 @@ bool MobileController::scheduleMessage(const QString& message, const QString& co
     return admitted;
 }
 
+bool MobileController::beginPostEdit(const BackendPost& post)
+{
+    if (!canSend() || !post.isOwnPost() || !_editPostId.isEmpty()
+        || !_scheduledEdit.isEmpty() || scheduling() || voiceBusy() || importingFiles())
+        return false;
+    const auto editorText = QuotedReplyFormat::stripFallback(post.message);
+    const auto snapshot = PostCreateService::captureEdit(post, editorText);
+    _editLease = _account->posts().leasePost(post);
+    if (!_editLease)
+        return false;
+    _editPostId = post.id;
+    _editOriginalMessage = post.message;
+    _editOriginalFiles = snapshot.fileIds;
+    _editDraft = {};
+    _editDraft.channelId = channelId();
+    _editDraft.rootId = _rootId;
+    _editDraft.message = editorText;
+    ++_composerRevision;
+    if (_autocomplete) _autocomplete->clear();
+    setStatus({});
+    emit draftChanged();
+    return true;
+}
+
+bool MobileController::editTargetUnchanged() const
+{
+    if (!_channel || _editPostId.isEmpty())
+        return false;
+    const auto* post = _channel->postIdToPost.value(_editPostId, nullptr);
+    return post && !post->isDeleted && post->isOwnPost()
+        && (_rootId.isEmpty() ? post->root_id.isEmpty()
+                              : (post->id == _rootId || post->root_id == _rootId))
+        && post->channel_id == channelId() && post->message == _editOriginalMessage
+        && PostCreateService::captureEdit(*post, {}).fileIds == _editOriginalFiles;
+}
+
+void MobileController::clearPostEdit()
+{
+    if (_editPostId.isEmpty())
+        return;
+    _editPostId.clear();
+    _editOriginalMessage.clear();
+    _editOriginalFiles.clear();
+    if (_editUploadSession)
+        for (const auto& id : std::as_const(_editUploadIds))
+            _editUploadSession->attachmentUploads().release(id);
+    _editUploadSession.clear();
+    _editUploadIds.clear();
+    for (const auto& path : std::as_const(_editDraft.attachmentPaths))
+        AttachmentUploadService::removeManagedLocalFile(path);
+    _editDraft = {};
+    _editLease.reset();
+}
+
+bool MobileController::cancelPostEdit()
+{
+    if (_editPostId.isEmpty() || scheduling())
+        return false;
+    if (_importThread) _importThread->requestInterruption();
+    clearPostEdit();
+    ++_composerRevision;
+    if (_autocomplete) _autocomplete->clear();
+    setStatus({});
+    emit draftChanged();
+    return true;
+}
+
+bool MobileController::submitPostEdit(const QString& message, const QString& context)
+{
+    if (!canSend() || _editPostId.isEmpty() || context != composerContext()
+        || scheduling() || importingFiles() || voiceBusy())
+        return false;
+    _editDraft.message = message;
+    if (!editTargetUnchanged()) {
+        setStatus(tr("The original message changed or is no longer available. Cancel editing and reopen it."));
+        return false;
+    }
+    if (message.trimmed().isEmpty() && _editOriginalFiles.isEmpty() && _editDraft.attachmentPaths.isEmpty())
+        return false;
+    const auto* post = _channel->postIdToPost.value(_editPostId);
+    auto request = PostCreateService::captureEdit(*post, message);
+    if (LocalAttachmentMarkdown::imageReferences(request.wireMessage).isEmpty()
+        && !validateComposerLength(request.wireMessage))
+        return false;
+    if (request.fileIds.size() + _editDraft.attachmentPaths.size() > PostLengthPolicy::MaxAttachments) {
+        setStatus(tr("Attachment limit reached."));
+        return false;
+    }
+
+    const QPointer<Backend> origin(_account->backend());
+    const QPointer<MobileController> guard(this);
+    _editUploadSession = origin;
+    QList<PendingAttachment> attachments;
+    for (const auto& path : std::as_const(_editDraft.attachmentPaths)) {
+        auto& id = _editUploadIds[path];
+        if (id.isEmpty()) id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        attachments.append({id, path, {}});
+    }
+    _schedulingContext = context;
+    emit schedulingChanged();
+    if (!guard || !origin || context != composerContext() || _account->backend() != origin)
+        return false;
+    const auto current = [guard, origin, context] {
+        return guard && origin && guard->_account && guard->_account->backend() == origin
+            && guard->composerContext() == context && guard->_schedulingContext == context;
+    };
+    const auto done = [guard, current](bool success, const QString& error) {
+        if (!current()) return;
+        guard->_schedulingContext.clear();
+        if (success) {
+            guard->clearPostEdit();
+            ++guard->_composerRevision;
+            if (guard->_autocomplete) guard->_autocomplete->clear();
+        }
+        const auto destination = guard->composerContext();
+        emit guard->schedulingChanged();
+        if (!guard || guard->composerContext() != destination) return;
+        guard->setStatus(success ? QString() : error);
+        if (guard && guard->composerContext() == destination)
+            emit guard->draftChanged();
+    };
+    auto deliver = [guard, origin, current, done, request = std::move(request)]
+        (QList<PendingAttachment> resolved, QString error) mutable {
+        if (!current()) return;
+        if (error.isEmpty() && !guard->editTargetUnchanged())
+            error = guard->tr("The original message changed during editing.");
+        QList<QString> ids;
+        if (error.isEmpty()) {
+            for (const auto& attachment : resolved)
+                ids.append(attachment.fileId);
+            request.appendFiles(ids, error);
+        }
+        if (error.isEmpty())
+            error = PostLengthPolicy::deliveryError(request.wireMessage, origin->getStorage().maxPostSize());
+        if (!error.isEmpty()) {
+            done(false, error);
+            return;
+        }
+        origin->postCreator().editPost(request, [done, guard](BackendPost* edited) {
+            if (guard) done(edited != nullptr, guard->tr("Edit failed. Your text is retained."));
+        });
+    };
+    if (attachments.isEmpty())
+        deliver({}, {});
+    else
+        origin->attachmentUploads().resolveBatch(*_channel, attachments, *this, deliver);
+    return true;
+}
+
 bool MobileController::send(const QString& message, const QString& context)
 {
+    if (!_editPostId.isEmpty())
+        return submitPostEdit(message, context);
     if (!_scheduledEdit.isEmpty())
         return submitScheduledEdit(message, context, qint64(_scheduledEdit.value(QStringLiteral("scheduled_at")).toDouble()), false);
     if (!canSend() || scheduling() || _importThread || voiceBusy() || context != composerContext())
@@ -3435,7 +3671,7 @@ QString MobileController::typingText() const
 
 void MobileController::publishTyping()
 {
-    if (_applicationActive && canSend() && _scheduledEdit.isEmpty())
+    if (_applicationActive && canSend() && _editPostId.isEmpty() && _scheduledEdit.isEmpty())
         _account->backend()->publishUserTyping(channelId(), _rootId, _channel->member_count);
 }
 
@@ -3790,7 +4026,8 @@ void MobileController::createPoll(const QString& context, const QString& request
     const QStringList& options, bool anonymous, bool anonymousCreator, bool progress,
     bool allowAdd, int maxVotes)
 {
-    if (!canSend() || context != composerContext() || _importThread || voiceBusy()) {
+    if (!canSend() || context != composerContext() || _importThread || voiceBusy()
+        || !_editPostId.isEmpty() || !_scheduledEdit.isEmpty()) {
         emit pollCreationFinished(context, request, false, tr("Conversation is no longer available."));
         return;
     }
@@ -3860,6 +4097,14 @@ void MobileController::bindServerUi()
         }, Qt::QueuedConnection);
     }
     if (!_scheduledEdit.isEmpty()) cancelScheduledEdit();
+    // A reconnect can invalidate upload records, but not the editor input.
+    if (_editUploadSession != session) {
+        if (_editUploadSession)
+            for (const auto& id : std::as_const(_editUploadIds))
+                _editUploadSession->attachmentUploads().release(id);
+        _editUploadIds.clear();
+        _editUploadSession.clear();
+    }
     emit scheduledCountChanged();
     ++_mentionRevision;
     emit mentionsChanged();
@@ -3923,8 +4168,9 @@ const BackendPost* MobileController::actionablePost(const QString& key) const
     if (index < 0 || !source->isAuthoritativeRow(index) || !source->isAvailable(index))
         return nullptr;
     const auto* post = source->postAt(index);
-    if (!post || post->id != key || post->channel_id != channelId()
-        || post->isDeleted || post->hidden)
+    // hidden is a main-channel topology flag, not an action restriction.
+    // Replies are actionable in their own thread and never in another one.
+    if (!post || post->id != key || post->channel_id != channelId() || post->isDeleted)
         return nullptr;
     if (_rootId.isEmpty() ? !post->root_id.isEmpty()
                          : (post->id != _rootId && post->root_id != _rootId))
@@ -3941,6 +4187,9 @@ QVariantMap MobileController::postActionDetails(const QString& key) const
     return {{QStringLiteral("context"), postActionContext()},
             {QStringLiteral("online"), online},
             {QStringLiteral("own"), post->isOwnPost()},
+            {QStringLiteral("quote"), _editPostId.isEmpty() && _scheduledEdit.isEmpty()},
+            {QStringLiteral("edit"), online && post->isOwnPost() && _editPostId.isEmpty()
+                && _scheduledEdit.isEmpty() && !scheduling() && !voiceBusy() && !importingFiles()},
             {QStringLiteral("reminder"), online && QVersionNumber::fromString(_account->backend()->serverVersion()) >= QVersionNumber(7, 2)},
             {QStringLiteral("message"), QuotedReplyFormat::stripFallback(post->message)},
             {QStringLiteral("saved"), online && _account->backend()->isPostFlagged(key)},
@@ -3965,11 +4214,10 @@ bool MobileController::performPostAction(const QString& key, const QString& cont
         return true;
     }
     if (action == QLatin1String("quote")) {
-        if (!_scheduledEdit.isEmpty()) return false;
+        if (!_scheduledEdit.isEmpty() || !_editPostId.isEmpty()) return false;
         auto entry = _draftSession.snapshot();
         entry.replyToPostId = key;
-        updateComposerDraft(entry);
-        return true;
+        return updateComposerDraft(entry);
     }
     if (!canSend())
         return false;
@@ -4002,20 +4250,8 @@ bool MobileController::performPostAction(const QString& key, const QString& cont
         backend->setPostPinned(key, channelId(), !post->is_pinned);
     } else if (action == QLatin1String("delete") && post->isOwnPost()) {
         backend->deletePost(key);
-    } else if (action == QLatin1String("edit") && post->isOwnPost() && !value.trimmed().isEmpty()) {
-        const auto request = PostCreateService::captureEdit(*post, value);
-        const auto error = PostLengthPolicy::deliveryError(request.wireMessage, _account->conversations().maxPostSize());
-        if (!error.isEmpty()) {
-            setStatus(error);
-            return false;
-        }
-        const QPointer<MobileController> guard(this);
-        const QPointer<Backend> session(backend);
-        backend->postCreator().editPost(request,
-            [guard, session, key, context](BackendPost* result) {
-                if (guard && guard->conversationRequestCurrent(session.data(), context))
-                    emit guard->postEditFinished(key, context, result != nullptr);
-            });
+    } else if (action == QLatin1String("edit")) {
+        return beginPostEdit(*post);
     } else if (action == QLatin1String("unread")) {
         // Install the visibility gate before the REST/WS response can arrive.
         resetReadCheckpoint();

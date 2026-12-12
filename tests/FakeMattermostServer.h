@@ -66,7 +66,10 @@ public:
                     const bool profileBatch = typingProfileFixture && requestLine.startsWith("POST /api/v4/users/ids ");
                     const bool dialogSubmit = dialogSubmitFixture
                         && requestLine.startsWith("POST /api/v4/actions/dialogs/submit ");
-                    if (requestLine.startsWith("POST /api/v4/posts ") || requestLine.startsWith("POST /api/v4/files ") || categoryOrderWrite
+                    const bool draftWrite = draftFixture && requestLine.startsWith("POST /api/v4/drafts ");
+                    const bool postPatch = requestLine.startsWith("PUT /api/v4/posts/")
+                        && requestLine.endsWith("/patch HTTP/1.1");
+                    if (draftWrite || postPatch || requestLine.startsWith("POST /api/v4/posts ") || requestLine.startsWith("POST /api/v4/files ") || categoryOrderWrite
                         || directPreferenceWrite || preferenceDelete || categoryWrite || groupMutation || dialogSubmit || reminderWrite || scheduleWrite || scheduleUpdate || receiptWrite || profileBatch) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
                         qint64 contentLength = 0;
@@ -248,6 +251,29 @@ public:
                             body = QByteArrayLiteral("proxy rejected upload");
                         } else {
                             body = QByteArrayLiteral(R"({"file_infos":[{"id":"uploaded-file"}]})");
+                        }
+                    } else if (draftWrite) {
+                        auto draft = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).object();
+                        draftWrites.append(draft);
+                        draft.insert("update_at", double(QDateTime::currentMSecsSinceEpoch()));
+                        body = QJsonDocument(draft).toJson(QJsonDocument::Compact);
+                    } else if (draftFixture && requestLine.startsWith("GET /api/v4/users/me/teams/")
+                               && requestLine.contains("/drafts ")) {
+                        ++draftReads;
+                        if (rejectDraftList) {
+                            status = QByteArrayLiteral("404 Not Found");
+                            body = QByteArrayLiteral("{}");
+                        } else {
+                            body = QJsonDocument(remoteDraftRows).toJson(QJsonDocument::Compact);
+                        }
+                    } else if (postPatch) {
+                        postEdits.append(QJsonDocument::fromJson(
+                            incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).object());
+                        if (editedPostResponse.isEmpty()) {
+                            status = QByteArrayLiteral("400 Bad Request");
+                            body = QByteArrayLiteral(R"({"message":"fixture edit rejection"})");
+                        } else {
+                            body = QJsonDocument(editedPostResponse).toJson(QJsonDocument::Compact);
                         }
                     } else if (requestLine.startsWith("POST /api/v4/posts ")) {
                         postCreates.append(QJsonDocument::fromJson(
@@ -612,6 +638,13 @@ public:
     bool cachedPostMissing = false;
     QVector<QJsonObject> postCreates;
     QJsonObject createdPostResponse;
+    bool draftFixture = false;
+    bool rejectDraftList = false;
+    int draftReads = 0;
+    QJsonArray remoteDraftRows;
+    QVector<QJsonObject> draftWrites;
+    QVector<QJsonObject> postEdits;
+    QJsonObject editedPostResponse;
     bool holdIdentity = false;
     bool rejectIdentity = false;
     int transientIdentityResponses = 0;

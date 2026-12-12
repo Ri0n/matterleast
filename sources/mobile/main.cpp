@@ -144,14 +144,8 @@ protected:
             Qt::DirectConnection, Q_RETURN_ARG(QVariant, handled));
         if (!invoked)
             qWarning("Could not dispatch mobile Back navigation");
-#if defined(Q_OS_ANDROID) && QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
-        if (invoked && !handled.toBool() && key->key() == Qt::Key_Back) {
-            // Only a genuinely empty navigation stack permits the platform's
-            // moveTaskToBack. Older Qt may quit, so keep its root Back consumed.
-            key->ignore();
-            return false;
-        }
-#endif
+        // Root Android navigation explicitly backgrounds the task from
+        // handleBack(). Never forward an unmatched key release to Qt.
         return true;
     }
 

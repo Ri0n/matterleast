@@ -27,6 +27,7 @@ Popup {
     signal membersRequested(string account, string team, string channel)
     signal invitationsRequested()
     property string pendingAction: ""
+    property var pendingDetails: null
     signal profileRequested(string account, string user)
     property var teams: []
     property var categories: []
@@ -47,6 +48,7 @@ Popup {
         } else {
             anchorRect = Qt.rect(0, 0, 0, 0)
         }
+        pendingDetails = null
         target = row
         mode = ""
         request = ""
@@ -72,8 +74,9 @@ Popup {
             error = qsTr("Conversation is no longer available.")
             return
         }
+        pendingDetails = { account: String(details.account), team: String(details.team),
+            channel: String(details.channel), action: action || "" }
         close()
-        channelDetailsRequested(details, action || "")
     }
     function submit(action, value) {
         if (busy)
@@ -96,7 +99,10 @@ Popup {
     }
     Connections {
         target: popup.controller
-        function onAccountChanged() { if (popup.visible) popup.close() }
+        function onAccountChanged() {
+            popup.pendingDetails = null
+            if (popup.visible) popup.close()
+        }
         function onSidebarCategoryActionFinished(request, success, error) {
             if (!popup.visible || popup.request !== request)
                 return
@@ -112,7 +118,15 @@ Popup {
     onModeChanged: bodyScroll.contentY = 0
     onAboutToShow: bodyScroll.contentY = 0
     onAboutToHide: request = ""
-    onClosed: busy = false
+    onClosed: {
+        busy = false
+        const next = pendingDetails
+        pendingDetails = null
+        if (next) Qt.callLater(function() {
+            const details = controller.sidebarConversationState(next.account, next.team, next.channel)
+            if (details.teamChannel) channelDetailsRequested(details, next.action)
+        })
+    }
     width: Math.min(menuMode ? 312 : 360, parent.width - 16)
     height: Math.min(Math.max(0, parent.height - 16),
         heading.implicitHeight + body.implicitHeight
@@ -221,15 +235,9 @@ Popup {
                 ActionRow {
                     objectName: "sidebarChannelDetailsAction"
                     visible: popup.menuMode && !!popup.conversation.teamChannel
-                    text: qsTr("View channel details")
+                    text: qsTr("Channel properties…")
                     icon.source: "qrc:/sidebar-icons/menu-info.svg"
                     onClicked: popup.showChannelDetails("")
-                }
-                ActionRow {
-                    visible: popup.menuMode && !!popup.conversation.canEdit
-                    text: qsTr("Edit channel properties…")
-                    icon.source: "qrc:/sidebar-icons/edit.svg"
-                    onClicked: popup.showChannelDetails("properties")
                 }
                 ActionRow {
                     visible: popup.menuMode && !!popup.conversation.canEdit

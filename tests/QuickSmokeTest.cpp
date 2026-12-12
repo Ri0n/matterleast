@@ -983,11 +983,127 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            auto* detailsPage = window->findChild<QQuickItem*>(QStringLiteral("channelDetailsPage"));
+            auto* navigationStack = window->findChild<QQuickItem*>(QStringLiteral("mobileNavigationStack"));
+            auto* workspace = window->findChild<QQuickItem*>(QStringLiteral("mobileWorkspace"));
+            if (!detailsPage || !navigationStack || !workspace
+                || !QMetaObject::invokeMethod(window, "openChannelDetails",
+                    Q_ARG(QVariant, QVariant(sidebarDetails)), Q_ARG(QVariant, QVariant(QString())),
+                    Q_ARG(QVariant, QVariant(true)))
+                || !waitFor([&] { return detailsPage->property("pageActive").toBool()
+                    && detailsPage->isVisible() && !workspace->isVisible()
+                    && navigationStack->property("depth").toInt() == 2; })
+                || qAbs(detailsPage->height() - navigationStack->height()) > 1
+                || qAbs(detailsPage->width() - navigationStack->width()) > 1
+                || window->property("activeBackPopup").value<QObject*>()
+                || controller.channelId() != originalChannel) {
+                qWarning("Channel details smoke: full-screen page did not retain workspace");
+                app.exit(1);
+                return;
+            }
+            // The fixture is offline: verify read-only admission, then deliver
+            // a synthetic positive permission result for field geometry.
+            // The actual role lookup is covered by ChannelTopicTest.
+            auto* nameField = detailsPage->findChild<QQuickItem*>(QStringLiteral("channelDisplayNameField"));
+            auto* topicField = detailsPage->findChild<QQuickItem*>(QStringLiteral("channelTopicField"));
+            auto* purposeField = detailsPage->findChild<QQuickItem*>(QStringLiteral("channelPurposeField"));
+            auto* saveProperties = detailsPage->findChild<QQuickItem*>(QStringLiteral("saveChannelPropertiesButton"));
+            auto* propertiesScroll = detailsPage->findChild<QQuickItem*>(QStringLiteral("channelPropertiesScroll"));
+            if (!nameField || !topicField || !purposeField || !saveProperties || !propertiesScroll
+                || !nameField->isVisible() || !topicField->isVisible() || !purposeField->isVisible()
+                || !nameField->property("readOnly").toBool() || !topicField->property("readOnly").toBool()
+                || !purposeField->property("readOnly").toBool()
+                || detailsPage->property("editing").toBool()) {
+                qWarning("Channel details smoke: offline properties not available read-only");
+                app.exit(1);
+                return;
+            }
+            const auto originalDetailsHeight = detailsPage->property("height").toReal();
+            const QString permissionToken = QStringLiteral("smoke-permission");
+            detailsPage->setProperty("permissionRequest", permissionToken);
+            emit controller.channelPropertiesPermissionReceived(QStringLiteral("b"),
+                QStringLiteral("sidebar-smoke-channel"), QStringLiteral("stale-request"), true);
+            if (detailsPage->property("editing").toBool()) {
+                qWarning("Channel details smoke: accepted stale permission");
+                app.exit(1);
+                return;
+            }
+            emit controller.channelPropertiesPermissionReceived(QStringLiteral("b"),
+                QStringLiteral("sidebar-smoke-channel"), permissionToken, true);
+            if (!waitFor([&] { return detailsPage->property("editing").toBool()
+                    && !nameField->property("readOnly").toBool() && !topicField->property("readOnly").toBool()
+                    && !purposeField->property("readOnly").toBool(); })
+                || qAbs(detailsPage->property("height").toReal() - originalDetailsHeight) > 1) {
+                qWarning("Channel details smoke: granted permission did not enable fields");
+                app.exit(1);
+                return;
+            }
+            if (!nameField || !topicField || !purposeField || !saveProperties
+                || !waitFor([&] {
+                    return nameField->isVisible() && topicField->isVisible() && purposeField->isVisible()
+                        && topicField->height() >= 72 && purposeField->height() >= 56
+                        && qAbs(nameField->width() - topicField->width()) < 1
+                        && qAbs(topicField->width() - purposeField->width()) < 1
+                        && topicField->property("background").value<QObject*>()
+                        && purposeField->property("background").value<QObject*>()
+                        && saveProperties->isVisible();
+                })) {
+                qWarning("Channel details smoke: inconsistent input geometry or missing field background");
+                app.exit(1);
+                return;
+            }
+            if (saveProperties->isEnabled()) {
+                qWarning("Channel details smoke: unchanged properties should not be submitted");
+                app.exit(1);
+                return;
+            }
+            // Long wrapped text must scroll inside the page, not
+            // resize the navigation surface or starve the Quick event loop.
+            topicField->setProperty("text", QStringLiteral("Long topic line with wrapping.\n").repeated(30));
+            bool dispatched = false;
+            QTimer heartbeat;
+            heartbeat.setSingleShot(true);
+            QObject::connect(&heartbeat, &QTimer::timeout, &heartbeat, [&] { dispatched = true; });
+            heartbeat.start(0);
+            if (!waitFor([&] { return dispatched && saveProperties->isEnabled()
+                    && propertiesScroll->property("contentHeight").toReal() > propertiesScroll->height(); })
+                || qAbs(detailsPage->property("height").toReal() - originalDetailsHeight) > 1) {
+                qWarning("Channel properties smoke: long text changed page geometry or blocked dispatch");
+                app.exit(1);
+                return;
+            }
+            if (!pressBack() || !waitFor([&] { return !detailsPage->isVisible()
+                    && workspace->isVisible() && navigationStack->property("depth").toInt() == 1; })
+                || controller.channelId() != originalChannel
+                || window->findChild<QQuickItem*>(QStringLiteral("mobileWorkspace")) != workspace) {
+                qWarning("Channel properties smoke: Back did not restore the original workspace");
+                app.exit(1);
+                return;
+            }
+
             // Account-relative links must actually reach Quick's presentation,
             // even without a live transport and from a different conversation.
             storage.confirmChannelMembership(QStringLiteral("sidebar-smoke-channel"));
             controller.openChannel(QStringLiteral("smoke-one"));
             controller.openMentionLink(QStringLiteral("smoke-one"), QStringLiteral("/sidebar-smoke/channels/sidebar-channel"));
+            auto* propertiesMenu = window->findChild<QObject*>(QStringLiteral("conversationActionsMenu"));
+            auto* propertiesAction = window->findChild<QObject*>(QStringLiteral("viewChannelDetailsAction"));
+            if (!propertiesMenu || !propertiesAction
+                || !QMetaObject::invokeMethod(propertiesMenu, "open")
+                || !waitFor([&] { return propertiesMenu->property("opened").toBool()
+                    && propertiesAction->property("visible").toBool(); })
+                || !QMetaObject::invokeMethod(propertiesAction, "triggered")
+                || !waitFor([&] { return detailsPage->property("pageActive").toBool(); })
+                || detailsPage->property("editing").toBool()
+                || saveProperties->isVisible()
+                || window->property("activeBackPopup").value<QObject*>()
+                || navigationStack->property("depth").toInt() != 2
+                || !pressBack() || !waitFor([&] { return !detailsPage->isVisible()
+                    && workspace->isVisible() && navigationStack->property("depth").toInt() == 1; })) {
+                qWarning("Channel properties smoke: offline header action, read-only state or Back failed");
+                app.exit(1);
+                return;
+            }
             if (controller.channelId() != QStringLiteral("sidebar-smoke-channel")
                 || !controller.historyBack() || controller.channelId() != QStringLiteral("smoke-one")) {
                 qWarning("Channel-link smoke: semantic navigation or Back failed");
@@ -1091,6 +1207,16 @@ QuickLongList {
                     app.exit(1);
                     return;
                 }
+                // A hidden reply is hidden only in the parent channel;
+                // copying it from its actual thread is an offline action.
+                if (!waitFor([&] { return !controller.postActionDetails(replyId).isEmpty(); })
+                    || !controller.performPostAction(replyId,
+                        controller.postActionDetails(replyId).value("context").toString(), QStringLiteral("copy"), {})
+                    || QGuiApplication::clipboard()->text() != QStringLiteral("Reply")) {
+                    qWarning("Thread reply smoke: action admission failed");
+                    app.exit(1);
+                    return;
+                }
                 auto* conversationMenu = window->findChild<QObject*>(QStringLiteral("conversationActionsMenu"));
                 if (!conversationMenu || !QMetaObject::invokeMethod(conversationMenu, "open")
                     || !waitFor([&] { return topBackLayer() == conversationMenu; })) {
@@ -1145,17 +1271,45 @@ QuickLongList {
             // Diagnostics are not a public hamburger action, even on builds
             // that provide the native probe.
             auto* aboutAction = window->findChild<QObject*>(QStringLiteral("aboutAction"));
-            if (!channelMenu || channelMenu->property("count").toInt() != 8
+            if (!channelMenu || channelMenu->property("count").toInt() != 10
                 || !aboutAction || window->findChild<QObject*>(QStringLiteral("rtcProbeAction"))) {
                 qWarning("Channels smoke: unexpected menu or diagnostic visibility");
                 app.exit(1);
                 return;
             }
+            // Creating a channel uses the retained page stack even offline,
+            // where no connected team can be selected and submission is disabled.
+            auto* creationPage = window->findChild<QQuickItem*>(QStringLiteral("channelCreationPage"));
+            auto* creationAction = window->findChild<QObject*>(QStringLiteral("newChannelAction"));
+            auto* createButton = creationPage ? creationPage->findChild<QQuickItem*>(QStringLiteral("createChannelButton")) : nullptr;
+            if (!creationPage || !creationAction || !createButton
+                || !QMetaObject::invokeMethod(creationAction, "triggered")
+                || !waitFor([&] { return creationPage->property("pageActive").toBool(); })
+                || !creationPage->findChild<QQuickItem*>(QStringLiteral("newChannelTopic"))
+                || !creationPage->findChild<QQuickItem*>(QStringLiteral("newChannelPurpose"))
+                || createButton->isEnabled() || !pressBack()
+                || !waitFor([&] { return !creationPage->isVisible(); })) {
+                qWarning("Channel creation smoke: missing page fields, offline guard or Back");
+                app.exit(1);
+                return;
+            }
+            auto* ownStatusDialog = window->findChild<QObject*>(QStringLiteral("ownStatusPopup"));
+            auto* ownStatusAction = window->findChild<QObject*>(QStringLiteral("myStatusAction"));
+            auto* ownStatusSave = ownStatusDialog ? ownStatusDialog->findChild<QQuickItem*>(QStringLiteral("ownStatusSave")) : nullptr;
+            if (!ownStatusDialog || !ownStatusAction || !ownStatusSave
+                || !QMetaObject::invokeMethod(ownStatusAction, "triggered")
+                || !waitFor([&] { return ownStatusDialog->property("opened").toBool(); })
+                || ownStatusSave->isEnabled() || !pressBack()
+                || !waitFor([&] { return !ownStatusDialog->property("visible").toBool(); })) {
+                qWarning("Own status smoke: missing separate status action, offline guard or Back");
+                app.exit(1);
+                return;
+            }
             // All public channel menu actions use a consistently sized icon.
             for (const auto* name : {"searchMessagesAction", "newConversationAction",
-                                     "browsePublicChannelsAction", "addTeamAction",
+                                     "newChannelAction", "browsePublicChannelsAction", "addTeamAction",
                                      "userGroupsAction", "applicationSettingsAction",
-                                     "aboutAction", "myProfileAction"}) {
+                                     "aboutAction", "myProfileAction", "myStatusAction"}) {
                 auto* action = window->findChild<QObject*>(QString::fromLatin1(name));
                 if (!action || QQmlProperty::read(action, QStringLiteral("icon.source")).toUrl().isEmpty()
                     || QQmlProperty::read(action, QStringLiteral("icon.width")).toInt() != 22) {
@@ -1476,8 +1630,24 @@ QuickLongList {
             }
             category->setProperty("target", QVariantMap{});
             category->setProperty("categories", QVariantList{});
+            auto* answersEdit = newPoll->findChild<QQuickItem*>(QStringLiteral("pollAnswersEdit"));
+            auto* voteChoices = newPoll->findChild<QQuickItem*>(QStringLiteral("pollMaximumVotes"));
             if (!QMetaObject::invokeMethod(newPoll, "open")
                 || !waitFor([&] { return topBackLayer() == newPoll; })
+                || !answersEdit || !voteChoices
+                || !answersEdit->property("background").value<QObject*>()
+                || !answersEdit->setProperty("text", QStringLiteral("First\nSecond\n\nThird\nFourth"))
+                || !waitFor([&] { return voteChoices->property("count").toInt() == 5; })
+                || !voteChoices->setProperty("currentIndex", 3)
+                || !QMetaObject::invokeMethod(voteChoices, "activated", Q_ARG(int, 3))
+                || newPoll->property("maximumVotes").toInt() != 3
+                || !answersEdit->setProperty("text", QStringLiteral("First\nSecond"))
+                || !waitFor([&] { return voteChoices->property("count").toInt() == 3
+                    && voteChoices->property("currentIndex").toInt() == 2
+                    && newPoll->property("maximumVotes").toInt() == 2; })
+                || !voteChoices->setProperty("currentIndex", 0)
+                || !QMetaObject::invokeMethod(voteChoices, "activated", Q_ARG(int, 0))
+                || newPoll->property("maximumVotes").toInt() != 0
                 || !newPoll->setProperty("busy", true)
                 || !pressBack() || topBackLayer() != newPoll
                 || !newPoll->setProperty("busy", false)
@@ -1652,6 +1822,20 @@ QuickLongList {
                 return;
             }
             const auto firstContext = controller.composerDraft().value("context").toString();
+            if (controller.personalConversation()) {
+                qWarning("Personal swipe smoke: ordinary channel must not enable personal deletion");
+                app.exit(1);
+                return;
+            }
+            // The edit affordance is part of the ordinary composer, not a
+            // second text editor. It must not appear without an active edit.
+            auto* editBanner = chatPage->findChild<QQuickItem*>(QStringLiteral("composerPostEditBanner"));
+            if (!editBanner || editBanner->isVisible() || controller.cancelPostEdit()
+                || controller.composerDraft().value("context").toString() != firstContext) {
+                qWarning("Composer smoke: inactive edit mode must not change the ordinary draft");
+                app.exit(1);
+                return;
+            }
             // Use real retained posts and the existing draft service. Quote
             // decoration must not consume the history's stretch allocation.
             auto* quoteChannel = storage.getChannelById(QStringLiteral("smoke-one"));
@@ -1957,10 +2141,9 @@ QuickLongList {
             auto* usernameRow = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileUsernameRow"));
             auto* usernameLabel = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileUsernameLabel"));
             auto* copyButton = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileCopyUsername"));
-            auto* presenceButton = profilePopup->findChild<QQuickItem*>(QStringLiteral("profilePresenceButton"));
-            auto* presenceMenu = profilePopup->findChild<QObject*>(QStringLiteral("profilePresenceMenu"));
+            auto* presenceLabel = profilePopup->findChild<QQuickItem*>(QStringLiteral("profilePresenceLabel"));
             auto* profileUser = storage.getUserById(QStringLiteral("smoke-user"));
-            if (!usernameRow || !usernameLabel || !copyButton || !presenceButton || !presenceMenu || !profileUser) {
+            if (!usernameRow || !usernameLabel || !copyButton || !presenceLabel || !profileUser) {
                 qWarning("Profile smoke: missing header controls");
                 app.exit(1);
                 return;
@@ -1984,8 +2167,8 @@ QuickLongList {
             mainWindow->resize(originalWidth, mainWindow->height());
             profileUser->username = originalUsername;
             emit profileUser->onStatusChanged();
-            if (!normalFits || !narrowFits || presenceButton->isEnabled()
-                || presenceMenu->property("visible").toBool()) {
+            if (!normalFits || !narrowFits || !presenceLabel->isVisible()
+                || profilePopup->findChild<QObject*>(QStringLiteral("profilePresenceMenu"))) {
                 qWarning("Profile smoke: username/copy overlap or editable offline presence");
                 app.exit(1);
                 return;
@@ -1993,10 +2176,9 @@ QuickLongList {
             auto* statusRow = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileCustomStatusRow"));
             auto* statusEdit = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileEditCustomStatus"));
             auto* statusClear = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileClearCustomStatus"));
-            if (!statusRow || !statusEdit || !statusClear || !statusRow->isVisible()
-                || statusEdit->isEnabled() || statusClear->isVisible() || !pressBack()
+            if (!statusRow || statusEdit || statusClear || statusRow->isVisible() || !pressBack()
                 || !waitFor([&] { return !profilePopup->property("visible").toBool(); })) {
-                qWarning("Profile smoke: empty offline self status must show a read-only placeholder without clear action");
+                qWarning("Profile smoke: empty self status must be hidden and profile must not contain status editors");
                 app.exit(1);
                 return;
             }
@@ -2069,6 +2251,19 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            controller.searchConversation();
+            if (!waitFor([&] {
+                auto* loader = window->findChild<QObject*>(QStringLiteral("mobilePageLoader"));
+                auto* active = loader ? qobject_cast<QQuickItem*>(loader->property("item").value<QObject*>()) : nullptr;
+                auto* input = active ? findVisual(active, QStringLiteral("collectionSearchEdit")) : nullptr;
+                return input && input->hasActiveFocus() && input->property("text").toString() == searchCollection->searchTerms() + QLatin1Char(' ')
+                    && !searchCollection->searchTerms().endsWith(QLatin1Char(' '))
+                    && input->property("cursorPosition").toInt() == input->property("text").toString().size();
+            })) {
+                qWarning("Scoped search smoke: trailing separator or editor focus missing");
+                app.exit(1);
+                return;
+            }
             controller.openCollection(4);
             if (!searchCollection) {
                 app.exit(1);
@@ -2134,8 +2329,12 @@ QuickLongList {
             if (!window->findChild<QQuickItem*>(QStringLiteral("mobileCollectionPage"))
                 || !pressBack() || controller.collection()->property("mode").toInt() != 0
                 || controller.accountId() != QStringLiteral("b")
+                || !verifyEditor(QStringLiteral("smoke-two"), QStringLiteral("second draft"))
+                || !pressBack() || !controller.channelId().isEmpty()
+                || controller.accountId() != QStringLiteral("b")
                 || !pressBack(Qt::Key_Escape)
                 || !controller.accountId().isEmpty()) {
+                qWarning("Back smoke: Search -> conversation -> channel list -> Servers failed");
                 app.exit(1);
                 return;
             }
@@ -2334,6 +2533,12 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            other->drafts().updateDraft(QStringLiteral("draft-delete-smoke"), {}, QStringLiteral("Discard me"), {});
+            Mattermost::DraftEntry deletionDraft;
+            if (!other->drafts().findDraft(QStringLiteral("draft-delete-smoke"), {}, deletionDraft)) {
+                app.exit(1);
+                return;
+            }
             controller.activateSidebar(draftA);
             if (controller.accountId() != QStringLiteral("a")
                 || controller.collection()->property("mode").toInt() != 2
@@ -2350,7 +2555,83 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            auto* draftCollection = qobject_cast<Mattermost::MobileCollectionModel*>(controller.collection());
+            const QString deletionKey = deletionDraft.key();
+            const auto secondChannel = QStringLiteral("draft-delete-second");
+            other->drafts().updateDraft(secondChannel, {}, QStringLiteral("Second discard"), {});
+            Mattermost::DraftEntry secondDraft;
+            if (!draftCollection || !other->drafts().findDraft(secondChannel, {}, secondDraft)
+                || !waitFor([&] { return !draftCollection->entry(secondDraft.key()).isEmpty(); })
+                || draftCollection->stageDraftRemoval(QStringLiteral("b"), deletionKey)
+                || !draftCollection->stageDraftRemoval(QStringLiteral("a"), deletionKey)
+                || !draftCollection->stageDraftRemoval(QStringLiteral("a"), secondDraft.key())
+                || draftCollection->pendingDraftRemovalCount() != 2
+                || !draftCollection->entry(deletionKey).isEmpty()
+                || !other->drafts().findDraftByKey(deletionKey, deletionDraft)) {
+                qWarning("Draft collection smoke: staging must hide without deleting");
+                app.exit(1);
+                return;
+            }
+            auto* undoRemoval = window->findChild<QQuickItem*>(QStringLiteral("undoDraftRemovalButton"));
+            auto* confirmRemovals = window->findChild<QQuickItem*>(QStringLiteral("confirmDraftRemovalsButton"));
+            if (!undoRemoval || !confirmRemovals || !undoRemoval->isVisible() || !confirmRemovals->isVisible()) {
+                qWarning("Draft collection smoke: pending removals must expose header actions");
+                app.exit(1);
+                return;
+            }
+            draftCollection->undoDraftRemoval();
+            if (draftCollection->pendingDraftRemovalCount() != 1
+                || draftCollection->entry(secondDraft.key()).isEmpty()
+                || !draftCollection->entry(deletionKey).isEmpty()) {
+                qWarning("Draft collection smoke: undo must restore the last row");
+                app.exit(1);
+                return;
+            }
+            controller.setApplicationActive(true);
+            controller.setApplicationActive(false);
+            if (draftCollection->pendingDraftRemovalCount() || draftCollection->entry(deletionKey).isEmpty()
+                || !other->drafts().findDraftByKey(deletionKey, deletionDraft)) {
+                qWarning("Draft collection smoke: suspend must cancel unconfirmed deletion");
+                app.exit(1);
+                return;
+            }
+            controller.setApplicationActive(true);
+            if (!draftCollection->stageDraftRemoval(QStringLiteral("a"), deletionKey)
+                || !draftCollection->stageDraftRemoval(QStringLiteral("a"), secondDraft.key())) {
+                app.exit(1);
+                return;
+            }
+            draftCollection->commitDraftRemovals();
+            if (draftCollection->pendingDraftRemovalCount()
+                || other->drafts().findDraftByKey(deletionKey, deletionDraft)
+                || other->drafts().findDraftByKey(secondDraft.key(), secondDraft)) {
+                qWarning("Draft collection smoke: only explicit commit deletes the staged rows");
+                app.exit(1);
+                return;
+            }
+            other->drafts().updateDraft(secondChannel, {}, QStringLiteral("New draft"), {});
+            if (!waitFor([&] { return !draftCollection->entry(secondDraft.key()).isEmpty(); })
+                || !draftCollection->stageDraftRemoval(QStringLiteral("a"), secondDraft.key())) {
+                app.exit(1);
+                return;
+            }
+            other->drafts().updateDraft(secondChannel, {}, QStringLiteral("Changed draft"), {});
+            draftCollection->commitDraftRemovals();
+            if (!other->drafts().findDraftByKey(secondDraft.key(), secondDraft)
+                || secondDraft.message != QStringLiteral("Changed draft")
+                || !draftCollection->stageDraftRemoval(QStringLiteral("a"), secondDraft.key())) {
+                qWarning("Draft collection smoke: stale staged revision must not delete a changed draft");
+                app.exit(1);
+                return;
+            }
             controller.back();
+            if (draftCollection->pendingDraftRemovalCount()
+                || !other->drafts().findDraftByKey(secondDraft.key(), secondDraft)) {
+                qWarning("Draft collection smoke: leaving must cancel pending removals");
+                app.exit(1);
+                return;
+            }
+            other->drafts().removeDraftByKey(secondDraft.key());
             controller.back();
             // Single-account pages show categories directly, not a second
             // copy of the title; a swipe changes the semantic team root.

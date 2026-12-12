@@ -20,7 +20,13 @@ Popup {
     property int serial: 0
     property bool busy: false
     property string error: ""
-    readonly property var options: optionsEdit.text.split("\n").map(row => row.trim()).filter(row => row.length)
+    readonly property var options: optionsEdit.text.split("\n").map(row => row.trim()).filter(row => row.length > 0)
+    property int maximumVotes: 1
+    readonly property int voteLimit: Math.max(1, options.length)
+    onVoteLimitChanged: {
+        if (maximumVotes > voteLimit) maximumVotes = voteLimit
+        if (votes) votes.currentIndex = maximumVotes
+    }
     function showEditor() {
         context = String(controller.composerDraft.context || "")
         if (!context.length || !controller.canSend)
@@ -34,7 +40,8 @@ Popup {
         anonymousCreator.checked = false
         progress.checked = false
         addOptions.checked = false
-        votes.value = 1
+        maximumVotes = 1
+        votes.currentIndex = maximumVotes
         open()
     }
     function submit() {
@@ -44,7 +51,7 @@ Popup {
         error = ""
         request = String(++serial)
         controller.createPoll(context, request, question.text, options, anonymous.checked,
-            anonymousCreator.checked, progress.checked, addOptions.checked, votes.value)
+            anonymousCreator.checked, progress.checked, addOptions.checked, maximumVotes)
     }
     onAboutToHide: request = ""
     Connections {
@@ -66,7 +73,7 @@ Popup {
     }
     anchors.centerIn: parent
     width: Math.min(380, parent.width - 24)
-    height: Math.min(parent.height - 24, content.implicitHeight + 24)
+    height: Math.min(parent.height - 24, 600)
     padding: 12
     modal: true
     focus: true
@@ -89,13 +96,29 @@ Popup {
                 enabled: !popup.busy
                 placeholderText: qsTr("Question")
             }
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Answers · one per line (%1)").arg(popup.options.length)
+                color: MobileTheme.secondaryText
+                wrapMode: Text.Wrap
+            }
             TextArea {
                 id: optionsEdit
+                objectName: "pollAnswersEdit"
                 Layout.fillWidth: true
                 Layout.preferredHeight: 120
                 enabled: !popup.busy
                 placeholderText: qsTr("One answer per line")
                 wrapMode: TextEdit.Wrap
+                padding: 10
+                color: MobileTheme.primaryText
+                placeholderTextColor: MobileTheme.placeholderText
+                background: Rectangle {
+                    radius: 8
+                    color: MobileTheme.windowBackground
+                    border.width: optionsEdit.activeFocus ? 2 : 1
+                    border.color: optionsEdit.activeFocus ? MobileTheme.accent : MobileTheme.divider
+                }
             }
             CheckBox { id: anonymous; text: qsTr("Anonymous votes"); enabled: !popup.busy }
             CheckBox { id: anonymousCreator; text: qsTr("Anonymous creator"); enabled: !popup.busy }
@@ -104,14 +127,17 @@ Popup {
             RowLayout {
                 Layout.fillWidth: true
                 Label { Layout.fillWidth: true; text: qsTr("Maximum votes"); wrapMode: Text.Wrap }
-                SpinBox {
+                BackComboBox {
                     id: votes
-                    from: 0
-                    to: Math.max(1, popup.options.length)
+                    objectName: "pollMaximumVotes"
+                    Layout.preferredWidth: 132
+                    Layout.minimumWidth: 100
                     enabled: !popup.busy
-                    textFromValue: function(value, locale) {
-                        return value === 0 ? qsTr("Unlimited") : Number(value).toLocaleString(locale, "f", 0)
-                    }
+                    model: Array.from({length: popup.voteLimit + 1}, (_, value) =>
+                        value === 0 ? qsTr("Unlimited") : String(value))
+                    currentIndex: popup.maximumVotes
+                    onActivated: function(index) { popup.maximumVotes = index }
+                    onModelChanged: currentIndex = Math.min(popup.maximumVotes, popup.voteLimit)
                 }
             }
             BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: popup.busy; visible: running }

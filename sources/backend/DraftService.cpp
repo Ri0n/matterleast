@@ -128,6 +128,9 @@ void DraftService::setBackend(Backend* session)
         detachBackend(*backend);
     if (!session)
         return;
+    // Re-probe on a replacement session: an earlier unsupported response
+    // may have been received while server configuration was changing.
+    remoteSyncDisabled = false;
     backend = session;
     sessionConnections = new QObject(this);
     connector = new HTTPConnector(&session->networkSession());
@@ -156,6 +159,8 @@ void DraftService::setBackend(Backend* session)
         applyRemoteDraftEvent(data, deleted);
     });
     connect(session, &Backend::onAllTeamChannelsPopulated, sessionConnections.data(),
+            [this] { syncAllTeams(); });
+    connect(session, &Backend::onRealtimeRecovered, sessionConnections.data(),
             [this] { syncAllTeams(); });
     connect(session, &Backend::onWebSocketConnect, sessionConnections.data(),
             [this] {
@@ -847,7 +852,8 @@ void DraftService::syncAllTeams()
 
     QStringList teamIds;
     for (const auto& pair : storage.teams) {
-        teamIds.push_back(pair.first);
+        if (!pair.second.delete_at)
+            teamIds.push_back(pair.first);
     }
     if (teamIds.isEmpty()) {
         return;
@@ -874,14 +880,15 @@ void DraftService::syncAllTeams()
                 return;
             }
 
-            if (draftApiUnsupported(reply)) {
-                disableRemoteSync();
-                return;
-            }
-
+            // A missing/inaccessible team is not proof that the draft API
+            // is unsupported for the whole account. Do not reconcile an
+            // incomplete snapshot, or permanently disable subsequent writes.
             bool changed = false;
             if (!httpSucceeded(reply) || !document.isArray()) {
                 teamSyncHadError = true;
+                qCInfo(lcDraftTrace).nospace()
+                    << "REMOTE_LIST result=error http=" << httpStatus(reply)
+                    << " network=" << reply.error();
             } else {
                 for (const QJsonValue& value : document.array()) {
                     DraftEntry remote = remoteDraft(value.toObject());
@@ -966,7 +973,15 @@ void DraftService::finishTeamSync(quint64 generation)
         if (it->dirty) {
             if (it->deleted) {
                 toRemove.push_back(it.key());
-            } else if (it->syncRequested) {
+            } else {
+                // Recover a locally autosaved text draft whose explicit
+                // flush was missed. A dirty local edit is deliberately
+                // retained even if its former remote copy was deleted;
+                // only publish it when there is no current server copy.
+                if (!it->syncRequested) {
+                    it->syncRequested = true;
+                    stateChanged = true;
+                }
                 toSync.push_back(it.value());
             }
         } else {

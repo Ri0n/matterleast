@@ -10,6 +10,13 @@ Item {
     readonly property var collection: controller.collection
     signal fileRequested(var file)
     signal mediaRequested(var media, int index)
+    function focusScopedSearch() {
+        if (collection.mode !== 4 || !search.visible) return
+        search.text = collection.searchTerms.trim() + " "
+        search.forceActiveFocus(Qt.ShortcutFocusReason)
+        search.cursorPosition = search.text.length
+        Qt.callLater(function() { if (search.activeFocus && search.visible) Qt.inputMethod.show() })
+    }
     function handlePageBack() {
         if (!collection.scheduledOpen) return false
         const scoped = collection.scheduledScoped
@@ -129,6 +136,9 @@ Item {
                 required property var rowData
                 width: results.width
                 spacing: 2
+                function requestDraftDeletion() {
+                    page.collection.stageDraftRemoval(page.controller.accountId, String(rowData.key))
+                }
                 Label {
                     width: parent.width
                     leftPadding: 12
@@ -170,9 +180,18 @@ Item {
                     emojiController: page.controller
                     attachmentService: page.controller.attachmentService
                     audioSession: page.audioSession
+                    rightSwipeAction: Qt.application.state !== Qt.ApplicationActive ? ""
+                        : page.collection.mode === 2 ? "delete"
+                        : page.collection.mode === 1 && page.collection.online ? "unsave" : ""
+                    rightSwipeScope: page.controller.accountId + "/" + page.collection.mode
+                    onRightSwipeRequested: {
+                        if (page.collection.mode === 2) result.requestDraftDeletion()
+                        else if (page.collection.mode === 1) page.controller.removeSavedEntry(result.rowData.key)
+                    }
                     onActivated: page.controller.activateCollectionEntry(result.rowData.key)
                     onActionsRequested: {
-                        if (page.collection.mode === 1 || page.collection.mode === 5) {
+                        if (page.collection.mode === 2) result.requestDraftDeletion()
+                        else if (page.collection.mode === 1 || page.collection.mode === 5) {
                             savedMenu.postKey = result.rowData.key
                             savedMenu.open()
                         }
@@ -291,6 +310,7 @@ Item {
                     scheduledDeleteEnabled: !page.collection.scheduledBusy
                     onScheduledDeleteRequested: {
                         deleteScheduledPopup.postId = String(scheduledRow.modelData.id)
+                        deleteScheduledPopup.accountId = page.controller.accountId
                         deleteScheduledPopup.open()
                     }
                     priority: String(scheduledRow.post.priority || "")
@@ -425,18 +445,31 @@ Item {
         padding: 16
         modal: true
         focus: true
+        objectName: "deleteScheduledConfirmation"
         property BackLayer backLayer: BackLayer { surface: deleteScheduledPopup }
         property string postId: ""
+        property string accountId: ""
         background: Rectangle { color: MobileTheme.surface; radius: 14; border.color: MobileTheme.divider }
         contentItem: ColumnLayout {
-            Label { Layout.fillWidth: true; text: qsTr("Delete this scheduled message?"); wrapMode: Text.Wrap }
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Delete this scheduled message?")
+                wrapMode: Text.Wrap
+            }
             RowLayout {
                 Button { text: qsTr("Cancel"); onClicked: deleteScheduledPopup.close() }
                 Item { Layout.fillWidth: true }
                 Button {
+                    objectName: "confirmScheduledDeletion"
                     text: qsTr("Delete")
-                    onClicked: if (page.collection.cancelScheduled(deleteScheduledPopup.postId))
-                        deleteScheduledPopup.close()
+                    onClicked: {
+                        if (deleteScheduledPopup.accountId !== page.controller.accountId) {
+                            deleteScheduledPopup.close()
+                            return
+                        }
+                        if (page.collection.cancelScheduled(deleteScheduledPopup.postId))
+                            deleteScheduledPopup.close()
+                    }
                 }
             }
         }
