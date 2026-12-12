@@ -2078,11 +2078,12 @@ void Backend::createChannel(BackendTeam& team,
                             const QString& purpose,
                             bool privateChannel,
                             std::function<void(BackendChannel&)> callback,
-                            std::function<void(const QString&)> failure)
+                            std::function<void(const QString&)> failure,
+                            const QString& topic)
 {
     if (_sessionEndingNotified || _networkSession.retired()
         || storage.getTeamById(team.id) != &team
-        || !validChannelUrlName(name) || !validChannelDisplayName(displayName)) {
+        || !validChannelUrlName(name) || !validChannelDisplayName(displayName) || topic.size() > 1024) {
         if (failure) failure(tr("Invalid channel name or unavailable team."));
         return;
     }
@@ -2091,6 +2092,7 @@ void Backend::createChannel(BackendTeam& team,
         {QStringLiteral("name"), name},
         {QStringLiteral("display_name"), displayName},
         {QStringLiteral("purpose"), purpose},
+        {QStringLiteral("header"), topic},
         {QStringLiteral("type"), privateChannel ? QStringLiteral("P")
                                                 : QStringLiteral("O")},
     };
