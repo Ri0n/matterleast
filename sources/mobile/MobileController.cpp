@@ -584,8 +584,11 @@ void MobileController::copyChannelLink()
 
 void MobileController::searchConversation()
 {
-    if (_channel && _account)
-        openCollectionWithTerms(MobileCollectionModel::Search, ConversationReference::searchTerms(*_channel));
+    if (_channel && _account) {
+        const auto team = _channel->team ? _channel->team->id : _composerTeamContext;
+        openCollectionWithTerms(MobileCollectionModel::Search, ConversationReference::searchTerms(*_channel), team);
+        emit scopedSearchInputRequested();
+    }
 }
 
 QVariantMap MobileController::conversationMenuState() const
@@ -2012,6 +2015,18 @@ void MobileController::openPublicDirectory(const QString& account, const QString
         _directory.clear();
 }
 
+bool MobileController::openChannelCreation(const QString& account, const QString& team)
+{
+    auto* owner = _visibleAccountIds.contains(account) ? _manager.account(account) : nullptr;
+    if (!owner || !owner->backend() || _manager.isRetiring(owner->backend()))
+        return false;
+    auto* target = owner->storage()->getTeamById(team);
+    if (!target || target->delete_at)
+        return false;
+    _directory.openCreation(*owner, *target);
+    return _directory.mode() == MobileDirectoryModel::Creation;
+}
+
 QVariantList MobileController::pickerAccounts() const
 {
     QVariantList rows;
@@ -2079,6 +2094,7 @@ bool MobileController::searchSidebarConversation(const QString& account, const Q
     if (!bindVisibleAccount(account))
         return false;
     openCollectionWithTerms(MobileCollectionModel::Search, terms, scope);
+    emit scopedSearchInputRequested();
     return true;
 }
 
