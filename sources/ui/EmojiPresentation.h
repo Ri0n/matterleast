@@ -103,7 +103,6 @@ inline void applyUnicode(QTextDocument& document, Mode mode)
 
         start = end;
     }
-
 }
 
 inline QFont fontForMode(QFont font, Mode mode)
