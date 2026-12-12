@@ -339,3 +339,7 @@ never send leave/reconnect for an unsent join. Deferred actions are fenced by
 session generation. This is a bounded compatibility workaround, not a server
 acknowledgment of RTC teardown. Tests cover the end decision, rapid retry and
 cancel before join. Physical two-client verification still required.
+
+## Foreground call screen timeout (#494)
+
+Quick requests Android's window-level `FLAG_KEEP_SCREEN_ON` only for the visible active call popup while the application is foreground. Ringing-only invitations and finished/failed call cards do not request it. Minimizing the call, finishing, or backgrounding releases it; the Activity additionally gates queued requests on its resumed lifecycle and clears the flag on pause/destruction. No partial wake lock, power/lock-screen override, proximity sensor policy, background microphone change, or automatic camera restart is introduced. The existing privacy rule for intentional screen lock remains. Quick smoke exercises the real popup/application binding with a synthetic call model; Android build and physical timeout/lock/minimize checks remain necessary.
