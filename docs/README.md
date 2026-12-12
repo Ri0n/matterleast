@@ -36,6 +36,7 @@ This directory is the durable engineering context for MatterLeast. It is intenti
 | HTTP request headers, cookies, CSRF, HTTP/2 or TLS behavior | [HTTP client profile and transport](network-transport.md) | changing the shared request identity or transport negotiation |
 | debugging from logs | [Debug logging](debug-logging.md) | selecting categories or interpreting upload/read/navigation traces |
 | DEB crash debugging / separate debug packages | [Debian debug symbols](debian-debug-symbols.md) | changing GNU debuglink, package splitting or GDB setup |
+| Desktop memory regression | [Memory regression analysis](memory-regression.md) | comparing revision builds and interpreting memory profiles |
 | CI, packaging or release workflow | [Maintainer workflow](maintainer-workflow.md) | changing build matrices, package targets or release artifacts |
 | Windows self-update, stable/nightly manifests and versioned launcher | [Windows auto-update](windows-auto-update.md) | changing GitHub update pointers, Windows staging or rollback |
 
