@@ -115,6 +115,20 @@ ApplicationWindow {
             conversationMenu.close()
     }
     readonly property var activeBackPopup: MobileBackNavigation.topSurface
+    property bool pendingScopedSearchFocus: false
+    function focusPendingScopedSearch() {
+        if (!pendingScopedSearchFocus || activeBackPopup !== null || detailPageVisible) return
+        const item = pageLoader.item
+        if (controller.collection.mode !== 4) {
+            pendingScopedSearchFocus = false
+            return
+        }
+        if (item && typeof item.focusScopedSearch === "function") {
+            pendingScopedSearchFocus = false
+            item.focusScopedSearch()
+        }
+    }
+    onActiveBackPopupChanged: if (pendingScopedSearchFocus) Qt.callLater(focusPendingScopedSearch)
     readonly property bool detailPageVisible: navigationStack.depth > 1
     // Pages share the content safe area. Only the active form subtracts the
     // remaining IME intersection; the hidden conversation stays mounted.
@@ -627,6 +641,10 @@ ApplicationWindow {
     Connections {
         target: window.controller
         function onLoginSucceeded() { window.showLogin = false }
+        function onScopedSearchInputRequested() {
+            window.pendingScopedSearchFocus = true
+            Qt.callLater(window.focusPendingScopedSearch)
+        }
     }
     // Retain the workspace as the root item: pushing an editor does not
     // recreate the sidebar, timeline, or composer.
@@ -1304,6 +1322,7 @@ ApplicationWindow {
                     anchors.bottomMargin: pageLoader.keyboardInset
                     active: window.catalogReady && !pageLoader.showSidebar
                     visible: active
+                    onLoaded: if (window.pendingScopedSearchFocus) Qt.callLater(window.focusPendingScopedSearch)
                     sourceComponent: window.loginVisible ? loginPage
                                    : window.chatVisible ? conversationPage
                                    : window.collectionVisible ? collectionPage
