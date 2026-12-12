@@ -26,6 +26,7 @@ QString MobileDirectoryModel::status() const
 }
 
 QString MobileDirectoryModel::accountId() const { return _owner ? _owner->id() : QString(); }
+QString MobileDirectoryModel::teamId() const { return _team ? _team->id : QString(); }
 Account* MobileDirectoryModel::owner() const { return _owner.data(); }
 BackendChannel* MobileDirectoryModel::memberChannel() const { return _memberChannel.data(); }
 
@@ -63,6 +64,8 @@ void MobileDirectoryModel::resetProjection()
 
 void MobileDirectoryModel::clear()
 {
+    disconnect(_creationSessionConnection);
+    disconnect(_creationTeamConnection);
     // Disconnection precedes deferred destruction: retirement can be emitted
     // from a source callback. Never destroy the emitter on its own stack.
     if (_channels) {
@@ -102,6 +105,19 @@ void MobileDirectoryModel::openChannels(Account& owner, BackendTeam& team)
     connect(source, &PublicChannelDirectory::stateChanged, this, [this] { emit changed(); });
     connect(source, &PublicChannelDirectory::retired, this, &MobileDirectoryModel::clear);
     countChanged(source->itemCount());
+}
+
+void MobileDirectoryModel::openCreation(Account& owner, BackendTeam& team)
+{
+    clear();
+    if (!owner.backend()) return;
+    _owner = &owner;
+    _team = &team;
+    _mode = Creation;
+    _title = team.display_name;
+    _creationSessionConnection = connect(&owner, &Account::sessionChanged, this, [this] { clear(); });
+    _creationTeamConnection = connect(&team, &QObject::destroyed, this, [this] { clear(); });
+    emit changed();
 }
 
 void MobileDirectoryModel::openMembers(Account& owner, BackendChannel& channel)
@@ -266,10 +282,10 @@ bool MobileDirectoryModel::validName(const QString& name) const
 }
 
 void MobileDirectoryModel::createChannel(const QString& displayName, const QString& name,
-                                         const QString& purpose, bool privateChannel)
+                                         const QString& purpose, const QString& topic, bool privateChannel)
 {
-    if (!_channels || !_owner || !_team || !_owner->backend() || _opening
-        || !validChannelDisplayName(displayName) || !validChannelUrlName(name))
+    if (_mode != Creation || !_owner || !_team || !_owner->backend() || _opening
+        || !validChannelDisplayName(displayName) || !validChannelUrlName(name) || topic.size() > 1024)
         return;
     const auto generation = _generation;
     const auto accountId = _owner->id();
@@ -288,7 +304,7 @@ void MobileDirectoryModel::createChannel(const QString& displayName, const QStri
             guard->_opening = false;
             guard->_error = error;
             emit guard->changed();
-        });
+        }, topic);
 }
 
 void MobileDirectoryModel::setAdmin(const QString& key, const QString& id, bool admin)
