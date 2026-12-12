@@ -151,3 +151,5 @@
 - [x] Android channel creation: direct New channel header-menu entry reuses the public-directory form; automatically select the only connected account/team in either browse or create mode, retain an explicit account-qualified choice for multiple teams. Menu icon smoke updated. CI and physical-device acceptance pending.
 
 - [x] Android channel details visual follow-up: aligned labeled outlined inputs, multiline placeholders and focus borders, left-aligned action rows with consistent icons, separate summary and explicit palette-aware rounded footer controls; keep existing PATCH and account scope. Scroll body independently of footer. Quick smoke checks editor geometry and visible field backgrounds. Device visual verification pending.
+
+- [x] Channel properties entry regression: prepare requested edit page before popup open, hand off from closed conversation/sidebar menus, defer overview Edit transition until pointer release is complete. Exercise a real pointer click on Edit properties as well as direct opening in Quick smoke. Device reproduction not yet confirmed.

@@ -100,6 +100,7 @@ Popup {
         id: action
         Layout.fillWidth: true
         Layout.minimumHeight: 44
+        Layout.preferredHeight: Math.max(48, implicitHeight)
         leftPadding: 10
         rightPadding: 10
         topPadding: 10
@@ -153,6 +154,8 @@ Popup {
         openDetails(action || "", snapshot)
     }
     function beginProperties() {
+        if (operation.length || !details.canEdit)
+            return
         originalProperties = {displayName: String(details.displayName || ""),
                               topic: String(details.topic || ""),
                               purpose: String(details.purpose || "")}
@@ -173,12 +176,14 @@ Popup {
         converting = false
         conversionTeams = []
         topic.text = details.topic || ""
-        open()
+        // Set the requested page before opening: otherwise the popup changes
+        // size and hit geometry while the launching menu is being dismissed.
         if (action === "properties" && details.canEdit)
             beginProperties()
         else if (action === "leave" && details.canLeave)
             confirmingLeave = true
-        else if (action === "convert" && details.canConvert)
+        open()
+        if (action === "convert" && details.canConvert)
             beginConversion()
     }
     function beginConversion() {
@@ -366,7 +371,16 @@ Popup {
                     enabled: !popup.operation.length
                     text: qsTr("Edit properties")
                     icon.source: "qrc:/sidebar-icons/edit.svg"
-                    onClicked: popup.beginProperties()
+                    onClicked: {
+                        const account = String(popup.details.account)
+                        const channel = String(popup.details.channel)
+                        Qt.callLater(function() {
+                            if (popup.opened && popup.showingActions
+                                && String(popup.details.account) === account
+                                && String(popup.details.channel) === channel)
+                                popup.beginProperties()
+                        })
+                    }
                 }
                 ActionRow {
                     visible: popup.showingActions && !popup.sidebarSnapshot && !!popup.details.canFavorite

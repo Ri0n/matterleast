@@ -987,9 +987,31 @@ QuickLongList {
             auto formDetails = sidebarDetails;
             formDetails.insert(QStringLiteral("canEdit"), true);
             if (!detailsPopup || !QMetaObject::invokeMethod(detailsPopup, "showSidebarDetails",
-                    Q_ARG(QVariant, QVariant(formDetails)), Q_ARG(QVariant, QVariant(QStringLiteral("properties"))))
+                    Q_ARG(QVariant, QVariant(formDetails)), Q_ARG(QVariant, QVariant(QString()))))
                 || !waitFor([&] { return detailsPopup->property("opened").toBool(); })) {
                 qWarning("Channel details smoke: could not open editor");
+                app.exit(1);
+                return;
+            }
+            auto* editAction = detailsPopup->findChild<QQuickItem*>(QStringLiteral("editChannelPropertiesAction"));
+            if (!editAction || !waitFor([&] {
+                    return editAction->isVisible() && editAction->isEnabled()
+                        && editAction->width() > 100 && editAction->height() >= 44;
+                })) {
+                qWarning("Channel details smoke: missing usable Edit properties action");
+                app.exit(1);
+                return;
+            }
+            const QPointF editPosition = editAction->mapToScene(QPointF(editAction->width() / 2, editAction->height() / 2));
+            for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type, editPosition, editPosition, mainWindow->mapToGlobal(editPosition.toPoint()),
+                    Qt::LeftButton, type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(mainWindow, &event);
+                QCoreApplication::processEvents();
+            }
+            if (!waitFor([&] { return detailsPopup->property("opened").toBool()
+                    && detailsPopup->property("editing").toBool(); })) {
+                qWarning("Channel details smoke: actual pointer click did not open properties");
                 app.exit(1);
                 return;
             }
@@ -999,7 +1021,8 @@ QuickLongList {
             auto* saveProperties = detailsPopup->findChild<QQuickItem*>(QStringLiteral("saveChannelPropertiesButton"));
             if (!nameField || !topicField || !purposeField || !saveProperties
                 || !waitFor([&] {
-                    return topicField->height() >= 72 && purposeField->height() >= 56
+                    return nameField->isVisible() && topicField->isVisible() && purposeField->isVisible()
+                        && topicField->height() >= 72 && purposeField->height() >= 56
                         && qAbs(nameField->width() - topicField->width()) < 1
                         && qAbs(topicField->width() - purposeField->width()) < 1
                         && topicField->property("background").value<QObject*>()
@@ -1011,6 +1034,20 @@ QuickLongList {
                 return;
             }
             QMetaObject::invokeMethod(detailsPopup, "close");
+            if (!waitFor([&] { return !detailsPopup->property("visible").toBool(); })
+                || !QMetaObject::invokeMethod(detailsPopup, "showSidebarDetails",
+                    Q_ARG(QVariant, QVariant(formDetails)), Q_ARG(QVariant, QVariant(QStringLiteral("properties"))))
+                || !waitFor([&] { return detailsPopup->property("opened").toBool()
+                    && detailsPopup->property("editing").toBool() && saveProperties->isVisible(); })) {
+                qWarning("Channel details smoke: direct edit entry failed");
+                app.exit(1);
+                return;
+            }
+            QMetaObject::invokeMethod(detailsPopup, "close");
+            if (!waitFor([&] { return !detailsPopup->property("visible").toBool(); })) {
+                app.exit(1);
+                return;
+            }
 
             // Account-relative links must actually reach Quick's presentation,
             // even without a live transport and from a different conversation.

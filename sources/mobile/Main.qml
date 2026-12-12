@@ -628,6 +628,22 @@ ApplicationWindow {
                     property BackLayer backLayer: BackLayer { surface: conversationMenu }
                     objectName: "conversationActionsMenu"
                     property var state: ({})
+                    property var pendingDetails: null
+                    function showChannelDetails(action) {
+                        const context = String(window.controller.channelDetails().context || "")
+                        if (!context.length) return
+                        pendingDetails = { action: action, context: context }
+                        if (visible) close()
+                        else Qt.callLater(openPendingDetails)
+                    }
+                    function openPendingDetails() {
+                        if (!pendingDetails || visible) return
+                        const request = pendingDetails
+                        pendingDetails = null
+                        if (window.chatVisible && String(window.controller.channelDetails().context || "") === request.context)
+                            channelDetailsPopup.showDetails(request.action)
+                    }
+                    onClosed: openPendingDetails()
                     readonly property bool thread: !!window.controller.rootId.length
                     readonly property bool currentCall: !!window.mobileCalls && window.mobileCalls.active
                         && window.mobileCalls.accountId === window.controller.accountId
@@ -762,14 +778,14 @@ ApplicationWindow {
                         enabled: window.controller.canSend
                         text: qsTr("Convert to private channel…")
                         icon.source: "qrc:/sidebar-icons/edit.svg"
-                        onTriggered: channelDetailsPopup.showDetails("convert")
+                        onTriggered: conversationMenu.showChannelDetails("convert")
                     }
                     HeaderActionItem {
                         objectName: "viewChannelDetailsAction"
                         visible: !conversationMenu.thread && !!conversationMenu.state.teamChannel
                         text: qsTr("View channel details")
                         icon.source: "qrc:/sidebar-icons/menu-info.svg"
-                        onTriggered: channelDetailsPopup.showDetails("")
+                        onTriggered: conversationMenu.showChannelDetails("")
                     }
                     HeaderActionItem {
                         objectName: "viewChannelMembersAction"
@@ -785,7 +801,7 @@ ApplicationWindow {
                         enabled: window.controller.canSend
                         text: qsTr("Edit channel properties…")
                         icon.source: "qrc:/sidebar-icons/edit.svg"
-                        onTriggered: channelDetailsPopup.showDetails("properties")
+                        onTriggered: conversationMenu.showChannelDetails("properties")
                     }
                     HeaderActionItem {
                         objectName: "leaveConversationAction"
@@ -793,7 +809,7 @@ ApplicationWindow {
                         enabled: window.controller.canSend
                         text: qsTr("Leave channel…")
                         icon.source: "qrc:/sidebar-icons/menu-logout.svg"
-                        onTriggered: channelDetailsPopup.showDetails("leave")
+                        onTriggered: conversationMenu.showChannelDetails("leave")
                     }
                     HeaderActionItem {
                         visible: !window.controller.rootId.length
