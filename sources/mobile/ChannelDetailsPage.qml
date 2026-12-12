@@ -8,6 +8,20 @@ Page {
     objectName: "channelDetailsPage"
     required property var controller
     property real keyboardInset: 0
+    onKeyboardInsetChanged: Qt.callLater(revealFocusedField)
+    function revealFocusedField() {
+        if (!pageActive || scroll.height <= 0) return
+        const field = [displayName, topic, purposeField, conversionDisplay, conversionName].find(item => item.activeFocus)
+        if (!field) return
+        const cursor = field.cursorRectangle
+        const y = field.mapToItem(scroll.contentItem, 0, cursor.y).y
+        const bottom = y + cursor.height + 12
+        const maxY = Math.max(0, scroll.contentHeight - scroll.height)
+        if (bottom > scroll.contentY + scroll.height)
+            scroll.contentY = Math.min(maxY, bottom - scroll.height)
+        else if (y - 12 < scroll.contentY)
+            scroll.contentY = Math.max(0, y - 12)
+    }
     readonly property bool pageActive: StackView.status === StackView.Active
     signal closeRequested()
     function requestBack() {
@@ -58,6 +72,8 @@ Page {
         focus: false
         activeFocusOnPress: !readOnly
         activeFocusOnTab: !readOnly
+        onActiveFocusChanged: if (activeFocus) Qt.callLater(page.revealFocusedField)
+        onCursorRectangleChanged: if (activeFocus) Qt.callLater(page.revealFocusedField)
         background: Rectangle {
             radius: 8
             color: page.fieldBackground
@@ -78,6 +94,8 @@ Page {
         focus: false
         activeFocusOnPress: !readOnly
         activeFocusOnTab: !readOnly
+        onActiveFocusChanged: if (activeFocus) Qt.callLater(page.revealFocusedField)
+        onCursorRectangleChanged: if (activeFocus) Qt.callLater(page.revealFocusedField)
         background: Rectangle {
             radius: 8
             color: page.fieldBackground
@@ -364,12 +382,16 @@ Page {
                         TextField {
                             id: conversionDisplay
                             Layout.fillWidth: true
+                            onActiveFocusChanged: if (activeFocus) Qt.callLater(page.revealFocusedField)
+                            onCursorRectangleChanged: if (activeFocus) Qt.callLater(page.revealFocusedField)
                             placeholderText: qsTr("Display name")
                             onTextEdited: if (!conversionName.edited)
                                 conversionName.text = page.controller.directory.generateName(text)
                         }
                         TextField {
                             id: conversionName
+                            onActiveFocusChanged: if (activeFocus) Qt.callLater(page.revealFocusedField)
+                            onCursorRectangleChanged: if (activeFocus) Qt.callLater(page.revealFocusedField)
                             property bool edited: false
                             Layout.fillWidth: true
                             placeholderText: qsTr("URL name")
