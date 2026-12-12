@@ -988,6 +988,24 @@ QuickLongList {
             storage.confirmChannelMembership(QStringLiteral("sidebar-smoke-channel"));
             controller.openChannel(QStringLiteral("smoke-one"));
             controller.openMentionLink(QStringLiteral("smoke-one"), QStringLiteral("/sidebar-smoke/channels/sidebar-channel"));
+            auto* propertiesMenu = window->findChild<QObject*>(QStringLiteral("conversationActionsMenu"));
+            auto* propertiesAction = window->findChild<QObject*>(QStringLiteral("viewChannelDetailsAction"));
+            auto* propertiesPopup = window->findChild<QObject*>(QStringLiteral("channelDetailsPopup"));
+            auto* saveProperties = window->findChild<QObject*>(QStringLiteral("saveChannelPropertiesButton"));
+            if (!propertiesMenu || !propertiesAction || !propertiesPopup || !saveProperties
+                || !QMetaObject::invokeMethod(propertiesMenu, "open")
+                || !waitFor([&] { return propertiesMenu->property("opened").toBool()
+                    && propertiesAction->property("visible").toBool(); })
+                || !QMetaObject::invokeMethod(propertiesAction, "triggered")
+                || !waitFor([&] { return propertiesPopup->property("opened").toBool(); })
+                || propertiesPopup->property("editing").toBool()
+                || saveProperties->property("visible").toBool()
+                || propertiesPopup->property("confirmingLeave").toBool()
+                || !pressBack() || !waitFor([&] { return !propertiesPopup->property("visible").toBool(); })) {
+                qWarning("Channel properties smoke: offline header action, read-only state or Back failed");
+                app.exit(1);
+                return;
+            }
             if (controller.channelId() != QStringLiteral("sidebar-smoke-channel")
                 || !controller.historyBack() || controller.channelId() != QStringLiteral("smoke-one")) {
                 qWarning("Channel-link smoke: semantic navigation or Back failed");
