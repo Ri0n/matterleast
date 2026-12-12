@@ -389,7 +389,9 @@ ApplicationWindow {
         id: categoryPopup
         parent: Overlay.overlay
         controller: window.controller
-        onChannelDetailsRequested: function(details, action) { channelDetailsPopup.showSidebarDetails(details, action) }
+        onChannelDetailsRequested: function(details, action) {
+            Qt.callLater(function() { channelDetailsPopup.showSidebarDetails(details, action) })
+        }
         onMembersRequested: function(account, team, channel) { directoryPopup.showSidebarMembers(account, team, channel) }
         onInvitationsRequested: userPickerPopup.showInvitations()
         onProfileRequested: function(account, user) { profilePopup.showProfile(account, user) }
@@ -759,9 +761,12 @@ ApplicationWindow {
                     HeaderActionItem {
                         objectName: "viewChannelDetailsAction"
                         visible: !conversationMenu.thread && !!conversationMenu.state.teamChannel
-                        text: qsTr("View channel details")
+                        text: qsTr("Channel properties…")
                         icon.source: "qrc:/sidebar-icons/menu-info.svg"
-                        onTriggered: channelDetailsPopup.showDetails("")
+                        onTriggered: {
+                            conversationMenu.close()
+                            Qt.callLater(function() { channelDetailsPopup.showDetails("") })
+                        }
                     }
                     HeaderActionItem {
                         objectName: "viewChannelMembersAction"
@@ -772,20 +777,15 @@ ApplicationWindow {
                         onTriggered: directoryPopup.showMembers()
                     }
                     HeaderActionItem {
-                        objectName: "editChannelTopicAction"
-                        visible: !conversationMenu.thread && !!conversationMenu.state.teamChannel
-                        enabled: window.controller.canSend
-                        text: qsTr("Edit channel properties…")
-                        icon.source: "qrc:/sidebar-icons/edit.svg"
-                        onTriggered: channelDetailsPopup.showDetails("properties")
-                    }
-                    HeaderActionItem {
                         objectName: "leaveConversationAction"
                         visible: !conversationMenu.thread && !!conversationMenu.state.teamChannel
                         enabled: window.controller.canSend
                         text: qsTr("Leave channel…")
                         icon.source: "qrc:/sidebar-icons/menu-logout.svg"
-                        onTriggered: channelDetailsPopup.showDetails("leave")
+                        onTriggered: {
+                            conversationMenu.close()
+                            Qt.callLater(function() { channelDetailsPopup.showDetails("leave") })
+                        }
                     }
                     HeaderActionItem {
                         visible: !window.controller.rootId.length
