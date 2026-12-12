@@ -21,6 +21,7 @@ public:
     void updateKeyboardTop(int pixels);
     Q_INVOKABLE void setImmersive(bool enabled);
     Q_INVOKABLE void backgroundTask();
+    Q_INVOKABLE void setCallScreenAwake(bool enabled);
     Q_INVOKABLE void setAppearance(const QColor& background, const QColor& header, bool dark);
 
 signals:
