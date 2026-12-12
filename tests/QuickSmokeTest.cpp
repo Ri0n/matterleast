@@ -482,6 +482,73 @@ QuickLongList {
             return 1;
         }
     }
+    // Use the real Main/CallPopup binding with an empty, synthetic call
+    // model. No Android services, microphone or network are needed.
+    {
+        QQmlComponent component(&engine);
+        component.setData(R"QML(
+import QtQml.Models
+ListModel {
+    property bool active: false
+    property bool incoming: false
+    property bool pending: false
+    property bool connected: false
+    property bool finished: false
+    property bool declined: false
+    property bool retrying: false
+    property bool muted: false
+    property bool cameraEnabled: false
+    property bool cameraAvailable: false
+    property bool cameraBusy: false
+    property string title: "Call"
+    property string status: ""
+    property string error: ""
+    property string accountId: ""
+    property string channelId: ""
+    property string featuredSessionId: ""
+    property bool presenting: false
+    signal changed()
+    signal showRequested()
+    function elapsedSeconds() { return 0 }
+    function setPresentationVisible(value) { presenting = value }
+}
+)QML", QUrl());
+        std::unique_ptr<QObject> model(component.create());
+        auto* popup = window->findChild<QObject*>(QStringLiteral("callPopup"));
+        const auto previousCalls = window->property("mobileCalls");
+        if (!model || !popup || !window->setProperty("mobileCalls", QVariant::fromValue(model.get()))) {
+            qWarning() << "Call screen smoke: missing popup or model" << component.errorString();
+            return 1;
+        }
+        const auto awake = [popup] { return popup->property("keepScreenAwake").toBool(); };
+        const auto windowAwake = [window] { return window->property("keepCallScreenAwake").toBool(); };
+        const auto foreground = [&] {
+            return mainWindow->isVisible() && QGuiApplication::applicationState() == Qt::ApplicationActive;
+        };
+        const auto set = [&](const char* name, bool value) { return model->setProperty(name, value); };
+        if (awake() || windowAwake()
+            || !set("incoming", true)
+            || !QMetaObject::invokeMethod(popup, "open")
+            || !waitFor([&] { return popup->property("opened").toBool(); })
+            || awake() || windowAwake()
+            || !set("incoming", false) || !set("active", true) || !set("connected", true)
+            || !waitFor([&] { return awake() && windowAwake() == foreground(); })
+            || !QMetaObject::invokeMethod(popup, "close")
+            || !waitFor([&] { return !awake() && !windowAwake() && !model->property("presenting").toBool(); })
+            || !QMetaObject::invokeMethod(popup, "open")
+            || !waitFor([&] { return awake() && windowAwake() == foreground(); })
+            || !set("finished", true)
+            || !waitFor([&] { return !awake() && !windowAwake(); })
+            || !set("finished", false) || !set("active", false)
+            || awake() || windowAwake()
+            || !QMetaObject::invokeMethod(popup, "close")
+            || !waitFor([&] { return !popup->property("visible").toBool(); })) {
+            qWarning("Call screen smoke: ringing, foreground call, minimize/restore or completed call policy failed");
+            window->setProperty("mobileCalls", previousCalls);
+            return 1;
+        }
+        window->setProperty("mobileCalls", previousCalls);
+    }
     const auto topBackLayer = [window] {
         return window->property("activeBackPopup").value<QObject*>();
     };
