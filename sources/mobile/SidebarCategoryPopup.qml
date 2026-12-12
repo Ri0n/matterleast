@@ -235,15 +235,9 @@ Popup {
                 ActionRow {
                     objectName: "sidebarChannelDetailsAction"
                     visible: popup.menuMode && !!popup.conversation.teamChannel
-                    text: qsTr("View channel details")
+                    text: qsTr("Channel properties…")
                     icon.source: "qrc:/sidebar-icons/menu-info.svg"
                     onClicked: popup.showChannelDetails("")
-                }
-                ActionRow {
-                    visible: popup.menuMode && !!popup.conversation.canEdit
-                    text: qsTr("Edit channel properties…")
-                    icon.source: "qrc:/sidebar-icons/edit.svg"
-                    onClicked: popup.showChannelDetails("properties")
                 }
                 ActionRow {
                     visible: popup.menuMode && !!popup.conversation.canEdit
