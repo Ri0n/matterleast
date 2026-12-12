@@ -2,6 +2,7 @@
 #include "navigation/HashtagLink.h"
 
 #include <algorithm>
+#include <memory>
 
 #include <QFontDatabase>
 #include <QFontMetricsF>
@@ -100,6 +101,7 @@ struct LinkReplacement {
     int position = 0;
     int length = 0;
     QString href;
+    int trailingLength = 0;
 };
 
 bool isEscaped(const QString& text, int position)
@@ -701,12 +703,31 @@ bool rangeAlreadyFormattedAsLinkOrCode(QTextDocument& document, int position, in
     return false;
 }
 
-void linkifyBareUrls(QTextDocument& document)
+void linkifyBareUrls(QTextDocument& document, const QString& markdown)
 {
-    // QTextDocument's GitHub Markdown parser handles ordinary autolinks, but
-    // Qt 6.10 leaves some valid real-world URLs as plain text (notably long
-    // percent-encoded paths containing '+'). Run a conservative second pass on
-    // the already parsed document so Markdown links and code remain untouched.
+    // Qt/MD4C versions differ in recognizing long percent-encoded bare URLs:
+    // they may leave plain text or already create an incomplete anchor.
+    // Only on an ambiguous existing anchor, parse the same input once without
+    // permissive autolinks to distinguish a bare URL from an explicit link.
+    // Never rewrite explicit Markdown/angle links or code.
+    std::unique_ptr<QTextDocument> explicitLinks;
+    bool sameText = false;
+    const auto isBare = [&](int position, int length) {
+        if (!explicitLinks) {
+            explicitLinks = std::make_unique<QTextDocument>();
+            explicitLinks->setDefaultFont(document.defaultFont());
+            QTextDocument::MarkdownFeatures features(QTextDocument::MarkdownDialectGitHub);
+            features.setFlag(QTextDocument::MarkdownNoHTML);
+            // Qt passes these MD4C feature bits through its MarkdownFeatures
+            // API: permissive URL (0x4), email (0x8), WWW (0x400).
+            // CommonMark links, including <https://...>, remain enabled.
+            constexpr auto permissive = static_cast<QTextDocument::MarkdownFeature>(0x040c);
+            features.setFlag(permissive, false);
+            explicitLinks->setMarkdown(markdown, features);
+            sameText = explicitLinks->toRawText() == document.toRawText();
+        }
+        return sameText && !rangeAlreadyFormattedAsLinkOrCode(*explicitLinks, position, length);
+    };
     static const QRegularExpression urlExpression(
         QStringLiteral(R"(https?://[^\s<>"'`]+)"),
         QRegularExpression::CaseInsensitiveOption);
@@ -723,11 +744,21 @@ void linkifyBareUrls(QTextDocument& document)
             // address. Dots inside a path or host remain intact. For a bare
             // URL a trailing period is prose; explicit Markdown links can
             // still specify a URL that actually ends in a dot.
+            const auto openParens = href.count(QLatin1Char('('));
+            auto closeParens = href.count(QLatin1Char(')'));
+            const auto openBrackets = href.count(QLatin1Char('['));
+            auto closeBrackets = href.count(QLatin1Char(']'));
             while (!href.isEmpty()) {
                 const QChar tail = href.back();
                 if (tail == QLatin1Char('.') || tail == QLatin1Char(',')
                     || tail == QLatin1Char(';') || tail == QLatin1Char('!')
                     || tail == QLatin1Char('?')) {
+                    href.chop(1);
+                } else if (tail == QLatin1Char(')') && closeParens > openParens) {
+                    --closeParens;
+                    href.chop(1);
+                } else if (tail == QLatin1Char(']') && closeBrackets > openBrackets) {
+                    --closeBrackets;
                     href.chop(1);
                 } else {
                     break;
@@ -739,11 +770,32 @@ void linkifyBareUrls(QTextDocument& document)
 
             const int position = block.position() + static_cast<int>(match.capturedStart(0));
             const int length = href.size();
+            int trailingLength = 0;
             if (rangeAlreadyFormattedAsLinkOrCode(document, position, length)) {
-                continue;
+                // Keep the usual Qt-generated anchors. Only repair an encoded
+                // HTTP(S) URL whose visible range and anchor do not agree.
+                if (!href.contains(QLatin1Char('%')) || !QUrl(href, QUrl::StrictMode).isValid())
+                    continue;
+                QTextCursor cursor(&document);
+                const int matchedLength = int(match.capturedLength());
+                bool hasAnchor = false;
+                bool correct = true;
+                bool code = false;
+                for (int i = 0; i < matchedLength; ++i) {
+                    cursor.setPosition(position + i + 1);
+                    const auto format = cursor.charFormat();
+                    code |= format.fontFixedPitch();
+                    hasAnchor |= format.isAnchor();
+                    correct &= i < length
+                        ? format.isAnchor() && format.anchorHref() == href
+                        : !format.isAnchor();
+                }
+                if (code || !hasAnchor || correct || !isBare(position, matchedLength))
+                    continue;
+                trailingLength = matchedLength - length;
             }
 
-            replacements.push_back(LinkReplacement {position, length, href});
+            replacements.push_back(LinkReplacement {position, length, href, trailingLength});
         }
     }
 
@@ -763,6 +815,18 @@ void linkifyBareUrls(QTextDocument& document)
         format.setAnchorHref(replacement.href);
         format.setFontUnderline(true);
         cursor.mergeCharFormat(format);
+        // If the native autolink swallowed sentence punctuation, recover its
+        // unlinked formatting from the same-position explicit-only parse.
+        for (int i = 0; i < replacement.trailingLength; ++i) {
+            const int position = replacement.position + replacement.length + i;
+            cursor.setPosition(position + 1);
+            if (!cursor.charFormat().isAnchor())
+                continue;
+            QTextCursor source(explicitLinks.get());
+            source.setPosition(position + 1);
+            cursor.setPosition(position, QTextCursor::KeepAnchor);
+            cursor.setCharFormat(source.charFormat());
+        }
     }
 }
 
@@ -1114,7 +1178,8 @@ void buildMarkdownDocument(QTextDocument& document, const QString& text,
     QTextDocument::MarkdownFeatures features(QTextDocument::MarkdownDialectGitHub);
     features.setFlag(QTextDocument::MarkdownNoHTML);
     const QString markdown = promoteMultilineCodeSpans(normalizeQuotedListMarkers(text));
-    document.setMarkdown(preserveUserLineBreaks(markdown), features);
+    const QString preparedMarkdown = preserveUserLineBreaks(markdown);
+    document.setMarkdown(preparedMarkdown, features);
     // Use a translucent text-color overlay so the tint follows both dark and
     // light themes, including differently colored chat bubbles and quotes.
     QColor inlineBackground = inlineCodeTextColor.isValid()
@@ -1125,10 +1190,8 @@ void buildMarkdownDocument(QTextDocument& document, const QString& text,
     restoreQt5InlineCodeFont(document, markdown, inlineBackground);
 #endif
 
-    // Qt's GFM autolinker still misses some valid long percent-encoded URLs.
-    // Complete only bare http(s) links after Markdown parsing so explicit links
-    // and code spans keep their existing semantics.
-    linkifyBareUrls(document);
+    // Complete or repair bare HTTP(S) links after Markdown parsing.
+    linkifyBareUrls(document, preparedMarkdown);
     linkifyHashtags(document);
 
     // Emoji are applied after Markdown parsing. Custom emoji are inserted as
