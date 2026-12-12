@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import statistics
 import subprocess
@@ -108,6 +109,13 @@ def measure(command, log, startup, interval, timeout, settle, hold):
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait()
+        if not startup:
+            # QtTest may return zero even if the selected workload was skipped.
+            output.flush()
+            result_text = log.read_text(errors="replace")
+            if not re.search(r"(?m)^PASS\s*:\s*[^\n]*::" +
+                             re.escape(command[-1]) + r"\(", result_text):
+                raise RuntimeError(f"selected QtTest workload did not pass: {log.name}")
         if not samples:
             raise RuntimeError(f"no memory samples: {log.name}")
         result = dict(samples=samples, elapsed_seconds=round(time.monotonic() - begin, 4),

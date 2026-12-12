@@ -182,5 +182,6 @@
 ## Desktop memory regression (2.7 → 3.x)
 
 - [x] Add manual comparison workflow and isolated Linux desktop startup / selected QtTest sampling; separate optional heaptrack pass.
+- [x] Add sampler unit tests, require the selected QtTest workload to actually pass, and trigger the dedicated comparison only on benchmark-related PR changes or manual dispatch.
 - [ ] Validate workflow on actual release revisions and analyze first report.
 - [ ] Add synthetic server plus revision-independent desktop driver for login, history volume, channel/thread cycles, release and reconnect checkpoints; then narrow confirmed regression by commit.

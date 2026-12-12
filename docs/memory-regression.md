@@ -4,7 +4,8 @@ Run **Memory Regression Analysis** manually after the workflow exists on the
 default branch. The default comparison uses v2.7, v3.0 and v3.1. Supply two
 revisions (leave intermediate empty) to narrow a regression. Builds use the
 same Qt, compiler, flags, and machine. No release targets or ordinary CI jobs
-are added. The workflow records resolved commit IDs, toolchain and raw samples.
+are added. The dedicated comparison also runs when its own workflow, runner
+or runner tests change in a pull request, to validate the benchmark itself. The workflow records resolved commit IDs, toolchain and raw samples.
 
 For existing Linux build directories, use:
 

@@ -1,6 +1,11 @@
 name: Memory Regression Analysis
 
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/memory-regression.yml'
+      - 'scripts/memory-regression.py'
+      - 'tests/test_memory_regression.py'
   workflow_dispatch:
     inputs:
       baseline:
@@ -28,15 +33,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      BASELINE: ${{ inputs.baseline }}
-      INTERMEDIATE: ${{ inputs.intermediate }}
-      CANDIDATE: ${{ inputs.candidate }}
+      BASELINE: ${{ github.event_name == 'pull_request' && 'v2.7' || inputs.baseline }}
+      INTERMEDIATE: ${{ github.event_name == 'pull_request' && 'v3.0' || inputs.intermediate }}
+      CANDIDATE: ${{ github.event_name == 'pull_request' && 'v3.1' || inputs.candidate }}
       PROFILE: ${{ inputs.heaptrack }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify benchmark runner
+        run: python3 -m unittest discover -s tests -p test_memory_regression.py -v
       - name: Install common toolchain
         run: |
           sudo apt-get update
@@ -64,10 +71,15 @@ jobs:
             printf '%s\t%s\n' "$ref" "$sha" >> memory-results/revisions.tsv
             cmake -S "$source" -B "$build" -G Ninja \
               -DCMAKE_BUILD_TYPE=RelWithDebInfo -DQT_6=ON -DBUILD_TESTING=ON \
+              '-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG' \
+              '-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG' \
               -DBUILD_MULTIMEDIA=ON -DMATTERLEAST_ENABLE_AI=OFF \
               -DMATTERLEAST_USE_KEYCHAIN=OFF -DMATTERLEAST_BUNDLED_QCA=ON
             cmake --build "$build" --parallel 3 --target matterleast \
               login-bootstrap-test thread-tabs-integration-test long-list-widget-test message-formatter-test
+            # Keep linked executables and libraries (including their debug info),
+            # but discard intermediate objects: three full build trees are large.
+            find "$build" -type f -name '*.o' -delete
             args+=(--build "$sha" "$build")
           done
           {
