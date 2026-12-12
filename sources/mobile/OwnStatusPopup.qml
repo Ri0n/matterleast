@@ -9,6 +9,16 @@ Popup {
     popupType: Popup.Item
     required property var controller
     property real keyboardInset: 0
+    onKeyboardInsetChanged: Qt.callLater(revealFocusedField)
+    function revealFocusedField() {
+        if (!opened || scroll.height <= 0) return
+        const field = statusField.activeFocus ? statusField : dateField.activeFocus ? dateField : null
+        if (!field) return
+        const y = field.mapToItem(scroll.contentItem, 0, 0).y
+        if (y + field.height > scroll.contentY + scroll.height)
+            scroll.contentY = Math.min(Math.max(0, scroll.contentHeight - scroll.height), y + field.height - scroll.height + 8)
+        else if (y < scroll.contentY) scroll.contentY = Math.max(0, y - 8)
+    }
     property BackLayer backLayer: BackLayer {
         surface: popup
         dismiss: function() {
@@ -67,6 +77,7 @@ Popup {
         open()
     }
     onOpened: if (canEdit) loadRecent()
+    onCanEditChanged: if (opened && canEdit && !historyRequest.length) loadRecent()
     onAboutToHide: {
         request = ""
         historyRequest = ""
@@ -276,11 +287,11 @@ Popup {
                                     wrapMode: Text.Wrap
                                     color: MobileTheme.primaryText
                                 }
-                                Image {
-                                    Layout.preferredWidth: 16
-                                    Layout.preferredHeight: 16
+                                Label {
                                     visible: popup.profile.presence === modelData.value
-                                    source: "image://sidebar-icons/check/" + MobileTheme.accent.toString().slice(1)
+                                    text: "✓"
+                                    color: MobileTheme.accent
+                                    font.bold: true
                                 }
                             }
                             background: Rectangle {
@@ -289,58 +300,6 @@ Popup {
                             }
                             onClicked: popup.setAvailability(modelData.value)
                         }
-                    }
-                }
-                Label {
-                    Layout.fillWidth: true
-                    visible: !popup.choosingEmoji
-                    text: qsTr("Custom status")
-                    color: MobileTheme.secondaryText
-                    font.bold: true
-                }
-                ColumnLayout {
-                    visible: !popup.choosingEmoji
-                    enabled: popup.canEdit
-                    Layout.fillWidth: true
-                    RowLayout {
-                        Layout.fillWidth: true
-                        ToolButton {
-                            Layout.preferredWidth: 48
-                            Layout.preferredHeight: 48
-                            Accessible.name: qsTr("Choose emoji")
-                            contentItem: EmojiGlyph {
-                                presentation: popup.controller.emojiPresentation(popup.statusEmoji || "slightly_smiling_face", popup.controller.emojiRevision)
-                            }
-                            onClicked: popup.choosingEmoji = true
-                        }
-                        TextField {
-                            id: statusField
-                            objectName: "ownStatusText"
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            maximumLength: 100
-                            placeholderText: qsTr("Set a status")
-                        }
-                        ToolButton {
-                            visible: popup.statusEmoji.length > 0
-                            icon.source: Qt.resolvedUrl("icons/close.svg")
-                            icon.color: MobileTheme.secondaryText
-                            Accessible.name: qsTr("Remove emoji")
-                            onClicked: popup.statusEmoji = ""
-                        }
-                    }
-                    BackComboBox {
-                        id: durationBox
-                        Layout.fillWidth: true
-                        model: popup.durations
-                        textRole: "label"
-                    }
-                    TextField {
-                        id: dateField
-                        Layout.fillWidth: true
-                        visible: durationBox.currentIndex === popup.durations.length - 1
-                        placeholderText: qsTr("YYYY-MM-DD HH:mm (local)")
-                        inputMethodHints: Qt.ImhNoPredictiveText
                     }
                 }
                 Label {
@@ -380,6 +339,60 @@ Popup {
                             Accessible.name: qsTr("Remove recent status")
                             onClicked: popup.removeRecent(modelData)
                         }
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: !popup.choosingEmoji
+                    text: qsTr("Custom status")
+                    color: MobileTheme.secondaryText
+                    font.bold: true
+                }
+                ColumnLayout {
+                    visible: !popup.choosingEmoji
+                    enabled: popup.canEdit
+                    Layout.fillWidth: true
+                    RowLayout {
+                        Layout.fillWidth: true
+                        ToolButton {
+                            Layout.preferredWidth: 48
+                            Layout.preferredHeight: 48
+                            Accessible.name: qsTr("Choose emoji")
+                            contentItem: EmojiGlyph {
+                                presentation: popup.controller.emojiPresentation(popup.statusEmoji || "slightly_smiling_face", popup.controller.emojiRevision)
+                            }
+                            onClicked: popup.choosingEmoji = true
+                        }
+                        TextField {
+                            id: statusField
+                            onActiveFocusChanged: if (activeFocus) Qt.callLater(popup.revealFocusedField)
+                            objectName: "ownStatusText"
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            maximumLength: 100
+                            placeholderText: qsTr("Set a status")
+                        }
+                        ToolButton {
+                            visible: popup.statusEmoji.length > 0
+                            icon.source: Qt.resolvedUrl("icons/close.svg")
+                            icon.color: MobileTheme.secondaryText
+                            Accessible.name: qsTr("Remove emoji")
+                            onClicked: popup.statusEmoji = ""
+                        }
+                    }
+                    BackComboBox {
+                        id: durationBox
+                        Layout.fillWidth: true
+                        model: popup.durations
+                        textRole: "label"
+                    }
+                    TextField {
+                        id: dateField
+                        onActiveFocusChanged: if (activeFocus) Qt.callLater(popup.revealFocusedField)
+                        Layout.fillWidth: true
+                        visible: durationBox.currentIndex === popup.durations.length - 1
+                        placeholderText: qsTr("YYYY-MM-DD HH:mm (local)")
+                        inputMethodHints: Qt.ImhNoPredictiveText
                     }
                 }
                 MobileEmojiPicker {
