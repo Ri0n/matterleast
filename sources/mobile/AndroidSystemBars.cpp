@@ -101,6 +101,16 @@ void AndroidSystemBars::backgroundTask()
     });
 }
 
+void AndroidSystemBars::setCallScreenAwake(bool enabled)
+{
+    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([enabled]() -> QVariant {
+        QJniObject::callStaticMethod<void>(activityClass, "setCallScreenAwake",
+            "(Landroid/content/Context;Z)V",
+            QNativeInterface::QAndroidApplication::context().object(), jboolean(enabled));
+        return {};
+    });
+}
+
 void AndroidSystemBars::setImmersive(bool enabled)
 {
     QNativeInterface::QAndroidApplication::runOnAndroidMainThread([enabled]() -> QVariant {
