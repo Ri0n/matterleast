@@ -87,6 +87,7 @@ Popup {
     }
     onClosed: { account = ""; user = ""; recentStatuses = [] }
     onProfileChanged: {
+        if (!profile.online) historyRequest = ""
         if (submitting && !profile.online) {
             request = ""
             submitting = false
