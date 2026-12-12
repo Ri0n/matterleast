@@ -13,6 +13,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsetsController;
@@ -41,6 +42,7 @@ public class MatterLeastActivity extends QtActivity {
     private boolean mediaImmersive = false;
     private boolean callScreenAwake = false;
     private boolean resumed = false;
+    private PowerManager.WakeLock callProximityLock;
     private Integer navigationColor;
     private Integer statusColor;
     private boolean darkBars = true;
@@ -116,29 +118,62 @@ public class MatterLeastActivity extends QtActivity {
             return;
         MatterLeastActivity activity = (MatterLeastActivity) context;
         activity.callScreenAwake = enabled;
-        activity.applyCallScreenAwake();
+        activity.updateCallScreenPolicy();
     }
 
-    private void applyCallScreenAwake() {
+    void updateCallScreenPolicy() {
+        final boolean visibleCall = resumed && callScreenAwake;
         Window window = getWindow();
-        if (window == null) return;
-        if (resumed && callScreenAwake)
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        else
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (window != null) {
+            if (visibleCall)
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+        // Android handles display blanking and touch rejection. Never acquire
+        // a proximity lock for an unknown route, speaker or external headset.
+        if (!visibleCall || !CallsConnectionService.isActiveEarpieceCall()) {
+            releaseCallProximityLock();
+            return;
+        }
+        if (callProximityLock == null) {
+            PowerManager power = getSystemService(PowerManager.class);
+            if (power == null || !power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK))
+                return;
+            callProximityLock = power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK,
+                    "MatterLeast:CallProximity");
+            callProximityLock.setReferenceCounted(false);
+        }
+        if (!callProximityLock.isHeld()) {
+            try {
+                callProximityLock.acquire();
+            } catch (RuntimeException failed) {
+                android.util.Log.w("MatterLeast", "Call proximity lock unavailable", failed);
+                callProximityLock = null;
+            }
+        }
+    }
+
+    private void releaseCallProximityLock() {
+        // Immediate release on routing/lifecycle changes; do not keep the
+        // screen blank waiting for a distant sensor after the call ends.
+        if (callProximityLock != null && callProximityLock.isHeld())
+            callProximityLock.release();
     }
 
     @Override
     public void onResume() {
         super.onResume();
         resumed = true;
-        applyCallScreenAwake();
+        CallsConnectionService.observeCallScreen(this);
+        updateCallScreenPolicy();
     }
 
     @Override
     public void onPause() {
         resumed = false;
-        applyCallScreenAwake();
+        CallsConnectionService.stopObservingCallScreen(this);
+        updateCallScreenPolicy();
         super.onPause();
     }
 
@@ -444,7 +479,9 @@ public class MatterLeastActivity extends QtActivity {
     public void onDestroy() {
         resumed = false;
         callScreenAwake = false;
-        applyCallScreenAwake();
+        CallsConnectionService.stopObservingCallScreen(this);
+        updateCallScreenPolicy();
+        callProximityLock = null;
         removeKeyboardObserver();
         CallsWebView.activityDestroyed(this);
         super.onDestroy();
