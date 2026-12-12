@@ -1286,7 +1286,7 @@ ApplicationWindow {
                 // The ApplicationWindow content already excludes its safe-area
                 // margins and may have been resized by Android. Subtract only the
                 // residual intersection, never the keyboard's entire height.
-                readonly property real keyboardInset: window.keyboardTop < 0 ? 0
+                readonly property real keyboardInset: window.detailPageVisible || window.keyboardTop < 0 ? 0
                     : Math.max(0, Math.min(height, window.detailKeyboardInset))
                 Loader {
                     id: sidebarLoader
@@ -1301,7 +1301,7 @@ ApplicationWindow {
                 Loader {
                     id: contentLoader
                     anchors.fill: parent
-                    anchors.bottomMargin: window.detailPageVisible ? 0 : pageLoader.keyboardInset
+                    anchors.bottomMargin: pageLoader.keyboardInset
                     active: window.catalogReady && !pageLoader.showSidebar
                     visible: active
                     sourceComponent: window.loginVisible ? loginPage
@@ -2482,7 +2482,7 @@ ApplicationWindow {
                         value: Math.max(128, Math.ceil(5 * chatMetrics.lineSpacing + 40))
                     }
                     readonly property bool observeReads: window.chatVisible && window.active && window.controller.canSend
-                                  && Qt.application.state === Qt.ApplicationActive
+                                  && !window.detailPageVisible && Qt.application.state === Qt.ApplicationActive
                                   && window.activeBackPopup === null
                     onObserveReadsChanged: {
                         if (observeReads) readTimer.restart()
