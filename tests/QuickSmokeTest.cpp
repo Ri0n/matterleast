@@ -983,47 +983,57 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
-            auto* detailsPopup = window->findChild<QObject*>(QStringLiteral("channelDetailsPopup"));
-            if (!detailsPopup || !QMetaObject::invokeMethod(detailsPopup, "showSidebarDetails",
-                    Q_ARG(QVariant, QVariant(sidebarDetails)), Q_ARG(QVariant, QVariant(QString())))
-                || !waitFor([&] { return detailsPopup->property("opened").toBool(); })) {
-                qWarning("Channel details smoke: could not open editor");
+            auto* detailsPage = window->findChild<QQuickItem*>(QStringLiteral("channelDetailsPage"));
+            auto* navigationStack = window->findChild<QQuickItem*>(QStringLiteral("mobileNavigationStack"));
+            auto* workspace = window->findChild<QQuickItem*>(QStringLiteral("mobileWorkspace"));
+            if (!detailsPage || !navigationStack || !workspace
+                || !QMetaObject::invokeMethod(window, "openChannelDetails",
+                    Q_ARG(QVariant, QVariant(sidebarDetails)), Q_ARG(QVariant, QVariant(QString())),
+                    Q_ARG(QVariant, QVariant(true)))
+                || !waitFor([&] { return detailsPage->property("pageActive").toBool()
+                    && detailsPage->isVisible() && !workspace->isVisible()
+                    && navigationStack->property("depth").toInt() == 2; })
+                || qAbs(detailsPage->height() - navigationStack->height()) > 1
+                || qAbs(detailsPage->width() - navigationStack->width()) > 1
+                || window->property("activeBackPopup").value<QObject*>()
+                || controller.channelId() != originalChannel) {
+                qWarning("Channel details smoke: full-screen page did not retain workspace");
                 app.exit(1);
                 return;
             }
             // The fixture is offline: verify read-only admission, then deliver
             // a synthetic positive permission result for field geometry.
             // The actual role lookup is covered by ChannelTopicTest.
-            auto* nameField = detailsPopup->findChild<QQuickItem*>(QStringLiteral("channelDisplayNameField"));
-            auto* topicField = detailsPopup->findChild<QQuickItem*>(QStringLiteral("channelTopicField"));
-            auto* purposeField = detailsPopup->findChild<QQuickItem*>(QStringLiteral("channelPurposeField"));
-            auto* saveProperties = detailsPopup->findChild<QQuickItem*>(QStringLiteral("saveChannelPropertiesButton"));
-            auto* propertiesScroll = detailsPopup->findChild<QQuickItem*>(QStringLiteral("channelPropertiesScroll"));
+            auto* nameField = detailsPage->findChild<QQuickItem*>(QStringLiteral("channelDisplayNameField"));
+            auto* topicField = detailsPage->findChild<QQuickItem*>(QStringLiteral("channelTopicField"));
+            auto* purposeField = detailsPage->findChild<QQuickItem*>(QStringLiteral("channelPurposeField"));
+            auto* saveProperties = detailsPage->findChild<QQuickItem*>(QStringLiteral("saveChannelPropertiesButton"));
+            auto* propertiesScroll = detailsPage->findChild<QQuickItem*>(QStringLiteral("channelPropertiesScroll"));
             if (!nameField || !topicField || !purposeField || !saveProperties || !propertiesScroll
                 || !nameField->isVisible() || !topicField->isVisible() || !purposeField->isVisible()
                 || !nameField->property("readOnly").toBool() || !topicField->property("readOnly").toBool()
                 || !purposeField->property("readOnly").toBool()
-                || detailsPopup->property("editing").toBool()) {
+                || detailsPage->property("editing").toBool()) {
                 qWarning("Channel details smoke: offline properties not available read-only");
                 app.exit(1);
                 return;
             }
-            const auto originalHeight = detailsPopup->property("height").toReal();
+            const auto originalHeight = detailsPage->property("height").toReal();
             const QString permissionToken = QStringLiteral("smoke-permission");
-            detailsPopup->setProperty("permissionRequest", permissionToken);
+            detailsPage->setProperty("permissionRequest", permissionToken);
             emit controller.channelPropertiesPermissionReceived(QStringLiteral("b"),
                 QStringLiteral("sidebar-smoke-channel"), QStringLiteral("stale-request"), true);
-            if (detailsPopup->property("editing").toBool()) {
+            if (detailsPage->property("editing").toBool()) {
                 qWarning("Channel details smoke: accepted stale permission");
                 app.exit(1);
                 return;
             }
             emit controller.channelPropertiesPermissionReceived(QStringLiteral("b"),
                 QStringLiteral("sidebar-smoke-channel"), permissionToken, true);
-            if (!waitFor([&] { return detailsPopup->property("editing").toBool()
+            if (!waitFor([&] { return detailsPage->property("editing").toBool()
                     && !nameField->property("readOnly").toBool() && !topicField->property("readOnly").toBool()
                     && !purposeField->property("readOnly").toBool(); })
-                || qAbs(detailsPopup->property("height").toReal() - originalHeight) > 1) {
+                || qAbs(detailsPage->property("height").toReal() - originalHeight) > 1) {
                 qWarning("Channel details smoke: granted permission did not enable fields");
                 app.exit(1);
                 return;
@@ -1047,8 +1057,8 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
-            // Long wrapped text must scroll inside the same popup, not
-            // resize the modal or starve the Quick event loop.
+            // Long wrapped text must scroll inside the page, not
+            // resize the navigation surface or starve the Quick event loop.
             topicField->setProperty("text", QStringLiteral("Long topic line with wrapping.\n").repeated(30));
             bool dispatched = false;
             QTimer heartbeat;
@@ -1057,13 +1067,16 @@ QuickLongList {
             heartbeat.start(0);
             if (!waitFor([&] { return dispatched && saveProperties->isEnabled()
                     && propertiesScroll->property("contentHeight").toReal() > propertiesScroll->height(); })
-                || qAbs(detailsPopup->property("height").toReal() - originalHeight) > 1) {
-                qWarning("Channel properties smoke: long text changed modal geometry or blocked dispatch");
+                || qAbs(detailsPage->property("height").toReal() - originalHeight) > 1) {
+                qWarning("Channel properties smoke: long text changed page geometry or blocked dispatch");
                 app.exit(1);
                 return;
             }
-            if (!pressBack() || !waitFor([&] { return !detailsPopup->property("visible").toBool(); })) {
-                qWarning("Channel properties smoke: Back did not close edited form");
+            if (!pressBack() || !waitFor([&] { return !detailsPage->isVisible()
+                    && workspace->isVisible() && navigationStack->property("depth").toInt() == 1; })
+                || controller.channelId() != originalChannel
+                || window->findChild<QQuickItem*>(QStringLiteral("mobileWorkspace")) != workspace) {
+                qWarning("Channel properties smoke: Back did not restore the original workspace");
                 app.exit(1);
                 return;
             }
@@ -1080,11 +1093,13 @@ QuickLongList {
                 || !waitFor([&] { return propertiesMenu->property("opened").toBool()
                     && propertiesAction->property("visible").toBool(); })
                 || !QMetaObject::invokeMethod(propertiesAction, "triggered")
-                || !waitFor([&] { return detailsPopup->property("opened").toBool(); })
-                || detailsPopup->property("editing").toBool()
+                || !waitFor([&] { return detailsPage->property("pageActive").toBool(); })
+                || detailsPage->property("editing").toBool()
                 || saveProperties->isVisible()
-                || detailsPopup->property("confirmingLeave").toBool()
-                || !pressBack() || !waitFor([&] { return !detailsPopup->property("visible").toBool(); })) {
+                || window->property("activeBackPopup").value<QObject*>()
+                || navigationStack->property("depth").toInt() != 2
+                || !pressBack() || !waitFor([&] { return !detailsPage->isVisible()
+                    && workspace->isVisible() && navigationStack->property("depth").toInt() == 1; })) {
                 qWarning("Channel properties smoke: offline header action, read-only state or Back failed");
                 app.exit(1);
                 return;
