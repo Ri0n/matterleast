@@ -187,3 +187,9 @@
 - [x] Add kernel per-process peak RSS, explicit short-sample coverage, run-to-run ranges, startup latency, binary identity/build metadata and standalone executable comparison.
 - [ ] Validate the extended runner on CI.
 - [ ] Optional if a real-session regression warrants it: synthetic server plus revision-independent desktop driver for login, history volume, channel/thread cycles, release and reconnect checkpoints; narrow confirmed regression by commit.
+
+## Stable Android APK variants
+
+- [x] Require standard and operator extra-CA ARM64 APKs in stable release packaging; keep regular CI/nightly unchanged and use variant-specific concurrency.
+- [x] Backfill only missing variants from an existing tag without replacing assets; verify uploaded digest and size.
+- [ ] Verify CI, signed extra-CA APK and publication for v3.1; verify normal stable release integration.
