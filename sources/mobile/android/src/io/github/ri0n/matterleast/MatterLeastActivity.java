@@ -39,6 +39,8 @@ public class MatterLeastActivity extends QtActivity {
     private static final String DOWNLOAD_PREFS = "download_folder";
     private static final String DOWNLOAD_URI = "uri";
     private boolean mediaImmersive = false;
+    private boolean callScreenAwake = false;
+    private boolean resumed = false;
     private Integer navigationColor;
     private Integer statusColor;
     private boolean darkBars = true;
@@ -105,6 +107,39 @@ public class MatterLeastActivity extends QtActivity {
         activity.statusColor = status;
         activity.darkBars = dark;
         activity.applySystemBarTheme();
+    }
+
+    // Window-scoped only: no wake lock, no turning on a locked screen.
+    // A queued Qt request must not retain the flag on a paused Activity.
+    public static void setCallScreenAwake(Context context, boolean enabled) {
+        if (!(context instanceof MatterLeastActivity))
+            return;
+        MatterLeastActivity activity = (MatterLeastActivity) context;
+        activity.callScreenAwake = enabled;
+        activity.applyCallScreenAwake();
+    }
+
+    private void applyCallScreenAwake() {
+        Window window = getWindow();
+        if (window == null) return;
+        if (resumed && callScreenAwake)
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        resumed = true;
+        applyCallScreenAwake();
+    }
+
+    @Override
+    public void onPause() {
+        resumed = false;
+        applyCallScreenAwake();
+        super.onPause();
     }
 
     // Only the video presentation requests immersive mode. Revealed bars
@@ -407,6 +442,9 @@ public class MatterLeastActivity extends QtActivity {
 
     @Override
     public void onDestroy() {
+        resumed = false;
+        callScreenAwake = false;
+        applyCallScreenAwake();
         removeKeyboardObserver();
         CallsWebView.activityDestroyed(this);
         super.onDestroy();
