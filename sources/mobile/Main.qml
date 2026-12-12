@@ -231,7 +231,12 @@ ApplicationWindow {
             goBack()
             return true
         }
-        // Qt 6.12+ may background the task at the root, without quitting.
+        // The Qt key filter consumes both halves of Back. Explicitly move
+        // the Android task to the background only at the navigation root.
+        if (nativeSystemBars) {
+            nativeSystemBars.backgroundTask()
+            return true
+        }
         return false
     }
     function goBack() {
