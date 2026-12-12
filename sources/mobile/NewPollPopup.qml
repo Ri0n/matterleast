@@ -25,7 +25,7 @@ Popup {
     readonly property int voteLimit: Math.max(1, options.length)
     onVoteLimitChanged: {
         if (maximumVotes > voteLimit) maximumVotes = voteLimit
-        votes.currentIndex = maximumVotes
+        if (votes) votes.currentIndex = maximumVotes
     }
     function showEditor() {
         context = String(controller.composerDraft.context || "")
