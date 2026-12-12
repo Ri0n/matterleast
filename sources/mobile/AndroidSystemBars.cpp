@@ -96,7 +96,7 @@ void AndroidSystemBars::backgroundTask()
     QNativeInterface::QAndroidApplication::runOnAndroidMainThread([]() -> QVariant {
         const auto activity = QNativeInterface::QAndroidApplication::context();
         if (activity.isValid())
-            activity.callMethod<jboolean>("moveTaskToBack", "(Z)Z", jboolean(true));
+            activity.callMethod<jboolean>("moveTaskToBack", jboolean(true));
         return {};
     });
 }
