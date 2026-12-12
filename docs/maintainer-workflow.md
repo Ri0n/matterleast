@@ -42,6 +42,8 @@ branch from the immutable tag if backports are ever needed.
 
 The packaging workflow owns release artifacts for Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04, Fedora 44, a portable Linux AppImage and Windows. Ubuntu 24.04 is packaged only with Qt 6. The release workflow must verify the complete expected artifact set before publishing a GitHub release.
 
+Stable releases additionally build Ubuntu 26.10 (amd64, distribution Qt 6), including runtime, debug symbols and plugin SDK DEBs. Release explicitly enables `include_ubuntu_2610` in the reusable Packages workflow. Nightly, regular CI and manual Packages runs retain the existing targets. The non-LTS target uses the official `ubuntu:26.10` container on an Ubuntu 26.04 hosted runner and verifies the container OS version before building. It shares the existing Ubuntu DEB compilation, unit tests, dependency checks, package-layout and SDK audits. Publication requires all three 26.10 assets; no separate packaging implementation.
+
 Windows NSIS packaging uses CPack components because the plugin SDK installs separate `Runtime` and `Development` components. CPack's NSIS generator overwrites `CPACK_NSIS_DEFINES` when component packaging is active, so project-owned installer VERSIONINFO must not be injected through that variable. Keep the VERSIONINFO directives in a preserved top-level NSIS template slot such as the project-supplied `CPACK_NSIS_BRANDING_TEXT_CODE`; the Windows package job verifies `ProductName`, `FileDescription`, `CompanyName`, `FileVersion` and `ProductVersion` on the resulting installer and should fail if this invariant regresses.
 
 The native DEB packages deliberately use each distribution's Qt.
