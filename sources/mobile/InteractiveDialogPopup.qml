@@ -135,11 +135,22 @@ Popup {
                     Component {
                         id: textareaField
                         TextArea {
+                            id: multiline
+                            objectName: "interactiveDialogTextArea"
                             readonly property var fieldValue: text
                             text: String(field.modelData.initialText || "")
                             placeholderText: String(field.modelData.placeholder || "")
                             wrapMode: TextEdit.Wrap
-                            implicitHeight: Math.max(80, contentHeight + 12)
+                            padding: 10
+                            color: MobileTheme.primaryText
+                            placeholderTextColor: MobileTheme.placeholderText
+                            implicitHeight: Math.max(80, contentHeight + topPadding + bottomPadding)
+                            background: Rectangle {
+                                radius: 8
+                                color: MobileTheme.windowBackground
+                                border.width: multiline.activeFocus ? 2 : 1
+                                border.color: multiline.activeFocus ? MobileTheme.accent : MobileTheme.divider
+                            }
                         }
                     }
                     Component {
