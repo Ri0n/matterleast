@@ -22,6 +22,13 @@ ApplicationWindow {
     }
     property var rtcProbe: null
     property var mobileCalls: null
+    readonly property bool keepCallScreenAwake: visible && Qt.application.state === Qt.ApplicationActive
+        && callPopup.keepScreenAwake
+    function updateCallScreenAwake() {
+        if (nativeSystemBars) nativeSystemBars.setCallScreenAwake(keepCallScreenAwake)
+    }
+    onKeepCallScreenAwakeChanged: updateCallScreenAwake()
+    onNativeSystemBarsChanged: updateCallScreenAwake()
     Binding {
         target: MobileTheme
         property: "chatFont"
