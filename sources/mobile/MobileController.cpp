@@ -379,10 +379,36 @@ QVariantMap MobileController::channelDetails() const
     return {{"context", postActionContext()}, {"title", channelTitle()},
         {"account", accountId()}, {"team", _channel->team ? _channel->team->id : QString()}, {"channel", channelId()},
         {"displayName", _channel->display_name}, {"topic", _channel->header}, {"purpose", _channel->purpose},
+        {"teamChannel", teamChannel},
         {"canEdit", canSend() && teamChannel && _rootId.isEmpty()}, {"canLeave", canSend() && teamChannel && _rootId.isEmpty()},
         {"canFavorite", canSend() && !team.isEmpty() && _rootId.isEmpty()},
         {"canConvert", canSend() && _rootId.isEmpty() && _channel->type == BackendChannel::groupChannel},
         {"favorite", !team.isEmpty() && _account->conversations().isChannelFavorite(*_channel, team)}};
+}
+
+void MobileController::requestChannelPropertiesPermission(const QString& account, const QString& team,
+                                                          const QString& channel, const QString& request)
+{
+    const auto details = sidebarConversationState(account, team, channel);
+    auto* owner = _sidebar.account(account);
+    if (!owner || !details.value("canEdit").toBool()) {
+        emit channelPropertiesPermissionReceived(account, channel, request, false);
+        return;
+    }
+    auto* target = owner->storage()->getChannelById(channel);
+    auto* session = owner->backend();
+    const QPointer<MobileController> guard(this);
+    const QPointer<Account> accountGuard(owner);
+    const QPointer<Backend> sessionGuard(session);
+    const auto view = _manager.activeViewId();
+    session->canEditChannelProperties(*target,
+        [guard, accountGuard, sessionGuard, view, account, team, channel, request](bool allowed) {
+            if (!guard || !guard->sidebarRequestCurrent(accountGuard.data(), sessionGuard.data(), view))
+                return;
+            const auto current = guard->sidebarConversationState(account, team, channel);
+            emit guard->channelPropertiesPermissionReceived(account, channel, request,
+                allowed && current.value("canEdit").toBool());
+        });
 }
 
 void MobileController::saveChannelProperties(const QString& account, const QString& team, const QString& channel,
