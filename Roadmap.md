@@ -176,3 +176,5 @@
 - #581 proximity CI follow-up: standalone Android WebRTC probe failed javac because Telecom's screen observer referenced the Qt-dependent MatterLeastActivity class. Replace the concrete type with the service-local CallScreenObserver interface; Activity implements it, weak reference and main-thread lifecycle retained. No probe stubs or test bypass. Fedora passed on the previous head; fresh CI pending.
 
 - [x] Stable release packaging: add Ubuntu 26.10 amd64 runtime, debug-symbol and SDK DEBs, using distribution Qt 6 in the official Ubuntu 26.10 container on the 26.04 runner. Release opts in to the existing DEB matrix; nightly and regular CI retain their existing targets. Release asset verification requires all three packages. First container build and package verification remain pending.
+
+- #582 CI follow-up: the dependency-lock test correctly rejected the unnecessary libssl-dev package in the Ubuntu 26.10 container bootstrap. Remove it; distribution QCA uses its prebuilt provider, and no OpenSSL headers are needed. Keep the existing dependency contract test unchanged. Fresh CI pending.
