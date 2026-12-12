@@ -55,6 +55,92 @@ Popup {
     property bool converting: false
     property var conversionTeams: []
     property bool sidebarSnapshot: false
+    readonly property bool showingActions: !editing && !converting && !confirmingLeave
+    readonly property color fieldBackground: MobileTheme.windowBackground
+
+    component FieldLabel: Label {
+        Layout.fillWidth: true
+        font.pixelSize: 14
+        font.weight: Font.Medium
+        color: MobileTheme.secondaryText
+    }
+    component FieldInput: TextField {
+        id: input
+        Layout.fillWidth: true
+        implicitHeight: Math.max(44, implicitContentHeight + 20)
+        padding: 10
+        font.pixelSize: 16
+        color: MobileTheme.primaryText
+        placeholderTextColor: MobileTheme.placeholderText
+        selectByMouse: true
+        background: Rectangle {
+            radius: 8
+            color: popup.fieldBackground
+            border.width: input.activeFocus ? 2 : 1
+            border.color: input.activeFocus ? MobileTheme.accent : MobileTheme.secondaryText
+        }
+    }
+    component FieldArea: TextArea {
+        id: input
+        Layout.fillWidth: true
+        padding: 10
+        font.pixelSize: 16
+        color: MobileTheme.primaryText
+        placeholderTextColor: MobileTheme.placeholderText
+        wrapMode: TextEdit.Wrap
+        selectByMouse: true
+        background: Rectangle {
+            radius: 8
+            color: popup.fieldBackground
+            border.width: input.activeFocus ? 2 : 1
+            border.color: input.activeFocus ? MobileTheme.accent : MobileTheme.secondaryText
+        }
+    }
+    component ActionRow: ItemDelegate {
+        id: action
+        Layout.fillWidth: true
+        Layout.minimumHeight: 44
+        leftPadding: 10
+        rightPadding: 10
+        topPadding: 10
+        bottomPadding: 10
+        font.pixelSize: 16
+        icon.width: 22
+        icon.height: 22
+        icon.color: enabled ? MobileTheme.secondaryText : MobileTheme.placeholderText
+        spacing: 12
+        palette.text: MobileTheme.primaryText
+        palette.buttonText: MobileTheme.primaryText
+        background: Rectangle {
+            radius: 8
+            color: action.down || action.highlighted ? MobileTheme.headerBackground : "transparent"
+        }
+    }
+    component FooterButton: Button {
+        id: control
+        property bool primary: false
+        Layout.minimumHeight: 44
+        Layout.minimumWidth: 88
+        leftPadding: 16
+        rightPadding: 16
+        font.pixelSize: 15
+        font.weight: primary ? Font.DemiBold : Font.Normal
+        contentItem: Label {
+            text: control.text
+            font: control.font
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            color: !control.enabled ? MobileTheme.placeholderText
+                : control.primary ? MobileTheme.accentText : MobileTheme.primaryText
+        }
+        background: Rectangle {
+            radius: 8
+            color: control.primary && control.enabled ? MobileTheme.accent
+                : control.down ? MobileTheme.headerBackground : popup.fieldBackground
+            border.width: control.primary && control.enabled ? 0 : 1
+            border.color: MobileTheme.divider
+        }
+    }
     function showDetails(action) {
         const next = controller.channelDetails()
         if (!next.context) return
@@ -75,7 +161,7 @@ Popup {
         purposeField.text = originalProperties.purpose
         feedback = ""
         editing = true
-        scroll.contentItem.contentY = 0
+        scroll.contentY = 0
     }
     function openDetails(action, next) {
         details = next
@@ -172,112 +258,130 @@ Popup {
         Label {
             id: heading
             Layout.fillWidth: true
-            text: popup.editing ? qsTr("Edit channel properties") : String(popup.details.title || "")
+            text: popup.editing ? qsTr("Edit channel properties")
+                : popup.confirmingLeave ? qsTr("Leave channel")
+                : popup.converting ? qsTr("Convert to private channel") : String(popup.details.title || "")
             textFormat: Text.PlainText
             elide: Text.ElideRight
             font.bold: true
             font.pixelSize: 20
             color: MobileTheme.primaryText
         }
-        ScrollView {
+        Flickable {
             id: scroll
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: 0
             Layout.preferredHeight: body.implicitHeight
             clip: true
-            contentWidth: availableWidth
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            contentWidth: width
+            contentHeight: body.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.VerticalFlick
+            ScrollBar.vertical: ScrollBar {}
             ColumnLayout {
                 id: body
-                width: scroll.availableWidth
+                width: scroll.width
                 spacing: 8
-                Label {
-                    Layout.fillWidth: true
-                    visible: popup.editing
-                    text: qsTr("Display name")
-                    color: MobileTheme.secondaryText
-                }
-                TextField {
-                    id: displayName
-                    objectName: "channelDisplayNameField"
+                ColumnLayout {
                     visible: popup.editing
                     Layout.fillWidth: true
-                    enabled: !popup.operation.length
-                    selectByMouse: true
+                    spacing: 12
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 5
+                        FieldLabel { text: qsTr("Display name") }
+                        FieldInput {
+                            id: displayName
+                            objectName: "channelDisplayNameField"
+                            enabled: !popup.operation.length
+                            Accessible.name: qsTr("Display name")
+                            placeholderText: qsTr("Channel name")
+                        }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 5
+                        FieldLabel { text: qsTr("Topic") }
+                        FieldArea {
+                            id: topic
+                            objectName: "channelTopicField"
+                            Layout.minimumHeight: 80
+                            Layout.preferredHeight: Math.max(80, implicitHeight)
+                            enabled: !popup.operation.length
+                            Accessible.name: qsTr("Topic")
+                            placeholderText: qsTr("Add a topic")
+                        }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 5
+                        FieldLabel { text: qsTr("Purpose") }
+                        FieldArea {
+                            id: purposeField
+                            objectName: "channelPurposeField"
+                            Layout.minimumHeight: 72
+                            Layout.preferredHeight: Math.max(72, implicitHeight)
+                            enabled: !popup.operation.length
+                            Accessible.name: qsTr("Purpose")
+                            placeholderText: qsTr("Describe what this channel is for")
+                        }
+                    }
                 }
-                Label {
+                ColumnLayout {
+                    visible: popup.showingActions
                     Layout.fillWidth: true
-                    visible: !popup.editing && !!popup.details.purpose
-                    text: String(popup.details.purpose || "")
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                    color: MobileTheme.secondaryText
+                    spacing: 5
+                    FieldLabel { text: qsTr("Topic") }
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        textFormat: Text.RichText
+                        color: popup.details.topic ? MobileTheme.primaryText : MobileTheme.placeholderText
+                        text: popup.details.topic ? MobileMarkdown.render(String(popup.details.topic), font,
+                            MobileTheme.primaryText, MobileTheme.senderText) : qsTr("No topic")
+                        onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
+                    }
+                    FieldLabel { text: qsTr("Purpose"); Layout.topMargin: 6 }
+                    Label {
+                        Layout.fillWidth: true
+                        text: popup.details.purpose || qsTr("No purpose")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: popup.details.purpose ? MobileTheme.primaryText : MobileTheme.placeholderText
+                    }
                 }
-                Label {
+                Rectangle {
+                    visible: popup.showingActions && (!!popup.details.canEdit || !!popup.details.canFavorite
+                        || !!popup.details.canConvert || !!popup.details.canLeave)
                     Layout.fillWidth: true
-                    text: qsTr("Topic")
-                    color: MobileTheme.secondaryText
+                    Layout.topMargin: 6
+                    Layout.bottomMargin: 2
+                    implicitHeight: 1
+                    color: MobileTheme.divider
                 }
-                Text {
-                    Layout.fillWidth: true
-                    visible: !popup.editing
-                    wrapMode: Text.Wrap
-                    textFormat: Text.RichText
-                    color: MobileTheme.primaryText
-                    text: popup.details.topic ? MobileMarkdown.render(String(popup.details.topic), font,
-                        MobileTheme.primaryText, MobileTheme.senderText) : qsTr("No topic")
-                    onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
-                }
-                TextArea {
-                    id: topic
-                    objectName: "channelTopicField"
-                    visible: popup.editing
-                    Layout.fillWidth: true
-                    Layout.minimumHeight: 72
-                    wrapMode: TextEdit.Wrap
-                    enabled: !popup.operation.length
-                    selectByMouse: true
-                }
-                Label {
-                    Layout.fillWidth: true
-                    visible: popup.editing
-                    text: qsTr("Purpose")
-                    color: MobileTheme.secondaryText
-                }
-                TextArea {
-                    id: purposeField
-                    objectName: "channelPurposeField"
-                    visible: popup.editing
-                    Layout.fillWidth: true
-                    Layout.minimumHeight: 56
-                    enabled: !popup.operation.length
-                    wrapMode: TextEdit.Wrap
-                    selectByMouse: true
-                }
-                Button {
-                    Layout.fillWidth: true
-                    visible: !popup.editing && !!popup.details.canEdit
+                ActionRow {
+                    objectName: "editChannelPropertiesAction"
+                    visible: popup.showingActions && !!popup.details.canEdit
                     enabled: !popup.operation.length
                     text: qsTr("Edit properties")
                     icon.source: "qrc:/sidebar-icons/edit.svg"
-                    icon.color: MobileTheme.primaryText
                     onClicked: popup.beginProperties()
                 }
-                Button {
-                    Layout.fillWidth: true
-                    visible: !popup.editing && !popup.sidebarSnapshot && !!popup.details.canFavorite
+                ActionRow {
+                    visible: popup.showingActions && !popup.sidebarSnapshot && !!popup.details.canFavorite
                     enabled: popup.controller.canSend && !popup.operation.length
                     text: popup.details.favorite ? qsTr("Remove from Favorites") : qsTr("Add to Favorites")
+                    icon.source: "qrc:/sidebar-icons/heart-filled.svg"
                     onClicked: {
                         popup.controller.setChannelFavorite(popup.details.context, popup.beginOperation("favorite"), !popup.details.favorite)
                     }
                 }
-                Button {
-                    Layout.fillWidth: true
-                    visible: !popup.editing && !!popup.details.canConvert && !popup.converting
+                ActionRow {
+                    visible: popup.showingActions && !!popup.details.canConvert
                     enabled: popup.controller.canSend && !popup.operation.length
                     text: qsTr("Convert to private channel")
+                    icon.source: "qrc:/sidebar-icons/menu-folder.svg"
                     onClicked: popup.beginConversion()
                 }
                 ColumnLayout {
@@ -326,11 +430,11 @@ Popup {
                         }
                     }
                 }
-                Button {
-                    Layout.fillWidth: true
-                    visible: !popup.editing && !popup.sidebarSnapshot && !!popup.details.canLeave && !popup.confirmingLeave
+                ActionRow {
+                    visible: popup.showingActions && !popup.sidebarSnapshot && !!popup.details.canLeave
                     enabled: popup.controller.canSend && !popup.operation.length
                     text: qsTr("Leave channel…")
+                    icon.source: "qrc:/sidebar-icons/menu-logout.svg"
                     onClicked: popup.confirmingLeave = true
                 }
                 Label {
@@ -369,24 +473,24 @@ Popup {
             Layout.fillWidth: true
             spacing: 8
             Item { Layout.fillWidth: true }
-            Button {
+            FooterButton {
                 visible: popup.editing
                 enabled: !popup.operation.length
                 text: qsTr("Cancel")
                 onClicked: { popup.editing = false; popup.feedback = "" }
             }
-            Button {
+            FooterButton {
                 objectName: "saveChannelPropertiesButton"
                 visible: popup.editing
                 enabled: !popup.operation.length && topic.text.length <= 1024
                     && displayName.text.trim().length > 0
                 text: qsTr("Save")
-                highlighted: true
+                primary: true
                 onClicked: popup.controller.saveChannelProperties(String(popup.details.account),
                     String(popup.details.team), String(popup.details.channel), popup.beginOperation("properties"),
                     popup.originalProperties, {displayName: displayName.text, topic: topic.text, purpose: purposeField.text})
             }
-            Button {
+            FooterButton {
                 visible: !popup.editing
                 enabled: !popup.operation.length
                 text: qsTr("Close")

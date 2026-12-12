@@ -983,6 +983,35 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
+            auto* detailsPopup = window->findChild<QObject*>(QStringLiteral("channelDetailsPopup"));
+            auto formDetails = sidebarDetails;
+            formDetails.insert(QStringLiteral("canEdit"), true);
+            if (!detailsPopup || !QMetaObject::invokeMethod(detailsPopup, "showSidebarDetails",
+                    Q_ARG(QVariant, QVariant(formDetails)), Q_ARG(QVariant, QVariant(QStringLiteral("properties"))))
+                || !waitFor([&] { return detailsPopup->property("opened").toBool(); })) {
+                qWarning("Channel details smoke: could not open editor");
+                app.exit(1);
+                return;
+            }
+            auto* nameField = detailsPopup->findChild<QQuickItem*>(QStringLiteral("channelDisplayNameField"));
+            auto* topicField = detailsPopup->findChild<QQuickItem*>(QStringLiteral("channelTopicField"));
+            auto* purposeField = detailsPopup->findChild<QQuickItem*>(QStringLiteral("channelPurposeField"));
+            auto* saveProperties = detailsPopup->findChild<QQuickItem*>(QStringLiteral("saveChannelPropertiesButton"));
+            if (!nameField || !topicField || !purposeField || !saveProperties
+                || !waitFor([&] {
+                    return topicField->height() >= 72 && purposeField->height() >= 56
+                        && qAbs(nameField->width() - topicField->width()) < 1
+                        && qAbs(topicField->width() - purposeField->width()) < 1
+                        && topicField->property("background").value<QObject*>()
+                        && purposeField->property("background").value<QObject*>()
+                        && saveProperties->isVisible();
+                })) {
+                qWarning("Channel details smoke: inconsistent input geometry or missing field background");
+                app.exit(1);
+                return;
+            }
+            QMetaObject::invokeMethod(detailsPopup, "close");
+
             // Account-relative links must actually reach Quick's presentation,
             // even without a live transport and from a different conversation.
             storage.confirmChannelMembership(QStringLiteral("sidebar-smoke-channel"));
