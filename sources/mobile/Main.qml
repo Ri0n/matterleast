@@ -643,7 +643,7 @@ ApplicationWindow {
                         if (window.chatVisible && String(window.controller.channelDetails().context || "") === request.context)
                             channelDetailsPopup.showDetails(request.action)
                     }
-                    onClosed: openPendingDetails()
+                    onClosed: Qt.callLater(openPendingDetails)
                     readonly property bool thread: !!window.controller.rootId.length
                     readonly property bool currentCall: !!window.mobileCalls && window.mobileCalls.active
                         && window.mobileCalls.accountId === window.controller.accountId
