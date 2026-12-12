@@ -1018,7 +1018,7 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
-            const auto originalHeight = detailsPage->property("height").toReal();
+            const auto originalDetailsHeight = detailsPage->property("height").toReal();
             const QString permissionToken = QStringLiteral("smoke-permission");
             detailsPage->setProperty("permissionRequest", permissionToken);
             emit controller.channelPropertiesPermissionReceived(QStringLiteral("b"),
@@ -1033,7 +1033,7 @@ QuickLongList {
             if (!waitFor([&] { return detailsPage->property("editing").toBool()
                     && !nameField->property("readOnly").toBool() && !topicField->property("readOnly").toBool()
                     && !purposeField->property("readOnly").toBool(); })
-                || qAbs(detailsPage->property("height").toReal() - originalHeight) > 1) {
+                || qAbs(detailsPage->property("height").toReal() - originalDetailsHeight) > 1) {
                 qWarning("Channel details smoke: granted permission did not enable fields");
                 app.exit(1);
                 return;
@@ -1067,7 +1067,7 @@ QuickLongList {
             heartbeat.start(0);
             if (!waitFor([&] { return dispatched && saveProperties->isEnabled()
                     && propertiesScroll->property("contentHeight").toReal() > propertiesScroll->height(); })
-                || qAbs(detailsPage->property("height").toReal() - originalHeight) > 1) {
+                || qAbs(detailsPage->property("height").toReal() - originalDetailsHeight) > 1) {
                 qWarning("Channel properties smoke: long text changed page geometry or blocked dispatch");
                 app.exit(1);
                 return;
