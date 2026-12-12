@@ -1630,8 +1630,24 @@ QuickLongList {
             }
             category->setProperty("target", QVariantMap{});
             category->setProperty("categories", QVariantList{});
+            auto* answersEdit = newPoll->findChild<QQuickItem*>(QStringLiteral("pollAnswersEdit"));
+            auto* voteChoices = newPoll->findChild<QQuickItem*>(QStringLiteral("pollMaximumVotes"));
             if (!QMetaObject::invokeMethod(newPoll, "open")
                 || !waitFor([&] { return topBackLayer() == newPoll; })
+                || !answersEdit || !voteChoices
+                || !answersEdit->property("background").value<QObject*>()
+                || !answersEdit->setProperty("text", QStringLiteral("First\nSecond\n\nThird\nFourth"))
+                || !waitFor([&] { return voteChoices->property("count").toInt() == 5; })
+                || !voteChoices->setProperty("currentIndex", 3)
+                || !QMetaObject::invokeMethod(voteChoices, "activated", Q_ARG(int, 3))
+                || newPoll->property("maximumVotes").toInt() != 3
+                || !answersEdit->setProperty("text", QStringLiteral("First\nSecond"))
+                || !waitFor([&] { return voteChoices->property("count").toInt() == 3
+                    && voteChoices->property("currentIndex").toInt() == 2
+                    && newPoll->property("maximumVotes").toInt() == 2; })
+                || !voteChoices->setProperty("currentIndex", 0)
+                || !QMetaObject::invokeMethod(voteChoices, "activated", Q_ARG(int, 0))
+                || newPoll->property("maximumVotes").toInt() != 0
                 || !newPoll->setProperty("busy", true)
                 || !pressBack() || topBackLayer() != newPoll
                 || !newPoll->setProperty("busy", false)
@@ -2313,8 +2329,12 @@ QuickLongList {
             if (!window->findChild<QQuickItem*>(QStringLiteral("mobileCollectionPage"))
                 || !pressBack() || controller.collection()->property("mode").toInt() != 0
                 || controller.accountId() != QStringLiteral("b")
+                || !verifyEditor(QStringLiteral("smoke-two"), QStringLiteral("second draft"))
+                || !pressBack() || !controller.channelId().isEmpty()
+                || controller.accountId() != QStringLiteral("b")
                 || !pressBack(Qt::Key_Escape)
                 || !controller.accountId().isEmpty()) {
+                qWarning("Back smoke: Search -> conversation -> channel list -> Servers failed");
                 app.exit(1);
                 return;
             }
