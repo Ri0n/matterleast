@@ -1,0 +1,25 @@
+Source: matterleast
+Section: net
+Priority: optional
+Maintainer: MatterLeast maintainers <rion4ik@gmail.com>
+Build-Depends: debhelper-compat (= 13), cmake, ninja-build, pkg-config, libxss-dev, libhunspell-dev, @QT_BUILD@
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+Homepage: https://github.com/Ri0n/matterleast
+
+Package: matterleast
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, @QT_RUNTIME@
+Recommends: @QT_RECOMMENDS@
+Conflicts: mattermost-qt
+Description: Native Qt client for Mattermost
+ Desktop chat client with native plugins, multimedia and multi-server support.
+
+Package: matterleast-dev
+Section: libdevel
+Architecture: any
+Depends: ${misc:Depends}, @QT_SDK@
+Breaks: matterleast (<< 3.1)
+Replaces: matterleast (<< 3.1)
+Description: Development files for MatterLeast native plugins
+ Public headers and the CMake package for the MatterLeast plugin API.

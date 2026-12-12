@@ -1,0 +1,2 @@
+usr/include/matterleast/plugin/*
+usr/lib/*/cmake/MatterLeastPluginApi/*

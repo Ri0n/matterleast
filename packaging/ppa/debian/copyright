@@ -1,0 +1,10 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: MatterLeast
+Source: https://github.com/Ri0n/matterleast
+
+This source package retains the upstream copyright and licensing notices
+in the original MatterLeast archive and the separately bundled Qite
+component. See the upstream COPYING, COPYING.LESSER, LICENSES directory,
+per-file notices and qite/LICENSE. This is not a completed per-file
+Debian archive copyright audit.
+

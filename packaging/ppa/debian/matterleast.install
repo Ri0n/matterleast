@@ -1,0 +1,5 @@
+usr/bin/matterleast
+usr/lib/*/matterleast/plugins/*
+usr/share/applications/*
+usr/share/icons/*
+usr/share/metainfo/*

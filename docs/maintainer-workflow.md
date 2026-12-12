@@ -12,6 +12,10 @@ This document contains repository-wide workflow rules that are useful to contrib
 
 ## CI and packaging
 
+Official Launchpad source packaging and protected publication are documented in
+[the PPA guide](../packaging/ppa/README.md). This independent path keeps
+release CPack assets unchanged and monitors Launchpad without holding a runner.
+
 Native runtime packages recommend Qt-major-matched Adwaita style and Wayland integration (DEB also recommends the GTK platform theme). These are weak runtime dependencies, not SDK requirements or forced theme selection. AppImage remains independent of host Qt style plugins.
 
 Commit/PR CI is primarily a compatibility gate, with these build/test targets:
