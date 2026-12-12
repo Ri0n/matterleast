@@ -215,3 +215,7 @@ reserved right padding as the confirmed receipt. The animated indicator is an
 overlay on the post body, not a header layout item; switching to Modern
 restores the header or continuation overlay. Normal pending state changes do
 not add a row; actionable failures still expose the existing retry controls.
+
+### Encoded bare URL compatibility (Qt 6.11 / Fedora 44)
+
+The GFM autolink parser may leave a long percent-encoded URL unlinked or partially anchor it. Keep the existing post-parse bare HTTP(S) fallback. For a valid encoded URL with conflicting native anchor coverage/target, make one lazy diagnostic parse of the same Markdown with the MD4C permissive-autolink flags disabled (explicit CommonMark links remain enabled). Repair only when raw rendered text is identical and the entire candidate is not an explicit link/code span. Preserve displayed text, explicit destinations, balanced parentheses, and unlinked sentence punctuation. Do not normalize encoded URL bytes or disable native autolinks globally. Test the full address and print the untruncated synthetic mismatch on failure. A focused Fedora PR workflow builds the existing message-formatter-test, avoiding an additional full package matrix; full release packaging remains required. Fedora retest pending.
