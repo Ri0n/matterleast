@@ -10,6 +10,13 @@ Item {
     readonly property var collection: controller.collection
     signal fileRequested(var file)
     signal mediaRequested(var media, int index)
+    function focusScopedSearch() {
+        if (collection.mode !== 4 || !search.visible) return
+        search.text = collection.searchTerms.trim() + " "
+        search.forceActiveFocus(Qt.ShortcutFocusReason)
+        search.cursorPosition = search.text.length
+        Qt.callLater(function() { if (search.activeFocus && search.visible) Qt.inputMethod.show() })
+    }
     function handlePageBack() {
         if (!collection.scheduledOpen) return false
         const scoped = collection.scheduledScoped
