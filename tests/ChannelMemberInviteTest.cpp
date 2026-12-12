@@ -841,9 +841,10 @@ private slots:
         QVERIFY(opened.isEmpty());
         QVERIFY(!backend.getStorage().getChannelById(QStringLiteral("unjoined")));
         MobileDirectoryModel model;
-        model.openChannels(account, *team);
+        model.openCreation(account, *team);
+        QCOMPARE(model.mode(), int(MobileDirectoryModel::Creation));
         QSignalSpy selected(&model, &MobileDirectoryModel::channelSelected);
-        model.createChannel(QStringLiteral("New channel"), QStringLiteral("new-channel"), {}, false);
+        model.createChannel(QStringLiteral("New channel"), QStringLiteral("new-channel"), {}, {}, false);
         QTRY_VERIFY(!model.mutating());
         QVERIFY(model.status().contains(QStringLiteral("Channel creation denied")));
         QCOMPARE(selected.size(), 0);
