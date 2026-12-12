@@ -1271,9 +1271,37 @@ QuickLongList {
             // Diagnostics are not a public hamburger action, even on builds
             // that provide the native probe.
             auto* aboutAction = window->findChild<QObject*>(QStringLiteral("aboutAction"));
-            if (!channelMenu || channelMenu->property("count").toInt() != 9
+            if (!channelMenu || channelMenu->property("count").toInt() != 10
                 || !aboutAction || window->findChild<QObject*>(QStringLiteral("rtcProbeAction"))) {
                 qWarning("Channels smoke: unexpected menu or diagnostic visibility");
+                app.exit(1);
+                return;
+            }
+            // Creating a channel uses the retained page stack even offline,
+            // where no connected team can be selected and submission is disabled.
+            auto* creationPage = window->findChild<QQuickItem*>(QStringLiteral("channelCreationPage"));
+            auto* creationAction = window->findChild<QObject*>(QStringLiteral("newChannelAction"));
+            auto* createButton = creationPage ? creationPage->findChild<QQuickItem*>(QStringLiteral("createChannelButton")) : nullptr;
+            if (!creationPage || !creationAction || !createButton
+                || !QMetaObject::invokeMethod(creationAction, "triggered")
+                || !waitFor([&] { return creationPage->property("pageActive").toBool(); })
+                || !creationPage->findChild<QQuickItem*>(QStringLiteral("newChannelTopic"))
+                || !creationPage->findChild<QQuickItem*>(QStringLiteral("newChannelPurpose"))
+                || createButton->isEnabled() || !pressBack()
+                || !waitFor([&] { return !creationPage->isVisible(); })) {
+                qWarning("Channel creation smoke: missing page fields, offline guard or Back");
+                app.exit(1);
+                return;
+            }
+            auto* ownStatusDialog = window->findChild<QObject*>(QStringLiteral("ownStatusPopup"));
+            auto* ownStatusAction = window->findChild<QObject*>(QStringLiteral("myStatusAction"));
+            auto* ownStatusSave = ownStatusDialog ? ownStatusDialog->findChild<QQuickItem*>(QStringLiteral("ownStatusSave")) : nullptr;
+            if (!ownStatusDialog || !ownStatusAction || !ownStatusSave
+                || !QMetaObject::invokeMethod(ownStatusAction, "triggered")
+                || !waitFor([&] { return ownStatusDialog->property("opened").toBool(); })
+                || ownStatusSave->isEnabled() || !pressBack()
+                || !waitFor([&] { return !ownStatusDialog->property("visible").toBool(); })) {
+                qWarning("Own status smoke: missing separate status action, offline guard or Back");
                 app.exit(1);
                 return;
             }
@@ -1281,7 +1309,7 @@ QuickLongList {
             for (const auto* name : {"searchMessagesAction", "newConversationAction",
                                      "newChannelAction", "browsePublicChannelsAction", "addTeamAction",
                                      "userGroupsAction", "applicationSettingsAction",
-                                     "aboutAction", "myProfileAction"}) {
+                                     "aboutAction", "myProfileAction", "myStatusAction"}) {
                 auto* action = window->findChild<QObject*>(QString::fromLatin1(name));
                 if (!action || QQmlProperty::read(action, QStringLiteral("icon.source")).toUrl().isEmpty()
                     || QQmlProperty::read(action, QStringLiteral("icon.width")).toInt() != 22) {
@@ -2097,10 +2125,9 @@ QuickLongList {
             auto* usernameRow = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileUsernameRow"));
             auto* usernameLabel = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileUsernameLabel"));
             auto* copyButton = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileCopyUsername"));
-            auto* presenceButton = profilePopup->findChild<QQuickItem*>(QStringLiteral("profilePresenceButton"));
-            auto* presenceMenu = profilePopup->findChild<QObject*>(QStringLiteral("profilePresenceMenu"));
+            auto* presenceLabel = profilePopup->findChild<QQuickItem*>(QStringLiteral("profilePresenceLabel"));
             auto* profileUser = storage.getUserById(QStringLiteral("smoke-user"));
-            if (!usernameRow || !usernameLabel || !copyButton || !presenceButton || !presenceMenu || !profileUser) {
+            if (!usernameRow || !usernameLabel || !copyButton || !presenceLabel || !profileUser) {
                 qWarning("Profile smoke: missing header controls");
                 app.exit(1);
                 return;
@@ -2124,8 +2151,8 @@ QuickLongList {
             mainWindow->resize(originalWidth, mainWindow->height());
             profileUser->username = originalUsername;
             emit profileUser->onStatusChanged();
-            if (!normalFits || !narrowFits || presenceButton->isEnabled()
-                || presenceMenu->property("visible").toBool()) {
+            if (!normalFits || !narrowFits || !presenceLabel->isVisible()
+                || profilePopup->findChild<QObject*>(QStringLiteral("profilePresenceMenu"))) {
                 qWarning("Profile smoke: username/copy overlap or editable offline presence");
                 app.exit(1);
                 return;
@@ -2133,10 +2160,9 @@ QuickLongList {
             auto* statusRow = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileCustomStatusRow"));
             auto* statusEdit = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileEditCustomStatus"));
             auto* statusClear = profilePopup->findChild<QQuickItem*>(QStringLiteral("profileClearCustomStatus"));
-            if (!statusRow || !statusEdit || !statusClear || !statusRow->isVisible()
-                || statusEdit->isEnabled() || statusClear->isVisible() || !pressBack()
+            if (!statusRow || statusEdit || statusClear || statusRow->isVisible() || !pressBack()
                 || !waitFor([&] { return !profilePopup->property("visible").toBool(); })) {
-                qWarning("Profile smoke: empty offline self status must show a read-only placeholder without clear action");
+                qWarning("Profile smoke: empty self status must be hidden and profile must not contain status editors");
                 app.exit(1);
                 return;
             }
@@ -2206,6 +2232,19 @@ QuickLongList {
                 || !controller.historyBack()
                 || !verifyEditor(QStringLiteral("smoke-two"), QStringLiteral("second draft"))) {
                 qWarning("History smoke: successive hashtag search history failed");
+                app.exit(1);
+                return;
+            }
+            controller.searchConversation();
+            if (!waitFor([&] {
+                auto* loader = window->findChild<QObject*>(QStringLiteral("mobilePageLoader"));
+                auto* active = loader ? qobject_cast<QQuickItem*>(loader->property("item").value<QObject*>()) : nullptr;
+                auto* input = active ? findVisual(active, QStringLiteral("collectionSearchEdit")) : nullptr;
+                return input && input->hasActiveFocus() && input->property("text").toString() == searchCollection->searchTerms() + QLatin1Char(' ')
+                    && !searchCollection->searchTerms().endsWith(QLatin1Char(' '))
+                    && input->property("cursorPosition").toInt() == input->property("text").toString().size();
+            })) {
+                qWarning("Scoped search smoke: trailing separator or editor focus missing");
                 app.exit(1);
                 return;
             }
