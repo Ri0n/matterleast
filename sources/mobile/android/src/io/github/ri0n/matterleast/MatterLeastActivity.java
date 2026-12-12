@@ -35,7 +35,7 @@ import java.util.List;
 import java.util.Set;
 import org.qtproject.qt.android.bindings.QtActivity;
 
-public class MatterLeastActivity extends QtActivity {
+public class MatterLeastActivity extends QtActivity implements CallsConnectionService.CallScreenObserver {
     private static final int DOWNLOAD_FOLDER_REQUEST = 411;
     private static final String DOWNLOAD_PREFS = "download_folder";
     private static final String DOWNLOAD_URI = "uri";
@@ -121,7 +121,8 @@ public class MatterLeastActivity extends QtActivity {
         activity.updateCallScreenPolicy();
     }
 
-    void updateCallScreenPolicy() {
+    @Override
+    public void updateCallScreenPolicy() {
         final boolean visibleCall = resumed && callScreenAwake;
         Window window = getWindow();
         if (window != null) {
