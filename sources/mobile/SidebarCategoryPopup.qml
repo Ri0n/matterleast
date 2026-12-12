@@ -122,10 +122,10 @@ Popup {
         busy = false
         const next = pendingDetails
         pendingDetails = null
-        if (next) {
+        if (next) Qt.callLater(function() {
             const details = controller.sidebarConversationState(next.account, next.team, next.channel)
             if (details.teamChannel) channelDetailsRequested(details, next.action)
-        }
+        })
     }
     width: Math.min(menuMode ? 312 : 360, parent.width - 16)
     height: Math.min(Math.max(0, parent.height - 16),
