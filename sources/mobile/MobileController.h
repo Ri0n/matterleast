@@ -152,6 +152,7 @@ public:
     Q_INVOKABLE void requestJoinableTeams(const QString& account, const QString& request);
     Q_INVOKABLE void joinSelectedTeam(const QString& account, const QString& team, const QString& request);
     Q_INVOKABLE void openPublicDirectory(const QString& account, const QString& team);
+    Q_INVOKABLE bool openChannelCreation(const QString& account, const QString& team);
     Q_INVOKABLE void openMemberDirectory();
     Q_INVOKABLE bool openSidebarMembers(const QString& account, const QString& team, const QString& channel);
     Q_INVOKABLE bool searchSidebarConversation(const QString& account, const QString& team, const QString& channel);
@@ -329,6 +330,7 @@ public:
     QString typingText() const;
 
 signals:
+    void scopedSearchInputRequested();
     void accountsChanged();
     void activeViewChanged();
     void accountChanged();
