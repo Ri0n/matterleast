@@ -109,7 +109,7 @@ jobs:
           set -euo pipefail
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            git ca-certificates cmake file libssl-dev
+            git ca-certificates cmake file
           . /etc/os-release
           test "$VERSION_ID" = "26.10"
 
