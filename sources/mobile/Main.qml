@@ -115,6 +115,25 @@ ApplicationWindow {
             conversationMenu.close()
     }
     readonly property var activeBackPopup: MobileBackNavigation.topSurface
+    readonly property bool detailPageVisible: navigationStack.depth > 1
+    // Pages share the content safe area. Only the active form subtracts the
+    // remaining IME intersection; the hidden conversation stays mounted.
+    readonly property real detailKeyboardInset: keyboardTop < 0 ? 0
+        : Math.max(0, Math.min(contentItem.height, contentItem.y + contentItem.height - keyboardTop))
+    function openChannelDetails(details, action, sidebar) {
+        if (detailPageVisible || !details || !details.channel) return
+        if (action === "leave") {
+            if (!sidebar && details.canLeave) leaveChannelConfirmation.show(details.context)
+            return
+        }
+        if (action === "convert" ? sidebar || !details.canConvert : !details.teamChannel) return
+        channelDetailsPage.prepare(action, details, sidebar)
+        navigationStack.push(channelDetailsPage, StackView.Immediate)
+    }
+    function closeDetailPage(page) {
+        if (navigationStack.depth > 1 && navigationStack.currentItem === page)
+            navigationStack.pop(StackView.Immediate)
+    }
     // Isolate the IME input for the offscreen navigation regression test.
     property bool keyboardVisible: Qt.inputMethod.visible
     // IME top in Qt window coordinates. Native Android insets are reliable
@@ -127,7 +146,7 @@ ApplicationWindow {
     // exits the filter; do not close it just because the app is backgrounded.
     onKeyboardVisibleChanged: {
         if (!keyboardVisible && channelSearchActive && channelSearchField.activeFocus
-            && activeBackPopup === null && Qt.application.state === Qt.ApplicationActive)
+            && !detailPageVisible && activeBackPopup === null && Qt.application.state === Qt.ApplicationActive)
             closeChannelSearch()
     }
 
@@ -162,10 +181,10 @@ ApplicationWindow {
         }
     }
     readonly property bool notificationDestinationVisible: window.chatVisible && window.active
-        && window.activeBackPopup === null && Qt.application.state === Qt.ApplicationActive
+        && !window.detailPageVisible && window.activeBackPopup === null && Qt.application.state === Qt.ApplicationActive
     onNotificationDestinationVisibleChanged: controller.setNotificationViewVisible(notificationDestinationVisible)
     function handleBack() {
-        if (channelSearchActive && activeBackPopup === null) {
+        if (channelSearchActive && !detailPageVisible && activeBackPopup === null) {
             closeChannelSearch()
             return true
         }
@@ -175,6 +194,11 @@ ApplicationWindow {
         }
         if (MobileBackNavigation.dismissTop())
             return true
+        if (detailPageVisible) {
+            const detail = navigationStack.currentItem
+            if (detail && typeof detail.requestBack === "function") detail.requestBack()
+            return true
+        }
         const page = pageLoader.item
         if (page && typeof page.cancelSidebarDrag === "function" && page.cancelSidebarDrag())
             return true
@@ -192,6 +216,10 @@ ApplicationWindow {
         return false
     }
     function goBack() {
+        if (detailPageVisible) {
+            handleBack()
+            return
+        }
         if (channelSearchActive)
             closeChannelSearch()
         else if (showLogin)
@@ -206,7 +234,7 @@ ApplicationWindow {
         return loginVisible ? controller.hasAccounts : controller.accountId.length > 0
     }
     readonly property bool historyGestureAvailable: catalogReady && !loginVisible
-        && !channelSearchActive && !keyboardVisible && activeBackPopup === null && !controller.busy
+        && !detailPageVisible && !channelSearchActive && !keyboardVisible && activeBackPopup === null && !controller.busy
         && !controller.voiceBusy && !controller.importingFiles
         && !(pageLoader.item && pageLoader.item.sidebarDragActive === true)
     function moveHistory(forward) {
@@ -391,7 +419,7 @@ ApplicationWindow {
         id: categoryPopup
         parent: Overlay.overlay
         controller: window.controller
-        onChannelDetailsRequested: function(details, action) { channelDetailsPopup.showSidebarDetails(details, action) }
+        onChannelDetailsRequested: function(details, action) { window.openChannelDetails(details, action, true) }
         onMembersRequested: function(account, team, channel) { directoryPopup.showSidebarMembers(account, team, channel) }
         onInvitationsRequested: userPickerPopup.showInvitations()
         onProfileRequested: function(account, user) { profilePopup.showProfile(account, user) }
@@ -437,10 +465,102 @@ ApplicationWindow {
         calls: window.mobileCalls
         controller: window.controller
     }
-    ChannelDetailsPopup {
-        id: channelDetailsPopup
+    ChannelDetailsPage {
+        id: channelDetailsPage
         parent: window.contentItem
+        visible: false
         controller: window.controller
+        keyboardInset: window.detailKeyboardInset
+        onCloseRequested: window.closeDetailPage(channelDetailsPage)
+    }
+    // A short destructive confirmation remains a popup, not a form page.
+    Popup {
+        id: leaveChannelConfirmation
+        objectName: "leaveChannelConfirmation"
+        property BackLayer backLayer: BackLayer {
+            surface: leaveChannelConfirmation
+            dismiss: function() { if (!leaveChannelConfirmation.request.length) leaveChannelConfirmation.close() }
+        }
+        property string context: ""
+        property string request: ""
+        property int serial: 0
+        property string error: ""
+        function show(target) {
+            context = target
+            request = ""
+            error = ""
+            open()
+        }
+        parent: window.contentItem
+        popupType: Popup.Item
+        anchors.centerIn: parent
+        width: Math.min(360, parent.width - 24)
+        height: Math.min(240, parent.height - 24)
+        padding: 16
+        modal: true
+        focus: true
+        closePolicy: request.length ? Popup.NoAutoClose : Popup.CloseOnPressOutside
+        background: Rectangle { radius: 14; color: MobileTheme.surface; border.color: MobileTheme.divider }
+        onAboutToHide: request = ""
+        Connections {
+            target: window.controller
+            function onChannelChanged() {
+                if (leaveChannelConfirmation.visible && window.controller.channelDetails().context !== leaveChannelConfirmation.context)
+                    leaveChannelConfirmation.close()
+            }
+            function onAccountChanged() {
+                if (!leaveChannelConfirmation.visible || window.controller.canSend) return
+                leaveChannelConfirmation.request = ""
+                leaveChannelConfirmation.error = qsTr("Connection lost.")
+            }
+            function onChannelActionFinished(context, request, success, error) {
+                if (!leaveChannelConfirmation.visible || !leaveChannelConfirmation.request.length
+                    || leaveChannelConfirmation.context !== context || leaveChannelConfirmation.request !== request) return
+                leaveChannelConfirmation.request = ""
+                if (success) leaveChannelConfirmation.close()
+                else leaveChannelConfirmation.error = error || qsTr("Could not leave the channel.")
+            }
+        }
+        contentItem: ColumnLayout {
+            spacing: 8
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Leave channel")
+                font.bold: true
+                font.pixelSize: 20
+                color: MobileTheme.primaryText
+            }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: 0
+                contentWidth: availableWidth
+                Label {
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    text: qsTr("Leave this channel? You will no longer receive its messages.")
+                        + (leaveChannelConfirmation.error.length ? "\n\n" + leaveChannelConfirmation.error : "")
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                Button {
+                    text: qsTr("Cancel")
+                    enabled: !leaveChannelConfirmation.request.length
+                    onClicked: leaveChannelConfirmation.close()
+                }
+                Button {
+                    text: qsTr("Leave")
+                    enabled: window.controller.canSend && !leaveChannelConfirmation.request.length
+                    onClicked: {
+                        leaveChannelConfirmation.request = "leave-" + String(++leaveChannelConfirmation.serial)
+                        window.controller.leaveCurrentChannel(leaveChannelConfirmation.context, leaveChannelConfirmation.request)
+                    }
+                }
+            }
+        }
     }
     MediaGallery {
         id: gallery
@@ -498,605 +618,6 @@ ApplicationWindow {
             }
         }
     }
-    // ApplicationWindow's content area respects the Android safe area.
-    // Unlike its header slot, it does not put the system status bar inside
-    // the requested toolbar height. Reserve touch targets plus equal padding.
-    ToolBar {
-        id: mobileHeader
-        objectName: "mobileHeader"
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: window.loginVisible ? 76 : 56
-        topPadding: (height - 48) / 2
-        bottomPadding: topPadding
-        leftPadding: 8
-        rightPadding: 8
-        background: Rectangle { color: MobileTheme.headerBackground }
-        contentItem: Item {
-            objectName: "mobileHeaderContent"
-            ToolButton {
-                id: backButton
-                objectName: "headerBackButton"
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                width: 48
-                height: 48
-                visible: window.backAvailable()
-                enabled: !window.controller.busy
-                icon.source: Qt.resolvedUrl(window.channelSearchActive ? "icons/close.svg" : "icons/back.svg")
-                icon.width: 24
-                icon.height: 24
-                icon.color: MobileTheme.headerText
-                Accessible.name: window.channelSearchActive ? qsTr("Close search") : qsTr("Back")
-                onClicked: window.goBack()
-            }
-            ToolButton {
-                id: conversationMenuButton
-                objectName: "headerActionsButton"
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                width: 48
-                height: 48
-                visible: window.chatVisible || (window.channelActionsVisible && !window.channelSearchActive)
-                icon.source: "qrc:/sidebar-icons/burger_icon.svg"
-                icon.width: 24
-                icon.height: 24
-                icon.color: MobileTheme.headerText
-                Accessible.name: window.chatVisible ? qsTr("Conversation actions") : qsTr("Channel actions")
-                onClicked: {
-                    if (window.chatVisible)
-                        conversationMenu.open()
-                    else if (window.channelActionsVisible)
-                        channelActionsMenu.open()
-                }
-                Menu {
-                    id: channelActionsMenu
-                    property BackLayer backLayer: BackLayer { surface: channelActionsMenu }
-                    objectName: "channelActionsMenu"
-                    popupType: Popup.Item
-                    width: Math.min(280, window.width - 24)
-                    x: conversationMenuButton.width - width
-                    y: conversationMenuButton.height + 4
-                    padding: 6
-                    margins: 8
-                    background: Rectangle {
-                        radius: 12
-                        color: MobileTheme.surface
-                        border.color: MobileTheme.divider
-                        border.width: 1
-                    }
-                    HeaderActionItem {
-                        objectName: "searchMessagesAction"
-                        text: qsTr("Search messages")
-                        icon.source: "qrc:/sidebar-icons/search.svg"
-                        onTriggered: if (window.channelActionsVisible) window.controller.openCollection(4)
-                    }
-                    HeaderActionItem {
-                        objectName: "newConversationAction"
-                        text: qsTr("New conversation")
-                        icon.source: "qrc:/sidebar-icons/message-balloon.svg"
-                        onTriggered: if (window.channelActionsVisible) userPickerPopup.showConversations()
-                    }
-                    HeaderActionItem {
-                        objectName: "newChannelAction"
-                        text: qsTr("New channel")
-                        icon.source: "qrc:/sidebar-icons/add.svg"
-                        onTriggered: if (window.channelActionsVisible) directoryPopup.chooseTeam(true)
-                    }
-                    HeaderActionItem {
-                        objectName: "browsePublicChannelsAction"
-                        text: qsTr("Browse public channels")
-                        icon.source: "qrc:/sidebar-icons/menu-folder.svg"
-                        onTriggered: if (window.channelActionsVisible) directoryPopup.chooseTeam(false)
-                    }
-                    HeaderActionItem {
-                        objectName: "addTeamAction"
-                        text: qsTr("Add another team")
-                        icon.source: "qrc:/sidebar-icons/add.svg"
-                        onTriggered: if (window.channelActionsVisible) joinTeamPopup.showTeams()
-                    }
-                    HeaderActionItem {
-                        objectName: "userGroupsAction"
-                        text: qsTr("User groups")
-                        icon.source: "qrc:/sidebar-icons/members.svg"
-                        onTriggered: if (window.channelActionsVisible) userGroupsPopup.showGroups()
-                    }
-                    HeaderActionItem {
-                        objectName: "applicationSettingsAction"
-                        text: qsTr("Settings")
-                        icon.source: "qrc:/sidebar-icons/menu-settings.svg"
-                        onTriggered: applicationSettingsPopup.open()
-                    }
-                    HeaderActionItem {
-                        objectName: "aboutAction"
-                        text: qsTr("About")
-                        icon.source: "qrc:/sidebar-icons/menu-info.svg"
-                        onTriggered: aboutPopup.open()
-                    }
-                    HeaderActionItem {
-                        objectName: "myProfileAction"
-                        text: qsTr("My profile")
-                        icon.source: "image://sidebar-icons/member/b7ced9"
-                        enabled: window.controller.accountId.length > 0
-                        onTriggered: if (window.channelActionsVisible)
-                            profilePopup.showProfile(window.controller.accountId, window.controller.ownProfileId())
-                    }
-                }
-                Menu {
-                    id: conversationMenu
-                    property BackLayer backLayer: BackLayer { surface: conversationMenu }
-                    objectName: "conversationActionsMenu"
-                    property var state: ({})
-                    property var pendingDetails: null
-                    function showChannelDetails(action) {
-                        const context = String(window.controller.channelDetails().context || "")
-                        if (!context.length) return
-                        pendingDetails = { action: action, context: context }
-                        if (visible) close()
-                        else Qt.callLater(openPendingDetails)
-                    }
-                    function openPendingDetails() {
-                        if (!pendingDetails || visible) return
-                        const request = pendingDetails
-                        pendingDetails = null
-                        if (window.chatVisible && String(window.controller.channelDetails().context || "") === request.context)
-                            channelDetailsPopup.showDetails(request.action)
-                    }
-                    onClosed: Qt.callLater(openPendingDetails)
-                    readonly property bool thread: !!window.controller.rootId.length
-                    readonly property bool currentCall: !!window.mobileCalls && window.mobileCalls.active
-                        && window.mobileCalls.accountId === window.controller.accountId
-                        && window.mobileCalls.channelId === window.controller.channelId
-                    onAboutToShow: state = window.controller.conversationMenuState()
-                    Connections {
-                        target: window.controller
-                        function onChannelChanged() { conversationMenu.state = window.controller.conversationMenuState() }
-                        function onAccountChanged() { conversationMenu.state = window.controller.conversationMenuState() }
-                    }
-                    popupType: Popup.Item
-                    width: Math.min(280, window.width - 24)
-                    x: conversationMenuButton.width - width
-                    y: conversationMenuButton.height + 4
-                    padding: 6
-                    margins: 8
-                    background: Rectangle {
-                        radius: 12
-                        color: MobileTheme.surface
-                        border.color: MobileTheme.divider
-                        border.width: 1
-                    }
-                    HeaderActionItem {
-                        objectName: "searchConversationAction"
-                        text: qsTr("Search in conversation")
-                        icon.source: "qrc:/sidebar-icons/search.svg"
-                        enabled: window.controller.canSend
-                        onTriggered: window.controller.searchConversation()
-                    }
-                    HeaderActionItem {
-                        objectName: "copyConversationReferenceAction"
-                        visible: window.controller.canCopyChannelReference
-                        icon.source: "qrc:/sidebar-icons/copy.svg"
-                        text: qsTr("Copy reference")
-                        enabled: window.controller.canCopyChannelReference
-                        onTriggered: window.controller.copyChannelReference()
-                    }
-                    HeaderActionItem {
-                        objectName: "copyConversationLinkAction"
-                        icon.source: "qrc:/sidebar-icons/link.svg"
-                        text: conversationMenu.thread ? qsTr("Copy link to thread") : qsTr("Copy link to chat")
-                        enabled: !!conversationMenu.state.copyLink
-                        onTriggered: window.controller.copyChannelLink()
-                    }
-                    HeaderActionItem {
-                        objectName: "toggleConversationFavoriteAction"
-                        visible: !conversationMenu.thread && !!conversationMenu.state.favorite
-                        text: conversationMenu.state.isFavorite ? qsTr("Remove from Favorites") : qsTr("Add to Favorites")
-                        icon.source: "qrc:/sidebar-icons/heart-filled.svg"
-                        enabled: window.controller.canSend
-                        onTriggered: window.controller.setChannelFavorite(String(conversationMenu.state.context),
-                            "", !conversationMenu.state.isFavorite)
-                    }
-                    HeaderActionItem {
-                        objectName: "moveConversationToCategoryMenu"
-                        visible: !conversationMenu.thread && !!conversationMenu.state.categories
-                        text: qsTr("Move to category…")
-                        icon.source: "qrc:/sidebar-icons/menu-folder.svg"
-                        enabled: window.controller.canSend
-                        onTriggered: {
-                            categoryPopup.showTarget(conversationMenu.state.categoryTarget, null)
-                            categoryPopup.mode = "move"
-                        }
-                    }
-                    HeaderActionItem {
-                        objectName: "removeConversationFromCategoryAction"
-                        visible: !conversationMenu.thread && !!conversationMenu.state.customCategory
-                        text: qsTr("Remove from category")
-                        icon.source: "qrc:/sidebar-icons/menu-folder.svg"
-                        enabled: window.controller.canSend
-                        onTriggered: {
-                            categoryPopup.showTarget(conversationMenu.state.categoryTarget, null)
-                            categoryPopup.submit("removeCategory", "")
-                        }
-                    }
-                    HeaderActionItem {
-                        objectName: "toggleConversationMuteAction"
-                        visible: !conversationMenu.thread
-                        icon.source: "qrc:/sidebar-icons/bell.svg"
-                        text: window.controller.channelMuted ? qsTr("Unmute conversation")
-                                                              : qsTr("Mute conversation")
-                        enabled: window.controller.canSend
-                        onTriggered: window.controller.toggleChannelMuted()
-                    }
-                    HeaderActionItem {
-                        visible: window.controller.rootId.length > 0
-                        icon.source: "qrc:/sidebar-icons/bell.svg"
-                        text: window.controller.threadFollowing ? qsTr("Unfollow thread") : qsTr("Follow thread")
-                        enabled: window.controller.canToggleThreadFollowing
-                        onTriggered: window.controller.toggleThreadFollowing()
-                    }
-                    HeaderActionItem {
-                        objectName: "mobileCallAction"
-                        visible: !!window.mobileCalls && !conversationMenu.thread
-                            && (conversationMenu.currentCall || !!conversationMenu.state.direct || !!conversationMenu.state.group)
-                        icon.source: "qrc:/sidebar-icons/call-start.svg"
-                        text: conversationMenu.currentCall ? qsTr("Return to call") : qsTr("Join or start audio call")
-                        enabled: !!window.mobileCalls && (conversationMenu.currentCall
-                            || (!window.mobileCalls.active && !window.mobileCalls.pending && !window.mobileCalls.incoming
-                                && !window.controller.voiceBusy && window.controller.canSend))
-                        onTriggered: if (window.mobileCalls)
-                            window.mobileCalls.join(window.controller.accountId,
-                                window.controller.channelId, window.controller.channelTitle)
-                    }
-                    HeaderActionItem {
-                        objectName: "ktalkCallAction"
-                        visible: window.controller.ktalkAvailable
-                        icon.source: "qrc:/sidebar-icons/call-start.svg"
-                        text: qsTr("Start KTalk Meeting")
-                        enabled: window.controller.canSend && !window.controller.voiceBusy
-                        onTriggered: ktalkPopup.confirmMeeting()
-                    }
-                    HeaderActionItem {
-                        objectName: "createPollAction"
-                        text: qsTr("Create poll")
-                        icon.source: "qrc:/sidebar-icons/menu-poll.svg"
-                        enabled: window.controller.canSend && !!conversationMenu.state.poll
-                            && !window.controller.voiceBusy && !window.controller.importingFiles
-                        onTriggered: newPollPopup.showEditor()
-                    }
-                    HeaderActionItem {
-                        objectName: "viewConversationProfileAction"
-                        visible: !conversationMenu.thread && !!conversationMenu.state.direct
-                        text: qsTr("View Profile")
-                        icon.source: "qrc:/sidebar-icons/members.svg"
-                        enabled: !!window.controller.channelProfileId.length
-                        onTriggered: profilePopup.showProfile(window.controller.accountId, window.controller.channelProfileId)
-                    }
-                    HeaderActionItem {
-                        objectName: "convertGroupMessageAction"
-                        visible: !conversationMenu.thread && !!conversationMenu.state.group
-                        enabled: window.controller.canSend
-                        text: qsTr("Convert to private channel…")
-                        icon.source: "qrc:/sidebar-icons/edit.svg"
-                        onTriggered: conversationMenu.showChannelDetails("convert")
-                    }
-                    HeaderActionItem {
-                        objectName: "viewChannelDetailsAction"
-                        visible: !conversationMenu.thread && !!conversationMenu.state.teamChannel
-                        text: qsTr("Channel properties…")
-                        icon.source: "qrc:/sidebar-icons/menu-info.svg"
-                        onTriggered: conversationMenu.showChannelDetails("")
-                    }
-                    HeaderActionItem {
-                        objectName: "viewChannelMembersAction"
-                        visible: !conversationMenu.thread && !!conversationMenu.state.teamChannel
-                        text: qsTr("View channel members")
-                        icon.source: "qrc:/sidebar-icons/members.svg"
-                        enabled: window.controller.canSend
-                        onTriggered: directoryPopup.showMembers()
-                    }
-                    HeaderActionItem {
-                        objectName: "leaveConversationAction"
-                        visible: !conversationMenu.thread && !!conversationMenu.state.teamChannel
-                        enabled: window.controller.canSend
-                        text: qsTr("Leave channel…")
-                        icon.source: "qrc:/sidebar-icons/menu-logout.svg"
-                        onTriggered: conversationMenu.showChannelDetails("leave")
-                    }
-                    HeaderActionItem {
-                        visible: !window.controller.rootId.length
-                        icon.source: "qrc:/sidebar-icons/pin.svg"
-                        text: qsTr("Pinned messages")
-                        enabled: window.controller.channelId.length > 0 && !window.controller.rootId.length
-                        onTriggered: window.controller.openPinnedPosts()
-                    }
-                }
-            }
-            ToolButton {
-                id: addServerButton
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                visible: window.catalogReady && !window.loginVisible && !window.backAvailable()
-                width: 48
-                height: 48
-                icon.source: "qrc:/sidebar-icons/add.svg"
-                icon.width: 24
-                icon.height: 24
-                icon.color: MobileTheme.headerText
-                Accessible.name: qsTr("Add server")
-                onClicked: window.showLogin = true
-            }
-            ToolButton {
-                id: channelSearchButton
-                objectName: "channelSearchButton"
-                anchors.right: conversationMenuButton.left
-                anchors.verticalCenter: parent.verticalCenter
-                width: 40
-                height: 48
-                visible: window.channelActionsVisible && !window.channelSearchActive
-                icon.source: "qrc:/sidebar-icons/search.svg"
-                icon.width: 24
-                icon.height: 24
-                icon.color: MobileTheme.headerText
-                Accessible.name: qsTr("Search conversations")
-                onClicked: window.openChannelSearch()
-            }
-            TextField {
-                id: channelSearchField
-                objectName: "conversationSearch"
-                anchors.left: backButton.right
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: 4
-                anchors.rightMargin: 8
-                height: 44
-                visible: window.channelSearchActive
-                font.pixelSize: 16
-                leftPadding: 8
-                rightPadding: 8
-                verticalAlignment: TextInput.AlignVCenter
-                color: MobileTheme.headerText
-                placeholderTextColor: MobileTheme.headerText
-                placeholderText: qsTr("Search conversations")
-                inputMethodHints: Qt.ImhNoPredictiveText
-                background: Rectangle { color: "transparent" }
-                onTextChanged: if (window.channelSearchActive) window.controller.setConversationSearch(text)
-            }
-            Row {
-                id: draftRemovalActions
-                objectName: "draftRemovalActions"
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 2
-                visible: window.collectionVisible && !window.loginVisible
-                    && window.controller.collection.mode === 2
-                    && !window.controller.collection.scheduledOpen
-                    && window.controller.collection.pendingDraftRemovalCount > 0
-                ToolButton {
-                    objectName: "undoDraftRemovalButton"
-                    width: 44
-                    height: 48
-                    icon.source: Qt.resolvedUrl("icons/reply.svg")
-                    icon.width: 24
-                    icon.height: 24
-                    icon.color: MobileTheme.headerText
-                    Accessible.name: qsTr("Undo last draft removal")
-                    onClicked: window.controller.collection.undoDraftRemoval()
-                }
-                ToolButton {
-                    id: confirmDraftRemovals
-                    objectName: "confirmDraftRemovalsButton"
-                    width: Math.max(56, implicitWidth)
-                    height: 48
-                    icon.source: "qrc:/sidebar-icons/trash.svg"
-                    icon.width: 22
-                    icon.height: 22
-                    icon.color: MobileTheme.headerText
-                    display: AbstractButton.TextBesideIcon
-                    text: String(window.controller.collection.pendingDraftRemovalCount)
-                    Accessible.name: qsTr("Delete %n draft(s)", "", window.controller.collection.pendingDraftRemovalCount)
-                    palette.buttonText: MobileTheme.headerText
-                    font.bold: true
-                    onClicked: window.controller.collection.commitDraftRemovals()
-                }
-            }
-            Item {
-                id: navigationTitle
-                objectName: "mobileNavigationTitle"
-                visible: !window.channelSearchActive
-                anchors.centerIn: parent
-                width: Math.max(0, parent.width - 2 * (Math.max(backButton.visible ? backButton.width : 0,
-                        (conversationMenuButton.visible ? conversationMenuButton.width : 0)
-                            + (channelSearchButton.visible ? channelSearchButton.width : 0),
-                        addServerButton.visible ? addServerButton.width : 0,
-                        draftRemovalActions.visible ? draftRemovalActions.width : 0) + 4))
-                height: parent.height
-                clip: true
-                readonly property string text: window.loginVisible ? (window.controller.hasAccounts ? qsTr("Sign in") : qsTr("MatterLeast"))
-                    : !window.catalogReady ? qsTr("MatterLeast")
-                    : window.chatVisible ? window.controller.channelTitle
-                    : window.collectionVisible ? (window.controller.collection.scheduledOpen
-                        ? qsTr("Scheduled messages") : window.controller.collection.title)
-                    : window.teamTitleVisible ? window.controller.sidebarTeamTitle
-                        + (window.controller.sidebarTeamCount > 1
-                            ? "  ·  " + window.controller.sidebarTeamPosition + "/" + window.controller.sidebarTeamCount : "")
-                    : window.controller.accountId.length > 0 ? qsTr("Conversations") : qsTr("Servers")
-                Accessible.role: window.teamTitleVisible && window.controller.sidebarTeamCount > 1
-                    ? Accessible.Button : Accessible.StaticText
-                Accessible.name: text
-                Accessible.onPressAction: if (window.teamTitleVisible && window.controller.sidebarTeamCount > 1)
-                    teamMenu.openChoices()
-                readonly property bool previousAvailable: window.historyGestureAvailable
-                    && (window.teamTitleVisible ? window.controller.sidebarTeamCount > 1
-                        : window.controller.canHistoryBack)
-                readonly property bool nextAvailable: window.historyGestureAvailable
-                    && (window.teamTitleVisible ? window.controller.sidebarTeamCount > 1
-                        : window.controller.canHistoryForward)
-                readonly property real pageSpan: Math.max(1, width)
-                property real swipeOffset: 0
-                property bool swiping: false
-                property bool finishingSwipe: false
-                property bool teamSwipe: false
-                property string sourceTitle: ""
-                property string previousTitle: ""
-                property string nextTitle: ""
-                function beginSwipe() {
-                    if (swipeSettle.running || !window.historyGestureAvailable)
-                        return
-                    sourceTitle = text
-                    teamSwipe = window.teamTitleVisible
-                    previousTitle = teamSwipe ? window.controller.sidebarTeamSwipeTitle(false)
-                        : window.controller.historySwipeTitle(false)
-                    nextTitle = teamSwipe ? window.controller.sidebarTeamSwipeTitle(true)
-                        : window.controller.historySwipeTitle(true)
-                    swiping = true
-                }
-                function updateSwipe(distance) {
-                    if (!swiping || swipeSettle.running)
-                        return
-                    const available = distance > 0 ? previousTitle.length > 0 : nextTitle.length > 0
-                    swipeOffset = Math.max(-pageSpan, Math.min(pageSpan, available ? distance : distance * 0.16))
-                }
-                function finishSwipe(accept) {
-                    if (!swiping || finishingSwipe)
-                        return
-                    finishingSwipe = true
-                    const forward = swipeOffset < 0
-                    const neighbor = forward ? nextTitle : previousTitle
-                    let moved = false
-                    if (accept && neighbor.length > 0 && window.historyGestureAvailable
-                            && Math.abs(swipeOffset) >= Math.min(64, pageSpan * 0.4)) {
-                        moved = teamSwipe ? window.controller.switchSidebarTeam(forward)
-                            : window.moveHistory(forward)
-                    }
-                    swipeSettle.to = moved ? (forward ? -pageSpan : pageSpan) : 0
-                    swipeSettle.start()
-                }
-                NumberAnimation {
-                    id: swipeSettle
-                    target: navigationTitle
-                    property: "swipeOffset"
-                    duration: 180
-                    easing.type: Easing.OutCubic
-                    onFinished: {
-                        navigationTitle.swipeOffset = 0
-                        navigationTitle.swiping = false
-                        navigationTitle.finishingSwipe = false
-                    }
-                }
-                component TitlePage: Label {
-                    width: navigationTitle.pageSpan
-                    height: navigationTitle.height
-                    leftPadding: 2
-                    rightPadding: 2
-                    font.pixelSize: 20
-                    font.bold: true
-                    color: MobileTheme.headerText
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                    Accessible.ignored: true
-                }
-                TitlePage {
-                    x: navigationTitle.swipeOffset
-                    text: navigationTitle.swiping ? navigationTitle.sourceTitle : navigationTitle.text
-                }
-                TitlePage {
-                    objectName: "previousNavigationTitle"
-                    x: navigationTitle.swipeOffset - navigationTitle.pageSpan
-                    visible: navigationTitle.swiping && navigationTitle.previousTitle.length > 0
-                    text: navigationTitle.previousTitle
-                }
-                TitlePage {
-                    objectName: "nextNavigationTitle"
-                    x: navigationTitle.swipeOffset + navigationTitle.pageSpan
-                    visible: navigationTitle.swiping && navigationTitle.nextTitle.length > 0
-                    text: navigationTitle.nextTitle
-                }
-                // Separate moving titles without reserving space in the resting header.
-                Rectangle {
-                    x: navigationTitle.swipeOffset
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 1
-                    height: 24
-                    color: MobileTheme.secondaryText
-                    opacity: 0.55
-                    visible: navigationTitle.swiping && navigationTitle.previousTitle.length > 0
-                }
-                Rectangle {
-                    x: navigationTitle.pageSpan + navigationTitle.swipeOffset
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 1
-                    height: 24
-                    color: MobileTheme.secondaryText
-                    opacity: 0.55
-                    visible: navigationTitle.swiping && navigationTitle.nextTitle.length > 0
-                }
-                // Keep the gesture in the header: the Android screen edges
-                // and the conversation timeline retain their own gestures.
-                DragHandler {
-                    id: historySwipe
-                    objectName: "historySwipe"
-                    enabled: !navigationTitle.finishingSwipe && (navigationTitle.previousAvailable || navigationTitle.nextAvailable)
-                    target: null
-                    xAxis.enabled: true
-                    yAxis.enabled: false
-                    onActiveChanged: if (active) {
-                        navigationTitle.beginSwipe()
-                        navigationTitle.updateSwipe(activeTranslation.x)
-                    }
-                    onActiveTranslationChanged: if (active)
-                        navigationTitle.updateSwipe(activeTranslation.x)
-                    onGrabChanged: function(transition, point) {
-                        if (transition === PointerDevice.UngrabExclusive)
-                            navigationTitle.finishSwipe(true)
-                        else if (transition === PointerDevice.CancelGrabExclusive)
-                            navigationTitle.finishSwipe(false)
-                    }
-                }
-                TapHandler {
-                    enabled: !navigationTitle.swiping && window.teamTitleVisible && window.historyGestureAvailable
-                    gesturePolicy: TapHandler.DragThreshold
-                    onTapped: if (window.controller.sidebarTeamCount > 1) teamMenu.openChoices()
-                    onLongPressed: {
-                        const target = window.controller.sidebarTeamTarget()
-                        if (target.account)
-                            categoryPopup.showTarget(target)
-                    }
-                }
-                Menu {
-                    id: teamMenu
-                    objectName: "sidebarTeamMenu"
-                    popupType: Popup.Item
-                    property BackLayer backLayer: BackLayer { surface: teamMenu }
-                    property var choices: []
-                    x: Math.max(0, (navigationTitle.width - width) / 2)
-                    y: navigationTitle.height
-                    function openChoices() {
-                        choices = window.controller.sidebarTeamChoices()
-                        if (choices.length > 1) open()
-                    }
-                    Instantiator {
-                        model: teamMenu.choices
-                        onObjectAdded: function(index, object) { teamMenu.insertItem(index, object) }
-                        onObjectRemoved: function(index, object) { teamMenu.removeItem(object) }
-                        delegate: MenuItem {
-                            required property var modelData
-                            text: modelData.title
-                            checkable: true
-                            checked: modelData.selected
-                            onTriggered: window.controller.selectSidebarTeam(modelData.account, modelData.team)
-                        }
-                    }
-                }
-                TapHandler {
-                    enabled: !navigationTitle.swiping && window.chatVisible && window.controller.channelProfileId.length > 0
-                    onTapped: profilePopup.showProfile(window.controller.accountId, window.controller.channelProfileId)
-                }
-            }
-        }
-    }
     onClosing: function(close) {
         // Compatibility with Qt/Android versions that deliver Back as
         // a window close. Desktop root window close remains intentional.
@@ -1107,139 +628,750 @@ ApplicationWindow {
         target: window.controller
         function onLoginSucceeded() { window.showLogin = false }
     }
-    Rectangle {
-        id: callBanner
-        anchors.top: mobileHeader.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        visible: !!window.mobileCalls && (window.mobileCalls.incoming || window.mobileCalls.active || window.mobileCalls.pending)
-        height: visible ? 42 : 0
-        color: MobileTheme.headerBackground
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 12
-            anchors.rightMargin: 8
-            Label {
-                Layout.fillWidth: true
-                text: !window.mobileCalls ? "" : window.mobileCalls.incoming
-                    ? qsTr("Incoming call · %1").arg(window.mobileCalls.title)
-                    : qsTr("Call · %1").arg(window.mobileCalls.title)
-                elide: Text.ElideRight
-                color: MobileTheme.dark ? "#75d6a4" : "#17644e"
-                TapHandler { onTapped: callPopup.open() }
+    // Retain the workspace as the root item: pushing an editor does not
+    // recreate the sidebar, timeline, or composer.
+    StackView {
+        id: navigationStack
+        objectName: "mobileNavigationStack"
+        anchors.fill: parent
+        initialItem: Item {
+            id: workspace
+            objectName: "mobileWorkspace"
+            // ApplicationWindow's content area respects the Android safe area.
+            // Unlike its header slot, it does not put the system status bar inside
+            // the requested toolbar height. Reserve touch targets plus equal padding.
+            ToolBar {
+                id: mobileHeader
+                objectName: "mobileHeader"
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: window.loginVisible ? 76 : 56
+                topPadding: (height - 48) / 2
+                bottomPadding: topPadding
+                leftPadding: 8
+                rightPadding: 8
+                background: Rectangle { color: MobileTheme.headerBackground }
+                contentItem: Item {
+                    objectName: "mobileHeaderContent"
+                    ToolButton {
+                        id: backButton
+                        objectName: "headerBackButton"
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 48
+                        height: 48
+                        visible: window.backAvailable()
+                        enabled: !window.controller.busy
+                        icon.source: Qt.resolvedUrl(window.channelSearchActive ? "icons/close.svg" : "icons/back.svg")
+                        icon.width: 24
+                        icon.height: 24
+                        icon.color: MobileTheme.headerText
+                        Accessible.name: window.channelSearchActive ? qsTr("Close search") : qsTr("Back")
+                        onClicked: window.goBack()
+                    }
+                    ToolButton {
+                        id: conversationMenuButton
+                        objectName: "headerActionsButton"
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 48
+                        height: 48
+                        visible: window.chatVisible || (window.channelActionsVisible && !window.channelSearchActive)
+                        icon.source: "qrc:/sidebar-icons/burger_icon.svg"
+                        icon.width: 24
+                        icon.height: 24
+                        icon.color: MobileTheme.headerText
+                        Accessible.name: window.chatVisible ? qsTr("Conversation actions") : qsTr("Channel actions")
+                        onClicked: {
+                            if (window.chatVisible)
+                                conversationMenu.open()
+                            else if (window.channelActionsVisible)
+                                channelActionsMenu.open()
+                        }
+                        Menu {
+                            id: channelActionsMenu
+                            property BackLayer backLayer: BackLayer { surface: channelActionsMenu }
+                            objectName: "channelActionsMenu"
+                            popupType: Popup.Item
+                            width: Math.min(280, window.width - 24)
+                            x: conversationMenuButton.width - width
+                            y: conversationMenuButton.height + 4
+                            padding: 6
+                            margins: 8
+                            background: Rectangle {
+                                radius: 12
+                                color: MobileTheme.surface
+                                border.color: MobileTheme.divider
+                                border.width: 1
+                            }
+                            HeaderActionItem {
+                                objectName: "searchMessagesAction"
+                                text: qsTr("Search messages")
+                                icon.source: "qrc:/sidebar-icons/search.svg"
+                                onTriggered: if (window.channelActionsVisible) window.controller.openCollection(4)
+                            }
+                            HeaderActionItem {
+                                objectName: "newConversationAction"
+                                text: qsTr("New conversation")
+                                icon.source: "qrc:/sidebar-icons/message-balloon.svg"
+                                onTriggered: if (window.channelActionsVisible) userPickerPopup.showConversations()
+                            }
+                            HeaderActionItem {
+                                objectName: "newChannelAction"
+                                text: qsTr("New channel")
+                                icon.source: "qrc:/sidebar-icons/add.svg"
+                                onTriggered: if (window.channelActionsVisible) directoryPopup.chooseTeam(true)
+                            }
+                            HeaderActionItem {
+                                objectName: "browsePublicChannelsAction"
+                                text: qsTr("Browse public channels")
+                                icon.source: "qrc:/sidebar-icons/menu-folder.svg"
+                                onTriggered: if (window.channelActionsVisible) directoryPopup.chooseTeam(false)
+                            }
+                            HeaderActionItem {
+                                objectName: "addTeamAction"
+                                text: qsTr("Add another team")
+                                icon.source: "qrc:/sidebar-icons/add.svg"
+                                onTriggered: if (window.channelActionsVisible) joinTeamPopup.showTeams()
+                            }
+                            HeaderActionItem {
+                                objectName: "userGroupsAction"
+                                text: qsTr("User groups")
+                                icon.source: "qrc:/sidebar-icons/members.svg"
+                                onTriggered: if (window.channelActionsVisible) userGroupsPopup.showGroups()
+                            }
+                            HeaderActionItem {
+                                objectName: "applicationSettingsAction"
+                                text: qsTr("Settings")
+                                icon.source: "qrc:/sidebar-icons/menu-settings.svg"
+                                onTriggered: applicationSettingsPopup.open()
+                            }
+                            HeaderActionItem {
+                                objectName: "aboutAction"
+                                text: qsTr("About")
+                                icon.source: "qrc:/sidebar-icons/menu-info.svg"
+                                onTriggered: aboutPopup.open()
+                            }
+                            HeaderActionItem {
+                                objectName: "myProfileAction"
+                                text: qsTr("My profile")
+                                icon.source: "image://sidebar-icons/member/b7ced9"
+                                enabled: window.controller.accountId.length > 0
+                                onTriggered: if (window.channelActionsVisible)
+                                    profilePopup.showProfile(window.controller.accountId, window.controller.ownProfileId())
+                            }
+                        }
+                        Menu {
+                            id: conversationMenu
+                            property BackLayer backLayer: BackLayer { surface: conversationMenu }
+                            objectName: "conversationActionsMenu"
+                            property var state: ({})
+                            property var pendingDetails: null
+                            function showChannelDetails(action) {
+                                const context = String(window.controller.channelDetails().context || "")
+                                if (!context.length) return
+                                pendingDetails = { action: action, context: context }
+                                if (visible) close()
+                                else Qt.callLater(openPendingDetails)
+                            }
+                            function openPendingDetails() {
+                                if (!pendingDetails || visible) return
+                                const request = pendingDetails
+                                pendingDetails = null
+                                if (window.chatVisible && String(window.controller.channelDetails().context || "") === request.context)
+                                    window.openChannelDetails(window.controller.channelDetails(), request.action, false)
+                            }
+                            onClosed: Qt.callLater(openPendingDetails)
+                            readonly property bool thread: !!window.controller.rootId.length
+                            readonly property bool currentCall: !!window.mobileCalls && window.mobileCalls.active
+                                && window.mobileCalls.accountId === window.controller.accountId
+                                && window.mobileCalls.channelId === window.controller.channelId
+                            onAboutToShow: state = window.controller.conversationMenuState()
+                            Connections {
+                                target: window.controller
+                                function onChannelChanged() { conversationMenu.state = window.controller.conversationMenuState() }
+                                function onAccountChanged() { conversationMenu.state = window.controller.conversationMenuState() }
+                            }
+                            popupType: Popup.Item
+                            width: Math.min(280, window.width - 24)
+                            x: conversationMenuButton.width - width
+                            y: conversationMenuButton.height + 4
+                            padding: 6
+                            margins: 8
+                            background: Rectangle {
+                                radius: 12
+                                color: MobileTheme.surface
+                                border.color: MobileTheme.divider
+                                border.width: 1
+                            }
+                            HeaderActionItem {
+                                objectName: "searchConversationAction"
+                                text: qsTr("Search in conversation")
+                                icon.source: "qrc:/sidebar-icons/search.svg"
+                                enabled: window.controller.canSend
+                                onTriggered: window.controller.searchConversation()
+                            }
+                            HeaderActionItem {
+                                objectName: "copyConversationReferenceAction"
+                                visible: window.controller.canCopyChannelReference
+                                icon.source: "qrc:/sidebar-icons/copy.svg"
+                                text: qsTr("Copy reference")
+                                enabled: window.controller.canCopyChannelReference
+                                onTriggered: window.controller.copyChannelReference()
+                            }
+                            HeaderActionItem {
+                                objectName: "copyConversationLinkAction"
+                                icon.source: "qrc:/sidebar-icons/link.svg"
+                                text: conversationMenu.thread ? qsTr("Copy link to thread") : qsTr("Copy link to chat")
+                                enabled: !!conversationMenu.state.copyLink
+                                onTriggered: window.controller.copyChannelLink()
+                            }
+                            HeaderActionItem {
+                                objectName: "toggleConversationFavoriteAction"
+                                visible: !conversationMenu.thread && !!conversationMenu.state.favorite
+                                text: conversationMenu.state.isFavorite ? qsTr("Remove from Favorites") : qsTr("Add to Favorites")
+                                icon.source: "qrc:/sidebar-icons/heart-filled.svg"
+                                enabled: window.controller.canSend
+                                onTriggered: window.controller.setChannelFavorite(String(conversationMenu.state.context),
+                                    "", !conversationMenu.state.isFavorite)
+                            }
+                            HeaderActionItem {
+                                objectName: "moveConversationToCategoryMenu"
+                                visible: !conversationMenu.thread && !!conversationMenu.state.categories
+                                text: qsTr("Move to category…")
+                                icon.source: "qrc:/sidebar-icons/menu-folder.svg"
+                                enabled: window.controller.canSend
+                                onTriggered: {
+                                    categoryPopup.showTarget(conversationMenu.state.categoryTarget, null)
+                                    categoryPopup.mode = "move"
+                                }
+                            }
+                            HeaderActionItem {
+                                objectName: "removeConversationFromCategoryAction"
+                                visible: !conversationMenu.thread && !!conversationMenu.state.customCategory
+                                text: qsTr("Remove from category")
+                                icon.source: "qrc:/sidebar-icons/menu-folder.svg"
+                                enabled: window.controller.canSend
+                                onTriggered: {
+                                    categoryPopup.showTarget(conversationMenu.state.categoryTarget, null)
+                                    categoryPopup.submit("removeCategory", "")
+                                }
+                            }
+                            HeaderActionItem {
+                                objectName: "toggleConversationMuteAction"
+                                visible: !conversationMenu.thread
+                                icon.source: "qrc:/sidebar-icons/bell.svg"
+                                text: window.controller.channelMuted ? qsTr("Unmute conversation")
+                                                                      : qsTr("Mute conversation")
+                                enabled: window.controller.canSend
+                                onTriggered: window.controller.toggleChannelMuted()
+                            }
+                            HeaderActionItem {
+                                visible: window.controller.rootId.length > 0
+                                icon.source: "qrc:/sidebar-icons/bell.svg"
+                                text: window.controller.threadFollowing ? qsTr("Unfollow thread") : qsTr("Follow thread")
+                                enabled: window.controller.canToggleThreadFollowing
+                                onTriggered: window.controller.toggleThreadFollowing()
+                            }
+                            HeaderActionItem {
+                                objectName: "mobileCallAction"
+                                visible: !!window.mobileCalls && !conversationMenu.thread
+                                    && (conversationMenu.currentCall || !!conversationMenu.state.direct || !!conversationMenu.state.group)
+                                icon.source: "qrc:/sidebar-icons/call-start.svg"
+                                text: conversationMenu.currentCall ? qsTr("Return to call") : qsTr("Join or start audio call")
+                                enabled: !!window.mobileCalls && (conversationMenu.currentCall
+                                    || (!window.mobileCalls.active && !window.mobileCalls.pending && !window.mobileCalls.incoming
+                                        && !window.controller.voiceBusy && window.controller.canSend))
+                                onTriggered: if (window.mobileCalls)
+                                    window.mobileCalls.join(window.controller.accountId,
+                                        window.controller.channelId, window.controller.channelTitle)
+                            }
+                            HeaderActionItem {
+                                objectName: "ktalkCallAction"
+                                visible: window.controller.ktalkAvailable
+                                icon.source: "qrc:/sidebar-icons/call-start.svg"
+                                text: qsTr("Start KTalk Meeting")
+                                enabled: window.controller.canSend && !window.controller.voiceBusy
+                                onTriggered: ktalkPopup.confirmMeeting()
+                            }
+                            HeaderActionItem {
+                                objectName: "createPollAction"
+                                text: qsTr("Create poll")
+                                icon.source: "qrc:/sidebar-icons/menu-poll.svg"
+                                enabled: window.controller.canSend && !!conversationMenu.state.poll
+                                    && !window.controller.voiceBusy && !window.controller.importingFiles
+                                onTriggered: newPollPopup.showEditor()
+                            }
+                            HeaderActionItem {
+                                objectName: "viewConversationProfileAction"
+                                visible: !conversationMenu.thread && !!conversationMenu.state.direct
+                                text: qsTr("View Profile")
+                                icon.source: "qrc:/sidebar-icons/members.svg"
+                                enabled: !!window.controller.channelProfileId.length
+                                onTriggered: profilePopup.showProfile(window.controller.accountId, window.controller.channelProfileId)
+                            }
+                            HeaderActionItem {
+                                objectName: "convertGroupMessageAction"
+                                visible: !conversationMenu.thread && !!conversationMenu.state.group
+                                enabled: window.controller.canSend
+                                text: qsTr("Convert to private channel…")
+                                icon.source: "qrc:/sidebar-icons/edit.svg"
+                                onTriggered: conversationMenu.showChannelDetails("convert")
+                            }
+                            HeaderActionItem {
+                                objectName: "viewChannelDetailsAction"
+                                visible: !conversationMenu.thread && !!conversationMenu.state.teamChannel
+                                text: qsTr("Channel properties…")
+                                icon.source: "qrc:/sidebar-icons/menu-info.svg"
+                                onTriggered: conversationMenu.showChannelDetails("")
+                            }
+                            HeaderActionItem {
+                                objectName: "viewChannelMembersAction"
+                                visible: !conversationMenu.thread && !!conversationMenu.state.teamChannel
+                                text: qsTr("View channel members")
+                                icon.source: "qrc:/sidebar-icons/members.svg"
+                                enabled: window.controller.canSend
+                                onTriggered: directoryPopup.showMembers()
+                            }
+                            HeaderActionItem {
+                                objectName: "leaveConversationAction"
+                                visible: !conversationMenu.thread && !!conversationMenu.state.teamChannel
+                                enabled: window.controller.canSend
+                                text: qsTr("Leave channel…")
+                                icon.source: "qrc:/sidebar-icons/menu-logout.svg"
+                                onTriggered: conversationMenu.showChannelDetails("leave")
+                            }
+                            HeaderActionItem {
+                                visible: !window.controller.rootId.length
+                                icon.source: "qrc:/sidebar-icons/pin.svg"
+                                text: qsTr("Pinned messages")
+                                enabled: window.controller.channelId.length > 0 && !window.controller.rootId.length
+                                onTriggered: window.controller.openPinnedPosts()
+                            }
+                        }
+                    }
+                    ToolButton {
+                        id: addServerButton
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: window.catalogReady && !window.loginVisible && !window.backAvailable()
+                        width: 48
+                        height: 48
+                        icon.source: "qrc:/sidebar-icons/add.svg"
+                        icon.width: 24
+                        icon.height: 24
+                        icon.color: MobileTheme.headerText
+                        Accessible.name: qsTr("Add server")
+                        onClicked: window.showLogin = true
+                    }
+                    ToolButton {
+                        id: channelSearchButton
+                        objectName: "channelSearchButton"
+                        anchors.right: conversationMenuButton.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 40
+                        height: 48
+                        visible: window.channelActionsVisible && !window.channelSearchActive
+                        icon.source: "qrc:/sidebar-icons/search.svg"
+                        icon.width: 24
+                        icon.height: 24
+                        icon.color: MobileTheme.headerText
+                        Accessible.name: qsTr("Search conversations")
+                        onClicked: window.openChannelSearch()
+                    }
+                    TextField {
+                        id: channelSearchField
+                        objectName: "conversationSearch"
+                        anchors.left: backButton.right
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: 4
+                        anchors.rightMargin: 8
+                        height: 44
+                        visible: window.channelSearchActive
+                        font.pixelSize: 16
+                        leftPadding: 8
+                        rightPadding: 8
+                        verticalAlignment: TextInput.AlignVCenter
+                        color: MobileTheme.headerText
+                        placeholderTextColor: MobileTheme.headerText
+                        placeholderText: qsTr("Search conversations")
+                        inputMethodHints: Qt.ImhNoPredictiveText
+                        background: Rectangle { color: "transparent" }
+                        onTextChanged: if (window.channelSearchActive) window.controller.setConversationSearch(text)
+                    }
+                    Row {
+                        id: draftRemovalActions
+                        objectName: "draftRemovalActions"
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+                        visible: window.collectionVisible && !window.loginVisible
+                            && window.controller.collection.mode === 2
+                            && !window.controller.collection.scheduledOpen
+                            && window.controller.collection.pendingDraftRemovalCount > 0
+                        ToolButton {
+                            objectName: "undoDraftRemovalButton"
+                            width: 44
+                            height: 48
+                            icon.source: Qt.resolvedUrl("icons/reply.svg")
+                            icon.width: 24
+                            icon.height: 24
+                            icon.color: MobileTheme.headerText
+                            Accessible.name: qsTr("Undo last draft removal")
+                            onClicked: window.controller.collection.undoDraftRemoval()
+                        }
+                        ToolButton {
+                            id: confirmDraftRemovals
+                            objectName: "confirmDraftRemovalsButton"
+                            width: Math.max(56, implicitWidth)
+                            height: 48
+                            icon.source: "qrc:/sidebar-icons/trash.svg"
+                            icon.width: 22
+                            icon.height: 22
+                            icon.color: MobileTheme.headerText
+                            display: AbstractButton.TextBesideIcon
+                            text: String(window.controller.collection.pendingDraftRemovalCount)
+                            Accessible.name: qsTr("Delete %n draft(s)", "", window.controller.collection.pendingDraftRemovalCount)
+                            palette.buttonText: MobileTheme.headerText
+                            font.bold: true
+                            onClicked: window.controller.collection.commitDraftRemovals()
+                        }
+                    }
+                    Item {
+                        id: navigationTitle
+                        objectName: "mobileNavigationTitle"
+                        visible: !window.channelSearchActive
+                        anchors.centerIn: parent
+                        width: Math.max(0, parent.width - 2 * (Math.max(backButton.visible ? backButton.width : 0,
+                                (conversationMenuButton.visible ? conversationMenuButton.width : 0)
+                                    + (channelSearchButton.visible ? channelSearchButton.width : 0),
+                                addServerButton.visible ? addServerButton.width : 0,
+                                draftRemovalActions.visible ? draftRemovalActions.width : 0) + 4))
+                        height: parent.height
+                        clip: true
+                        readonly property string text: window.loginVisible ? (window.controller.hasAccounts ? qsTr("Sign in") : qsTr("MatterLeast"))
+                            : !window.catalogReady ? qsTr("MatterLeast")
+                            : window.chatVisible ? window.controller.channelTitle
+                            : window.collectionVisible ? (window.controller.collection.scheduledOpen
+                                ? qsTr("Scheduled messages") : window.controller.collection.title)
+                            : window.teamTitleVisible ? window.controller.sidebarTeamTitle
+                                + (window.controller.sidebarTeamCount > 1
+                                    ? "  ·  " + window.controller.sidebarTeamPosition + "/" + window.controller.sidebarTeamCount : "")
+                            : window.controller.accountId.length > 0 ? qsTr("Conversations") : qsTr("Servers")
+                        Accessible.role: window.teamTitleVisible && window.controller.sidebarTeamCount > 1
+                            ? Accessible.Button : Accessible.StaticText
+                        Accessible.name: text
+                        Accessible.onPressAction: if (window.teamTitleVisible && window.controller.sidebarTeamCount > 1)
+                            teamMenu.openChoices()
+                        readonly property bool previousAvailable: window.historyGestureAvailable
+                            && (window.teamTitleVisible ? window.controller.sidebarTeamCount > 1
+                                : window.controller.canHistoryBack)
+                        readonly property bool nextAvailable: window.historyGestureAvailable
+                            && (window.teamTitleVisible ? window.controller.sidebarTeamCount > 1
+                                : window.controller.canHistoryForward)
+                        readonly property real pageSpan: Math.max(1, width)
+                        property real swipeOffset: 0
+                        property bool swiping: false
+                        property bool finishingSwipe: false
+                        property bool teamSwipe: false
+                        property string sourceTitle: ""
+                        property string previousTitle: ""
+                        property string nextTitle: ""
+                        function beginSwipe() {
+                            if (swipeSettle.running || !window.historyGestureAvailable)
+                                return
+                            sourceTitle = text
+                            teamSwipe = window.teamTitleVisible
+                            previousTitle = teamSwipe ? window.controller.sidebarTeamSwipeTitle(false)
+                                : window.controller.historySwipeTitle(false)
+                            nextTitle = teamSwipe ? window.controller.sidebarTeamSwipeTitle(true)
+                                : window.controller.historySwipeTitle(true)
+                            swiping = true
+                        }
+                        function updateSwipe(distance) {
+                            if (!swiping || swipeSettle.running)
+                                return
+                            const available = distance > 0 ? previousTitle.length > 0 : nextTitle.length > 0
+                            swipeOffset = Math.max(-pageSpan, Math.min(pageSpan, available ? distance : distance * 0.16))
+                        }
+                        function finishSwipe(accept) {
+                            if (!swiping || finishingSwipe)
+                                return
+                            finishingSwipe = true
+                            const forward = swipeOffset < 0
+                            const neighbor = forward ? nextTitle : previousTitle
+                            let moved = false
+                            if (accept && neighbor.length > 0 && window.historyGestureAvailable
+                                    && Math.abs(swipeOffset) >= Math.min(64, pageSpan * 0.4)) {
+                                moved = teamSwipe ? window.controller.switchSidebarTeam(forward)
+                                    : window.moveHistory(forward)
+                            }
+                            swipeSettle.to = moved ? (forward ? -pageSpan : pageSpan) : 0
+                            swipeSettle.start()
+                        }
+                        NumberAnimation {
+                            id: swipeSettle
+                            target: navigationTitle
+                            property: "swipeOffset"
+                            duration: 180
+                            easing.type: Easing.OutCubic
+                            onFinished: {
+                                navigationTitle.swipeOffset = 0
+                                navigationTitle.swiping = false
+                                navigationTitle.finishingSwipe = false
+                            }
+                        }
+                        component TitlePage: Label {
+                            width: navigationTitle.pageSpan
+                            height: navigationTitle.height
+                            leftPadding: 2
+                            rightPadding: 2
+                            font.pixelSize: 20
+                            font.bold: true
+                            color: MobileTheme.headerText
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                            Accessible.ignored: true
+                        }
+                        TitlePage {
+                            x: navigationTitle.swipeOffset
+                            text: navigationTitle.swiping ? navigationTitle.sourceTitle : navigationTitle.text
+                        }
+                        TitlePage {
+                            objectName: "previousNavigationTitle"
+                            x: navigationTitle.swipeOffset - navigationTitle.pageSpan
+                            visible: navigationTitle.swiping && navigationTitle.previousTitle.length > 0
+                            text: navigationTitle.previousTitle
+                        }
+                        TitlePage {
+                            objectName: "nextNavigationTitle"
+                            x: navigationTitle.swipeOffset + navigationTitle.pageSpan
+                            visible: navigationTitle.swiping && navigationTitle.nextTitle.length > 0
+                            text: navigationTitle.nextTitle
+                        }
+                        // Separate moving titles without reserving space in the resting header.
+                        Rectangle {
+                            x: navigationTitle.swipeOffset
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 1
+                            height: 24
+                            color: MobileTheme.secondaryText
+                            opacity: 0.55
+                            visible: navigationTitle.swiping && navigationTitle.previousTitle.length > 0
+                        }
+                        Rectangle {
+                            x: navigationTitle.pageSpan + navigationTitle.swipeOffset
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 1
+                            height: 24
+                            color: MobileTheme.secondaryText
+                            opacity: 0.55
+                            visible: navigationTitle.swiping && navigationTitle.nextTitle.length > 0
+                        }
+                        // Keep the gesture in the header: the Android screen edges
+                        // and the conversation timeline retain their own gestures.
+                        DragHandler {
+                            id: historySwipe
+                            objectName: "historySwipe"
+                            enabled: !navigationTitle.finishingSwipe && (navigationTitle.previousAvailable || navigationTitle.nextAvailable)
+                            target: null
+                            xAxis.enabled: true
+                            yAxis.enabled: false
+                            onActiveChanged: if (active) {
+                                navigationTitle.beginSwipe()
+                                navigationTitle.updateSwipe(activeTranslation.x)
+                            }
+                            onActiveTranslationChanged: if (active)
+                                navigationTitle.updateSwipe(activeTranslation.x)
+                            onGrabChanged: function(transition, point) {
+                                if (transition === PointerDevice.UngrabExclusive)
+                                    navigationTitle.finishSwipe(true)
+                                else if (transition === PointerDevice.CancelGrabExclusive)
+                                    navigationTitle.finishSwipe(false)
+                            }
+                        }
+                        TapHandler {
+                            enabled: !navigationTitle.swiping && window.teamTitleVisible && window.historyGestureAvailable
+                            gesturePolicy: TapHandler.DragThreshold
+                            onTapped: if (window.controller.sidebarTeamCount > 1) teamMenu.openChoices()
+                            onLongPressed: {
+                                const target = window.controller.sidebarTeamTarget()
+                                if (target.account)
+                                    categoryPopup.showTarget(target)
+                            }
+                        }
+                        Menu {
+                            id: teamMenu
+                            objectName: "sidebarTeamMenu"
+                            popupType: Popup.Item
+                            property BackLayer backLayer: BackLayer { surface: teamMenu }
+                            property var choices: []
+                            x: Math.max(0, (navigationTitle.width - width) / 2)
+                            y: navigationTitle.height
+                            function openChoices() {
+                                choices = window.controller.sidebarTeamChoices()
+                                if (choices.length > 1) open()
+                            }
+                            Instantiator {
+                                model: teamMenu.choices
+                                onObjectAdded: function(index, object) { teamMenu.insertItem(index, object) }
+                                onObjectRemoved: function(index, object) { teamMenu.removeItem(object) }
+                                delegate: MenuItem {
+                                    required property var modelData
+                                    text: modelData.title
+                                    checkable: true
+                                    checked: modelData.selected
+                                    onTriggered: window.controller.selectSidebarTeam(modelData.account, modelData.team)
+                                }
+                            }
+                        }
+                        TapHandler {
+                            enabled: !navigationTitle.swiping && window.chatVisible && window.controller.channelProfileId.length > 0
+                            onTapped: profilePopup.showProfile(window.controller.accountId, window.controller.channelProfileId)
+                        }
+                    }
+                }
             }
-            ToolButton {
-                icon.source: "qrc:/sidebar-icons/call-start.svg"
-                Accessible.name: qsTr("Return to call")
-                onClicked: callPopup.open()
+            Rectangle {
+                id: callBanner
+                anchors.top: mobileHeader.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                visible: !!window.mobileCalls && (window.mobileCalls.incoming || window.mobileCalls.active || window.mobileCalls.pending)
+                height: visible ? 42 : 0
+                color: MobileTheme.headerBackground
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 8
+                    Label {
+                        Layout.fillWidth: true
+                        text: !window.mobileCalls ? "" : window.mobileCalls.incoming
+                            ? qsTr("Incoming call · %1").arg(window.mobileCalls.title)
+                            : qsTr("Call · %1").arg(window.mobileCalls.title)
+                        elide: Text.ElideRight
+                        color: MobileTheme.dark ? "#75d6a4" : "#17644e"
+                        TapHandler { onTapped: callPopup.open() }
+                    }
+                    ToolButton {
+                        icon.source: "qrc:/sidebar-icons/call-start.svg"
+                        Accessible.name: qsTr("Return to call")
+                        onClicked: callPopup.open()
+                    }
+                    ToolButton {
+                        icon.source: "qrc:/sidebar-icons/call-end.svg"
+                        icon.color: MobileTheme.dark ? "#ef7777" : "#a52d35"
+                        Accessible.name: qsTr("Leave call")
+                        onClicked: if (window.mobileCalls) window.mobileCalls.leave()
+                    }
+                }
             }
-            ToolButton {
-                icon.source: "qrc:/sidebar-icons/call-end.svg"
-                icon.color: MobileTheme.dark ? "#ef7777" : "#a52d35"
-                Accessible.name: qsTr("Leave call")
-                onClicked: if (window.mobileCalls) window.mobileCalls.leave()
+            Item {
+                id: pageLoader
+                objectName: "mobilePageLoader"
+                anchors.top: callBanner.bottom
+                anchors.bottom: parent.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                // Keep one bounded sidebar presentation while navigating within a
+                // workspace. Recreating TreeView loses its scroll and expansion
+                // geometry even when the underlying sidebar model is unchanged.
+                readonly property bool showSidebar: sidebarLoader.active && !window.loginVisible
+                    && !window.chatVisible && !window.collectionVisible
+                readonly property var item: showSidebar ? sidebarLoader.item : contentLoader.item
+                // The ApplicationWindow content already excludes its safe-area
+                // margins and may have been resized by Android. Subtract only the
+                // residual intersection, never the keyboard's entire height.
+                readonly property real keyboardInset: window.keyboardTop < 0 ? 0
+                    : Math.max(0, Math.min(height, window.detailKeyboardInset))
+                Loader {
+                    id: sidebarLoader
+                    anchors.fill: parent
+                    // The hidden sidebar must not be resized by the chat composer IME.
+                    anchors.bottomMargin: visible ? pageLoader.keyboardInset : 0
+                    active: window.catalogReady && window.controller.accountId.length > 0
+                    visible: pageLoader.showSidebar
+                    enabled: visible
+                    sourceComponent: channelPage
+                }
+                Loader {
+                    id: contentLoader
+                    anchors.fill: parent
+                    anchors.bottomMargin: window.detailPageVisible ? 0 : pageLoader.keyboardInset
+                    active: window.catalogReady && !pageLoader.showSidebar
+                    visible: active
+                    sourceComponent: window.loginVisible ? loginPage
+                                   : window.chatVisible ? conversationPage
+                                   : window.collectionVisible ? collectionPage
+                                   : accountsPage
+                }
             }
-        }
-    }
-    Item {
-        id: pageLoader
-        objectName: "mobilePageLoader"
-        anchors.top: callBanner.bottom
-        anchors.bottom: parent.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        // Keep one bounded sidebar presentation while navigating within a
-        // workspace. Recreating TreeView loses its scroll and expansion
-        // geometry even when the underlying sidebar model is unchanged.
-        readonly property bool showSidebar: sidebarLoader.active && !window.loginVisible
-            && !window.chatVisible && !window.collectionVisible
-        readonly property var item: showSidebar ? sidebarLoader.item : contentLoader.item
-        // The ApplicationWindow content already excludes its safe-area
-        // margins and may have been resized by Android. Subtract only the
-        // residual intersection, never the keyboard's entire height.
-        readonly property real keyboardInset: window.keyboardTop < 0 ? 0
-            : Math.max(0, Math.min(height, parent.y + parent.height - window.keyboardTop))
-        Loader {
-            id: sidebarLoader
-            anchors.fill: parent
-            // The hidden sidebar must not be resized by the chat composer IME.
-            anchors.bottomMargin: visible ? pageLoader.keyboardInset : 0
-            active: window.catalogReady && window.controller.accountId.length > 0
-            visible: pageLoader.showSidebar
-            enabled: visible
-            sourceComponent: channelPage
-        }
-        Loader {
-            id: contentLoader
-            anchors.fill: parent
-            anchors.bottomMargin: pageLoader.keyboardInset
-            active: window.catalogReady && !pageLoader.showSidebar
-            visible: active
-            sourceComponent: window.loginVisible ? loginPage
-                           : window.chatVisible ? conversationPage
-                           : window.collectionVisible ? collectionPage
-                           : accountsPage
-        }
-    }
 
-    Rectangle {
-        id: notice
-        readonly property var notificationData: window.controller.notification
-        anchors.top: callBanner.bottom
-        anchors.topMargin: 6
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.margins: 8
-        z: 20
-        radius: 10
-        color: MobileTheme.surface
-        border.color: MobileTheme.divider
-        height: noticeContent.implicitHeight + 16
-        visible: !!notificationData.token && window.catalogReady && !window.loginVisible && window.active
-            && window.activeBackPopup === null
-        RowLayout {
-            id: noticeContent
-            anchors.fill: parent
-            anchors.margins: 8
-            spacing: 6
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                spacing: 3
-                Label {
-                    Layout.fillWidth: true
-                    text: String(notice.notificationData.account || "")
-                    visible: text.length > 0
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    font.pixelSize: 12
-                    color: MobileTheme.secondaryText
-                }
-                Label {
-                    Layout.fillWidth: true
-                    text: String(notice.notificationData.title || "")
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    font.bold: true
-                }
-                Label {
-                    Layout.fillWidth: true
-                    text: String(notice.notificationData.body || "")
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
-                }
-                TapHandler {
-                    enabled: !!notice.notificationData.actionable
-                    onTapped: window.controller.activateNotification(String(notice.notificationData.token))
+            Rectangle {
+                id: notice
+                readonly property var notificationData: window.controller.notification
+                anchors.top: callBanner.bottom
+                anchors.topMargin: 6
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.margins: 8
+                z: 20
+                radius: 10
+                color: MobileTheme.surface
+                border.color: MobileTheme.divider
+                height: noticeContent.implicitHeight + 16
+                visible: !!notificationData.token && window.catalogReady && !window.loginVisible && window.active
+                    && window.activeBackPopup === null
+                RowLayout {
+                    id: noticeContent
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    spacing: 6
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: 3
+                        Label {
+                            Layout.fillWidth: true
+                            text: String(notice.notificationData.account || "")
+                            visible: text.length > 0
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            font.pixelSize: 12
+                            color: MobileTheme.secondaryText
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: String(notice.notificationData.title || "")
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            font.bold: true
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: String(notice.notificationData.body || "")
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                        }
+                        TapHandler {
+                            enabled: !!notice.notificationData.actionable
+                            onTapped: window.controller.activateNotification(String(notice.notificationData.token))
+                        }
+                    }
+                    ToolButton {
+                        text: "×"
+                        Accessible.name: qsTr("Dismiss notification")
+                        onClicked: window.controller.dismissNotification(String(notice.notificationData.token))
+                    }
                 }
             }
-            ToolButton {
-                text: "×"
-                Accessible.name: qsTr("Dismiss notification")
-                onClicked: window.controller.dismissNotification(String(notice.notificationData.token))
-            }
+
         }
     }
 
