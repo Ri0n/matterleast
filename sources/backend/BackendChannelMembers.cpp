@@ -117,6 +117,14 @@ void Backend::canAddChannelMembers(BackendChannel& channel,
     hasChannelPermissions(channel, {membersPermission}, std::move(callback));
 }
 
+void Backend::canEditChannelProperties(BackendChannel& channel, std::function<void(bool)> callback)
+{
+    const QString permission = channel.type == BackendChannel::publicChannel
+        ? QStringLiteral("manage_public_channel_properties")
+        : QStringLiteral("manage_private_channel_properties");
+    hasChannelPermissions(channel, {permission}, std::move(callback));
+}
+
 void Backend::canManageChannelRoles(BackendChannel& channel,
                                     std::function<void(bool)> callback)
 {
