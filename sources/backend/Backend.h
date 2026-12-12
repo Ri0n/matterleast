@@ -293,6 +293,7 @@ public:
 
     // Resolve effective system/team/channel role permissions from the server.
     void canAddChannelMembers(BackendChannel& channel, std::function<void(bool)> callback);
+    void canEditChannelProperties(BackendChannel& channel, std::function<void(bool)> callback);
     // Requires manage_channel_roles plus the channel member-management right.
     void canManageChannelRoles(BackendChannel& channel,
                                std::function<void(bool)> callback);
