@@ -144,6 +144,11 @@ ApplicationWindow {
         channelDetailsPage.prepare(action, details, sidebar)
         navigationStack.push(channelDetailsPage, StackView.Immediate)
     }
+    function openChannelCreation(account, team) {
+        if (detailPageVisible) return
+        channelCreationPage.prepare(account || "", team || "")
+        navigationStack.push(channelCreationPage, StackView.Immediate)
+    }
     function closeDetailPage(page) {
         if (navigationStack.depth > 1 && navigationStack.currentItem === page)
             navigationStack.pop(StackView.Immediate)
@@ -458,6 +463,7 @@ ApplicationWindow {
             directoryPopup.close()
             profilePopup.showProfile(owner, userId)
         }
+        onCreationRequested: function(account, team) { window.openChannelCreation(account, team) }
         onAddMembersRequested: {
             window.controller.openInvitePicker()
             if (window.controller.userPicker.active) {
@@ -478,6 +484,20 @@ ApplicationWindow {
         parent: window.contentItem
         calls: window.mobileCalls
         controller: window.controller
+    }
+    ChannelCreationPage {
+        id: channelCreationPage
+        parent: window.contentItem
+        visible: false
+        controller: window.controller
+        keyboardInset: window.detailKeyboardInset
+        onCloseRequested: window.closeDetailPage(channelCreationPage)
+    }
+    OwnStatusPopup {
+        id: ownStatusPopup
+        parent: window.contentItem
+        controller: window.controller
+        keyboardInset: window.detailKeyboardInset
     }
     ChannelDetailsPage {
         id: channelDetailsPage
@@ -739,13 +759,17 @@ ApplicationWindow {
                                 objectName: "newChannelAction"
                                 text: qsTr("New channel")
                                 icon.source: "qrc:/sidebar-icons/add.svg"
-                                onTriggered: if (window.channelActionsVisible) directoryPopup.chooseTeam(true)
+                                onTriggered: {
+                                    const target = window.controller.sidebarTeamTarget()
+                                    channelActionsMenu.close()
+                                    Qt.callLater(function() { window.openChannelCreation(String(target.account || ""), String(target.team || "")) })
+                                }
                             }
                             HeaderActionItem {
                                 objectName: "browsePublicChannelsAction"
                                 text: qsTr("Browse public channels")
                                 icon.source: "qrc:/sidebar-icons/menu-folder.svg"
-                                onTriggered: if (window.channelActionsVisible) directoryPopup.chooseTeam(false)
+                                onTriggered: if (window.channelActionsVisible) directoryPopup.chooseTeam()
                             }
                             HeaderActionItem {
                                 objectName: "addTeamAction"
@@ -778,6 +802,18 @@ ApplicationWindow {
                                 enabled: window.controller.accountId.length > 0
                                 onTriggered: if (window.channelActionsVisible)
                                     profilePopup.showProfile(window.controller.accountId, window.controller.ownProfileId())
+                            }
+                            HeaderActionItem {
+                                objectName: "myStatusAction"
+                                text: qsTr("Set status")
+                                icon.source: "qrc:/sidebar-icons/emoji.svg"
+                                enabled: window.controller.accountId.length > 0 && window.controller.ownProfileId().length > 0
+                                onTriggered: {
+                                    const account = window.controller.accountId
+                                    const user = window.controller.ownProfileId()
+                                    channelActionsMenu.close()
+                                    Qt.callLater(function() { ownStatusPopup.showStatus(account, user) })
+                                }
                             }
                         }
                         Menu {
