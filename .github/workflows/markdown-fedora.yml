@@ -1,0 +1,49 @@
+name: Fedora Markdown
+
+on:
+  pull_request:
+    paths:
+      - 'sources/chat-area/post/MessageFormatter.*'
+      - 'tests/MessageFormatterTest.cpp'
+      - '.github/workflows/markdown-fedora.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  formatter:
+    name: Markdown regression / Fedora 44
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: fedora:44
+    steps:
+      - name: Install release-equivalent Qt and build dependencies
+        run: |
+          dnf -y update
+          dnf -y install cmake gcc-c++ git ninja-build ccache rpm-build cpio \
+            qt6-qtbase-devel qt6-qtsvg-devel qt6-qtsvg libXScrnSaver-devel \
+            qt6-qtwebsockets-devel qca-qt6-devel qca-qt6-ossl \
+            qtkeychain-qt6-devel hunspell-devel
+          dnf clean all
+      - uses: actions/checkout@v7
+      - uses: hendrikmuhs/ccache-action@v1.2.24
+        with:
+          key: fedora44-markdown
+          max-size: 1G
+      - name: Report Qt version and build the existing formatter test
+        run: |
+          qmake6 -query QT_VERSION
+          cmake -S . -B build -G Ninja \
+            -DMATTERLEAST_VERSION=0.0.0 -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DQT_6=ON \
+            -DMATTERLEAST_USE_KEYCHAIN=ON -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON \
+            -DBUILD_TESTING=ON -DWARNINGS_AS_ERRORS=ON
+          cmake --build build --target message-formatter-test --parallel 4
+      - name: Markdown regression tests
+        run: ctest --test-dir build --output-on-failure -R '^message-formatter-test$'
