@@ -585,8 +585,7 @@ void MobileController::copyChannelLink()
 void MobileController::searchConversation()
 {
     if (_channel && _account) {
-        const auto team = _channel->team ? _channel->team->id : _composerTeamContext;
-        openCollectionWithTerms(MobileCollectionModel::Search, ConversationReference::searchTerms(*_channel), team);
+        openCollectionWithTerms(MobileCollectionModel::Search, ConversationReference::searchTerms(*_channel));
         emit scopedSearchInputRequested();
     }
 }
