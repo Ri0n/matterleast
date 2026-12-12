@@ -993,25 +993,27 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
-            auto* editAction = detailsPopup->findChild<QQuickItem*>(QStringLiteral("editChannelPropertiesAction"));
-            if (!editAction || !waitFor([&] {
-                    return editAction->isVisible() && editAction->isEnabled()
-                        && editAction->width() > 100 && editAction->height() >= 44;
-                })) {
-                qWarning("Channel details smoke: missing usable Edit properties action");
+            // The fixture is offline: verify read-only admission, then deliver
+            // a synthetic positive permission result for field geometry.
+            // The actual role lookup is covered by ChannelTopicTest.
+            if (detailsPopup->property("editing").toBool()) {
+                qWarning("Channel details smoke: offline properties unexpectedly editable");
                 app.exit(1);
                 return;
             }
-            const QPointF editPosition = editAction->mapToScene(QPointF(editAction->width() / 2, editAction->height() / 2));
-            for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
-                QMouseEvent event(type, editPosition, editPosition, mainWindow->mapToGlobal(editPosition.toPoint()),
-                    Qt::LeftButton, type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
-                QCoreApplication::sendEvent(mainWindow, &event);
-                QCoreApplication::processEvents();
+            const QString permissionToken = QStringLiteral("smoke-permission");
+            detailsPopup->setProperty("permissionRequest", permissionToken);
+            emit controller.channelPropertiesPermissionReceived(QStringLiteral("b"),
+                QStringLiteral("sidebar-smoke-channel"), QStringLiteral("stale-request"), true);
+            if (detailsPopup->property("editing").toBool()) {
+                qWarning("Channel details smoke: accepted stale permission");
+                app.exit(1);
+                return;
             }
-            if (!waitFor([&] { return detailsPopup->property("opened").toBool()
-                    && detailsPopup->property("editing").toBool(); })) {
-                qWarning("Channel details smoke: actual pointer click did not open properties");
+            emit controller.channelPropertiesPermissionReceived(QStringLiteral("b"),
+                QStringLiteral("sidebar-smoke-channel"), permissionToken, true);
+            if (!waitFor([&] { return detailsPopup->property("editing").toBool(); })) {
+                qWarning("Channel details smoke: granted permission did not enable fields");
                 app.exit(1);
                 return;
             }
@@ -1033,13 +1035,8 @@ QuickLongList {
                 app.exit(1);
                 return;
             }
-            QMetaObject::invokeMethod(detailsPopup, "close");
-            if (!waitFor([&] { return !detailsPopup->property("visible").toBool(); })
-                || !QMetaObject::invokeMethod(detailsPopup, "showSidebarDetails",
-                    Q_ARG(QVariant, QVariant(formDetails)), Q_ARG(QVariant, QVariant(QStringLiteral("properties"))))
-                || !waitFor([&] { return detailsPopup->property("opened").toBool()
-                    && detailsPopup->property("editing").toBool() && saveProperties->isVisible(); })) {
-                qWarning("Channel details smoke: direct edit entry failed");
+            if (saveProperties->isEnabled()) {
+                qWarning("Channel details smoke: unchanged properties should not be submitted");
                 app.exit(1);
                 return;
             }
@@ -1054,6 +1051,22 @@ QuickLongList {
             storage.confirmChannelMembership(QStringLiteral("sidebar-smoke-channel"));
             controller.openChannel(QStringLiteral("smoke-one"));
             controller.openMentionLink(QStringLiteral("smoke-one"), QStringLiteral("/sidebar-smoke/channels/sidebar-channel"));
+            auto* propertiesMenu = window->findChild<QObject*>(QStringLiteral("conversationActionsMenu"));
+            auto* propertiesAction = window->findChild<QObject*>(QStringLiteral("viewChannelDetailsAction"));
+            if (!propertiesMenu || !propertiesAction
+                || !QMetaObject::invokeMethod(propertiesMenu, "open")
+                || !waitFor([&] { return propertiesMenu->property("opened").toBool()
+                    && propertiesAction->property("visible").toBool(); })
+                || !QMetaObject::invokeMethod(propertiesAction, "triggered")
+                || !waitFor([&] { return detailsPopup->property("opened").toBool(); })
+                || detailsPopup->property("editing").toBool()
+                || saveProperties->isVisible()
+                || detailsPopup->property("confirmingLeave").toBool()
+                || !pressBack() || !waitFor([&] { return !detailsPopup->property("visible").toBool(); })) {
+                qWarning("Channel properties smoke: offline header action, read-only state or Back failed");
+                app.exit(1);
+                return;
+            }
             if (controller.channelId() != QStringLiteral("sidebar-smoke-channel")
                 || !controller.historyBack() || controller.channelId() != QStringLiteral("smoke-one")) {
                 qWarning("Channel-link smoke: semantic navigation or Back failed");
