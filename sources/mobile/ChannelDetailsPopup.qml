@@ -186,6 +186,7 @@ Popup {
         console.log("Channel details: checking permissions")
         controller.requestChannelPropertiesPermission(String(details.account), String(details.team),
             String(details.channel), permissionRequest)
+        console.log("Channel details: permission request dispatched")
     }
     function beginConversion() {
         converting = true
