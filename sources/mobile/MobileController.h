@@ -185,6 +185,8 @@ public:
     Q_INVOKABLE void searchConversation();
     Q_INVOKABLE QVariantMap conversationMenuState() const;
     Q_INVOKABLE QVariantMap channelDetails() const;
+    Q_INVOKABLE void requestChannelPropertiesPermission(const QString& account, const QString& team,
+                                                       const QString& channel, const QString& request);
     Q_INVOKABLE void saveChannelProperties(const QString& account, const QString& team, const QString& channel,
         const QString& request, const QVariantMap& original, const QVariantMap& edited);
     Q_INVOKABLE void setChannelFavorite(const QString& context, const QString& request, bool favorite);
@@ -366,6 +368,8 @@ signals:
     void queueCountsChanged();
     void threadFollowChanged();
     void channelActionFinished(const QString& context, const QString& request, bool success, const QString& error);
+    void channelPropertiesPermissionReceived(const QString& account, const QString& channel,
+                                             const QString& request, bool allowed);
     void channelPropertiesFinished(const QString& account, const QString& channel, const QString& request,
                                    bool success, const QString& error);
     void conversionTeamsReceived(const QString& context, const QString& request,
