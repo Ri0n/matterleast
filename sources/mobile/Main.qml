@@ -23,7 +23,7 @@ ApplicationWindow {
     property var rtcProbe: null
     property var mobileCalls: null
     readonly property bool keepCallScreenAwake: visible && Qt.application.state === Qt.ApplicationActive
-        && callPopup.keepScreenAwake
+        && !!callPopup && callPopup.keepScreenAwake
     function updateCallScreenAwake() {
         if (nativeSystemBars) nativeSystemBars.setCallScreenAwake(keepCallScreenAwake)
     }
