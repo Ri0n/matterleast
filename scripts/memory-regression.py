@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Compare Linux desktop startup and selected QtTest workloads across builds."""
 import argparse
+import hashlib
 import json
 import os
+import platform
+import signal
 import re
 from pathlib import Path
 import statistics
@@ -72,27 +75,63 @@ def median_samples(samples):
     return {key: statistics.median(s[key] for s in samples) for key in METRICS}
 
 
+def reap(process, block=False):
+    """Reap exactly this child and retain its own kernel high-water RSS."""
+    pid, status, usage = os.wait4(process.pid, 0 if block else os.WNOHANG)
+    if pid == 0:
+        return None
+    # Popen must not attempt a second wait; wait4 already consumed the status.
+    process.returncode = os.waitstatus_to_exitcode(status)
+    return usage.ru_maxrss
+
+
+def stop_and_reap(process):
+    if process.returncode is not None:
+        return None
+    # Do not use Popen.terminate/poll/wait: they can consume wait4's status.
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.kill(process.pid, sig)
+        except ProcessLookupError:
+            pass
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            peak = reap(process)
+            if peak is not None:
+                return peak
+            time.sleep(0.02)
+    return reap(process, block=True)
+
+
+def sampled_peak(samples):
+    # A single startup/teardown sample is not a credible workload estimate.
+    if len(samples) < 3:
+        return None
+    return {key: max(s[key] for s in samples) for key in METRICS}
+
+
 def measure(command, log, startup, interval, timeout, settle, hold):
     with tempfile.TemporaryDirectory(prefix="ml-memory-") as directory, log.open("wb") as output:
         env = isolated_env(Path(directory), "xcb" if startup else "offscreen")
-        process = subprocess.Popen(command, env=env, stdout=output, stderr=subprocess.STDOUT)
         begin = time.monotonic()
+        process = subprocess.Popen(command, env=env, stdout=output, stderr=subprocess.STDOUT)
         samples = []
         ready = None
         last_window_check = -1.0
+        peak_rss = None
         try:
             while True:
                 elapsed = time.monotonic() - begin
                 if elapsed > timeout:
                     raise RuntimeError(f"workload timeout: {log.name}")
+                peak_rss = reap(process)
+                if peak_rss is not None:
+                    if startup or process.returncode != 0:
+                        raise RuntimeError(f"unexpected exit {process.returncode}: {log.name}")
+                    break
                 sample = read_memory(process.pid)
                 if sample is not None:
                     samples.append(dict(seconds=round(elapsed, 4), **sample))
-                code = process.poll()
-                if code is not None:
-                    if startup or code != 0:
-                        raise RuntimeError(f"unexpected exit {code}: {log.name}")
-                    break
                 if startup:
                     if ready is None and elapsed - last_window_check >= 0.2:
                         last_window_check = elapsed
@@ -102,13 +141,8 @@ def measure(command, log, startup, interval, timeout, settle, hold):
                         break
                 time.sleep(interval)
         finally:
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
+            if process.returncode is None:
+                peak_rss = stop_and_reap(process)
         if not startup:
             # QtTest may return zero even if the selected workload was skipped.
             output.flush()
@@ -116,10 +150,11 @@ def measure(command, log, startup, interval, timeout, settle, hold):
             if not re.search(r"(?m)^PASS\s*:\s*[^\n]*::" +
                              re.escape(command[-1]) + r"\(", result_text):
                 raise RuntimeError(f"selected QtTest workload did not pass: {log.name}")
-        if not samples:
-            raise RuntimeError(f"no memory samples: {log.name}")
+        if peak_rss is None or peak_rss <= 0:
+            raise RuntimeError(f"no kernel peak RSS: {log.name}")
         result = dict(samples=samples, elapsed_seconds=round(time.monotonic() - begin, 4),
-                      sampled_peak={key: max(s[key] for s in samples) for key in METRICS})
+                      sample_count=len(samples), kernel_peak_rss=peak_rss,
+                      sampled_peak=sampled_peak(samples))
         if startup:
             stable = [s for s in samples if s["seconds"] >= ready + settle]
             if len(stable) < 2:
@@ -131,33 +166,79 @@ def measure(command, log, startup, interval, timeout, settle, hold):
 
 def summarize(runs):
     groups = ("sampled_peak", "steady") if "steady" in runs[0] else ("sampled_peak",)
-    return {group: {key: statistics.median(r[group][key] for r in runs)
-                    for key in METRICS} for group in groups}
+    result = {}
+    for group in groups:
+        for key in METRICS:
+            values = [r[group][key] for r in runs if r[group] is not None]
+            # Do not silently exclude runs with poor coverage from a median.
+            result.setdefault(group, {})[key] = distribution(values, len(runs))
+    result["kernel_peak"] = {"rss": distribution(
+        [r["kernel_peak_rss"] for r in runs], len(runs))}
+    if "first_visible_seconds" in runs[0]:
+        result["startup_time"] = {"seconds": distribution(
+            [r["first_visible_seconds"] for r in runs], len(runs))}
+    return result
+
+
+def distribution(values, total):
+    return dict(median=statistics.median(values) if len(values) == total else None,
+                minimum=min(values) if values else None,
+                maximum=max(values) if values else None,
+                valid=len(values), total=total)
 
 
 def report(results):
     baseline = next(iter(results))
     lines = ["# Desktop memory comparison", "",
-             "Median of independent runs, MiB; delta relative to " + baseline + ".",
-             "QtTest peak samples are diagnostic proxies, not live client phases.",
-             "Sampled peaks are lower bounds; short-lived allocations may be missed.", "",
-             "| Workload | Statistic | Metric | Revision | MiB | Delta |",
-             "|---|---|---|---|---:|---:|"]
+             "Median and observed range of independent runs; delta relative to " + baseline + ".",
+             "QtTest workloads are diagnostic proxies, not live client phases.",
+             "Kernel peak RSS includes process startup/teardown; sampled peaks are lower bounds.",
+             "Sampled peaks require at least three samples in every run; otherwise the median is n/a.",
+             "Startup time is seconds to first observed visible window, not login readiness.", "",
+             "| Workload | Statistic | Metric | Revision | Median | Min–max | Runs | Delta |",
+             "|---|---|---|---|---:|---:|---:|---:|"]
     for case, base in results[baseline].items():
         for group, metrics in base.items():
             for metric, reference in metrics.items():
+                scale = 1 if metric == "seconds" else 1024
+                unit = "s" if metric == "seconds" else "MiB"
                 for label, cases in results.items():
-                    value = cases[case][group][metric]
-                    delta = f"{(value/reference-1)*100:+.1f}%" if reference else "n/a"
+                    entry = cases[case][group][metric]
+                    value = entry["median"]
+                    ref = reference["median"]
+                    delta = f"{(value/ref-1)*100:+.1f}%" if ref and value is not None else "n/a"
+                    middle = f"{value/scale:.2f} {unit}" if value is not None else "n/a"
+                    span = (f"{entry['minimum']/scale:.2f}–{entry['maximum']/scale:.2f}"
+                            if entry["minimum"] is not None else "n/a")
                     lines.append(f"| {case} | {group} | {metric} | {label} | "
-                                 f"{value/1024:.2f} | {delta} |")
+                                 f"{middle} | {span} | {entry['valid']}/{entry['total']} | {delta} |")
     return "\n".join(lines) + "\n"
+
+
+def binary_metadata(path, build=None):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    result = dict(filename=path.name, sha256=digest.hexdigest(), size_bytes=path.stat().st_size,
+                  build_type="unknown")
+    if build is not None:
+        cache = build / "CMakeCache.txt"
+        if cache.is_file():
+            for line in cache.read_text().splitlines():
+                if line.startswith("CMAKE_BUILD_TYPE:STRING="):
+                    result["build_type"] = line.partition("=")[2] or "unknown"
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--build", nargs=2, action="append", required=True,
-                        metavar=("REVISION", "BUILD_DIR"))
+    sources = parser.add_mutually_exclusive_group(required=True)
+    sources.add_argument("--build", nargs=2, action="append",
+                         metavar=("REVISION", "BUILD_DIR"))
+    sources.add_argument("--binary", nargs=2, action="append",
+                         metavar=("LABEL", "EXECUTABLE"),
+                         help="Compare standalone desktop binaries; startup only")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--repeat", type=int, default=5)
     parser.add_argument("--interval", type=float, default=0.02)
@@ -169,11 +250,30 @@ def main():
     if (args.repeat < 1 or not 0 < args.interval <= 1 or args.settle < 0
             or args.hold < 3 * args.interval or args.timeout <= args.settle + args.hold):
         parser.error("invalid repeat or timing parameters")
-    builds = {label: Path(path).resolve() for label, path in args.build}
-    if len(builds) != len(args.build) or len(builds) < 2:
-        parser.error("provide at least two distinctly labelled builds")
-    selected = args.case or list(CASES)
+    entries = args.build or args.binary
+    builds = {label: Path(path).resolve() for label, path in entries}
+    if len(builds) != len(entries) or len(builds) < 2:
+        parser.error("provide at least two distinctly labelled builds or binaries")
+    selected = list(dict.fromkeys(args.case or (["startup"] if args.binary else CASES)))
+    if args.binary and selected != ["startup"]:
+        parser.error("--binary supports only the startup workload")
     args.output.mkdir(parents=True, exist_ok=True)
+    def executable_for(label, case):
+        return builds[label] if args.binary else builds[label] / CASES[case][0]
+
+    metadata = {"platform": platform.system(), "kernel": platform.release(),
+                "machine": platform.machine(), "repeat": args.repeat,
+                "interval": args.interval, "settle": args.settle, "hold": args.hold,
+                "binaries": {}}
+    for label in builds:
+        metadata["binaries"][label] = {}
+        for case in selected:
+            executable = executable_for(label, case)
+            if not executable.is_file() or not os.access(executable, os.X_OK):
+                parser.error(f"missing executable for {label}/{case}: {executable}")
+            metadata["binaries"][label][case] = binary_metadata(
+                executable, builds[label] if args.build else None)
+    (args.output / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     raw = {label: {case: [] for case in selected} for label in builds}
     # Alternate revisions on each repetition to reduce ordering effects.
     for case in selected:
@@ -181,10 +281,10 @@ def main():
             order = list(builds)
             order = order[repeat % len(order):] + order[:repeat % len(order)]
             for label in order:
-                executable, *selectors = CASES[case]
+                _, *selectors = CASES[case]
                 index = list(builds).index(label)
                 log = args.output / f"{case}-{index}-{repeat}.log"
-                command = [str(builds[label] / executable), *selectors]
+                command = [str(executable_for(label, case)), *selectors]
                 print(f"{case}: {label} ({repeat + 1}/{args.repeat})", flush=True)
                 raw[label][case].append(measure(command, log, case == "startup",
                                                 args.interval, args.timeout,

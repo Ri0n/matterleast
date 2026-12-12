@@ -20,6 +20,10 @@ on:
         description: Candidate revision
         default: v3.1
         required: true
+      startup_only:
+        description: Build and measure only the desktop executable
+        type: boolean
+        default: false
       heaptrack:
         description: Also profile selected QtTest workloads (separate runs)
         type: boolean
@@ -36,6 +40,7 @@ jobs:
       BASELINE: ${{ github.event_name == 'pull_request' && 'v2.7' || inputs.baseline }}
       INTERMEDIATE: ${{ github.event_name == 'pull_request' && 'v3.0' || inputs.intermediate }}
       CANDIDATE: ${{ github.event_name == 'pull_request' && 'v3.1' || inputs.candidate }}
+      STARTUP_ONLY: ${{ inputs.startup_only }}
       PROFILE: ${{ inputs.heaptrack }}
     steps:
       - uses: actions/checkout@v4
@@ -62,6 +67,18 @@ jobs:
           if [[ -n "$INTERMEDIATE" ]]; then refs+=("$INTERMEDIATE"); fi
           refs+=("$CANDIDATE")
           args=()
+          targets=(matterleast login-bootstrap-test thread-tabs-integration-test long-list-widget-test message-formatter-test)
+          testing=ON
+          case_args=()
+          if [[ "$STARTUP_ONLY" == "true" ]]; then
+            if [[ "$PROFILE" == "true" ]]; then
+              echo "::error::Heaptrack workloads require the integration tests"
+              exit 1
+            fi
+            targets=(matterleast)
+            testing=OFF
+            case_args=(--case startup)
+          fi
           for ref in "${refs[@]}"; do
             sha=$(git rev-parse --verify --end-of-options "$ref^{commit}")
             index=${#args[@]}
@@ -70,13 +87,12 @@ jobs:
             git worktree add --detach "$source" "$sha"
             printf '%s\t%s\n' "$ref" "$sha" >> memory-results/revisions.tsv
             cmake -S "$source" -B "$build" -G Ninja \
-              -DCMAKE_BUILD_TYPE=RelWithDebInfo -DQT_6=ON -DBUILD_TESTING=ON \
+              -DCMAKE_BUILD_TYPE=RelWithDebInfo -DQT_6=ON -DBUILD_TESTING="$testing" \
               '-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG' \
               '-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG' \
               -DBUILD_MULTIMEDIA=ON -DMATTERLEAST_ENABLE_AI=OFF \
               -DMATTERLEAST_USE_KEYCHAIN=OFF -DMATTERLEAST_BUNDLED_QCA=ON
-            cmake --build "$build" --parallel 3 --target matterleast \
-              login-bootstrap-test thread-tabs-integration-test long-list-widget-test message-formatter-test
+            cmake --build "$build" --parallel 3 --target "${targets[@]}"
             # Keep linked executables and libraries (including their debug info),
             # but discard intermediate objects: three full build trees are large.
             find "$build" -type f -name '*.o' -delete
@@ -88,7 +104,7 @@ jobs:
             uname -a
           } > memory-results/environment.txt
           xvfb-run -a -s "-screen 0 1280x900x24" \
-            python3 scripts/memory-regression.py "${args[@]}" --output memory-results
+            python3 scripts/memory-regression.py "${args[@]}" "${case_args[@]}" --output memory-results
           if [[ "$PROFILE" == "true" ]]; then
             for build in "$root"/build-*; do
               for case in startupOnlyMaterializesSelectedTabAndVisibleDock coldThreadsOpenInSuccessiveTabs; do

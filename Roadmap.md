@@ -183,5 +183,7 @@
 
 - [x] Add manual comparison workflow and isolated Linux desktop startup / selected QtTest sampling; separate optional heaptrack pass.
 - [x] Add sampler unit tests, require the selected QtTest workload to actually pass, and trigger the dedicated comparison only on benchmark-related PR changes or manual dispatch.
-- [ ] Validate workflow on actual release revisions and analyze first report.
-- [ ] Add synthetic server plus revision-independent desktop driver for login, history volume, channel/thread cycles, release and reconnect checkpoints; then narrow confirmed regression by commit.
+- [x] First v2.7/v3.0/v3.1 workflow completed successfully; no twofold increase reproduced in startup and selected integration workloads.
+- [x] Add kernel per-process peak RSS, explicit short-sample coverage, run-to-run ranges, startup latency, binary identity/build metadata and standalone executable comparison.
+- [ ] Validate the extended runner on CI.
+- [ ] Optional if a real-session regression warrants it: synthetic server plus revision-independent desktop driver for login, history volume, channel/thread cycles, release and reconnect checkpoints; narrow confirmed regression by commit.
