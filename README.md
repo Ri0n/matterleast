@@ -50,6 +50,7 @@ A separate manually triggered [Packages workflow](https://github.com/Ri0n/matter
 - DEB packages for Ubuntu 22.04 / Qt 5;
 - DEB packages for Ubuntu 24.04 / Qt 6;
 - DEB packages for Ubuntu 26.04 / Qt 6;
+- DEB packages for Ubuntu 26.10 / Qt 6 (stable releases only);
 - a Windows x64 NSIS installer using Qt 6 and MSVC.
 
 ## Build requirements
