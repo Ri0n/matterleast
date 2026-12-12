@@ -54,7 +54,7 @@ Item {
                 elide: Text.ElideMiddle
             }
             Rectangle {
-                visible: !!tile.file && tile.file.video
+                visible: !!tile.file && !!tile.file.video
                 anchors.centerIn: parent
                 width: 48
                 height: 48
