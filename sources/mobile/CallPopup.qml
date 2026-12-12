@@ -5,6 +5,7 @@ import QtQuick.Layouts
 
 Popup {
     id: popup
+    objectName: "callPopup"
     required property var calls
     required property var controller
     popupType: Popup.Item
@@ -19,6 +20,7 @@ Popup {
     background: Rectangle { color: MobileTheme.windowBackground }
     property int elapsed: 0
     readonly property bool finished: !!calls && calls.finished === true
+    readonly property bool keepScreenAwake: visible && !!calls && calls.active && !finished && !calls.incoming
     function updateElapsed() {
         elapsed = calls ? calls.elapsedSeconds() : 0
     }
