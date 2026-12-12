@@ -42,7 +42,6 @@
 #include <QSet>
 #include <QTextBlock>
 #include <QTextBlockFormat>
-#include <QTextBoundaryFinder>
 #include <QTextBrowser>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -60,10 +59,9 @@
 #include "MessageFormatter.h"
 #include "chat-area/QuotedPostPreview.h"
 #include "Settings.h"
-#include "backend/emoji/EmojiInfo.h"
+#include "backend/emoji/EmojiMessagePolicy.h"
 #include "backend/emoji/EmojiRegistry.h"
 #include "options/MLOptions.h"
-#include "ui/EmojiFont.h"
 #include "ui/IconUtils.h"
 #include "ui/EmojiPresentation.h"
 
@@ -73,107 +71,6 @@
 
 namespace Mattermost {
 namespace {
-
-bool isEmojiOnlyMessage(const QString& message, EmojiRegistry* registry)
-{
-    if (message.trimmed().isEmpty()) {
-        return false;
-    }
-
-    QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, message);
-    bool foundEmoji = false;
-    int position = 0;
-
-    while (position < message.size()) {
-        if (message.at(position).isSpace()) {
-            ++position;
-            continue;
-        }
-
-        if (message.at(position) == QLatin1Char(':')) {
-            const int end = message.indexOf(QLatin1Char(':'), position + 1);
-            if (end > position + 1) {
-                const QString name = message.mid(position + 1, end - position - 1);
-                const auto emoji = registry
-                    ? registry->resolveByName(name)
-                    : EmojiInfo::resolveBuiltInByName(name);
-                if (emoji) {
-                    foundEmoji = true;
-                    position = end + 1;
-                    continue;
-                }
-            }
-        }
-
-        finder.setPosition(position);
-        const int end = finder.toNextBoundary();
-        if (end <= position) {
-            return false;
-        }
-
-        if (EmojiInfo::builtInNameForUnicode(message.mid(position, end - position)).isEmpty()) {
-            return false;
-        }
-        foundEmoji = true;
-        position = end;
-    }
-
-    return foundEmoji;
-}
-
-void applyEmojiPresentation(QTextDocument& document, bool jumbo,
-                            const EmojiRegistry* registry)
-{
-    const QString text = document.toPlainText();
-    if (text.isEmpty()) {
-        return;
-    }
-
-    const EmojiPresentation::Mode mode = jumbo
-        ? EmojiPresentation::Mode::Jumbo
-        : EmojiPresentation::Mode::Inline;
-    const qreal scale = EmojiPresentation::fontScale(mode);
-    const QString emojiFamily = EmojiFont::legacyEmojiFontFamily();
-    QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, text);
-    finder.toStart();
-
-    int start = 0;
-    while (true) {
-        const int end = finder.toNextBoundary();
-        if (end < 0) {
-            break;
-        }
-
-        const QString grapheme = text.mid(start, end - start);
-        if (!EmojiInfo::builtInNameForUnicode(grapheme).isEmpty()) {
-            QTextCursor cursor(&document);
-            cursor.setPosition(start);
-
-            qreal pointSize = cursor.charFormat().fontPointSize();
-            if (pointSize <= 0.0) {
-                pointSize = document.defaultFont().pointSizeF();
-            }
-
-            if (pointSize > 0.0) {
-                cursor.setPosition(end, QTextCursor::KeepAnchor);
-                QTextCharFormat emojiFormat;
-                emojiFormat.setFontPointSize(pointSize * scale);
-                if (!emojiFamily.isEmpty()) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-                    emojiFormat.setFontFamilies(QStringList {emojiFamily});
-#else
-                    emojiFormat.setFontFamily(emojiFamily);
-#endif
-                }
-                cursor.mergeCharFormat(emojiFormat);
-            }
-        }
-
-        start = end;
-    }
-
-    EmojiPresentation::apply(document, mode, registry);
-}
 
 bool isDraggableMessageLink(const QString& link)
 {
@@ -462,7 +359,9 @@ private:
         naturalWidth_ = -1;
         document()->setDefaultFont(font());
         document()->setDocumentMargin(0);
-        applyEmojiPresentation(*document(), jumboEmoji, _emojiRegistry);
+        const auto mode = jumboEmoji ? EmojiPresentation::Mode::Jumbo : EmojiPresentation::Mode::Inline;
+        EmojiPresentation::applyUnicode(*document(), mode);
+        EmojiPresentation::apply(*document(), mode, _emojiRegistry);
         applyWrapMode();
         scheduleHeightUpdate();
     }
