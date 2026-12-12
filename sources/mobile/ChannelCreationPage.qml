@@ -10,11 +10,13 @@ Page {
     readonly property var directory: controller.directory
     property real keyboardInset: 0
     property var teams: []
+    property string targetError: ""
     readonly property bool pageActive: StackView.status === StackView.Active
     readonly property bool targetReady: directory.mode === 3
     signal closeRequested()
     function prepare(account, team) {
         directory.clear()
+        targetError = ""
         teams = controller.directoryTeams()
         nameField.text = ""
         slug.text = ""
@@ -33,7 +35,11 @@ Page {
     }
     function selectTeam(index) {
         const target = teams[index]
-        if (target) controller.openChannelCreation(String(target.account), String(target.team))
+        targetError = ""
+        if (target && !controller.openChannelCreation(String(target.account), String(target.team))) {
+            directory.clear()
+            targetError = qsTr("The selected team is no longer available.")
+        }
     }
     function requestBack() {
         if (!directory.mutating) closeRequested()
@@ -42,12 +48,17 @@ Page {
     StackView.onDeactivating: if (directory.mode === 3) directory.clear()
     Connections {
         target: page.directory
+        function onChannelSelected(account, channel) { if (page.pageActive) page.closeRequested() }
         function onChanged() {
             if (page.pageActive && !page.targetReady && teamPicker.currentIndex >= 0) {
                 // A team switch temporarily clears the model. Check after the
                 // synchronous selection or successful creation has settled.
                 Qt.callLater(function() {
-                    if (page.pageActive && !page.targetReady) page.closeRequested()
+                    if (page.pageActive && !page.targetReady) {
+                        page.teams = page.controller.directoryTeams()
+                        teamPicker.currentIndex = -1
+                        page.targetError = qsTr("The selected team is no longer available. Choose a team.")
+                    }
                 })
             }
         }
@@ -237,7 +248,7 @@ Page {
                         Layout.fillWidth: true
                         visible: text.length > 0
                         text: topic.text.length > 1024 ? qsTr("Topic must not exceed 1024 characters.")
-                            : page.directory.creationError
+                            : page.targetError || page.directory.creationError
                         textFormat: Text.PlainText
                         color: MobileTheme.secondaryText
                         wrapMode: Text.Wrap
