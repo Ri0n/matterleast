@@ -357,14 +357,33 @@ private slots:
             "2026-08-04");
 
         QTextDocument document;
-        for (const auto& suffix : {QString(), QStringLiteral("."), QStringLiteral(". Next sentence")}) {
+        for (const auto& suffix : {QString(), QStringLiteral("."), QStringLiteral(". Next sentence"),
+                                   QStringLiteral(")"), QStringLiteral("). Next sentence")}) {
             MessageFormatter::buildMarkdownDocument(document, url + suffix);
-            QCOMPARE(firstAnchorHref(document), url);
+            const auto actual = firstAnchorHref(document);
+            // QtTest truncates long compared strings, hiding the differing tail.
+            if (actual != url)
+                qWarning().noquote() << "Bare URL suffix:" << suffix << "\nActual:" << actual << "\nExpected:" << url;
+            QCOMPARE(actual, url);
             QCOMPARE(document.toPlainText(), url + suffix);
+            if (!suffix.isEmpty()) {
+                QTextCursor cursor(&document);
+                cursor.setPosition(int(url.size()) + 1);
+                QVERIFY(!cursor.charFormat().isAnchor());
+            }
         }
         MessageFormatter::buildMarkdownDocument(document,
             QStringLiteral("[explicit](%1.)").arg(url));
         QCOMPARE(firstAnchorHref(document), url + QLatin1Char('.'));
+        // A visible URL can be an explicit label for a different destination.
+        MessageFormatter::buildMarkdownDocument(document,
+            QStringLiteral("[%1](https://example.org/other)").arg(url));
+        QCOMPARE(firstAnchorHref(document), QStringLiteral("https://example.org/other"));
+        QCOMPARE(document.toPlainText(), url);
+        MessageFormatter::buildMarkdownDocument(document, QStringLiteral("<%1.>").arg(url));
+        QCOMPARE(firstAnchorHref(document), url + QLatin1Char('.'));
+        MessageFormatter::buildMarkdownDocument(document, QStringLiteral("`%1`").arg(url));
+        QVERIFY(firstAnchorHref(document).isEmpty());
 #else
         QSKIP("Qt Markdown renderer is enabled starting with Qt 6.10");
 #endif
