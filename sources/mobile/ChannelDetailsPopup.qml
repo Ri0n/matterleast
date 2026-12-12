@@ -70,6 +70,8 @@ Popup {
         placeholderTextColor: MobileTheme.placeholderText
         selectByMouse: true
         focus: false
+        activeFocusOnPress: !readOnly
+        activeFocusOnTab: !readOnly
         background: Rectangle {
             radius: 8
             color: popup.fieldBackground
@@ -88,6 +90,8 @@ Popup {
         textFormat: TextEdit.PlainText
         selectByMouse: true
         focus: false
+        activeFocusOnPress: !readOnly
+        activeFocusOnTab: !readOnly
         background: Rectangle {
             radius: 8
             color: popup.fieldBackground
@@ -140,6 +144,7 @@ Popup {
         purposeField.text = originalProperties.purpose
     }
     function openDetails(action, next) {
+        console.log("Channel details: preparing")
         details = next
         operation = ""
         request = ""
@@ -149,6 +154,9 @@ Popup {
         conversionTeams = []
         permissionRequest = ""
         permissionGranted = false
+        displayName.focus = false
+        topic.focus = false
+        purposeField.focus = false
         scroll.contentY = 0
         if (action === "leave") {
             if (!details.canLeave) return
@@ -191,7 +199,6 @@ Popup {
         console.log("Channel details: closing")
         ++requestSerial
         permissionRequest = ""
-        permissionGranted = false
         request = ""
         operation = ""
     }
@@ -289,6 +296,7 @@ Popup {
         }
         Flickable {
             id: scroll
+            objectName: "channelPropertiesScroll"
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: 0
