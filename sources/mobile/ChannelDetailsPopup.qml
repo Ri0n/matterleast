@@ -17,9 +17,10 @@ Popup {
     }
     required property var controller
     anchors.centerIn: parent
-    width: Math.min(parent.width - 24, 480)
-    height: Math.min(parent.height - 24, heading.implicitHeight + body.implicitHeight
-        + footer.implicitHeight + 2 * frame.spacing + topPadding + bottomPadding)
+    // The popup geometry must not feed back from a wrapping editor's
+    // implicit height (or change when permissions arrive).
+    width: Math.max(0, Math.min(parent.width - 24, 480))
+    height: Math.max(0, Math.min(parent.height - 24, confirmingLeave ? 210 : converting ? 380 : 440))
     modal: true
     focus: true
     padding: 16
@@ -39,7 +40,9 @@ Popup {
         return request
     }
     property string feedback: ""
-    property bool editing: false
+    readonly property bool editing: propertiesMode && permissionGranted
+    readonly property bool dirty: propertiesMode && (displayName.text !== originalProperties.displayName
+        || topic.text !== originalProperties.topic || purposeField.text !== originalProperties.purpose)
     property var originalProperties: ({})
     property bool confirmingLeave: false
     property bool converting: false
@@ -59,12 +62,14 @@ Popup {
     component FieldInput: TextField {
         id: input
         Layout.fillWidth: true
-        implicitHeight: Math.max(44, implicitContentHeight + 20)
+        Layout.preferredHeight: 44
+        Layout.minimumHeight: 44
         padding: 10
         font.pixelSize: 16
         color: MobileTheme.primaryText
         placeholderTextColor: MobileTheme.placeholderText
         selectByMouse: true
+        focus: false
         background: Rectangle {
             radius: 8
             color: popup.fieldBackground
@@ -80,7 +85,9 @@ Popup {
         color: MobileTheme.primaryText
         placeholderTextColor: MobileTheme.placeholderText
         wrapMode: TextEdit.Wrap
+        textFormat: TextEdit.PlainText
         selectByMouse: true
+        focus: false
         background: Rectangle {
             radius: 8
             color: popup.fieldBackground
@@ -124,25 +131,19 @@ Popup {
         sidebarSnapshot = true
         openDetails(action || "", snapshot)
     }
-    function beginProperties() {
-        if (operation.length || !permissionGranted)
-            return
+    function loadProperties() {
         originalProperties = {displayName: String(details.displayName || ""),
                               topic: String(details.topic || ""),
                               purpose: String(details.purpose || "")}
         displayName.text = originalProperties.displayName
         topic.text = originalProperties.topic
         purposeField.text = originalProperties.purpose
-        feedback = ""
-        editing = true
-        scroll.contentY = 0
     }
     function openDetails(action, next) {
         details = next
         operation = ""
         request = ""
         feedback = ""
-        editing = false
         confirmingLeave = false
         converting = false
         conversionTeams = []
@@ -156,12 +157,25 @@ Popup {
             if (!details.canConvert) return
             converting = true
         }
+        if (propertiesMode) loadProperties()
+        console.log("Channel details: open requested")
         open()
-        if (converting) beginConversion()
-        else if (propertiesMode && details.canEdit) checkPermission()
+    }
+    onOpened: {
+        console.log("Channel details: opened")
+        // Leave the popup/focus transition before entering C++ or changing
+        // permission-dependent editor state.
+        const serial = requestSerial
+        Qt.callLater(function() {
+            if (!popup.opened || popup.requestSerial !== serial) return
+            if (popup.converting) popup.beginConversion()
+            else if (popup.propertiesMode && popup.details.canEdit) popup.checkPermission()
+        })
     }
     function checkPermission() {
+        if (!opened || permissionRequest.length) return
         permissionRequest = String(++requestSerial)
+        console.log("Channel details: checking permissions")
         controller.requestChannelPropertiesPermission(String(details.account), String(details.team),
             String(details.channel), permissionRequest)
     }
@@ -174,6 +188,8 @@ Popup {
         controller.requestConversionTeams(details.context, beginOperation("conversionTeams"))
     }
     onAboutToHide: {
+        console.log("Channel details: closing")
+        ++requestSerial
         permissionRequest = ""
         permissionGranted = false
         request = ""
@@ -185,7 +201,10 @@ Popup {
             if (!popup.visible || popup.sidebarSnapshot) return
             const next = popup.controller.channelDetails()
             if (next.context !== popup.details.context) popup.close()
-            else if (!popup.editing && !popup.operation.length) popup.details = next
+            else if (!popup.dirty && !popup.operation.length) {
+                popup.details = next
+                if (popup.propertiesMode) popup.loadProperties()
+            }
         }
         function onAccountChanged() {
             if (!popup.visible) return
@@ -219,9 +238,11 @@ Popup {
                 || account !== popup.details.account || channel !== popup.details.channel)
                 return
             popup.permissionRequest = ""
+            console.log("Channel details: permissions resolved", allowed)
+            // Never replace the fields, resize the popup or move focus
+            // during permission completion.
             popup.permissionGranted = allowed
-            if (allowed && !popup.editing) popup.beginProperties()
-            else if (allowed) popup.feedback = ""
+            if (allowed) popup.feedback = ""
         }
         function onConversionTeamsReceived(context, request, rows, error) {
             if (!popup.visible || context !== popup.details.context || request !== popup.request
@@ -271,7 +292,6 @@ Popup {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: 0
-            Layout.preferredHeight: body.implicitHeight
             clip: true
             contentWidth: width
             contentHeight: body.implicitHeight
@@ -283,7 +303,7 @@ Popup {
                 width: scroll.width
                 spacing: 8
                 ColumnLayout {
-                    visible: popup.editing
+                    visible: popup.propertiesMode
                     Layout.fillWidth: true
                     spacing: 12
                     ColumnLayout {
@@ -293,7 +313,7 @@ Popup {
                         FieldInput {
                             id: displayName
                             objectName: "channelDisplayNameField"
-                            enabled: popup.permissionGranted && !popup.operation.length
+                            readOnly: !popup.permissionGranted || !!popup.operation.length
                             Accessible.name: qsTr("Display name")
                             placeholderText: qsTr("Channel name")
                         }
@@ -306,8 +326,8 @@ Popup {
                             id: topic
                             objectName: "channelTopicField"
                             Layout.minimumHeight: 80
-                            Layout.preferredHeight: Math.max(80, implicitHeight)
-                            enabled: popup.permissionGranted && !popup.operation.length
+                            Layout.preferredHeight: Math.max(80, contentHeight + topPadding + bottomPadding)
+                            readOnly: !popup.permissionGranted || !!popup.operation.length
                             Accessible.name: qsTr("Topic")
                             placeholderText: qsTr("Add a topic")
                         }
@@ -320,42 +340,11 @@ Popup {
                             id: purposeField
                             objectName: "channelPurposeField"
                             Layout.minimumHeight: 72
-                            Layout.preferredHeight: Math.max(72, implicitHeight)
-                            enabled: popup.permissionGranted && !popup.operation.length
+                            Layout.preferredHeight: Math.max(72, contentHeight + topPadding + bottomPadding)
+                            readOnly: !popup.permissionGranted || !!popup.operation.length
                             Accessible.name: qsTr("Purpose")
                             placeholderText: qsTr("Describe what this channel is for")
                         }
-                    }
-                }
-                ColumnLayout {
-                    visible: popup.propertiesMode && !popup.editing
-                    Layout.fillWidth: true
-                    spacing: 5
-                    FieldLabel { text: qsTr("Display name") }
-                    Label {
-                        Layout.fillWidth: true
-                        text: String(popup.details.displayName || popup.details.title || "")
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        color: MobileTheme.primaryText
-                    }
-                    FieldLabel { text: qsTr("Topic"); Layout.topMargin: 6 }
-                    Text {
-                        Layout.fillWidth: true
-                        wrapMode: Text.Wrap
-                        textFormat: Text.RichText
-                        color: popup.details.topic ? MobileTheme.primaryText : MobileTheme.placeholderText
-                        text: popup.details.topic ? MobileMarkdown.render(String(popup.details.topic), font,
-                            MobileTheme.primaryText, MobileTheme.senderText) : qsTr("No topic")
-                        onLinkActivated: function(link) { MobileMarkdown.openLink(link) }
-                    }
-                    FieldLabel { text: qsTr("Purpose"); Layout.topMargin: 6 }
-                    Label {
-                        Layout.fillWidth: true
-                        text: popup.details.purpose || qsTr("No purpose")
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        color: popup.details.purpose ? MobileTheme.primaryText : MobileTheme.placeholderText
                     }
                 }
                 ColumnLayout {
@@ -442,30 +431,22 @@ Popup {
             spacing: 8
             Item { Layout.fillWidth: true }
             FooterButton {
-                visible: popup.editing
+                visible: popup.propertiesMode
                 enabled: !popup.operation.length
-                text: qsTr("Cancel")
+                text: popup.dirty ? qsTr("Cancel") : qsTr("Close")
                 onClicked: popup.close()
             }
             FooterButton {
                 objectName: "saveChannelPropertiesButton"
-                visible: popup.editing
+                visible: popup.propertiesMode && (popup.permissionGranted || popup.dirty)
                 enabled: popup.permissionGranted && !popup.operation.length && topic.text.length <= 1024
                     && displayName.text.trim().length > 0
-                    && (displayName.text !== popup.originalProperties.displayName
-                        || topic.text !== popup.originalProperties.topic
-                        || purposeField.text !== popup.originalProperties.purpose)
+                    && popup.dirty
                 text: qsTr("Save")
                 primary: true
                 onClicked: popup.controller.saveChannelProperties(String(popup.details.account),
                     String(popup.details.team), String(popup.details.channel), popup.beginOperation("properties"),
                     popup.originalProperties, {displayName: displayName.text, topic: topic.text, purpose: purposeField.text})
-            }
-            FooterButton {
-                visible: popup.propertiesMode && !popup.editing
-                enabled: !popup.operation.length
-                text: qsTr("Close")
-                onClicked: popup.close()
             }
         }
     }
