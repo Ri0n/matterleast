@@ -783,7 +783,7 @@ ApplicationWindow {
                     HeaderActionItem {
                         objectName: "viewChannelDetailsAction"
                         visible: !conversationMenu.thread && !!conversationMenu.state.teamChannel
-                        text: qsTr("View channel details")
+                        text: qsTr("Channel properties…")
                         icon.source: "qrc:/sidebar-icons/menu-info.svg"
                         onTriggered: conversationMenu.showChannelDetails("")
                     }
@@ -794,14 +794,6 @@ ApplicationWindow {
                         icon.source: "qrc:/sidebar-icons/members.svg"
                         enabled: window.controller.canSend
                         onTriggered: directoryPopup.showMembers()
-                    }
-                    HeaderActionItem {
-                        objectName: "editChannelTopicAction"
-                        visible: !conversationMenu.thread && !!conversationMenu.state.teamChannel
-                        enabled: window.controller.canSend
-                        text: qsTr("Edit channel properties…")
-                        icon.source: "qrc:/sidebar-icons/edit.svg"
-                        onTriggered: conversationMenu.showChannelDetails("properties")
                     }
                     HeaderActionItem {
                         objectName: "leaveConversationAction"
