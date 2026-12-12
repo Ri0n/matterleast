@@ -125,7 +125,7 @@ Page {
     contentItem: Item {
         ColumnLayout {
             anchors.fill: parent
-            anchors.bottomMargin: Math.min(height, page.keyboardInset)
+            anchors.bottomMargin: Math.min(parent.height, page.keyboardInset)
             spacing: 0
             ToolBar {
                 Layout.fillWidth: true
