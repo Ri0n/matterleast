@@ -164,3 +164,5 @@
 - [x] #577 Android follow-up: scoped search starts editing with one trailing space and IME focus; full-screen channel creation with topic/purpose, one server mutation, team scope and failure retention; standalone Set status menu action with one-tap presets/recent statuses, availability, expiry and clear, profile display-only. Update Quick smoke and backend creation loopback coverage. CI and device acceptance pending.
 
 - [x] #577 Android follow-up: return from Search to the originating conversation, background the Android task at navigation root, add poll answer borders and explicit dynamic vote limits (Unlimited and 1…N), and update legacy channel creation regression test. Quick smoke covers search and vote transitions. New CI and device validation pending.
+
+- [x] Android jumbo Unicode emoji and compact singleton image bubbles: reuse QtCore emoji-only classification and graphical Jumbo sizing, measure a single preview using the existing layout. Quick smoke extended; CI and physical-device review pending. Account-scoped custom/image-backed emoji remain in #579.
