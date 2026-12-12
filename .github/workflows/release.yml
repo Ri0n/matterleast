@@ -84,6 +84,7 @@ jobs:
     secrets: inherit
     with:
       version: ${{ needs.version.outputs.version }}
+      include_ubuntu_2610: true
 
   release:
     name: Publish GitHub release
@@ -136,6 +137,9 @@ jobs:
             "matterleast-${VERSION}-ubuntu-26.04-amd64.deb"
             "matterleast-${VERSION}-ubuntu-26.04-amd64-dbgsym.deb"
             "matterleast-${VERSION}-ubuntu-26.04-amd64-dev.deb"
+            "matterleast-${VERSION}-ubuntu-26.10-amd64.deb"
+            "matterleast-${VERSION}-ubuntu-26.10-amd64-dbgsym.deb"
+            "matterleast-${VERSION}-ubuntu-26.10-amd64-dev.deb"
             "matterleast-${VERSION}-debian-13-amd64.deb"
             "matterleast-${VERSION}-debian-13-amd64-dbgsym.deb"
             "matterleast-${VERSION}-debian-13-amd64-dev.deb"
