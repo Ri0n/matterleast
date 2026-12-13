@@ -6509,12 +6509,12 @@ Channel: %3</source>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1897"/>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1922"/>
         <source>Copy image</source>
-        <translation type="unfinished"></translation>
+        <translation>Копировать изображение</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1904"/>
         <source>Save image as...</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить изображение как…</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1915"/>
@@ -6530,29 +6530,29 @@ Channel: %3</source>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1946"/>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2029"/>
         <source>Copy link to clipboard</source>
-        <translation type="unfinished"></translation>
+        <translation>Копировать ссылку в буфер обмена</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1955"/>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2064"/>
         <source>Copy selected text</source>
-        <translation type="unfinished"></translation>
+        <translation>Копировать выделенный текст</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1962"/>
         <source>Copy message text</source>
-        <translation type="unfinished"></translation>
+        <translation>Копировать текст сообщения</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1972"/>
         <source>Cancel unsent message</source>
-        <translation type="unfinished"></translation>
+        <translation>Отменить неотправленное сообщение</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1984"/>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2123"/>
         <source>View %1&apos;s profile</source>
-        <translation type="unfinished"></translation>
+        <translation>Просмотреть профиль %1</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2004"/>
@@ -6562,7 +6562,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2015"/>
         <source>Edit</source>
-        <translation type="unfinished"></translation>
+        <translation>Редактировать</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2020"/>
@@ -6577,27 +6577,27 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2052"/>
         <source>Copy message link</source>
-        <translation type="unfinished"></translation>
+        <translation>Копировать ссылку на сообщение</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2071"/>
         <source>Copy post message</source>
-        <translation type="unfinished"></translation>
+        <translation>Копировать текст сообщения</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2077"/>
         <source>Mark as unread</source>
-        <translation type="unfinished"></translation>
+        <translation>Отметить как непрочитанное</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2094"/>
         <source>Remind me</source>
-        <translation type="unfinished"></translation>
+        <translation>Напомнить мне</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2103"/>
         <source>Reminder failed</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось установить напоминание</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2112"/>
@@ -6607,38 +6607,38 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2112"/>
         <source>Pin message</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрепить сообщение</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2228"/>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2270"/>
         <source>Add to channel</source>
-        <translation type="unfinished"></translation>
+        <translation>Добавить в канал</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2256"/>
         <source>%1 did not get notified by your mention because they are not in this channel.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 не получил уведомление об упоминании, поскольку не состоит в этом канале.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2261"/>
         <source>%1 cannot be invited because of the channel&apos;s group restrictions.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 нельзя пригласить из-за ограничений групп канала.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2267"/>
         <source>This channel&apos;s membership policy prevents direct invitations.</source>
-        <translation type="unfinished"></translation>
+        <translation>Политика участия в этом канале запрещает прямые приглашения.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2305"/>
         <source>Adding…</source>
-        <translation type="unfinished"></translation>
+        <translation>Добавление…</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2346"/>
         <source>Retry adding</source>
-        <translation type="unfinished"></translation>
+        <translation>Повторить добавление</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2422"/>
@@ -6648,7 +6648,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2425"/>
         <source>Retry sending this message</source>
-        <translation type="unfinished"></translation>
+        <translation>Повторить отправку этого сообщения</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2433"/>
@@ -6658,7 +6658,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2436"/>
         <source>Cancel this unsent message</source>
-        <translation type="unfinished"></translation>
+        <translation>Отменить это неотправленное сообщение</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2556"/>
@@ -6673,17 +6673,17 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2557"/>
         <source>Call back</source>
-        <translation type="unfinished"></translation>
+        <translation>Перезвонить</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2557"/>
         <source>Join call</source>
-        <translation type="unfinished"></translation>
+        <translation>Присоединиться к звонку</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2808"/>
         <source>No members</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет участников</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidgetPermalinks.cpp" line="70"/>
@@ -6706,12 +6706,12 @@ Channel: %3</source>
     <message>
         <location filename="../sources/ui/PresenceAvatarLabel.cpp" line="87"/>
         <source>Waiting to reconnect to Mattermost… Click the indicator to retry now.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ожидание переподключения к Mattermost… Нажмите на индикатор для немедленного повтора.</translation>
     </message>
     <message>
         <location filename="../sources/ui/PresenceAvatarLabel.cpp" line="88"/>
         <source>Connecting to Mattermost… Click the indicator to retry now.</source>
-        <translation type="unfinished"></translation>
+        <translation>Подключение к Mattermost… Нажмите на индикатор для немедленного повтора.</translation>
     </message>
 </context>
 <context>
@@ -6719,7 +6719,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/TeamChannelsListDialog.cpp" line="138"/>
         <source>✓ Joined</source>
-        <translation type="unfinished"></translation>
+        <translation>✓ В канале</translation>
     </message>
 </context>
 <context>
@@ -6727,7 +6727,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/QuotedAttachmentSummary.cpp" line="88"/>
         <source>  +%1 more</source>
-        <translation type="unfinished"></translation>
+        <translation>  ещё +%1</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/QuotedAttachmentSummary.cpp" line="92"/>
@@ -6759,12 +6759,12 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/QuotedReplyController.cpp" line="150"/>
         <source>Editing reply</source>
-        <translation type="unfinished"></translation>
+        <translation>Редактирование ответа</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/QuotedReplyController.cpp" line="156"/>
         <source>Editing reply to %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Редактирование ответа для %1</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/QuotedReplyController.cpp" line="209"/>
@@ -6776,7 +6776,7 @@ Channel: %3</source>
         <location filename="../sources/chat-area/QuotedReplyController.cpp" line="213"/>
         <location filename="../sources/chat-area/QuotedReplyController.cpp" line="214"/>
         <source>Cancel reply</source>
-        <translation type="unfinished"></translation>
+        <translation>Отменить ответ</translation>
     </message>
 </context>
 <context>
@@ -6784,7 +6784,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/post/reactions/ReactionQuickBarController.cpp" line="282"/>
         <source>React with :%1:</source>
-        <translation type="unfinished"></translation>
+        <translation>Реагировать с :%1:</translation>
     </message>
 </context>
 <context>
@@ -6817,12 +6817,12 @@ Channel: %3</source>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="660"/>
         <source>Edit server…</source>
-        <translation type="unfinished"></translation>
+        <translation>Редактировать сервер…</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="663"/>
         <source>Edit layout…</source>
-        <translation type="unfinished"></translation>
+        <translation>Настроить профили и представления…</translation>
     </message>
 </context>
 <context>
@@ -6830,44 +6830,46 @@ Channel: %3</source>
     <message>
         <location filename="../sources/SettingsWindowPlugins.cpp" line="59"/>
         <source>Native plugins run inside MatterLeast and are not sandboxed. Only enable plugins you trust.</source>
-        <translation type="unfinished"></translation>
+        <translation>Нативные плагины выполняются внутри MatterLeast без изоляции. Включайте только доверенные плагины.</translation>
     </message>
     <message>
         <location filename="../sources/SettingsWindowPlugins.cpp" line="69"/>
         <source>Plugin</source>
-        <translation type="unfinished"></translation>
+        <translation>Плагин</translation>
     </message>
     <message>
         <location filename="../sources/SettingsWindowPlugins.cpp" line="69"/>
         <source>Version</source>
-        <translation type="unfinished"></translation>
+        <translation>Версия</translation>
     </message>
     <message>
         <location filename="../sources/SettingsWindowPlugins.cpp" line="81"/>
         <source>ID: %1
 %2</source>
-        <translation type="unfinished"></translation>
+        <translation>ID: %1
+%2</translation>
     </message>
     <message>
         <location filename="../sources/SettingsWindowPlugins.cpp" line="88"/>
         <source>No plugins found</source>
-        <translation type="unfinished"></translation>
+        <translation>Плагины не найдены</translation>
     </message>
     <message>
         <location filename="../sources/SettingsWindowPlugins.cpp" line="92"/>
         <source>Plugin settings</source>
-        <translation type="unfinished"></translation>
+        <translation>Настройки плагинов</translation>
     </message>
     <message>
         <location filename="../sources/SettingsWindowPlugins.cpp" line="171"/>
         <source>Plugin folders:
 %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Папки плагинов:
+%1</translation>
     </message>
     <message>
         <location filename="../sources/SettingsWindowPlugins.cpp" line="177"/>
         <source>Plugins</source>
-        <translation type="unfinished"></translation>
+        <translation>Плагины</translation>
     </message>
 </context>
 <context>
@@ -6875,64 +6877,70 @@ Channel: %3</source>
     <message>
         <location filename="../sources/ui/SidebarUpdateBanner.cpp" line="24"/>
         <source>Install MatterLeast update</source>
-        <translation type="unfinished"></translation>
+        <translation>Установить обновление MatterLeast</translation>
     </message>
     <message>
         <location filename="../sources/ui/SidebarUpdateBanner.cpp" line="56"/>
         <source>Restart after download</source>
-        <translation type="unfinished"></translation>
+        <translation>Перезапустить после загрузки</translation>
     </message>
     <message>
         <location filename="../sources/ui/SidebarUpdateBanner.cpp" line="57"/>
         <location filename="../sources/ui/SidebarUpdateBanner.cpp" line="69"/>
         <source>Update available</source>
-        <translation type="unfinished"></translation>
+        <translation>Доступно обновление</translation>
     </message>
     <message>
         <location filename="../sources/ui/SidebarUpdateBanner.cpp" line="59"/>
         <source>
 Downloading %1%</source>
-        <translation type="unfinished"></translation>
+        <translation>
+Загрузка %1%</translation>
     </message>
     <message>
         <location filename="../sources/ui/SidebarUpdateBanner.cpp" line="61"/>
         <source>
 Downloading...</source>
-        <translation type="unfinished"></translation>
+        <translation>
+Загрузка…</translation>
     </message>
     <message>
         <location filename="../sources/ui/SidebarUpdateBanner.cpp" line="68"/>
         <source>Restart when ready</source>
-        <translation type="unfinished"></translation>
+        <translation>Перезапустить по готовности</translation>
     </message>
     <message>
         <location filename="../sources/ui/SidebarUpdateBanner.cpp" line="70"/>
         <source>
 Preparing update...</source>
-        <translation type="unfinished"></translation>
+        <translation>
+Подготовка обновления…</translation>
     </message>
     <message>
         <location filename="../sources/ui/SidebarUpdateBanner.cpp" line="75"/>
         <source>Update MatterLeast
 Restart to install</source>
-        <translation type="unfinished"></translation>
+        <translation>Обновить MatterLeast
+Перезапустить для установки</translation>
     </message>
     <message>
         <location filename="../sources/ui/SidebarUpdateBanner.cpp" line="79"/>
         <source>Update available
 Retry download</source>
-        <translation type="unfinished"></translation>
+        <translation>Доступно обновление
+Повторить загрузку</translation>
     </message>
     <message>
         <location filename="../sources/ui/SidebarUpdateBanner.cpp" line="86"/>
         <source>MatterLeast update %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Обновление MatterLeast %1</translation>
     </message>
     <message>
         <location filename="../sources/ui/SidebarUpdateBanner.cpp" line="87"/>
         <source>MatterLeast update %1
 %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Обновление MatterLeast %1
+%2</translation>
     </message>
 </context>
 <context>
@@ -6940,67 +6948,67 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/TeamChannelsListDialog.cpp" line="243"/>
         <source>Loading channels…</source>
-        <translation type="unfinished"></translation>
+        <translation>Загрузка каналов…</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/TeamChannelsListDialog.cpp" line="252"/>
         <source>Public Channels — %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Открытые каналы — %1</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/TeamChannelsListDialog.cpp" line="254"/>
         <source>Filter channels by name:</source>
-        <translation type="unfinished"></translation>
+        <translation>Фильтр каналов по названию:</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/TeamChannelsListDialog.cpp" line="269"/>
         <source>Create channel…</source>
-        <translation type="unfinished"></translation>
+        <translation>Создать канал…</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/TeamChannelsListDialog.cpp" line="270"/>
         <source>Create a public or private channel</source>
-        <translation type="unfinished"></translation>
+        <translation>Создать открытый или закрытый канал</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/TeamChannelsListDialog.cpp" line="367"/>
         <source>Open channel</source>
-        <translation type="unfinished"></translation>
+        <translation>Открыть канал</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/TeamChannelsListDialog.cpp" line="368"/>
         <source>Join this channel</source>
-        <translation type="unfinished"></translation>
+        <translation>Присоединиться к этому каналу</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/TeamChannelsListDialog.cpp" line="370"/>
         <source>View channel details</source>
-        <translation type="unfinished"></translation>
+        <translation>Просмотр сведений о канале</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/TeamChannelsListDialog.cpp" line="380"/>
         <source> channel</source>
-        <translation type="unfinished"></translation>
+        <translation> канал</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/TeamChannelsListDialog.cpp" line="380"/>
         <source> channels</source>
-        <translation type="unfinished"></translation>
+        <translation> каналов</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/TeamChannelsListDialog.cpp" line="386"/>
         <source>Searching…</source>
-        <translation type="unfinished"></translation>
+        <translation>Поиск…</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/TeamChannelsListDialog.cpp" line="391"/>
         <source>Could not search channels</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось выполнить поиск каналов</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/TeamChannelsListDialog.cpp" line="391"/>
         <source>Could not load channels</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось загрузить каналы</translation>
     </message>
 </context>
 <context>
@@ -7008,38 +7016,38 @@ Retry download</source>
     <message>
         <location filename="../sources/ui/TeamSelectorLabel.cpp" line="93"/>
         <source>Current team</source>
-        <translation type="unfinished"></translation>
+        <translation>Текущая команда</translation>
     </message>
     <message>
         <location filename="../sources/ui/TeamSelectorLabel.cpp" line="197"/>
         <source>Previous teams</source>
-        <translation type="unfinished"></translation>
+        <translation>Предыдущие команды</translation>
     </message>
     <message>
         <location filename="../sources/ui/TeamSelectorLabel.cpp" line="217"/>
         <source>More teams</source>
-        <translation type="unfinished"></translation>
+        <translation>Другие команды</translation>
     </message>
     <message>
         <location filename="../sources/ui/TeamSelectorLabel.cpp" line="255"/>
         <location filename="../sources/ui/TeamSelectorLabel.cpp" line="256"/>
         <source>Add or browse conversations and teams</source>
-        <translation type="unfinished"></translation>
+        <translation>Добавление или обзор разговоров и команд</translation>
     </message>
     <message>
         <location filename="../sources/ui/TeamSelectorLabel.cpp" line="259"/>
         <source>Direct or group messages…</source>
-        <translation type="unfinished"></translation>
+        <translation>Личные или групповые сообщения…</translation>
     </message>
     <message>
         <location filename="../sources/ui/TeamSelectorLabel.cpp" line="264"/>
         <source>Browse public channels…</source>
-        <translation type="unfinished"></translation>
+        <translation>Обзор открытых каналов…</translation>
     </message>
     <message>
         <location filename="../sources/ui/TeamSelectorLabel.cpp" line="270"/>
         <source>Add another team…</source>
-        <translation type="unfinished"></translation>
+        <translation>Добавить другую команду…</translation>
     </message>
     <message>
         <location filename="../sources/ui/TeamSelectorLabel.cpp" line="716"/>
@@ -7050,23 +7058,23 @@ Retry download</source>
     <message>
         <location filename="../sources/ui/TeamSelectorLabel.cpp" line="830"/>
         <source>Switch team</source>
-        <translation type="unfinished"></translation>
+        <translation>Переключить команду</translation>
     </message>
     <message>
         <location filename="../sources/ui/TeamSelectorLabel.cpp" line="1062"/>
         <location filename="../sources/ui/TeamSelectorLabel.cpp" line="1075"/>
         <source>Add team</source>
-        <translation type="unfinished"></translation>
+        <translation>Добавить команду</translation>
     </message>
     <message>
         <location filename="../sources/ui/TeamSelectorLabel.cpp" line="1063"/>
         <source>No additional public teams are available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет других доступных открытых команд.</translation>
     </message>
     <message>
         <location filename="../sources/ui/TeamSelectorLabel.cpp" line="1075"/>
         <source>Team:</source>
-        <translation type="unfinished"></translation>
+        <translation>Команда:</translation>
     </message>
 </context>
 <context>
@@ -7083,12 +7091,12 @@ Retry download</source>
     <message>
         <location filename="../sources/backend/UserDiscovery.cpp" line="333"/>
         <source>Invalid participant count.</source>
-        <translation type="unfinished"></translation>
+        <translation>Недопустимое число участников.</translation>
     </message>
     <message>
         <location filename="../sources/backend/UserDiscovery.cpp" line="346"/>
         <source>A participant is no longer available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Один из участников больше недоступен.</translation>
     </message>
 </context>
 <context>
@@ -7096,12 +7104,12 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="33"/>
         <source>Create user group</source>
-        <translation type="unfinished"></translation>
+        <translation>Создать группу пользователей</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="33"/>
         <source>Edit user group</source>
-        <translation type="unfinished"></translation>
+        <translation>Редактировать группу пользователей</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="54"/>
@@ -7111,22 +7119,22 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="55"/>
         <source>Name:</source>
-        <translation type="unfinished"></translation>
+        <translation>Название:</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="59"/>
         <source>@mention</source>
-        <translation type="unfinished"></translation>
+        <translation>@mention</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="60"/>
         <source>Mention:</source>
-        <translation type="unfinished"></translation>
+        <translation>Упоминание:</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="75"/>
         <source>Members</source>
-        <translation type="unfinished"></translation>
+        <translation>Участники</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="96"/>
@@ -7137,27 +7145,27 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="103"/>
         <source>Add people</source>
-        <translation type="unfinished"></translation>
+        <translation>Добавить людей</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="110"/>
         <source>Search people</source>
-        <translation type="unfinished"></translation>
+        <translation>Поиск людей</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="122"/>
         <source>Add selected person</source>
-        <translation type="unfinished"></translation>
+        <translation>Добавить выбранного пользователя</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="139"/>
         <source>Retry members</source>
-        <translation type="unfinished"></translation>
+        <translation>Повторить загрузку участников</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="140"/>
         <source>Create group</source>
-        <translation type="unfinished"></translation>
+        <translation>Создать группу</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="140"/>
@@ -7177,7 +7185,7 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="174"/>
         <source>Directory-backed or archived groups are read-only.</source>
-        <translation type="unfinished"></translation>
+        <translation>Группы из каталога и архивные группы доступны только для чтения.</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="202"/>
@@ -7196,12 +7204,12 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="249"/>
         <source>View profile</source>
-        <translation type="unfinished"></translation>
+        <translation>Просмотреть профиль</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="249"/>
         <source>Could not load the user profile.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось загрузить профиль пользователя.</translation>
     </message>
 </context>
 <context>
@@ -7214,12 +7222,12 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupsDialog.cpp" line="43"/>
         <source>Search groups</source>
-        <translation type="unfinished"></translation>
+        <translation>Поиск групп</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupsDialog.cpp" line="48"/>
         <source>Create group…</source>
-        <translation type="unfinished"></translation>
+        <translation>Создать группу…</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupsDialog.cpp" line="49"/>
@@ -7229,12 +7237,12 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupsDialog.cpp" line="81"/>
         <source> (archived)</source>
-        <translation type="unfinished"></translation>
+        <translation> (в архиве)</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupsDialog.cpp" line="86"/>
         <source>Read-only group</source>
-        <translation type="unfinished"></translation>
+        <translation>Группа только для чтения</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupsDialog.cpp" line="88"/>
@@ -7249,17 +7257,17 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupsDialog.cpp" line="97"/>
         <source>Server is disconnected.</source>
-        <translation type="unfinished"></translation>
+        <translation>Сервер отключён.</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupsDialog.cpp" line="106"/>
         <source>Edit</source>
-        <translation type="unfinished"></translation>
+        <translation>Редактировать</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupsDialog.cpp" line="106"/>
         <source>View</source>
-        <translation type="unfinished"></translation>
+        <translation>Представление</translation>
     </message>
 </context>
 <context>
@@ -7267,7 +7275,7 @@ Retry download</source>
     <message>
         <location filename="../sources/application/UserGroupsModel.cpp" line="365"/>
         <source>Mattermost rejected the group update.</source>
-        <translation type="unfinished"></translation>
+        <translation>Mattermost отклонил обновление группы.</translation>
     </message>
 </context>
 <context>
@@ -7275,7 +7283,7 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserListDialog.cpp" line="214"/>
         <source> · Team admin</source>
-        <translation type="unfinished"></translation>
+        <translation> · Администратор команды</translation>
     </message>
 </context>
 <context>
@@ -7283,7 +7291,7 @@ Retry download</source>
     <message>
         <location filename="../sources/info-dialogs/UserProfileDialog.cpp" line="115"/>
         <source>Starting…</source>
-        <translation type="unfinished"></translation>
+        <translation>Запуск…</translation>
     </message>
     <message>
         <location filename="../sources/info-dialogs/UserProfileDialog.cpp" line="115"/>
@@ -7298,12 +7306,12 @@ Retry download</source>
         <location filename="../sources/application/UserProfileModel.cpp" line="250"/>
         <location filename="../sources/application/UserProfileModel.cpp" line="277"/>
         <source>Profile is no longer available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Профиль больше недоступен.</translation>
     </message>
     <message>
         <location filename="../sources/application/UserProfileModel.cpp" line="237"/>
         <source>Choose a future date and time.</source>
-        <translation type="unfinished"></translation>
+        <translation>Выберите дату и время в будущем.</translation>
     </message>
     <message>
         <location filename="../sources/application/UserProfileModel.cpp" line="337"/>
@@ -7313,7 +7321,7 @@ Retry download</source>
     <message>
         <location filename="../sources/application/UserProfileModel.cpp" line="362"/>
         <source>Could not open conversation.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось открыть разговор.</translation>
     </message>
 </context>
 <context>
@@ -7321,47 +7329,47 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="66"/>
         <source>Search people to add</source>
-        <translation type="unfinished"></translation>
+        <translation>Поиск людей для добавления</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="66"/>
         <source>Filter conversations or search users</source>
-        <translation type="unfinished"></translation>
+        <translation>Фильтр разговоров или поиск пользователей</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="99"/>
         <source>Start Conversation</source>
-        <translation type="unfinished"></translation>
+        <translation>Начать разговор</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="100"/>
         <source>Open an existing direct or group conversation, or choose participants for a new one.</source>
-        <translation type="unfinished"></translation>
+        <translation>Откройте существующий личный или групповой разговор либо выберите участников нового разговора.</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="103"/>
         <source>Filter or search people</source>
-        <translation type="unfinished"></translation>
+        <translation>Фильтр или поиск людей</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="107"/>
         <source>This user cannot be selected</source>
-        <translation type="unfinished"></translation>
+        <translation>Этого пользователя нельзя выбрать</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="123"/>
         <source>Add Channel Members</source>
-        <translation type="unfinished"></translation>
+        <translation>Добавить участников канала</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="124"/>
         <source>Choose people to add to &apos;%1&apos;. Double-click a person to select them.</source>
-        <translation type="unfinished"></translation>
+        <translation>Выберите людей для добавления в «%1». Дважды нажмите на пользователя, чтобы выбрать его.</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="126"/>
         <source>Search people</source>
-        <translation type="unfinished"></translation>
+        <translation>Поиск людей</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="165"/>
@@ -7371,7 +7379,7 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="177"/>
         <source>Open chat</source>
-        <translation type="unfinished"></translation>
+        <translation>Открыть чат</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="179"/>
@@ -7381,28 +7389,28 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="280"/>
         <source>Full Name</source>
-        <translation type="unfinished"></translation>
+        <translation>Полное имя</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="280"/>
         <source>Status</source>
-        <translation type="unfinished"></translation>
+        <translation>Статус</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="281"/>
         <source>Channel membership</source>
-        <translation type="unfinished"></translation>
+        <translation>Участие в канале</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="297"/>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="300"/>
         <source>Already in channel</source>
-        <translation type="unfinished"></translation>
+        <translation>Уже в канале</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="297"/>
         <source>Not in channel</source>
-        <translation type="unfinished"></translation>
+        <translation>Не в канале</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="313"/>
@@ -7412,17 +7420,17 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="443"/>
         <source>Participants:</source>
-        <translation type="unfinished"></translation>
+        <translation>Участники:</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="478"/>
         <source>Remove %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Удалить %1</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="514"/>
         <source>A group conversation can contain at most 8 people including you.</source>
-        <translation type="unfinished"></translation>
+        <translation>В групповом разговоре может быть не более 8 человек, включая вас.</translation>
     </message>
 </context>
 <context>
@@ -7430,17 +7438,17 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewChannelMembersListDialog.cpp" line="352"/>
         <source>Change channel role</source>
-        <translation type="unfinished"></translation>
+        <translation>Изменить роль в канале</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewChannelMembersListDialog.cpp" line="353"/>
         <source>Could not change the member&apos;s role.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось изменить роль участника.</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewChannelMembersListDialog.cpp" line="358"/>
         <source>Remove from channel</source>
-        <translation type="unfinished"></translation>
+        <translation>Удалить из канала</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewChannelMembersListDialog.cpp" line="359"/>
@@ -7450,17 +7458,17 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewChannelMembersListDialog.cpp" line="373"/>
         <source>Channel Members — %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Участники канала — %1</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewChannelMembersListDialog.cpp" line="375"/>
         <source>Filter users by name:</source>
-        <translation type="unfinished"></translation>
+        <translation>Фильтр пользователей по имени:</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewChannelMembersListDialog.cpp" line="380"/>
         <source>Add members…</source>
-        <translation type="unfinished"></translation>
+        <translation>Добавить участников…</translation>
     </message>
 </context>
 <context>
@@ -7468,12 +7476,12 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewTeamMembersListDialog.cpp" line="63"/>
         <source>Team Members — %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Участники команды — %1</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewTeamMembersListDialog.cpp" line="65"/>
         <source>Filter users by name:</source>
-        <translation type="unfinished"></translation>
+        <translation>Фильтр пользователей по имени:</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewTeamMembersListDialog.cpp" line="78"/>
@@ -7484,7 +7492,7 @@ Retry download</source>
         <location filename="../sources/channel-tree-dialogs/ViewTeamMembersListDialog.cpp" line="92"/>
         <location filename="../sources/channel-tree-dialogs/ViewTeamMembersListDialog.cpp" line="104"/>
         <source>Remove from team</source>
-        <translation type="unfinished"></translation>
+        <translation>Удалить из команды</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewTeamMembersListDialog.cpp" line="105"/>
@@ -7497,49 +7505,49 @@ Retry download</source>
     <message>
         <location filename="../sources/chat-area/outgoing-post/VoiceMessageRecorder.cpp" line="164"/>
         <source>An audio recording is already in progress.</source>
-        <translation type="unfinished"></translation>
+        <translation>Запись аудио уже выполняется.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/VoiceMessageRecorder.cpp" line="168"/>
         <source>Cannot create the voice recordings directory.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось создать папку голосовых записей.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/VoiceMessageRecorder.cpp" line="174"/>
         <source>No microphone is available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Микрофон недоступен.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/VoiceMessageRecorder.cpp" line="197"/>
         <location filename="../sources/chat-area/outgoing-post/VoiceMessageRecorder.cpp" line="234"/>
         <source>No supported compressed audio encoder is available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет поддерживаемого кодировщика сжатого аудио.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/VoiceMessageRecorder.cpp" line="213"/>
         <location filename="../sources/chat-area/outgoing-post/VoiceMessageRecorder.cpp" line="261"/>
         <source>Audio recording stopped unexpectedly.</source>
-        <translation type="unfinished"></translation>
+        <translation>Запись аудио неожиданно остановилась.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/VoiceMessageRecorder.cpp" line="229"/>
         <source>No compatible microphone recording service is available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет совместимой службы записи с микрофона.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/VoiceMessageRecorder.cpp" line="362"/>
         <source>Microphone recording failed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ошибка записи с микрофона.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/VoiceMessageRecorder.cpp" line="409"/>
         <source>The voice message reached the 100 MB limit.</source>
-        <translation type="unfinished"></translation>
+        <translation>Голосовое сообщение достигло лимита в 100 МБ.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/VoiceMessageRecorder.cpp" line="410"/>
         <source>The recording was too short or contains no audio.</source>
-        <translation type="unfinished"></translation>
+        <translation>Запись слишком короткая или не содержит звука.</translation>
     </message>
 </context>
 <context>
@@ -7547,134 +7555,136 @@ Retry download</source>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="182"/>
         <source>Updates are unavailable for this installation. Launch MatterLeast via MatterLeastLauncher.exe from a versioned installation. Windows Store builds and legacy installations cannot self-update.</source>
-        <translation type="unfinished"></translation>
+        <translation>Обновления недоступны для этой установки. Запускайте MatterLeast через MatterLeastLauncher.exe из установки с раздельными версиями. Сборки Windows Store и устаревшие установки не могут обновляться автоматически.</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="192"/>
         <source>An update check or download is already in progress.</source>
-        <translation type="unfinished"></translation>
+        <translation>Проверка или загрузка обновления уже выполняется.</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="207"/>
         <source>No safe update URL is configured</source>
-        <translation type="unfinished"></translation>
+        <translation>Безопасный URL обновлений не настроен</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="259"/>
         <source>Update server %1 did not respond within %2 seconds. Check your connection, proxy or firewall.</source>
-        <translation type="unfinished"></translation>
+        <translation>Сервер обновлений %1 не ответил за %2 с. Проверьте соединение, прокси или межсетевой экран.</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="263"/>
         <source>Update metadata exceeds the size limit.</source>
-        <translation type="unfinished"></translation>
+        <translation>Метаданные обновления превышают допустимый размер.</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="266"/>
         <source>Could not fetch update metadata from %1 (HTTP %2): %3</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось получить метаданные обновления из %1 (HTTP %2): %3</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="279"/>
         <source>Empty update manifest</source>
-        <translation type="unfinished"></translation>
+        <translation>Пустой манифест обновления</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="292"/>
         <source>Update manifest signature verification failed</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось проверить подпись манифеста обновления</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="305"/>
         <source>Invalid update manifest JSON</source>
-        <translation type="unfinished"></translation>
+        <translation>Некорректный JSON манифеста обновления</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="339"/>
         <source>Unsupported or unsafe update manifest</source>
-        <translation type="unfinished"></translation>
+        <translation>Неподдерживаемый или небезопасный манифест обновления</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="346"/>
         <source>Public updates must use the trusted GitHub release namespace</source>
-        <translation type="unfinished"></translation>
+        <translation>Общедоступные обновления должны использовать доверенное пространство релизов GitHub</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="351"/>
         <source>Missing installed version pointer</source>
-        <translation type="unfinished"></translation>
+        <translation>Отсутствует указатель установленной версии</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="360"/>
         <source>No updates available on the %1 channel.
 Installed version: %2
 Latest published version: %3 (%4)</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет обновлений в канале %1.
+Установленная версия: %2
+Последняя опубликованная версия: %3 (%4)</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="376"/>
         <source>Update found: %1 (%2)</source>
-        <translation type="unfinished"></translation>
+        <translation>Найдено обновление: %1 (%2)</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="395"/>
         <source>Cannot create update staging directory</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось создать временную папку обновления</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="402"/>
         <source>Cannot remove interrupted package download</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось удалить незавершённую загрузку пакета</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="406"/>
         <source>Cannot write downloaded update package</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось записать загруженный пакет обновления</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="448"/>
         <source>Update download failed (HTTP %1): %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Ошибка загрузки обновления (HTTP %1): %2</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="451"/>
         <source>Incomplete update download: received %1 of %2 bytes.</source>
-        <translation type="unfinished"></translation>
+        <translation>Обновление загружено не полностью: получено %1 из %2 байт.</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="454"/>
         <source>Downloaded ZIP SHA-256 mismatch: expected %1, received %2.</source>
-        <translation type="unfinished"></translation>
+        <translation>SHA-256 загруженного ZIP не совпадает: ожидалось %1, получено %2.</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="457"/>
         <source>Cannot write downloaded update ZIP: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось записать загруженный ZIP обновления: %1</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="464"/>
         <source>Cannot replace previously downloaded ZIP: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось заменить ранее загруженный ZIP: %1</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="467"/>
         <source>Cannot finalize verified update ZIP: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось завершить подготовку проверенного ZIP обновления: %1</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="503"/>
         <source>Cannot preserve prepared update state</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось сохранить состояние подготовленного обновления</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="535"/>
         <source>Prepared update helper has disappeared</source>
-        <translation type="unfinished"></translation>
+        <translation>Вспомогательная программа подготовленного обновления исчезла</translation>
     </message>
     <message>
         <location filename="../sources/update/WindowsUpdateController.cpp" line="545"/>
         <source>Could not launch version switcher</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось запустить переключатель версий</translation>
     </message>
 </context>
 <context>
@@ -7682,22 +7692,22 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="235"/>
         <source>Server layout</source>
-        <translation type="unfinished"></translation>
+        <translation>Профили и представления серверов</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="239"/>
         <source>Profiles define which servers stay connected together. Views choose the visible subset and preserve their own tabs.</source>
-        <translation type="unfinished"></translation>
+        <translation>Профили определяют, какие серверы подключены одновременно. Представления определяют видимые серверы и сохраняют собственные вкладки.</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="244"/>
         <source>Connection profile</source>
-        <translation type="unfinished"></translation>
+        <translation>Профиль подключения</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="249"/>
         <source>Profile</source>
-        <translation type="unfinished"></translation>
+        <translation>Профиль</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="253"/>
@@ -7708,33 +7718,33 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="256"/>
         <source>Delete profile</source>
-        <translation type="unfinished"></translation>
+        <translation>Удалить профиль</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="259"/>
         <source>Move profile up</source>
-        <translation type="unfinished"></translation>
+        <translation>Переместить профиль вверх</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="262"/>
         <source>Move profile down</source>
-        <translation type="unfinished"></translation>
+        <translation>Переместить профиль вниз</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="271"/>
         <source>Profile name</source>
-        <translation type="unfinished"></translation>
+        <translation>Название профиля</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="274"/>
         <source>Servers connected together when this profile is active</source>
-        <translation type="unfinished"></translation>
+        <translation>Серверы, подключённые одновременно при активном профиле</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="282"/>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="287"/>
         <source>View</source>
-        <translation type="unfinished"></translation>
+        <translation>Представление</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="291"/>
@@ -7745,64 +7755,64 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="294"/>
         <source>Delete view</source>
-        <translation type="unfinished"></translation>
+        <translation>Удалить представление</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="297"/>
         <source>Move view up</source>
-        <translation type="unfinished"></translation>
+        <translation>Переместить представление вверх</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="300"/>
         <source>Move view down</source>
-        <translation type="unfinished"></translation>
+        <translation>Переместить представление вниз</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="310"/>
         <source>View name</source>
-        <translation type="unfinished"></translation>
+        <translation>Название представления</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="313"/>
         <source>Servers visible in this view (choose from the profile above, in sidebar order)</source>
-        <translation type="unfinished"></translation>
+        <translation>Серверы, видимые в этом представлении (из профиля выше, в порядке боковой панели)</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="321"/>
         <source>Move up</source>
-        <translation type="unfinished"></translation>
+        <translation>Переместить вверх</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="322"/>
         <source>Move down</source>
-        <translation type="unfinished"></translation>
+        <translation>Переместить вниз</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="398"/>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="407"/>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="413"/>
         <source>Invalid server layout</source>
-        <translation type="unfinished"></translation>
+        <translation>Некорректная структура серверов</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="399"/>
         <source>Every profile needs a name and at least one connected server.</source>
-        <translation type="unfinished"></translation>
+        <translation>Каждому профилю нужны название и хотя бы один подключённый сервер.</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="408"/>
         <source>Every view needs a name and at least one visible server.</source>
-        <translation type="unfinished"></translation>
+        <translation>Каждому представлению нужны название и хотя бы один видимый сервер.</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="519"/>
         <source>Cannot delete view</source>
-        <translation type="unfinished"></translation>
+        <translation>Нельзя удалить представление</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="520"/>
         <source>Every profile needs at least one view.</source>
-        <translation type="unfinished"></translation>
+        <translation>В каждом профиле должно быть хотя бы одно представление.</translation>
     </message>
 </context>
 <context>
@@ -7810,7 +7820,7 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/workspaces/WorkspaceTreeModel.cpp" line="318"/>
         <source>Server version: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Версия сервера: %1</translation>
     </message>
     <message>
         <location filename="../sources/workspaces/WorkspaceTreeModel.cpp" line="320"/>
@@ -7843,7 +7853,7 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MediaGallery.qml" line="300"/>
         <source>Close gallery</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрыть галерею</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MediaGallery.qml" line="325"/>
@@ -7854,7 +7864,7 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MediaGallery.qml" line="342"/>
         <source>Save to download folder</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить в папку загрузок</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MediaGallery.qml" line="349"/>
@@ -7864,12 +7874,12 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MediaGallery.qml" line="371"/>
         <source>Previous attachment</source>
-        <translation type="unfinished"></translation>
+        <translation>Предыдущее вложение</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MediaGallery.qml" line="391"/>
         <source>Next attachment</source>
-        <translation type="unfinished"></translation>
+        <translation>Следующее вложение</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MediaGallery.qml" line="408"/>
@@ -7882,12 +7892,12 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MediaTransportControls.qml" line="58"/>
         <source>Pause</source>
-        <translation type="unfinished"></translation>
+        <translation>Пауза</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MediaTransportControls.qml" line="58"/>
         <source>Play</source>
-        <translation type="unfinished"></translation>
+        <translation>Воспроизвести</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MediaTransportControls.qml" line="120"/>
@@ -7900,32 +7910,32 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="363"/>
         <source>Image</source>
-        <translation type="unfinished"></translation>
+        <translation>Изображение</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="539"/>
         <source>Images</source>
-        <translation type="unfinished"></translation>
+        <translation>Изображения</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="540"/>
         <source>Audio and video</source>
-        <translation type="unfinished"></translation>
+        <translation>Аудио и видео</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="543"/>
         <source>Downloaded</source>
-        <translation type="unfinished"></translation>
+        <translation>Загруженные</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="545"/>
         <source>Remote</source>
-        <translation type="unfinished"></translation>
+        <translation>Удалённые</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="562"/>
         <source>Previous</source>
-        <translation type="unfinished"></translation>
+        <translation>Предыдущий</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="564"/>
@@ -7946,7 +7956,7 @@ Latest published version: %3 (%4)</source>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="594"/>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="1150"/>
         <source>Copy image</source>
-        <translation type="unfinished"></translation>
+        <translation>Копировать изображение</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="598"/>
@@ -8057,12 +8067,12 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="419"/>
         <source>Call back</source>
-        <translation type="unfinished"></translation>
+        <translation>Перезвонить</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="420"/>
         <source>Join call</source>
-        <translation type="unfinished"></translation>
+        <translation>Присоединиться к звонку</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="427"/>
@@ -8527,7 +8537,7 @@ Option 3
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="94"/>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="414"/>
         <source>Server is disconnected.</source>
-        <translation type="unfinished"></translation>
+        <translation>Сервер отключён.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="152"/>
@@ -8701,7 +8711,7 @@ Option 3
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="174"/>
         <source>Choose a future date and time.</source>
-        <translation type="unfinished"></translation>
+        <translation>Выберите дату и время в будущем.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="202"/>
@@ -8726,7 +8736,7 @@ Option 3
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="225"/>
         <source>Copy message link</source>
-        <translation type="unfinished"></translation>
+        <translation>Копировать ссылку на сообщение</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="231"/>
@@ -8741,7 +8751,7 @@ Option 3
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="237"/>
         <source>Remind me</source>
-        <translation type="unfinished"></translation>
+        <translation>Напомнить мне</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="243"/>
@@ -8751,7 +8761,7 @@ Option 3
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="243"/>
         <source>Pin message</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрепить сообщение</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="249"/>
@@ -8761,12 +8771,12 @@ Option 3
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="255"/>
         <source>Mark as unread</source>
-        <translation type="unfinished"></translation>
+        <translation>Отметить как непрочитанное</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="261"/>
         <source>Edit</source>
-        <translation type="unfinished"></translation>
+        <translation>Редактировать</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="267"/>
@@ -8906,7 +8916,7 @@ Option 3
     <message>
         <location filename="../sources/mobile/PostTimePanel.qml" line="22"/>
         <source>Remind me</source>
-        <translation type="unfinished"></translation>
+        <translation>Напомнить мне</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostTimePanel.qml" line="29"/>
@@ -9257,7 +9267,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewChannelMembersListDialog.cpp" line="125"/>
         <source>View profile</source>
-        <translation type="unfinished"></translation>
+        <translation>Просмотреть профиль</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewChannelMembersListDialog.cpp" line="159"/>
@@ -9273,7 +9283,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewChannelMembersListDialog.cpp" line="175"/>
         <source>Remove from channel</source>
-        <translation type="unfinished"></translation>
+        <translation>Удалить из канала</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree/ChannelTree.cpp" line="1324"/>
@@ -9356,7 +9366,7 @@ Failed to change plugin state.</source>
         <location filename="../sources/chat-area/post/PostStructuredProjection.cpp" line="145"/>
         <location filename="../sources/chat-area/post/PostStructuredProjection.cpp" line="147"/>
         <source>Image</source>
-        <translation type="unfinished"></translation>
+        <translation>Изображение</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostStructuredProjection.cpp" line="165"/>
@@ -9431,7 +9441,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="114"/>
         <source>Team:</source>
-        <translation type="unfinished"></translation>
+        <translation>Команда:</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="115"/>
@@ -9580,7 +9590,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="528"/>
         <source>View channel details</source>
-        <translation type="unfinished"></translation>
+        <translation>Просмотр сведений о канале</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="537"/>
@@ -9910,12 +9920,12 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="258"/>
         <source>Add members…</source>
-        <translation type="unfinished"></translation>
+        <translation>Добавить участников…</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="264"/>
         <source>View profile</source>
-        <translation type="unfinished"></translation>
+        <translation>Просмотреть профиль</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="275"/>
@@ -10132,7 +10142,7 @@ Failed to change plugin state.</source>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="64"/>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="150"/>
         <source>Create group</source>
-        <translation type="unfinished"></translation>
+        <translation>Создать группу</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="64"/>
@@ -10147,7 +10157,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="110"/>
         <source> (archived)</source>
-        <translation type="unfinished"></translation>
+        <translation> (в архиве)</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="116"/>
@@ -10167,7 +10177,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="138"/>
         <source>Search groups</source>
-        <translation type="unfinished"></translation>
+        <translation>Поиск групп</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="144"/>
@@ -10182,7 +10192,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="173"/>
         <source>@mention</source>
-        <translation type="unfinished"></translation>
+        <translation>@mention</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="180"/>
@@ -10192,7 +10202,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="180"/>
         <source>Directory-backed or archived groups are read-only.</source>
-        <translation type="unfinished"></translation>
+        <translation>Группы из каталога и архивные группы доступны только для чтения.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="185"/>
@@ -10207,12 +10217,12 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="284"/>
         <source>Search people to add</source>
-        <translation type="unfinished"></translation>
+        <translation>Поиск людей для добавления</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="290"/>
         <source>Retry members</source>
-        <translation type="unfinished"></translation>
+        <translation>Повторить загрузку участников</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="297"/>
@@ -10255,7 +10265,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserPickerPopup.qml" line="138"/>
         <source>Already in channel</source>
-        <translation type="unfinished"></translation>
+        <translation>Уже в канале</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserPickerPopup.qml" line="146"/>
@@ -10323,7 +10333,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/info-dialogs/UserProfileDialog.ui" line="48"/>
         <source>Status</source>
-        <translation type="unfinished"></translation>
+        <translation>Статус</translation>
     </message>
     <message>
         <location filename="../sources/info-dialogs/UserProfileDialog.ui" line="49"/>
@@ -10351,7 +10361,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserProfilePopup.qml" line="27"/>
         <source>Server is disconnected.</source>
-        <translation type="unfinished"></translation>
+        <translation>Сервер отключён.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserProfilePopup.qml" line="82"/>
@@ -10439,27 +10449,27 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="149"/>
         <source>Server layout</source>
-        <translation type="unfinished"></translation>
+        <translation>Профили и представления серверов</translation>
     </message>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="177"/>
         <source>Profiles define which servers stay connected together. Views choose the visible subset and preserve their own tabs.</source>
-        <translation type="unfinished"></translation>
+        <translation>Профили определяют, какие серверы подключены одновременно. Представления определяют видимые серверы и сохраняют собственные вкладки.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="178"/>
         <source>Connection profile</source>
-        <translation type="unfinished"></translation>
+        <translation>Профиль подключения</translation>
     </message>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="196"/>
         <source>Move profile up</source>
-        <translation type="unfinished"></translation>
+        <translation>Переместить профиль вверх</translation>
     </message>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="202"/>
         <source>Move profile down</source>
-        <translation type="unfinished"></translation>
+        <translation>Переместить профиль вниз</translation>
     </message>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="208"/>
@@ -10469,32 +10479,32 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="213"/>
         <source>Delete profile</source>
-        <translation type="unfinished"></translation>
+        <translation>Удалить профиль</translation>
     </message>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="221"/>
         <source>Profile name</source>
-        <translation type="unfinished"></translation>
+        <translation>Название профиля</translation>
     </message>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="224"/>
         <source>Servers connected together when this profile is active</source>
-        <translation type="unfinished"></translation>
+        <translation>Серверы, подключённые одновременно при активном профиле</translation>
     </message>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="245"/>
         <source>View</source>
-        <translation type="unfinished"></translation>
+        <translation>Представление</translation>
     </message>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="263"/>
         <source>Move view up</source>
-        <translation type="unfinished"></translation>
+        <translation>Переместить представление вверх</translation>
     </message>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="269"/>
         <source>Move view down</source>
-        <translation type="unfinished"></translation>
+        <translation>Переместить представление вниз</translation>
     </message>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="275"/>
@@ -10504,12 +10514,12 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="281"/>
         <source>Delete view</source>
-        <translation type="unfinished"></translation>
+        <translation>Удалить представление</translation>
     </message>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="289"/>
         <source>View name</source>
-        <translation type="unfinished"></translation>
+        <translation>Название представления</translation>
     </message>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="292"/>
