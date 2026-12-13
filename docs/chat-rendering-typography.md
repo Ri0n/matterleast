@@ -106,10 +106,12 @@ remains follow-up polish.
   the row is wider than twice the font-relative maximum bubble width (including
   padding), both own and remote posts align at the logical leading edge; narrower
   rows keep own posts at the trailing edge when Appearance → Allow own messages
-  on the opposite side is enabled (default). Disabling this desktop Bubble-only
+  on the opposite side is enabled (default). Disabling this shared Bubble
   live-preview option always uses the logical leading edge, irrespective of
   viewport width. Colors retain author identity while the avatar and square
   corner follow the actual alignment, mirrored for RTL (leading is right).
+  Android uses the same setting without the desktop wide-row threshold; see
+  [B6](android/b6-feature-parity.md). Modern does not expose the option.
   Only reorder the existing row layout when the alignment changes, without
   replacing the message widget or resetting the post source. Discover
   structured children by their actual layout membership, not QObject parentage;

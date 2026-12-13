@@ -206,7 +206,9 @@
 - [ ] P1–P2: implement server-owned direct FCM plugin and compatible client registration/verification only after feasibility gates; keep official push and Firebase-free builds independent.
 - [ ] P3–P4: physical-device acceptance and administrator/store documentation; evaluate UnifiedPush separately. No public relay or shared server credentials.
 
-## Desktop Bubble alignment preference
+## Shared Bubble alignment preference
 
 - [x] Add a default-enabled, Bubble-only live-preview option allowing own messages on the logical trailing edge; disabling it aligns all messages on the leading edge (RTL-aware). Retain the wide-row threshold, author colors, avatar/corner placement and existing widget identity. Extend PostAuthorGroupingTest for live toggles, theme switch and both layout directions.
 - [ ] Verify CI and desktop rendering.
+- [x] Expose the same preference in Android settings and bind MessageBubble placement and corner to it and the UI direction. Extend Quick smoke for incoming/outgoing, LTR/RTL and live preview; preserve existing gesture and receipt behavior.
+- [ ] Verify Android CI and on-device layout.
