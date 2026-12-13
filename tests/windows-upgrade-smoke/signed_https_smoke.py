@@ -24,7 +24,11 @@ IDENTITY = "nightly-20261029-012345-a743adbc1dfb"
 
 
 def run(*args):
-    subprocess.run(list(map(str, args)), check=True, capture_output=True, text=True)
+    result = subprocess.run(list(map(str, args)), capture_output=True, text=True,
+                            timeout=60)
+    if result.returncode:
+        print(result.stdout, result.stderr, flush=True)
+        result.check_returncode()
 
 
 def fixture_zip(build):
@@ -75,8 +79,12 @@ def write_fixtures(folder, port, signing_key, build):
 def wait_for(predicate, description, timeout=30):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if predicate():
-            return
+        try:
+            if predicate():
+                return
+        except (FileNotFoundError, PermissionError):
+            # Native marker/pointer files may be briefly locked while written.
+            pass
         time.sleep(0.1)
     raise AssertionError(f"Timed out: {description}")
 

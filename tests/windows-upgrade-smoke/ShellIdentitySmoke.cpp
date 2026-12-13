@@ -43,7 +43,12 @@ int wmain(int argc, wchar_t** argv)
         }
         if (FAILED(file->Save(shortcut.c_str(), TRUE))) return 5;
     }
-    if (FAILED(setShortcutShellIdentity(shortcut, launcher))) return 6;
+    const auto stamp = setShortcutShellIdentity(shortcut, launcher);
+    if (FAILED(stamp)) {
+        std::wcerr << L"Shortcut stamp failed: HRESULT=0x" << std::hex << stamp
+                   << L", launcher=[" << launcher << L"], link=[" << shortcut << L"]\n";
+        return 6;
+    }
     // Do not reload into the ShellLink that originally created the file:
     // it may still retain its original property cache. Verify persistence
     // independently, as a new Shell consumer would.
@@ -61,7 +66,18 @@ int wmain(int argc, wchar_t** argv)
     if (!equals(store.get(), PKEY_AppUserModel_ID, AppUserModelId)) return 9;
     wchar_t target[32768] {};
     if (FAILED(link->GetPath(target, int(std::size(target)), nullptr, 0))
-        || _wcsicmp(target, launcher.c_str()) != 0) return 10;
+        || !sameShellTarget(target, launcher)) {
+        std::wcerr << L"Shortcut target mismatch: [" << target
+                   << L"] vs [" << launcher << L"]\n";
+        return 10;
+    }
+    // The short spelling, when available, must be accepted too. The link's
+    // stored target is left untouched. A genuinely different target is rejected.
+    wchar_t shortPath[32768] {};
+    const auto shortLength = GetShortPathNameW(launcher.c_str(), shortPath,
+                                               DWORD(std::size(shortPath)));
+    if (shortLength && shortLength < std::size(shortPath)
+        && FAILED(setShortcutShellIdentity(shortcut, shortPath))) return 15;
     if (SUCCEEDED(setShortcutShellIdentity(shortcut, launcher + L".other"))) return 11;
 
     if (FAILED(SetCurrentProcessExplicitAppUserModelID(AppUserModelId))) return 12;

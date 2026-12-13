@@ -58,6 +58,24 @@ inline HRESULT setWindowShellIdentity(HWND window, const std::wstring& launcher)
     return result; // Window property stores do not require Commit().
 }
 
+// ShellLink may expand a DOS 8.3 path while the caller (or module path)
+// still uses its short spelling. Compare expanded paths, not the spelling.
+// Fail closed if either target cannot be resolved to an existing path.
+inline bool sameShellTarget(const std::wstring& first, const std::wstring& second)
+{
+    const auto expand = [](const std::wstring& path) -> std::wstring {
+        std::wstring result(32768, L'\0');
+        const DWORD length = GetLongPathNameW(path.c_str(), result.data(), DWORD(result.size()));
+        if (!length || length >= result.size()) return {};
+        result.resize(length);
+        return result;
+    };
+    const auto left = expand(first);
+    const auto right = expand(second);
+    return !left.empty() && !right.empty()
+        && CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE) == CSTR_EQUAL;
+}
+
 // Stamp only the explicitly supplied installer-created link, and only if it
 // already targets this launcher. Never modify Explorer's pinned-link store.
 inline HRESULT setShortcutShellIdentity(const std::wstring& shortcut,
@@ -78,8 +96,8 @@ inline HRESULT setShortcutShellIdentity(const std::wstring& shortcut,
     if (FAILED(result)) return result;
     wchar_t target[32768] {};
     result = link->GetPath(target, int(std::size(target)), nullptr, 0);
-    if (FAILED(result) || _wcsicmp(target, launcher.c_str()) != 0)
-        return E_INVALIDARG;
+    if (FAILED(result)) return result;
+    if (!sameShellTarget(target, launcher)) return E_INVALIDARG;
     IPropertyStore* rawStore = nullptr;
     result = link->QueryInterface(IID_PPV_ARGS(&rawStore));
     if (FAILED(result)) return result;
