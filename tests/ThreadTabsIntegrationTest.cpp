@@ -20,6 +20,7 @@
 #include <QSplitter>
 #include <QTabWidget>
 #include <QScrollBar>
+#include <QScrollArea>
 #include <QScopedPointer>
 #include <QTabBar>
 #include <QListWidget>
@@ -3353,13 +3354,27 @@ private slots:
         formatOption->setValue(true);
 
         SettingsWindow settings;
-        settings.resize(900, 650);
+        settings.resize(768, 618);
         settings.show();
         auto* sections = settings.findChild<QListWidget*>(QStringLiteral("settingsSections"));
         auto* pages = settings.findChild<QStackedWidget*>(QStringLiteral("settingsPages"));
         QVERIFY(sections && pages);
         QTRY_COMPARE(sections->height(), pages->height());
         QCOMPARE(sections->viewport()->backgroundRole(), QPalette::AlternateBase);
+        // Open the actual Appearance page at the default dialog size.
+        auto* appearance = settings.findChild<QComboBox*>(QStringLiteral("threadTimestampFormat"));
+        QVERIFY(appearance);
+        QScrollArea* appearanceScroll = nullptr;
+        for (int index = 0; index < pages->count(); ++index) {
+            auto* scroll = qobject_cast<QScrollArea*>(pages->widget(index));
+            if (scroll && scroll->isAncestorOf(appearance)) {
+                sections->setCurrentRow(index);
+                appearanceScroll = scroll;
+                break;
+            }
+        }
+        QVERIFY(appearanceScroll);
+        QTRY_COMPARE(appearanceScroll->horizontalScrollBar()->maximum(), 0);
         settings.resize(1000, 780);
         QTRY_COMPARE(sections->height(), pages->height());
         auto* selector = settings.findChild<QComboBox*>(

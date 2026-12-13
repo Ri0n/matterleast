@@ -7,6 +7,7 @@
 #include <QTextDocument>
 #include <QStyle>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QLayout>
 #include <QSpinBox>
 #include <QFontComboBox>
@@ -329,17 +330,22 @@ private slots:
             const int digit = page->fontMetrics().horizontalAdvance(QLatin1Char('0'));
             return second->mapTo(page, QPoint()).x() == x
                 && first->width() == second->width()
-                && first->width() <= qMax(48 * digit, family->parentWidget()->minimumSizeHint().width())
+                && first->width() <= 48 * digit
+                && scroll.horizontalScrollBar()->maximum() == 0
+                && slider->mapTo(page, QPoint()).x() + slider->width() <= page->width()
                 && family->mapTo(page, QPoint()).x() == x
                 && family->width() == other->width()
                 && family->width() == code->width()
-                && slider->width() == 18 * digit
+                && slider->width() > 0 && slider->width() <= 18 * digit
                 && otherSlider->width() == slider->width()
                 && slider->mapTo(page, QPoint()).x() == otherSlider->mapTo(page, QPoint()).x();
         };
         QTRY_VERIFY(aligned());
-        scroll.resize(700, 420);
+        QTRY_COMPARE(slider->width(), 18 * page->fontMetrics().horizontalAdvance(QLatin1Char('0')));
+        const int wideWidth = first->width();
+        scroll.resize(520, 420);
         QTRY_VERIFY(aligned());
+        QVERIFY(first->width() < wideWidth);
         auto font = page->font();
         font.setPointSize(18);
         page->setFont(font);
