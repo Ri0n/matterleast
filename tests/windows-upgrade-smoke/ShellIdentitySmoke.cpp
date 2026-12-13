@@ -36,7 +36,7 @@ int wmain(int argc, wchar_t** argv)
     const ComPtr<IPropertyStore> store(rawStore);
     if (!equals(store.get(), PKEY_AppUserModel_ID, AppUserModelId)) return 9;
     wchar_t target[32768] {};
-    if (FAILED(link->GetPath(target, int(std::size(target)), nullptr, SLGP_RAWPATH))
+    if (FAILED(link->GetPath(target, int(std::size(target)), nullptr, 0))
         || _wcsicmp(target, launcher.c_str()) != 0) return 10;
     if (SUCCEEDED(setShortcutShellIdentity(shortcut, launcher + L".other"))) return 11;
 

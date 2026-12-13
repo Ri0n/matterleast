@@ -77,7 +77,7 @@ inline HRESULT setShortcutShellIdentity(const std::wstring& shortcut,
     result = file->Load(shortcut.c_str(), STGM_READWRITE);
     if (FAILED(result)) return result;
     wchar_t target[32768] {};
-    result = link->GetPath(target, int(std::size(target)), nullptr, SLGP_RAWPATH);
+    result = link->GetPath(target, int(std::size(target)), nullptr, 0);
     if (FAILED(result) || _wcsicmp(target, launcher.c_str()) != 0)
         return E_INVALIDARG;
     IPropertyStore* rawStore = nullptr;

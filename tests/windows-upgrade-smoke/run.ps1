@@ -123,6 +123,24 @@ if (-not (Test-Path $launchMarker) -or
     [System.IO.File]::ReadAllText($launchMarker, [System.Text.Encoding]::Unicode) -ne $id) {
     throw 'Stale executable did not launch the current runtime through the launcher'
 }
+# The health-check process must not turn a stale launch into a successful
+# update, and the explicit emergency rollback must not redirect in a loop.
+$staleProbe = Join-Path $root 'unexpected health probe.ok'
+$probe = Start-Process -FilePath $oldExe -ArgumentList @(
+    '--matterleast-update-probe-file', ('"' + $staleProbe + '"')) -Wait -PassThru
+if ($probe.ExitCode -ne 23 -or (Test-Path $staleProbe)) {
+    throw 'A superseded startup probe was not rejected'
+}
+Remove-Item $launchMarker
+$recovery = Start-Process -FilePath $oldExe -ArgumentList @(
+    '--matterleast-recovery-without-pointer', '--smoke-launch-marker',
+    ('"' + $launchMarker + '"')) -Wait -PassThru
+if ($recovery.ExitCode -ne 0 -or -not (Test-Path $launchMarker) -or
+    [System.IO.File]::ReadAllText($launchMarker, [System.Text.Encoding]::Unicode) -ne $oldId) {
+    throw 'Emergency rollback launch was redirected to the failed runtime'
+}
+if ((Current-Version) -ne $id) { throw 'Emergency rollback launch changed the pointer' }
+
 $shortcut = Join-Path $root 'MatterLeast test.lnk'
 $launcherPath = Join-Path $root 'MatterLeastLauncher.exe'
 & (Join-Path $build 'update-shell-identity-smoke.exe') $launcherPath $shortcut
