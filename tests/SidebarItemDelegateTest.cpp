@@ -150,7 +150,8 @@ private slots:
         const SidebarItem::Kind kinds[] = {
             SidebarItem::Category, SidebarItem::Channel, SidebarItem::Thread,
             SidebarItem::VirtualDestination, SidebarItem::AccountRoot,
-            SidebarItem::SharedConversations
+            SidebarItem::SharedConversations, SidebarItem::Channel,
+            SidebarItem::Channel, SidebarItem::Channel
         };
         for (const auto kind : kinds) {
             auto* item = new QStandardItem(QStringLiteral("Sidebar item"));
@@ -163,6 +164,20 @@ private slots:
                 item->setData(true, SidebarItem::CategoryMenuRole);
             }
             model.appendRow(item);
+        }
+        // The last three rows are the largest decoration case: a DM
+        // with avatar and presence, with and without unread bold text.
+        QPixmap avatar(24, 24);
+        avatar.fill(Qt::blue);
+        for (int row = model.rowCount() - 3; row < model.rowCount(); ++row) {
+            auto* user = model.item(row);
+            user->setText(QStringLiteral("User A"));
+            user->setIcon(QIcon(avatar));
+            user->setData(BackendChannel::directChannel, SidebarItem::ChannelTypeRole);
+            if (row != model.rowCount() - 3)
+                user->setData(QStringLiteral("online"), SidebarItem::PresenceRole);
+            if (row == model.rowCount() - 1)
+                user->setData(true, SidebarItem::UnreadRole);
         }
         auto* team = new QStandardItem(QStringLiteral("Team A"));
         team->setData(SidebarItem::Team, SidebarItem::KindRole);
@@ -182,7 +197,11 @@ private slots:
             option.initFrom(&view);
             option.font = view.font();
             option.widget = &view;
-            const int expected = qMax(32, QFontMetrics(font).height() + 8);
+            font.setBold(false);
+            QFont bold = font;
+            bold.setBold(true);
+            const int expected = qMax(32, qMax(QFontMetrics(font).height(),
+                                               QFontMetrics(bold).height()) + 8);
             for (int row = 0; row < model.rowCount() - 2; ++row) {
                 auto* item = model.item(row);
                 // Keep the font size identical across the normal and bold
