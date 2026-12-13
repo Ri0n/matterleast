@@ -6,6 +6,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <memory>
+#include "DirectoryStatusWatch.h"
 
 namespace Mattermost {
 class Account;
@@ -48,6 +49,7 @@ signals:
 private:
     void rebuild();
     void fail(const QString& error);
+    DirectoryStatusWatch _statusWatch;
     QPointer<Account> _owner;
     QPointer<Backend> _session;
     QPointer<BackendChannel> _channel;

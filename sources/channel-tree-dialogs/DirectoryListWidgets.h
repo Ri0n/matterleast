@@ -19,6 +19,7 @@ namespace Mattermost {
 // a QWidget per result. Keep the same visual hierarchy as sparse directories.
 inline constexpr int DirectoryMetaRole = Qt::UserRole + 20;
 inline constexpr int DirectoryStatusRole = Qt::UserRole + 21;
+inline constexpr int DirectoryStatusIconRole = Qt::UserRole + 22;
 
 class DirectoryItemDelegate final : public QStyledItemDelegate
 {
@@ -36,13 +37,14 @@ public:
         const QString title = styled.text;
         const QIcon icon = styled.icon;
         styled.text.clear();
-        styled.icon = {};
+        styled.icon = QIcon();
         const auto* style = styled.widget ? styled.widget->style() : QApplication::style();
         style->drawControl(QStyle::CE_ItemViewItem, &styled, painter, styled.widget);
         painter->save();
         painter->setFont(styled.font);
         const bool selected = styled.state & QStyle::State_Selected;
-        const auto foreground = styled.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+        const auto group = styled.state & QStyle::State_Enabled ? QPalette::Active : QPalette::Disabled;
+        const auto foreground = styled.palette.color(group, selected ? QPalette::HighlightedText : QPalette::Text);
         QRect area = styled.rect.adjusted(12, 6, -12, -6);
         const int avatarSize = 36;
         if (!icon.isNull()) {
@@ -51,8 +53,10 @@ public:
         }
         area.adjust(avatarSize + 8, 0, 0, 0);
         const QString status = index.data(DirectoryStatusRole).toString();
-        const int statusWidth = status.isEmpty() ? 0
-            : qMin(qMax(0, area.width() / 3), styled.fontMetrics.horizontalAdvance(status) + 6);
+        const auto statusIcon = qvariant_cast<QIcon>(index.data(DirectoryStatusIconRole));
+        const int iconWidth = statusIcon.isNull() ? 0 : 20;
+        const int statusWidth = status.isEmpty() && statusIcon.isNull() ? 0
+            : qMin(qMax(0, area.width() / 3), styled.fontMetrics.horizontalAdvance(status) + iconWidth + 6);
         QRect titleArea = area.adjusted(0, 0, -statusWidth, 0);
         painter->setPen(foreground);
         painter->drawText(titleArea, Qt::AlignTop | Qt::AlignLeft,
@@ -62,6 +66,10 @@ public:
         painter->setPen(secondary);
         if (statusWidth > 0) {
             QRect statusArea = area.adjusted(area.width() - statusWidth + 4, 0, 0, 0);
+            if (iconWidth && statusArea.width() >= iconWidth) {
+                statusIcon.paint(painter, QRect(statusArea.topLeft(), QSize(16, 16)));
+                statusArea.adjust(iconWidth, 0, 0, 0);
+            }
             painter->drawText(statusArea, Qt::AlignTop | Qt::AlignLeft,
                 styled.fontMetrics.elidedText(status, Qt::ElideRight, qMax(0, statusArea.width())));
         }

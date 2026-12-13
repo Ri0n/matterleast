@@ -228,9 +228,10 @@ private:
         const auto& custom = user_->props.customStatus;
         if (UserCustomStatus::isExpired(*user_)) return;
         QString icon;
-        if (!custom.emoji.isEmpty() && account_) {
-            const auto emoji = account_->emojiRegistry().resolveByName(custom.emoji);
-            icon = emoji ? emoji->unicodeString : QStringLiteral(":%1:").arg(custom.emoji);
+        const auto emojiName = UserCustomStatus::name(*user_);
+        if (!emojiName.isEmpty() && account_) {
+            const auto emoji = account_->emojiRegistry().resolveByName(emojiName);
+            icon = emoji ? emoji->unicodeString : QStringLiteral(":%1:").arg(emojiName);
             icon = icon.contains(QStringLiteral("<img"), Qt::CaseInsensitive)
                 ? EmojiPresentation::normalizeHtml(icon, font(), EmojiPresentation::Mode::Reaction,
                                                    &account_->emojiRegistry())
@@ -243,13 +244,18 @@ private:
 
     void updateAvatar()
     {
-        if (!user_ || user_->avatar.isNull()) {
+        if (!user_) {
             avatar_->clear();
             return;
         }
-        const QPixmap pixmap = avatarPixmap(user_->avatar);
-        if (pixmap.isNull())
-            return;
+        QPixmap pixmap = avatarPixmap(user_->avatar);
+        if (pixmap.isNull()) {
+            pixmap = QPixmap(MemberAvatarSize, MemberAvatarSize);
+            pixmap.fill(palette().color(QPalette::Mid));
+            QPainter painter(&pixmap);
+            painter.setPen(palette().color(QPalette::WindowText));
+            painter.drawText(pixmap.rect(), Qt::AlignCenter, name_->text().left(1).toUpper());
+        }
         avatar_->setPixmap(AvatarUtils::withStatus(
             pixmap,
             MemberAvatarSize,

@@ -83,9 +83,10 @@ DirectoryPopupBase {
             }
             ListView {
                 id: groupList
+                objectName: "groupsViewport"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-            Layout.minimumHeight: 0
+                Layout.minimumHeight: 0
                 clip: true
                 reuseItems: true
                 model: popup.groupsModel.groups
@@ -185,7 +186,7 @@ DirectoryPopupBase {
                 id: memberList
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-            Layout.minimumHeight: 0
+                Layout.minimumHeight: 0
                 clip: true
                 model: popup.groupsModel.members
                 delegate: ItemDelegate {
@@ -224,6 +225,7 @@ DirectoryPopupBase {
             }
             TextField {
                 id: memberSearch
+                objectName: "groupMemberBottomFilter"
                 Layout.fillWidth: true
                 visible: popup.groupsModel.canEdit
                 enabled: !popup.groupsModel.saving

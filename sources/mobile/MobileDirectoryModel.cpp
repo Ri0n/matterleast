@@ -50,6 +50,7 @@ int MobileDirectoryModel::logicalIndex(const QString& key) const
 
 void MobileDirectoryModel::resetProjection()
 {
+    _statusWatch.reset();
     ++_generation;
     _lastDemand = {};
     _requestPending = false;
@@ -211,6 +212,7 @@ void MobileDirectoryModel::refresh()
     if (_geometry.size() != logicalCount()) return;
     const auto desired = desiredRange();
     QVector<Row> rows;
+    QSet<const BackendUser*> users;
     bool missing = false;
     for (int i : materializationIndices(desired)) {
         auto data = payload(i);
@@ -218,8 +220,12 @@ void MobileDirectoryModel::refresh()
             missing |= desired.contains(i);
             continue;
         }
+        if (_members) {
+            if (const auto* user = _members->userAt(i)) users.insert(user);
+        }
         rows.append({QString::number(i), _geometry.prefixHeight(i), std::move(data)});
     }
+    _statusWatch.update(users, [this] { scheduleRefresh(); });
     reconcile(rows);
     if (!desired.isValid() || _requestPending || !missing || desired == _lastDemand)
         return;

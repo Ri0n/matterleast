@@ -16,6 +16,7 @@
 #include <QLabel>
 #include <QPointer>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QListWidget>
 #include "DirectoryListWidgets.h"
 #include <QToolButton>
@@ -258,6 +259,10 @@ void UserSearchDialog::showUsers()
 {
     if (!discovery.active()) return;
 
+    const QSignalBlocker selectionBlocker(itemList());
+    const auto* previous = itemList()->currentItem();
+    const auto* previousUser = previous ? previous->data(Qt::UserRole).value<BackendUser*>() : nullptr;
+    const QString selectedUserId = previousUser ? previousUser->id : QString();
     const QString selectedConversation =
         !preferredConversationId.isEmpty()
             ? preferredConversationId
@@ -310,12 +315,14 @@ void UserSearchDialog::showUsers()
 
     setItemCountLabel(static_cast<uint32_t>(itemList()->count()));
 
-    if (!selectedConversation.isEmpty()) {
-        for (int row = 0; row < itemList()->count(); ++row) {
-            if (conversationIdForRow(row) == selectedConversation) {
-                itemList()->setCurrentRow(row);
-                break;
-            }
+    for (int row = 0; row < itemList()->count(); ++row) {
+        const auto* item = itemList()->item(row);
+        if (!(item->flags() & Qt::ItemIsSelectable)) continue;
+        const auto* user = item->data(Qt::UserRole).value<BackendUser*>();
+        if ((!selectedConversation.isEmpty() && conversationIdForRow(row) == selectedConversation)
+            || (selectedConversation.isEmpty() && !selectedUserId.isEmpty() && user && user->id == selectedUserId)) {
+            itemList()->setCurrentRow(row);
+            break;
         }
     }
     preferredConversationId.clear();
@@ -348,7 +355,7 @@ void UserSearchDialog::handleConversationDoubleClick(int row)
     }
 
     QListWidgetItem* item = itemList()->item(row);
-    if (!item) {
+    if (!item || !(item->flags() & Qt::ItemIsSelectable)) {
         return;
     }
 

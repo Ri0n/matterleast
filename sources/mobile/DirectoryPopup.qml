@@ -109,6 +109,7 @@ DirectoryPopupBase {
         }
         QuickLongList {
             id: list
+            objectName: "directoryViewport"
 
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -192,20 +193,28 @@ DirectoryPopupBase {
                                 visible: popup.directory.mode === 2 && !!item.rowData.editable
                                 enabled: !item.rowData.pending
                                 text: String(item.rowData.role || "") + " ⌄"
-                                onClicked: roleMenu.open()
+                                onClicked: {
+                                    roleMenu.targetKey = item.rowKey
+                                    roleMenu.targetId = String(item.rowData.id)
+                                    roleMenu.wasAdmin = !!item.rowData.admin
+                                    roleMenu.open()
+                                }
                                 Menu {
                                     id: roleMenu
+                                    property string targetKey
+                                    property string targetId
+                                    property bool wasAdmin
                                     MenuItem {
                                         text: qsTr("Member")
                                         checkable: true
-                                        checked: !item.rowData.admin
-                                        onTriggered: popup.directory.setAdmin(item.rowKey, String(item.rowData.id), false)
+                                        checked: !roleMenu.wasAdmin
+                                        onTriggered: popup.directory.setAdmin(roleMenu.targetKey, roleMenu.targetId, false)
                                     }
                                     MenuItem {
                                         text: qsTr("Channel admin")
                                         checkable: true
-                                        checked: !!item.rowData.admin
-                                        onTriggered: popup.directory.setAdmin(item.rowKey, String(item.rowData.id), true)
+                                        checked: roleMenu.wasAdmin
+                                        onTriggered: popup.directory.setAdmin(roleMenu.targetKey, roleMenu.targetId, true)
                                     }
                                 }
                             }
@@ -265,7 +274,7 @@ DirectoryPopupBase {
                 onClicked: popup.beginCreation()
             }
             Button {
-
+                visible: !popup.directory.mutating && !!popup.directory.status
                 text: qsTr("Retry")
                 enabled: popup.directory.mode !== 0 && !popup.directory.busy
                 onClicked: popup.directory.retry()

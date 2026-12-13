@@ -32,6 +32,7 @@ QVariantList MobileUserPicker::selected() const
 
 void MobileUserPicker::clear()
 {
+    _statusWatch.reset();
     ++_generation;
     _batch.reset(); // stops the unsent suffix of an invitation batch
     if (_source) {
@@ -110,12 +111,14 @@ void MobileUserPicker::rebuild()
     QScopedValueRollback<bool> guard(_rebuilding, true);
     const auto projection = _source->project(_selected, _disabled);
     QVariantList rows;
+    QSet<const BackendUser*> users;
     _candidates.clear();
     _groups.clear();
     _openable.clear();
     for (const auto& candidate : projection.users) {
         const auto* user = candidate.user;
         if (!user || user->delete_at) continue;
+        users.insert(user);
         const bool disabled = candidate.disabled || _disabled.contains(user->id);
         if (!disabled) _candidates.insert(user->id);
         const auto actions = UserDiscovery::actions(_selected, candidate.conversationId,
@@ -139,6 +142,7 @@ void MobileUserPicker::rebuild()
                 {"conversation", group.id}, {"open", actions.open}});
         }
     }
+    _statusWatch.update(users, [this] { rebuild(); });
     _rows = std::move(rows);
     emit changed();
 }

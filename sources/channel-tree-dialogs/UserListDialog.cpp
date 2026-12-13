@@ -34,7 +34,8 @@
 #include <QEvent>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QRegularExpression>
+#include <QImageReader>
+#include "ui/EmojiRaster.h"
 #include <QPainter>
 #include <QMenu>
 #include <QPalette>
@@ -236,6 +237,14 @@ void UserListDialog::create(const FilterListDialogConfig& cfg,
         visualConnections.push_back(connect(user, &BackendUser::onCustomStatusChanged, this,
             [this, user] { refreshUserVisual(user); }));
     }
+    if (profileAccount) {
+        visualConnections.push_back(connect(&profileAccount->emojiRegistry(), &EmojiRegistry::customEmojiAdded,
+            this, [this](const QString& name) {
+                for (const auto* user : dataToItemMap.keys()) {
+                    if (UserCustomStatus::name(*user) == name) refreshUserVisual(user);
+                }
+            }));
+    }
     setItemCountLabel(static_cast<uint32_t>(list->count()));
     applyFilter(ui->filterLineEdit->text());
     QTimer::singleShot(0, this, [this] { ensureVisibleAvatars(); });
@@ -258,18 +267,30 @@ void UserListDialog::refreshUserVisual(const BackendUser* user)
     item->setIcon(userListIcon(user, itemList()->palette().color(QPalette::Base)));
     const QString name = UserCustomStatus::name(*user);
     QString status;
+    QIcon statusIcon;
     if (!name.isEmpty()) {
         const auto emoji = profileAccount ? profileAccount->emojiRegistry().resolveByName(name)
                                           : EmojiInfo::resolveBuiltInByName(name);
-        // Rich image emoji stay in the profile/virtual member presentation;
-        // use their wire name in the lightweight painted list.
-        status = emoji && !emoji->unicodeString.contains(QStringLiteral("<img"), Qt::CaseInsensitive)
-            ? emoji->unicodeString : QStringLiteral(":%1:").arg(name);
+        const QString imagePath = emoji ? EmojiRegistry::presentationImagePath(*emoji) : QString();
+        if (!imagePath.isEmpty()) {
+            const QString path = EmojiRaster::sourcePath(imagePath);
+            QImageReader reader(path);
+            reader.setDecideFormatFromContent(true);
+            const auto size = reader.size();
+            if (size.isValid()) reader.setScaledSize(size.scaled(QSize(24, 24), Qt::KeepAspectRatio));
+            const auto image = reader.read();
+            if (!image.isNull()) statusIcon = QIcon(QPixmap::fromImage(image));
+        }
+        if (statusIcon.isNull()) {
+            status = emoji && imagePath.isEmpty() && !emoji->unicodeString.contains(QStringLiteral("<img"), Qt::CaseInsensitive)
+                ? emoji->unicodeString : QStringLiteral(":%1:").arg(name);
+        }
     }
     const auto statusText = UserCustomStatus::text(*user);
     if (!status.isEmpty() && !statusText.isEmpty()) status += QLatin1Char(' ');
     status += statusText;
     item->setData(DirectoryStatusRole, status);
+    item->setData(DirectoryStatusIconRole, statusIcon);
 }
 
 void UserListDialog::ensureVisibleAvatars()

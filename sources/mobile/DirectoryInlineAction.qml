@@ -20,6 +20,7 @@ Button {
             font.pixelSize: 13
         }
         Canvas {
+            id: underlineCanvas
             anchors.left: caption.left
             anchors.right: caption.right
             anchors.top: caption.bottom
@@ -35,7 +36,7 @@ Button {
             }
             Connections {
                 target: caption
-                function onColorChanged() { parent.requestPaint() }
+                function onColorChanged() { underlineCanvas.requestPaint() }
             }
         }
     }

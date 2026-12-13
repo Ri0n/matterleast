@@ -802,6 +802,22 @@ private slots:
         QVERIFY(picker.active());
         picker.search(QStringLiteral("person"));
         QTRY_COMPARE(picker.rows().size(), 9);
+        auto* profile = backend.getStorage().getUserById(QStringLiteral("person00"));
+        QVERIFY(profile);
+        const auto rowForUser = [&picker] {
+            for (const auto& value : picker.rows()) {
+                const auto row = value.toMap();
+                if (row.value("id").toString() == QStringLiteral("person00")) return row;
+            }
+            return QVariantMap{};
+        };
+        profile->status = QStringLiteral("away");
+        emit profile->onStatusChanged();
+        profile->props.customStatus.text = QStringLiteral("Synthetic status");
+        profile->props.customStatus.expiresAt = QStringLiteral("0001-01-01T00:00:00Z");
+        emit profile->onCustomStatusChanged();
+        QTRY_COMPARE(rowForUser().value("presence").toString(), QStringLiteral("away"));
+        QTRY_COMPARE(rowForUser().value("statusText").toString(), QStringLiteral("Synthetic status"));
         picker.toggle(QStringLiteral("person03"));
         QCOMPARE(picker.selected().size(), 0);
         picker.toggle(QStringLiteral("person00"));
