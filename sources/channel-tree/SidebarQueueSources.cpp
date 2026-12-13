@@ -2,6 +2,8 @@
 
 #include <utility>
 #include <algorithm>
+#include <memory>
+#include <QPointer>
 #include <QLoggingCategory>
 
 #include "SidebarQueueRows.h"
@@ -394,6 +396,82 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
         result.rows.push_back({std::move(candidate.accountId), std::move(candidate.entry), unread});
     }
     return result;
+}
+
+void SidebarQueueSources::markAllRead(const UnreadViewFilters& filters,
+                                       std::function<void(bool)> completed)
+{
+    if (markingRead_)
+        return;
+    // Snapshot before dispatch: read events may reconcile the live model.
+    const auto projection = projectUnread(filters, {}, nullptr);
+    QMap<QString, QSet<QString>> channels;
+    QVector<Row> threads;
+    for (const auto& row : projection.rows) {
+        if (!row.entry.requiresAttention())
+            continue;
+        if (row.entry.isThread() && !row.entry.synthetic)
+            threads.append(row);
+        else
+            channels[row.accountId].insert(row.entry.channelId);
+    }
+    markingRead_ = true;
+    struct Pending {
+        int count = 1; // Hold until all requests have been dispatched.
+        bool success = true;
+    };
+    auto pending = std::make_shared<Pending>();
+    const QPointer<SidebarQueueSources> guard(this);
+    auto finish = [guard, pending, completed](bool success) {
+        pending->success &= success;
+        if (--pending->count == 0 && guard) {
+            guard->markingRead_ = false;
+            if (completed) completed(pending->success);
+        }
+    };
+    // A retired session can discard its pending response callbacks.
+    auto requestDone = [this, pending, finish](Backend* session) {
+        ++pending->count;
+        auto connection = std::make_shared<QMetaObject::Connection>();
+        auto once = std::make_shared<bool>(false);
+        auto done = [connection, once, finish](bool success) {
+            if (*once) return;
+            *once = true;
+            QObject::disconnect(*connection);
+            finish(success);
+        };
+        *connection = connect(session, &Backend::sessionEnding, this,
+                              [done] { done(false); });
+        return done;
+    };
+    for (auto it = channels.cbegin(); it != channels.cend(); ++it) {
+        auto* owner = account(it.key());
+        auto* session = backend(it.key());
+        if (!owner || !session || !session->loggedIn()) {
+            pending->success = false;
+            continue;
+        }
+        QStringList ids;
+        for (const auto& id : it.value())
+            if (!id.isEmpty()) ids.append(id);
+        owner->conversations().markChannelsRead(ids, requestDone(session));
+    }
+    for (const auto& row : threads) {
+        auto* owner = account(row.accountId);
+        auto* session = backend(row.accountId);
+        if (!owner || !session || !session->loggedIn()) {
+            pending->success = false;
+            continue;
+        }
+        const auto* entry = owner->following().findEntry(row.entry.channelId, row.entry.threadId);
+        if (!entry || !entry->requiresAttention())
+            continue;
+        // Copy IDs before markThreadRead emits changed().
+        const auto teamId = entry->teamId;
+        const auto threadId = entry->threadId;
+        owner->following().markThreadRead(teamId, threadId, requestDone(session), true);
+    }
+    finish(true);
 }
 
 void SidebarQueueSources::reconcile(const Projection& projection)
