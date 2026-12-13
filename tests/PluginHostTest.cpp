@@ -43,6 +43,12 @@ public:
     QString tabThread;
 };
 
+class FakeWindowVisibilityHost final : public MatterLeast::PluginApi::WindowVisibilityAccessingHost
+{
+public:
+    QMetaObject::Connection observeWindow(QWidget*, QObject*, Observer) override { return {}; }
+};
+
 class FakeCallsHost final : public MatterLeast::PluginApi::CallsHostInterface
 {
 public:
@@ -187,6 +193,27 @@ private slots:
         QVERIFY(provider->leaveCall());
         QVERIFY(plugin.disableAndUnload());
         QVERIFY(!plugin.isEnabled());
+    }
+
+    void optionalVisibilityHostIsInjectedBeforeEnable()
+    {
+        const QString path = qEnvironmentVariable("MATTERLEAST_TEST_PLUGIN_PATH");
+        QVERIFY(!path.isEmpty());
+        FakeConversationHost conversation;
+        FakeWindowVisibilityHost visibility;
+        {
+            Mattermost::PluginHost host(path, conversation, nullptr, &visibility);
+            QVERIFY(host.loadAndEnable());
+            QVERIFY(host.instance()->property("visibilityHostAtEnable").toBool());
+            QVERIFY(host.disableAndUnload());
+            QVERIFY(host.loadAndEnable());
+            QVERIFY(host.instance()->property("visibilityHostAtEnable").toBool());
+            QVERIFY(host.disableAndUnload());
+        }
+        Mattermost::PluginHost withoutHost(path, conversation);
+        QVERIFY(withoutHost.loadAndEnable());
+        QVERIFY(!withoutHost.instance()->property("visibilityHostAtEnable").toBool());
+        QVERIFY(withoutHost.disableAndUnload());
     }
 
     void supportsEnableDisableAndReenableLifecycle()

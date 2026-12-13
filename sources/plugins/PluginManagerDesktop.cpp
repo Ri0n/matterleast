@@ -2,6 +2,7 @@
 #include "PluginManagerDesktop.h"
 #include "PluginManager.h"
 
+#include <utility>
 #include <QAction>
 #include <QWidget>
 

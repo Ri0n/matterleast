@@ -60,6 +60,7 @@ add_test(
 )
 
 # Test the real bundled plugin through the public ABI (no core linkage).
+# Compile the standalone desktop monitor here for its own lifecycle test.
 add_executable(seasonal-snow-test
     SeasonalSnowTest.cpp
     "${CMAKE_SOURCE_DIR}/sources/ui/WindowVisibilityMonitor.cpp"

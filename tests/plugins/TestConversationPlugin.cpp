@@ -5,6 +5,7 @@
 #include "plugins/api/ConversationMenuInterface.h"
 #include "plugins/api/PluginInterface.h"
 #include "plugins/api/PluginSettingsInterface.h"
+#include "plugins/api/WindowVisibilityAccessor.h"
 
 class TestConversationPlugin final
     : public QObject
@@ -12,6 +13,7 @@ class TestConversationPlugin final
     , public MatterLeast::PluginApi::ConversationAccessor
     , public MatterLeast::PluginApi::ConversationMenuInterface
     , public MatterLeast::PluginApi::PluginSettingsInterface
+    , public MatterLeast::PluginApi::WindowVisibilityAccessor
 {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID MATTERLEAST_PLUGIN_IID FILE "TestConversationPlugin.json")
@@ -19,6 +21,7 @@ class TestConversationPlugin final
     Q_INTERFACES(MatterLeast::PluginApi::ConversationAccessor)
     Q_INTERFACES(MatterLeast::PluginApi::ConversationMenuInterface)
     Q_INTERFACES(MatterLeast::PluginApi::PluginSettingsInterface)
+    Q_INTERFACES(MatterLeast::PluginApi::WindowVisibilityAccessor)
 
 public:
     QList<QVariantHash> settingDescriptors() const override
@@ -46,6 +49,7 @@ public:
     bool enable() override
     {
         setProperty("probeAtEnable", _probe);
+        setProperty("visibilityHostAtEnable", visibilityHost_ != nullptr);
         enabled_ = host_ != nullptr;
         return enabled_;
     }
@@ -60,6 +64,12 @@ public:
         MatterLeast::PluginApi::ConversationAccessingHost* host) override
     {
         host_ = host;
+    }
+
+    void setWindowVisibilityAccessingHost(
+        MatterLeast::PluginApi::WindowVisibilityAccessingHost* host) override
+    {
+        visibilityHost_ = host;
     }
 
     QList<QVariantHash> conversationMenuActions(
@@ -92,6 +102,7 @@ public:
 
 private:
     MatterLeast::PluginApi::ConversationAccessingHost* host_ = nullptr;
+    MatterLeast::PluginApi::WindowVisibilityAccessingHost* visibilityHost_ = nullptr;
     bool enabled_ = false;
     int _probe = 10;
 };

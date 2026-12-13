@@ -1,16 +1,21 @@
 #include <QObject>
 
 #include <matterleast/plugin/PluginInterface.h>
+#include <matterleast/plugin/WindowVisibilityAccessor.h>
+#include <matterleast/plugin/WindowVisibilityAccessingHost.h>
 
 class SmokePlugin final
     : public QObject
     , public MatterLeast::PluginApi::PluginInterface
+    , public MatterLeast::PluginApi::WindowVisibilityAccessor
 {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID MATTERLEAST_PLUGIN_IID FILE "SmokePlugin.json")
     Q_INTERFACES(MatterLeast::PluginApi::PluginInterface)
+    Q_INTERFACES(MatterLeast::PluginApi::WindowVisibilityAccessor)
 
 public:
+    void setWindowVisibilityAccessingHost(MatterLeast::PluginApi::WindowVisibilityAccessingHost*) override {}
     bool enable() override { return true; }
     bool disable() override { return true; }
 };

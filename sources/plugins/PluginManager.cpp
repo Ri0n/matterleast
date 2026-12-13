@@ -1,6 +1,7 @@
 #include "PluginManager.h"
 
 #include <algorithm>
+#include <utility>
 
 #include <QCoreApplication>
 #include <QDebug>
