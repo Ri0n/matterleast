@@ -193,3 +193,10 @@
 - [x] Require standard and operator extra-CA ARM64 APKs in stable release packaging; keep regular CI/nightly unchanged and use variant-specific concurrency.
 - [x] Backfill only missing variants from an existing tag without replacing assets; verify uploaded digest and size.
 - [ ] Verify CI, signed extra-CA APK and publication for v3.1; verify normal stable release integration.
+
+## Corporate push delivery (#588)
+
+- [x] Record agreed deployment architecture and acceptance gates in [corporate push plan](docs/android/corporate-push.md); reuse configured lab and retain legacy FCM path.
+- [ ] P0: validate runtime Firebase initialization, cold delivery and supported multi-project behavior; probe Mattermost/Calls hook eligibility/order without delivery side effects.
+- [ ] P1–P2: implement server-owned direct FCM plugin and compatible client registration/verification only after feasibility gates; keep official push and Firebase-free builds independent.
+- [ ] P3–P4: physical-device acceptance and administrator/store documentation; evaluate UnifiedPush separately. No public relay or shared server credentials.
