@@ -966,7 +966,7 @@ private slots:
         picker->reject();
     }
 
-    void customStatusColumnUpdatesAndEscapesUserText()
+    void inlineCustomStatusUpdatesAndEscapesUserText()
     {
         MemberServer server;
         QVERIFY(server.start());
@@ -989,6 +989,18 @@ private slots:
         QVERIFY(label->text().contains("&lt;focus&gt;"));
         QVERIFY(!label->text().contains(":coffee:"));
         QCOMPARE(label->toolTip(), QStringLiteral("<focus>"));
+        auto* name = label->parentWidget()->findChild<QLabel*>(QStringLiteral("memberName"));
+        QVERIFY(name);
+        QTRY_VERIFY(label->isVisible());
+        QTRY_COMPARE(label->geometry().left(), name->geometry().right() + 7);
+        QVERIFY(name->width() <= name->sizeHint().width());
+        auto* heading = dialog.findChild<QLabel*>(QStringLiteral("selectUserLabel"));
+        auto* count = dialog.findChild<QLabel*>(QStringLiteral("usersCountLabel"));
+        auto* filterLabel = dialog.findChild<QLabel*>(QStringLiteral("filterUsersLabel"));
+        QVERIFY(heading && count && filterLabel);
+        QVERIFY(!heading->isVisible());
+        QCOMPARE(count->mapTo(&dialog, QPoint()).y(), filterLabel->mapTo(&dialog, QPoint()).y());
+        QVERIFY(dialog.windowTitle().contains(channel->display_name));
         setStatus(QJsonObject {{"text", "Updated"}});
         QCOMPARE(label->text(), QStringLiteral("Updated"));
         setStatus(QJsonObject {{"text", "Expired"}, {"expiresAt", "2020-01-01T00:00:00.000Z"}});

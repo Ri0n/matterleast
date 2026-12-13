@@ -86,17 +86,17 @@ public:
         const QString status = index.data(DirectoryStatusRole).toString();
         const auto statusIcon = qvariant_cast<QIcon>(index.data(DirectoryStatusIconRole));
         const int iconWidth = statusIcon.isNull() ? 0 : 20;
-        const int statusWidth = status.isEmpty() && statusIcon.isNull() ? 0
-            : qMin(qMax(0, area.width() / 3), styled.fontMetrics.horizontalAdvance(status) + iconWidth + 6);
-        QRect titleArea = area.adjusted(0, 0, -statusWidth, 0);
+        const int titleWidth = qMin(qMax(0, area.width()), styled.fontMetrics.horizontalAdvance(title));
+        QRect titleArea(area.topLeft(), QSize(titleWidth, area.height()));
         painter->setPen(foreground);
         painter->drawText(titleArea, Qt::AlignTop | Qt::AlignLeft,
-            styled.fontMetrics.elidedText(title, Qt::ElideRight, qMax(0, titleArea.width())));
+            styled.fontMetrics.elidedText(title, Qt::ElideRight, titleWidth));
         QColor secondary = foreground;
         secondary.setAlpha(184);
         painter->setPen(secondary);
-        if (statusWidth > 0) {
-            QRect statusArea = area.adjusted(area.width() - statusWidth + 4, 0, 0, 0);
+        const int statusOffset = titleWidth + 6;
+        if ((!status.isEmpty() || !statusIcon.isNull()) && area.width() > statusOffset) {
+            QRect statusArea = area.adjusted(statusOffset, 0, 0, 0);
             if (iconWidth && statusArea.width() >= iconWidth) {
                 statusIcon.paint(painter, QRect(statusArea.topLeft(), QSize(16, 16)));
                 statusArea.adjust(iconWidth, 0, 0, 0);

@@ -60,9 +60,9 @@ ViewTeamMembersListDialog::~ViewTeamMembersListDialog () = default;
 void ViewTeamMembersListDialog::refreshMembers()
 {
 	FilterListDialogConfig dialogCfg {
-		"Team Members - Mattermost",
-		"Members of team '" + team.display_name + "':",
-		"Filter users by name:",
+		tr("Team Members — %1").arg(team.display_name),
+		QString(),
+		tr("Filter users by name:"),
 		QDialogButtonBox::Close,
 		""
 	};

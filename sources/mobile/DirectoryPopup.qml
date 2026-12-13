@@ -139,35 +139,16 @@ DirectoryPopupBase {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         spacing: 2
-                        RowLayout {
+                        DirectoryTitle {
                             Layout.fillWidth: true
-                            spacing: 4
-                            Label {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                text: String(item.rowData.title || "")
-                                textFormat: Text.PlainText
-                                elide: Text.ElideRight
-                                TapHandler {
-                                    enabled: popup.directory.mode === 2 && !!item.rowData.id
-                                    onTapped: popup.profileRequested(String(item.rowData.id))
-                                }
-                            }
-                            EmojiGlyph {
-                                visible: !!item.rowData.emoji
-                                glyphExtent: 18
-                                presentation: visible ? popup.controller.accountEmojiPresentation(popup.directory.accountId,
-                                    String(item.rowData.emoji), popup.controller.emojiRevision) : ({})
-                            }
-                            Label {
-                                visible: !!item.rowData.statusText
-                                Layout.maximumWidth: item.width * 0.30
-                                Layout.minimumWidth: 0
-                                text: String(item.rowData.statusText || "")
-                                textFormat: Text.PlainText
-                                elide: Text.ElideRight
-                                color: MobileTheme.secondaryText
-                            }
+                            Layout.minimumWidth: 0
+                            name: String(item.rowData.title || "")
+                            statusText: String(item.rowData.statusText || "")
+                            hasEmoji: !!item.rowData.emoji
+                            statusEmoji: hasEmoji ? popup.controller.accountEmojiPresentation(popup.directory.accountId,
+                                String(item.rowData.emoji), popup.controller.emojiRevision) : ({})
+                            profileClickable: popup.directory.mode === 2 && !!item.rowData.id
+                            onProfileRequested: popup.profileRequested(String(item.rowData.id))
                         }
                         RowLayout {
                             Layout.fillWidth: true

@@ -137,16 +137,19 @@ public:
         body->addLayout(title);
         name_ = new QLabel(this);
         name_->setTextFormat(Qt::PlainText);
-        name_->setMinimumWidth(0);
-        name_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-        title->addWidget(name_, 2);
+        name_->setObjectName(QStringLiteral("memberName"));
+        name_->setMinimumWidth(1);
+        name_->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
+        title->addWidget(name_);
 
         customStatus_ = new QLabel(this);
         customStatus_->setObjectName(QStringLiteral("memberCustomStatus"));
         customStatus_->setTextFormat(Qt::RichText);
         customStatus_->setMinimumWidth(0);
         customStatus_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        customStatus_->setVisible(false);
         title->addWidget(customStatus_, 1);
+        title->addStretch();
 
         auto* actions = new QHBoxLayout;
         actions->setSpacing(8);
@@ -213,6 +216,7 @@ protected:
         if (event && (event->type() == QEvent::PaletteChange
                       || event->type() == QEvent::ApplicationPaletteChange
                       || event->type() == QEvent::StyleChange)) {
+            customStatus_->setMaximumWidth(customStatus_->sizeHint().width());
             updateAvatar();
         }
     }
@@ -241,6 +245,7 @@ private:
         name_->setToolTip(name_->text());
         customStatus_->clear();
         customStatus_->setToolTip({});
+        customStatus_->hide();
         if (!user_) return;
         const auto& custom = user_->props.customStatus;
         if (UserCustomStatus::isExpired(*user_)) return;
@@ -257,6 +262,8 @@ private:
         customStatus_->setText(icon + (icon.isEmpty() || custom.text.isEmpty() ? QString() : QStringLiteral(" "))
                                + custom.text.toHtmlEscaped());
         customStatus_->setToolTip(custom.text);
+        customStatus_->setMaximumWidth(customStatus_->sizeHint().width());
+        customStatus_->setVisible(!customStatus_->text().isEmpty());
     }
 
     void updateAvatar()
@@ -349,9 +356,9 @@ ViewChannelMembersListDialog::~ViewChannelMembersListDialog()
 void ViewChannelMembersListDialog::setupVirtualList()
 {
     FilterListDialogConfig dialogCfg {
-        QStringLiteral("Channel Members - Mattermost"),
-        QStringLiteral("Members of channel '") + channel.display_name + QStringLiteral("':"),
-        QStringLiteral("Filter users by name:"),
+        tr("Channel Members — %1").arg(channel.display_name),
+        QString(),
+        tr("Filter users by name:"),
         {QDialogButtonBox::Close},
         QString(),
     };

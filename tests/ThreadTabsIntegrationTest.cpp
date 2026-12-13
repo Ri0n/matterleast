@@ -22,7 +22,7 @@
 #include <QScrollBar>
 #include <QScopedPointer>
 #include <QTabBar>
-#include <QTableWidget>
+#include <QListWidget>
 #include <QToolButton>
 #include <QStackedWidget>
 #include <QTcpServer>
@@ -3819,18 +3819,18 @@ private slots:
         QVERIFY(!findRow(dm->id));
         QPointer<UserSearchDialog> picker(UserSearchDialog::showConversationPicker(account, &window));
         QVERIFY(picker);
-        auto* table = picker->findChild<QTableWidget*>("tableWidget");
+        auto* list = picker->findChild<QListWidget*>("listWidget");
         auto* open = picker->findChild<QPushButton*>("openConversationButton");
-        QVERIFY(table && open);
+        QVERIFY(list && open);
         int dmRow = -1;
-        for (int row = 0; row < table->rowCount(); ++row)
-            if (auto* item = table->item(row, 0); item
+        for (int row = 0; row < list->count(); ++row)
+            if (auto* item = list->item(row); item
                 && item->data(Qt::UserRole + 1).toString() == dm->id) {
                 dmRow = row;
                 break;
             }
         QVERIFY(dmRow >= 0);
-        table->selectRow(dmRow);
+        list->setCurrentRow(dmRow);
         QVERIFY(open->isVisible() && open->isEnabled());
         QTest::mouseClick(open, Qt::LeftButton);
         QTRY_VERIFY(tree->getCurrentPage()

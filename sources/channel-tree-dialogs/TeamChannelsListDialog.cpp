@@ -249,8 +249,8 @@ TeamChannelsListDialog* TeamChannelsListDialog::showForTeam(Account& account,
     auto* backend = account.backend();
     if (!backend || account.storage()->getTeamById(team.id) != &team) return nullptr;
     FilterListDialogConfig dialogCfg {
-        tr("Public Channels - Mattermost"),
-        tr("Public Channels in team '%1':").arg(team.display_name),
+        tr("Public Channels — %1").arg(team.display_name),
+        QString(),
         tr("Filter channels by name:"),
         QDialogButtonBox::Close,
         QString()

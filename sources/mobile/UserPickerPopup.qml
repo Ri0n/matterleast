@@ -119,30 +119,14 @@ DirectoryPopupBase {
                         highlighted: !!row.modelData.selected
                         contentItem: ColumnLayout {
                             spacing: 0
-                            RowLayout {
+                            DirectoryTitle {
                                 Layout.fillWidth: true
-                                Label {
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    text: String(row.modelData.label || "")
-                                    textFormat: Text.PlainText
-                                    elide: Text.ElideRight
-                                }
-                                EmojiGlyph {
-                                    visible: !!row.modelData.emoji
-                                    glyphExtent: 18
-                                    presentation: visible ? popup.controller.accountEmojiPresentation(popup.picker.accountId,
-                                        String(row.modelData.emoji), popup.controller.emojiRevision) : ({})
-                                }
-                                Label {
-                                    visible: !!row.modelData.statusText
-                                    Layout.maximumWidth: row.width * 0.30
-                                    Layout.minimumWidth: 0
-                                    text: String(row.modelData.statusText || "")
-                                    textFormat: Text.PlainText
-                                    elide: Text.ElideRight
-                                    color: MobileTheme.secondaryText
-                                }
+                                Layout.minimumWidth: 0
+                                name: String(row.modelData.label || "")
+                                statusText: String(row.modelData.statusText || "")
+                                hasEmoji: !!row.modelData.emoji
+                                statusEmoji: hasEmoji ? popup.controller.accountEmojiPresentation(popup.picker.accountId,
+                                    String(row.modelData.emoji), popup.controller.emojiRevision) : ({})
                             }
                             RowLayout {
                                 Layout.fillWidth: true
