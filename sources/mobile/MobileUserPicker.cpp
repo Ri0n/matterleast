@@ -7,12 +7,14 @@
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendTeam.h"
 #include "backend/types/BackendUser.h"
+#include "backend/types/UserCustomStatus.h"
 #include <QScopedValueRollback>
 #include <QTimer>
 
 namespace Mattermost {
 MobileUserPicker::MobileUserPicker(QObject* parent) : QObject(parent) {}
 MobileUserPicker::~MobileUserPicker() = default;
+QString MobileUserPicker::accountId() const { return _owner ? _owner->id() : QString(); }
 bool MobileUserPicker::active() const { return _source && _source->active() && _owner && _session; }
 
 QVariantList MobileUserPicker::selected() const
@@ -122,6 +124,8 @@ void MobileUserPicker::rebuild()
         if (open) _openable.insert(candidate.conversationId);
         rows.append(QVariantMap{{"id", user->id}, {"label", user->getDisplayName()},
             {"detail", QStringLiteral("@") + user->username}, {"group", false},
+            {"presence", user->status}, {"emoji", UserCustomStatus::name(*user)},
+            {"statusText", UserCustomStatus::text(*user)},
             {"selected", _selected.contains(user->id)}, {"disabled", disabled},
             {"conversation", candidate.conversationId}, {"open", open}});
     }

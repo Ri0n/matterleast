@@ -375,6 +375,7 @@ ApplicationWindow {
     UserGroupsPopup {
         id: userGroupsPopup
         parent: Overlay.overlay
+        keyboardTop: window.keyboardTop
         controller: window.controller
     }
     JoinTeamPopup {
@@ -469,6 +470,7 @@ ApplicationWindow {
     DirectoryPopup {
         id: directoryPopup
         parent: Overlay.overlay
+        keyboardTop: window.keyboardTop
         controller: window.controller
         onProfileRequested: function(userId) {
             const owner = String(window.controller.directory.accountId)
@@ -487,6 +489,7 @@ ApplicationWindow {
     UserPickerPopup {
         id: userPickerPopup
         parent: Overlay.overlay
+        keyboardTop: window.keyboardTop
         controller: window.controller
     }
     CallPopup {

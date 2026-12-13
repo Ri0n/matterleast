@@ -9,6 +9,7 @@
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendTeam.h"
 #include "backend/types/BackendUser.h"
+#include "backend/types/UserCustomStatus.h"
 #include <QTimer>
 
 namespace Mattermost {
@@ -196,6 +197,7 @@ QVariantMap MobileDirectoryModel::payload(int index) const
         }
         return {{"id", user->id}, {"title", user->getDisplayName()},
             {"detail", QStringLiteral("@") + user->username}, {"presence", user->status},
+            {"emoji", UserCustomStatus::name(*user)}, {"statusText", UserCustomStatus::text(*user)},
             {"role", label}, {"admin", role.admin}, {"editable", role.editable},
             {"pending", role.pending}};
     }

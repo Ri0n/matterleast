@@ -19,6 +19,7 @@ class MobileUserPicker final : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(bool active READ active NOTIFY changed)
+    Q_PROPERTY(QString accountId READ accountId NOTIFY changed)
     Q_PROPERTY(bool inviting READ inviting NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QVariantList rows READ rows NOTIFY changed)
@@ -28,6 +29,7 @@ public:
     explicit MobileUserPicker(QObject* parent = nullptr);
     ~MobileUserPicker() override;
     bool active() const;
+    QString accountId() const;
     bool inviting() const { return !_channel.isNull(); }
     bool busy() const { return _busy; }
     QVariantList rows() const { return _rows; }

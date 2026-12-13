@@ -4,9 +4,8 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
-Popup {
+DirectoryPopupBase {
     id: popup
-    popupType: Popup.Item
     objectName: "directoryPopup"
     property BackLayer backLayer: BackLayer {
         surface: popup
@@ -18,11 +17,8 @@ Popup {
     }
     required property var controller
     readonly property var directory: controller.directory
-    anchors.centerIn: parent
-    width: Math.min(parent.width - 16, 560)
-    height: Math.min(parent.height - 32, 620)
-    modal: true
-    focus: true
+    preferredWidth: 560
+    preferredHeight: 620
     padding: 10
     property var teams: []
     property var pendingCreation: null
@@ -103,14 +99,6 @@ Popup {
             color: MobileTheme.secondaryText
             wrapMode: Text.WordWrap
         }
-        TextField {
-            id: search
-            Layout.fillWidth: true
-
-            enabled: popup.directory.mode !== 0 && !popup.directory.mutating
-            placeholderText: qsTr("Search")
-            onTextEdited: popup.directory.search(text)
-        }
         Label {
             Layout.fillWidth: true
             visible: text.length > 0
@@ -124,6 +112,7 @@ Popup {
 
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumHeight: 0
             listModel: popup.directory
             rowDelegate: Item {
                 id: item
@@ -137,52 +126,124 @@ Popup {
                     anchors.fill: parent
                     anchors.margins: 6
                     spacing: 8
+                    DirectoryAvatar {
+                        controller: popup.controller
+                        accountId: popup.directory.accountId
+                        userId: popup.directory.mode === 2 ? String(item.rowData.id || "") : ""
+                        label: String(item.rowData.title || "")
+                        presence: String(item.rowData.presence || "")
+                    }
                     ColumnLayout {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         spacing: 2
-                        TapHandler {
-                            enabled: popup.directory.mode === 2 && !!item.rowData.id
-                            gesturePolicy: TapHandler.DragThreshold
-                            onTapped: popup.profileRequested(String(item.rowData.id))
-                        }
-                        Label {
+                        RowLayout {
                             Layout.fillWidth: true
-                            text: String(item.rowData.title || "")
-                            textFormat: Text.PlainText
-                            elide: Text.ElideRight
-                            font.bold: true
+                            spacing: 4
+                            Label {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: String(item.rowData.title || "")
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                TapHandler {
+                                    enabled: popup.directory.mode === 2 && !!item.rowData.id
+                                    onTapped: popup.profileRequested(String(item.rowData.id))
+                                }
+                            }
+                            EmojiGlyph {
+                                visible: !!item.rowData.emoji
+                                glyphExtent: 18
+                                presentation: visible ? popup.controller.accountEmojiPresentation(popup.directory.accountId,
+                                    String(item.rowData.emoji), popup.controller.emojiRevision) : ({})
+                            }
+                            Label {
+                                visible: !!item.rowData.statusText
+                                Layout.maximumWidth: item.width * 0.30
+                                Layout.minimumWidth: 0
+                                text: String(item.rowData.statusText || "")
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                color: MobileTheme.secondaryText
+                            }
                         }
-                        Label {
+                        RowLayout {
                             Layout.fillWidth: true
-                            text: String(item.rowData.detail || "")
-                            textFormat: Text.PlainText
-                            elide: Text.ElideRight
-                            color: MobileTheme.secondaryText
+                            spacing: 6
+                            Label {
+                                visible: popup.directory.mode === 1
+                                text: item.rowData.count >= 0 ? qsTr("%1 members").arg(item.rowData.count) : ""
+                                font.pixelSize: 12
+                                color: MobileTheme.secondaryText
+                            }
+                            Label {
+                                visible: popup.directory.mode === 2 && !item.rowData.editable
+                                text: String(item.rowData.role || "")
+                                font.pixelSize: 13
+                                color: MobileTheme.secondaryText
+                            }
+                            DirectoryInlineAction {
+                                visible: popup.directory.mode === 1
+                                text: item.rowData.joined ? qsTr("Open") : qsTr("Join")
+                                enabled: !popup.directory.mutating
+                                onClicked: popup.directory.activate(item.rowKey, String(item.rowData.id))
+                            }
+                            DirectoryInlineAction {
+                                visible: popup.directory.mode === 2 && !!item.rowData.editable
+                                enabled: !item.rowData.pending
+                                text: String(item.rowData.role || "") + " ⌄"
+                                onClicked: roleMenu.open()
+                                Menu {
+                                    id: roleMenu
+                                    MenuItem {
+                                        text: qsTr("Member")
+                                        checkable: true
+                                        checked: !item.rowData.admin
+                                        onTriggered: popup.directory.setAdmin(item.rowKey, String(item.rowData.id), false)
+                                    }
+                                    MenuItem {
+                                        text: qsTr("Channel admin")
+                                        checkable: true
+                                        checked: !!item.rowData.admin
+                                        onTriggered: popup.directory.setAdmin(item.rowKey, String(item.rowData.id), true)
+                                    }
+                                }
+                            }
+                            DirectoryInlineAction {
+                                visible: popup.directory.mode === 2
+                                text: qsTr("Profile")
+                                onClicked: popup.profileRequested(String(item.rowData.id))
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                visible: popup.directory.mode === 1 && !!item.rowData.detail
+                                text: String(item.rowData.detail || "")
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                color: MobileTheme.secondaryText
+                                font.pixelSize: 12
+                            }
+                            Item { Layout.fillWidth: true; visible: popup.directory.mode === 2 }
                         }
-                        Label {
-                            Layout.fillWidth: true
-                            text: popup.directory.mode === 1
-                                  ? (item.rowData.count >= 0 ? qsTr("%1 members").arg(item.rowData.count) : "")
-                                  : String(item.rowData.role || "")
-                            color: MobileTheme.secondaryText
-                            font.pixelSize: 12
-                        }
-                    }
-                    Button {
-                        visible: popup.directory.mode === 1
-                        text: item.rowData.joined ? qsTr("Open") : qsTr("Join")
-                        enabled: !popup.directory.mutating
-                        onClicked: popup.directory.activate(item.rowKey, String(item.rowData.id))
-                    }
-                    Button {
-                        visible: popup.directory.mode === 2 && !!item.rowData.editable
-                        enabled: !item.rowData.pending
-                        text: item.rowData.admin ? qsTr("Make member") : qsTr("Make admin")
-                        onClicked: popup.directory.setAdmin(item.rowKey, String(item.rowData.id), !item.rowData.admin)
                     }
                 }
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    width: parent.width
+                    height: 1
+                    color: MobileTheme.divider
+                }
             }
+        }
+        TextField {
+            id: search
+            objectName: "directoryBottomFilter"
+            Layout.fillWidth: true
+
+            enabled: popup.directory.mode !== 0 && !popup.directory.mutating
+            placeholderText: qsTr("Search")
+            onTextEdited: popup.directory.search(text)
         }
         RowLayout {
             Layout.fillWidth: true

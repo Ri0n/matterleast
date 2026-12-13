@@ -3689,9 +3689,14 @@ int MobileController::defaultEmojiGender() const
 
 QVariantMap MobileController::emojiPresentation(const QString& name, quint64 revision)
 {
+    return accountEmojiPresentation(accountId(), name, revision);
+}
+
+QVariantMap MobileController::accountEmojiPresentation(const QString& account, const QString& name, quint64 revision)
+{
     Q_UNUSED(revision);
-    if (_account) {
-        if (const auto emoji = _account->emojiRegistry().resolveByName(name)) {
+    if (auto* owner = _sidebar.account(account)) {
+        if (const auto emoji = owner->emojiRegistry().resolveByName(name)) {
             auto presentation = quickEmojiPresentation(*emoji);
             // Aliases may share a glyph but the requested wire name is exact.
             presentation.insert(QStringLiteral("name"), name);

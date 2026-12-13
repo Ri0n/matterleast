@@ -35,7 +35,6 @@
 
 #include <QVBoxLayout>
 #include <QEvent>
-#include <QDateTime>
 #include <QFont>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -51,6 +50,7 @@
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendChannelMember.h"
 #include "backend/types/BackendUser.h"
+#include "backend/types/UserCustomStatus.h"
 #include "ui/AvatarUtils.h"
 #include "ui/EmojiPresentation.h"
 #include "ui_FilterListDialog.h"
@@ -226,8 +226,7 @@ private:
         customStatus_->setToolTip({});
         if (!user_) return;
         const auto& custom = user_->props.customStatus;
-        const auto expiry = QDateTime::fromString(custom.expiresAt, Qt::ISODateWithMs);
-        if (expiry.isValid() && expiry <= QDateTime::currentDateTimeUtc()) return;
+        if (UserCustomStatus::isExpired(*user_)) return;
         QString icon;
         if (!custom.emoji.isEmpty() && account_) {
             const auto emoji = account_->emojiRegistry().resolveByName(custom.emoji);

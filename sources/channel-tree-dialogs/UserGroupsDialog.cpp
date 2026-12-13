@@ -11,6 +11,7 @@
 #include <QStyledItemDelegate>
 #include <QPainter>
 #include <QApplication>
+#include <QStyle>
 #include <QVBoxLayout>
 
 #include "UserGroupEditorDialog.h"

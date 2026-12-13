@@ -198,5 +198,6 @@
 
 - [x] Desktop: share virtual row factory and separator; channel members use two-line rows and keyboard-accessible role link; group browser uses a painted list, bottom filter and button box.
 - [ ] Convert conversation/user/team pickers, remove hidden legacy tables, consolidate remaining row geometry and test keyboard selection.
-- [ ] Quick: fixed bottom filters above IME, two-line row actions, avatar/presence and custom status; device acceptance.
+- [x] Quick: common IME-aware directory popup geometry, fixed bottom filters, two-line row actions, account-scoped avatar/presence and custom status rendering.
+- [ ] Quick: live status refresh for resident rows, compact footer/long translations, group editor and device acceptance.
 - [ ] Verify CI and visual acceptance (narrow windows, translations, light/dark, permission and pending states).
