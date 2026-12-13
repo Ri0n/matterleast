@@ -219,3 +219,5 @@
 - [x] Generic horizontal QML toolbar shared by Activity and composer.
 - [x] Add loopback batch acknowledgement/account-isolation/newer-post regression and Quick narrow-toolbar checks.
 - [ ] Verify CI, multi-account real-server bulk read and physical touch scrolling.
+
+- [x] Normalize Activity double-check geometry and enabled/disabled contrast in Widgets and Quick; add raster aspect/DPR and palette-state regression.

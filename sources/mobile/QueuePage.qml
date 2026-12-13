@@ -21,10 +21,12 @@ ColumnLayout {
             width: 44
             height: activityToolbar.height
             enabled: page.controller.unreadQueueCount > 0 && !page.controller.activityMarkReadBusy
-            icon.source: "qrc:/sidebar-icons/receipt-read.svg"
+            icon.source: "qrc:/sidebar-icons/mark-all-read.svg"
             icon.width: 24
             icon.height: 24
-            icon.color: enabled ? MobileTheme.primaryText : MobileTheme.secondaryText
+            icon.color: enabled ? MobileTheme.primaryText
+                : Qt.rgba(MobileTheme.primaryText.r, MobileTheme.primaryText.g,
+                          MobileTheme.primaryText.b, 0.35)
             Accessible.name: qsTr("Mark all as read")
             onClicked: confirmRead.open()
         }

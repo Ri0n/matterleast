@@ -309,7 +309,9 @@ void ThemeIconButton::paintEvent(QPaintEvent* event)
         syncFormattingToolbarButtonGeometry(parentWidget());
     }
 
-    const QPalette currentPalette = qApp ? qApp->palette() : palette();
+    const bool toolbarAction = property(ThemeIconToolbarProperty).toBool();
+    const QPalette currentPalette = toolbarAction ? palette()
+        : (qApp ? qApp->palette() : palette());
 
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, true);
@@ -329,12 +331,23 @@ void ThemeIconButton::paintEvent(QPaintEvent* event)
         return;
     }
 
-    const QPalette::ColorGroup group = isEnabled()
+    const QPalette::ColorGroup group = isEnabled() || toolbarAction
         ? QPalette::Active : QPalette::Disabled;
     QColor color = isChecked() && isEnabled()
         ? currentPalette.color(QPalette::Highlight)
         : currentPalette.color(group, QPalette::ButtonText);
-    if (!underMouse() && !isChecked()) {
+    if (toolbarAction) {
+        // A toolbar action must look enabled even without mouse hover.
+        // Use the same foreground for both states, attenuating only disabled.
+        color.setAlphaF(isEnabled() ? 1.0 : 0.35);
+        if (isEnabled() && (underMouse() || isDown() || hasFocus())) {
+            QColor hover = currentPalette.color(QPalette::Highlight);
+            hover.setAlphaF(isDown() ? 0.26 : 0.14);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(hover);
+            painter.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 4, 4);
+        }
+    } else if (!underMouse() && !isChecked()) {
         color.setAlphaF(color.alphaF() * RestingOpacity);
     }
 
@@ -352,7 +365,7 @@ void ThemeIconButton::paintEvent(QPaintEvent* event)
             || _renderedResource != resource
             || _renderedSize != targetSize
             || _renderedDprMilli != currentDprMilli) {
-            if (formattingIcon) {
+            if (formattingIcon || toolbarAction) {
                 _renderedPixmap = SvgRasterCache::instance().raster(
                     resource, targetSize, currentDpr);
                 tintPixmap(_renderedPixmap, color);
@@ -372,9 +385,14 @@ void ThemeIconButton::paintEvent(QPaintEvent* event)
             const QSizeF logicalSize(
                 _renderedPixmap.width() / dpr,
                 _renderedPixmap.height() / dpr);
-            const QPointF topLeft(
+            QPointF topLeft(
                 (width() - logicalSize.width()) / 2.0,
                 (height() - logicalSize.height()) / 2.0);
+            if (toolbarAction) {
+                // Avoid an additional fractional-device-pixel bitmap shift.
+                topLeft = QPointF(qRound(topLeft.x() * dpr) / dpr,
+                                  qRound(topLeft.y() * dpr) / dpr);
+            }
             painter.drawPixmap(topLeft, _renderedPixmap);
         }
         return;

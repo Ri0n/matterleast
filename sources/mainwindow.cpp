@@ -692,7 +692,8 @@ void MainWindow::setupChannelTabs()
     _unreadMutedCheck->setToolTip(tr("Include muted channels"));
     auto* markActivityRead = new ThemeIconButton(unreadFilterRow);
     markActivityRead->setObjectName(QStringLiteral("markActivityReadButton"));
-    markActivityRead->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/receipt-read"));
+    markActivityRead->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/mark-all-read"));
+    markActivityRead->setProperty(ThemeIconToolbarProperty, true);
     markActivityRead->setFixedSize(28, 28);
     markActivityRead->setIconSize(QSize(20, 20));
     markActivityRead->setToolTip(tr("Mark all as read"));
