@@ -90,6 +90,7 @@
 #include "options/MLOptions.h"
 #include "post-collection/PostCollectionView.h"
 #include "ui/IconUtils.h"
+#include "ui/ThemeIconWidgets.h"
 #include "ui/EmojiPresentation.h"
 #include "reactions/ReactionUsageTracker.h"
 #include "ui/TeamSelectorLabel.h"
@@ -689,6 +690,15 @@ void MainWindow::setupChannelTabs()
     _unreadMutedCheck = new QCheckBox(tr("Muted"), unreadFilterRow);
     _unreadMutedCheck->setObjectName(QStringLiteral("unreadMutedFilter"));
     _unreadMutedCheck->setToolTip(tr("Include muted channels"));
+    auto* markActivityRead = new ThemeIconButton(unreadFilterRow);
+    markActivityRead->setObjectName(QStringLiteral("markActivityReadButton"));
+    markActivityRead->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/receipt-read"));
+    markActivityRead->setFixedSize(28, 28);
+    markActivityRead->setIconSize(QSize(20, 20));
+    markActivityRead->setToolTip(tr("Mark all as read"));
+    markActivityRead->setAccessibleName(tr("Mark all as read"));
+    markActivityRead->setEnabled(false);
+    unreadFilterLayout->addWidget(markActivityRead);
     unreadFilterLayout->addWidget(_unreadFollowingCheck);
     unreadFilterLayout->addWidget(_unreadChannelsCheck);
     unreadFilterLayout->addWidget(_unreadMutedCheck);
@@ -706,6 +716,27 @@ void MainWindow::setupChannelTabs()
     recentChannels = new ChannelQuickList(_unreadPage);
     recentChannels->setObjectName(QStringLiteral("unreadSidebarList"));
     unreadLayout->addWidget(recentChannels, 1);
+    connect(recentChannels, &ChannelQuickList::unreadCountChanged, markActivityRead,
+            [markActivityRead](uint32_t count) {
+        markActivityRead->setEnabled(count > 0 && !markActivityRead->property(ThemeIconBusyProperty).toBool());
+    });
+    connect(markActivityRead, &QPushButton::clicked, this, [this, markActivityRead] {
+        if (QMessageBox::question(this, tr("Mark all as read"),
+                tr("Mark all unread entries in Activity for this View as read?"),
+                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
+            return;
+        markActivityRead->setEnabled(false);
+        markActivityRead->setProperty(ThemeIconBusyProperty, true);
+        recentChannels->markAllRead([guard = QPointer<MainWindow>(this),
+                                     button = QPointer<ThemeIconButton>(markActivityRead)](bool success) {
+            if (!guard || !button) return;
+            button->setProperty(ThemeIconBusyProperty, false);
+            button->setEnabled(guard->recentChannels->unreadCount() > 0);
+            if (!success)
+                QMessageBox::warning(guard.data(), guard->tr("Mark all as read"),
+                                      guard->tr("Some Activity entries could not be marked as read."));
+        });
+    });
     const auto applyUnreadFilters = [this] {
         recentChannels->setUnreadFilters({
             _unreadFollowingCheck->isChecked(),
