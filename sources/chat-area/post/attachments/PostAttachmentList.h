@@ -51,6 +51,7 @@ public:
     bool imagePreviewsVisible() const { return _imagePreviewsVisible; }
     bool filesInitialized() const { return _filesInitialized; }
     void updateDimensions ();
+    int bubbleWidthHint(int availableWidth) const;
     void setUploadLabels(const QHash<QString, QString>& labels);
 
 signals:

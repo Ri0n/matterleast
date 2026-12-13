@@ -25,10 +25,31 @@
 #include <algorithm>
 
 #include <QMouseEvent>
+#include <QStyledItemDelegate>
 
 #include "PostAttachmentListWidget.h"
 
 namespace Mattermost {
+namespace {
+
+// Attachment rows are geometry slots for real child widgets, not visual
+// items. In particular the platform style must not paint a hover background
+// across the empty space beside a narrow image.
+class AttachmentSlotDelegate final : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void paint(QPainter*, const QStyleOptionViewItem&, const QModelIndex&) const override {}
+};
+
+} // namespace
+
+PostAttachmentListWidget::PostAttachmentListWidget(QWidget* parent)
+    : QListWidget(parent)
+{
+    setItemDelegate(new AttachmentSlotDelegate(this));
+    setSelectionMode(QAbstractItemView::NoSelection);
+}
 
 QSize PostAttachmentListWidget::sizeHint () const
 {

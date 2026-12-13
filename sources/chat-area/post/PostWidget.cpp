@@ -1214,13 +1214,24 @@ void PostWidget::updateBubbleWidth()
         rebuildPostRow(trailing);
     const int limit = std::max(1, std::min({available, maximum,
                                            width() * 85 / 100}));
-    int natural = std::max(messageContent->bubbleWidthHint(std::max(1, maximum - horizontalPadding)) + horizontalPadding,
-                           ui->verticalLayout->sizeHint().width());
+    int natural = messageContent->bubbleWidthHint(std::max(1, maximum - horizontalPadding));
+    // Measure children independently of the attachment list's current
+    // viewport. Its cached item widths describe the previous layout and
+    // would otherwise prevent shrinking (or growing again after a resize).
+    for (int i = 0; i < ui->verticalLayout->count(); ++i) {
+        const auto* item = ui->verticalLayout->itemAt(i);
+        if (!item || item->isEmpty() || (attachments && item->widget() == attachments.get()))
+            continue;
+        natural = std::max(natural, item->sizeHint().width());
+    }
+    if (attachments && !attachments->isHidden())
+        natural = std::max(natural, attachments->bubbleWidthHint(std::max(1, limit - horizontalPadding)));
+    natural += horizontalPadding;
     // Rich cards are not ordinary prose. Give them the full font-relative
     // reading width, including bot cards installed outside messageContent.
     const auto props = post.props.toObject();
     const auto blocks = props.value(QStringLiteral("mm_blocks"));
-    if (attachments || quotedReplyPreview || !permalinkPreviews.empty()
+    if (quotedReplyPreview || !permalinkPreviews.empty()
         || poll || callActions_ || ktalkMeeting_
         || !props.value(QStringLiteral("attachments")).toArray().isEmpty()
         || !blocks.toArray().isEmpty() || !blocks.toObject().isEmpty())

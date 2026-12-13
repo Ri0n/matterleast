@@ -58,7 +58,7 @@ public:
 
     void addImage(AttachedImageFile* image) { images.append(image); }
 
-    QSize reflow(int availableWidth)
+    ImageGridLayout::Result geometryForWidth(int availableWidth) const
     {
         ImageGridLayout::Options options;
         options.maxWidth = std::min(availableWidth, std::max(1,
@@ -70,7 +70,12 @@ public:
         QVector<QSize> sizes;
         sizes.reserve(images.size());
         for (auto* image : images) sizes.append(image->previewAspectSize());
-        const auto geometry = ImageGridLayout::calculate(sizes, options);
+        return ImageGridLayout::calculate(sizes, options);
+    }
+
+    QSize reflow(int availableWidth)
+    {
+        const auto geometry = geometryForWidth(availableWidth);
         for (int i = 0; i < images.size(); ++i) {
             images[i]->setTileSize(geometry.items[i].size());
             images[i]->move(geometry.items[i].topLeft());
@@ -476,6 +481,25 @@ void PostAttachmentList::refreshItemSizeHints()
         // PostWidget; it must observe the newly expanded player row.
         ui->listWidget->doItemsLayout();
     }
+}
+
+int PostAttachmentList::bubbleWidthHint(int availableWidth) const
+{
+    const int gutter = 2 * (ui->listWidget->spacing() + ui->listWidget->frameWidth());
+    const int contentWidth = std::max(1, availableWidth - gutter);
+    int natural = 0;
+    for (int i = 0; i < ui->listWidget->count(); ++i) {
+        const auto* item = ui->listWidget->item(i);
+        if (!item || item->isHidden()) continue;
+        const auto* widget = ui->listWidget->itemWidget(item);
+        if (const auto* image = qobject_cast<const AttachedImageFile*>(widget))
+            natural = std::max(natural, image->previewWidthHint(contentWidth));
+        else if (const auto* grid = dynamic_cast<const ImageAttachmentGrid*>(widget))
+            natural = std::max(natural, grid->geometryForWidth(contentWidth).size.width());
+        else
+            return availableWidth; // Wrapping file cards and players need the reading width.
+    }
+    return natural > 0 ? std::min(availableWidth, natural + gutter) : 0;
 }
 
 void PostAttachmentList::updateDimensions()

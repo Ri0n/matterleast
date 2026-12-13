@@ -412,6 +412,31 @@ void AttachedImageFile::setAvailableWidth(int width)
     }
 }
 
+QSize AttachedImageFile::previewFitSize(int width) const
+{
+    const int maxWidth = std::max(1,
+        MLOptions::instance()->optionObject<int>(
+            DOWNLOAD_IMAGE_MAX_WIDTH, DOWNLOAD_IMAGE_MAX_WIDTH_DEFAULT)->value().toInt());
+    const int maxHeight = std::max(1,
+        MLOptions::instance()->optionObject<int>(
+            DOWNLOAD_IMAGE_MAX_HEIGHT, DOWNLOAD_IMAGE_MAX_HEIGHT_DEFAULT)->value().toInt());
+    return QSize(std::min(maxWidth, std::max(1, width)), maxHeight);
+}
+
+int AttachedImageFile::previewWidthHint(int width) const
+{
+    if (sourcePixmap.isNull()) {
+        // Same bounded placeholder width as showPreviewFallback(). A decoded
+        // image later supplies its actual intrinsic geometry.
+        const int maxWidth = std::max(120, previewFitSize(QWIDGETSIZE_MAX).width());
+        return std::min({std::max(1, width), maxWidth, 360});
+    }
+    const auto fit = previewFitSize(width);
+    const auto size = sourcePixmap.size();
+    return fit.width() < size.width() || fit.height() < size.height()
+        ? size.scaled(fit, Qt::KeepAspectRatio).width() : size.width();
+}
+
 void AttachedImageFile::updatePreviewPixmap(bool notify)
 {
     if (tileSize.isValid()) {
@@ -422,24 +447,10 @@ void AttachedImageFile::updatePreviewPixmap(bool notify)
         return;
     }
 
-    const int maxWidth = std::max(
-        1,
-        MLOptions::instance()
-            ->optionObject<int>(
-                DOWNLOAD_IMAGE_MAX_WIDTH, DOWNLOAD_IMAGE_MAX_WIDTH_DEFAULT)
-            ->value().toInt());
-    const int maxHeight = std::max(
-        1,
-        MLOptions::instance()
-            ->optionObject<int>(
-                DOWNLOAD_IMAGE_MAX_HEIGHT, DOWNLOAD_IMAGE_MAX_HEIGHT_DEFAULT)
-            ->value().toInt());
-
     QPixmap pixmap = sourcePixmap;
-    const int fitWidth = std::min(maxWidth, availableWidth);
-    if (pixmap.width() > fitWidth || pixmap.height() > maxHeight) {
-        pixmap = pixmap.scaled(
-            QSize(fitWidth, maxHeight), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    const auto fit = previewFitSize(availableWidth);
+    if (pixmap.width() > fit.width() || pixmap.height() > fit.height()) {
+        pixmap = pixmap.scaled(fit, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     }
 
     pixmap = roundedPixmap(pixmap, 5.0);

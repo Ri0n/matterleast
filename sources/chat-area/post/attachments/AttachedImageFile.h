@@ -43,6 +43,7 @@ public:
     const QString& imageFileId() const { return fileId; }
     QImage displayedImage() const;
     QSize previewAspectSize() const;
+    int previewWidthHint(int availableWidth) const;
     void setTileSize(const QSize& size);
     void setAvailableWidth(int width);
     void saveImageAs();
@@ -63,6 +64,7 @@ private:
     void showPreviewFallback(bool notify = true);
     void updatePreviewPixmap(bool notify = true);
     void updateTilePreview();
+    QSize previewFitSize(int width) const;
 signals:
 	void dimensionsChanged ();
 

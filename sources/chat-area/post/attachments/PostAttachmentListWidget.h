@@ -30,7 +30,7 @@ namespace Mattermost {
 
 class PostAttachmentListWidget: public QListWidget {
 public:
-	using QListWidget::QListWidget;
+	explicit PostAttachmentListWidget(QWidget* parent = nullptr);
 	QSize sizeHint () const	override;
 
 protected:
