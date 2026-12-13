@@ -103,6 +103,19 @@ public:
                                     const QString& loginName);
     bool selectAccount(const QString& accountId);
 
+    // Staged editor operations; temporary incomplete memberships are allowed
+    // until validateEdit() succeeds. These methods do not touch live sessions.
+    QString addProfile(const QString& name, const QString& initialAccountId);
+    QString addView(const QString& profileId, const QString& name);
+    bool removeProfile(const QString& profileId);
+    bool removeView(const QString& viewId);
+    bool setProfileMember(const QString& profileId, const QString& accountId, bool included);
+    bool setViewMember(const QString& viewId, const QString& accountId, bool included, int position = -1);
+    bool moveProfile(const QString& profileId, int offset);
+    bool moveView(const QString& viewId, int offset);
+    bool moveViewMember(const QString& viewId, const QString& accountId, int offset);
+    bool validateEdit(QString* error = nullptr) const;
+
     // Version 2 adds non-secret remote identity; version 1 remains readable.
     // Tokens and passwords never enter the layout.
     QByteArray toJson() const;

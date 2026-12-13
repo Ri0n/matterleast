@@ -41,6 +41,36 @@ class WorkspaceLayoutTest : public QObject
     Q_OBJECT
 
 private slots:
+    void stagedTopologyEditing()
+    {
+        const auto original = sampleLayout();
+        auto draft = original;
+        QVERIFY(draft.setProfileMember("sim", "s2", false));
+        QCOMPARE(draft.views[0].accountIds, QStringList({"s1"}));
+        QCOMPARE(original.views[0].accountIds.size(), 2);
+        QVERIFY(!draft.setViewMember("merged", "s2", true));
+        QVERIFY(draft.setProfileMember("sim", "s2", true));
+        QVERIFY(draft.setViewMember("merged", "s2", true));
+        QVERIFY(draft.moveViewMember("merged", "s2", -1));
+        QCOMPARE(draft.views[0].accountIds, QStringList({"s2", "s1"}));
+        const auto profile = draft.addProfile("Other", "s1");
+        QVERIFY(!profile.isEmpty());
+        const auto view = draft.addView(profile, "Another");
+        QVERIFY(!view.isEmpty());
+        QVERIFY(draft.moveProfile(profile, -1));
+        QVERIFY(draft.moveView(view, -1));
+        QVERIFY(draft.validateEdit());
+        QVERIFY(draft.selectView(view));
+        QVERIFY(draft.removeView(view));
+        QVERIFY(draft.activeViewId != view);
+        QVERIFY(draft.removeProfile(profile));
+        QVERIFY(draft.validateEdit());
+        QVERIFY(draft.setProfileMember("sim", "s3", false));
+        QVERIFY(!draft.validateEdit());
+        QVERIFY(draft.setViewMember("s3view", "s1", true));
+        QVERIFY(draft.validateEdit());
+    }
+
     void savedSearchesRoundTripAndIsolation()
     {
         auto layout = sampleLayout();

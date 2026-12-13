@@ -2596,6 +2596,32 @@ ListModel {
                 app.exit(1);
                 return;
             }
+            // Profile editing is a staged, full-screen Servers action.
+            auto* layoutButton = window->findChild<QQuickItem*>(QStringLiteral("serversEditLayout"));
+            auto* layoutPage = window->findChild<QQuickItem*>(QStringLiteral("workspaceLayoutPage"));
+            auto* layoutName = layoutPage ? layoutPage->findChild<QQuickItem*>(QStringLiteral("workspaceProfileName")) : nullptr;
+            auto* layoutSave = layoutPage ? layoutPage->findChild<QQuickItem*>(QStringLiteral("workspaceLayoutSave")) : nullptr;
+            const auto beforeLayout = runtime.accounts().layout().toJson();
+            if (!layoutButton || !layoutButton->isVisible() || !layoutPage || !layoutName || !layoutSave
+                || !QMetaObject::invokeMethod(layoutButton, "clicked")
+                || !waitFor([&] { return layoutPage->isVisible() && layoutSave->isVisible(); })
+                || qAbs(layoutPage->height() - navigationStack->height()) > 1
+                || !layoutName->setProperty("text", QStringLiteral("   "))
+                || !QMetaObject::invokeMethod(layoutSave, "clicked")
+                || !layoutPage->isVisible() || layoutPage->property("error").toString().isEmpty()
+                || runtime.accounts().layout().toJson() != beforeLayout
+                || !pressBack()
+                || !waitFor([&] { return !layoutPage->isVisible(); })
+                || runtime.accounts().layout().toJson() != beforeLayout
+                || !QMetaObject::invokeMethod(layoutButton, "clicked")
+                || !waitFor([&] { return layoutPage->isVisible(); })
+                || layoutName->property("text").toString().trimmed().isEmpty()
+                || !QMetaObject::invokeMethod(layoutSave, "clicked")
+                || !waitFor([&] { return !layoutPage->isVisible(); })) {
+                qWarning("Server layout smoke: entry, validation, cancel or save failed");
+                app.exit(1);
+                return;
+            }
             // Root login with existing accounts must return to Servers.
             window->setProperty("showLogin", true);
             if (!window->property("loginVisible").toBool() || !pressBack()

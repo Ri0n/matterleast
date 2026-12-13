@@ -34,7 +34,6 @@
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QTreeView>
-#include <QUuid>
 #include <QVBoxLayout>
 
 #include "backend/AccountManager.h"
@@ -44,11 +43,6 @@
 
 namespace Mattermost {
 namespace {
-
-QString generatedId()
-{
-    return QUuid::createUuid().toString(QUuid::WithoutBraces);
-}
 
 // Keep the QtCore model independent of the Widgets presentation. Its
 // ConnectionStateRole also lets a future QML tree render the same state.
@@ -354,17 +348,7 @@ public:
             auto* profile = selectedProfile();
             if (!profile) return;
             const QString id = item->data(Qt::UserRole).toString();
-            if (item->checkState() == Qt::Checked) {
-                if (!profile->accountIds.contains(id))
-                    profile->accountIds.append(id);
-            } else {
-                profile->accountIds.removeAll(id);
-                // Do not silently replace an emptied view with a different
-                // server. The user can repair the draft before saving.
-                for (auto& view : _draft.views)
-                    if (view.profileId == profile->id)
-                        view.accountIds.removeAll(id);
-            }
+            _draft.setProfileMember(profile->id, id, item->checkState() == Qt::Checked);
             rebuildMembers();
         });
         connect(_viewName, &QLineEdit::textEdited, this,
@@ -378,15 +362,10 @@ public:
                 [this](QListWidgetItem* item) {
             if (auto* view = selectedView()) {
                 const QString id = item->data(Qt::UserRole).toString();
-                view->accountIds.removeAll(id);
-                if (item->checkState() == Qt::Checked) {
-                    int position = 0;
-                    for (int i = 0; i < _members->row(item); ++i) {
-                        if (_members->item(i)->checkState() == Qt::Checked)
-                            ++position;
-                    }
-                    view->accountIds.insert(std::min(position, int(view->accountIds.size())), id);
-                }
+                int position = 0;
+                for (int i = 0; i < _members->row(item); ++i)
+                    if (_members->item(i)->checkState() == Qt::Checked) ++position;
+                _draft.setViewMember(view->id, id, item->checkState() == Qt::Checked, position);
             }
         });
         connect(addView, &QToolButton::clicked, this, [this] { addNewView(); });
@@ -430,7 +409,7 @@ public:
                 return;
             }
         }
-        if (!_draft.validate(&error) || !_manager.applyLayoutEdits(_draft, &error)) {
+        if (!_draft.validateEdit(&error) || !_manager.applyLayoutEdits(_draft, &error)) {
             QMessageBox::warning(this, tr("Invalid server layout"), error);
             return;
         }
@@ -524,116 +503,53 @@ private:
     }
     void addNewView()
     {
-        auto* profile = selectedProfile();
-        if (!profile || profile->accountIds.isEmpty()) return;
-        WorkspaceLayout::View view;
-        view.id = generatedId();
-        view.profileId = profile->id;
-        view.name = tr("New view");
-        view.accountIds.append(profile->accountIds.first());
-        const QString id = view.id;
-        _draft.views.append(std::move(view));
+        const auto* profile = selectedProfile();
+        if (!profile) return;
+        const QString id = _draft.addView(profile->id, tr("New view"));
+        if (id.isEmpty()) return;
         rebuildViews(id);
         _viewName->setFocus();
         _viewName->selectAll();
     }
     void deleteView()
     {
-        auto* view = selectedView();
+        const auto* view = selectedView();
         if (!view) return;
-        const QString viewId = view->id;
-        const QString profileId = view->profileId;
-        int count = 0;
-        for (const auto& item : _draft.views)
-            count += item.profileId == profileId;
-        if (count <= 1) {
+        if (!_draft.removeView(view->id)) {
             QMessageBox::information(this, tr("Cannot delete view"),
                                      tr("Every profile needs at least one view."));
             return;
         }
-        for (int i = 0; i < _draft.views.size(); ++i)
-            if (_draft.views[i].id == viewId) {
-                _draft.views.remove(i);
-                break;
-            }
-        if (_draft.activeViewId == viewId)
-            for (const auto& item : _draft.views)
-                if (item.profileId == profileId) {
-                    _draft.activeViewId = item.id;
-                    break;
-                }
         rebuildViews();
     }
     void addNewProfile()
     {
         if (_draft.accounts.isEmpty()) return;
-        WorkspaceLayout::Profile profile;
-        profile.id = generatedId();
-        profile.name = tr("New profile");
         const auto* current = selectedProfile();
-        profile.accountIds.append(current && !current->accountIds.isEmpty()
-            ? current->accountIds.first() : _draft.accounts.first().id);
-        WorkspaceLayout::View view;
-        view.id = generatedId();
-        view.profileId = profile.id;
-        view.name = profile.name;
-        view.accountIds = profile.accountIds;
-        const QString id = profile.id;
-        _draft.profiles.append(std::move(profile));
-        _draft.views.append(std::move(view));
+        const QString account = current && !current->accountIds.isEmpty()
+            ? current->accountIds.first() : _draft.accounts.first().id;
+        const QString id = _draft.addProfile(tr("New profile"), account);
+        if (id.isEmpty()) return;
         rebuildProfiles(id);
         _profileName->setFocus();
         _profileName->selectAll();
     }
     void deleteProfile()
     {
-        auto* profile = selectedProfile();
-        if (!profile || _draft.profiles.size() <= 1) return;
-        const QString id = profile->id;
-        for (int i = _draft.views.size() - 1; i >= 0; --i)
-            if (_draft.views[i].profileId == id) _draft.views.remove(i);
-        for (int i = 0; i < _draft.profiles.size(); ++i)
-            if (_draft.profiles[i].id == id) {
-                _draft.profiles.remove(i);
-                break;
-            }
-        bool foundActive = false;
-        for (const auto& view : _draft.views)
-            foundActive |= view.id == _draft.activeViewId;
-        if (!foundActive) _draft.activeViewId = _draft.views.first().id;
-        rebuildProfiles();
+        const auto* profile = selectedProfile();
+        if (profile && _draft.removeProfile(profile->id)) rebuildProfiles();
     }
     void moveProfile(int offset)
     {
-        auto* profile = selectedProfile();
-        if (!profile) return;
-        const QString id = profile->id;
-        int index = -1;
-        for (int i = 0; i < _draft.profiles.size(); ++i)
-            if (_draft.profiles[i].id == id) { index = i; break; }
-        const int next = index + offset;
-        if (index < 0 || next < 0 || next >= _draft.profiles.size()) return;
-        _draft.profiles.swapItemsAt(index, next);
-        rebuildProfiles(id);
+        const auto* profile = selectedProfile();
+        const QString id = profile ? profile->id : QString{};
+        if (_draft.moveProfile(id, offset)) rebuildProfiles(id);
     }
     void moveView(int offset)
     {
-        auto* view = selectedView();
-        if (!view) return;
-        const QString id = view->id;
-        const QString profileId = view->profileId;
-        int index = -1;
-        for (int i = 0; i < _draft.views.size(); ++i)
-            if (_draft.views[i].id == id) { index = i; break; }
-        if (index < 0) return;
-        const int direction = offset < 0 ? -1 : 1;
-        int candidate = index + direction;
-        while (candidate >= 0 && candidate < _draft.views.size()
-               && _draft.views[candidate].profileId != profileId)
-            candidate += direction;
-        if (candidate < 0 || candidate >= _draft.views.size()) return;
-        _draft.views.swapItemsAt(index, candidate);
-        rebuildViews(id);
+        const auto* view = selectedView();
+        const QString id = view ? view->id : QString{};
+        if (_draft.moveView(id, offset)) rebuildViews(id);
     }
     void moveMember(int offset)
     {
@@ -641,10 +557,7 @@ private:
         auto* item = _members->currentItem();
         if (!view || !item || item->checkState() != Qt::Checked) return;
         const QString id = item->data(Qt::UserRole).toString();
-        const int index = view->accountIds.indexOf(id);
-        const int next = index + offset;
-        if (index < 0 || next < 0 || next >= view->accountIds.size()) return;
-        view->accountIds.swapItemsAt(index, next);
+        if (!_draft.moveViewMember(view->id, id, offset)) return;
         rebuildMembers();
         for (int i = 0; i < _members->count(); ++i)
             if (_members->item(i)->data(Qt::UserRole).toString() == id) {

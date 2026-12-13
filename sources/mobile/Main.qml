@@ -519,6 +519,14 @@ ApplicationWindow {
         controller: window.controller
         keyboardInset: window.detailKeyboardInset
     }
+    WorkspaceLayoutPage {
+        id: workspaceLayoutPage
+        parent: window.contentItem
+        visible: false
+        controller: window.controller
+        keyboardInset: window.detailKeyboardInset
+        onCloseRequested: window.closeDetailPage(workspaceLayoutPage)
+    }
     ChannelDetailsPage {
         id: channelDetailsPage
         parent: window.contentItem
@@ -1051,6 +1059,22 @@ ApplicationWindow {
                         onClicked: window.showLogin = true
                     }
                     ToolButton {
+                        id: editWorkspaceButton
+                        objectName: "serversEditLayout"
+                        anchors.right: addServerButton.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: addServerButton.visible && window.controller.hasAccounts
+                        width: 48
+                        height: 48
+                        icon.source: "qrc:/sidebar-icons/menu-settings.svg"
+                        icon.width: 24
+                        icon.height: 24
+                        icon.color: MobileTheme.headerText
+                        Accessible.name: qsTr("Edit layout")
+                        onClicked: if (!window.detailPageVisible && workspaceLayoutPage.prepare())
+                            navigationStack.push(workspaceLayoutPage, StackView.Immediate)
+                    }
+                    ToolButton {
                         id: channelSearchButton
                         objectName: "channelSearchButton"
                         anchors.right: conversationMenuButton.left
@@ -1132,7 +1156,8 @@ ApplicationWindow {
                         width: Math.max(0, parent.width - 2 * (Math.max(backButton.visible ? backButton.width : 0,
                                 (conversationMenuButton.visible ? conversationMenuButton.width : 0)
                                     + (channelSearchButton.visible ? channelSearchButton.width : 0),
-                                addServerButton.visible ? addServerButton.width : 0,
+                                (addServerButton.visible ? addServerButton.width : 0)
+                                    + (editWorkspaceButton.visible ? editWorkspaceButton.width : 0),
                                 draftRemovalActions.visible ? draftRemovalActions.width : 0) + 4))
                         height: parent.height
                         clip: true

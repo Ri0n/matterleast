@@ -376,6 +376,140 @@ const WorkspaceLayout::View* WorkspaceLayout::findView(const QString& id) const
     return nullptr;
 }
 
+QString WorkspaceLayout::addProfile(const QString& name, const QString& initialAccountId)
+{
+    if (!account(initialAccountId)) return {};
+    const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    profiles.append(Profile{id, name, {initialAccountId}});
+    addView(id, name);
+    return id;
+}
+
+QString WorkspaceLayout::addView(const QString& profileId, const QString& name)
+{
+    const auto* profile = findProfile(profileId);
+    if (!profile || profile->accountIds.isEmpty()) return {};
+    const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    views.append(View{id, profileId, name, {profile->accountIds.first()}});
+    return id;
+}
+
+bool WorkspaceLayout::removeProfile(const QString& profileId)
+{
+    if (profiles.size() <= 1 || !findProfile(profileId)) return false;
+    const QString id = profileId;
+    for (int i = views.size() - 1; i >= 0; --i)
+        if (views[i].profileId == id) views.remove(i);
+    for (int i = 0; i < profiles.size(); ++i)
+        if (profiles[i].id == id) { profiles.remove(i); break; }
+    if (!findView(activeViewId))
+        activeViewId = views.isEmpty() ? QString{} : views.first().id;
+    return true;
+}
+
+bool WorkspaceLayout::removeView(const QString& viewId)
+{
+    const auto* view = findView(viewId);
+    if (!view) return false;
+    const auto profileId = view->profileId;
+    const QString id = viewId;
+    int count = 0;
+    for (const auto& item : views)
+        if (item.profileId == profileId) ++count;
+    if (count <= 1) return false;
+    for (int i = 0; i < views.size(); ++i)
+        if (views[i].id == id) { views.remove(i); break; }
+    if (activeViewId == id)
+        for (const auto& item : views)
+            if (item.profileId == profileId) { activeViewId = item.id; break; }
+    return true;
+}
+
+bool WorkspaceLayout::setProfileMember(const QString& profileId, const QString& accountId, bool included)
+{
+    if (!account(accountId)) return false;
+    for (auto& profile : profiles) {
+        if (profile.id != profileId) continue;
+        if (included) {
+            if (!profile.accountIds.contains(accountId)) profile.accountIds.append(accountId);
+        } else {
+            profile.accountIds.removeAll(accountId);
+            for (auto& view : views)
+                if (view.profileId == profileId) view.accountIds.removeAll(accountId);
+        }
+        return true;
+    }
+    return false;
+}
+
+bool WorkspaceLayout::setViewMember(const QString& viewId, const QString& accountId, bool included, int position)
+{
+    for (auto& view : views) {
+        if (view.id != viewId) continue;
+        const auto* profile = findProfile(view.profileId);
+        if (!profile || !profile->accountIds.contains(accountId)) return false;
+        view.accountIds.removeAll(accountId);
+        if (included)
+            view.accountIds.insert(position < 0 ? int(view.accountIds.size())
+                : qMin(position, int(view.accountIds.size())), accountId);
+        return true;
+    }
+    return false;
+}
+
+bool WorkspaceLayout::moveProfile(const QString& profileId, int offset)
+{
+    if (offset != -1 && offset != 1) return false;
+    for (int i = 0; i < profiles.size(); ++i) {
+        if (profiles[i].id != profileId) continue;
+        const int next = i + offset;
+        if (next < 0 || next >= profiles.size()) return false;
+        profiles.swapItemsAt(i, next);
+        return true;
+    }
+    return false;
+}
+
+bool WorkspaceLayout::moveView(const QString& viewId, int offset)
+{
+    if (offset != -1 && offset != 1) return false;
+    for (int i = 0; i < views.size(); ++i) {
+        if (views[i].id != viewId) continue;
+        for (int next = i + offset; next >= 0 && next < views.size(); next += offset)
+            if (views[next].profileId == views[i].profileId) {
+                views.swapItemsAt(i, next);
+                return true;
+            }
+        return false;
+    }
+    return false;
+}
+
+bool WorkspaceLayout::moveViewMember(const QString& viewId, const QString& accountId, int offset)
+{
+    if (offset != -1 && offset != 1) return false;
+    for (auto& view : views) {
+        if (view.id != viewId) continue;
+        const int index = view.accountIds.indexOf(accountId);
+        const int next = index + offset;
+        if (index < 0 || next < 0 || next >= view.accountIds.size()) return false;
+        view.accountIds.swapItemsAt(index, next);
+        return true;
+    }
+    return false;
+}
+
+bool WorkspaceLayout::validateEdit(QString* error) const
+{
+    for (const auto& profile : profiles)
+        if (profile.name.trimmed().isEmpty() || profile.accountIds.isEmpty())
+            return reject(error, QStringLiteral("Every profile needs a name and at least one connected server."));
+    for (const auto& view : views)
+        if (view.name.trimmed().isEmpty() || view.accountIds.isEmpty())
+            return reject(error, QStringLiteral("Every view needs a name and at least one visible server."));
+    return validate(error);
+}
+
 bool WorkspaceLayout::validate(QString* error) const
 {
     if (accounts.isEmpty() || profiles.isEmpty() || views.isEmpty())

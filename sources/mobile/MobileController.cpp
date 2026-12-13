@@ -316,6 +316,76 @@ void MobileController::toggleServerConnection(const QString& viewId, const QStri
     }
 }
 
+QVariantMap MobileController::beginWorkspaceEdit()
+{
+    _workspaceEdit.reset();
+    if (!_manager.invalidCatalog() && !_manager.empty())
+        _workspaceEdit = _manager.layout();
+    return workspaceEditSnapshot();
+}
+
+QVariantMap MobileController::workspaceEditSnapshot() const
+{
+    if (!_workspaceEdit) return {};
+    const auto& draft = *_workspaceEdit;
+    QVariantList accounts, profiles, views;
+    for (const auto& account : draft.accounts)
+        accounts.append(QVariantMap{{"id", account.id}, {"name", account.name},
+                                    {"server", account.serverBaseUrl}});
+    for (const auto& profile : draft.profiles)
+        profiles.append(QVariantMap{{"id", profile.id}, {"name", profile.name},
+                                    {"members", profile.accountIds}});
+    for (const auto& view : draft.views)
+        views.append(QVariantMap{{"id", view.id}, {"name", view.name},
+                                 {"profile", view.profileId}, {"members", view.accountIds}});
+    return {{"accounts", accounts}, {"profiles", profiles}, {"views", views},
+            {"activeView", draft.activeViewId}};
+}
+
+QString MobileController::editWorkspace(const QString& action, const QString& id,
+                                        const QString& value, int number)
+{
+    if (!_workspaceEdit) return {};
+    auto& draft = *_workspaceEdit;
+    if (action == QLatin1String("addProfile")) {
+        QString account;
+        for (const auto& profile : draft.profiles)
+            if (profile.id == id && !profile.accountIds.isEmpty()) account = profile.accountIds.first();
+        if (account.isEmpty() && !draft.accounts.isEmpty()) account = draft.accounts.first().id;
+        return draft.addProfile(tr("New profile"), account);
+    }
+    if (action == QLatin1String("addView")) return draft.addView(id, tr("New view"));
+    if (action == QLatin1String("renameProfile"))
+        for (auto& profile : draft.profiles)
+            if (profile.id == id) { profile.name = value; return id; }
+    if (action == QLatin1String("renameView"))
+        for (auto& view : draft.views)
+            if (view.id == id) { view.name = value; return id; }
+    if (action == QLatin1String("removeProfile")) draft.removeProfile(id);
+    else if (action == QLatin1String("removeView")) draft.removeView(id);
+    else if (action == QLatin1String("profileMember")) draft.setProfileMember(id, value, number != 0);
+    else if (action == QLatin1String("viewMember")) draft.setViewMember(id, value, number != 0);
+    else if (action == QLatin1String("moveProfile")) draft.moveProfile(id, number);
+    else if (action == QLatin1String("moveView")) draft.moveView(id, number);
+    else if (action == QLatin1String("moveMember")) draft.moveViewMember(id, value, number);
+    return {};
+}
+
+QString MobileController::saveWorkspaceEdit()
+{
+    if (!_workspaceEdit) return tr("Workspace catalog is unavailable.");
+    QString error;
+    if (!_workspaceEdit->validateEdit(&error) || !_manager.applyLayoutEdits(*_workspaceEdit, &error))
+        return error.isEmpty() ? tr("Could not save server layout.") : error;
+    _workspaceEdit.reset();
+    return {};
+}
+
+void MobileController::cancelWorkspaceEdit()
+{
+    _workspaceEdit.reset();
+}
+
 QVariantMap MobileController::serverDetails(const QString& accountId) const
 {
     const auto* record = _manager.layout().account(accountId);

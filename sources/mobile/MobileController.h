@@ -30,6 +30,7 @@
 #include "application/ComposerQuoteModel.h"
 #include "application/ThreadFollowModel.h"
 #include "backend/Account.h"
+#include "workspaces/WorkspaceLayout.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/SidebarChannelSources.h"
 #include "channel-tree/SidebarQueueSources.h"
@@ -267,6 +268,12 @@ public:
                            bool personalAccessToken = false);
     Q_INVOKABLE void openWorkspace(const QString& viewId, const QString& accountId);
     Q_INVOKABLE void toggleServerConnection(const QString& viewId, const QString& accountId);
+    Q_INVOKABLE QVariantMap beginWorkspaceEdit();
+    Q_INVOKABLE QVariantMap workspaceEditSnapshot() const;
+    Q_INVOKABLE QString editWorkspace(const QString& action, const QString& id,
+                                      const QString& value, int number);
+    Q_INVOKABLE QString saveWorkspaceEdit();
+    Q_INVOKABLE void cancelWorkspaceEdit();
     Q_INVOKABLE QVariantMap serverDetails(const QString& accountId) const;
     Q_INVOKABLE void saveServerAlias(const QString& accountId, const QString& alias);
     void openChannel(const QString& id);
@@ -449,6 +456,7 @@ private:
     void cancelVoice();
     void startVoiceGranted(const QString& context);
     AccountManager& _manager;
+    std::optional<WorkspaceLayout> _workspaceEdit;
     SidebarTreeModel _sidebarModel;
     MobileSidebarProxy _sidebarProxy;
     SidebarChannelSources _sidebar;
