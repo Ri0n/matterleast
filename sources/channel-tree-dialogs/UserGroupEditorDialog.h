@@ -6,7 +6,7 @@ class QLabel;
 class QLineEdit;
 class QListWidget;
 class QPushButton;
-class QTableWidget;
+class QAction;
 
 namespace Mattermost {
 class UserGroupsModel;
@@ -24,17 +24,18 @@ private:
     void updateSelection();
     void addSelectedPerson();
     void removeSelectedMember();
+    void showProfile(const QString& id);
 
     UserGroupsModel& model;
     QLineEdit* displayNameEdit = nullptr;
     QLineEdit* mentionEdit = nullptr;
     QLineEdit* userSearchEdit = nullptr;
     QListWidget* userSearchResults = nullptr;
-    QTableWidget* memberTable = nullptr;
+    QListWidget* memberList = nullptr;
     QLabel* memberCountLabel = nullptr;
     QLabel* statusLabel = nullptr;
     QPushButton* addPersonButton = nullptr;
-    QPushButton* removeMemberButton = nullptr;
+    QAction* removeMemberAction = nullptr;
     QPushButton* retryButton = nullptr;
     QPushButton* saveButton = nullptr;
     QPushButton* closeButton = nullptr;

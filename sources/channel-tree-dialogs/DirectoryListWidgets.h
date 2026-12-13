@@ -2,6 +2,9 @@
 #pragma once
 
 #include <QAbstractButton>
+#include <QListWidget>
+#include <QMouseEvent>
+#include <QPersistentModelIndex>
 #include <QApplication>
 #include <QStyledItemDelegate>
 #include <QStyleOptionViewItem>
@@ -13,6 +16,7 @@
 #include <utility>
 #include "widgets/LongListWidget.h"
 #include "ui/IconUtils.h"
+#include "ui/AvatarUtils.h"
 
 namespace Mattermost {
 
@@ -22,6 +26,20 @@ inline constexpr int DirectoryMetaRole = Qt::UserRole + 20;
 inline constexpr int DirectoryStatusRole = Qt::UserRole + 21;
 inline constexpr int DirectoryStatusIconRole = Qt::UserRole + 22;
 inline constexpr int DirectoryRemoveRole = Qt::UserRole + 23;
+inline constexpr int DirectoryProfileRole = Qt::UserRole + 24;
+
+inline QIcon directoryAvatarIcon(QPixmap image, const QString& name, const QString& presence, const QPalette& palette)
+{
+    constexpr int size = 36;
+    if (image.isNull()) {
+        image = QPixmap(size, size);
+        image.fill(palette.color(QPalette::Mid));
+        QPainter painter(&image);
+        painter.setPen(palette.color(QPalette::Text));
+        painter.drawText(image.rect(), Qt::AlignCenter, name.left(1).toUpper());
+    }
+    return QIcon(AvatarUtils::withStatus(image, size, presence, 9, palette.color(QPalette::Base)));
+}
 
 class DirectoryItemDelegate final : public QStyledItemDelegate
 {
@@ -118,6 +136,84 @@ public:
     }
 private:
     mutable QPair<QColor, QIcon> removeIcons_[2];
+};
+
+// Share hit testing with the painted row geometry. Profile/action clicks
+// are independent of selection and never activate a conversation or group.
+class DirectoryItemList final : public QListWidget
+{
+public:
+    explicit DirectoryItemList(QWidget* parent = nullptr) : QListWidget(parent)
+    {
+        setUniformItemSizes(true);
+        setItemDelegate(new DirectoryItemDelegate(this));
+        setMouseTracking(true);
+    }
+    std::function<void(QListWidgetItem&)> profileRequested;
+    std::function<void(QListWidgetItem&)> removeRequested;
+protected:
+    bool viewportEvent(QEvent* event) override
+    {
+        const auto type = event->type();
+        if (type == QEvent::Leave) {
+            viewport()->unsetCursor();
+            pressed_ = QPersistentModelIndex();
+            pressedAction_ = 0;
+        }
+        if (type != QEvent::MouseButtonPress && type != QEvent::MouseButtonRelease
+            && type != QEvent::MouseButtonDblClick && type != QEvent::MouseMove)
+            return QListWidget::viewportEvent(event);
+        const auto* mouse = static_cast<QMouseEvent*>(event);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        const auto pos = mouse->position().toPoint();
+#else
+        const auto pos = mouse->pos();
+#endif
+        const auto index = indexAt(pos);
+        auto* entry = index.isValid() ? item(index.row()) : nullptr;
+        int action = 0;
+        if (entry) {
+            const auto rect = visualItemRect(entry);
+            if (profileRequested && entry->data(DirectoryProfileRole).toBool()
+                && DirectoryItemDelegate::avatarRect(rect).contains(pos)) action = 1;
+            else if (removeRequested && DirectoryItemDelegate::removeRect(rect,
+                QFontMetrics(entry->font().resolve(font())), entry->data(DirectoryRemoveRole).toString()).contains(pos))
+                action = 2;
+        }
+        if (type == QEvent::MouseMove) {
+            if (action) viewport()->setCursor(Qt::PointingHandCursor);
+            else viewport()->unsetCursor();
+            if (pressedAction_) return true;
+            return QListWidget::viewportEvent(event);
+        }
+        if (mouse->button() != Qt::LeftButton) return QListWidget::viewportEvent(event);
+        if (type == QEvent::MouseButtonDblClick && action) {
+            pressed_ = QPersistentModelIndex();
+            pressedAction_ = 0;
+            return true;
+        }
+        if (type == QEvent::MouseButtonPress) {
+            pressed_ = action ? QPersistentModelIndex(index) : QPersistentModelIndex();
+            pressedAction_ = action;
+            return action || QListWidget::viewportEvent(event);
+        }
+        if (type == QEvent::MouseButtonRelease) {
+            const int pressed = pressedAction_;
+            const bool activate = pressed && pressed == action && pressed_ == index;
+            pressed_ = QPersistentModelIndex();
+            pressedAction_ = 0;
+            if (activate && entry) {
+                if (action == 1) profileRequested(*entry);
+                else removeRequested(*entry);
+                return true;
+            }
+            return pressed || action || QListWidget::viewportEvent(event);
+        }
+        return QListWidget::viewportEvent(event);
+    }
+private:
+    QPersistentModelIndex pressed_;
+    int pressedAction_ = 0;
 };
 
 // Only the viewport's materialized rows own QWidget controls.

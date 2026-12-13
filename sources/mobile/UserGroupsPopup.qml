@@ -9,6 +9,7 @@ DirectoryPopupBase {
     required property var controller
     readonly property var groupsModel: controller.userGroups
     property var accounts: []
+    signal profileRequested(string account, string user)
     property bool mentionEdited: false
     property bool mentionOnly: false
     property BackLayer backLayer: BackLayer {
@@ -189,16 +190,41 @@ DirectoryPopupBase {
                 Layout.minimumHeight: 0
                 clip: true
                 model: popup.groupsModel.members
-                delegate: ItemDelegate {
+                delegate: RowLayout {
                     required property var modelData
                     width: memberList.width
-                    enabled: popup.groupsModel.canEdit && !popup.groupsModel.busy
-                    contentItem: Label {
-                        text: String(modelData.label) + (popup.groupsModel.canEdit ? "   ×" : "")
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
+                    DirectoryAvatar {
+                        controller: popup.controller
+                        accountId: popup.groupsModel.accountId
+                        userId: String(modelData.id)
+                        label: String(modelData.label)
+                        onProfileRequested: function(account, user) { popup.profileRequested(account, user) }
                     }
-                    onClicked: popup.groupsModel.toggleMember(String(modelData.id))
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Label {
+                            Layout.fillWidth: true
+                            text: String(modelData.label)
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                        }
+                        RowLayout {
+                            Label {
+                                Layout.fillWidth: true
+                                text: "@" + String(modelData.username)
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                color: MobileTheme.secondaryText
+                            }
+                            DirectoryInlineAction {
+                                visible: popup.groupsModel.canEdit
+                                enabled: !popup.groupsModel.busy
+                                text: qsTr("Remove")
+                                symbol: "trash"
+                                onClicked: popup.groupsModel.toggleMember(String(modelData.id))
+                            }
+                        }
+                    }
                 }
                 ScrollBar.vertical: ScrollBar {}
             }
@@ -210,16 +236,36 @@ DirectoryPopupBase {
                 visible: popup.groupsModel.canEdit && count > 0
                 clip: true
                 model: popup.groupsModel.candidates
-                delegate: ItemDelegate {
+                delegate: RowLayout {
                     required property var modelData
                     width: candidateList.width
-                    enabled: !popup.groupsModel.saving
-                    contentItem: Label {
-                        text: "+  " + modelData.label + " (@" + modelData.username + ")"
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
+                    DirectoryAvatar {
+                        controller: popup.controller
+                        accountId: popup.groupsModel.accountId
+                        userId: String(modelData.id)
+                        label: String(modelData.label)
+                        onProfileRequested: function(account, user) { popup.profileRequested(account, user) }
                     }
-                    onClicked: popup.groupsModel.toggleMember(String(modelData.id))
+                    ItemDelegate {
+                        Layout.fillWidth: true
+                        enabled: !popup.groupsModel.saving
+                        contentItem: ColumnLayout {
+                            Label {
+                                Layout.fillWidth: true
+                                text: String(modelData.label)
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: "@" + String(modelData.username)
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                color: MobileTheme.secondaryText
+                            }
+                        }
+                        onClicked: popup.groupsModel.toggleMember(String(modelData.id))
+                    }
                 }
                 ScrollBar.vertical: ScrollBar {}
             }

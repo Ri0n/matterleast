@@ -64,11 +64,8 @@ void FilterListDialog::setListView(QWidget* view)
 QListWidget* FilterListDialog::itemList()
 {
     if (list_) return list_;
-    list_ = new QListWidget(ui->listHost);
+    list_ = new DirectoryItemList(ui->listHost);
     list_->setObjectName(QStringLiteral("listWidget"));
-    list_->setUniformItemSizes(true);
-    list_->setItemDelegate(new DirectoryItemDelegate(list_));
-    list_->setMouseTracking(true);
     list_->setContextMenuPolicy(Qt::CustomContextMenu);
     setListView(list_);
     connect(list_, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {

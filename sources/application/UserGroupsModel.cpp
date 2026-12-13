@@ -35,6 +35,9 @@ UserGroupsModel::UserGroupsModel(QObject* parent) : QObject(parent)
     connect(&_userTimer, &QTimer::timeout, this, &UserGroupsModel::fetchUsers);
 }
 
+Account* UserGroupsModel::account() const { return _owner.data(); }
+QString UserGroupsModel::accountId() const { return _owner ? _owner->id() : QString(); }
+
 bool UserGroupsModel::active() const
 {
     return _owner && _session && _owner->backend() == _session.data()

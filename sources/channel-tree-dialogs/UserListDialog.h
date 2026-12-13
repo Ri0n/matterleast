@@ -30,7 +30,6 @@
 
 #include <QMetaObject>
 #include <QPointer>
-#include <QPersistentModelIndex>
 #include <QVariant>
 #include <QVector>
 
@@ -62,7 +61,6 @@ public:
     void setProfileBackend(Backend* backend, Account* account = nullptr);
 protected:
     void changeEvent(QEvent* event) override;
-    bool eventFilter(QObject* watched, QEvent* event) override;
     void showUserProfile(const BackendUser& user);
     virtual void removeDirectoryUser(const BackendUser&) {}
     void create (const FilterListDialogConfig& cfg, const std::set<UserListEntry>& users, const QStringList& columnNames);
@@ -78,8 +76,6 @@ private:
 
     QVector<QMetaObject::Connection> visualConnections;
     bool avatarViewportTrackingInstalled = false;
-    QPersistentModelIndex pressedDirectoryIndex;
-    int pressedDirectoryAction = 0;
 };
 
 using ViewTeamMembersDialog = UserListDialog;

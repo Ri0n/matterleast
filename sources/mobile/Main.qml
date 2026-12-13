@@ -377,6 +377,7 @@ ApplicationWindow {
         parent: Overlay.overlay
         keyboardTop: window.keyboardTop
         controller: window.controller
+        onProfileRequested: function(account, user) { profilePopup.showProfile(account, user) }
     }
     JoinTeamPopup {
         id: joinTeamPopup

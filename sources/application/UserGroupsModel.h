@@ -20,6 +20,7 @@ class UserGroupsModel final : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(bool active READ active NOTIFY changed)
+    Q_PROPERTY(QString accountId READ accountId NOTIFY changed)
     Q_PROPERTY(bool editing READ editing NOTIFY changed)
     Q_PROPERTY(bool newGroup READ newGroup NOTIFY changed)
     Q_PROPERTY(bool canEdit READ canEdit NOTIFY changed)
@@ -34,6 +35,8 @@ class UserGroupsModel final : public QObject
 public:
     explicit UserGroupsModel(QObject* parent = nullptr);
     bool active() const;
+    Account* account() const;
+    QString accountId() const;
     bool editing() const { return _editing; }
     bool newGroup() const { return _editing && _group.id.isEmpty(); }
     bool canEdit() const;
