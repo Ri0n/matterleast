@@ -83,7 +83,7 @@ Popup {
         border.color: MobileTheme.divider
         border.width: 1
     }
-    contentItem: ScrollView {
+    contentItem: MobileScrollView {
         contentWidth: availableWidth
         ColumnLayout {
             id: content

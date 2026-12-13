@@ -1285,8 +1285,8 @@ ListModel {
             auto* queue = window->findChild<QQuickItem*>(QStringLiteral("mobileQueuePage"));
             auto* queueList = queue ? queue->findChild<QQuickItem*>(QStringLiteral("mobileQueueList")) : nullptr;
             if (!queue || !queue->isVisible() || !queueList
-                || queueList->property("maximumFlickVelocity").toReal() != 6000
-                || queueList->property("flickDeceleration").toReal() != 1500) {
+                || queueList->property("maximumFlickVelocity").toReal() != 10000
+                || queueList->property("flickDeceleration").toReal() != 1000) {
                 qWarning("Queue smoke: missing list or unexpected touch scroll policy");
                 app.exit(1);
                 return;
@@ -1462,8 +1462,8 @@ ListModel {
             auto* backButton = window->findChild<QQuickItem*>(QStringLiteral("headerBackButton"));
             auto* navigationTitle = window->findChild<QQuickItem*>(QStringLiteral("mobileNavigationTitle"));
             auto* channelTree = channelPage ? channelPage->findChild<QQuickItem*>(QStringLiteral("mobileChannelTree")) : nullptr;
-            if (!channelTree || channelTree->property("maximumFlickVelocity").toReal() != 6000
-                || channelTree->property("flickDeceleration").toReal() != 1500) {
+            if (!channelTree || channelTree->property("maximumFlickVelocity").toReal() != 10000
+                || channelTree->property("flickDeceleration").toReal() != 1000) {
                 qWarning("Channels smoke: missing tree or unexpected touch scroll policy");
                 app.exit(1);
                 return;
@@ -1963,6 +1963,13 @@ ListModel {
             // its visibility input; exercise the actual QML focus binding.
             auto* composer = editor();
             auto* chatItem = qobject_cast<QQuickItem*>(chatPage);
+            auto* timelineViewport = chatPage->findChild<QQuickItem*>(QStringLiteral("mobileTimelineViewport"));
+            if (!timelineViewport || timelineViewport->property("maximumFlickVelocity").toReal() != 10000
+                || timelineViewport->property("flickDeceleration").toReal() != 1000) {
+                qWarning("Timeline smoke: unexpected touch scroll policy");
+                app.exit(1);
+                return;
+            }
             if (!composer || !chatItem) {
                 app.exit(1);
                 return;

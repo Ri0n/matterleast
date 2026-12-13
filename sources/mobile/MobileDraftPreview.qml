@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-ScrollView {
+MobileScrollView {
     id: preview
     required property var controller
     required property string sourceText

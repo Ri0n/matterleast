@@ -187,6 +187,8 @@ Popup {
             elide: Text.ElideRight
         }
         Flickable {
+            maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+            flickDeceleration: MobileTheme.flickDeceleration
             id: bodyScroll
             objectName: "sidebarCategoryBodyScroll"
             Layout.fillWidth: true

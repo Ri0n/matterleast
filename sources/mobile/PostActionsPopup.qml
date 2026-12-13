@@ -153,7 +153,7 @@ Popup {
             color: parent.down ? MobileTheme.headerBackground : "transparent"
         }
     }
-    contentItem: ScrollView {
+    contentItem: MobileScrollView {
         clip: true
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -304,6 +304,8 @@ Popup {
                     }
                 }
                 ListView {
+                    maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+                    flickDeceleration: MobileTheme.flickDeceleration
                     id: destinations
                     width: parent.width
                     height: Math.min(220, count * 44)

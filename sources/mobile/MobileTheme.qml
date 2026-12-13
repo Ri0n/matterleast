@@ -4,6 +4,9 @@ pragma Singleton
 import QtQuick
 
 QtObject {
+    // Shared touch-fling policy in logical pixels, independent of device density.
+    readonly property real maximumFlickVelocity: 10000
+    readonly property real flickDeceleration: 1000
     property font chatFont
     property bool customChatFont: false
     property bool automaticImagePreviews: true

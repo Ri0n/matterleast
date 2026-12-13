@@ -123,6 +123,8 @@ Popup {
             wrapMode: Text.Wrap
         }
         ListView {
+            maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+            flickDeceleration: MobileTheme.flickDeceleration
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true

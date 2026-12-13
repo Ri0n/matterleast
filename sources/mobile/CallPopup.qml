@@ -137,6 +137,8 @@ Popup {
             }
         }
         Flickable {
+            maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+            flickDeceleration: MobileTheme.flickDeceleration
             id: participants
             visible: !popup.finished && (!popup.calls || !popup.calls.incoming)
             Layout.fillWidth: true
