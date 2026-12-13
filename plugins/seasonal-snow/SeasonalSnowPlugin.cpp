@@ -34,7 +34,6 @@ namespace {
 
 Q_LOGGING_CATEGORY(snowLog, "matterleast.seasonal.snow", QtWarningMsg)
 Q_LOGGING_CATEGORY(snowPerfLog, "matterleast.seasonal.snow.perf", QtWarningMsg)
-constexpr int FrameIntervalMs = 33;
 constexpr double Pi = 3.14159265358979323846;
 using namespace MatterLeast::SeasonalSnow;
 using MatterLeast::PluginApi::WindowVisibility;
@@ -114,6 +113,7 @@ class SnowOverlay final : public QWidget
 
 public:
     explicit SnowOverlay(QWidget* host, int sizePercent, int intensityPercent,
+                         int framesPerSecond,
                          WindowVisibilityAccessingHost* visibilityHost)
         : QWidget(host)
         , _host(host)
@@ -136,8 +136,8 @@ public:
         connect(&_calendarTimer, &QTimer::timeout, this, [this] {
             refreshSeason();
         });
-        _frameTimer.setInterval(FrameIntervalMs);
         _frameTimer.setTimerType(Qt::PreciseTimer);
+        setFrameRate(framesPerSecond);
         connect(&_frameTimer, &QTimer::timeout, this, &SnowOverlay::advance);
 
         const bool monitorEnabled = visibilityHost
@@ -163,8 +163,11 @@ public:
         delete _surface.data();
     }
 
-    void applySettings(int sizePercent, int intensityPercent)
+    void applySettings(int sizePercent, int intensityPercent, int framesPerSecond)
     {
+        setFrameRate(framesPerSecond);
+        if (_sizePercent == sizePercent && _intensityPercent == intensityPercent)
+            return;
         _sizePercent = sizePercent;
         _intensityPercent = intensityPercent;
         setProperty("snowflakeSizePercent", _sizePercent);
@@ -308,13 +311,27 @@ private:
         setProperty("snowflakeCount", desired);
     }
 
+    void setFrameRate(int framesPerSecond)
+    {
+        const int interval = qRound(1000.0 / framesPerSecond);
+        if (_frameTimer.interval() == interval)
+            return;
+        _frameTimer.setInterval(interval);
+        resetFrameStatistics();
+    }
+
+    void resetFrameStatistics()
+    {
+        _perfClock.invalidate();
+        _perfFrames = 0;
+        _perfDirtyPixels = 0;
+    }
+
     void stopAnimation()
     {
         _frameTimer.stop();
         _clock.invalidate();
-        _perfClock.invalidate();
-        _perfFrames = 0;
-        _perfDirtyPixels = 0;
+        resetFrameStatistics();
     }
 
     void advance()
@@ -501,6 +518,16 @@ public:
                 {QStringLiteral("maximum"), 250},
                 {QStringLiteral("step"), 25},
                 {QStringLiteral("suffix"), QStringLiteral("%")}
+            },
+            {
+                {QStringLiteral("key"), QStringLiteral("framesPerSecond")},
+                {QStringLiteral("title"), tr("Frame rate")},
+                {QStringLiteral("type"), QStringLiteral("integer")},
+                {QStringLiteral("default"), DefaultFramesPerSecond},
+                {QStringLiteral("minimum"), MinimumFramesPerSecond},
+                {QStringLiteral("maximum"), MaximumFramesPerSecond},
+                {QStringLiteral("step"), 5},
+                {QStringLiteral("suffix"), QStringLiteral(" FPS")}
             }
         };
     }
@@ -510,18 +537,23 @@ public:
         if (value.userType() != QMetaType::Int) {
             return false;
         }
-        const int percent = value.toInt();
+        const int setting = value.toInt();
         if (key == QLatin1String("sizePercent")) {
-            if (percent < 50 || percent > 300) return false;
-            _sizePercent = percent;
+            if (setting < 50 || setting > 300) return false;
+            _sizePercent = setting;
         } else if (key == QLatin1String("intensityPercent")) {
-            if (percent < 25 || percent > 250) return false;
-            _intensityPercent = percent;
+            if (setting < 25 || setting > 250) return false;
+            _intensityPercent = setting;
+        } else if (key == QLatin1String("framesPerSecond")) {
+            if (setting < MinimumFramesPerSecond || setting > MaximumFramesPerSecond)
+                return false;
+            _framesPerSecond = setting;
         } else {
             return false;
         }
         for (const auto& overlay : _overlays) {
-            if (overlay) overlay->applySettings(_sizePercent, _intensityPercent);
+            if (overlay)
+                overlay->applySettings(_sizePercent, _intensityPercent, _framesPerSecond);
         }
         return true;
     }
@@ -549,7 +581,7 @@ public:
         }
         if (_overlays.value(window)) return;
         _overlays.insert(window,
-            new SnowOverlay(window, _sizePercent, _intensityPercent, _visibilityHost));
+            new SnowOverlay(window, _sizePercent, _intensityPercent, _framesPerSecond, _visibilityHost));
         connect(window, &QObject::destroyed, this, [this, window] {
             _overlays.remove(window);
         });
@@ -560,6 +592,7 @@ private:
     WindowVisibilityAccessingHost* _visibilityHost = nullptr;
     int _sizePercent = MatterLeast::SeasonalSnow::DefaultSizePercent;
     int _intensityPercent = MatterLeast::SeasonalSnow::DefaultIntensityPercent;
+    int _framesPerSecond = DefaultFramesPerSecond;
     bool _enabled = false;
 };
 

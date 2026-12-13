@@ -6,6 +6,9 @@ namespace MatterLeast::SeasonalSnow {
 
 constexpr int DefaultSizePercent = 150;
 constexpr int DefaultIntensityPercent = 100;
+constexpr int MinimumFramesPerSecond = 15;
+constexpr int MaximumFramesPerSecond = 30;
+constexpr int DefaultFramesPerSecond = 15;
 
 inline int flakeCountForArea(int width, int height, int intensityPercent)
 {

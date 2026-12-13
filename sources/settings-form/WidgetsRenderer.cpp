@@ -67,6 +67,7 @@ public:
             integerWidth = qMax(integerWidth, edit->sizeHint().width());
 
         const auto spacing = style()->pixelMetric(QStyle::PM_LayoutHorizontalSpacing, nullptr, this);
+        const int gap = spacing >= 0 ? spacing : 6;
         int left = 0, right = 0;
         for (const auto* grid : grids) {
             if (qobject_cast<QGroupBox*>(grid->parentWidget())) {
@@ -79,8 +80,12 @@ public:
         for (auto* grid : grids) {
             if (!qobject_cast<QGroupBox*>(grid->parentWidget()))
                 grid->setContentsMargins(left, 0, right, 0);
-            grid->setHorizontalSpacing(spacing >= 0 ? spacing : 6);
-            grid->setColumnMinimumWidth(0, titleWidth);
+            // These setters invalidate the grid even for identical values,
+            // which can post another LayoutRequest from this handler.
+            if (grid->horizontalSpacing() != gap)
+                grid->setHorizontalSpacing(gap);
+            if (grid->columnMinimumWidth(0) != titleWidth)
+                grid->setColumnMinimumWidth(0, titleWidth);
         }
         for (auto* edit : integers) {
             if (edit->minimumWidth() != integerWidth)
@@ -88,7 +93,6 @@ public:
         }
 
         const int digit = qMax(1, fontMetrics().horizontalAdvance(QLatin1Char('0')));
-        const int gap = spacing >= 0 ? spacing : 6;
         const int editorWidth = 48 * digit;
         const int available = qMin(editorWidth,
             qMax(0, contentsRect().width() - left - right - titleWidth - gap));

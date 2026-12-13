@@ -222,13 +222,18 @@ private slots:
         QVERIFY(visibilityAccessor);
         visibilityAccessor->setWindowVisibilityAccessingHost(&visibilityHost);
         const auto descriptors = settings->settingDescriptors();
-        QCOMPARE(descriptors.size(), 2);
+        QCOMPARE(descriptors.size(), 3);
         QCOMPARE(descriptors.at(0).value(QStringLiteral("key")).toString(),
                  QStringLiteral("sizePercent"));
         QCOMPARE(descriptors.at(0).value(QStringLiteral("default")).toInt(), 150);
         QCOMPARE(descriptors.at(1).value(QStringLiteral("key")).toString(),
                  QStringLiteral("intensityPercent"));
         QCOMPARE(descriptors.at(1).value(QStringLiteral("default")).toInt(), 100);
+        const auto frameRateKey = QStringLiteral("framesPerSecond");
+        QCOMPARE(descriptors.at(2).value(QStringLiteral("key")).toString(), frameRateKey);
+        QCOMPARE(descriptors.at(2).value(QStringLiteral("default")).toInt(), 15);
+        QCOMPARE(descriptors.at(2).value(QStringLiteral("minimum")).toInt(), 15);
+        QCOMPARE(descriptors.at(2).value(QStringLiteral("maximum")).toInt(), 30);
         QVERIFY(plugin->enable());
 
         QWidget mainWindow;
@@ -324,18 +329,40 @@ private slots:
             overlay->installEventFilter(&probe);
             QTRY_VERIFY(probe.sawPartialFrame);
         }
-        const auto timers = overlay->findChildren<QTimer*>(QString(), Qt::FindDirectChildrenOnly);
-        QTimer* frames = nullptr;
-        for (auto* timer : timers)
-            if (timer->interval() == 33) frames = timer;
-        QVERIFY(frames && frames->isActive());
-        QVERIFY(!frames->isSingleShot());
+        const auto frameTimer = [](QWidget* widget) -> QTimer* {
+            for (auto* timer : widget->findChildren<QTimer*>(QString(), Qt::FindDirectChildrenOnly)) {
+                if (!timer->isSingleShot())
+                    return timer;
+            }
+            return nullptr;
+        };
+        auto* frames = frameTimer(overlay);
+        auto* secondFrames = frameTimer(secondOverlay);
+        QVERIFY(frames && secondFrames);
+        QTRY_VERIFY(frames->isActive() && secondFrames->isActive());
+        QCOMPARE(frames->interval(), 67);
+        QCOMPARE(secondFrames->interval(), 67);
+
+        QSignalSpy ticks(frames, &QTimer::timeout);
+        QVERIFY(settings->setSettingValue(frameRateKey, 30));
+        QVERIFY(!settings->setSettingValue(frameRateKey, 14));
+        QVERIFY(!settings->setSettingValue(frameRateKey, 31));
+        QCOMPARE(frames->interval(), 33);
+        QCOMPARE(secondFrames->interval(), 33);
+        QVERIFY(frames->isActive() && secondFrames->isActive());
+        QCOMPARE(overlay->property("snowflakeCount").toInt(), originalCount * 2);
+        QTRY_VERIFY(ticks.size() >= 2);
+
         emit visibilityHost.changed(FakeVisibilityHost::Visibility::Occluded);
         QVERIFY(!frames->isActive());
         QVERIFY(usesSubsurface ? snowSurface() && snowSurface()->isVisible() : overlay->isVisible());
+        QVERIFY(settings->setSettingValue(frameRateKey, 15));
+        QCOMPARE(frames->interval(), 67);
+        QCOMPARE(secondFrames->interval(), 67);
+        QVERIFY(!frames->isActive() && !secondFrames->isActive());
         emit visibilityHost.changed(FakeVisibilityHost::Visibility::Unknown);
         QVERIFY(frames->isActive()); // Fail open on unsupported platforms.
-        QSignalSpy ticks(frames, &QTimer::timeout);
+        ticks.clear();
         QTRY_VERIFY(ticks.size() >= 2);
 
         // A transparent overlay must never be the recipient of a mouse hit.

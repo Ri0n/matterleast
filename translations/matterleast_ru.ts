@@ -9794,6 +9794,11 @@ Failed to change plugin state.</source>
         <source>Number of falling snowflakes relative to the original density.</source>
         <translation>Число падающих снежинок относительно исходной плотности.</translation>
     </message>
+    <message>
+        <location filename="../plugins/seasonal-snow/SeasonalSnowPlugin.cpp" line="524"/>
+        <source>Frame rate</source>
+        <translation>Частота кадров</translation>
+    </message>
 </context>
 <context>
     <name>SettingsFormView</name>

@@ -51,9 +51,10 @@ The desktop build generates `matterleast-seasonal-snow` as a native
 plugin and installs it into `<application directory>/plugins`, one of
 the existing PluginManager discovery locations. Like other native
 plugins, it can be turned off or back on under **Settings → Plugins**.
-Its settings extension provides snowflake size (default 150%) and intensity
-(default 100%) controls. Values are persisted by the host, restored on
-re-enable and updated immediately, including outside the active season.
+Its settings extension provides snowflake size (default 150%), intensity
+(default 100%) and a frame rate of 15–30 FPS (default 15). Values are persisted
+by the host, restored on re-enable and updated immediately, including outside
+the active season.
 No snow effect is produced on startup outside the season unless preview
 mode is explicitly enabled.
 
@@ -70,10 +71,12 @@ painted at their final device resolution without per-frame rotation or scaling.
 Two physical pixels of padding beyond the stroked radius keep an alpha border
 around the antialiased sprite.
 
-A precise 33 ms timer drives both renderers. Each frame clips the old and new
-bounds of changed sprites to the viewport. Paint visits only sprites
-intersecting this region.
-Resize, theme, scale and settings changes can repaint the entire overlay.
+A precise timer drives both renderers at the selected frame rate. Changing the
+rate updates the timer interval and starts a fresh diagnostic sample. The elapsed
+animation clock and sprite positions carry over. Each frame clips the old and
+new bounds of changed sprites to the viewport. Paint visits only sprites
+intersecting this region. Resizing or changing theme, scale, snowflake size or
+intensity can repaint the entire overlay.
 
 On Wayland with Qt 6.8 or newer, a child `QWindow` has an independent alpha
 backing store. The plugin clears and redraws only the affected area of that
@@ -101,7 +104,8 @@ same, and allow the sprite cache to warm up before sampling.
 ### KDE Wayland comparison
 
 The synthetic comparison used Qt 6.10.2 on Kubuntu 26.04, with a 2304 × 1008
-window containing a channel tree and rich-text rows, 22 flakes and DPR 1.
+window containing a channel tree and rich-text rows, 22 flakes, DPR 1 and a
+target frame rate of 30 FPS.
 CPU is given as a percentage of one logical CPU. Samples used `perf stat`
 with `task-clock` after a 3.2 s warm-up. The frame rate comes from counting
 buffer commits in a separate `WAYLAND_DEBUG=client` run.
@@ -132,7 +136,7 @@ client CPU. The minimized sample stayed below 0.01% client CPU.
 
 ### Tests
 
-The plugin test checks sprite reuse, unclipped pixels, DPR and settings changes,
-sparse QWidget painting, pause and unload. Running the overlay lifecycle test on
-a Wayland session with Qt 6.8 or newer also checks the native surface's alpha
-format, input flags, geometry and destruction on hide and unload.
+The plugin test checks sprite reuse, unclipped pixels, DPR, live frame rate
+changes, sparse QWidget painting, pause and unload. Running the overlay
+lifecycle test on a Wayland session with Qt 6.8 or newer also checks the native
+surface's alpha format, input flags, geometry and destruction on hide and unload.

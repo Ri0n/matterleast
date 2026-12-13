@@ -8,7 +8,9 @@
 #include <QStyle>
 #include <QScrollArea>
 #include <QScrollBar>
-#include <QLayout>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QVBoxLayout>
 #include <QSpinBox>
 #include <QFontComboBox>
 #include <QUuid>
@@ -255,6 +257,56 @@ private slots:
         editor->setFont(font);
         scroll.resize(470, 260);
         verify();
+    }
+
+    void inlineSettingsLayoutSettlesAfterChangingValue()
+    {
+        SettingsForm::Form form({QVariantMap{{"key", "rate"}, {"title", "Rate"},
+            {"type", "integer"}, {"minimum", 15}, {"maximum", 30}, {"default", 30}}},
+            {}, [](const QVariantMap&) { return true; }, true);
+        QWidget window;
+        auto* page = SettingsForm::renderWidgets(form, QString(), &window);
+        auto* header = new QHBoxLayout;
+        header->addWidget(page);
+        header->addStretch();
+        auto* layout = new QVBoxLayout(&window);
+        layout->addLayout(header);
+        layout->addStretch();
+
+        class LayoutRequests final : public QObject
+        {
+        public:
+            int count = 0;
+
+        protected:
+            bool eventFilter(QObject*, QEvent* event) override
+            {
+                if (event->type() == QEvent::LayoutRequest)
+                    ++count;
+                return false;
+            }
+        } requests;
+        page->installEventFilter(&requests);
+        auto* grid = page->findChild<QGridLayout*>();
+        QVERIFY(grid && grid->parentWidget());
+        grid->parentWidget()->installEventFilter(&requests);
+        const auto layoutSettled = [&] {
+            for (int pass = 0; pass < 4; ++pass)
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+            QEvent settledRequest(QEvent::LayoutRequest);
+            QCoreApplication::sendEvent(page, &settledRequest);
+            const int previous = requests.count;
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+            return requests.count == previous;
+        };
+        window.resize(650, 420);
+        window.show();
+        QVERIFY(layoutSettled());
+        auto* editor = page->findChild<QSpinBox*>();
+        QVERIFY(editor);
+        editor->setValue(15);
+        QCOMPARE(form.values().value("rate").toInt(), 15);
+        QVERIFY(layoutSettled());
     }
 
     void cacheSectionsShareEditorGeometry()
