@@ -166,6 +166,11 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
             {{"objectName", "bubbleColumns"}, {"preview", true},
              {"enabledKey", QString::fromLatin1(CHAT_THEME)}, {"enabledValue", QStringLiteral("bubble")},
              {"hideWhenDisabled", true}});
+        add(CHAT_BUBBLE_ALLOW_TRAILING, QT_TRANSLATE_NOOP("ApplicationSettings", "Allow own messages on the opposite side"),
+            "boolean", CHAT_BUBBLE_ALLOW_TRAILING_DEFAULT,
+            {{"objectName", "bubbleAllowTrailing"}, {"preview", true},
+             {"enabledKey", QString::fromLatin1(CHAT_THEME)}, {"enabledValue", QStringLiteral("bubble")},
+             {"hideWhenDisabled", true}});
     }
     add(THREAD_RELATIVE_TIMESTAMPS, QT_TRANSLATE_NOOP("ApplicationSettings", "Time in threads"), "choice", THREAD_RELATIVE_TIMESTAMPS_DEFAULT,
         {{"objectName", "threadTimestampFormat"}, {"choices", QVariantList{

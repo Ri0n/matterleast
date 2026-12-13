@@ -76,6 +76,8 @@ static constexpr const char* CHAT_BUBBLE_COLUMNS = "appearance/bubbleColumns";
 static constexpr int CHAT_BUBBLE_COLUMNS_DEFAULT = 60;
 static constexpr int CHAT_BUBBLE_COLUMNS_MIN = 20;
 static constexpr int CHAT_BUBBLE_COLUMNS_MAX = 160;
+static constexpr const char* CHAT_BUBBLE_ALLOW_TRAILING = "appearance/bubbleAllowTrailing";
+static constexpr bool CHAT_BUBBLE_ALLOW_TRAILING_DEFAULT = true;
 static constexpr const char* CHAT_FONT = "font.chat";
 static constexpr const char* INTERFACE_FONT = "font.interface";
 // Family only. Empty uses the platform's installed system fixed font;

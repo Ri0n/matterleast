@@ -105,8 +105,11 @@ remains follow-up polish.
   prose keeps its measured natural width. Font changes recalculate the cap. When
   the row is wider than twice the font-relative maximum bubble width (including
   padding), both own and remote posts align at the logical leading edge; narrower
-  rows keep own posts at the trailing edge. Colors retain author identity while
-  the avatar and square corner follow the actual alignment, mirrored for RTL.
+  rows keep own posts at the trailing edge when Appearance → Allow own messages
+  on the opposite side is enabled (default). Disabling this desktop Bubble-only
+  live-preview option always uses the logical leading edge, irrespective of
+  viewport width. Colors retain author identity while the avatar and square
+  corner follow the actual alignment, mirrored for RTL (leading is right).
   Only reorder the existing row layout when the alignment changes, without
   replacing the message widget or resetting the post source. Discover
   structured children by their actual layout membership, not QObject parentage;
