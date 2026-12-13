@@ -846,6 +846,22 @@ jobs:
           cmake --build build --parallel 4
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Thread post source integration (captured first run)
+        shell: pwsh
+        run: |
+          # Windows GUI-subsystem QtTest diagnostics are hidden by CTest.
+          # Capture the first invocation with its assertion and exit status.
+          $log = Join-Path $PWD 'thread-post-source-first-run.txt'
+          & ./build/tests/thread-post-source-integration-test.exe -o "$log,txt"
+          $testExit = $LASTEXITCODE
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Error "QtTest did not produce its thread post source log."
+            exit 1
+          }
+          exit $testExit
+
       - name: Thread tabs integration test (captured first run)
         run: |
           # This is a Windows GUI-subsystem QtTest executable. CTest cannot
@@ -879,8 +895,8 @@ jobs:
 
       - name: Unit tests
         run: |
-          # Both GUI tests above already ran once with visible diagnostics.
-          ctest --test-dir build --output-on-failure -E "^(thread-tabs-integration-test|post-author-grouping-test)$"
+          # GUI tests above already ran once with visible diagnostics.
+          ctest --test-dir build --output-on-failure -E "^(thread-post-source-integration-test|thread-tabs-integration-test|post-author-grouping-test)$"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify Windows executable metadata

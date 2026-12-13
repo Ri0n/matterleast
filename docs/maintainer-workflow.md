@@ -90,6 +90,11 @@ For the multi-server login integration test, CTest retains its normal position a
 For captured regression steps, pass an explicit `-o path,txt`, print that file, and propagate the
 original test exit code. Exclude a test from the later CTest pass only when that captured step has
 already executed it; capturing output must not turn a failure into a successful job.
+The Windows package job runs `thread-post-source-integration-test` with the
+same native QPA and first-run file diagnostics as ordinary Windows CI. Do not
+run a second offscreen CTest invocation of this fixture in packaging: it uses
+a different widget environment and can report failures without assertion text.
+Linux CTest coverage remains unchanged.
 For a hanging Windows integration test, sample the original process with a
 noninvasive CDB attach before QtTest's watchdog expires. The stack capture
 must not rerun the test, change its timeout, or replace its exit status.
