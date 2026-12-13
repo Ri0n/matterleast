@@ -25,6 +25,9 @@
 #include "ViewTeamMembersListDialog.h"
 
 #include <QMenu>
+#include <QListWidget>
+#include <QMessageBox>
+#include "DirectoryListWidgets.h"
 #include <QPointer>
 
 #include "backend/Backend.h"
@@ -72,6 +75,7 @@ void ViewTeamMembersListDialog::refreshMembers()
 	}
 
 	create (dialogCfg, entrySet, {"Full Name", "Status"});
+    for (auto* item : dataToItemMap) item->setData(DirectoryRemoveRole, tr("Remove"));
 }
 
 void ViewTeamMembersListDialog::addContextMenuActions (QMenu& menu, const QVariant& selectedItemData)
@@ -85,9 +89,21 @@ void ViewTeamMembersListDialog::addContextMenuActions (QMenu& menu, const QVaria
 
 	UserListDialog::addContextMenuActions (menu, selectedItemData);
 
-	menu.addAction ("Remove from team", [this, user] {
-		backend.removeUserFromTeam (team, user->id);
-	});
+	menu.addAction (tr("Remove from team"), this, [this, user] { removeDirectoryUser(*user); });
+}
+
+void ViewTeamMembersListDialog::removeDirectoryUser(const BackendUser& user)
+{
+    const auto id = user.id;
+    if (pendingRemovals.contains(id)) return;
+    pendingRemovals.insert(id);
+    const QPointer<ViewTeamMembersListDialog> guard(this);
+    backend.removeUserFromTeam(team, id, [guard, id](bool success, const QString& error) {
+        if (!guard) return;
+        guard->pendingRemovals.remove(id);
+        if (!success) QMessageBox::warning(guard, guard->tr("Remove from team"),
+            error.isEmpty() ? guard->tr("Could not remove the member.") : error);
+    });
 }
 
 } /* namespace Mattermost */

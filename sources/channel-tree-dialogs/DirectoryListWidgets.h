@@ -12,6 +12,7 @@
 #include <functional>
 #include <utility>
 #include "widgets/LongListWidget.h"
+#include "ui/IconUtils.h"
 
 namespace Mattermost {
 
@@ -20,11 +21,23 @@ namespace Mattermost {
 inline constexpr int DirectoryMetaRole = Qt::UserRole + 20;
 inline constexpr int DirectoryStatusRole = Qt::UserRole + 21;
 inline constexpr int DirectoryStatusIconRole = Qt::UserRole + 22;
+inline constexpr int DirectoryRemoveRole = Qt::UserRole + 23;
 
 class DirectoryItemDelegate final : public QStyledItemDelegate
 {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
+    static QRect avatarRect(const QRect& row)
+    {
+        return QRect(row.left() + 12, row.center().y() - 18, 36, 36);
+    }
+    static QRect removeRect(const QRect& row, const QFontMetrics& metrics, const QString& label)
+    {
+        if (label.isEmpty()) return {};
+        const int width = qMin(qMax(0, row.width() - 72), metrics.horizontalAdvance(label) + 24);
+        return QRect(row.right() - 12 - width + 1, row.top() + 6 + metrics.height() + 3,
+                     width, metrics.height());
+    }
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex&) const override
     {
         return QSize(0, qMax(54, option.fontMetrics.height() * 2 + 16));
@@ -48,8 +61,7 @@ public:
         QRect area = styled.rect.adjusted(12, 6, -12, -6);
         const int avatarSize = 36;
         if (!icon.isNull()) {
-            icon.paint(painter, QRect(area.left(), area.center().y() - avatarSize / 2,
-                                       avatarSize, avatarSize));
+            icon.paint(painter, avatarRect(styled.rect));
         }
         area.adjust(avatarSize + 8, 0, 0, 0);
         const QString status = index.data(DirectoryStatusRole).toString();
@@ -73,9 +85,27 @@ public:
             painter->drawText(statusArea, Qt::AlignTop | Qt::AlignLeft,
                 styled.fontMetrics.elidedText(status, Qt::ElideRight, qMax(0, statusArea.width())));
         }
-        painter->drawText(area.adjusted(0, styled.fontMetrics.height() + 3, 0, 0),
-            Qt::AlignTop | Qt::AlignLeft, styled.fontMetrics.elidedText(
-                index.data(DirectoryMetaRole).toString(), Qt::ElideRight, qMax(0, area.width())));
+        QRect metaArea = area.adjusted(0, styled.fontMetrics.height() + 3, 0, 0);
+        const QString remove = index.data(DirectoryRemoveRole).toString();
+        const QRect removeArea = removeRect(styled.rect, styled.fontMetrics, remove);
+        if (!removeArea.isEmpty()) {
+            metaArea.setRight(removeArea.left() - 6);
+            const auto linkColor = selected ? foreground : styled.palette.color(QPalette::Link);
+            const int extent = qMin(14, removeArea.height());
+            IconUtils::tintedSymbolicIcon(QStringLiteral(":/icons/trash"), linkColor)
+                .paint(painter, QRect(removeArea.left(), removeArea.center().y() - extent / 2, extent, extent));
+            painter->setPen(linkColor);
+            const QRect textArea = removeArea.adjusted(extent + 4, 0, 0, 0);
+            const auto label = styled.fontMetrics.elidedText(remove, Qt::ElideRight, qMax(0, textArea.width()));
+            painter->drawText(textArea, Qt::AlignTop | Qt::AlignLeft, label);
+            QPen dotted(linkColor);
+            dotted.setStyle(Qt::DotLine);
+            painter->setPen(dotted);
+            painter->drawLine(textArea.bottomLeft(), QPoint(textArea.left() + styled.fontMetrics.horizontalAdvance(label), textArea.bottom()));
+            painter->setPen(secondary);
+        }
+        painter->drawText(metaArea, Qt::AlignTop | Qt::AlignLeft, styled.fontMetrics.elidedText(
+                index.data(DirectoryMetaRole).toString(), Qt::ElideRight, qMax(0, metaArea.width())));
         QColor separator = styled.palette.color(QPalette::Mid);
         separator.setAlpha(70);
         painter->fillRect(styled.rect.left(), styled.rect.bottom(), styled.rect.width(), 1, separator);
@@ -120,10 +150,13 @@ public:
     {
         setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
         setFocusPolicy(Qt::StrongFocus);
+        setCursor(Qt::PointingHandCursor);
     }
+    void setSymbolicIcon(const QString& path) { iconPath_ = path; updateGeometry(); update(); }
     QSize sizeHint() const override
     {
-        return QSize(fontMetrics().horizontalAdvance(text()) + 6, fontMetrics().height() + 6);
+        return QSize(fontMetrics().horizontalAdvance(text()) + 6 + (iconPath_.isEmpty() ? 0 : 20),
+                     qMax(fontMetrics().height(), iconPath_.isEmpty() ? 0 : 16) + 6);
     }
     QSize minimumSizeHint() const override { return sizeHint(); }
     void setInteractive(bool interactive)
@@ -141,7 +174,12 @@ protected:
             ? QPalette::Active : QPalette::Disabled,
             interactive_ && isEnabled() ? QPalette::Link : QPalette::WindowText);
         p.setPen(color);
-        const auto area = rect().adjusted(3, 0, -3, -3);
+        auto area = rect().adjusted(3, 0, -3, -3);
+        if (!iconPath_.isEmpty()) {
+            IconUtils::tintedSymbolicIcon(iconPath_, color).paint(&p,
+                QRect(area.left(), area.center().y() - 8, 16, 16));
+            area.adjust(20, 0, 0, 0);
+        }
         p.drawText(area, Qt::AlignVCenter | Qt::AlignLeft, text());
         if (interactive_) {
             QPen pen(color);
@@ -159,5 +197,6 @@ protected:
     }
 private:
     bool interactive_ = true;
+    QString iconPath_;
 };
 } // namespace Mattermost

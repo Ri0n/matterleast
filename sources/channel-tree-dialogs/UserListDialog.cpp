@@ -38,6 +38,7 @@
 #include "ui/EmojiRaster.h"
 #include <QPainter>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPalette>
 #include <QScrollBar>
 #include <QTimer>
@@ -203,6 +204,7 @@ void UserListDialog::create(const FilterListDialogConfig& cfg,
     dataToItemMap.clear();
     auto* list = itemList();
     list->clear();
+    list->viewport()->installEventFilter(this);
     if (profileBackend && !avatarViewportTrackingInstalled) {
         avatarViewportTrackingInstalled = true;
         connect(list->verticalScrollBar(), &QScrollBar::valueChanged,
@@ -318,6 +320,64 @@ void UserListDialog::setItemCountLabel (uint32_t count)
 	ui->usersCountLabel->setText(QString::number(count) + (count == 1 ? " user" : " users"));
 }
 
+void UserListDialog::showUserProfile(const BackendUser& user)
+{
+    if (profileAccount) UserProfileDialog::showTransient(*profileAccount, user, this);
+    else UserProfileDialog::showTransient(user, this);
+}
+
+bool UserListDialog::eventFilter(QObject* watched, QEvent* event)
+{
+    const auto* existingList = static_cast<const UserListDialog*>(this)->itemList();
+    if (!existingList || watched != existingList->viewport())
+        return FilterListDialog::eventFilter(watched, event);
+    auto* list = itemList();
+    if (event->type() == QEvent::Leave) {
+        list->viewport()->unsetCursor();
+        pressedDirectoryIndex = QPersistentModelIndex();
+        pressedDirectoryAction = 0;
+    }
+    if (event->type() != QEvent::MouseButtonPress && event->type() != QEvent::MouseButtonRelease
+        && event->type() != QEvent::MouseButtonDblClick && event->type() != QEvent::MouseMove)
+        return FilterListDialog::eventFilter(watched, event);
+    const auto* mouse = static_cast<QMouseEvent*>(event);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    const QPoint pos = mouse->position().toPoint();
+#else
+    const QPoint pos = mouse->pos();
+#endif
+    const auto index = list->indexAt(pos);
+    const auto* user = index.data(Qt::UserRole).value<BackendUser*>();
+    int action = 0;
+    if (user) {
+        const auto bounds = list->visualRect(index);
+        if (DirectoryItemDelegate::avatarRect(bounds).contains(pos)) action = 1;
+        else if (DirectoryItemDelegate::removeRect(bounds, list->fontMetrics(),
+                     index.data(DirectoryRemoveRole).toString()).contains(pos)) action = 2;
+    }
+    if (event->type() == QEvent::MouseMove) {
+        if (action) list->viewport()->setCursor(Qt::PointingHandCursor);
+        else list->viewport()->unsetCursor();
+        return FilterListDialog::eventFilter(watched, event);
+    }
+    if (mouse->button() != Qt::LeftButton)
+        return FilterListDialog::eventFilter(watched, event);
+    if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) {
+        pressedDirectoryIndex = action ? QPersistentModelIndex(index) : QPersistentModelIndex();
+        pressedDirectoryAction = action;
+        return action || FilterListDialog::eventFilter(watched, event);
+    }
+    const int pressed = pressedDirectoryAction;
+    const bool activate = pressed && pressed == action && pressedDirectoryIndex == index;
+    pressedDirectoryIndex = QPersistentModelIndex();
+    pressedDirectoryAction = 0;
+    if (activate && user) {
+        if (action == 1) showUserProfile(*user);
+        else removeDirectoryUser(*user);
+    }
+    return pressed || action || FilterListDialog::eventFilter(watched, event);
+}
+
 void UserListDialog::addContextMenuActions (QMenu& menu, const QVariant& selectedItemData)
 {
 	BackendUser *user = selectedItemData.value<BackendUser*>();
@@ -328,11 +388,7 @@ void UserListDialog::addContextMenuActions (QMenu& menu, const QVariant& selecte
 	}
 
 	menu.addAction ("View Profile", [this, user] {
-        if (profileAccount) {
-            UserProfileDialog::showTransient(*profileAccount, *user, this);
-        } else {
-            UserProfileDialog::showTransient(*user, this);
-        }
+        showUserProfile(*user);
 	});
 }
 

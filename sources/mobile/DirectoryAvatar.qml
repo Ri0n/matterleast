@@ -9,6 +9,11 @@ Item {
     property string label: ""
     property string presence: ""
     property string symbol: ""
+    signal profileRequested(string account, string user)
+    TapHandler {
+        enabled: !!root.userId && !!root.accountId
+        onTapped: root.profileRequested(root.accountId, root.userId)
+    }
     implicitWidth: 36
     implicitHeight: 36
     Rectangle {

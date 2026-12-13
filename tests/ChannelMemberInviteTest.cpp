@@ -45,6 +45,7 @@
 #include "mobile/MobileDirectoryModel.h"
 #include "channel-tree-dialogs/UserSearchDialog.h"
 #include "channel-tree-dialogs/ViewChannelMembersListDialog.h"
+#include "info-dialogs/UserProfileDialog.h"
 
 using namespace Mattermost;
 
@@ -625,7 +626,7 @@ private slots:
         QCOMPARE(canEdit, allowed);
     }
 
-    void channelMemberContextMenuChangesAdminRole()
+    void channelMemberInlineActionsChangeAdminRole()
     {
         MemberServer server;
         server.roleFixture = true;
@@ -676,39 +677,16 @@ private slots:
         QTRY_VERIFY(roleButtonFor(QStringLiteral("person02")));
         QVERIFY(!roleButtonFor(QStringLiteral("person02"))->isEnabled());
 
-        const auto popupActionFor = [&](const QString& userId,
-                                        const QString& name,
-                                        bool trigger) {
-            QWidget* row = rowFor(userId);
-            if (!row) {
-                return false;
-            }
-            bool found = false;
-            QTimer::singleShot(0, &dialog, [&] {
-                auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
-                if (!menu) {
-                    return;
-                }
-                for (QAction* action : menu->actions()) {
-                    if (action->objectName() == name) {
-                        found = true;
-                        if (trigger) {
-                            action->trigger();
-                        }
-                        break;
-                    }
-                }
-                menu->close();
-            });
-            const QPoint local = row->rect().center();
-            QContextMenuEvent event(QContextMenuEvent::Mouse,
-                                    local, row->mapToGlobal(local));
-            QApplication::sendEvent(row, &event);
-            return found;
-        };
+        auto* row = rowFor(QStringLiteral("person03"));
+        auto* avatar = row->findChild<QToolButton*>(QStringLiteral("memberAvatar"));
+        QVERIFY(avatar);
+        QVERIFY(row->findChild<QAbstractButton*>(QStringLiteral("removeChannelMember")));
+        QTest::mouseClick(avatar, Qt::LeftButton);
+        QTRY_VERIFY(dialog.findChild<UserProfileDialog*>());
+        dialog.findChild<UserProfileDialog*>()->close();
+        QVERIFY(!rowFor(QStringLiteral("person01"))->findChild<QAbstractButton*>(QStringLiteral("memberChannelRole"))->isVisible());
+        QVERIFY(rowFor(QStringLiteral("person02"))->findChild<QAbstractButton*>(QStringLiteral("memberChannelRole"))->isVisible());
 
-        QVERIFY(popupActionFor(QStringLiteral("person03"),
-                              QStringLiteral("makeChannelAdminAction"), false));
         QTest::keyClick(roleButtonFor(QStringLiteral("person03")), Qt::Key_Space);
         QTRY_VERIFY(qobject_cast<QMenu*>(QApplication::activePopupWidget()));
         auto* roleMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
@@ -722,16 +700,17 @@ private slots:
         QVERIFY(channel->members.constFind(QStringLiteral("person03")).value().isAdmin);
         QTRY_VERIFY(roleButtonFor(QStringLiteral("person03"))->isEnabled());
 
-        QVERIFY(popupActionFor(QStringLiteral("person03"),
-                              QStringLiteral("makeChannelMemberAction"), true));
+        QTest::keyClick(roleButtonFor(QStringLiteral("person03")), Qt::Key_Space);
+        QTRY_VERIFY(qobject_cast<QMenu*>(QApplication::activePopupWidget()));
+        roleMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        auto* memberAction = roleMenu->findChild<QAction*>(QStringLiteral("selectChannelMember"));
+        QVERIFY(memberAction);
+        memberAction->trigger();
+        roleMenu->close();
         QTRY_COMPARE(server.roleMutations, 2);
         QTRY_COMPARE(roleFor(QStringLiteral("person03")), QStringLiteral("Member"));
         QVERIFY(!channel->members.constFind(QStringLiteral("person03")).value().isAdmin);
         QTRY_VERIFY(roleButtonFor(QStringLiteral("person03"))->isEnabled());
-
-        // A guest's system role cannot be changed in a channel-specific menu.
-        QVERIFY(!popupActionFor(QStringLiteral("person01"),
-                               QStringLiteral("makeChannelAdminAction"), false));
 
         // Server rejection must not update the locally displayed role.
         server.denyRoleChange = true;

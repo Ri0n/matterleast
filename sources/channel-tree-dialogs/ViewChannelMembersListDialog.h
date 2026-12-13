@@ -50,7 +50,6 @@ public:
     ~ViewChannelMembersListDialog() override;
 
 private:
-    void addContextMenuActions(QMenu& menu, const QVariant& selectedItemData) override;
     void setupVirtualList();
     void refreshMemberRoleRow(QWidget* row);
     void refreshMemberRoleRows(const QString& userId = {});
@@ -58,7 +57,8 @@ private:
     void addMembers();
 
     QWidget* createMemberRow(int index);
-    void showMemberContextMenu(const BackendUser* user, const QPoint& globalPos);
+    void removeMember(const QString& id);
+    QSet<QString> pendingRemovals;
 
     BackendChannel& channel;
     Backend& backend;

@@ -57,7 +57,7 @@ One selected remote participant creates/opens a DM. Two or more use `POST /chann
 
 ## Adding channel members
 
-The channel-member list shows names and custom status (emoji and text) on the first line, presence on the avatar, and role/context actions on the second line.
+The channel-member list shows names and custom status (emoji and text) on the first line, presence on the avatar, and role and direct removal actions on the second line. Clicking the avatar opens the profile without changing selection.
 Custom-status profile updates refresh existing rows; expired statuses are suppressed when rendered. Do not display other users' `last_viewed_at`:
 Mattermost sanitizes this private field, and its placeholder is not a meaningful viewing date.
 
@@ -79,7 +79,7 @@ DM/GM membership is intentionally not changed by this action.
 
 The role link offers Member / Channel admin selection for materialized rows
 when `canManageChannelRoles()` grants permission. Guest and System admin labels
-remain read-only; the existing role context actions retain their
+remain read-only; a separate channel-role link preserves the permitted system administrator membership action. Role controls retain their
 semantics. A pending mutation disables the editor and retains the canonical
 role until the server responds and membership is refreshed. Permission changes
 and successful role changes update only materialized rows, not the paged list.

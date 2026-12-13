@@ -10,6 +10,8 @@
 #include "backend/types/BackendUser.h"
 #include "channel-tree-dialogs/UserListDialog.h"
 #include "channel-tree-dialogs/UserSearchDialog.h"
+#include "channel-tree-dialogs/DirectoryListWidgets.h"
+#include "info-dialogs/UserProfileDialog.h"
 
 using namespace Mattermost;
 
@@ -89,6 +91,13 @@ private slots:
         auto* table = dialog.findChild<QListWidget*>(QStringLiteral("listWidget"));
         QVERIFY(table);
         QCOMPARE(table->count(), 2);
+        dialog.resize(500, 400);
+        dialog.show();
+        const auto avatar = DirectoryItemDelegate::avatarRect(table->visualItemRect(table->item(0)));
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, Qt::NoModifier, avatar.center());
+        QTRY_VERIFY(dialog.findChild<UserProfileDialog*>());
+        dialog.findChild<UserProfileDialog*>()->close();
+        QVERIFY(table->selectedItems().isEmpty());
 
         table->item(0)->setHidden(true);
         QVERIFY(table->item(0)->isHidden());

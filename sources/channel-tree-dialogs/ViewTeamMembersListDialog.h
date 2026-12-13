@@ -24,6 +24,8 @@
 
 #pragma once
 
+#include <QSet>
+
 #include "UserListDialog.h"
 
 namespace Mattermost {
@@ -34,6 +36,8 @@ public:
 	virtual ~ViewTeamMembersListDialog ();
 private:
 	void addContextMenuActions (QMenu& menu, const QVariant& selectedItemData)		override;
+    void removeDirectoryUser(const BackendUser& user) override;
+    QSet<QString> pendingRemovals;
 	void refreshMembers();
 private:
 	BackendTeam&			team;

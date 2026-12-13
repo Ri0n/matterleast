@@ -133,6 +133,7 @@ DirectoryPopupBase {
                         userId: popup.directory.mode === 2 ? String(item.rowData.id || "") : ""
                         label: String(item.rowData.title || "")
                         presence: String(item.rowData.presence || "")
+                        onProfileRequested: function(account, user) { popup.profileRequested(user) }
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
@@ -217,11 +218,6 @@ DirectoryPopupBase {
                                         onTriggered: popup.directory.setAdmin(roleMenu.targetKey, roleMenu.targetId, true)
                                     }
                                 }
-                            }
-                            DirectoryInlineAction {
-                                visible: popup.directory.mode === 2
-                                text: qsTr("Profile")
-                                onClicked: popup.profileRequested(String(item.rowData.id))
                             }
                             Label {
                                 Layout.fillWidth: true

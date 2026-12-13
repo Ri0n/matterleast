@@ -473,9 +473,7 @@ ApplicationWindow {
         keyboardTop: window.keyboardTop
         controller: window.controller
         onProfileRequested: function(userId) {
-            const owner = String(window.controller.directory.accountId)
-            directoryPopup.close()
-            profilePopup.showProfile(owner, userId)
+            profilePopup.showProfile(String(window.controller.directory.accountId), userId)
         }
         onCreationRequested: function(account, team) { window.openChannelCreation(account, team) }
         onAddMembersRequested: {
@@ -491,6 +489,7 @@ ApplicationWindow {
         parent: Overlay.overlay
         keyboardTop: window.keyboardTop
         controller: window.controller
+        onProfileRequested: function(account, user) { profilePopup.showProfile(account, user) }
     }
     CallPopup {
         id: callPopup

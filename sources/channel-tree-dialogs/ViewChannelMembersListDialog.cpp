@@ -43,6 +43,7 @@
 #include <QPalette>
 #include <QPointer>
 #include <QPushButton>
+#include <QToolButton>
 #include <QSizePolicy>
 
 #include "backend/Backend.h"
@@ -96,7 +97,8 @@ public:
                      const BackendUser* user,
                      QString fallbackName,
                      QString role,
-                     std::function<void(const BackendUser*, const QPoint&)> contextMenu,
+                     std::function<void()> showProfile,
+                     std::function<void()> removeMember,
                      std::function<void(bool)> changeRole,
                      QWidget* parent = nullptr)
         : DirectoryRowWidget(parent)
@@ -104,22 +106,27 @@ public:
         , user_(user)
         , fallbackName_(std::move(fallbackName))
         , role_(std::move(role))
-        , contextMenu_(std::move(contextMenu))
         , changeRole_(std::move(changeRole))
     {
         setMinimumHeight(MemberRowHeight);
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
         setObjectName(QStringLiteral("channelMemberRow"));
         setProperty("memberUserId", user_ ? user_->id : fallbackName_);
-        setContextMenuPolicy(Qt::CustomContextMenu);
 
         auto* layout = new QHBoxLayout(this);
         layout->setContentsMargins(12, 6, 12, 6);
         layout->setSpacing(8);
 
-        avatar_ = new QLabel(this);
+        avatar_ = new QToolButton(this);
+        avatar_->setObjectName(QStringLiteral("memberAvatar"));
+        avatar_->setAutoRaise(true);
         avatar_->setFixedSize(MemberAvatarSize, MemberAvatarSize);
-        avatar_->setAlignment(Qt::AlignCenter);
+        avatar_->setIconSize(QSize(MemberAvatarSize, MemberAvatarSize));
+        avatar_->setToolTip(QObject::tr("View profile"));
+        avatar_->setAccessibleName(avatar_->toolTip());
+        avatar_->setEnabled(user_ != nullptr);
+        avatar_->setCursor(Qt::PointingHandCursor);
+        connect(avatar_, &QToolButton::clicked, this, std::move(showProfile));
         layout->addWidget(avatar_, 0, Qt::AlignVCenter);
 
         auto* body = new QVBoxLayout;
@@ -148,36 +155,26 @@ public:
         roleEditor_->setObjectName(QStringLiteral("memberRole"));
         roleEditor_->setAccessibleName(QObject::tr("Channel role"));
         actions->addWidget(roleEditor_);
-        connect(roleEditor_, &QAbstractButton::clicked, this, [this] {
-            if (!changeRole_ || !roleEditor_->isEnabled()) return;
-            auto* menu = new QMenu(roleEditor_);
-            for (bool admin : {false, true}) {
-                auto* action = menu->addAction(admin ? QObject::tr("Channel admin") : QObject::tr("Member"));
-                action->setObjectName(admin ? QStringLiteral("selectChannelAdmin") : QStringLiteral("selectChannelMember"));
-                action->setCheckable(true);
-                action->setChecked(admin == admin_);
-                connect(action, &QAction::triggered, this, [this, admin] {
-                    if (roleEditor_->isEnabled() && admin != admin_) changeRole_(admin);
-                });
-            }
-            connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
-            menu->popup(roleEditor_->mapToGlobal(QPoint(0, roleEditor_->height())));
-        });
-        auto* more = new InlineActionButton(this);
-        more->setText(QObject::tr("More…"));
-        more->setEnabled(user_ != nullptr);
-        actions->addWidget(more);
-        connect(more, &QAbstractButton::clicked, this, [this, more] {
-            if (contextMenu_) contextMenu_(user_, more->mapToGlobal(QPoint(0, more->height())));
-        });
-        actions->addStretch(1);
+        connect(roleEditor_, &QAbstractButton::clicked, this, [this] { openRoleMenu(roleEditor_); });
+        // System administrators keep their read-only system-role label;
+        // changing their channel membership role is a separate operation.
+        channelRoleEditor_ = new InlineActionButton(this);
+        channelRoleEditor_->setText(QObject::tr("Channel role"));
+        channelRoleEditor_->setObjectName(QStringLiteral("memberChannelRole"));
+        channelRoleEditor_->hide();
+        actions->addWidget(channelRoleEditor_);
+        connect(channelRoleEditor_, &QAbstractButton::clicked, this, [this] { openRoleMenu(channelRoleEditor_); });
 
-        connect(this, &QWidget::customContextMenuRequested, this,
-                [this](const QPoint& pos) {
-            if (contextMenu_) {
-                contextMenu_(user_, mapToGlobal(pos));
-            }
-        });
+        remove_ = new InlineActionButton(this);
+        remove_->setText(QObject::tr("Remove"));
+        remove_->setSymbolicIcon(QStringLiteral(":/icons/trash"));
+        remove_->setObjectName(QStringLiteral("removeChannelMember"));
+        remove_->setToolTip(QObject::tr("Remove from channel"));
+        remove_->setAccessibleName(remove_->toolTip());
+        remove_->setEnabled(user_ != nullptr);
+        actions->addWidget(remove_);
+        connect(remove_, &QAbstractButton::clicked, this, std::move(removeMember));
+        actions->addStretch(1);
 
         if (user_) {
             connect(user_, &BackendUser::onAvatarChanged,
@@ -195,7 +192,7 @@ public:
         updateAvatar();
     }
 
-    void setRole(QString role, bool editable, bool admin, bool pending)
+    void setRole(QString role, bool editable, bool admin, bool pending, bool contextAction)
     {
         role_ = std::move(role);
         admin_ = admin;
@@ -203,8 +200,11 @@ public:
         roleEditor_->setInteractive(editable);
         roleEditor_->setEnabled(editable && !pending);
         roleEditor_->setProperty("roleEditable", editable);
-
+        channelRoleEditor_->setVisible(contextAction && !editable);
+        channelRoleEditor_->setEnabled(contextAction && !pending);
     }
+
+    void setRemovalPending(bool pending) { remove_->setEnabled(user_ && !pending); }
 
 protected:
     void changeEvent(QEvent* event) override
@@ -218,6 +218,23 @@ protected:
     }
 
 private:
+    void openRoleMenu(InlineActionButton* editor)
+    {
+        if (!changeRole_ || !editor->isEnabled()) return;
+        auto* menu = new QMenu(editor);
+        for (bool admin : {false, true}) {
+            auto* action = menu->addAction(admin ? QObject::tr("Channel admin") : QObject::tr("Member"));
+            action->setObjectName(admin ? QStringLiteral("selectChannelAdmin") : QStringLiteral("selectChannelMember"));
+            action->setCheckable(true);
+            action->setChecked(admin == admin_);
+            connect(action, &QAction::triggered, this, [this, editor, admin] {
+                if (editor->isEnabled() && admin != admin_) changeRole_(admin);
+            });
+        }
+        connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+        menu->popup(editor->mapToGlobal(QPoint(0, editor->height())));
+    }
+
     void updateText()
     {
         name_->setText(memberDisplayName(user_, fallbackName_));
@@ -245,7 +262,7 @@ private:
     void updateAvatar()
     {
         if (!user_) {
-            avatar_->clear();
+            avatar_->setIcon(QIcon());
             return;
         }
         QPixmap pixmap = avatarPixmap(user_->avatar);
@@ -256,23 +273,24 @@ private:
             painter.setPen(palette().color(QPalette::WindowText));
             painter.drawText(pixmap.rect(), Qt::AlignCenter, name_->text().left(1).toUpper());
         }
-        avatar_->setPixmap(AvatarUtils::withStatus(
+        avatar_->setIcon(QIcon(AvatarUtils::withStatus(
             pixmap,
             MemberAvatarSize,
             user_->status,
             MemberPresenceBadgeSize,
-            palette().color(QPalette::Window)));
+            palette().color(QPalette::Window))));
     }
 
     QPointer<Account> account_;
     const BackendUser* user_ = nullptr;
     QString fallbackName_;
     QString role_;
-    std::function<void(const BackendUser*, const QPoint&)> contextMenu_;
     std::function<void(bool)> changeRole_;
     InlineActionButton* roleEditor_ = nullptr;
     bool admin_ = false;
-    QLabel* avatar_ = nullptr;
+    QToolButton* avatar_ = nullptr;
+    InlineActionButton* channelRoleEditor_ = nullptr;
+    InlineActionButton* remove_ = nullptr;
     QLabel* name_ = nullptr;
     QLabel* customStatus_ = nullptr;
 };
@@ -369,7 +387,8 @@ void ViewChannelMembersListDialog::refreshMemberRoleRow(QWidget* widget)
 {
     const auto state = directory.roleState(widget->property("memberUserId").toString());
     static_cast<ChannelMemberRow*>(widget)->setRole(roleLabel(state.kind),
-        state.editable, state.admin, state.pending);
+        state.editable, state.admin, state.pending, state.contextAction);
+    static_cast<ChannelMemberRow*>(widget)->setRemovalPending(pendingRemovals.contains(widget->property("memberUserId").toString()));
 }
 
 void ViewChannelMembersListDialog::refreshMemberRoleRows(const QString& userId)
@@ -405,53 +424,27 @@ QWidget* ViewChannelMembersListDialog::createMemberRow(int index)
     if (!profileAccount) return nullptr;
     auto* row = new ChannelMemberRow(
         *profileAccount, user, userId, roleLabel(directory.roleState(userId).kind),
-        [this](const BackendUser* rowUser, const QPoint& globalPos) {
-            showMemberContextMenu(rowUser, globalPos);
-        }, [this, userId](bool admin) { directory.setMemberRole(userId, admin); });
+        [this, userId] {
+            if (!directory.active()) return;
+            if (const auto* current = backend.getStorage().getUserById(userId)) showUserProfile(*current);
+        }, [this, userId] { removeMember(userId); },
+        [this, userId](bool admin) { directory.setMemberRole(userId, admin); });
     refreshMemberRoleRow(row);
     return row;
 }
 
-void ViewChannelMembersListDialog::showMemberContextMenu(
-    const BackendUser* user,
-    const QPoint& globalPos)
+void ViewChannelMembersListDialog::removeMember(const QString& id)
 {
-    if (!user) {
-        return;
-    }
-    QMenu menu(this);
-    addContextMenuActions(
-        menu, QVariant::fromValue(const_cast<BackendUser*>(user)));
-    if (!menu.isEmpty()) {
-        menu.exec(globalPos);
-    }
-}
-
-void ViewChannelMembersListDialog::addContextMenuActions(
-    QMenu& menu,
-    const QVariant& selectedItemData)
-{
-    BackendUser* user = selectedItemData.value<BackendUser*>();
-    if (!user) {
-        return;
-    }
-
-    UserListDialog::addContextMenuActions(menu, selectedItemData);
-
-    const auto state = directory.roleState(user->id);
-    if (state.contextAction && !state.pending) {
-        QAction* roleAction = menu.addAction(state.admin
-            ? tr("Make Channel Member") : tr("Make Channel Admin"));
-        roleAction->setObjectName(state.admin
-            ? QStringLiteral("makeChannelMemberAction")
-            : QStringLiteral("makeChannelAdminAction"));
-        const QString userId = user->id;
-        connect(roleAction, &QAction::triggered, this,
-                [this, userId, admin = state.admin] { directory.setMemberRole(userId, !admin); });
-    }
-
-    menu.addAction(tr("Remove from channel"), this, [this, id = user->id] {
-        if (directory.active()) backend.removeUserFromChannel(channel, id);
+    if (!directory.active() || pendingRemovals.contains(id) || !channel.members.contains(id)) return;
+    pendingRemovals.insert(id);
+    refreshMemberRoleRows(id);
+    const QPointer<ViewChannelMembersListDialog> guard(this);
+    backend.removeUserFromChannel(channel, id, [guard, id](bool success, const QString& error) {
+        if (!guard || !guard->directory.active()) return;
+        guard->pendingRemovals.remove(id);
+        guard->refreshMemberRoleRows(id);
+        if (!success) QMessageBox::warning(guard, guard->tr("Remove from channel"),
+            error.isEmpty() ? guard->tr("Could not remove the member.") : error);
     });
 }
 

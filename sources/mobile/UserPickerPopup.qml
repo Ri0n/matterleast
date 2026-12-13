@@ -12,6 +12,7 @@ DirectoryPopupBase {
     required property var controller
     readonly property var picker: controller.userPicker
     property var accounts: []
+    signal profileRequested(string account, string user)
     preferredWidth: 560
     preferredHeight: 650
     padding: 10
@@ -107,6 +108,7 @@ DirectoryPopupBase {
                         label: String(row.modelData.label || "")
                         presence: String(row.modelData.presence || "")
                         symbol: row.modelData.group ? "members" : ""
+                        onProfileRequested: function(account, user) { popup.profileRequested(account, user) }
                     }
                     ItemDelegate {
                         Layout.fillWidth: true
