@@ -53,6 +53,19 @@ class FakeVisibilityHost final : public QObject,
     Q_OBJECT
 public:
     using Visibility = MatterLeast::PluginApi::WindowVisibility;
+    bool paceFrames = false;
+    int frameRequests = 0;
+    QMetaObject::Connection observeFrames(QWidget*, QObject* context, FrameObserver observer) override
+    {
+        if (!paceFrames)
+            return {};
+        return connect(this, &FakeVisibilityHost::frameReady, context, observer, Qt::DirectConnection);
+    }
+    bool requestFrame(QWidget*) override
+    {
+        ++frameRequests;
+        return true;
+    }
     QMetaObject::Connection observeWindow(QWidget*, QObject* context, Observer observer) override
     {
         auto connection = connect(this, &FakeVisibilityHost::changed, context, observer,
@@ -62,6 +75,7 @@ public:
     }
 signals:
     void changed(Visibility visibility);
+    void frameReady();
 };
 
 class SeasonalSnowTest final : public QObject
@@ -329,6 +343,32 @@ private slots:
             QStringLiteral("seasonalSnowOverlay")) == nullptr);
         QVERIFY(loader.unload());
         emit visibilityHost.changed(FakeVisibilityHost::Visibility::Visible); // No stale plugin callback.
+        // Real plugin with a controllable frame source: one outstanding
+        // request, no continuous timer while waiting, then resume on grant.
+        object = loader.instance();
+        QVERIFY(object);
+        plugin = qobject_cast<MatterLeast::PluginApi::PluginInterface*>(object);
+        overlayExtension = qobject_cast<MatterLeast::PluginApi::MainWindowOverlayInterface*>(object);
+        visibilityAccessor = qobject_cast<MatterLeast::PluginApi::WindowVisibilityAccessor*>(object);
+        QVERIFY(plugin && overlayExtension && visibilityAccessor);
+        visibilityHost.paceFrames = true;
+        visibilityAccessor->setWindowVisibilityAccessingHost(&visibilityHost);
+        QVERIFY(plugin->enable());
+        overlayExtension->attachToMainWindow(&mainWindow);
+        QTRY_COMPARE(visibilityHost.frameRequests, 1);
+        QTest::qWait(150);
+        QCOMPARE(visibilityHost.frameRequests, 1);
+        emit visibilityHost.frameReady();
+        QTRY_COMPARE(visibilityHost.frameRequests, 2);
+        emit visibilityHost.changed(FakeVisibilityHost::Visibility::Occluded);
+        emit visibilityHost.frameReady();
+        QTest::qWait(100);
+        QCOMPARE(visibilityHost.frameRequests, 2);
+        emit visibilityHost.changed(FakeVisibilityHost::Visibility::Visible);
+        QTRY_COMPARE(visibilityHost.frameRequests, 3);
+        QVERIFY(plugin->disable());
+        QVERIFY(loader.unload());
+        emit visibilityHost.frameReady(); // Awaiting callback cannot outlive plugin.
         qunsetenv("MATTERLEAST_SNOW_PREVIEW");
     }
 };

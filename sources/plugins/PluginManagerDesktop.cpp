@@ -24,6 +24,18 @@ public:
             return {};
         return WindowVisibilityMonitor::forWindow(*window).observe(context, std::move(observer));
     }
+
+    QMetaObject::Connection observeFrames(QWidget* window, QObject* context, FrameObserver observer) override
+    {
+        if (!window || !context || !observer)
+            return {};
+        return WindowVisibilityMonitor::forWindow(*window).observeFrames(context, std::move(observer));
+    }
+
+    bool requestFrame(QWidget* window) override
+    {
+        return window && WindowVisibilityMonitor::forWindow(*window).requestFrame();
+    }
 };
 } // namespace
 

@@ -234,3 +234,6 @@
 
 - [x] Avoid scheduling refresh for unchanged Qt Expose events; add opt-in visibility and snow frame-timer transition diagnostics for the reported Wayland CPU regression.
 - [ ] Compare the same warmed-up workload with snow disabled/enabled and monitor transitions on the target compositor; reported 9% to 14% CPU change is not yet attributed to the monitor.
+
+- [x] Experimental Wayland frame-permission pacing through the existing optional desktop host, with single-shot timing and sparse QWidget invalidation; add fake compositor stall/resume/unload test and process-local A/B controls.
+- [ ] Measure actual FPS, dirty region and CPU for timer-only, timer+monitor and compositor-paced modes on KWin. Do not attribute the 9% to 13% regression without isolating it.

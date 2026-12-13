@@ -50,8 +50,38 @@ QMetaObject::Connection WindowVisibilityMonitor::observe(QObject* context, Obser
     return connection;
 }
 
+QMetaObject::Connection WindowVisibilityMonitor::observeFrames(QObject* context, std::function<void()> observer)
+{
+    if (!QGuiApplication::platformName().startsWith(QLatin1String("wayland"))
+        || !context || !observer)
+        return {};
+    return connect(this, &WindowVisibilityMonitor::frameReady,
+                   context, observer, Qt::DirectConnection);
+}
+
+bool WindowVisibilityMonitor::requestFrame()
+{
+    if (!handle_ || !handle_->isExposed()
+        || !QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
+        return false;
+    if (!framePending_) {
+        framePending_ = true;
+        handle_->requestUpdate();
+    }
+    return true;
+}
+
 bool WindowVisibilityMonitor::eventFilter(QObject* watched, QEvent* event)
 {
+    // QWidgetWindow's default UpdateRequest handler repaints the *entire*
+    // widget. Consume only a native request initiated by this service; the
+    // subscribers invalidate their own dirty regions. Ordinary QWidget
+    // UpdateRequest events still reach Qt's backing-store machinery.
+    if (watched == handle_.data() && event->type() == QEvent::UpdateRequest && framePending_) {
+        framePending_ = false;
+        emit frameReady();
+        return true;
+    }
     if (watched == &window_ || watched == handle_.data()) {
         switch (event->type()) {
         case QEvent::Expose:
@@ -96,6 +126,7 @@ void WindowVisibilityMonitor::refresh()
     if (handle_ != handle) {
         if (handle_)
             handle_->removeEventFilter(this);
+        framePending_ = false;
         handle_ = handle;
         if (handle_)
             handle_->installEventFilter(this);
@@ -113,6 +144,10 @@ void WindowVisibilityMonitor::refresh()
             << "exposed:" << (handle_ && handle_->isExposed())
             << "minimized:" << window_.isMinimized();
         visibility_ = next;
+        // A hidden surface can lose the outstanding native request. A new
+        // exposed surface must be able to request another frame.
+        if (next == Visibility::Hidden || next == Visibility::Occluded)
+            framePending_ = false;
         emit visibilityChanged(next);
     }
 }

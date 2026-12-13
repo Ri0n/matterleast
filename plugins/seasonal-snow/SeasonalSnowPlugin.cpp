@@ -29,6 +29,7 @@
 namespace {
 
 Q_LOGGING_CATEGORY(snowLog, "matterleast.seasonal.snow", QtWarningMsg)
+Q_LOGGING_CATEGORY(snowPerfLog, "matterleast.seasonal.snow.perf", QtWarningMsg)
 constexpr int FrameIntervalMs = 33;
 constexpr double Pi = 3.14159265358979323846;
 using namespace MatterLeast::SeasonalSnow;
@@ -82,18 +83,39 @@ public:
         });
         _frameTimer.setInterval(FrameIntervalMs);
         _frameTimer.setTimerType(Qt::PreciseTimer);
+        _frameTimer.setSingleShot(true);
         connect(&_frameTimer, &QTimer::timeout, this, [this] {
-            advance();
+            if (!_animationRunning)
+                return;
+            if (_frameHost && _host) {
+                _awaitingFrame = true;
+                if (_frameHost->requestFrame(_host))
+                    return; // No periodic wakeups while the compositor stalls.
+                _awaitingFrame = false;
+            }
+            renderNextFrame();
         });
 
-        host->installEventFilter(this);
-        refreshSeason();
-        if (visibilityHost) {
+        // Process-local A/B controls, no persistent user preference.
+        if (visibilityHost && qEnvironmentVariable("MATTERLEAST_SNOW_VISIBILITY") != QLatin1String("0")) {
+            if (qEnvironmentVariable("MATTERLEAST_SNOW_PACING") != QLatin1String("timer")
+                && visibilityHost->observeFrames(host, this, [this] {
+                    if (!_awaitingFrame || !_animationRunning)
+                        return;
+                    _awaitingFrame = false;
+                    renderNextFrame();
+                }))
+                _frameHost = visibilityHost;
             visibilityHost->observeWindow(host, this, [this](WindowVisibility visibility) {
                 _visibility = visibility;
                 refreshVisibility();
             });
         }
+        qCDebug(snowLog) << "Pacing:" << (_frameHost ? "compositor" : "timer")
+                         << "visibility monitor:" << (visibilityHost
+                             && qEnvironmentVariable("MATTERLEAST_SNOW_VISIBILITY") != QLatin1String("0"));
+        host->installEventFilter(this);
+        refreshSeason();
     }
 
     ~SnowOverlay() override
@@ -134,8 +156,7 @@ protected:
             QTimer::singleShot(0, this, [this] { refreshVisibility(); });
             break;
         case QEvent::Hide:
-            _frameTimer.stop();
-            _clock.invalidate();
+            stopAnimation();
             break;
         default:
             break;
@@ -153,8 +174,7 @@ protected:
     void hideEvent(QHideEvent* event) override
     {
         QWidget::hideEvent(event);
-        _frameTimer.stop();
-        _clock.invalidate();
+        stopAnimation();
     }
 
     void paintEvent(QPaintEvent* event) override
@@ -225,6 +245,24 @@ private:
         setProperty("snowflakeCount", desired);
     }
 
+    void stopAnimation()
+    {
+        _animationRunning = false;
+        _awaitingFrame = false;
+        _frameTimer.stop();
+        _clock.invalidate();
+        _perfClock.invalidate();
+        _perfFrames = 0;
+        _perfDirtyPixels = 0;
+    }
+
+    void renderNextFrame()
+    {
+        advance();
+        if (_animationRunning)
+            _frameTimer.start();
+    }
+
     void advance()
     {
         const qint64 elapsed = _clock.isValid() ? _clock.restart() : 0;
@@ -266,6 +304,28 @@ private:
             update();
         else if (!dirty.isEmpty())
             update(dirty);
+
+        if (snowPerfLog().isDebugEnabled()) {
+            if (!_perfClock.isValid())
+                _perfClock.start();
+            ++_perfFrames;
+            if (spritesChanged)
+                _perfDirtyPixels += qint64(width()) * height();
+            else
+                for (const auto& part : dirty)
+                    _perfDirtyPixels += qint64(part.width()) * part.height();
+            const auto ms = _perfClock.elapsed();
+            if (ms >= 5000) {
+                const auto full = qint64(width()) * height();
+                qCDebug(snowPerfLog) << "fps:" << 1000.0 * _perfFrames / ms
+                    << "flakes:" << _flakes.size()
+                    << "mean dirty %:" << (full ? 100.0 * _perfDirtyPixels / (_perfFrames * full) : 0.0)
+                    << "dpr:" << devicePixelRatioF();
+                _perfClock.restart();
+                _perfFrames = 0;
+                _perfDirtyPixels = 0;
+            }
+        }
     }
 
     void refreshSeason()
@@ -287,8 +347,7 @@ private:
             && !_host->isMinimized();
         if (!visible) {
             if (isVisible()) hide();
-            _frameTimer.stop();
-            _clock.invalidate();
+            stopAnimation();
             return;
         }
         setGeometry(_host->rect());
@@ -296,13 +355,13 @@ private:
         if (!isVisible()) show();
         raise();
         if (_visibility == WindowVisibility::Occluded || _visibility == WindowVisibility::Hidden) {
-            if (_frameTimer.isActive())
+            if (_animationRunning)
                 qCDebug(snowLog) << "Frame timer paused by visibility monitor";
-            _frameTimer.stop();
-            _clock.invalidate();
+            stopAnimation();
             return;
         }
-        if (!_frameTimer.isActive()) {
+        if (!_animationRunning) {
+            _animationRunning = true;
             _clock.start();
             _frameTimer.start();
             qCDebug(snowLog) << "Frame timer running";
@@ -319,6 +378,12 @@ private:
     int _intensityPercent = MatterLeast::SeasonalSnow::DefaultIntensityPercent;
     bool _inSeason = false;
     WindowVisibility _visibility = WindowVisibility::Unknown;
+    WindowVisibilityAccessingHost* _frameHost = nullptr;
+    bool _animationRunning = false;
+    bool _awaitingFrame = false;
+    QElapsedTimer _perfClock;
+    qint64 _perfFrames = 0;
+    qint64 _perfDirtyPixels = 0;
 };
 
 } // namespace

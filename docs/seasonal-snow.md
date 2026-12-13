@@ -82,3 +82,7 @@ and compositor measurements are still required; these tests do not establish a
 percentage CPU improvement.
 
 The optional window visibility accessor pauses only the frame timer when the core reports Hidden or Occluded. It retains sprites and positions and restarts the elapsed clock when visible/unknown. On older hosts without the capability, existing hide/minimize behavior remains. The core owns the monitor; no platform-specific polling or window enumeration in this plugin. Real desktop coverage verification remains pending.
+
+## Wayland frame pacing experiment
+
+On Wayland, request a native frame after a single-shot 33 ms delay instead of running an unconditional periodic animation timer. Advance only after permission, with at most one outstanding request; other platforms and older hosts fall back to the timer. Qt may deliver requests even for covered windows; this is an experiment, not a guaranteed occlusion detector. For repeatable A/B measurements use `MATTERLEAST_SNOW_PACING=timer` to bypass native pacing, and additionally `MATTERLEAST_SNOW_VISIBILITY=0` to bypass the visibility subscription. With `QT_LOGGING_RULES=matterleast.seasonal.snow.perf.debug=true`, log actual animation FPS, flake count, dirty area and DPR every five seconds while running. The metric is requested dirty area, not actual compositor CPU cost. Keep the window size, content and intensity identical, and allow the cache to warm up.

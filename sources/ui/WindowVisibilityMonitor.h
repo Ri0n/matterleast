@@ -23,9 +23,12 @@ public:
     static WindowVisibilityMonitor& forWindow(QWidget& widget);
     Visibility visibility() const { return visibility_; }
     QMetaObject::Connection observe(QObject* context, Observer observer);
+    QMetaObject::Connection observeFrames(QObject* context, std::function<void()> observer);
+    bool requestFrame();
 
 signals:
     void visibilityChanged(Visibility visibility);
+    void frameReady();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -39,6 +42,7 @@ private:
     QPointer<QWindow> handle_;
     Visibility visibility_ = Visibility::Unknown;
     bool refreshPending_ = false;
+    bool framePending_ = false;
 };
 
 } // namespace Mattermost
