@@ -76,7 +76,9 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
         const auto values = form->values();
         if (!values.contains(QString::fromLatin1(DOWNLOAD_ASK))
             || values.contains(QString::fromLatin1(DOWNLOAD_LOCATION))
-            || !values.contains(QString::fromLatin1(EMOJI_DEFAULT_GENDER))) {
+            || !values.contains(QString::fromLatin1(EMOJI_DEFAULT_GENDER))
+            || !values.contains(QString::fromLatin1(CHAT_BUBBLE_ALLOW_TRAILING))
+            || !form->enabled(QString::fromLatin1(CHAT_BUBBLE_ALLOW_TRAILING))) {
             qWarning("Settings smoke: Android download descriptors are inconsistent");
             return 1;
         }
@@ -715,6 +717,46 @@ ListModel {
             if (!smokeBubble || smokeBubble->property("implicitHeight").toReal() <= 36) {
                 app.exit(1);
                 return;
+            }
+            // Exercise the shared setting through the real form and existing
+            // delegate; only the avatar-side corner and placement may change.
+            {
+                auto* alignmentForm = qobject_cast<SettingsForm::Form*>(window->property("settingsForm").value<QObject*>());
+                auto* avatar = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageAvatar"));
+                auto* surface = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageBubbleSurface"));
+                const auto key = QString::fromLatin1(CHAT_BUBBLE_ALLOW_TRAILING);
+                if (!alignmentForm || !avatar || !surface) { app.exit(1); return; }
+                const auto previous = alignmentForm->values().value(key);
+                const auto previousDirection = app.layoutDirection();
+                const auto aligned = [&](bool right) {
+                    return (avatar->x() > surface->x()) == right
+                        && (right ? surface->x() + surface->width() <= avatar->x()
+                                  : avatar->x() + avatar->width() <= surface->x())
+                        && surface->property("topLeftRadius").toReal() == (right ? 14.0 : 0.0)
+                        && surface->property("topRightRadius").toReal() == (right ? 0.0 : 14.0);
+                };
+                bool ok = true;
+                for (const auto direction : {Qt::LeftToRight, Qt::RightToLeft}) {
+                    app.setLayoutDirection(direction);
+                    const bool leadingRight = direction == Qt::RightToLeft;
+                    for (bool own : {false, true}) {
+                        smokeBubble->setProperty("outgoing", own);
+                        ok = ok && alignmentForm->setValue(key, true)
+                            && waitFor([&] { return aligned(own != leadingRight); });
+                        const auto color = surface->property("color").value<QColor>();
+                        ok = ok && alignmentForm->setValue(key, false)
+                            && waitFor([&] { return aligned(leadingRight)
+                                && surface->property("color").value<QColor>() == color; });
+                    }
+                }
+                app.setLayoutDirection(previousDirection);
+                smokeBubble->setProperty("outgoing", false);
+                const bool restored = alignmentForm->setValue(key, previous);
+                if (!ok || !restored) {
+                    qWarning("Bubble alignment smoke: shared preview, RTL or avatar-side corner failed");
+                    app.exit(1);
+                    return;
+                }
             }
             auto* boundary = smokeBubble->findChild<QQuickItem*>(QStringLiteral("unreadEntrySeparator"));
             const auto ordinaryHeight = smokeBubble->property("implicitHeight").toReal();

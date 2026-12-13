@@ -7,6 +7,10 @@ import QtQuick.Layouts
 Item {
     id: root
     required property bool outgoing
+    // Logical leading/trailing follows the UI direction, not message text.
+    // Author identity controls color and actions independently of placement.
+    readonly property bool avatarOnRight: (outgoing && MobileTheme.bubbleAllowTrailing)
+        !== (Qt.application.layoutDirection === Qt.RightToLeft)
     required property string message
     property string author: ""
     property var media: []
@@ -142,11 +146,12 @@ Item {
 
     Rectangle {
         id: avatar
+        objectName: "messageAvatar"
         transform: Translate { x: root.rightSwipeOffset }
         width: root.avatarSize
         height: width
         radius: width / 2
-        x: root.outgoing ? root.width - width - root.sideMargin : root.sideMargin
+        x: root.avatarOnRight ? root.width - width - root.sideMargin : root.sideMargin
         y: 3 + root.boundaryHeight
         color: MobileTheme.avatarPlaceholder
         Text {
@@ -196,7 +201,7 @@ Item {
             : !root.imagePreviewsVisible ? 260
             : root.media.length === 1 ? Number(MobileImageLayout.calculate(root.media,
                 Math.floor(Math.max(0, maximumWidth - 2 * inset))).width || 0) : 600
-        x: root.outgoing ? avatar.x - root.avatarGap - width : avatar.x + avatar.width + root.avatarGap
+        x: root.avatarOnRight ? avatar.x - root.avatarGap - width : avatar.x + avatar.width + root.avatarGap
         y: 3 + root.boundaryHeight
         width: Math.min(maximumWidth,
                         Math.max(88, Number(root.markdownProjection.naturalWidth || 0) + 2 * inset,
@@ -211,8 +216,8 @@ Item {
         implicitHeight: content.implicitHeight + inset + bottomInset
         height: implicitHeight
         radius: 14
-        topLeftRadius: root.outgoing ? radius : 0
-        topRightRadius: root.outgoing ? 0 : radius
+        topLeftRadius: root.avatarOnRight ? radius : 0
+        topRightRadius: root.avatarOnRight ? 0 : radius
         color: root.outgoing ? MobileTheme.outgoingBubble : MobileTheme.incomingBubble
         transform: Translate { x: root.rightSwipeOffset }
         DragHandler {
