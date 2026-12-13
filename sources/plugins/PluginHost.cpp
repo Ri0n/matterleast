@@ -8,6 +8,7 @@
 
 #include "plugins/api/CallsHostAccessor.h"
 #include "plugins/api/ConversationAccessor.h"
+#include "plugins/api/WindowVisibilityAccessor.h"
 #include "plugins/api/PluginInterface.h"
 
 namespace Mattermost {
@@ -15,11 +16,13 @@ namespace Mattermost {
 PluginHost::PluginHost(
     QString filePath,
     MatterLeast::PluginApi::ConversationAccessingHost& conversationHost,
-    MatterLeast::PluginApi::CallsHostInterface* callsHost)
+    MatterLeast::PluginApi::CallsHostInterface* callsHost,
+    MatterLeast::PluginApi::WindowVisibilityAccessingHost* visibilityHost)
     : filePath_(std::move(filePath))
     , loader_(filePath_)
     , conversationHost_(conversationHost)
     , callsHost_(callsHost)
+    , visibilityHost_(visibilityHost)
 {
     // QPluginLoader sets PreventUnloadHint by default since Qt 5.7. MatterLeast
     // deliberately supports a real disable/unload lifecycle, so do not leave a
@@ -56,6 +59,8 @@ void PluginHost::injectAccessors(QObject& object)
             qobject_cast<MatterLeast::PluginApi::CallsHostAccessor*>(&object)) {
         callsAccessor->setCallsHost(callsHost_);
     }
+    if (auto* accessor = qobject_cast<MatterLeast::PluginApi::WindowVisibilityAccessor*>(&object))
+        accessor->setWindowVisibilityAccessingHost(visibilityHost_);
 }
 
 bool PluginHost::loadAndEnable(const std::function<void(QObject&)>& prepare)

@@ -80,3 +80,5 @@ The existing plugin test checks frame periodicity, reuse, unclipped pixels,
 DPR/theme/size invalidation and actual sparse paint regions. Real desktop CPU
 and compositor measurements are still required; these tests do not establish a
 percentage CPU improvement.
+
+The optional window visibility accessor pauses only the frame timer when the core reports Hidden or Occluded. It retains sprites and positions and restarts the elapsed clock when visible/unknown. On older hosts without the capability, existing hide/minimize behavior remains. The core owns the monitor; no platform-specific polling or window enumeration in this plugin. Real desktop coverage verification remains pending.

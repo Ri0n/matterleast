@@ -228,3 +228,6 @@
 - [x] Invalidate only old/new changed sprite bounds and skip irrelevant paints; preserve normal QWidget background propagation, pause and unload.
 - [x] Extend existing plugin tests for rotation/cache/DPR and real sparse invalidation.
 - [ ] Verify CI and compare CPU utilization on the same desktop/window and intensity with the previous implementation.
+
+- [x] Add versioned optional window visibility host/accessor and a shared event-driven desktop Qt exposure monitor; snow pauses on Hidden/Occluded, resumes on Visible/Unknown without clearing its sprite cache.
+- [ ] Verify native X11, Wayland/compositor and Win32 coverage; add platform-specific detection when Qt exposure is insufficient. Test partial overlap, different workspaces, minimize/restore and plugin unload on real desktop.

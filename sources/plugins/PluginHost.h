@@ -11,6 +11,7 @@
 #include "plugins/api/CallsHostInterface.h"
 #include "plugins/api/ConversationAccessingHost.h"
 #include "plugins/api/PluginInterface.h"
+#include "plugins/api/WindowVisibilityAccessingHost.h"
 
 namespace Mattermost {
 
@@ -19,7 +20,8 @@ class PluginHost final
 public:
     PluginHost(QString filePath,
                MatterLeast::PluginApi::ConversationAccessingHost& conversationHost,
-               MatterLeast::PluginApi::CallsHostInterface* callsHost = nullptr);
+               MatterLeast::PluginApi::CallsHostInterface* callsHost = nullptr,
+               MatterLeast::PluginApi::WindowVisibilityAccessingHost* visibilityHost = nullptr);
     ~PluginHost();
 
     PluginHost(const PluginHost&) = delete;
@@ -45,6 +47,7 @@ private:
     QPluginLoader loader_;
     MatterLeast::PluginApi::ConversationAccessingHost& conversationHost_;
     MatterLeast::PluginApi::CallsHostInterface* callsHost_ = nullptr;
+    MatterLeast::PluginApi::WindowVisibilityAccessingHost* visibilityHost_ = nullptr;
     QObject* pluginObject_ = nullptr;
     MatterLeast::PluginApi::PluginInterface* plugin_ = nullptr;
     QString id_;

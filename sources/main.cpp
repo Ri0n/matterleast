@@ -148,6 +148,7 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
             &runtime.accounts(), &AccountManager::onNetworkChanged);
 #endif
 
+    DesktopPlugins::installWindowVisibilityHost(runtime.plugins());
     runtime.initialize();
 	trayIcon->setToolTip(applicationDisplayName());
 	trayIcon->setContextMenu (trayIconMenu.get());

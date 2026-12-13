@@ -15,6 +15,8 @@ namespace DesktopPlugins {
 // Called once by the desktop composition root for each newly created window.
 // Window destruction disconnects the presentation from the runtime.
 void attachMainWindow(PluginManager& manager, QWidget& window);
+// Install desktop-only hosts before the runtime loads native plugins.
+void installWindowVisibilityHost(PluginManager& manager);
 QList<QAction*> createConversationMenuActions(
     PluginManager& manager, QObject* parent,
     const QString& conversationId, const QString& threadRootId);

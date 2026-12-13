@@ -201,3 +201,9 @@ Do not move core implementation logic into `plugins/api/`. That directory is the
 Managed network sessions are retired on reset. The plugin manager subscribes to AccountManager registration and retirement and does not require Backend to recreate plugin connections during its own teardown.
 
 Settings layout policy: keep PluginSettingsInterface/1.0 descriptors frontend-neutral. If richer layouts become necessary, add an optional declarative tree referring to stable setting keys, without executable code or frontend-specific coordinates. Do not introduce a new interface until a real consumer needs it. QWidget overlays are a desktop-only capability; nonvisual plugins should not require QtWidgets.
+
+## Window visibility host
+
+`WindowVisibilityAccessor/1.0` receives an optional `WindowVisibilityAccessingHost/1.0` before enable, like other accessors. The desktop composition root installs the host; headless/mobile runtimes inject null. Observe a Qt widget's top-level window with a QObject lifetime context. The host delivers the initial state synchronously and subsequent changes directly on the GUI thread. Destroy the context (or disconnect the returned connection) in disable before unloading plugin code. The host does not transfer ownership of windows or expose core implementation types.
+
+One core desktop `WindowVisibilityMonitor` per top-level widget follows its current QWindow handle and coalesces Qt show/hide/state/expose events, without polling. Hidden/minimized and compositor-reported non-exposed windows can suspend presentation work. Unknown must fail open; inactivity or partial overlap is not sufficient. Native X11/Win32 coverage can be added behind the monitor without another SDK change. Qt exposure is platform-dependent; compositor-level full occlusion is not guaranteed on all configurations.

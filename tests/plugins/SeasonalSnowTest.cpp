@@ -6,6 +6,9 @@
 #include <QPluginLoader>
 #include <QPalette>
 #include <QPaintEvent>
+#include <QTimer>
+#include "ui/WindowVisibilityMonitor.h"
+#include "plugins/api/WindowVisibilityAccessor.h"
 #include <QWidget>
 #include <QTimeZone>
 
@@ -42,6 +45,23 @@ protected:
 };
 
 } // namespace
+
+class FakeVisibilityHost final : public QObject,
+    public MatterLeast::PluginApi::WindowVisibilityAccessingHost
+{
+    Q_OBJECT
+public:
+    using Visibility = MatterLeast::PluginApi::WindowVisibility;
+    QMetaObject::Connection observeWindow(QWidget*, QObject* context, Observer observer) override
+    {
+        auto connection = connect(this, &FakeVisibilityHost::changed, context, observer,
+                                  Qt::DirectConnection);
+        observer(Visibility::Visible);
+        return connection;
+    }
+signals:
+    void changed(Visibility visibility);
+};
 
 class SeasonalSnowTest final : public QObject
 {
@@ -148,6 +168,32 @@ private slots:
         QVERIFY(sprites.frame(2, 0).width() > previousWidth);
     }
 
+    void sharedVisibilityMonitorTracksWindowWithoutPolling()
+    {
+        using Mattermost::WindowVisibilityMonitor;
+        using MatterLeast::PluginApi::WindowVisibility;
+        QWidget window;
+        auto& monitor = WindowVisibilityMonitor::forWindow(window);
+        QCOMPARE(&monitor, &WindowVisibilityMonitor::forWindow(window));
+        WindowVisibility current = WindowVisibility::Unknown;
+        auto observer = std::make_unique<QObject>();
+        int changes = 0;
+        monitor.observe(observer.get(), [&](WindowVisibility visibility) {
+            current = visibility;
+            ++changes;
+        });
+        QCOMPARE(current, WindowVisibility::Hidden);
+        window.show();
+        QTRY_COMPARE(current, WindowVisibility::Visible);
+        window.hide();
+        QTRY_COMPARE(current, WindowVisibility::Hidden);
+        observer.reset();
+        const int before = changes;
+        window.show();
+        QTRY_COMPARE(monitor.visibility(), WindowVisibility::Visible);
+        QCOMPARE(changes, before);
+    }
+
     void overlayStaysClickThroughAndCanBeUnloaded()
     {
         const QString path =
@@ -169,6 +215,10 @@ private slots:
         QVERIFY(plugin);
         QVERIFY(overlayExtension);
         QVERIFY(settings);
+        FakeVisibilityHost visibilityHost;
+        auto* visibilityAccessor = qobject_cast<MatterLeast::PluginApi::WindowVisibilityAccessor*>(object);
+        QVERIFY(visibilityAccessor);
+        visibilityAccessor->setWindowVisibilityAccessingHost(&visibilityHost);
         const auto descriptors = settings->settingDescriptors();
         QCOMPARE(descriptors.size(), 2);
         QCOMPARE(descriptors.at(0).value(QStringLiteral("key")).toString(),
@@ -255,6 +305,16 @@ private slots:
         SnowPaintProbe probe;
         overlay->installEventFilter(&probe);
         QTRY_VERIFY(probe.sawPartialFrame);
+        const auto timers = overlay->findChildren<QTimer*>(QString(), Qt::FindDirectChildrenOnly);
+        QTimer* frames = nullptr;
+        for (auto* timer : timers)
+            if (timer->interval() == 33) frames = timer;
+        QVERIFY(frames && frames->isActive());
+        emit visibilityHost.changed(FakeVisibilityHost::Visibility::Occluded);
+        QVERIFY(!frames->isActive());
+        QVERIFY(overlay->isVisible()); // Don't clear the backing store on occlusion.
+        emit visibilityHost.changed(FakeVisibilityHost::Visibility::Unknown);
+        QVERIFY(frames->isActive()); // Fail open on unsupported platforms.
 
         // A transparent overlay must never be the recipient of a mouse hit.
         QCOMPARE(mainWindow.childAt(QPoint(200, 200)), &chatPanel);
@@ -267,6 +327,7 @@ private slots:
         QVERIFY(secondWindow.findChild<QWidget*>(
             QStringLiteral("seasonalSnowOverlay")) == nullptr);
         QVERIFY(loader.unload());
+        emit visibilityHost.changed(FakeVisibilityHost::Visibility::Visible); // No stale plugin callback.
         qunsetenv("MATTERLEAST_SNOW_PREVIEW");
     }
 };

@@ -22,12 +22,16 @@
 #include "plugins/api/MainWindowOverlayInterface.h"
 #include "plugins/api/PluginInterface.h"
 #include "plugins/api/PluginSettingsInterface.h"
+#include "plugins/api/WindowVisibilityAccessor.h"
+#include "plugins/api/WindowVisibilityAccessingHost.h"
 
 namespace {
 
 constexpr int FrameIntervalMs = 33;
 constexpr double Pi = 3.14159265358979323846;
 using namespace MatterLeast::SeasonalSnow;
+using MatterLeast::PluginApi::WindowVisibility;
+using MatterLeast::PluginApi::WindowVisibilityAccessingHost;
 
 double randomBetween(double lower, double upper)
 {
@@ -50,7 +54,8 @@ struct Snowflake {
 class SnowOverlay final : public QWidget
 {
 public:
-    explicit SnowOverlay(QWidget* host, int sizePercent, int intensityPercent)
+    explicit SnowOverlay(QWidget* host, int sizePercent, int intensityPercent,
+                         WindowVisibilityAccessingHost* visibilityHost)
         : QWidget(host)
         , _host(host)
         , _calendarTimer(this)
@@ -81,6 +86,12 @@ public:
 
         host->installEventFilter(this);
         refreshSeason();
+        if (visibilityHost) {
+            visibilityHost->observeWindow(host, this, [this](WindowVisibility visibility) {
+                _visibility = visibility;
+                refreshVisibility();
+            });
+        }
     }
 
     ~SnowOverlay() override
@@ -282,6 +293,11 @@ private:
         adjustPopulation();
         if (!isVisible()) show();
         raise();
+        if (_visibility == WindowVisibility::Occluded || _visibility == WindowVisibility::Hidden) {
+            _frameTimer.stop();
+            _clock.invalidate();
+            return;
+        }
         if (!_frameTimer.isActive()) {
             _clock.start();
             _frameTimer.start();
@@ -297,6 +313,7 @@ private:
     int _sizePercent = MatterLeast::SeasonalSnow::DefaultSizePercent;
     int _intensityPercent = MatterLeast::SeasonalSnow::DefaultIntensityPercent;
     bool _inSeason = false;
+    WindowVisibility _visibility = WindowVisibility::Unknown;
 };
 
 } // namespace
@@ -306,14 +323,21 @@ class SeasonalSnowPlugin final
     , public MatterLeast::PluginApi::PluginInterface
     , public MatterLeast::PluginApi::MainWindowOverlayInterface
     , public MatterLeast::PluginApi::PluginSettingsInterface
+    , public MatterLeast::PluginApi::WindowVisibilityAccessor
 {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID MATTERLEAST_PLUGIN_IID FILE "SeasonalSnowPlugin.json")
     Q_INTERFACES(MatterLeast::PluginApi::PluginInterface)
     Q_INTERFACES(MatterLeast::PluginApi::MainWindowOverlayInterface)
     Q_INTERFACES(MatterLeast::PluginApi::PluginSettingsInterface)
+    Q_INTERFACES(MatterLeast::PluginApi::WindowVisibilityAccessor)
 
 public:
+    void setWindowVisibilityAccessingHost(WindowVisibilityAccessingHost* host) override
+    {
+        _visibilityHost = host;
+    }
+
     QList<QVariantHash> settingDescriptors() const override
     {
         return {
@@ -386,7 +410,7 @@ public:
         }
         if (_overlays.value(window)) return;
         _overlays.insert(window,
-            new SnowOverlay(window, _sizePercent, _intensityPercent));
+            new SnowOverlay(window, _sizePercent, _intensityPercent, _visibilityHost));
         connect(window, &QObject::destroyed, this, [this, window] {
             _overlays.remove(window);
         });
@@ -394,6 +418,7 @@ public:
 
 private:
     QHash<QWidget*, QPointer<SnowOverlay>> _overlays;
+    WindowVisibilityAccessingHost* _visibilityHost = nullptr;
     int _sizePercent = MatterLeast::SeasonalSnow::DefaultSizePercent;
     int _intensityPercent = MatterLeast::SeasonalSnow::DefaultIntensityPercent;
     bool _enabled = false;

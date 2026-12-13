@@ -62,8 +62,9 @@ add_test(
 # Test the real bundled plugin through the public ABI (no core linkage).
 add_executable(seasonal-snow-test
     SeasonalSnowTest.cpp
+    "${CMAKE_SOURCE_DIR}/sources/ui/WindowVisibilityMonitor.cpp"
 )
-target_include_directories(seasonal-snow-test PRIVATE "${CMAKE_SOURCE_DIR}")
+target_include_directories(seasonal-snow-test PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/sources")
 target_link_libraries(seasonal-snow-test PRIVATE
     matterleast-plugin-api
     Qt${QT_VERSION_MAJOR}::Test

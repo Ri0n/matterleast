@@ -6,12 +6,30 @@
 #include <QWidget>
 
 #include "plugins/api/MainWindowOverlayInterface.h"
+#include "plugins/api/WindowVisibilityAccessingHost.h"
+#include "ui/WindowVisibilityMonitor.h"
 
 namespace Mattermost::DesktopPlugins {
 namespace {
 const char PluginActionProperty[] = "matterleastPluginAction";
 const char PluginIdProperty[] = "matterleastPluginId";
+
+class WindowVisibilityHost final : public MatterLeast::PluginApi::WindowVisibilityAccessingHost
+{
+public:
+    QMetaObject::Connection observeWindow(QWidget* window, QObject* context, Observer observer) override
+    {
+        if (!window || !context || !observer)
+            return {};
+        return WindowVisibilityMonitor::forWindow(*window).observe(context, std::move(observer));
+    }
+};
 } // namespace
+
+void installWindowVisibilityHost(PluginManager& manager)
+{
+    manager.setWindowVisibilityHost(std::make_unique<WindowVisibilityHost>());
+}
 
 void attachMainWindow(PluginManager& manager, QWidget& window)
 {

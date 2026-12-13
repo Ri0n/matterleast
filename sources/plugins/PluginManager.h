@@ -16,7 +16,10 @@
 
 class QTemporaryDir;
 
-namespace MatterLeast::PluginApi { class CallsProviderInterface; }
+namespace MatterLeast::PluginApi {
+class CallsProviderInterface;
+class WindowVisibilityAccessingHost;
+}
 
 namespace Mattermost {
 
@@ -53,6 +56,8 @@ public:
     ~PluginManager() override;
     // Called after application options/configuration are initialized.
     void initializePlugins();
+    // Optional frontend host, installed before initializePlugins().
+    void setWindowVisibilityHost(std::unique_ptr<MatterLeast::PluginApi::WindowVisibilityAccessingHost> host);
     // Explicitly compiled-in provider supplied by the application root;
     // never loads a native library or relaxes signature verification.
     bool installBundledCallsProvider(std::unique_ptr<QObject> provider);
@@ -153,6 +158,7 @@ private:
     ApplicationRuntime* const runtime_;
     std::unique_ptr<ConversationHost> conversationHost_;
     std::unique_ptr<CallsHost> callsHost_;
+    std::unique_ptr<MatterLeast::PluginApi::WindowVisibilityAccessingHost> visibilityHost_;
     std::unique_ptr<QObject> bundledCalls_;
     std::unique_ptr<QTemporaryDir> _verifiedPluginDirectory;
     std::vector<std::unique_ptr<PluginHost>> plugins_;
