@@ -38,6 +38,7 @@ jobs:
         with:
           arch: x64
       - name: Build only updater/launcher, ZIP installer and download controller
+        id: build
         shell: pwsh
         run: |
           cmake -S tests/windows-upgrade-smoke -B build-upgrade-smoke -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -49,6 +50,7 @@ jobs:
         run: |
           ./tests/windows-upgrade-smoke/run.ps1 -BuildDir build-upgrade-smoke
       - name: Apply signed loopback update, relaunch saved shortcut and reject bad signatures
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: |
           python ./tests/windows-upgrade-smoke/signed_https_smoke.py --probe build-upgrade-smoke/update-signed-probe.exe

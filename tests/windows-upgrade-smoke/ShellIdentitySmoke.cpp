@@ -10,6 +10,14 @@ static bool equals(IPropertyStore* store, const PROPERTYKEY& key, const std::wst
     const auto result = store->GetValue(key, &value);
     const bool equal = SUCCEEDED(result) && value.vt == VT_LPWSTR
         && value.pwszVal && expected == value.pwszVal;
+    if (!equal) {
+        std::wcerr << L"Property " << key.pid << L": HRESULT=0x"
+                   << std::hex << result << L", vt=" << std::dec << value.vt
+                   << L", expected=[" << expected << L"]";
+        if (value.vt == VT_LPWSTR && value.pwszVal)
+            std::wcerr << L", actual=[" << value.pwszVal << L"]";
+        std::wcerr << std::endl;
+    }
     PropVariantClear(&value);
     return equal;
 }
@@ -20,20 +28,32 @@ int wmain(int argc, wchar_t** argv)
     const std::wstring launcher = argv[1], shortcut = argv[2];
     ShellApartment apartment;
     if (!apartment.usable()) return 2;
+    {
+        IShellLinkW* raw = nullptr;
+        if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
+                                    IID_PPV_ARGS(&raw)))) return 3;
+        const ComPtr<IShellLinkW> link(raw);
+        IPersistFile* rawFile = nullptr;
+        if (FAILED(link->QueryInterface(IID_PPV_ARGS(&rawFile)))) return 4;
+        const ComPtr<IPersistFile> file(rawFile);
+        if (FAILED(link->SetPath(launcher.c_str()))) return 5;
+        if (argc == 4) {
+            const auto args = L"--smoke-launch-marker " + quote(argv[3]);
+            if (FAILED(link->SetArguments(args.c_str()))) return 5;
+        }
+        if (FAILED(file->Save(shortcut.c_str(), TRUE))) return 5;
+    }
+    if (FAILED(setShortcutShellIdentity(shortcut, launcher))) return 6;
+    // Do not reload into the ShellLink that originally created the file:
+    // it may still retain its original property cache. Verify persistence
+    // independently, as a new Shell consumer would.
     IShellLinkW* raw = nullptr;
     if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
-                                IID_PPV_ARGS(&raw)))) return 3;
+                                IID_PPV_ARGS(&raw)))) return 7;
     const ComPtr<IShellLinkW> link(raw);
     IPersistFile* rawFile = nullptr;
-    if (FAILED(link->QueryInterface(IID_PPV_ARGS(&rawFile)))) return 4;
+    if (FAILED(link->QueryInterface(IID_PPV_ARGS(&rawFile)))) return 7;
     const ComPtr<IPersistFile> file(rawFile);
-    if (FAILED(link->SetPath(launcher.c_str()))) return 5;
-    if (argc == 4) {
-        const auto args = L"--smoke-launch-marker " + quote(argv[3]);
-        if (FAILED(link->SetArguments(args.c_str()))) return 5;
-    }
-    if (FAILED(file->Save(shortcut.c_str(), TRUE))) return 5;
-    if (FAILED(setShortcutShellIdentity(shortcut, launcher))) return 6;
     if (FAILED(file->Load(shortcut.c_str(), STGM_READ))) return 7;
     IPropertyStore* rawStore = nullptr;
     if (FAILED(link->QueryInterface(IID_PPV_ARGS(&rawStore)))) return 8;
