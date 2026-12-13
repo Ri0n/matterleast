@@ -7,26 +7,61 @@ ColumnLayout {
     id: page
     required property var controller
     spacing: 2
-    RowLayout {
+    ScrollableToolbar {
+        id: activityToolbar
+        objectName: "activityToolbar"
         visible: page.controller.queueMode === 1
         Layout.fillWidth: true
         Layout.leftMargin: 8
         Layout.rightMargin: 8
+        Layout.preferredHeight: 48
+        spacing: 4
+        ToolButton {
+            objectName: "markActivityReadButton"
+            width: 44
+            height: activityToolbar.height
+            enabled: page.controller.unreadQueueCount > 0 && !page.controller.activityMarkReadBusy
+            icon.source: "qrc:/sidebar-icons/receipt-read.svg"
+            icon.width: 24
+            icon.height: 24
+            icon.color: enabled ? MobileTheme.primaryText : MobileTheme.secondaryText
+            Accessible.name: qsTr("Mark all as read")
+            onClicked: confirmRead.open()
+        }
         CheckBox {
             text: qsTr("Following")
+            height: activityToolbar.height
             checked: page.controller.unreadFollowing
             onToggled: page.controller.setUnreadFilters(checked, page.controller.unreadChannels, page.controller.unreadMuted)
         }
         CheckBox {
             text: qsTr("Channels")
+            height: activityToolbar.height
             checked: page.controller.unreadChannels
             onToggled: page.controller.setUnreadFilters(page.controller.unreadFollowing, checked, page.controller.unreadMuted)
         }
         CheckBox {
             text: qsTr("Muted")
+            height: activityToolbar.height
             checked: page.controller.unreadMuted
             onToggled: page.controller.setUnreadFilters(page.controller.unreadFollowing, page.controller.unreadChannels, checked)
         }
+    }
+    Dialog {
+        id: confirmRead
+        objectName: "confirmActivityRead"
+        property BackLayer backLayer: BackLayer { surface: confirmRead }
+        modal: true
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(320, Overlay.overlay.width - 32)
+        title: qsTr("Mark all as read")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        contentItem: Label {
+            text: qsTr("Mark all unread entries in Activity for this View as read?")
+            wrapMode: Text.WordWrap
+            color: MobileTheme.primaryText
+        }
+        onAccepted: page.controller.markActivityRead()
     }
     ListView {
         id: queueView
