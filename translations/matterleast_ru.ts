@@ -9,384 +9,384 @@
         <location filename="../sources/options/ApplicationSettings.cpp" line="61"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="65"/>
         <source>Attachments</source>
-        <translation type="unfinished"></translation>
+        <translation>Вложения</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="43"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="61"/>
         <source>Downloads</source>
-        <translation type="unfinished"></translation>
+        <translation>Загрузки</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="44"/>
         <source>Download files to</source>
-        <translation type="unfinished"></translation>
+        <translation>Папка для загрузки файлов</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="47"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="62"/>
         <source>Always ask for save location before starting a download</source>
-        <translation type="unfinished"></translation>
+        <translation>Всегда спрашивать, куда сохранить файл, перед загрузкой</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="49"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="65"/>
         <source>Image thumbnails</source>
-        <translation type="unfinished"></translation>
+        <translation>Миниатюры изображений</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="50"/>
         <source>Maximum width</source>
-        <translation type="unfinished"></translation>
+        <translation>Максимальная ширина</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="51"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="53"/>
         <source> px</source>
-        <translation type="unfinished"></translation>
+        <translation> пикс.</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="52"/>
         <source>Maximum height</source>
-        <translation type="unfinished"></translation>
+        <translation>Максимальная высота</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="54"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="68"/>
         <source>Composer</source>
-        <translation type="unfinished"></translation>
+        <translation>Редактор сообщений</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="54"/>
         <source>Keyboard</source>
-        <translation type="unfinished"></translation>
+        <translation>Клавиатура</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="55"/>
         <source>Send messages with Ctrl+Enter instead of Enter</source>
-        <translation type="unfinished"></translation>
+        <translation>Отправлять сообщения по Ctrl+Enter вместо Enter</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="57"/>
         <source>When enabled, Enter inserts a new line and Ctrl+Enter sends the message. Shift+Enter always inserts a new line.</source>
-        <translation type="unfinished"></translation>
+        <translation>Если включено, Enter вставляет новую строку, а Ctrl+Enter отправляет сообщение. Shift+Enter всегда вставляет новую строку.</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="66"/>
         <source>Show media previews</source>
-        <translation type="unfinished"></translation>
+        <translation>Показывать предпросмотр медиа</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="68"/>
         <source>Forwarding</source>
-        <translation type="unfinished"></translation>
+        <translation>Пересылка</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="69"/>
         <source>Forward with permalink</source>
-        <translation type="unfinished"></translation>
+        <translation>Пересылать с постоянной ссылкой</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="70"/>
         <source>Enabled: native Mattermost forwarding with a message preview. Disabled: send a standalone copy with its original author recorded. Posts with file attachments currently require permalink forwarding.</source>
-        <translation type="unfinished"></translation>
+        <translation>Включено: штатная пересылка Mattermost с предпросмотром сообщения. Выключено: отправка отдельной копии с указанием исходного автора. Сообщения с вложениями пока требуют пересылки с постоянной ссылкой.</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="72"/>
         <source>AI</source>
-        <translation type="unfinished"></translation>
+        <translation>ИИ</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="72"/>
         <source>Agent</source>
-        <translation type="unfinished"></translation>
+        <translation>Агент</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="73"/>
         <source>Enable AI agent integration</source>
-        <translation type="unfinished"></translation>
+        <translation>Включить интеграцию с ИИ-агентом</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="74"/>
         <source>Disabled by default. The ACP agent is launched only from an AI thread. MatterLeast passes a thread-scoped MCP server automatically.</source>
-        <translation type="unfinished"></translation>
+        <translation>По умолчанию отключено. ACP-агент запускается только из ветки ИИ. MatterLeast автоматически передаёт MCP-сервер, ограниченный этой веткой.</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="75"/>
         <source>ACP agent executable</source>
-        <translation type="unfinished"></translation>
+        <translation>Исполняемый файл ACP-агента</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="77"/>
         <source>Arguments</source>
-        <translation type="unfinished"></translation>
+        <translation>Аргументы</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="79"/>
         <source>Example: hermes + acp. Agent credentials, providers and models are configured in the agent itself; MatterLeast does not read or store API keys.</source>
-        <translation type="unfinished"></translation>
+        <translation>Пример: hermes + acp. Учётные данные, провайдеры и модели настраиваются в самом агенте; MatterLeast не читает и не хранит ключи API.</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="82"/>
         <source>Updates</source>
-        <translation type="unfinished"></translation>
+        <translation>Обновления</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="82"/>
         <source>Update checks</source>
-        <translation type="unfinished"></translation>
+        <translation>Проверка обновлений</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="83"/>
         <source>Check for updates automatically</source>
-        <translation type="unfinished"></translation>
+        <translation>Автоматически проверять обновления</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="85"/>
         <source>Update channel</source>
-        <translation type="unfinished"></translation>
+        <translation>Канал обновлений</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="87"/>
         <source>Stable</source>
-        <translation type="unfinished"></translation>
+        <translation>Стабильный</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="88"/>
         <source>Nightly</source>
-        <translation type="unfinished"></translation>
+        <translation>Ночной</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="89"/>
         <source>Nightly builds receive newer, less-tested updates. Your explicit channel selection is preserved across updates.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ночные сборки получают более свежие, менее проверенные обновления. Выбранный вами канал сохраняется при обновлениях.</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="92"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="96"/>
         <source>Sidebar</source>
-        <translation type="unfinished"></translation>
+        <translation>Боковая панель</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="92"/>
         <source>Unread mode</source>
-        <translation type="unfinished"></translation>
+        <translation>Режим непрочитанных</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="93"/>
         <source>Ignore while filtering</source>
-        <translation type="unfinished"></translation>
+        <translation>Игнорировать при фильтрации</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="95"/>
         <source>While text is entered in the channel filter, show matching read channels too. Clearing the text restores Unread mode.</source>
-        <translation type="unfinished"></translation>
+        <translation>При вводе текста в фильтре каналов показывать также подходящие прочитанные каналы. Очистка текста восстанавливает режим непрочитанных.</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="96"/>
         <source>Thread sidebar</source>
-        <translation type="unfinished"></translation>
+        <translation>Панель ветки</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="97"/>
         <source>Keep the thread pane in the current conversation</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранять панель ветки в текущем разговоре</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="99"/>
         <source>Switching channels or direct/group messages closes an unrelated thread pane. Opening a thread also switches to its parent conversation unless the active tab is pinned. Middle-click opens only a separate tab.</source>
-        <translation type="unfinished"></translation>
+        <translation>При переключении каналов, личных или групповых разговоров посторонняя панель ветки закрывается. Открытие ветки также переключает на родительский разговор, если текущая вкладка не закреплена. Средняя кнопка мыши открывает только отдельную вкладку.</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="102"/>
         <source>Notifications</source>
-        <translation type="unfinished"></translation>
+        <translation>Уведомления</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="102"/>
         <source>Channel message notifications</source>
-        <translation type="unfinished"></translation>
+        <translation>Уведомления о сообщениях в каналах</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="103"/>
         <source>Notify about messages in channels</source>
-        <translation type="unfinished"></translation>
+        <translation>Уведомлять о сообщениях в каналах</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="106"/>
         <source>Only when I&apos;m explicitly mentioned</source>
-        <translation type="unfinished"></translation>
+        <translation>Только при явном упоминании меня</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="107"/>
         <source>When I&apos;m mentioned or for all messages in favorite channels</source>
-        <translation type="unfinished"></translation>
+        <translation>При моём упоминании или обо всех сообщениях в избранных каналах</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="108"/>
         <source>For all messages in unmuted channels</source>
-        <translation type="unfinished"></translation>
+        <translation>Обо всех сообщениях в каналах без отключённых уведомлений</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="109"/>
         <source>Applies to new top-level messages. Muted channels remain silent. Direct/group messages and thread replies use their existing rules.</source>
-        <translation type="unfinished"></translation>
+        <translation>Применяется к новым сообщениям вне веток. Каналы с отключёнными уведомлениями остаются беззвучными. Для личных и групповых сообщений и ответов в ветках действуют прежние правила.</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="110"/>
         <source>Connection</source>
-        <translation type="unfinished"></translation>
+        <translation>Соединение</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="110"/>
         <source>HTTP fallback</source>
-        <translation type="unfinished"></translation>
+        <translation>Резервный опрос HTTP</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="111"/>
         <source>Open conversations</source>
-        <translation type="unfinished"></translation>
+        <translation>Открытые разговоры</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="112"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="114"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="223"/>
         <source> s</source>
-        <translation type="unfinished"></translation>
+        <translation> с</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="112"/>
         <source>Polling stops automatically when WebSocket delivery is restored.</source>
-        <translation type="unfinished"></translation>
+        <translation>Опрос автоматически прекращается после восстановления доставки через WebSocket.</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="113"/>
         <source>Other channel unread counts</source>
-        <translation type="unfinished"></translation>
+        <translation>Счётчики непрочитанных в остальных каналах</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="114"/>
         <source>Only activity and membership counters are refreshed, without downloading message history.</source>
-        <translation type="unfinished"></translation>
+        <translation>Обновляются только счётчики активности и участия, без загрузки истории сообщений.</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="116"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="182"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="191"/>
         <source>Appearance</source>
-        <translation type="unfinished"></translation>
+        <translation>Внешний вид</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="134"/>
         <source>Color scheme</source>
-        <translation type="unfinished"></translation>
+        <translation>Цветовая схема</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="152"/>
         <source>System light scheme</source>
-        <translation type="unfinished"></translation>
+        <translation>Светлая системная схема</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="154"/>
         <source>System dark scheme</source>
-        <translation type="unfinished"></translation>
+        <translation>Тёмная системная схема</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="157"/>
         <source>Chat theme</source>
-        <translation type="unfinished"></translation>
+        <translation>Тема чата</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="163"/>
         <source>Maximum bubble width</source>
-        <translation type="unfinished"></translation>
+        <translation>Максимальная ширина облачка</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="165"/>
         <source> characters</source>
-        <translation type="unfinished"></translation>
+        <translation> симв.</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="176"/>
         <source>Allow own messages on the opposite side</source>
-        <translation type="unfinished"></translation>
+        <translation>Разрешать свои сообщения на противоположной стороне</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="178"/>
         <source>Time in threads</source>
-        <translation type="unfinished"></translation>
+        <translation>Время в ветках</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="180"/>
         <source>Relative (e.g. 5 minutes ago)</source>
-        <translation type="unfinished"></translation>
+        <translation>Относительное (например, 5 минут назад)</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="181"/>
         <source>Clock time (same as channels)</source>
-        <translation type="unfinished"></translation>
+        <translation>Точное время (как в каналах)</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="182"/>
         <source>Fonts</source>
-        <translation type="unfinished"></translation>
+        <translation>Шрифты</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="183"/>
         <source>Chat</source>
-        <translation type="unfinished"></translation>
+        <translation>Чат</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="186"/>
         <source>Interface</source>
-        <translation type="unfinished"></translation>
+        <translation>Интерфейс</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="188"/>
         <source>Code blocks</source>
-        <translation type="unfinished"></translation>
+        <translation>Блоки кода</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="191"/>
         <source>Emoji</source>
-        <translation type="unfinished"></translation>
+        <translation>Эмодзи</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="192"/>
         <source>Render text smileys as emoji in messages</source>
-        <translation type="unfinished"></translation>
+        <translation>Отображать текстовые смайлики как эмодзи в сообщениях</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="194"/>
         <source>Convert text smileys while typing</source>
-        <translation type="unfinished"></translation>
+        <translation>Преобразовывать текстовые смайлики при вводе</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="199"/>
         <source>Default skin tone</source>
-        <translation type="unfinished"></translation>
+        <translation>Цвет кожи по умолчанию</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="202"/>
         <source>Default gender</source>
-        <translation type="unfinished"></translation>
+        <translation>Пол по умолчанию</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="208"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="210"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="216"/>
         <source>Cache</source>
-        <translation type="unfinished"></translation>
+        <translation>Кэш</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="208"/>
         <source>Attachment files</source>
-        <translation type="unfinished"></translation>
+        <translation>Файлы вложений</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="209"/>
         <source>Maximum disk cache</source>
-        <translation type="unfinished"></translation>
+        <translation>Максимальный размер дискового кэша</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="209"/>
@@ -394,80 +394,80 @@
         <location filename="../sources/options/ApplicationSettings.cpp" line="219"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="220"/>
         <source> MB</source>
-        <translation type="unfinished"></translation>
+        <translation> МБ</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="210"/>
         <source>Post cache on disk</source>
-        <translation type="unfinished"></translation>
+        <translation>Кэш сообщений на диске</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="211"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="217"/>
         <source>Keep channels opened within</source>
-        <translation type="unfinished"></translation>
+        <translation>Хранить каналы, открытые за последние</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="211"/>
         <source> h</source>
-        <translation type="unfinished"></translation>
+        <translation> ч</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="212"/>
         <source>Maximum compressed payload</source>
-        <translation type="unfinished"></translation>
+        <translation>Максимальный объём сжатых данных</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="213"/>
         <source>Maximum posts</source>
-        <translation type="unfinished"></translation>
+        <translation>Максимум сообщений</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="214"/>
         <source>Maximum replies per thread</source>
-        <translation type="unfinished"></translation>
+        <translation>Максимум ответов в ветке</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="215"/>
         <source>Maintenance interval</source>
-        <translation type="unfinished"></translation>
+        <translation>Интервал обслуживания</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="215"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="217"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="222"/>
         <source> min</source>
-        <translation type="unfinished"></translation>
+        <translation> мин</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="216"/>
         <source>Post cache in memory</source>
-        <translation type="unfinished"></translation>
+        <translation>Кэш сообщений в памяти</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="218"/>
         <source>Post caches are admitted by channel recency, not message activity.</source>
-        <translation type="unfinished"></translation>
+        <translation>Сообщения допускаются в кэш по давности открытия канала, а не по активности сообщений.</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="219"/>
         <source>Hard accounted limit</source>
-        <translation type="unfinished"></translation>
+        <translation>Жёсткий лимит учитываемой памяти</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="220"/>
         <source>Trim target after pressure</source>
-        <translation type="unfinished"></translation>
+        <translation>Целевой объём после сокращения кэша</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="222"/>
         <source>Cold post idle TTL</source>
-        <translation type="unfinished"></translation>
+        <translation>Время простоя холодных сообщений</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="223"/>
         <source>Sweep interval</source>
-        <translation type="unfinished"></translation>
+        <translation>Интервал очистки</translation>
     </message>
 </context>
 <context>
@@ -475,42 +475,42 @@
     <message>
         <location filename="../sources/chat-area/post/attachments/AttachedBinaryFile.ui" line="26"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Форма</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/attachments/AttachedBinaryFile.ui" line="68"/>
         <source>FileIcon</source>
-        <translation type="unfinished"></translation>
+        <translation>Значок файла</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/attachments/AttachedBinaryFile.ui" line="90"/>
         <source>File metadata</source>
-        <translation type="unfinished"></translation>
+        <translation>Метаданные файла</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/attachments/AttachedBinaryFile.ui" line="110"/>
         <source>Downloads the file to the location specified</source>
-        <translation type="unfinished"></translation>
+        <translation>Загружает файл в указанное место</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/attachments/AttachedBinaryFile.ui" line="113"/>
         <source>Download</source>
-        <translation type="unfinished"></translation>
+        <translation>Загрузить</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/attachments/AttachedBinaryFile.ui" line="132"/>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;If the file was not downloaded, it will be downloaded to the temporary directory and opened.&lt;/p&gt;&lt;p&gt;If the file was downloaded, the downloaded file will be opened.&lt;/p&gt;&lt;p&gt;&lt;br/&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Если файл ещё не загружен, он будет загружен во временную папку и открыт.&lt;/p&gt;&lt;p&gt;Если файл уже загружен, будет открыт загруженный файл.&lt;/p&gt;&lt;p&gt;&lt;br/&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/attachments/AttachedBinaryFile.ui" line="135"/>
         <source>Open</source>
-        <translation type="unfinished"></translation>
+        <translation>Открыть</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/attachments/AttachedBinaryFile.ui" line="157"/>
         <source>File Downloaded</source>
-        <translation type="unfinished"></translation>
+        <translation>Файл загружен</translation>
     </message>
 </context>
 <context>
@@ -518,7 +518,7 @@
     <message>
         <location filename="../sources/chat-area/post/attachments/AttachedImageFile.ui" line="17"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Форма</translation>
     </message>
 </context>
 <context>
@@ -526,12 +526,12 @@
     <message>
         <location filename="../sources/chat-area/post/attachments/AttachedVideoFile.ui" line="14"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Форма</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/attachments/AttachedVideoFile.ui" line="20"/>
         <source>TextLabel</source>
-        <translation type="unfinished"></translation>
+        <translation>Текст</translation>
     </message>
 </context>
 <context>
@@ -539,58 +539,58 @@
     <message>
         <location filename="../sources/mobile/AttachmentFilePopup.qml" line="46"/>
         <source>Attachment saved</source>
-        <translation type="unfinished"></translation>
+        <translation>Вложение сохранено</translation>
     </message>
     <message>
         <location filename="../sources/mobile/AttachmentFilePopup.qml" line="50"/>
         <source>Attachment</source>
-        <translation type="unfinished"></translation>
+        <translation>Вложение</translation>
     </message>
     <message>
         <location filename="../sources/mobile/AttachmentFilePopup.qml" line="70"/>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрыть</translation>
     </message>
     <message>
         <location filename="../sources/mobile/AttachmentFilePopup.qml" line="73"/>
         <source>Retry</source>
-        <translation type="unfinished"></translation>
+        <translation>Повторить</translation>
     </message>
     <message>
         <location filename="../sources/mobile/AttachmentFilePopup.qml" line="79"/>
         <source>Open</source>
-        <translation type="unfinished"></translation>
+        <translation>Открыть</translation>
     </message>
     <message>
         <location filename="../sources/mobile/AttachmentFilePopup.qml" line="81"/>
         <source>No application could open this attachment.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось найти приложение для открытия этого вложения.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/AttachmentFilePopup.qml" line="90"/>
         <location filename="../sources/mobile/AttachmentFilePopup.qml" line="95"/>
         <source>Saving…</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранение…</translation>
     </message>
     <message>
         <location filename="../sources/mobile/AttachmentFilePopup.qml" line="90"/>
         <source>Save</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить</translation>
     </message>
     <message>
         <location filename="../sources/mobile/AttachmentFilePopup.qml" line="95"/>
         <source>Save as…</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить как…</translation>
     </message>
     <message>
         <location filename="../sources/mobile/AttachmentFilePopup.qml" line="102"/>
         <source>Save attachment</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить вложение</translation>
     </message>
     <message>
         <location filename="../sources/mobile/AttachmentFilePopup.qml" line="110"/>
         <source>Cannot save to this destination.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось сохранить в указанное место.</translation>
     </message>
 </context>
 <context>
@@ -598,42 +598,42 @@
     <message>
         <location filename="../sources/mobile/CallControls.qml" line="19"/>
         <source>Accept</source>
-        <translation type="unfinished"></translation>
+        <translation>Принять</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CallControls.qml" line="31"/>
         <source>Unmute</source>
-        <translation type="unfinished"></translation>
+        <translation>Включить звук</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CallControls.qml" line="31"/>
         <source>Mute</source>
-        <translation type="unfinished"></translation>
+        <translation>Выключить звук</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CallControls.qml" line="43"/>
         <source>Camera</source>
-        <translation type="unfinished"></translation>
+        <translation>Камера</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CallControls.qml" line="55"/>
         <source>Output</source>
-        <translation type="unfinished"></translation>
+        <translation>Вывод звука</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CallControls.qml" line="64"/>
         <source>Decline</source>
-        <translation type="unfinished"></translation>
+        <translation>Отклонить</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CallControls.qml" line="65"/>
         <source>Leave</source>
-        <translation type="unfinished"></translation>
+        <translation>Покинуть</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CallControls.qml" line="65"/>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрыть</translation>
     </message>
 </context>
 <context>
@@ -641,72 +641,72 @@
     <message>
         <location filename="../sources/mobile/CallPopup.qml" line="60"/>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрыть</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CallPopup.qml" line="60"/>
         <source>Minimize call</source>
-        <translation type="unfinished"></translation>
+        <translation>Свернуть звонок</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CallPopup.qml" line="71"/>
         <source>Audio call</source>
-        <translation type="unfinished"></translation>
+        <translation>Аудиозвонок</translation>
     </message>
     <message numerus="yes">
         <location filename="../sources/mobile/CallPopup.qml" line="80"/>
         <source>%n participant(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n участник</numerusform>
+            <numerusform>%n участника</numerusform>
+            <numerusform>%n участников</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../sources/mobile/CallPopup.qml" line="107"/>
         <source>Call finished</source>
-        <translation type="unfinished"></translation>
+        <translation>Звонок завершён</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CallPopup.qml" line="120"/>
         <source>Checking…</source>
-        <translation type="unfinished"></translation>
+        <translation>Проверка…</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CallPopup.qml" line="120"/>
         <source>Call again</source>
-        <translation type="unfinished"></translation>
+        <translation>Позвонить снова</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CallPopup.qml" line="135"/>
         <source>Accept to join the audio call</source>
-        <translation type="unfinished"></translation>
+        <translation>Примите, чтобы присоединиться к аудиозвонку</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CallPopup.qml" line="212"/>
         <source>Switch camera</source>
-        <translation type="unfinished"></translation>
+        <translation>Переключить камеру</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CallPopup.qml" line="222"/>
         <location filename="../sources/mobile/CallPopup.qml" line="267"/>
         <source>You</source>
-        <translation type="unfinished"></translation>
+        <translation>Вы</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CallPopup.qml" line="235"/>
         <source>Sharing screen (screen video not yet supported)</source>
-        <translation type="unfinished"></translation>
+        <translation>Демонстрация экрана (видео экрана пока не поддерживается)</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CallPopup.qml" line="275"/>
         <source>Speaking</source>
-        <translation type="unfinished"></translation>
+        <translation>Говорит</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CallPopup.qml" line="275"/>
         <source>Muted</source>
-        <translation type="unfinished"></translation>
+        <translation>Звук выключен</translation>
     </message>
 </context>
 <context>
@@ -714,12 +714,12 @@
     <message>
         <location filename="../plugins/calls-gstreamer/CallsPlugin.cpp" line="123"/>
         <source>Leave audio call</source>
-        <translation type="unfinished"></translation>
+        <translation>Покинуть аудиозвонок</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsPlugin.cpp" line="124"/>
         <source>Join or start audio call</source>
-        <translation type="unfinished"></translation>
+        <translation>Присоединиться к аудиозвонку или начать его</translation>
     </message>
 </context>
 <context>
@@ -727,89 +727,89 @@
     <message>
         <location filename="../sources/calls/CallsSession.cpp" line="96"/>
         <source>Checking video support on the Calls server…</source>
-        <translation type="unfinished"></translation>
+        <translation>Проверка поддержки видео на сервере Calls…</translation>
     </message>
     <message>
         <location filename="../sources/calls/CallsSession.cpp" line="113"/>
         <source>Mattermost Calls API not found (HTTP 404). Check that the Calls server plugin is enabled and the /plugins/ path is forwarded to Mattermost.</source>
-        <translation type="unfinished"></translation>
+        <translation>API Mattermost Calls не найден (HTTP 404). Убедитесь, что серверный плагин Calls включён и путь /plugins/ перенаправляется в Mattermost.</translation>
     </message>
     <message>
         <location filename="../sources/calls/CallsSession.cpp" line="117"/>
         <source>Could not request Mattermost Calls configuration: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось запросить конфигурацию Mattermost Calls: %1</translation>
     </message>
     <message>
         <location filename="../sources/calls/CallsSession.cpp" line="120"/>
         <source>Could not retrieve Mattermost Calls configuration (HTTP %1)</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось получить конфигурацию Mattermost Calls (HTTP %1)</translation>
     </message>
     <message>
         <location filename="../sources/calls/CallsSession.cpp" line="132"/>
         <source>Camera disabled by the Mattermost Calls server (EnableVideo)</source>
-        <translation type="unfinished"></translation>
+        <translation>Камера отключена на сервере Mattermost Calls (EnableVideo)</translation>
     </message>
     <message>
         <location filename="../sources/calls/CallsSession.cpp" line="135"/>
         <source>Camera unavailable: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Камера недоступна: %1</translation>
     </message>
     <message>
         <location filename="../sources/calls/CallsSession.cpp" line="138"/>
         <source>Preparing camera media…</source>
-        <translation type="unfinished"></translation>
+        <translation>Подготовка видео с камеры…</translation>
     </message>
     <message>
         <location filename="../sources/calls/CallsSession.cpp" line="154"/>
         <location filename="../sources/calls/CallsSession.cpp" line="219"/>
         <source>Account is not connected</source>
-        <translation type="unfinished"></translation>
+        <translation>Учётная запись не подключена</translation>
     </message>
     <message>
         <location filename="../sources/calls/CallsSession.cpp" line="173"/>
         <source>Could not send Mattermost Calls join request</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось отправить запрос на присоединение к Mattermost Calls</translation>
     </message>
     <message>
         <location filename="../sources/calls/CallsSession.cpp" line="208"/>
         <source>Could not check call availability</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось проверить доступность звонка</translation>
     </message>
     <message>
         <location filename="../sources/calls/CallsSession.cpp" line="214"/>
         <source>Another call is already active</source>
-        <translation type="unfinished"></translation>
+        <translation>Уже есть активный звонок</translation>
     </message>
     <message>
         <location filename="../sources/calls/CallsSession.cpp" line="276"/>
         <source>No active call</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет активного звонка</translation>
     </message>
     <message>
         <location filename="../sources/calls/CallsSession.cpp" line="377"/>
         <location filename="../sources/calls/CallsSession.cpp" line="784"/>
         <source>Call ended</source>
-        <translation type="unfinished"></translation>
+        <translation>Звонок завершён</translation>
     </message>
     <message>
         <location filename="../sources/calls/CallsSession.cpp" line="640"/>
         <source>Connection lost before joining the call</source>
-        <translation type="unfinished"></translation>
+        <translation>Соединение потеряно до присоединения к звонку</translation>
     </message>
     <message>
         <location filename="../sources/calls/CallsSession.cpp" line="751"/>
         <source>Camera media could not be initialized</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось инициализировать видео с камеры</translation>
     </message>
     <message>
         <location filename="../sources/calls/CallsSession.cpp" line="782"/>
         <source>Call declined</source>
-        <translation type="unfinished"></translation>
+        <translation>Звонок отклонён</translation>
     </message>
     <message>
         <location filename="../sources/calls/CallsSession.cpp" line="783"/>
         <source>No answer</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет ответа</translation>
     </message>
 </context>
 <context>
@@ -820,173 +820,173 @@
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="687"/>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="740"/>
         <source>Audio call</source>
-        <translation type="unfinished"></translation>
+        <translation>Аудиозвонок</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="184"/>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="784"/>
         <source>Call again</source>
-        <translation type="unfinished"></translation>
+        <translation>Позвонить снова</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="214"/>
         <source>Choose microphone</source>
-        <translation type="unfinished"></translation>
+        <translation>Выбрать микрофон</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="236"/>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="812"/>
         <source>Choose camera</source>
-        <translation type="unfinished"></translation>
+        <translation>Выбрать камеру</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="374"/>
         <source>System default</source>
-        <translation type="unfinished"></translation>
+        <translation>Системный по умолчанию</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="474"/>
         <source>Speaking</source>
-        <translation type="unfinished"></translation>
+        <translation>Говорит</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="477"/>
         <source>Hand raised</source>
-        <translation type="unfinished"></translation>
+        <translation>Рука поднята</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="480"/>
         <source>Sharing screen</source>
-        <translation type="unfinished"></translation>
+        <translation>Демонстрация экрана</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="515"/>
         <source>Camera on</source>
-        <translation type="unfinished"></translation>
+        <translation>Камера включена</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="632"/>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="636"/>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="638"/>
         <source>You</source>
-        <translation type="unfinished"></translation>
+        <translation>Вы</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="633"/>
         <source>Participant %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Участник %1</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="642"/>
         <source>Microphone off</source>
-        <translation type="unfinished"></translation>
+        <translation>Микрофон выключен</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="643"/>
         <source>Microphone on</source>
-        <translation type="unfinished"></translation>
+        <translation>Микрофон включён</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="688"/>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="743"/>
         <source>Connecting…</source>
-        <translation type="unfinished"></translation>
+        <translation>Подключение…</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="689"/>
         <source>Audio call connected</source>
-        <translation type="unfinished"></translation>
+        <translation>Аудиозвонок подключён</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="690"/>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="749"/>
         <source>Leaving call…</source>
-        <translation type="unfinished"></translation>
+        <translation>Выход из звонка…</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="697"/>
         <source>1 participant</source>
-        <translation type="unfinished"></translation>
+        <translation>1 участник</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="698"/>
         <source>%1 participants</source>
-        <translation type="unfinished"></translation>
+        <translation>Участников: %1</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="721"/>
         <source>Call — %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Звонок — %1</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="746"/>
         <source>Waiting for other participants…</source>
-        <translation type="unfinished"></translation>
+        <translation>Ожидание других участников…</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="752"/>
         <source>Call failed</source>
-        <translation type="unfinished"></translation>
+        <translation>Ошибка звонка</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="784"/>
         <source>Checking…</source>
-        <translation type="unfinished"></translation>
+        <translation>Проверка…</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="802"/>
         <source>Camera is unavailable for this call</source>
-        <translation type="unfinished"></translation>
+        <translation>Камера недоступна для этого звонка</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="805"/>
         <source>Camera will be available after connecting</source>
-        <translation type="unfinished"></translation>
+        <translation>Камера будет доступна после подключения</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="807"/>
         <source>Turn camera off</source>
-        <translation type="unfinished"></translation>
+        <translation>Выключить камеру</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="807"/>
         <source>Turn camera on</source>
-        <translation type="unfinished"></translation>
+        <translation>Включить камеру</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="815"/>
         <source>Unmute microphone</source>
-        <translation type="unfinished"></translation>
+        <translation>Включить микрофон</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="816"/>
         <source>Mute microphone</source>
-        <translation type="unfinished"></translation>
+        <translation>Выключить микрофон</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="818"/>
         <source>Ctrl+M to toggle your microphone</source>
-        <translation type="unfinished"></translation>
+        <translation>Ctrl+M — включить или выключить микрофон</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="823"/>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрыть</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="827"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Отмена</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="830"/>
         <source>Close call window</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрыть окно звонка</translation>
     </message>
     <message>
         <location filename="../plugins/calls-gstreamer/CallsWindow.cpp" line="830"/>
         <source>End call</source>
-        <translation type="unfinished"></translation>
+        <translation>Завершить звонок</translation>
     </message>
 </context>
 <context>
@@ -994,121 +994,121 @@
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="41"/>
         <source>The selected team is no longer available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Выбранная команда больше недоступна.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="60"/>
         <source>The selected team is no longer available. Choose a team.</source>
-        <translation type="unfinished"></translation>
+        <translation>Выбранная команда больше недоступна. Выберите команду.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="143"/>
         <source>Back</source>
-        <translation type="unfinished"></translation>
+        <translation>Назад</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="150"/>
         <source>New channel</source>
-        <translation type="unfinished"></translation>
+        <translation>Новый канал</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="179"/>
         <source>Team</source>
-        <translation type="unfinished"></translation>
+        <translation>Команда</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="187"/>
         <source>Choose team</source>
-        <translation type="unfinished"></translation>
+        <translation>Выбрать команду</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="193"/>
         <source>No connected teams available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет доступных подключённых команд.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="197"/>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="202"/>
         <source>Display name</source>
-        <translation type="unfinished"></translation>
+        <translation>Отображаемое имя</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="201"/>
         <source>Channel name</source>
-        <translation type="unfinished"></translation>
+        <translation>Название канала</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="205"/>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="211"/>
         <source>URL name</source>
-        <translation type="unfinished"></translation>
+        <translation>Имя в URL</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="210"/>
         <source>channel-name</source>
-        <translation type="unfinished"></translation>
+        <translation>channel-name</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="218"/>
         <source>Use lowercase letters, digits, hyphens or underscores (up to 64 characters).</source>
-        <translation type="unfinished"></translation>
+        <translation>Используйте строчные латинские буквы, цифры, дефисы или подчёркивания (до 64 символов).</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="222"/>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="227"/>
         <source>Topic</source>
-        <translation type="unfinished"></translation>
+        <translation>Тема</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="226"/>
         <source>Add a topic</source>
-        <translation type="unfinished"></translation>
+        <translation>Добавить тему</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="229"/>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="234"/>
         <source>Purpose</source>
-        <translation type="unfinished"></translation>
+        <translation>Назначение</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="233"/>
         <source>Describe what this channel is for</source>
-        <translation type="unfinished"></translation>
+        <translation>Опишите назначение этого канала</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="240"/>
         <source>Private channel</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрытый канал</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="244"/>
         <source>Only invited members can join.</source>
-        <translation type="unfinished"></translation>
+        <translation>Присоединиться могут только приглашённые участники.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="245"/>
         <source>Team members can discover and join this channel.</source>
-        <translation type="unfinished"></translation>
+        <translation>Участники команды могут найти этот канал и присоединиться к нему.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="252"/>
         <source>Topic must not exceed 1024 characters.</source>
-        <translation type="unfinished"></translation>
+        <translation>Тема не должна превышать 1024 символа.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="271"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Отмена</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="278"/>
         <source>Creating…</source>
-        <translation type="unfinished"></translation>
+        <translation>Создание…</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelCreationPage.qml" line="278"/>
         <source>Create</source>
-        <translation type="unfinished"></translation>
+        <translation>Создать</translation>
     </message>
 </context>
 <context>
@@ -1117,32 +1117,32 @@
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="213"/>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="225"/>
         <source>Connection lost.</source>
-        <translation type="unfinished"></translation>
+        <translation>Соединение потеряно.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="246"/>
         <source>No common teams are available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет общих доступных команд.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="254"/>
         <source>Could not update the channel.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось обновить канал.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="261"/>
         <source>Operation failed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Операция не удалась.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="287"/>
         <source>Back</source>
-        <translation type="unfinished"></translation>
+        <translation>Назад</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="293"/>
         <source>Convert to private channel</source>
-        <translation type="unfinished"></translation>
+        <translation>Сделать канал закрытым</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="293"/>
@@ -1154,34 +1154,34 @@
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="336"/>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="389"/>
         <source>Display name</source>
-        <translation type="unfinished"></translation>
+        <translation>Отображаемое имя</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="337"/>
         <source>Channel name</source>
-        <translation type="unfinished"></translation>
+        <translation>Название канала</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="343"/>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="350"/>
         <source>Topic</source>
-        <translation type="unfinished"></translation>
+        <translation>Тема</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="351"/>
         <source>Add a topic</source>
-        <translation type="unfinished"></translation>
+        <translation>Добавить тему</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="357"/>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="364"/>
         <source>Purpose</source>
-        <translation type="unfinished"></translation>
+        <translation>Назначение</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="365"/>
         <source>Describe what this channel is for</source>
-        <translation type="unfinished"></translation>
+        <translation>Опишите назначение этого канала</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="375"/>
@@ -1191,7 +1191,7 @@
     <message>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="399"/>
         <source>URL name</source>
-        <translation type="unfinished"></translation>
+        <translation>Имя в URL</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="406"/>
@@ -1206,17 +1206,17 @@
     <message>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="427"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Отмена</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="427"/>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрыть</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="435"/>
         <source>Save</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить</translation>
     </message>
     <message>
         <location filename="../sources/mobile/ChannelDetailsPage.qml" line="445"/>
@@ -1267,7 +1267,7 @@
     <message>
         <location filename="../sources/chat-area/ChatArea.ui" line="11"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Форма</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/ChatArea.ui" line="50"/>
@@ -1288,7 +1288,7 @@
     <message>
         <location filename="../sources/chat-area/ChatArea.ui" line="98"/>
         <source>TextLabel</source>
-        <translation type="unfinished"></translation>
+        <translation>Текст</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/ChatArea.ui" line="159"/>
@@ -1452,7 +1452,7 @@
     <message>
         <location filename="../sources/mobile/CollectionPage.qml" line="116"/>
         <source>Retry</source>
-        <translation type="unfinished"></translation>
+        <translation>Повторить</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CollectionPage.qml" line="121"/>
@@ -1487,7 +1487,7 @@
     <message>
         <location filename="../sources/mobile/CollectionPage.qml" line="399"/>
         <source>Save</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CollectionPage.qml" line="406"/>
@@ -1508,7 +1508,7 @@
     <message>
         <location filename="../sources/mobile/CollectionPage.qml" line="464"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Отмена</translation>
     </message>
     <message>
         <location filename="../sources/mobile/CollectionPage.qml" line="494"/>
@@ -1531,12 +1531,12 @@
     <message>
         <location filename="../sources/mobile/DirectoryPopup.qml" line="93"/>
         <source>Choose team</source>
-        <translation type="unfinished"></translation>
+        <translation>Выбрать команду</translation>
     </message>
     <message>
         <location filename="../sources/mobile/DirectoryPopup.qml" line="98"/>
         <source>No connected teams available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет доступных подключённых команд.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/DirectoryPopup.qml" line="158"/>
@@ -1546,7 +1546,7 @@
     <message>
         <location filename="../sources/mobile/DirectoryPopup.qml" line="170"/>
         <source>Open</source>
-        <translation type="unfinished"></translation>
+        <translation>Открыть</translation>
     </message>
     <message>
         <location filename="../sources/mobile/DirectoryPopup.qml" line="170"/>
@@ -1581,7 +1581,7 @@
     <message>
         <location filename="../sources/mobile/DirectoryPopup.qml" line="244"/>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрыть</translation>
     </message>
     <message>
         <location filename="../sources/mobile/DirectoryPopup.qml" line="251"/>
@@ -1591,12 +1591,12 @@
     <message>
         <location filename="../sources/mobile/DirectoryPopup.qml" line="257"/>
         <source>New channel</source>
-        <translation type="unfinished"></translation>
+        <translation>Новый канал</translation>
     </message>
     <message>
         <location filename="../sources/mobile/DirectoryPopup.qml" line="262"/>
         <source>Retry</source>
-        <translation type="unfinished"></translation>
+        <translation>Повторить</translation>
     </message>
 </context>
 <context>
@@ -1678,7 +1678,7 @@
     <message>
         <location filename="../sources/mobile/InteractiveDialogPopup.qml" line="231"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Отмена</translation>
     </message>
     <message>
         <location filename="../sources/mobile/InteractiveDialogPopup.qml" line="234"/>
@@ -1721,12 +1721,12 @@
     <message>
         <location filename="../sources/mobile/JoinTeamPopup.qml" line="167"/>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрыть</translation>
     </message>
     <message>
         <location filename="../sources/mobile/JoinTeamPopup.qml" line="169"/>
         <source>Retry</source>
-        <translation type="unfinished"></translation>
+        <translation>Повторить</translation>
     </message>
     <message>
         <location filename="../sources/mobile/JoinTeamPopup.qml" line="170"/>
@@ -1799,7 +1799,7 @@
     <message>
         <location filename="../sources/login/LoginDialog.ui" line="193"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Отмена</translation>
     </message>
     <message>
         <location filename="../sources/login/LoginDialog.ui" line="200"/>
@@ -1843,7 +1843,7 @@
         <location filename="../sources/mobile/Main.qml" line="612"/>
         <location filename="../sources/mobile/Main.qml" line="3095"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Отмена</translation>
     </message>
     <message>
         <location filename="../sources/mobile/Main.qml" line="355"/>
@@ -1858,12 +1858,12 @@
     <message>
         <location filename="../sources/mobile/Main.qml" line="451"/>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрыть</translation>
     </message>
     <message>
         <location filename="../sources/mobile/Main.qml" line="576"/>
         <source>Connection lost.</source>
-        <translation type="unfinished"></translation>
+        <translation>Соединение потеряно.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/Main.qml" line="583"/>
@@ -1883,7 +1883,7 @@
     <message>
         <location filename="../sources/mobile/Main.qml" line="617"/>
         <source>Leave</source>
-        <translation type="unfinished"></translation>
+        <translation>Покинуть</translation>
     </message>
     <message>
         <location filename="../sources/mobile/Main.qml" line="736"/>
@@ -1894,7 +1894,7 @@
         <location filename="../sources/mobile/Main.qml" line="736"/>
         <location filename="../sources/mobile/Main.qml" line="3359"/>
         <source>Back</source>
-        <translation type="unfinished"></translation>
+        <translation>Назад</translation>
     </message>
     <message>
         <location filename="../sources/mobile/Main.qml" line="751"/>
@@ -1920,7 +1920,7 @@
     <message>
         <location filename="../sources/mobile/Main.qml" line="801"/>
         <source>New channel</source>
-        <translation type="unfinished"></translation>
+        <translation>Новый канал</translation>
     </message>
     <message>
         <location filename="../sources/mobile/Main.qml" line="810"/>
@@ -2026,7 +2026,7 @@
     <message>
         <location filename="../sources/mobile/Main.qml" line="975"/>
         <source>Join or start audio call</source>
-        <translation type="unfinished"></translation>
+        <translation>Присоединиться к аудиозвонку или начать его</translation>
     </message>
     <message>
         <location filename="../sources/mobile/Main.qml" line="993"/>
@@ -2163,7 +2163,7 @@
     <message>
         <location filename="../sources/mobile/Main.qml" line="1672"/>
         <source>Display name</source>
-        <translation type="unfinished"></translation>
+        <translation>Отображаемое имя</translation>
     </message>
     <message>
         <location filename="../sources/mobile/Main.qml" line="1713"/>
@@ -2508,7 +2508,7 @@
     <message>
         <location filename="../sources/mainwindow.ui" line="137"/>
         <source>Team</source>
-        <translation type="unfinished"></translation>
+        <translation>Команда</translation>
     </message>
     <message>
         <location filename="../sources/mainwindow.ui" line="159"/>
@@ -2603,7 +2603,7 @@
     <message>
         <location filename="../sources/backend/AccountManager.cpp" line="706"/>
         <source>Connecting…</source>
-        <translation type="unfinished"></translation>
+        <translation>Подключение…</translation>
     </message>
     <message>
         <location filename="../sources/backend/AccountManager.cpp" line="723"/>
@@ -2792,7 +2792,7 @@
     <message>
         <location filename="../sources/ai/AgentThreadChatDialog.cpp" line="154"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Отмена</translation>
     </message>
 </context>
 <context>
@@ -3027,7 +3027,7 @@
     <message>
         <location filename="../sources/chat-area/post/attachments/AttachmentBatchSave.cpp" line="53"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Отмена</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/attachments/AttachmentBatchSave.cpp" line="55"/>
@@ -3492,7 +3492,7 @@
     <message>
         <location filename="../sources/chat-area/ChatArea.cpp" line="632"/>
         <source>Leave audio call</source>
-        <translation type="unfinished"></translation>
+        <translation>Покинуть аудиозвонок</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/ChatArea.cpp" line="715"/>
@@ -3633,7 +3633,7 @@
     <message>
         <location filename="../sources/chat-area/ChatLogWidget.cpp" line="2052"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Отмена</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/ChatLogWidget.cpp" line="2075"/>
@@ -3710,7 +3710,7 @@
     <message>
         <location filename="../sources/channel-tree-dialogs/CreateChannelDialog.cpp" line="28"/>
         <source>Channel name</source>
-        <translation type="unfinished"></translation>
+        <translation>Название канала</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/CreateChannelDialog.cpp" line="29"/>
@@ -3720,7 +3720,7 @@
     <message>
         <location filename="../sources/channel-tree-dialogs/CreateChannelDialog.cpp" line="32"/>
         <source>channel-name</source>
-        <translation type="unfinished"></translation>
+        <translation>channel-name</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/CreateChannelDialog.cpp" line="34"/>
@@ -4120,7 +4120,7 @@
     <message>
         <location filename="../sources/login/LoginDialog.cpp" line="64"/>
         <source>Display name</source>
-        <translation type="unfinished"></translation>
+        <translation>Отображаемое имя</translation>
     </message>
     <message>
         <location filename="../sources/login/LoginDialog.cpp" line="67"/>
@@ -4157,7 +4157,7 @@
         <location filename="../sources/login/LoginDialog.cpp" line="102"/>
         <location filename="../sources/login/LoginDialog.cpp" line="239"/>
         <source>Save</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить</translation>
     </message>
     <message>
         <location filename="../sources/login/LoginDialog.cpp" line="104"/>
@@ -4313,7 +4313,7 @@
     <message>
         <location filename="../sources/mainwindow.cpp" line="690"/>
         <source>Muted</source>
-        <translation type="unfinished"></translation>
+        <translation>Звук выключен</translation>
     </message>
     <message>
         <location filename="../sources/mainwindow.cpp" line="692"/>
@@ -4405,7 +4405,7 @@
     <message>
         <location filename="../sources/mainwindow.cpp" line="1287"/>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрыть</translation>
     </message>
     <message>
         <location filename="../sources/mainwindow.cpp" line="1304"/>
@@ -4494,7 +4494,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/main.cpp" line="167"/>
         <source>Updates</source>
-        <translation type="unfinished"></translation>
+        <translation>Обновления</translation>
     </message>
     <message>
         <location filename="../sources/main.cpp" line="168"/>
@@ -4812,7 +4812,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileCalls.cpp" line="311"/>
         <source>Connecting…</source>
-        <translation type="unfinished"></translation>
+        <translation>Подключение…</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileCalls.cpp" line="312"/>
@@ -4827,7 +4827,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileCalls.cpp" line="314"/>
         <source>Call finished</source>
-        <translation type="unfinished"></translation>
+        <translation>Звонок завершён</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileCalls.cpp" line="500"/>
@@ -5445,7 +5445,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileUserPicker.cpp" line="216"/>
         <source>Operation failed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Операция не удалась.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileUserPicker.cpp" line="239"/>
@@ -5469,7 +5469,7 @@ Channel: %3</source>
         <location filename="../sources/navigation/NavigationUiController.cpp" line="255"/>
         <location filename="../sources/navigation/NavigationUiController.cpp" line="256"/>
         <source>Back</source>
-        <translation type="unfinished"></translation>
+        <translation>Назад</translation>
     </message>
     <message>
         <location filename="../sources/navigation/NavigationUiController.cpp" line="263"/>
@@ -5519,7 +5519,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/outgoing-post/NewPollDialog.cpp" line="39"/>
         <source>Create</source>
-        <translation type="unfinished"></translation>
+        <translation>Создать</translation>
     </message>
 </context>
 <context>
@@ -5527,17 +5527,17 @@ Channel: %3</source>
     <message>
         <location filename="../sources/notifications/NotificationManager.cpp" line="273"/>
         <source>Open</source>
-        <translation type="unfinished"></translation>
+        <translation>Открыть</translation>
     </message>
     <message>
         <location filename="../sources/notifications/NotificationManager.cpp" line="276"/>
         <source>Accept</source>
-        <translation type="unfinished"></translation>
+        <translation>Принять</translation>
     </message>
     <message>
         <location filename="../sources/notifications/NotificationManager.cpp" line="277"/>
         <source>Decline</source>
-        <translation type="unfinished"></translation>
+        <translation>Отклонить</translation>
     </message>
 </context>
 <context>
@@ -6118,7 +6118,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="526"/>
         <source>Save</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="527"/>
@@ -6450,7 +6450,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="449"/>
         <source>Decline</source>
-        <translation type="unfinished"></translation>
+        <translation>Отклонить</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1393"/>
@@ -6640,7 +6640,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2422"/>
         <source>Retry</source>
-        <translation type="unfinished"></translation>
+        <translation>Повторить</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2425"/>
@@ -6650,7 +6650,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2433"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Отмена</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2436"/>
@@ -6660,12 +6660,12 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2556"/>
         <source>Accept</source>
-        <translation type="unfinished"></translation>
+        <translation>Принять</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2557"/>
         <source>Call again</source>
-        <translation type="unfinished"></translation>
+        <translation>Позвонить снова</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2557"/>
@@ -6729,7 +6729,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/QuotedAttachmentSummary.cpp" line="92"/>
         <source>Attachment</source>
-        <translation type="unfinished"></translation>
+        <translation>Вложение</translation>
     </message>
 </context>
 <context>
@@ -6809,7 +6809,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="657"/>
         <source>Open</source>
-        <translation type="unfinished"></translation>
+        <translation>Открыть</translation>
     </message>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="660"/>
@@ -7042,7 +7042,7 @@ Retry download</source>
         <location filename="../sources/ui/TeamSelectorLabel.cpp" line="716"/>
         <location filename="../sources/ui/TeamSelectorLabel.cpp" line="742"/>
         <source>Team</source>
-        <translation type="unfinished"></translation>
+        <translation>Команда</translation>
     </message>
     <message>
         <location filename="../sources/ui/TeamSelectorLabel.cpp" line="830"/>
@@ -7159,17 +7159,17 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="140"/>
         <source>Save</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="170"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Отмена</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="170"/>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрыть</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupEditorDialog.cpp" line="174"/>
@@ -7221,7 +7221,7 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupsDialog.cpp" line="49"/>
         <source>Open</source>
-        <translation type="unfinished"></translation>
+        <translation>Открыть</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupsDialog.cpp" line="81"/>
@@ -7830,12 +7830,12 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MediaGallery.qml" line="210"/>
         <source>Attachment saved</source>
-        <translation type="unfinished"></translation>
+        <translation>Вложение сохранено</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MediaGallery.qml" line="258"/>
         <source>Retry</source>
-        <translation type="unfinished"></translation>
+        <translation>Повторить</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MediaGallery.qml" line="300"/>
@@ -7846,7 +7846,7 @@ Latest published version: %3 (%4)</source>
         <location filename="../sources/mobile/MediaGallery.qml" line="325"/>
         <location filename="../sources/mobile/MediaGallery.qml" line="400"/>
         <source>Save attachment</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить вложение</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MediaGallery.qml" line="342"/>
@@ -7856,7 +7856,7 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MediaGallery.qml" line="349"/>
         <source>Save as…</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить как…</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MediaGallery.qml" line="371"/>
@@ -7871,7 +7871,7 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MediaGallery.qml" line="408"/>
         <source>Cannot save to this destination.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось сохранить в указанное место.</translation>
     </message>
 </context>
 <context>
@@ -7889,7 +7889,7 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MediaTransportControls.qml" line="120"/>
         <source>Save attachment</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить вложение</translation>
     </message>
 </context>
 <context>
@@ -7949,7 +7949,7 @@ Latest published version: %3 (%4)</source>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="598"/>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="1083"/>
         <source>Save as…</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить как…</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="607"/>
@@ -8044,12 +8044,12 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="418"/>
         <source>Accept</source>
-        <translation type="unfinished"></translation>
+        <translation>Принять</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="419"/>
         <source>Call again</source>
-        <translation type="unfinished"></translation>
+        <translation>Позвонить снова</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="419"/>
@@ -8064,7 +8064,7 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="427"/>
         <source>Decline</source>
-        <translation type="unfinished"></translation>
+        <translation>Отклонить</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="437"/>
@@ -8099,7 +8099,7 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="634"/>
         <source>Attachment</source>
-        <translation type="unfinished"></translation>
+        <translation>Вложение</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="640"/>
@@ -8109,7 +8109,7 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="656"/>
         <source>Open</source>
-        <translation type="unfinished"></translation>
+        <translation>Открыть</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="728"/>
@@ -8149,7 +8149,7 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="900"/>
         <source>Retry</source>
-        <translation type="unfinished"></translation>
+        <translation>Повторить</translation>
     </message>
 </context>
 <context>
@@ -8167,12 +8167,12 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MessageImageGrid.qml" line="133"/>
         <source>Attachment</source>
-        <translation type="unfinished"></translation>
+        <translation>Вложение</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageImageGrid.qml" line="147"/>
         <source>Open</source>
-        <translation type="unfinished"></translation>
+        <translation>Открыть</translation>
     </message>
 </context>
 <context>
@@ -8210,7 +8210,7 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MessagePriorityPopup.qml" line="103"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Отмена</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessagePriorityPopup.qml" line="106"/>
@@ -8316,7 +8316,7 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MobileEmojiPicker.qml" line="81"/>
         <source>Back</source>
-        <translation type="unfinished"></translation>
+        <translation>Назад</translation>
     </message>
 </context>
 <context>
@@ -8455,12 +8455,12 @@ Option 3
     <message>
         <location filename="../sources/mobile/NewPollPopup.qml" line="153"/>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрыть</translation>
     </message>
     <message>
         <location filename="../sources/mobile/NewPollPopup.qml" line="156"/>
         <source>Create</source>
-        <translation type="unfinished"></translation>
+        <translation>Создать</translation>
     </message>
 </context>
 <context>
@@ -8544,7 +8544,7 @@ Option 3
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="243"/>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрыть</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="267"/>
@@ -8594,7 +8594,7 @@ Option 3
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="414"/>
         <source>Saving…</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранение…</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="425"/>
@@ -8604,7 +8604,7 @@ Option 3
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="433"/>
         <source>Save</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить</translation>
     </message>
 </context>
 <context>
@@ -8660,7 +8660,7 @@ Option 3
     <message>
         <location filename="../sources/mobile/PollPopup.qml" line="177"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Отмена</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PollPopup.qml" line="181"/>
@@ -8670,7 +8670,7 @@ Option 3
     <message>
         <location filename="../sources/mobile/PollPopup.qml" line="207"/>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрыть</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PollPopup.qml" line="209"/>
@@ -8805,7 +8805,7 @@ Option 3
         <location filename="../sources/mobile/PostActionsPopup.qml" line="359"/>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="412"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Отмена</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="370"/>
@@ -8833,7 +8833,7 @@ Option 3
     <message>
         <location filename="../sources/chat-area/post/attachments/PostAttachmentList.ui" line="26"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Форма</translation>
     </message>
 </context>
 <context>
@@ -8849,13 +8849,13 @@ Option 3
     <message>
         <location filename="../sources/chat-area/post/attachments/PostPoll.ui" line="26"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Форма</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/attachments/PostPoll.ui" line="60"/>
         <location filename="../sources/chat-area/post/attachments/PostPoll.ui" line="85"/>
         <source>TextLabel</source>
-        <translation type="unfinished"></translation>
+        <translation>Текст</translation>
     </message>
 </context>
 <context>
@@ -8863,13 +8863,13 @@ Option 3
     <message>
         <location filename="../sources/chat-area/post/reactions/PostReaction.ui" line="20"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Форма</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/reactions/PostReaction.ui" line="73"/>
         <location filename="../sources/chat-area/post/reactions/PostReaction.ui" line="100"/>
         <source>TextLabel</source>
-        <translation type="unfinished"></translation>
+        <translation>Текст</translation>
     </message>
 </context>
 <context>
@@ -8877,7 +8877,7 @@ Option 3
     <message>
         <location filename="../sources/chat-area/post/reactions/PostReactionList.ui" line="14"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Форма</translation>
     </message>
 </context>
 <context>
@@ -8885,12 +8885,12 @@ Option 3
     <message>
         <location filename="../sources/chat-area/post-separator/PostSeparatorWidget.ui" line="14"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Форма</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post-separator/PostSeparatorWidget.ui" line="50"/>
         <source>TextLabel</source>
-        <translation type="unfinished"></translation>
+        <translation>Текст</translation>
     </message>
 </context>
 <context>
@@ -8949,7 +8949,7 @@ Option 3
     <message>
         <location filename="../sources/mobile/PostTimePanel.qml" line="76"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Отмена</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostTimePanel.qml" line="81"/>
@@ -8962,7 +8962,7 @@ Option 3
     <message>
         <location filename="../sources/chat-area/post/PostWidget.ui" line="32"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Форма</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.ui" line="86"/>
@@ -9061,7 +9061,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/backend/BackendChannelTopic.cpp" line="91"/>
         <source>Could not update the channel.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось обновить канал.</translation>
     </message>
     <message>
         <location filename="../sources/backend/BackendChannelTopic.cpp" line="99"/>
@@ -9418,7 +9418,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="98"/>
         <source>Convert to private channel</source>
-        <translation type="unfinished"></translation>
+        <translation>Сделать канал закрытым</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="100"/>
@@ -9698,7 +9698,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/workspaces/AccountListModel.cpp" line="12"/>
         <source>Connecting…</source>
-        <translation type="unfinished"></translation>
+        <translation>Подключение…</translation>
     </message>
     <message>
         <location filename="../sources/workspaces/AccountListModel.cpp" line="13"/>
@@ -9742,7 +9742,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/QueuePage.qml" line="47"/>
         <source>Muted</source>
-        <translation type="unfinished"></translation>
+        <translation>Звук выключен</translation>
     </message>
     <message>
         <location filename="../sources/mobile/QueuePage.qml" line="63"/>
@@ -9791,7 +9791,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/SettingsPopup.qml" line="62"/>
         <source>Back</source>
-        <translation type="unfinished"></translation>
+        <translation>Назад</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SettingsPopup.qml" line="67"/>
@@ -9841,12 +9841,12 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/SettingsPopup.qml" line="223"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Отмена</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SettingsPopup.qml" line="229"/>
         <source>Save</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SettingsPopup.qml" line="234"/>
@@ -9882,7 +9882,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="216"/>
         <source>Choose team</source>
-        <translation type="unfinished"></translation>
+        <translation>Выбрать команду</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="225"/>
@@ -10067,12 +10067,12 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="439"/>
         <source>Create</source>
-        <translation type="unfinished"></translation>
+        <translation>Создать</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="439"/>
         <source>Save</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="439"/>
@@ -10082,7 +10082,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="458"/>
         <source>Back</source>
-        <translation type="unfinished"></translation>
+        <translation>Назад</translation>
     </message>
 </context>
 <context>
@@ -10169,7 +10169,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="144"/>
         <source>Retry</source>
-        <translation type="unfinished"></translation>
+        <translation>Повторить</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="165"/>
@@ -10214,17 +10214,17 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="297"/>
         <source>Save</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="314"/>
         <source>Back</source>
-        <translation type="unfinished"></translation>
+        <translation>Назад</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="314"/>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрыть</translation>
     </message>
 </context>
 <context>
@@ -10257,7 +10257,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserPickerPopup.qml" line="146"/>
         <source>Open</source>
-        <translation type="unfinished"></translation>
+        <translation>Открыть</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserPickerPopup.qml" line="171"/>
@@ -10267,7 +10267,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserPickerPopup.qml" line="176"/>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрыть</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserPickerPopup.qml" line="179"/>
@@ -10290,7 +10290,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/info-dialogs/UserProfileDialog.ui" line="32"/>
         <source>TextLabel</source>
-        <translation type="unfinished"></translation>
+        <translation>Текст</translation>
     </message>
     <message>
         <location filename="../sources/info-dialogs/UserProfileDialog.ui" line="43"/>
@@ -10431,7 +10431,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="143"/>
         <source>Back</source>
-        <translation type="unfinished"></translation>
+        <translation>Назад</translation>
     </message>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="149"/>
@@ -10526,12 +10526,12 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="349"/>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Отмена</translation>
     </message>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="356"/>
         <source>Save</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить</translation>
     </message>
 </context>
 </TS>
