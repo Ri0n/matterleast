@@ -122,19 +122,27 @@ jobs:
           key: android-ccache-v2-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-r27c-${{ env.ANDROID_BUILD_TYPE }}-${{ hashFiles('dependencies.lock.json') }}-${{ github.sha }}
           restore-keys: |
             android-ccache-v2-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-r27c-${{ env.ANDROID_BUILD_TYPE }}-${{ hashFiles('dependencies.lock.json') }}-
-      - uses: actions/cache@v4
+      - name: Identify Java for Gradle cache
+        id: gradle-cache-jdk
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -version
+          version=$(java -version 2>&1 | sha256sum | cut -c1-16)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Cache portable Gradle dependencies
+        uses: actions/cache@v4
         with:
           path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          # Java, manifest and asset changes do not invalidate downloaded Gradle
-          # artifacts. Gradle resolves exact dependencies from its own cache.
-          # Debug and Release resolve different dependency sets (notably release lint).
-          # An exact cache hit cannot be updated; seed each variant from v1 once.
-          key: android-gradle-v2-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-${{ env.ANDROID_BUILD_TYPE }}-${{ hashFiles('sources/mobile/android/**/build.gradle*', 'sources/mobile/android/**/settings.gradle*', 'sources/mobile/android/**/gradle-wrapper.properties', 'sources/mobile/android/**/gradle.properties') }}
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+            !~/.gradle/caches/modules-2/**/*.lock
+            !~/.gradle/caches/modules-2/**/gc.properties
+            !~/.gradle/wrapper/dists/**/*.lck
+            !~/.gradle/wrapper/dists/**/*.part
+          key: gradle-deps-v3-${{ runner.os }}-${{ runner.arch }}-jdk${{ steps.gradle-cache-jdk.outputs.version }}-qt6.12.0-${{ env.ANDROID_BUILD_TYPE }}-fcm${{ inputs.firebase_apk == true }}-${{ hashFiles('sources/mobile/android/**/build.gradle*', 'sources/mobile/android/**/settings.gradle*', 'sources/mobile/android/**/gradle-wrapper.properties', 'sources/mobile/android/**/gradle.properties', 'sources/mobile/android/**/libs.versions.toml', 'sources/mobile/CMakeLists.txt') }}
           restore-keys: |
-            android-gradle-v2-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-${{ env.ANDROID_BUILD_TYPE }}-
-            android-gradle-v1-${{ runner.os }}-${{ runner.arch }}-qt6.12.0-
+            gradle-deps-v3-${{ runner.os }}-${{ runner.arch }}-jdk${{ steps.gradle-cache-jdk.outputs.version }}-qt6.12.0-${{ env.ANDROID_BUILD_TYPE }}-fcm${{ inputs.firebase_apk == true }}-
       - name: Fetch locked Android TLS libraries
         run: |
           set -euo pipefail
