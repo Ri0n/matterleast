@@ -10,6 +10,12 @@
 #include <QPushButton>
 #include <QSizePolicy>
 #include <QScopeGuard>
+#include <QTemporaryDir>
+#include <QFileInfo>
+#include <QImage>
+#include "backend/AttachmentService.h"
+#include "backend/types/BackendFile.h"
+#include "chat-area/post/attachments/AttachedImageFile.h"
 
 #include "Settings.h"
 #include "graphics/AppearancePalette.h"
@@ -447,6 +453,56 @@ private slots:
         columns->setValue(100);
         QTRY_VERIFY(body->maximumWidth() > narrow);
         QCOMPARE(widget.findChild<QWidget*>(QStringLiteral("postBody")), body);
+        theme->setValue(QStringLiteral("modern"));
+        QCOMPARE(body->maximumWidth(), QWIDGETSIZE_MAX);
+    }
+
+    void bubbleWithPortraitAttachmentUsesActualPreviewWidth()
+    {
+        auto* theme = MLOptions::instance()->optionObject<QString>(
+            CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
+        auto* columns = MLOptions::instance()->optionObject<int>(
+            CHAT_BUBBLE_COLUMNS, CHAT_BUBBLE_COLUMNS_DEFAULT);
+        const auto savedTheme = theme->value();
+        const auto savedColumns = columns->value();
+        const auto restore = qScopeGuard([&] {
+            theme->setValue(savedTheme);
+            columns->setValue(savedColumns);
+        });
+        theme->setValue(QStringLiteral("bubble"));
+        columns->setValue(100);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto path = directory.filePath(QStringLiteral("portrait.png"));
+        QImage raster(180, 360, QImage::Format_RGB32);
+        raster.fill(Qt::red);
+        QVERIFY(raster.save(path));
+        SingleAccountTestSession fixture(QStringLiteral("portrait-fixture"));
+        auto& [manager, account, session, backend] = fixture;
+        auto post = std::make_shared<BackendPost>(makePost(backend.getStorage(),
+            QStringLiteral("portrait-post"), QStringLiteral("author"), 1000));
+        post->message = QStringLiteral("Image");
+        post->files.emplace_back(QJsonObject{
+            {"id", "portrait-attachment"}, {"name", "portrait.png"},
+            {"mime_type", "image/png"}, {"width", 180}, {"height", 360},
+            {"size", int(QFileInfo(path).size())}});
+        account.attachments().rememberLocalFile(post->files.front().id, path);
+        PostWidget widget(account, *post, nullptr, nullptr);
+        widget.resize(1200, 600);
+        widget.show();
+        auto* body = widget.findChild<QWidget*>(QStringLiteral("postBody"));
+        auto* image = widget.findChild<AttachedImageFile*>();
+        QVERIFY(body && image);
+        QTRY_VERIFY(!image->displayedImage().isNull());
+        // Header/text can be wider than the image, but a portrait must not
+        // force the bubble to the reading-width cap.
+        QTRY_VERIFY(body->maximumWidth() < 350);
+        QTRY_VERIFY(body->width() >= image->width());
+        const int natural = body->maximumWidth();
+        widget.resize(200, 600);
+        QTRY_VERIFY(body->maximumWidth() < natural);
+        widget.resize(1200, 600);
+        QTRY_COMPARE(body->maximumWidth(), natural);
         theme->setValue(QStringLiteral("modern"));
         QCOMPARE(body->maximumWidth(), QWIDGETSIZE_MAX);
     }

@@ -489,7 +489,7 @@ int PostAttachmentList::bubbleWidthHint(int availableWidth) const
     const int contentWidth = std::max(1, availableWidth - gutter);
     int natural = 0;
     for (int i = 0; i < ui->listWidget->count(); ++i) {
-        const auto* item = ui->listWidget->item(i);
+        auto* item = ui->listWidget->item(i);
         if (!item || item->isHidden()) continue;
         const auto* widget = ui->listWidget->itemWidget(item);
         if (const auto* image = qobject_cast<const AttachedImageFile*>(widget))

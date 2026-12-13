@@ -1219,7 +1219,7 @@ void PostWidget::updateBubbleWidth()
     // viewport. Its cached item widths describe the previous layout and
     // would otherwise prevent shrinking (or growing again after a resize).
     for (int i = 0; i < ui->verticalLayout->count(); ++i) {
-        const auto* item = ui->verticalLayout->itemAt(i);
+        auto* item = ui->verticalLayout->itemAt(i);
         if (!item || item->isEmpty() || (attachments && item->widget() == attachments.get()))
             continue;
         natural = std::max(natural, item->sizeHint().width());

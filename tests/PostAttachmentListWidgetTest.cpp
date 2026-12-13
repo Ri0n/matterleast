@@ -4,6 +4,9 @@
 #include <QLayout>
 #include <QLabel>
 #include <QFontMetrics>
+#include <QPainter>
+#include <QAbstractItemDelegate>
+#include <QStyleOptionViewItem>
 
 #include "ui_AttachedBinaryFile.h"
 #include <QWidget>
@@ -60,6 +63,24 @@ private slots:
                  "Attachment card must propagate height-for-width to the list");
         QVERIFY(card.layout()->heightForWidth(250)
                 > card.layout()->heightForWidth(700));
+    }
+
+    void attachmentSlotsNeverPaintHoverOrSelection()
+    {
+        PostAttachmentListWidget list;
+        new QListWidgetItem(&list);
+        QImage image(100, 50, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        const QImage original = image.copy();
+        QStyleOptionViewItem option;
+        option.initFrom(&list);
+        option.rect = image.rect();
+        option.state |= QStyle::State_MouseOver | QStyle::State_Selected;
+        QPainter painter(&image);
+        list.itemDelegate()->paint(&painter, option, list.model()->index(0, 0));
+        painter.end();
+        QCOMPARE(image, original);
+        QCOMPARE(list.selectionMode(), QAbstractItemView::NoSelection);
     }
 
     void singleItemSizeHintIncludesOuterSpacing()
