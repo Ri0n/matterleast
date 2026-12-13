@@ -41,6 +41,17 @@ inline QIcon directoryAvatarIcon(QPixmap image, const QString& name, const QStri
     return QIcon(AvatarUtils::withStatus(image, size, presence, 9, palette.color(QPalette::Base)));
 }
 
+inline int directoryStatusGap(const QFontMetrics& metrics)
+{
+    return metrics.horizontalAdvance(QStringLiteral("00"));
+}
+
+inline QColor directoryStatusColor(QColor foreground)
+{
+    foreground.setAlpha(179);
+    return foreground;
+}
+
 class DirectoryItemDelegate final : public QStyledItemDelegate
 {
 public:
@@ -94,16 +105,18 @@ public:
         QColor secondary = foreground;
         secondary.setAlpha(184);
         painter->setPen(secondary);
-        const int statusOffset = titleWidth + 6;
+        const int statusOffset = titleWidth + directoryStatusGap(styled.fontMetrics);
         if ((!status.isEmpty() || !statusIcon.isNull()) && area.width() > statusOffset) {
             QRect statusArea = area.adjusted(statusOffset, 0, 0, 0);
             if (iconWidth && statusArea.width() >= iconWidth) {
                 statusIcon.paint(painter, QRect(statusArea.topLeft(), QSize(16, 16)));
                 statusArea.adjust(iconWidth, 0, 0, 0);
             }
+            painter->setPen(directoryStatusColor(foreground));
             painter->drawText(statusArea, Qt::AlignTop | Qt::AlignLeft,
                 styled.fontMetrics.elidedText(status, Qt::ElideRight, qMax(0, statusArea.width())));
         }
+        painter->setPen(secondary);
         QRect metaArea = area.adjusted(0, styled.fontMetrics.height() + 3, 0, 0);
         const QString remove = index.data(DirectoryRemoveRole).toString();
         const QRect removeArea = removeRect(styled.rect, styled.fontMetrics, remove);

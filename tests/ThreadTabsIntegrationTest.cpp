@@ -3819,18 +3819,18 @@ private slots:
         QVERIFY(!findRow(dm->id));
         QPointer<UserSearchDialog> picker(UserSearchDialog::showConversationPicker(account, &window));
         QVERIFY(picker);
-        auto* list = picker->findChild<QListWidget*>("listWidget");
+        auto* pickerList = picker->findChild<QListWidget*>("listWidget");
         auto* open = picker->findChild<QPushButton*>("openConversationButton");
-        QVERIFY(list && open);
+        QVERIFY(pickerList && open);
         int dmRow = -1;
-        for (int row = 0; row < list->count(); ++row)
-            if (auto* item = list->item(row); item
+        for (int row = 0; row < pickerList->count(); ++row)
+            if (auto* item = pickerList->item(row); item
                 && item->data(Qt::UserRole + 1).toString() == dm->id) {
                 dmRow = row;
                 break;
             }
         QVERIFY(dmRow >= 0);
-        list->setCurrentRow(dmRow);
+        pickerList->setCurrentRow(dmRow);
         QVERIFY(open->isVisible() && open->isEnabled());
         QTest::mouseClick(open, Qt::LeftButton);
         QTRY_VERIFY(tree->getCurrentPage()

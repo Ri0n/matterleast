@@ -12,10 +12,13 @@ Item {
     property bool hasEmoji: false
     property bool profileClickable: false
     signal profileRequested()
+    FontMetrics { id: nameMetrics; font: nameLabel.font }
+    readonly property real statusGap: nameMetrics.advanceWidth("00")
     implicitHeight: Math.max(nameLabel.implicitHeight, statusLabel.implicitHeight,
                              hasEmoji ? emoji.glyphExtent : 0)
-    implicitWidth: nameLabel.implicitWidth + (hasEmoji ? emoji.implicitWidth + 4 : 0)
-        + (statusText.length ? statusLabel.implicitWidth + 4 : 0)
+    implicitWidth: nameLabel.implicitWidth + (hasEmoji || statusText.length ? statusGap : 0)
+        + (hasEmoji ? emoji.implicitWidth : 0)
+        + (statusText.length ? statusLabel.implicitWidth + (hasEmoji ? 4 : 0) : 0)
     Label {
         id: nameLabel
         anchors.verticalCenter: parent.verticalCenter
@@ -31,7 +34,7 @@ Item {
     EmojiGlyph {
         id: emoji
         anchors.verticalCenter: parent.verticalCenter
-        x: nameLabel.width + 4
+        x: nameLabel.width + root.statusGap
         width: Math.min(implicitWidth, Math.max(0, root.width - x))
         visible: root.hasEmoji && width >= glyphExtent
         glyphExtent: 18
@@ -40,12 +43,12 @@ Item {
     Label {
         id: statusLabel
         anchors.verticalCenter: parent.verticalCenter
-        x: nameLabel.width + 4 + (emoji.visible ? emoji.width + 4 : 0)
+        x: nameLabel.width + root.statusGap + (emoji.visible ? emoji.width + 4 : 0)
         width: Math.min(implicitWidth, Math.max(0, root.width - x))
         visible: root.statusText.length > 0 && width > 0
         text: root.statusText
         textFormat: Text.PlainText
         elide: Text.ElideRight
-        color: MobileTheme.secondaryText
+        color: Qt.rgba(MobileTheme.primaryText.r, MobileTheme.primaryText.g, MobileTheme.primaryText.b, 0.70)
     }
 }

@@ -132,15 +132,15 @@ public:
         auto* body = new QVBoxLayout;
         body->setSpacing(3);
         layout->addLayout(body, 1);
-        auto* title = new QHBoxLayout;
-        title->setSpacing(6);
-        body->addLayout(title);
+        title_ = new QHBoxLayout;
+        title_->setSpacing(directoryStatusGap(fontMetrics()));
+        body->addLayout(title_);
         name_ = new QLabel(this);
         name_->setTextFormat(Qt::PlainText);
         name_->setObjectName(QStringLiteral("memberName"));
         name_->setMinimumWidth(1);
         name_->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
-        title->addWidget(name_);
+        title_->addWidget(name_);
 
         customStatus_ = new QLabel(this);
         customStatus_->setObjectName(QStringLiteral("memberCustomStatus"));
@@ -148,8 +148,8 @@ public:
         customStatus_->setMinimumWidth(0);
         customStatus_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         customStatus_->setVisible(false);
-        title->addWidget(customStatus_, 1);
-        title->addStretch();
+        title_->addWidget(customStatus_, 1);
+        title_->addStretch();
 
         auto* actions = new QHBoxLayout;
         actions->setSpacing(8);
@@ -215,8 +215,10 @@ protected:
         QWidget::changeEvent(event);
         if (event && (event->type() == QEvent::PaletteChange
                       || event->type() == QEvent::ApplicationPaletteChange
-                      || event->type() == QEvent::StyleChange)) {
-            customStatus_->setMaximumWidth(customStatus_->sizeHint().width());
+                      || event->type() == QEvent::StyleChange
+                      || event->type() == QEvent::FontChange)) {
+            if (!title_ || !name_ || !customStatus_) return;
+            updateText();
             updateAvatar();
         }
     }
@@ -241,6 +243,7 @@ private:
 
     void updateText()
     {
+        title_->setSpacing(directoryStatusGap(name_->fontMetrics()));
         name_->setText(memberDisplayName(user_, fallbackName_));
         name_->setToolTip(name_->text());
         customStatus_->clear();
@@ -259,8 +262,18 @@ private:
                                                    &account_->emojiRegistry())
                 : icon.toHtmlEscaped();
         }
-        customStatus_->setText(icon + (icon.isEmpty() || custom.text.isEmpty() ? QString() : QStringLiteral(" "))
-                               + custom.text.toHtmlEscaped());
+        // Rich text keeps image/Unicode emoji independent from the muted status text.
+        const auto foreground = directoryStatusColor(palette().color(QPalette::WindowText));
+        const auto background = palette().color(QPalette::Window);
+        const int alpha = foreground.alpha();
+        const auto mix = [alpha](int fg, int bg) { return (fg * alpha + bg * (255 - alpha) + 127) / 255; };
+        const auto muted = QColor(mix(foreground.red(), background.red()),
+                                  mix(foreground.green(), background.green()),
+                                  mix(foreground.blue(), background.blue()));
+        const QString statusText = custom.text.isEmpty() ? QString()
+            : QStringLiteral("<span style=\"color:%1\">%2</span>").arg(muted.name(), custom.text.toHtmlEscaped());
+        customStatus_->setText(icon + (icon.isEmpty() || statusText.isEmpty() ? QString() : QStringLiteral(" "))
+                               + statusText);
         customStatus_->setToolTip(custom.text);
         customStatus_->setMaximumWidth(customStatus_->sizeHint().width());
         customStatus_->setVisible(!customStatus_->text().isEmpty());
@@ -298,6 +311,7 @@ private:
     QToolButton* avatar_ = nullptr;
     InlineActionButton* channelRoleEditor_ = nullptr;
     InlineActionButton* remove_ = nullptr;
+    QHBoxLayout* title_ = nullptr;
     QLabel* name_ = nullptr;
     QLabel* customStatus_ = nullptr;
 };

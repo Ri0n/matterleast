@@ -992,7 +992,8 @@ private slots:
         auto* name = label->parentWidget()->findChild<QLabel*>(QStringLiteral("memberName"));
         QVERIFY(name);
         QTRY_VERIFY(label->isVisible());
-        QTRY_COMPARE(label->geometry().left(), name->geometry().right() + 7);
+        QTRY_COMPARE(label->geometry().left(), name->geometry().right()
+            + 1 + name->fontMetrics().horizontalAdvance(QStringLiteral("00")));
         QVERIFY(name->width() <= name->sizeHint().width());
         auto* heading = dialog.findChild<QLabel*>(QStringLiteral("selectUserLabel"));
         auto* count = dialog.findChild<QLabel*>(QStringLiteral("usersCountLabel"));
@@ -1002,7 +1003,8 @@ private slots:
         QCOMPARE(count->mapTo(&dialog, QPoint()).y(), filterLabel->mapTo(&dialog, QPoint()).y());
         QVERIFY(dialog.windowTitle().contains(channel->display_name));
         setStatus(QJsonObject {{"text", "Updated"}});
-        QCOMPARE(label->text(), QStringLiteral("Updated"));
+        QVERIFY(label->text().contains(QStringLiteral(">Updated</span>")));
+        QCOMPARE(label->toolTip(), QStringLiteral("Updated"));
         setStatus(QJsonObject {{"text", "Expired"}, {"expiresAt", "2020-01-01T00:00:00.000Z"}});
         QVERIFY(label->text().isEmpty());
         setStatus(QJsonObject {});
