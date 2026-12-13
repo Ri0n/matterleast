@@ -20,7 +20,7 @@ namespace Mattermost {
 
 namespace {
 
-constexpr int ChannelRowHeight = 32;
+constexpr int SidebarRowHeight = 32;
 constexpr int AvatarSize = 24;
 constexpr int SavedSearchIconSize = 20;
 constexpr int StatusSize = 12;
@@ -161,11 +161,11 @@ QSize ChannelItemDelegate::sizeHint(const QStyleOptionViewItem& option,
         hint.setHeight(0);
         return hint;
     }
-    if (isConversationRow(index)) {
-        QStyleOptionViewItem resolved(option);
-        initStyleOption(&resolved, index);
-        hint.setHeight(qMax(ChannelRowHeight, QFontMetrics(resolved.font).height() + 8));
-    }
+    // Categories and conversations share the same vertical rhythm; do not
+    // let the native style choose a shorter height for group headers.
+    QStyleOptionViewItem resolved(option);
+    initStyleOption(&resolved, index);
+    hint.setHeight(qMax(SidebarRowHeight, QFontMetrics(resolved.font).height() + 8));
 
     const auto geometry = dragGeometry(index);
     const int contentHeight = qMax(0, qRound(hint.height() * (1.0 - geometry.collapse)));
