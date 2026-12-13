@@ -1,10 +1,12 @@
 #include <algorithm>
 #include <cmath>
 
+#include <QBackingStore>
 #include <QDate>
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QEvent>
+#include <QGuiApplication>
 #include <QPainter>
 #include <QPaintEvent>
 #include <QRegion>
@@ -13,9 +15,11 @@
 #include <QHash>
 #include <QLoggingCategory>
 #include <QRandomGenerator>
+#include <QSurfaceFormat>
 #include <QTimer>
 #include <QVector>
 #include <QWidget>
+#include <QWindow>
 
 #include "SnowSeason.h"
 #include "SnowSettings.h"
@@ -56,6 +60,58 @@ struct Snowflake {
 
 class SnowOverlay final : public QWidget
 {
+    // A Wayland subsurface with its own backing store keeps snow damage away
+    // from the QWidget hierarchy. The widget remains the fallback renderer.
+    class Surface final : public QWindow
+    {
+    public:
+        Surface(QWindow* parent, SnowOverlay& overlay)
+            : QWindow(parent), _overlay(overlay), _store(this)
+        {
+            setObjectName(QStringLiteral("seasonalSnowSurface"));
+            setFlags(Qt::FramelessWindowHint | Qt::WindowTransparentForInput
+                     | Qt::WindowDoesNotAcceptFocus);
+            auto alphaFormat = format();
+            alphaFormat.setAlphaBufferSize(8);
+            setFormat(alphaFormat);
+        }
+
+        void render(QRegion dirty)
+        {
+            if (!isExposed() || size().isEmpty())
+                return;
+            const bool sizeChanged = _store.size() != size();
+            if (sizeChanged)
+                _store.resize(size());
+            if (_overlay.syncSprites() || sizeChanged)
+                dirty = QRect(QPoint(), size());
+
+            _store.beginPaint(dirty);
+            {
+                QPainter painter(_store.paintDevice());
+                // Clear old sprites in this surface's alpha buffer.
+                painter.setCompositionMode(QPainter::CompositionMode_Source);
+                for (const auto& part : dirty)
+                    painter.fillRect(part, Qt::transparent);
+                painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+                painter.setClipRegion(dirty);
+                _overlay.paintSprites(painter, dirty);
+            }
+            _store.endPaint();
+            _store.flush(dirty);
+        }
+
+    protected:
+        void exposeEvent(QExposeEvent*) override
+        {
+            render(QRect(QPoint(), size()));
+        }
+
+    private:
+        SnowOverlay& _overlay;
+        QBackingStore _store;
+    };
+
 public:
     explicit SnowOverlay(QWidget* host, int sizePercent, int intensityPercent,
                          WindowVisibilityAccessingHost* visibilityHost)
@@ -68,12 +124,11 @@ public:
     {
         setObjectName(QStringLiteral("seasonalSnowOverlay"));
         setAttribute(Qt::WA_TransparentForMouseEvents, true);
-        // This is a child QWidget sharing the main window's backing store,
-        // not a translucent top-level window. Let Qt propagate and repaint
-        // the content behind us; suppressing the system background would
-        // leave transparent clears as black on opaque native windows.
+        // The fallback shares the main window's backing store. Qt must
+        // repaint the background under the old positions before drawing snow.
         setAutoFillBackground(false);
         setFocusPolicy(Qt::NoFocus);
+        hide();
         setGeometry(host->rect());
         setProperty("snowflakeSizePercent", _sizePercent);
 
@@ -83,37 +138,17 @@ public:
         });
         _frameTimer.setInterval(FrameIntervalMs);
         _frameTimer.setTimerType(Qt::PreciseTimer);
-        _frameTimer.setSingleShot(true);
-        connect(&_frameTimer, &QTimer::timeout, this, [this] {
-            if (!_animationRunning)
-                return;
-            if (_frameHost && _host) {
-                _awaitingFrame = true;
-                if (_frameHost->requestFrame(_host))
-                    return; // No periodic wakeups while the compositor stalls.
-                _awaitingFrame = false;
-            }
-            renderNextFrame();
-        });
+        connect(&_frameTimer, &QTimer::timeout, this, &SnowOverlay::advance);
 
-        // Process-local A/B controls, no persistent user preference.
-        if (visibilityHost && qEnvironmentVariable("MATTERLEAST_SNOW_VISIBILITY") != QLatin1String("0")) {
-            if (qEnvironmentVariable("MATTERLEAST_SNOW_PACING") != QLatin1String("timer")
-                && visibilityHost->observeFrames(host, this, [this] {
-                    if (!_awaitingFrame || !_animationRunning)
-                        return;
-                    _awaitingFrame = false;
-                    renderNextFrame();
-                }))
-                _frameHost = visibilityHost;
+        const bool monitorEnabled = visibilityHost
+            && qEnvironmentVariable("MATTERLEAST_SNOW_VISIBILITY") != QLatin1String("0");
+        if (monitorEnabled) {
             visibilityHost->observeWindow(host, this, [this](WindowVisibility visibility) {
                 _visibility = visibility;
                 refreshVisibility();
             });
         }
-        qCDebug(snowLog) << "Pacing:" << (_frameHost ? "compositor" : "timer")
-                         << "visibility monitor:" << (visibilityHost
-                             && qEnvironmentVariable("MATTERLEAST_SNOW_VISIBILITY") != QLatin1String("0"));
+        qCDebug(snowLog) << "Visibility monitor:" << monitorEnabled;
         host->installEventFilter(this);
         refreshSeason();
     }
@@ -125,6 +160,7 @@ public:
         if (_host) {
             _host->removeEventFilter(this);
         }
+        delete _surface.data();
     }
 
     void applySettings(int sizePercent, int intensityPercent)
@@ -133,7 +169,7 @@ public:
         _intensityPercent = intensityPercent;
         setProperty("snowflakeSizePercent", _sizePercent);
         adjustPopulation();
-        update();
+        repaintSnow(rect());
     }
 
 protected:
@@ -147,16 +183,20 @@ protected:
         case QEvent::Resize:
             setGeometry(_host->rect());
             adjustPopulation();
-            raise();
+            if (_surface)
+                _surface->resize(size());
+            else
+                raise();
             break;
         case QEvent::Show:
         case QEvent::WindowStateChange:
-            // Changes of visibility and minimize state must not keep an
-            // animation timer alive when there is nothing to paint.
+        case QEvent::WinIdChange:
+            // Inspect visibility and the native parent after Qt's transition.
             QTimer::singleShot(0, this, [this] { refreshVisibility(); });
             break;
         case QEvent::Hide:
             stopAnimation();
+            delete _surface.data();
             break;
         default:
             break;
@@ -177,6 +217,13 @@ protected:
         stopAnimation();
     }
 
+    void changeEvent(QEvent* event) override
+    {
+        QWidget::changeEvent(event);
+        if (event->type() == QEvent::PaletteChange && _surface)
+            _surface->render(rect());
+    }
+
     void paintEvent(QPaintEvent* event) override
     {
         // A palette/DPR change can arrive on a partial paint; refresh the
@@ -185,24 +232,40 @@ protected:
             update();
 
         QPainter painter(this);
-        // Preserve normal child-widget background propagation. Never clear
-        // alpha in the shared backing store or suppress its background.
+        paintSprites(painter, event->region());
+    }
+
+private:
+    void repaintSnow(const QRegion& dirty)
+    {
+        if (_surface)
+            _surface->render(dirty);
+        else
+            update(dirty);
+    }
+
+    void paintSprites(QPainter& painter, const QRegion& dirty)
+    {
         for (const Snowflake& flake : _flakes) {
             const auto target = spriteRect(flake);
-            if (!event->region().intersects(target.toAlignedRect()))
+            if (!dirty.intersects(target.toAlignedRect()))
                 continue;
             painter.drawPixmap(target.topLeft(),
                                _sprites.frame(flake.sizeIndex, spriteAngle(flake.angle)));
         }
     }
 
-private:
+    qreal spriteDpr() const
+    {
+        return _surface ? _surface->devicePixelRatio() : devicePixelRatioF();
+    }
+
     bool syncSprites()
     {
         const bool dark = palette().color(QPalette::Window).lightness() < 130;
         const QColor frost = dark ? QColor(235, 245, 255, 90)
                                   : QColor(75, 100, 130, 66);
-        return _sprites.configure(_sizePercent, devicePixelRatioF(), frost);
+        return _sprites.configure(_sizePercent, spriteDpr(), frost);
     }
 
     QRectF spriteRect(const Snowflake& flake) const
@@ -247,20 +310,11 @@ private:
 
     void stopAnimation()
     {
-        _animationRunning = false;
-        _awaitingFrame = false;
         _frameTimer.stop();
         _clock.invalidate();
         _perfClock.invalidate();
         _perfFrames = 0;
         _perfDirtyPixels = 0;
-    }
-
-    void renderNextFrame()
-    {
-        advance();
-        if (_animationRunning)
-            _frameTimer.start();
     }
 
     void advance()
@@ -293,17 +347,14 @@ private:
             if (previous == next && previousSize == flake.sizeIndex
                 && previousAngle == spriteAngle(flake.angle))
                 continue;
-            // Invalidate both positions, including disappearance/wrap, so Qt
-            // restores the widgets behind the old sprite without repainting
-            // the whole chat window. Keep separate rectangles, not their
-            // potentially window-sized bounding rectangle.
+            // Restore the old position even when a flake disappears or wraps.
             dirty |= previous.toAlignedRect().intersected(rect());
             dirty |= next.toAlignedRect().intersected(rect());
         }
         if (spritesChanged)
-            update();
+            repaintSnow(rect());
         else if (!dirty.isEmpty())
-            update(dirty);
+            repaintSnow(dirty);
 
         if (snowPerfLog().isDebugEnabled()) {
             if (!_perfClock.isValid())
@@ -320,7 +371,7 @@ private:
                 qCDebug(snowPerfLog) << "fps:" << 1000.0 * _perfFrames / ms
                     << "flakes:" << _flakes.size()
                     << "mean dirty %:" << (full ? 100.0 * _perfDirtyPixels / (_perfFrames * full) : 0.0)
-                    << "dpr:" << devicePixelRatioF();
+                    << "dpr:" << spriteDpr();
                 _perfClock.restart();
                 _perfFrames = 0;
                 _perfDirtyPixels = 0;
@@ -346,22 +397,42 @@ private:
         const bool visible = _inSeason && _host && _host->isVisible()
             && !_host->isMinimized();
         if (!visible) {
-            if (isVisible()) hide();
             stopAnimation();
+            delete _surface.data();
+            if (isVisible())
+                hide();
             return;
         }
         setGeometry(_host->rect());
         adjustPopulation();
-        if (!isVisible()) show();
-        raise();
+
+        // Older Qt Wayland backends may ignore WindowTransparentForInput.
+        const bool useSubsurface = QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+            && QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
+        QWindow* parent = useSubsurface ? _host->windowHandle() : nullptr;
+        if (_surface && _surface->parent() != parent)
+            delete _surface.data();
+        if (parent) {
+            if (isVisible())
+                hide();
+            if (!_surface) {
+                _surface = new Surface(parent, *this);
+                _surface->setGeometry(rect());
+                _surface->show();
+            }
+        } else {
+            if (!isVisible())
+                show();
+            raise();
+        }
+
         if (_visibility == WindowVisibility::Occluded || _visibility == WindowVisibility::Hidden) {
-            if (_animationRunning)
+            if (_frameTimer.isActive())
                 qCDebug(snowLog) << "Frame timer paused by visibility monitor";
             stopAnimation();
             return;
         }
-        if (!_animationRunning) {
-            _animationRunning = true;
+        if (!_frameTimer.isActive()) {
             _clock.start();
             _frameTimer.start();
             qCDebug(snowLog) << "Frame timer running";
@@ -369,6 +440,7 @@ private:
     }
 
     QPointer<QWidget> _host;
+    QPointer<Surface> _surface;
     QTimer _calendarTimer;
     QTimer _frameTimer;
     QElapsedTimer _clock;
@@ -378,9 +450,6 @@ private:
     int _intensityPercent = MatterLeast::SeasonalSnow::DefaultIntensityPercent;
     bool _inSeason = false;
     WindowVisibility _visibility = WindowVisibility::Unknown;
-    WindowVisibilityAccessingHost* _frameHost = nullptr;
-    bool _animationRunning = false;
-    bool _awaitingFrame = false;
     QElapsedTimer _perfClock;
     qint64 _perfFrames = 0;
     qint64 _perfDirtyPixels = 0;

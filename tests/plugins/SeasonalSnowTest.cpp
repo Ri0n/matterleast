@@ -11,6 +11,7 @@
 #include "ui/WindowVisibilityMonitor.h"
 #include "plugins/api/WindowVisibilityAccessor.h"
 #include <QWidget>
+#include <QWindow>
 #include <QTimeZone>
 
 #include "plugins/api/MainWindowOverlayInterface.h"
@@ -53,19 +54,6 @@ class FakeVisibilityHost final : public QObject,
     Q_OBJECT
 public:
     using Visibility = MatterLeast::PluginApi::WindowVisibility;
-    bool paceFrames = false;
-    int frameRequests = 0;
-    QMetaObject::Connection observeFrames(QWidget*, QObject* context, FrameObserver observer) override
-    {
-        if (!paceFrames)
-            return {};
-        return connect(this, &FakeVisibilityHost::frameReady, context, observer, Qt::DirectConnection);
-    }
-    bool requestFrame(QWidget*) override
-    {
-        ++frameRequests;
-        return true;
-    }
     QMetaObject::Connection observeWindow(QWidget*, QObject* context, Observer observer) override
     {
         auto connection = connect(this, &FakeVisibilityHost::changed, context, observer,
@@ -75,7 +63,6 @@ public:
     }
 signals:
     void changed(Visibility visibility);
-    void frameReady();
 };
 
 class SeasonalSnowTest final : public QObject
@@ -268,8 +255,8 @@ private slots:
         overlayExtension->attachToMainWindow(&mainWindow);
         QWidget secondWindow;
         secondWindow.resize(640, 480);
-        secondWindow.show();
         overlayExtension->attachToMainWindow(&secondWindow);
+        secondWindow.show();
         auto* secondOverlay = secondWindow.findChild<QWidget*>(
             QStringLiteral("seasonalSnowOverlay"));
         QVERIFY(secondOverlay);
@@ -283,7 +270,24 @@ private slots:
         QVERIFY(overlay);
         QVERIFY(overlay->testAttribute(Qt::WA_TransparentForMouseEvents));
         QCOMPARE(overlay->geometry(), mainWindow.rect());
-        QTRY_VERIFY(overlay->isVisible());
+        const bool usesSubsurface = QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+            && QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
+        const auto snowSurface = [&mainWindow] {
+            auto* handle = mainWindow.windowHandle();
+            return handle ? handle->findChild<QWindow*>(
+                QStringLiteral("seasonalSnowSurface"), Qt::FindDirectChildrenOnly) : nullptr;
+        };
+        if (usesSubsurface) {
+            QTRY_VERIFY(snowSurface() && snowSurface()->isExposed());
+            QVERIFY(!overlay->isVisible());
+            QCOMPARE(snowSurface()->geometry(), mainWindow.rect());
+            QVERIFY(snowSurface()->format().hasAlpha());
+            QVERIFY(snowSurface()->flags().testFlag(Qt::WindowTransparentForInput));
+            QVERIFY(snowSurface()->flags().testFlag(Qt::WindowDoesNotAcceptFocus));
+        } else {
+            QTRY_VERIFY(overlay->isVisible());
+            QVERIFY(!snowSurface());
+        }
         QCOMPARE(overlay->property("snowflakeSizePercent").toInt(), 150);
         const int originalCount = overlay->property("snowflakeCount").toInt();
         QCOMPARE(originalCount, MatterLeast::SeasonalSnow::flakeCountForArea(800, 600, 100));
@@ -315,60 +319,49 @@ private slots:
         QVERIFY2(unchanged * 100 >= samples * 90,
                  "Snow overlay blanked or repainted the underlying window");
 
-        // The real timer must request sparse old/new sprite rectangles, not
-        // repaint the whole overlay every 33 ms.
-        SnowPaintProbe probe;
-        overlay->installEventFilter(&probe);
-        QTRY_VERIFY(probe.sawPartialFrame);
+        if (!usesSubsurface) {
+            SnowPaintProbe probe;
+            overlay->installEventFilter(&probe);
+            QTRY_VERIFY(probe.sawPartialFrame);
+        }
         const auto timers = overlay->findChildren<QTimer*>(QString(), Qt::FindDirectChildrenOnly);
         QTimer* frames = nullptr;
         for (auto* timer : timers)
             if (timer->interval() == 33) frames = timer;
         QVERIFY(frames && frames->isActive());
+        QVERIFY(!frames->isSingleShot());
         emit visibilityHost.changed(FakeVisibilityHost::Visibility::Occluded);
         QVERIFY(!frames->isActive());
-        QVERIFY(overlay->isVisible()); // Don't clear the backing store on occlusion.
+        QVERIFY(usesSubsurface ? snowSurface() && snowSurface()->isVisible() : overlay->isVisible());
         emit visibilityHost.changed(FakeVisibilityHost::Visibility::Unknown);
         QVERIFY(frames->isActive()); // Fail open on unsupported platforms.
+        QSignalSpy ticks(frames, &QTimer::timeout);
+        QTRY_VERIFY(ticks.size() >= 2);
 
         // A transparent overlay must never be the recipient of a mouse hit.
         QCOMPARE(mainWindow.childAt(QPoint(200, 200)), &chatPanel);
 
         mainWindow.resize(950, 700);
         QTRY_COMPARE(overlay->geometry(), mainWindow.rect());
+        if (usesSubsurface)
+            QTRY_VERIFY(snowSurface() && snowSurface()->geometry() == mainWindow.rect());
+
+        mainWindow.hide();
+        QVERIFY(!frames->isActive());
+        QVERIFY(!snowSurface());
+        mainWindow.show();
+        QTRY_VERIFY(frames->isActive());
+        if (usesSubsurface)
+            QTRY_VERIFY(snowSurface() && snowSurface()->isExposed());
+
         QVERIFY(plugin->disable());
+        QVERIFY(!snowSurface());
         QVERIFY(mainWindow.findChild<QWidget*>(
             QStringLiteral("seasonalSnowOverlay")) == nullptr);
         QVERIFY(secondWindow.findChild<QWidget*>(
             QStringLiteral("seasonalSnowOverlay")) == nullptr);
         QVERIFY(loader.unload());
         emit visibilityHost.changed(FakeVisibilityHost::Visibility::Visible); // No stale plugin callback.
-        // Real plugin with a controllable frame source: one outstanding
-        // request, no continuous timer while waiting, then resume on grant.
-        object = loader.instance();
-        QVERIFY(object);
-        plugin = qobject_cast<MatterLeast::PluginApi::PluginInterface*>(object);
-        overlayExtension = qobject_cast<MatterLeast::PluginApi::MainWindowOverlayInterface*>(object);
-        visibilityAccessor = qobject_cast<MatterLeast::PluginApi::WindowVisibilityAccessor*>(object);
-        QVERIFY(plugin && overlayExtension && visibilityAccessor);
-        visibilityHost.paceFrames = true;
-        visibilityAccessor->setWindowVisibilityAccessingHost(&visibilityHost);
-        QVERIFY(plugin->enable());
-        overlayExtension->attachToMainWindow(&mainWindow);
-        QTRY_COMPARE(visibilityHost.frameRequests, 1);
-        QTest::qWait(150);
-        QCOMPARE(visibilityHost.frameRequests, 1);
-        emit visibilityHost.frameReady();
-        QTRY_COMPARE(visibilityHost.frameRequests, 2);
-        emit visibilityHost.changed(FakeVisibilityHost::Visibility::Occluded);
-        emit visibilityHost.frameReady();
-        QTest::qWait(100);
-        QCOMPARE(visibilityHost.frameRequests, 2);
-        emit visibilityHost.changed(FakeVisibilityHost::Visibility::Visible);
-        QTRY_COMPARE(visibilityHost.frameRequests, 3);
-        QVERIFY(plugin->disable());
-        QVERIFY(loader.unload());
-        emit visibilityHost.frameReady(); // Awaiting callback cannot outlive plugin.
         qunsetenv("MATTERLEAST_SNOW_PREVIEW");
     }
 };

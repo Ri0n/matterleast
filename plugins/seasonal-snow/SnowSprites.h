@@ -48,9 +48,9 @@ public:
         _dpr = dpr;
         _frost = frost;
         for (int size = 0; size < SpriteSizeCount; ++size) {
-            // Round caps extend 0.5 logical pixels; reserve another pixel
-            // for antialiasing and use an even physical sprite extent.
-            _halfExtent[size] = qCeil((baseRadius(size) * radiusScale(sizePercent) + 1.5) * dpr);
+            // Allow for round caps in logical pixels, then leave two physical
+            // pixels for raster antialiasing and a transparent border.
+            _halfExtent[size] = qCeil((baseRadius(size) * radiusScale(sizePercent) + 0.5) * dpr) + 2;
         }
         return true;
     }

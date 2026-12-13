@@ -225,15 +225,6 @@
 ## Seasonal Snow animation cost
 
 - [x] Replace continuous sizes and per-frame vector drawing with three radii and lazy 60-degree sprite cache at final DPR; keep the current frame cadence and settings.
-- [x] Invalidate only old/new changed sprite bounds and skip irrelevant paints; preserve normal QWidget background propagation, pause and unload.
-- [x] Extend existing plugin tests for rotation/cache/DPR and real sparse invalidation.
-- [ ] Verify CI and compare CPU utilization on the same desktop/window and intensity with the previous implementation.
-
-- [x] Add versioned optional window visibility host/accessor and a shared event-driven desktop Qt exposure monitor; snow pauses on Hidden/Occluded, resumes on Visible/Unknown without clearing its sprite cache.
-- [ ] Verify native X11, Wayland/compositor and Win32 coverage; add platform-specific detection when Qt exposure is insufficient. Test partial overlap, different workspaces, minimize/restore and plugin unload on real desktop.
-
-- [x] Avoid scheduling refresh for unchanged Qt Expose events; add opt-in visibility and snow frame-timer transition diagnostics for the reported Wayland CPU regression.
-- [ ] Compare the same warmed-up workload with snow disabled/enabled and monitor transitions on the target compositor; reported 9% to 14% CPU change is not yet attributed to the monitor.
-
-- [x] Experimental Wayland frame-permission pacing through the existing optional desktop host, with single-shot timing and sparse QWidget invalidation; add fake compositor stall/resume/unload test and process-local A/B controls.
-- [ ] Measure actual FPS, dirty region and CPU for timer-only, timer+monitor and compositor-paced modes on KWin. Do not attribute the 9% to 13% regression without isolating it.
+- [x] Use a dedicated alpha backing store for snow on Qt 6.8+ Wayland so the precise 33 ms timer can submit sparse damage without repainting the main widget tree. The QWidget renderer covers other platforms. See [Seasonal Snow](docs/seasonal-snow.md).
+- [x] Pause on Hidden or Occluded through the shared event-driven window visibility host/accessor. Resume on Visible or Unknown with the sprite cache retained. Keep opt-in visibility and animation diagnostics.
+- [ ] Verify coverage and visibility transitions across X11, Wayland compositors and Win32, including full overlap and workspace changes.

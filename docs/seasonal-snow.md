@@ -20,11 +20,13 @@ temporary process-local test override, not a persistent setting.
 
 ## Presentation
 
-The overlay is a transparent `QWidget` child of the main window. It
-covers the window client area, including sidebars and current chat panes,
-but not separate native popups or detached thread windows.
+The overlay covers the main window client area, including sidebars and current
+chat panes. Separate native popups and detached thread windows have their own
+surfaces.
 
-- `WA_TransparentForMouseEvents` makes the entire layer click-through.
+- The layer is click-through. The QWidget renderer uses
+  `WA_TransparentForMouseEvents` and the Wayland surface sets
+  `WindowTransparentForInput` and `WindowDoesNotAcceptFocus`.
 - Sparse flakes (6–22 at 100% intensity, depending on window area) move at
   slightly different speeds (18–34 logical pixels/second) and rotate slowly
   (8–22 degrees/second). The plugin exposes live **Intensity** (25–250%),
@@ -37,12 +39,11 @@ but not separate native popups or detached thread windows.
   interference with chat text. Colors follow the current palette.
 - Animation pauses whenever the main window is minimized or hidden,
   and the overlay tracks window resizing.
-- Disabling/unloading the plugin deletes the overlay and removes its
-  parent event filter before the shared library is unloaded.
+- Disabling or unloading the plugin destroys both the overlay and its native
+  surface, and removes the parent event filter before the library unloads.
 
-Only `MainWindowOverlayInterface` has been added to the public plugin
-SDK. The host provides a `QWidget*` for the main window; the extension
-owns its visuals, timer and cleanup.
+Through `MainWindowOverlayInterface` the host provides a `QWidget*` for the main
+window. The plugin owns its visuals, timer and cleanup.
 
 ## Distribution
 
@@ -66,23 +67,72 @@ rasterizes at most 3 sizes × 60 one-degree frames (180 pixmaps), keyed by the
 current size setting, device pixel ratio and light/dark frost color. A change
 replaces the old cache; leaving the season releases it. Cached sprites are
 painted at their final device resolution without per-frame rotation or scaling.
-No new persistent option is needed for the three size variants.
+Two physical pixels of padding beyond the stroked radius keep an alpha border
+around the antialiased sprite.
 
-At the existing 33 ms cadence the overlay invalidates only the previous and
-next sprite rectangles for changed flakes, clipped to the viewport; unchanged
-and offscreen flakes do not request a paint. Normal QWidget background
-propagation restores the underlying content at the old positions, and paint
-visits only sprites intersecting the dirty region. Resize, theme/scale and
-settings changes may still trigger a full repaint. No separate native window,
-backing-store alpha clear or change to click-through/pause/unload semantics.
+A precise 33 ms timer drives both renderers. Each frame clips the old and new
+bounds of changed sprites to the viewport. Paint visits only sprites
+intersecting this region.
+Resize, theme, scale and settings changes can repaint the entire overlay.
 
-The existing plugin test checks frame periodicity, reuse, unclipped pixels,
-DPR/theme/size invalidation and actual sparse paint regions. Real desktop CPU
-and compositor measurements are still required; these tests do not establish a
-percentage CPU improvement.
+On Wayland with Qt 6.8 or newer, a child `QWindow` has an independent alpha
+backing store. The plugin clears and redraws only the affected area of that
+store, so a snow frame leaves the main window's backing store and widgets
+idle. The subsurface needs its own window-sized shared-memory buffers. The
+plugin releases the surface on hide or minimize and recreates it on restore or
+native parent replacement. The QWidget renderer serves other platforms and
+older Qt Wayland versions. It uses Qt's normal background propagation to
+restore pixels at the old positions. [Qt Wayland input-region implementation](https://github.com/qt/qtwayland/blob/v6.8.3/src/client/qwaylandwindow.cpp#L433-L455)
 
-The optional window visibility accessor pauses only the frame timer when the core reports Hidden or Occluded. It retains sprites and positions and restarts the elapsed clock when visible/unknown. On older hosts without the capability, existing hide/minimize behavior remains. The core owns the monitor; no platform-specific polling or window enumeration in this plugin. Real desktop coverage verification remains pending.
+The optional [window visibility accessor](plugins.md#window-visibility-host)
+stops the frame timer on Hidden or Occluded, keeps sprites and positions, and
+restarts the elapsed clock on Visible or Unknown. Without the accessor, the
+main widget's hide and minimize events still stop the timer.
 
-## Wayland frame pacing experiment
+## Measuring animation cost
 
-On Wayland, request a native frame after a single-shot 33 ms delay instead of running an unconditional periodic animation timer. Advance only after permission, with at most one outstanding request; other platforms and older hosts fall back to the timer. Qt may deliver requests even for covered windows; this is an experiment, not a guaranteed occlusion detector. For repeatable A/B measurements use `MATTERLEAST_SNOW_PACING=timer` to bypass native pacing, and additionally `MATTERLEAST_SNOW_VISIBILITY=0` to bypass the visibility subscription. With `QT_LOGGING_RULES=matterleast.seasonal.snow.perf.debug=true`, log actual animation FPS, flake count, dirty area and DPR every five seconds while running. The metric is requested dirty area, not actual compositor CPU cost. Keep the window size, content and intensity identical, and allow the cache to warm up.
+Set `MATTERLEAST_SNOW_VISIBILITY=0` for a comparison without the visibility
+subscription. Set `QT_LOGGING_RULES=matterleast.seasonal.snow.perf.debug=true`
+to log animation ticks per second, flake count, requested dirty area and DPR
+every five seconds. Measure submitted buffer commits separately from animation
+ticks. For an A/B run, keep the window size, theme, content and intensity the
+same, and allow the sprite cache to warm up before sampling.
+
+### KDE Wayland comparison
+
+The synthetic comparison used Qt 6.10.2 on Kubuntu 26.04, with a 2304 × 1008
+window containing a channel tree and rich-text rows, 22 flakes and DPR 1.
+CPU is given as a percentage of one logical CPU. Samples used `perf stat`
+with `task-clock` after a 3.2 s warm-up. The frame rate comes from counting
+buffer commits in a separate `WAYLAND_DEBUG=client` run.
+
+| Revision | Client CPU | Buffer commits/s |
+| --- | ---: | ---: |
+| First sprite cache (`0aea00db`) | 11.7% | 30.3 |
+| Frame pacing experiment (`b1526953`) | 10–12% | 29.4 |
+| Dedicated snow surface | 3.1% | 30.3 |
+
+A `perf record` call graph on the shared QWidget store showed
+`QWidgetPrivate::drawWidget`, `QLabel::paintEvent`, `QTreeView::paintEvent`
+and `QTextEngine::shapeText`. The client used about 11.5% CPU with the chat
+on Wayland, 7.9% with the chat offscreen, and 3.3% with a flat Wayland
+window. In the chat profile, `QBackingStore::beginPaint` and
+`QBackingStore::flush` accounted for roughly 3.5% and 1.5% of client
+samples, respectively. Qt reused shared-memory buffers and sent
+`damage_buffer` rectangles with each commit. The native renderer sent
+about 0.38% of the window area as damage per frame and produced zero
+main-window commits during the sampled animation.
+[Qt 6.10.2 Wayland backing store](https://github.com/qt/qtbase/blob/v6.10.2/src/plugins/platforms/wayland/qwaylandshmbackingstore.cpp#L169-L196)
+
+In the same scenario, whole-process KWin CPU was about 13.3% with the
+first sprite cache and 16.5% with the snow surface, measured from
+`/proc`. The client's peak RSS was about 20 MiB higher. The separate
+surface therefore trades some compositor time and memory for less
+client CPU. The minimized sample stayed below 0.01% client CPU.
+
+### Tests
+
+The plugin test checks sprite reuse, unclipped pixels, DPR and settings changes,
+sparse QWidget painting, pause and unload. Running the overlay lifecycle test on
+a Wayland session with Qt 6.8 or newer also checks the native surface's alpha
+format, input flags, geometry and destruction on hide and unload.
