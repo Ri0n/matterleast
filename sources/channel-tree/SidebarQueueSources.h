@@ -49,11 +49,14 @@ public:
     Accounts accounts() const;
     void setAccounts(const Accounts& accounts);
     void refreshThreads();
+    bool markingRead() const { return markingRead_; }
+    void markAllRead(const UnreadViewFilters& filters, std::function<void(bool)> completed);
 
 private:
     SidebarChannelSources sources_;
     SidebarTreeModel& model_;
     std::function<void()> changed_;
+    bool markingRead_ = false;
 };
 
 } // namespace Mattermost
