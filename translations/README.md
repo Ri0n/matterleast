@@ -40,8 +40,9 @@ locale directory, for example `/usr/share/locale/ru/LC_MESSAGES/matterleast.qm`.
 The loader resolves it relative to the executable so custom prefixes and
 AppImages work too; the build tree uses `locale/<language>/LC_MESSAGES/`.
 Windows and the Quick frontend embed the same compiled catalogs in Qt resources
-under `:/matterleast/locale/`, including in the Android APK. No separate files or
-storage permissions are needed there.
+under `:/matterleast/locale/`, including in the Android APK. The resource is
+not compressed by host rcc, avoiding a Zstd dependency on Android Qt builds
+without Zstd support. No separate files or storage permissions are needed there.
 
 The shared QtCore loader installs one application translator before runtime and
 UI construction, follows the OS UI language preferences at startup, and falls

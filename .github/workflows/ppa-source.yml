@@ -124,6 +124,9 @@ jobs:
           "${apt[@]}" install -y "./$runtime" "./$sdk" xvfb xauth
           test -x /usr/bin/matterleast
           test -s "/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)/matterleast/plugins/seasonal-snow.so"
+          if [[ -f deb-build/source/cmake/MatterLeastTranslations.cmake ]]; then
+            test -s /usr/share/locale/ru/LC_MESSAGES/matterleast.qm
+          fi
           test "$(dpkg-query -W -f='${Version}' matterleast)" = "$(jq -er .version ppa-source/manifest.json)"
           ldd /usr/bin/matterleast | tee loader.txt
           ! grep -F 'not found' loader.txt

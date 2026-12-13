@@ -58,3 +58,12 @@ sudo apt install matterleast
 
 On amd64v3 Ubuntu systems, if APT cannot see the PPA's baseline amd64
 packages, set `Architectures: amd64` in its deb822 stanza only.
+
+### Translation catalogs and older releases
+
+The current Debian recipe installs compiled application QM catalogs for source
+archives containing `cmake/MatterLeastTranslations.cmake`. Older immutable
+release archives (including v3.1) have no such install rule: source preparation
+omits the corresponding install entry and LinguistTools build dependency for
+those archives. This preserves repackaging of existing releases without changing
+their upstream source or the published orig tarball.

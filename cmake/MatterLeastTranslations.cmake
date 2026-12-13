@@ -48,7 +48,8 @@ function(matterleast_configure_translations target)
         set(_resource_cpp "${CMAKE_CURRENT_BINARY_DIR}/qrc_matterleast_translations.cpp")
         file(GENERATE OUTPUT "${_qrc_file}" CONTENT "${_qrc}")
         add_custom_command(OUTPUT "${_resource_cpp}"
-            COMMAND Qt${QT_VERSION_MAJOR}::rcc -name matterleast_translations
+            # Host rcc may support Zstd even when the Android Qt runtime does not.
+            COMMAND Qt${QT_VERSION_MAJOR}::rcc -no-compress -name matterleast_translations
                 -o "${_resource_cpp}" "${_qrc_file}"
             DEPENDS "${_qrc_file}" ${_qms} Qt${QT_VERSION_MAJOR}::rcc
             VERBATIM)
