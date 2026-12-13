@@ -2,10 +2,27 @@
 #include "WindowVisibilityMonitor.h"
 
 #include <QEvent>
+#include <QLoggingCategory>
+#include <QGuiApplication>
 #include <QTimer>
 #include <QWidget>
 
 namespace Mattermost {
+namespace {
+Q_LOGGING_CATEGORY(visibilityLog, "matterleast.window.visibility", QtWarningMsg)
+
+const char* stateName(WindowVisibilityMonitor::Visibility state)
+{
+    using Visibility = WindowVisibilityMonitor::Visibility;
+    switch (state) {
+    case Visibility::Unknown: return "Unknown";
+    case Visibility::Visible: return "Visible";
+    case Visibility::Hidden: return "Hidden";
+    case Visibility::Occluded: return "Occluded";
+    }
+    return "Unknown";
+}
+} // namespace
 
 WindowVisibilityMonitor& WindowVisibilityMonitor::forWindow(QWidget& widget)
 {
@@ -38,6 +55,14 @@ bool WindowVisibilityMonitor::eventFilter(QObject* watched, QEvent* event)
     if (watched == &window_ || watched == handle_.data()) {
         switch (event->type()) {
         case QEvent::Expose:
+            // Some QPA backends deliver expose notifications during normal
+            // drawing. Do not post another event for an unchanged exposure.
+            if (handle_ && window_.isVisible() && !window_.isMinimized()) {
+                const auto exposed = handle_->isExposed();
+                const auto next = exposed ? Visibility::Visible : Visibility::Occluded;
+                if (next != visibility_) scheduleRefresh();
+            }
+            break;
         case QEvent::Show:
         case QEvent::Hide:
         case QEvent::WindowStateChange:
@@ -83,6 +108,10 @@ void WindowVisibilityMonitor::refresh()
         next = handle_->isExposed() ? Visibility::Visible : Visibility::Occluded;
 
     if (next != visibility_) {
+        qCDebug(visibilityLog) << QGuiApplication::platformName()
+            << stateName(visibility_) << "->" << stateName(next)
+            << "exposed:" << (handle_ && handle_->isExposed())
+            << "minimized:" << window_.isMinimized();
         visibility_ = next;
         emit visibilityChanged(next);
     }

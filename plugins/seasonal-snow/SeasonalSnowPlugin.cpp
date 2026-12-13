@@ -11,6 +11,7 @@
 #include <QPalette>
 #include <QPointer>
 #include <QHash>
+#include <QLoggingCategory>
 #include <QRandomGenerator>
 #include <QTimer>
 #include <QVector>
@@ -27,6 +28,7 @@
 
 namespace {
 
+Q_LOGGING_CATEGORY(snowLog, "matterleast.seasonal.snow", QtWarningMsg)
 constexpr int FrameIntervalMs = 33;
 constexpr double Pi = 3.14159265358979323846;
 using namespace MatterLeast::SeasonalSnow;
@@ -294,6 +296,8 @@ private:
         if (!isVisible()) show();
         raise();
         if (_visibility == WindowVisibility::Occluded || _visibility == WindowVisibility::Hidden) {
+            if (_frameTimer.isActive())
+                qCDebug(snowLog) << "Frame timer paused by visibility monitor";
             _frameTimer.stop();
             _clock.invalidate();
             return;
@@ -301,7 +305,7 @@ private:
         if (!_frameTimer.isActive()) {
             _clock.start();
             _frameTimer.start();
-        }
+            qCDebug(snowLog) << "Frame timer running";
     }
 
     QPointer<QWidget> _host;

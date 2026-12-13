@@ -231,3 +231,6 @@
 
 - [x] Add versioned optional window visibility host/accessor and a shared event-driven desktop Qt exposure monitor; snow pauses on Hidden/Occluded, resumes on Visible/Unknown without clearing its sprite cache.
 - [ ] Verify native X11, Wayland/compositor and Win32 coverage; add platform-specific detection when Qt exposure is insufficient. Test partial overlap, different workspaces, minimize/restore and plugin unload on real desktop.
+
+- [x] Avoid scheduling refresh for unchanged Qt Expose events; add opt-in visibility and snow frame-timer transition diagnostics for the reported Wayland CPU regression.
+- [ ] Compare the same warmed-up workload with snow disabled/enabled and monitor transitions on the target compositor; reported 9% to 14% CPU change is not yet attributed to the monitor.
