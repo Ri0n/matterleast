@@ -1,0 +1,29 @@
+name: Bootstrap Qt translation catalogs
+on:
+  pull_request:
+    types: [opened]
+permissions:
+  contents: read
+jobs:
+  generate:
+    if: github.repository == 'Ri0n/matterleast' && github.actor == github.repository_owner && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/bootstrap-qt-translations'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Install Qt Linguist Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qt6-l10n-tools
+      - name: Generate initial catalogs
+        run: python3 scripts/update-translations.py --lupdate /usr/lib/qt6/bin/lupdate en ru
+      - name: Commit generated catalogs to bootstrap branch
+        run: |
+          git add translations/matterleast_en.ts translations/matterleast_ru.ts
+          git diff --cached --stat
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Generate initial English and Russian Qt Linguist catalogs"
+          git push origin HEAD:refs/heads/codex/bootstrap-qt-translations
