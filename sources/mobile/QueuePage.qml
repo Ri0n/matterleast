@@ -18,6 +18,7 @@ ColumnLayout {
         spacing: 4
         ToolButton {
             objectName: "markActivityReadButton"
+            background: null
             width: 44
             height: activityToolbar.height
             enabled: page.controller.unreadQueueCount > 0 && !page.controller.activityMarkReadBusy

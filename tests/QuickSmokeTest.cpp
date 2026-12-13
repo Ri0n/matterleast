@@ -1295,6 +1295,7 @@ ListModel {
             auto* markReadButton = findVisual(queue, QStringLiteral("markActivityReadButton"));
             if (!activityToolbar || !markReadButton || !waitFor([&] {
                     return activityToolbar->isVisible()
+                        && !markReadButton->property("background").value<QQuickItem*>()
                         && qAbs(markReadButton->x()) <= 1
                         && activityToolbar->property("contentWidth").toReal() > 0;
                 })) {

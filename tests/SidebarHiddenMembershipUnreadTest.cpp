@@ -108,8 +108,8 @@ public:
                         batchIds = QJsonDocument::fromJson(data.mid(headerEnd + 4, bodySize)).array();
                     }
                     const QByteArray body = batch ? batchResponse : checkpoint
-                        ? R"({"channel_id":"channel","last_viewed_at":999,"msg_count":3,"msg_count_root":3,"mention_count":0,"mention_count_root":0})"
-                        : R"({"status":"OK"})";
+                        ? QByteArrayLiteral(R"({"channel_id":"channel","last_viewed_at":999,"msg_count":3,"msg_count_root":3,"mention_count":0,"mention_count_root":0})")
+                        : QByteArrayLiteral(R"({"status":"OK"})");
                     const QByteArray response = QByteArray(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
                         "Connection: close\r\nContent-Length: ")
