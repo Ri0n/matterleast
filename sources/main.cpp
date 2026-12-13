@@ -65,6 +65,7 @@
 #include "backend/AccountManager.h"
 #include "plugins/PluginManagerDesktop.h"
 #include "application/ApplicationRuntime.h"
+#include "application/ApplicationTranslations.h"
 #include "backend/Account.h"
 #include "platform/desktop/activity/DesktopActivitySource.h"
 #ifdef MATTERLEAST_HAVE_LINUX_ROUTE_OBSERVER
@@ -110,6 +111,8 @@ private:
     void selectAccount(const QString& accountId, bool presentWindow = false);
 
     // Application services outlive the frontend's dependent presentations.
+    // Install translations before constructing services and UI.
+    ApplicationTranslations translations;
     ApplicationRuntime runtime;
 #ifdef MATTERLEAST_HAVE_LINUX_ROUTE_OBSERVER
     LinuxRouteChangeObserver _routeChanges;

@@ -27,9 +27,28 @@ Open a `matterleast_<locale>.ts` file in Qt Linguist to translate it. Keep sourc
 strings, contexts, placeholders and plural forms intact. The English catalog is
 the source inventory, not a completed translation.
 
-This is the extraction stage only. Compiling QM files, loading them at runtime,
-language selection, packaging and translation-service integration are separate
-follow-up tasks. Android Java/XML platform resources are outside this Qt catalog.
+## Building and loading translations
+
+Client builds require the matching Qt LinguistTools CMake component (Debian/Ubuntu:
+`qttools5-dev` or `qt6-tools-dev`; Fedora Qt 6: `qt6-qttools-devel`).
+`lrelease -nounfinished` compiles each non-English TS as a build dependency;
+the English source inventory is not shipped as a translation. Headless builds
+need no LinguistTools. Android uses the host Qt tools, not an Android executable.
+
+Linux desktop packages install the compiled catalogs in the GNUInstallDirs
+locale directory, for example `/usr/share/locale/ru/LC_MESSAGES/matterleast.qm`.
+The loader resolves it relative to the executable so custom prefixes and
+AppImages work too; the build tree uses `locale/<language>/LC_MESSAGES/`.
+Windows and the Quick frontend embed the same compiled catalogs in Qt resources
+under `:/matterleast/locale/`, including in the Android APK. No separate files or
+storage permissions are needed there.
+
+The shared QtCore loader installs one application translator before runtime and
+UI construction, follows the OS UI language preferences at startup, and falls
+back to English if no preferred catalog is available. Restart after changing the
+system language. An in-app language override and native Android Java/XML resource
+localization are separate follow-up tasks. Qt-provided standard dialog translations
+remain outside the MatterLeast catalog.
 
 The initial Russian catalog is fully translated (1961 messages, including 13
 plural messages with three Russian forms each). Qt Linguist review in the

@@ -12,11 +12,11 @@ recipe=$(cd "$(dirname "$0")/debian" && pwd)
 [[ "$revision" =~ ^[1-9][0-9]*$ ]]
 case "$series" in
   jammy) suffix=ubuntu22.04.1; qt6=OFF; major=5
-    qt_build='qtbase5-dev, libqt5svg5-dev, qtmultimedia5-dev, libqt5websockets5-dev, qtkeychain-qt5-dev, libqca-qt5-2-dev'
+    qt_build='qtbase5-dev, qttools5-dev, libqt5svg5-dev, qtmultimedia5-dev, libqt5websockets5-dev, qtkeychain-qt5-dev, libqca-qt5-2-dev'
     qt_runtime='libqt5sql5-sqlite, libqt5svg5, libqt5multimedia5-plugins, gstreamer1.0-libav, libqca-qt5-2-plugins'
     qt_recommends='adwaita-qt, qt5-gtk-platformtheme, qtwayland5'; sdk=qtbase5-dev ;;
   noble|resolute|stonking) qt6=ON; major=6; sdk=qt6-base-dev
-    qt_build='qt6-base-dev, qt6-svg-dev, qt6-multimedia-dev, qt6-websockets-dev, qtkeychain-qt6-dev, libqca-qt6-dev'
+    qt_build='qt6-base-dev, qt6-tools-dev, qt6-svg-dev, qt6-multimedia-dev, qt6-websockets-dev, qtkeychain-qt6-dev, libqca-qt6-dev'
     qt_recommends='adwaita-qt6, qt6-gtk-platformtheme, qt6-wayland'
     qt_runtime='libqt6sql6-sqlite, libqt6svg6, libqca-qt6-plugins'
     case "$series" in

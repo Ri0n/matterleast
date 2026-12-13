@@ -23,6 +23,7 @@
 #include "channel-tree/RecentMentionsIcon.h"
 #include <QVariant>
 #include "application/ApplicationRuntime.h"
+#include "application/ApplicationTranslations.h"
 #include "MobileController.h"
 #ifdef Q_OS_ANDROID
 #include "AndroidNotifications.h"
@@ -310,6 +311,7 @@ int main(int argc, char** argv)
     app.setApplicationName(QStringLiteral("MatterLeast"));
     app.setApplicationDisplayName(QStringLiteral("MatterLeast"));
     app.setApplicationVersion(QStringLiteral(PROJECT_VER));
+    Mattermost::ApplicationTranslations translations;
     Mattermost::initializeCrypto();
     Mattermost::ApplicationRuntime runtime;
     MobileActivitySource activitySource(runtime.activity());

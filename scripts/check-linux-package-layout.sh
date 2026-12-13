@@ -18,6 +18,7 @@ if [[ "$prefix" != "/usr" || -z "$libdir" || "$libdir" = /* ]]; then
 fi
 
 plugin="usr/$libdir/matterleast/plugins/seasonal-snow.so"
+translation="usr/share/locale/ru/LC_MESSAGES/matterleast.qm"
 sdk="usr/$libdir/cmake/MatterLeastPluginApi/MatterLeastPluginApiTargets.cmake"
 
 case "$format" in
@@ -35,6 +36,8 @@ case "$format" in
       stage=$artifact
     fi
     test -f "$stage/$plugin"
+    test -s "$stage/$translation"
+    cmp "$stage/$translation" "$build_dir/locale/ru/LC_MESSAGES/matterleast.qm"
     if [[ "$format" = deb ]]; then
       test ! -e "$stage/$sdk"
       test ! -e "$stage/usr/include/matterleast/plugin"
@@ -54,6 +57,7 @@ case "$format" in
     fi
     files=$(rpm -qpl "$artifact")
     grep -Fxq "/$plugin" <<< "$files"
+    grep -Fxq "/$translation" <<< "$files"
     if grep -Eq '/cmake/MatterLeastPluginApi/|/include/matterleast/plugin/' <<< "$files"; then
       echo "Plugin SDK leaked into runtime RPM" >&2
       exit 1

@@ -70,13 +70,13 @@ On Linux, Qt DBus is optional and enables native freedesktop notifications when 
 For Qt 6:
 
 ```bash
-sudo apt install build-essential cmake qt6-base-dev qt6-websockets-dev
+sudo apt install build-essential cmake qt6-base-dev qt6-tools-dev qt6-websockets-dev
 ```
 
 For Qt 5:
 
 ```bash
-sudo apt install build-essential cmake qtbase5-dev libqt5websockets5-dev
+sudo apt install build-essential cmake qtbase5-dev qttools5-dev libqt5websockets5-dev
 ```
 
 ## Build instructions

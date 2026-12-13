@@ -156,7 +156,7 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             git ca-certificates cmake ninja-build ccache build-essential dpkg-dev fakeroot file \
-            qt6-base-dev qt6-svg-dev qt6-multimedia-dev qt6-websockets-dev qtkeychain-qt6-dev libqt6sql6-sqlite libqt6svg6 qt6-svg-plugins libxss-dev libssl-dev libhunspell-dev pkg-config
+            qt6-base-dev qt6-tools-dev qt6-svg-dev qt6-multimedia-dev qt6-websockets-dev qtkeychain-qt6-dev libqt6sql6-sqlite libqt6svg6 qt6-svg-plugins libxss-dev libssl-dev libhunspell-dev pkg-config
 
       - name: Checkout
         uses: actions/checkout@v4
@@ -256,7 +256,7 @@ jobs:
             qt6-svg-dev \
             libxss-dev \
             libhunspell-dev \
-            qt6-base-dev \
+            qt6-base-dev qt6-tools-dev \
             qt6-multimedia-dev \
             qt6-websockets-dev \
             qtkeychain-qt6-dev \
@@ -323,7 +323,7 @@ jobs:
             build-essential \
             libqt5sql5-sqlite \
             libqt5websockets5-dev \
-            qtbase5-dev \
+            qtbase5-dev qttools5-dev \
             libqt5svg5-dev \
             qtmultimedia5-dev \
             libxss-dev \
@@ -763,7 +763,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential ninja-build qt6-base-dev qt6-svg-dev \
+          sudo apt-get install -y build-essential ninja-build qt6-base-dev qt6-tools-dev qt6-svg-dev \
             qt6-websockets-dev libqca-qt6-dev libqca-qt6-plugins libxss-dev libssl-dev openssl libhunspell-dev pkg-config
       - name: Configure ephemeral corporate signing policy
         shell: bash
