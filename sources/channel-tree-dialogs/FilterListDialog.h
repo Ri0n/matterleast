@@ -54,6 +54,7 @@ private:
     virtual void setItemCountLabel (uint32_t count) = 0;
 protected:
     QListWidget* itemList();
+    const QListWidget* itemList() const { return list_; }
     void setListView(QWidget* view);
     void applyFilter(const QString& filter);
     void setClientSideFilteringEnabled(bool enabled)

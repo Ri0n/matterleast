@@ -331,19 +331,21 @@ void UserSearchDialog::showUsers()
 
 QString UserSearchDialog::conversationIdForRow(int row) const
 {
-    if (row < 0 || row >= itemList()->count()) {
+    const auto* list = itemList();
+    if (!list || row < 0 || row >= list->count()) {
         return {};
     }
-    QListWidgetItem* item = itemList()->item(row);
+    const auto* item = list->item(row);
     return item ? item->data(ExistingConversationRole).toString() : QString();
 }
 
 QStringList UserSearchDialog::participantIdsForRow(int row) const
 {
-    if (row < 0 || row >= itemList()->count()) {
+    const auto* list = itemList();
+    if (!list || row < 0 || row >= list->count()) {
         return {};
     }
-    QListWidgetItem* item = itemList()->item(row);
+    const auto* item = list->item(row);
     return item ? item->data(ParticipantIdsRole).toStringList() : QStringList();
 }
 
