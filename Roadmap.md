@@ -196,5 +196,5 @@
 
 ## Desktop sidebar row height
 
-- [x] Use the same font-aware minimum row height for categories, account groups and conversations; preserve hidden team rows, Activity divider and drag geometry. Extend the existing sidebar delegate regression test for normal and enlarged fonts.
+- [x] Derive a shared row height from the largest decoration (DM avatar including presence badge clearance), action icons and normal/bold font metrics. Preserve hidden team rows, Activity divider and drag geometry. Extend the existing sidebar delegate regression test for normal and enlarged fonts, DM avatars, presence and unread states.
 - [ ] Verify CI and desktop rendering.
