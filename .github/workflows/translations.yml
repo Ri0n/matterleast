@@ -1,0 +1,31 @@
+name: Qt translation catalogs
+on:
+  pull_request:
+    paths:
+      - 'translations/**'
+      - 'scripts/update-translations.py'
+      - '.github/workflows/translations.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'translations/**'
+      - 'scripts/update-translations.py'
+      - '.github/workflows/translations.yml'
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt Linguist Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qt6-l10n-tools
+      - name: Compile catalogs
+        run: |
+          set -euo pipefail
+          for catalog in translations/matterleast_*.ts; do
+            /usr/lib/qt6/bin/lrelease -nounfinished "$catalog" -qm "$RUNNER_TEMP/$(basename "${catalog%.ts}").qm"
+          done
+          test -s "$RUNNER_TEMP/matterleast_ru.qm"

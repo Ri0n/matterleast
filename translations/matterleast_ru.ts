@@ -5874,7 +5874,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorPriority.cpp" line="92"/>
         <source>Request acknowledgement</source>
-        <translation>Запросить подтверждение прочтения</translation>
+        <translation>Запросить подтверждение</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorPriority.cpp" line="95"/>
@@ -7267,7 +7267,7 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserGroupsDialog.cpp" line="106"/>
         <source>View</source>
-        <translation>Представление</translation>
+        <translation>Просмотреть</translation>
     </message>
 </context>
 <context>
@@ -8213,7 +8213,7 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MessagePriorityPopup.qml" line="83"/>
         <source>Request acknowledgement</source>
-        <translation>Запросить подтверждение прочтения</translation>
+        <translation>Запросить подтверждение</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessagePriorityPopup.qml" line="90"/>

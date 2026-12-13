@@ -30,3 +30,8 @@ the source inventory, not a completed translation.
 This is the extraction stage only. Compiling QM files, loading them at runtime,
 language selection, packaging and translation-service integration are separate
 follow-up tasks. Android Java/XML platform resources are outside this Qt catalog.
+
+The initial Russian catalog is fully translated (1961 messages, including 13
+plural messages with three Russian forms each). Qt Linguist review in the
+running UI is still needed. The read-only translations CI compiles the catalogs
+with lrelease; it does not modify source files or publish translations.
