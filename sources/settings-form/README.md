@@ -30,3 +30,5 @@ natural label width and standalone integer editor width; ungrouped sections
 use the same horizontal inset. Layout invalidation updates those metrics after
 font/style changes, and a final stretch keeps sections at the top. The Quick
 renderer continues to use the same field descriptors without Widgets styling.
+
+Wide choice, string and composite font editors share a font-relative width cap and a trailing stretch. Font rows reserve aligned size/slider columns; the slider has a usable width of 18 digit advances. Family-only rows align with the family column when the page contains full font editors. Standalone numbers remain compact.

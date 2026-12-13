@@ -3353,6 +3353,15 @@ private slots:
         formatOption->setValue(true);
 
         SettingsWindow settings;
+        settings.resize(900, 650);
+        settings.show();
+        auto* sections = settings.findChild<QListWidget*>(QStringLiteral("settingsSections"));
+        auto* pages = settings.findChild<QStackedWidget*>(QStringLiteral("settingsPages"));
+        QVERIFY(sections && pages);
+        QTRY_COMPARE(sections->height(), pages->height());
+        QCOMPARE(sections->viewport()->backgroundRole(), QPalette::AlternateBase);
+        settings.resize(1000, 780);
+        QTRY_COMPARE(sections->height(), pages->height());
         auto* selector = settings.findChild<QComboBox*>(
             QStringLiteral("threadTimestampFormat"));
         QVERIFY(selector);

@@ -49,6 +49,14 @@ public:
     QVector<QGridLayout*> grids;
     QVector<QLabel*> titles;
     QVector<QSpinBox*> integers;
+    QVector<QWidget*> wideEditors;
+    struct FontRow {
+        QSpinBox* size;
+        QSlider* slider;
+        QHBoxLayout* layout;
+        QSpacerItem* suffix;
+    };
+    QVector<FontRow> fontRows;
 
     void alignColumns()
     {
@@ -77,6 +85,38 @@ public:
         for (auto* edit : integers) {
             if (edit->minimumWidth() != integerWidth)
                 edit->setMinimumWidth(integerWidth);
+        }
+
+        const int digit = qMax(1, fontMetrics().horizontalAdvance(QLatin1Char('0')));
+        const int sliderWidth = 18 * digit;
+        int sizeWidth = 0;
+        for (const auto& row : fontRows) {
+            if (row.size)
+                sizeWidth = qMax(sizeWidth, row.size->sizeHint().width());
+        }
+        for (const auto& row : fontRows) {
+            if (row.size) {
+                if (row.size->width() != sizeWidth || row.size->minimumWidth() != sizeWidth)
+                    row.size->setFixedWidth(sizeWidth);
+                if (row.slider->minimumWidth() != sliderWidth || row.slider->maximumWidth() != sliderWidth)
+                    row.slider->setFixedWidth(sliderWidth);
+            } else if (row.suffix) {
+                const int width = sizeWidth ? sizeWidth + sliderWidth + 2 * qMax(0, row.layout->spacing()) : 0;
+                if (row.suffix->sizeHint().width() != width) {
+                    row.suffix->changeSize(width, 0, QSizePolicy::Fixed, QSizePolicy::Minimum);
+                    row.layout->invalidate();
+                }
+            }
+        }
+
+        // Bound all wide editors by a common font-relative width, without
+        // imposing it as a minimum when the viewport becomes narrow.
+        int editorWidth = 48 * digit;
+        for (const auto* edit : wideEditors)
+            editorWidth = qMax(editorWidth, edit->minimumSizeHint().width());
+        for (auto* edit : wideEditors) {
+            if (edit->maximumWidth() != editorWidth)
+                edit->setMaximumWidth(editorWidth);
         }
     }
 
@@ -160,6 +200,8 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             control = edit;
         } else if (type == QLatin1String("choice")) {
             auto* edit = new QComboBox(panel);
+            edit->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            edit->setMinimumContentsLength(12);
             for (const auto& choice : descriptor.value("choices").toList()) {
                 const auto item = choice.toMap();
                 edit->addItem(item.value("title").toString(), item.value("value"));
@@ -167,6 +209,7 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             const auto sync = [&form, key, edit] {
                 const QSignalBlocker blocker(edit);
                 edit->setCurrentIndex(edit->findData(form.values().value(key)));
+                edit->setToolTip(edit->currentText());
             };
             QObject::connect(&form, &Form::valuesChanged, edit, sync);
             QObject::connect(edit, qOverload<int>(&QComboBox::currentIndexChanged), edit, [&form, key, edit, sync](int) {
@@ -207,12 +250,17 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
                 size->setKeyboardTracking(false);
                 slider->setObjectName(name + QStringLiteral("FontSizeSlider"));
                 slider->setPageStep(2);
-                slider->setMaximumWidth(120);
                 size->setAccessibleName(title);
                 slider->setAccessibleName(title);
                 fontLayout->addWidget(size);
                 fontLayout->addWidget(slider);
             }
+            QSpacerItem* suffix = nullptr;
+            if (familyOnly) {
+                suffix = new QSpacerItem(0, 0, QSizePolicy::Fixed, QSizePolicy::Minimum);
+                fontLayout->addItem(suffix);
+            }
+            panel->fontRows.append({size, slider, fontLayout, suffix});
             const auto sync = [family, size, slider, readFont] {
                 const auto font = readFont();
                 const QSignalBlocker familyBlock(family);
@@ -328,11 +376,22 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
         }
         if (label)
             rows->addWidget(label, index, 0, Qt::AlignVCenter);
-        // Short values remain compact; paths and composite font controls
-        // use the available editor column. Labels align vertically to edits.
-        const bool stretchControl = type == QLatin1String("string") || type == QLatin1String("font");
+        // A trailing stretch absorbs surplus width, not the editors. All
+        // wide fields share the page's cap; standalone numbers stay compact.
+        const bool wide = type == QLatin1String("string") || type == QLatin1String("choice")
+            || type == QLatin1String("font") || type == QLatin1String("fontFamily");
+        if (wide) {
+            panel->wideEditors.append(controlCell);
+            auto* cell = new QWidget(panel);
+            auto* line = new QHBoxLayout(cell);
+            line->setContentsMargins(0, 0, 0, 0);
+            line->setSpacing(0);
+            line->addWidget(controlCell, 1);
+            line->addStretch();
+            controlCell = cell;
+        }
         rows->addWidget(controlCell, index++, boolean ? 0 : 1, 1, boolean ? 2 : 1,
-                        stretchControl ? Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter);
+                        wide ? Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter);
         const bool hideWhenDisabled = descriptor.value("hideWhenDisabled").toBool();
         const auto syncEnabled = [&form, key, control, controlCell, label, help, hideWhenDisabled] {
             const bool enabled = form.enabled(key);

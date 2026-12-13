@@ -297,6 +297,56 @@ private slots:
         QVERIFY(singlePage->findChildren<QGroupBox*>().isEmpty());
     }
 
+    void wideEditorsAlignAndLeaveRoomForFontSliders()
+    {
+        const auto choice = [](const QString& key, const QString& title, const QString& group) {
+            return QVariantMap{{"key", key}, {"title", key}, {"type", "choice"}, {"group", group},
+                {"default", 1}, {"choices", QVariantList{QVariantMap{{"title", title}, {"value", 1}}}}};
+        };
+        SettingsForm::Form form({
+            choice("first", "Short", ""),
+            choice("second", "A longer choice", "Choices"),
+            QVariantMap{{"key", "chat"}, {"title", "Chat"}, {"type", "font"}, {"group", "Fonts"}, {"default", systemFont.toString()}},
+            QVariantMap{{"key", "interface"}, {"title", "Interface"}, {"type", "font"}, {"group", "Fonts"}, {"default", systemFont.toString()}},
+            QVariantMap{{"key", "code"}, {"title", "Code"}, {"type", "fontFamily"}, {"group", "Fonts"}, {"default", systemFont.family()}}
+        }, {}, {});
+        QScrollArea scroll;
+        scroll.setWidgetResizable(true);
+        auto* page = SettingsForm::renderWidgets(form, QString());
+        scroll.setWidget(page);
+        scroll.resize(1100, 420);
+        scroll.show();
+        auto* first = page->findChild<QComboBox*>("first");
+        auto* second = page->findChild<QComboBox*>("second");
+        auto* family = page->findChild<QFontComboBox*>("chatFontFamily");
+        auto* other = page->findChild<QFontComboBox*>("interfaceFontFamily");
+        auto* code = page->findChild<QFontComboBox*>("code");
+        auto* slider = page->findChild<QSlider*>("chatFontSizeSlider");
+        auto* otherSlider = page->findChild<QSlider*>("interfaceFontSizeSlider");
+        QVERIFY(first && second && family && other && code && slider && otherSlider);
+        const auto aligned = [&] {
+            const int x = first->mapTo(page, QPoint()).x();
+            const int digit = page->fontMetrics().horizontalAdvance(QLatin1Char('0'));
+            return second->mapTo(page, QPoint()).x() == x
+                && first->width() == second->width()
+                && first->width() <= qMax(48 * digit, family->parentWidget()->minimumSizeHint().width())
+                && family->mapTo(page, QPoint()).x() == x
+                && family->width() == other->width()
+                && family->width() == code->width()
+                && slider->width() == 18 * digit
+                && otherSlider->width() == slider->width()
+                && slider->mapTo(page, QPoint()).x() == otherSlider->mapTo(page, QPoint()).x();
+        };
+        QTRY_VERIFY(aligned());
+        scroll.resize(700, 420);
+        QTRY_VERIFY(aligned());
+        auto font = page->font();
+        font.setPointSize(18);
+        page->setFont(font);
+        scroll.resize(1100, 480);
+        QTRY_VERIFY(aligned());
+    }
+
     void importedSizesOutsideNormalRangeRemainEditable()
     {
         QFont small = systemFont;
