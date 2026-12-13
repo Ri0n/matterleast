@@ -1249,6 +1249,15 @@ ListModel {
                 app.exit(1);
                 return;
             }
+            auto* activityToolbar = findVisual(queue, QStringLiteral("activityToolbar"));
+            auto* markReadButton = findVisual(queue, QStringLiteral("markActivityReadButton"));
+            if (!activityToolbar || !markReadButton || !activityToolbar->isVisible()
+                || qAbs(markReadButton->x()) > 1
+                || activityToolbar->property("contentWidth").toReal() <= 0) {
+                qWarning("Activity smoke: missing shared horizontal toolbar or left action");
+                app.exit(1);
+                return;
+            }
             // Reproduce an offline followed thread launched directly from
             // each queue, not from its parent conversation. Use the real
             // model/activation and Back routes, with the sidebar still mounted.
