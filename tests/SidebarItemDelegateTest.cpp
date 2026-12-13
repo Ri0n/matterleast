@@ -144,26 +144,84 @@ private slots:
         }
     }
 
-    void growsConversationRowsForLargeInterfaceFonts()
+    void sidebarRowsShareHeightForNormalAndLargeFonts()
     {
         QStandardItemModel model;
-        auto* item = new QStandardItem(QStringLiteral("Large channel name"));
-        item->setData(SidebarItem::Channel, SidebarItem::KindRole);
-        model.appendRow(item);
+        const SidebarItem::Kind kinds[] = {
+            SidebarItem::Category, SidebarItem::Channel, SidebarItem::Thread,
+            SidebarItem::VirtualDestination, SidebarItem::AccountRoot,
+            SidebarItem::SharedConversations, SidebarItem::Channel,
+            SidebarItem::Channel, SidebarItem::Channel
+        };
+        for (const auto kind : kinds) {
+            auto* item = new QStandardItem(QStringLiteral("Sidebar item"));
+            item->setData(kind, SidebarItem::KindRole);
+            if (kind == SidebarItem::Category || kind == SidebarItem::AccountRoot
+                || kind == SidebarItem::SharedConversations) {
+                QFont bold;
+                bold.setBold(true);
+                item->setFont(bold);
+                item->setData(true, SidebarItem::CategoryMenuRole);
+            }
+            model.appendRow(item);
+        }
+        // The last three rows are the largest decoration case: a DM
+        // with avatar and presence, with and without unread bold text.
+        QPixmap avatar(24, 24);
+        avatar.fill(Qt::blue);
+        for (int row = model.rowCount() - 3; row < model.rowCount(); ++row) {
+            auto* user = model.item(row);
+            user->setText(QStringLiteral("User A"));
+            user->setIcon(QIcon(avatar));
+            user->setData(BackendChannel::directChannel, SidebarItem::ChannelTypeRole);
+            if (row != model.rowCount() - 3)
+                user->setData(QStringLiteral("online"), SidebarItem::PresenceRole);
+            if (row == model.rowCount() - 1)
+                user->setData(true, SidebarItem::UnreadRole);
+        }
+        auto* team = new QStandardItem(QStringLiteral("Team A"));
+        team->setData(SidebarItem::Team, SidebarItem::KindRole);
+        model.appendRow(team);
+        auto* divider = new QStandardItem;
+        divider->setData(true, SidebarItem::QueueDividerRole);
+        model.appendRow(divider);
+
         QListView view;
         view.setModel(&model);
-        QFont font = view.font();
-        font.setPointSize(30);
-        view.setFont(font);
-        QStyleOptionViewItem option;
-        option.initFrom(&view);
-        // Item views populate QStyleOptionViewItem::font separately from
-        // QStyleOption::initFrom(), which only initializes fontMetrics.
-        option.font = view.font();
-        option.widget = &view;
         ChannelItemDelegate delegate;
-        QVERIFY(delegate.sizeHint(option, model.index(0, 0)).height()
-                >= QFontMetrics(font).height() + 8);
+        for (const int pixels : {14, 40}) {
+            QFont font = view.font();
+            font.setPixelSize(pixels);
+            view.setFont(font);
+            QStyleOptionViewItem option;
+            option.initFrom(&view);
+            option.font = view.font();
+            option.widget = &view;
+            font.setBold(false);
+            QFont bold = font;
+            bold.setBold(true);
+            const int expected = qMax(32, qMax(QFontMetrics(font).height(),
+                                               QFontMetrics(bold).height()) + 8);
+            for (int row = 0; row < model.rowCount() - 2; ++row) {
+                auto* item = model.item(row);
+                // Keep the font size identical across the normal and bold
+                // rows, as it is in the sidebar.
+                QFont rowFont = font;
+                rowFont.setBold(item->font().bold());
+                item->setFont(rowFont);
+                QCOMPARE(delegate.sizeHint(option, model.index(row, 0)).height(), expected);
+            }
+            QCOMPARE(delegate.sizeHint(option, team->index()).height(), 0);
+            QCOMPARE(delegate.sizeHint(option, divider->index()).height(), 17);
+
+            const QModelIndex category = model.index(0, 0);
+            delegate.setDragGap(category, 12, 8);
+            QCOMPARE(delegate.sizeHint(option, category).height(), expected + 20);
+            delegate.setDragCollapse(category, 1.0);
+            QCOMPARE(delegate.sizeHint(option, category).height(), 20);
+            delegate.clearDragGeometry();
+            QCOMPARE(delegate.sizeHint(option, category).height(), expected);
+        }
     }
 
     void ignoresPresenceForNonUserRows()
