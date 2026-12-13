@@ -198,3 +198,10 @@
 
 - [x] Derive a shared row height from the largest decoration (DM avatar including presence badge clearance), action icons and normal/bold font metrics. Preserve hidden team rows, Activity divider and drag geometry. Extend the existing sidebar delegate regression test for normal and enlarged fonts, DM avatars, presence and unread states.
 - [ ] Verify CI and desktop rendering.
+
+## Activity toolbar
+
+- [x] Shared View/filter-scoped mark-all-read operation, batch channels and separate CRT acknowledgements; desktop and Quick double-check action with confirmation.
+- [x] Generic horizontal QML toolbar shared by Activity and composer.
+- [x] Add loopback batch acknowledgement/account-isolation/newer-post regression and Quick narrow-toolbar checks.
+- [ ] Verify CI, multi-account real-server bulk read and physical touch scrolling.
