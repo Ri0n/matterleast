@@ -149,7 +149,8 @@ public:
     /** Optimistically acknowledge a followed thread and reconcile with CRT. */
     void markThreadRead(const QString& teamId,
                         const QString& threadId,
-                        std::function<void(bool)> callback = {});
+                        std::function<void(bool)> callback = {},
+                        bool explicitRead = false);
 
 signals:
     void changed();
