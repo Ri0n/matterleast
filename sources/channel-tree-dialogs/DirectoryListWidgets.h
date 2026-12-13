@@ -62,7 +62,7 @@ public:
         painter->drawText(titleArea, Qt::AlignTop | Qt::AlignLeft,
             styled.fontMetrics.elidedText(title, Qt::ElideRight, qMax(0, titleArea.width())));
         QColor secondary = foreground;
-        secondary.setAlphaF(0.72);
+        secondary.setAlpha(184);
         painter->setPen(secondary);
         if (statusWidth > 0) {
             QRect statusArea = area.adjusted(area.width() - statusWidth + 4, 0, 0, 0);

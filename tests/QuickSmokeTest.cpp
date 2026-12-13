@@ -1628,7 +1628,19 @@ ListModel {
                     app.exit(1);
                     return;
                 }
+                const int originalHeight = mainWindow->height();
+                mainWindow->resize(mainWindow->width(), originalHeight - 180);
+                if (!waitFor([&] {
+                        return filterField->isVisible()
+                            && filterField->mapToScene(QPointF(0, filterField->height())).y() <= keyboardTop + 1
+                            && content->mapToScene(QPointF(0, content->height())).y() <= keyboardTop + 1;
+                    })) {
+                    qWarning() << "Directory smoke: resized-window filter obscured" << pair.first;
+                    app.exit(1);
+                    return;
+                }
                 window->setProperty("keyboardTop", -1);
+                mainWindow->resize(mainWindow->width(), originalHeight);
                 QMetaObject::invokeMethod(directory, "close");
                 if (!waitFor([&] { return !directory->property("visible").toBool(); })) {
                     app.exit(1);
