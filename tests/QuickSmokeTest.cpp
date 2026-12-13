@@ -1251,13 +1251,35 @@ ListModel {
             }
             auto* activityToolbar = findVisual(queue, QStringLiteral("activityToolbar"));
             auto* markReadButton = findVisual(queue, QStringLiteral("markActivityReadButton"));
-            if (!activityToolbar || !markReadButton || !activityToolbar->isVisible()
-                || qAbs(markReadButton->x()) > 1
-                || activityToolbar->property("contentWidth").toReal() <= 0) {
+            if (!activityToolbar || !markReadButton || !waitFor([&] {
+                    return activityToolbar->isVisible()
+                        && qAbs(markReadButton->x()) <= 1
+                        && activityToolbar->property("contentWidth").toReal() > 0;
+                })) {
                 qWarning("Activity smoke: missing shared horizontal toolbar or left action");
                 app.exit(1);
                 return;
             }
+            const int activityTestWidth = mainWindow->width();
+            mainWindow->resize(240, mainWindow->height());
+            if (!waitFor([&] {
+                    return activityToolbar->width() <= 240
+                        && activityToolbar->property("contentWidth").toReal() > activityToolbar->width()
+                        && activityToolbar->property("interactive").toBool();
+                })) {
+                qWarning("Activity smoke: toolbar expands instead of scrolling at narrow width");
+                app.exit(1);
+                return;
+            }
+            const auto activityEnd = activityToolbar->property("contentWidth").toReal() - activityToolbar->width();
+            if (!activityToolbar->setProperty("contentX", activityEnd)
+                || qAbs(activityToolbar->property("contentX").toReal() - activityEnd) > 1) {
+                qWarning("Activity smoke: trailing filter is unreachable");
+                app.exit(1);
+                return;
+            }
+            activityToolbar->setProperty("contentX", 0);
+            mainWindow->resize(activityTestWidth, mainWindow->height());
             // Reproduce an offline followed thread launched directly from
             // each queue, not from its parent conversation. Use the real
             // model/activation and Back routes, with the sidebar still mounted.
