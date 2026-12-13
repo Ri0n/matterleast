@@ -2,82 +2,132 @@
 
 # MatterLeast
 
-MatterLeast is a native Mattermost desktop client built with Qt.
+MatterLeast is a native Mattermost client for desktop and Android, built with Qt.
 
 This repository is a maintained fork of [turok-m-a/mattermost-qt](https://github.com/turok-m-a/mattermost-qt), originally created by nuclear868. The application, executable and package are named `matterleast`. The Debian package explicitly conflicts with the old `mattermost-qt` package.
 
-## Motivation
+## Screenshots
 
-The official Mattermost desktop client is based on Electron and embeds the web application. MatterLeast aims to provide a lightweight native alternative with lower resource usage and conventional desktop UI behavior, including native widgets, context menus and thread windows.
+### Desktop
+
+<p align="center">
+  <img src="docs/screenshots/desktop.png" alt="MatterLeast desktop with channels, message bubbles and an open thread" width="100%">
+</p>
+
+### Android
+
+<p align="center">
+  <img src="docs/screenshots/android-channels.png" alt="Android channel list" width="30%">
+  <img src="docs/screenshots/android-chat.png" alt="Android conversation with image attachments" width="30%">
+  <img src="docs/screenshots/android-activity.png" alt="Android Activity view" width="30%">
+</p>
+
+## Download and install
+
+- **[Stable releases](https://github.com/Ri0n/matterleast/releases/latest)** — Windows x64 installer and portable ZIP, Linux AppImage (x86-64), native Ubuntu/Debian DEBs and Fedora RPMs, and Android ARM64 APKs.
+- **[Nightly builds](https://github.com/Ri0n/matterleast/releases/tag/updates-nightly)** — rolling development builds for testing the latest changes.
+- **Ubuntu PPA:** [ppa:rion4ik/matterleast](https://launchpad.net/~rion4ik/+archive/ubuntu/matterleast), for Ubuntu 22.04, 24.04, 26.04 and 26.10 (amd64 and arm64; see the archive for published versions).
+
+To install from the PPA:
+
+```bash
+sudo add-apt-repository ppa:rion4ik/matterleast
+sudo apt update
+sudo apt install matterleast
+```
+
+Subsequent versions can be installed through the normal system package update mechanism. See the [PPA documentation](packaging/ppa/README.md) for availability and architecture-specific notes.
+
+On Android, use the standard APK unless your deployment requires the separate additional-CA build. Corporate deployments can also build their own APK with an explicit set of trusted CA certificates.
+
+## Why MatterLeast?
+
+MatterLeast is an alternative to the Electron-based Mattermost desktop client, with a native Qt Widgets interface on desktop and a touch-oriented Qt Quick interface on Android. Both frontends share the same application core. The project focuses on low resource usage, responsive navigation, conventional desktop behavior and a familiar mobile chat experience.
 
 ## Highlights
 
-- Channels, direct messages and group messages.
-- Sending, receiving, editing and deleting messages.
-- Threads in separate windows, including follow/unfollow support and restoration of the previous reading position.
-- File attachments, image previews and opening/downloading non-image attachments.
-- Emoji and reactions, including adding a reaction by clicking an existing reaction chip.
-- Markdown rendering, quoted messages and fenced code blocks with syntax highlighting.
-- Pinned posts with direct `Go to message` navigation.
-- Mattermost-style server-backed sidebar categories, Favorites/custom categories, mute state and drag/drop ordering.
-- `Channels`, `Following` and `Attention` sidebar views, including unread filtering and followed-thread/mention handling.
-- Direct-message search and lazy server-side user discovery.
-- Presence/status indicators and profile dialogs with full-resolution avatars.
-- Desktop notifications with message/thread targets on supported Linux desktops, with tray notifications as a fallback.
-- Reliable WebSocket reconnect/resume using Mattermost connection and sequence state, avoiding the old full-history refresh after a successful resume.
-- Lazy loading of channels, user profiles, avatars and member lists instead of downloading the complete server directory at startup.
-- Sparse/windowed channel and thread histories. Long conversations keep only a bounded number of materialized message widgets while older/newer regions are loaded on demand.
-- Viewport anchoring and sticky-bottom behavior designed to keep the reading position stable while history, images and message layouts change.
+### Messaging and collaboration
 
-The client is under active development and does not yet provide complete Mattermost feature parity. Voice/video calls and some less common server/plugin features are not implemented.
+- Public and private channels, direct and group messages, mentions, quoted replies, forwarding, pinned and saved posts.
+- Markdown, syntax-highlighted code blocks, classic and bubble-style conversations, light/dark themes, custom backgrounds, emoji and reactions with frequently used emoji shortcuts.
+- File attachments, image grids and media gallery, audio/video playback and voice messages.
+- Drafts, scheduled messages, reminders and message priorities; delivery indicators and read receipts when the corresponding server extensions are available.
+- Message search, saved search queries and recent mentions.
+- Thread navigation with follow/unfollow, independent reading positions and desktop tabs, docked panes or separate windows.
+- Voice and video calls through Mattermost Calls on Android and on Linux with the [optional GStreamer Calls provider](plugins/calls-gstreamer/README.md). Camera availability depends on server configuration and media capabilities.
+
+### Accounts and navigation
+
+- Multiple Mattermost accounts, simultaneous or separate workspaces, multiple teams, and account-aware conversation navigation.
+- Mattermost-compatible sidebar categories, Favorites, custom sorting, drag-and-drop organization, mute state and channel filtering.
+- Activity tab with unread messages, followed threads, mentions, counters and bulk mark-as-read; Personal, Saved, Drafts and Recent Mentions destinations.
+- User and channel discovery, presence and custom status, profile dialogs, and user-group management.
+- Desktop tray and notifications; Android notifications and call presentation with platform-specific behavior.
+
+### Resource usage and extensibility
+
+- Incremental channel, user, avatar and membership loading instead of downloading the entire server directory at startup.
+- Sparse, virtualized channel and thread histories with bounded materialization and stable scroll anchoring.
+- WebSocket reconnect/resume, local encrypted message cache and drafts, and platform credential storage.
+- Native desktop plugin SDK and optional integrations; corporate builds can enforce signed native plugins.
+
+MatterLeast is under active development. Feature availability varies by platform, server version and installed plugins. Sharing or viewing shared screens during Calls is not yet implemented. The Linux Calls provider is a separate optional build, not a feature guaranteed in every desktop package. Android does not load arbitrary native desktop plugins.
 
 ## Platforms and CI
 
-The project uses C++17 and CMake 3.16 or newer.
+MatterLeast uses C++17 and CMake 3.16 or newer. The desktop frontend supports Qt 5 and Qt 6; Android uses Qt Quick with Qt 6.8 or newer.
 
-Current CI covers:
+Regular [CI](https://github.com/Ri0n/matterleast/actions/workflows/build.yaml) covers:
 
-- Qt 6.10 on Ubuntu;
-- Qt 5 on Ubuntu 22.04;
-- Qt 5 on Fedora;
-- Qt 6.10 with MSVC on Windows;
-- Ubuntu 26.04 package builds.
+| Platform | Qt |
+| --- | --- |
+| Ubuntu 22.04 | 5.15.3 |
+| Ubuntu 24.04 | 6.4.2 |
+| Debian 13 | 6.8.2 |
+| Windows 2025 (MSVC) | 6.12.0 |
+| Headless models and runtime | Qt 5 / Qt 6 |
+| Android ARM64 and Quick frontend smoke tests | 6.12.0 |
 
-Unit tests are run in the CI matrix. Compiler warnings can be promoted to errors with `-DWARNINGS_AS_ERRORS=ON`.
+The [Android workflow](https://github.com/Ri0n/matterleast/actions/workflows/android-debug.yml) builds the signed APK independently. The optional [Linux Calls workflow](https://github.com/Ri0n/matterleast/actions/workflows/calls-gstreamer.yml) exercises the native GStreamer provider.
 
-A separate manually triggered [Packages workflow](https://github.com/Ri0n/matterleast/actions/workflows/packages.yml) builds:
+The [Packages workflow](https://github.com/Ri0n/matterleast/actions/workflows/packages.yml) additionally builds and verifies release/nightly artifacts:
 
-- DEB packages for Ubuntu 22.04 / Qt 5;
-- DEB packages for Ubuntu 24.04 / Qt 6;
-- DEB packages for Ubuntu 26.04 / Qt 6;
-- DEB packages for Ubuntu 26.10 / Qt 6 (stable releases only);
-- a Windows x64 NSIS installer using Qt 6 and MSVC.
+| Package | Target |
+| --- | --- |
+| DEB | Ubuntu 22.04, 24.04, 26.04 and Debian 13 |
+| DEB (stable releases only) | Ubuntu 26.10 |
+| RPM | Fedora 44 |
+| AppImage | Ubuntu 24.04 baseline, bundled Qt 6.11.2 |
+| NSIS installer and portable ZIP | Windows x64, Qt 6.12.0 |
+| Signed APK | Android ARM64, Qt 6.12.0 |
+
+Native DEB and RPM packages use the distribution's Qt. Debug-symbol and plugin SDK packages are available separately where provided by the packaging workflow. Stable Android releases also include the additional-CA variant.
+
+Unit tests are run in CI. Compiler warnings can be promoted to errors with `-DWARNINGS_AS_ERRORS=ON`.
 
 ## Build requirements
 
-Required Qt modules:
+The desktop client requires Qt Core, GUI, Widgets, Network, SQL, WebSockets and SVG, plus a compatible QCA library and QtKeychain (unless explicitly disabled). Qt Multimedia enables media playback and voice recording. Qt DBus is optional on Linux and enables freedesktop notifications. Hunspell enables spell checking on supported Linux builds.
 
-- Widgets
-- Network
-- WebSockets
-
-Qt 6 is preferred by default. Qt 5 is still supported and can be selected explicitly with `-DQT_6=OFF`.
-
-On Linux, Qt DBus is optional and enables native freedesktop notifications when available.
+Qt 6 is preferred by default. Select Qt 5 with `-DQT_6=OFF`.
 
 ### Ubuntu / Debian
 
-For Qt 6:
+For Qt 6 (including media support, the SQLite driver and the system crypto/keychain libraries):
 
 ```bash
-sudo apt install build-essential cmake qt6-base-dev qt6-tools-dev qt6-websockets-dev
+sudo apt install build-essential cmake git pkg-config qt6-base-dev qt6-tools-dev qt6-svg-dev qt6-websockets-dev qt6-multimedia-dev libqt6sql6-sqlite qtkeychain-qt6-dev libqca-qt6-dev libqca-qt6-plugins libxss-dev libhunspell-dev
 ```
 
 For Qt 5:
 
 ```bash
-sudo apt install build-essential cmake qtbase5-dev qttools5-dev libqt5websockets5-dev
+sudo apt install build-essential cmake git pkg-config qtbase5-dev qttools5-dev libqt5svg5-dev libqt5websockets5-dev qtmultimedia5-dev libqt5sql5-sqlite qtkeychain-qt5-dev libqca-qt5-2-dev libqca-qt5-2-plugins libxss-dev libhunspell-dev
 ```
+
+Enable multimedia with `-DBUILD_MULTIMEDIA=ON`. For the optional Linux Calls module, see its [build and packaging instructions](plugins/calls-gstreamer/README.md). It requires GStreamer 1.24 or newer and is not part of the default build.
+
+For distribution-specific dependencies and packaging options, refer to [packages.yml](.github/workflows/packages.yml).
 
 ## Build instructions
 
@@ -117,7 +167,11 @@ ctest --test-dir build --output-on-failure
 
 ### Windows
 
-Windows is actively built in CI with Qt 6.10 and MSVC. A normal Qt/CMake build works with the same source tree; the packaging workflow additionally uses Qt deployment support and CPack/NSIS to produce a self-contained installer.
+Windows is actively built in CI with Qt 6.12.0 and MSVC. A normal Qt/CMake build works with the same source tree; the packaging workflow additionally uses Qt deployment support and CPack/NSIS to produce a self-contained installer.
+
+### Android
+
+Use Qt for Android (Qt 6.8 or newer, with the Qt Quick, Quick Controls 2, SVG and Multimedia modules), a compatible Android SDK/NDK and JDK. Select an Android ARM64 Qt kit in Qt Creator; CMake selects the separate Quick frontend automatically for Android. The desktop Widgets build remains independent of QML/Quick. See the [Android workflow](.github/workflows/android-debug.yml) for the reproducible toolchain and signing configuration.
 
 ## Running
 
@@ -243,4 +297,4 @@ Plugin signing does not sandbox trusted plugins or cover unrelated Qt plugins.
 
 ## Contributing
 
-Bug reports and pull requests are welcome. MatterLeast is maintained as a lightweight native Mattermost client, so changes that improve compatibility, reliability, resource usage and normal desktop usability are especially useful.
+Bug reports and pull requests are welcome. MatterLeast is maintained as a lightweight native Mattermost client for desktop and Android, so changes that improve compatibility, reliability, resource usage and usability are especially useful. See the [developer documentation](docs/README.md) for architecture and contribution guidance.
