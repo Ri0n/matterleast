@@ -38,6 +38,11 @@
 #include <QHash>
 #include <QUrl>
 
+#ifdef Q_OS_WIN
+#include "update/win/WinShellIdentity.h"
+#include <QEvent>
+#endif
+
 #ifdef Q_OS_UNIX
 #include <QSocketNotifier>
 #include <cerrno>
@@ -89,6 +94,36 @@
 #include "navigation/AppNavigationService.h"
 #include "ui/TeamSelectorLabel.h"
 #include "backend/types/BackendChannel.h"
+
+#ifdef Q_OS_WIN
+namespace {
+// Native handle recreation (theme/window flags) must retain Shell identity.
+// No forced winId(), polling, or changes to transient tool/pop-up windows.
+class WindowsShellWindowIdentity final : public QObject
+{
+public:
+    explicit WindowsShellWindowIdentity(std::wstring launcher)
+        : launcher_(std::move(launcher)) {}
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::WinIdChange || event->type() == QEvent::Show) {
+            auto* widget = qobject_cast<QWidget*>(watched);
+            if (widget && widget->isWindow() && widget->internalWinId()
+                && (widget->windowType() == Qt::Window || widget->windowType() == Qt::Dialog)) {
+                const auto result = MatterLeastUpdate::setWindowShellIdentity(
+                    reinterpret_cast<HWND>(widget->internalWinId()), launcher_);
+                if (FAILED(result))
+                    qWarning() << "Cannot set Windows Shell window identity:" << Qt::hex << result;
+            }
+        }
+        return false;
+    }
+private:
+    std::wstring launcher_;
+};
+} // namespace
+#endif
 
 namespace Mattermost {
 
@@ -607,7 +642,27 @@ int main( int argc, char *argv[])
 #endif
 	QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::Round);
 
+#ifdef Q_OS_WIN
+    const auto install = MatterLeastUpdate::versionedInstall();
+    const int redirected = MatterLeastUpdate::redirectStaleVersion(install);
+    if (redirected >= 0) {
+        if (redirected == 24)
+            MatterLeastUpdate::showError(L"Unable to start the active MatterLeast version through the launcher.");
+        return redirected;
+    }
+    if (!install.root.empty()) {
+        const auto result = SetCurrentProcessExplicitAppUserModelID(MatterLeastUpdate::AppUserModelId);
+        if (FAILED(result))
+            qWarning() << "Cannot set Windows Shell process identity:" << Qt::hex << result;
+    }
+#endif
     Mattermost::MattermostApplication app(argc, argv);
+#ifdef Q_OS_WIN
+    WindowsShellWindowIdentity shellIdentity(
+        MatterLeastUpdate::join(install.root, L"MatterLeastLauncher.exe"));
+    if (!install.root.empty())
+        app.installEventFilter(&shellIdentity);
+#endif
 #if defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
     // Windows 10 defaults to the windowsvista widget style, which paints
     // light controls even when Qt detects the system's dark palette.

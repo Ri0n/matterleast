@@ -116,7 +116,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     // unsuccessful update. Restore the exact previous version and restart it.
     if (!atomicPointer(root, L"current.version", previous)) {
         PROCESS_INFORMATION oldApp {};
-        if (launch(appExe(root, previous), {}, &oldApp)) {
+        if (launch(appExe(root, previous), {RecoveryArgument}, &oldApp)) {
             CloseHandle(oldApp.hThread);
             CloseHandle(oldApp.hProcess);
         }

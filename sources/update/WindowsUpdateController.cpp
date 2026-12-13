@@ -88,15 +88,17 @@ WindowsUpdateController::WindowsUpdateController(QObject* parent)
     QDir path(QCoreApplication::applicationDirPath());
     const bool versioned = path.dirName() == QLatin1String("bin")
         && path.cdUp() && path.dirName() == QLatin1String("MatterLeast")
-        && path.cdUp() && safeIdentity(path.dirName())
+        && path.cdUp() && safeIdentity(path.dirName());
+    const QString runningIdentity = versioned ? path.dirName() : QString();
+    const bool validRoot = versioned
         && path.cdUp() && path.dirName() == QLatin1String("versions")
         && path.cdUp();
-    if (!versioned || packagedByStore() || !updateChecksCompiled())
+    if (!validRoot || packagedByStore() || !updateChecksCompiled())
         return;
 
     _root = path.absolutePath();
-    if (!installedLayout())
-        return;
+    if (!installedLayout() || currentIdentity().compare(runningIdentity, Qt::CaseInsensitive) != 0)
+        return; // Do not update from an emergency rollback / stale runtime.
 
     setState(State::Idle);
     restorePrepared();

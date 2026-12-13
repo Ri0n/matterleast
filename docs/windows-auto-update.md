@@ -213,3 +213,30 @@ must be retried, never interpreted as a request to uninstall or downgrade.
 
 Do not copy GPL-only AnyKeep implementation into this LGPL project without
 verifying licensing rights. Reimplement the architectural design independently.
+
+## Taskbar identity and stale shortcuts
+
+Versioned Windows desktop installs use the permanent AppUserModelID
+`Ri0n.MatterLeast`, independent of stable/nightly and the runtime version.
+NSIS already targets the root launcher; after creating its own shortcuts it
+stamps their AppUserModelID via the launcher's ShellLink property-store command.
+The running process sets the same ID before UI creation. Pinnable top-level
+windows receive the quoted absolute launcher command, brand name and launcher
+icon before their explicit window ID, including when Qt recreates an HWND.
+This also covers a portable versioned installation without a Start menu link
+and an existing launcher predating the shortcut-stamping command. See
+[Microsoft AppUserModelID guidance](https://learn.microsoft.com/en-us/windows/win32/shell/appids).
+No Explorer hooks, pin-store editing or automatic pinning are used.
+
+A direct launch of a fixed runtime from a stale shortcut is redirected through
+the root launcher before QApplication, but only if current.version selects a
+complete different runtime. Loose builds and Store-managed packages are not
+redirected. The updater's failed-pointer-write recovery can explicitly start
+the previous build without redirection; an obsolete health-probe process
+returns failure rather than falsely confirming an upgrade. The update
+controller is unavailable if the executing directory does not match the
+current pointer. Already pinned pre-fix binaries cannot be retroactively
+changed by this code: users should unpin and re-pin the running fixed version
+or the installer launcher shortcut. Actual Explorer pin/unpin, grouping and
+relaunch after updates still require interactive Windows 10/11 acceptance;
+the smoke test checks real ShellLink/HWND properties and stale launch routing.

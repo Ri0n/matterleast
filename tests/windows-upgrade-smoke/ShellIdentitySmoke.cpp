@@ -1,0 +1,64 @@
+// Exercise the actual Win32 property stores, not an imitation of Explorer.
+#include "../../sources/update/win/WinShellIdentity.h"
+#include <iostream>
+
+using namespace MatterLeastUpdate;
+
+static bool equals(IPropertyStore* store, const PROPERTYKEY& key, const std::wstring& expected)
+{
+    PROPVARIANT value {};
+    const auto result = store->GetValue(key, &value);
+    const bool equal = SUCCEEDED(result) && value.vt == VT_LPWSTR
+        && value.pwszVal && expected == value.pwszVal;
+    PropVariantClear(&value);
+    return equal;
+}
+
+int wmain(int argc, wchar_t** argv)
+{
+    if (argc != 3) return 1;
+    const std::wstring launcher = argv[1], shortcut = argv[2];
+    ShellApartment apartment;
+    if (!apartment.usable()) return 2;
+    IShellLinkW* raw = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(&raw)))) return 3;
+    const ComPtr<IShellLinkW> link(raw);
+    IPersistFile* rawFile = nullptr;
+    if (FAILED(link->QueryInterface(IID_PPV_ARGS(&rawFile)))) return 4;
+    const ComPtr<IPersistFile> file(rawFile);
+    if (FAILED(link->SetPath(launcher.c_str()))
+        || FAILED(file->Save(shortcut.c_str(), TRUE))) return 5;
+    if (FAILED(setShortcutShellIdentity(shortcut, launcher))) return 6;
+    if (FAILED(file->Load(shortcut.c_str(), STGM_READ))) return 7;
+    IPropertyStore* rawStore = nullptr;
+    if (FAILED(link->QueryInterface(IID_PPV_ARGS(&rawStore)))) return 8;
+    const ComPtr<IPropertyStore> store(rawStore);
+    if (!equals(store.get(), PKEY_AppUserModel_ID, AppUserModelId)) return 9;
+    wchar_t target[32768] {};
+    if (FAILED(link->GetPath(target, int(std::size(target)), nullptr, SLGP_RAWPATH))
+        || _wcsicmp(target, launcher.c_str()) != 0) return 10;
+    if (SUCCEEDED(setShortcutShellIdentity(shortcut, launcher + L".other"))) return 11;
+
+    if (FAILED(SetCurrentProcessExplicitAppUserModelID(AppUserModelId))) return 12;
+    HWND window = CreateWindowExW(0, L"STATIC", L"MatterLeast test", WS_OVERLAPPEDWINDOW,
+                                  0, 0, 100, 100, nullptr, nullptr, nullptr, nullptr);
+    if (!window) return 13;
+    const auto set = setWindowShellIdentity(window, launcher);
+    IPropertyStore* rawWindow = nullptr;
+    const auto get = SHGetPropertyStoreForWindow(window, IID_PPV_ARGS(&rawWindow));
+    bool valid = false;
+    if (SUCCEEDED(set) && SUCCEEDED(get)) {
+        const ComPtr<IPropertyStore> windowStore(rawWindow);
+        valid = equals(windowStore.get(), PKEY_AppUserModel_ID, AppUserModelId)
+            && equals(windowStore.get(), PKEY_AppUserModel_RelaunchCommand, quote(launcher))
+            && equals(windowStore.get(), PKEY_AppUserModel_RelaunchDisplayNameResource, L"MatterLeast")
+            && equals(windowStore.get(), PKEY_AppUserModel_RelaunchIconResource, launcher + L",0");
+    } else if (rawWindow) {
+        rawWindow->Release();
+    }
+    DestroyWindow(window);
+    if (!valid) return 14;
+    std::cout << "PASS: ShellLink target and AppUserModelID, HWND relaunch properties\n";
+    return 0;
+}

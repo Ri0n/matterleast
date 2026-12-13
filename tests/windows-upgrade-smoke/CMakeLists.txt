@@ -28,12 +28,17 @@ configure_file("${REPO_ROOT}/sources/update/win/LauncherVersion.h.in"
 add_executable(MatterLeastLauncher WIN32
     "${REPO_ROOT}/sources/update/win/launcher.cpp")
 target_include_directories(MatterLeastLauncher PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(MatterLeastLauncher PRIVATE shell32 ole32 propsys uuid)
 add_executable(MatterLeastUpdater WIN32
     "${REPO_ROOT}/sources/update/win/updater.cpp")
 
 add_executable(update-good-stub WIN32 StubApplication.cpp)
 add_executable(update-bad-stub WIN32 StubApplication.cpp)
 target_compile_definitions(update-bad-stub PRIVATE FAIL_STARTUP=1)
+target_link_libraries(update-good-stub PRIVATE shell32)
+target_link_libraries(update-bad-stub PRIVATE shell32)
+add_executable(update-shell-identity-smoke ShellIdentitySmoke.cpp)
+target_link_libraries(update-shell-identity-smoke PRIVATE shell32 ole32 propsys uuid user32)
 
 # Compiles only the client update controller, ZIP installer and options.
 # TrustPolicySmoke.cpp pins the exact public community URL, avoiding QCA,

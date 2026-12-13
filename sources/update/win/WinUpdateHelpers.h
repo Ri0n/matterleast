@@ -5,6 +5,7 @@
 #endif
 #include <windows.h>
 #include <shellapi.h>
+#include <appmodel.h>
 
 #include <algorithm>
 #include <cwctype>
@@ -170,6 +171,62 @@ inline bool launch(const std::wstring& binary, const std::vector<std::wstring>& 
     startup.cb = sizeof(startup);
     return CreateProcessW(binary.c_str(), writable.data(), nullptr, nullptr,
         FALSE, 0, nullptr, parent(binary).c_str(), &startup, process);
+}
+
+// Only a real versioned desktop installation has a stable launcher.
+// Do not redirect loose development binaries or Store-managed packages.
+struct VersionedInstall {
+    std::wstring root;
+    std::wstring identity;
+};
+
+inline VersionedInstall versionedInstall()
+{
+    UINT32 length = 0;
+    if (GetCurrentPackageFamilyName(&length, nullptr) != APPMODEL_ERROR_NO_PACKAGE)
+        return {};
+    const auto exe = modulePath();
+    const auto bin = parent(exe);
+    const auto app = parent(bin);
+    const auto version = parent(app);
+    const auto versions = parent(version);
+    const auto root = parent(versions);
+    if (root.empty()) return {};
+    const auto identity = version.substr(versions.size() + 1);
+    if (!validIdentity(identity) || _wcsicmp(exe.c_str(), appExe(root, identity).c_str()) != 0
+        || !regularFile(join(root, L"MatterLeastLauncher.exe")))
+        return {};
+    return {root, identity};
+}
+
+inline constexpr wchar_t RecoveryArgument[] = L"--matterleast-recovery-without-pointer";
+
+// -1: continue normal startup; otherwise exit with the returned status.
+// The launcher already writes current.version before starting its child.
+inline int redirectStaleVersion(const VersionedInstall& install)
+{
+    if (install.root.empty()) return -1;
+    const auto current = readPointer(install.root, L"current.version");
+    if (_wcsicmp(current.c_str(), install.identity.c_str()) == 0
+        || !completeVersion(install.root, current))
+        return -1;
+    const auto args = arguments();
+    const auto has = [&args](const wchar_t* flag) {
+        return std::find(args.begin(), args.end(), flag) != args.end();
+    };
+    // The updater's emergency fallback may run the previous build after
+    // an unsuccessful pointer write. Never bounce it back to the failed build.
+    if (has(RecoveryArgument)
+        && readPointer(install.root, L"previous.version") == install.identity)
+        return -1;
+    // A superseded health probe must not report a successful redirected exit.
+    if (has(L"--matterleast-update-probe-file")) return 23;
+    PROCESS_INFORMATION child {};
+    if (!launch(join(install.root, L"MatterLeastLauncher.exe"), args, &child))
+        return 24;
+    CloseHandle(child.hThread);
+    CloseHandle(child.hProcess);
+    return 0;
 }
 
 inline void showError(const std::wstring& message)

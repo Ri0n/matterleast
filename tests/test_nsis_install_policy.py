@@ -31,6 +31,12 @@ class PerUserNsisTemplateTest(unittest.TestCase):
             self.assertNotIn("SetShellVarContext all", template)
             self.assertIn('InstallDir "@CPACK_NSIS_INSTALL_ROOT@\\@CPACK_PACKAGE_INSTALL_DIRECTORY@"', template)
             self.assertIn("SetShellVarContext current", template)
+            self.assertIn(r'--set-shortcut-app-id "$SMPROGRAMS\$STARTMENU_FOLDER\MatterLeast.lnk"', template)
+            self.assertIn(r'--set-shortcut-app-id "$DESKTOP\MatterLeast.lnk"', template)
+            self.assertLess(template.index('@CPACK_NSIS_CREATE_ICONS@'),
+                            template.index('--set-shortcut-app-id'))
+            self.assertLess(template.index('--set-shortcut-app-id'),
+                            template.index('!insertmacro MUI_STARTMENU_WRITE_END'))
             self.assertRegex(template, r'Function un\.onInit\s+SetShellVarContext current\s+FunctionEnd')
             self.assertNotIn('HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\@CPACK_PACKAGE_INSTALL_REGISTRY_KEY@', template)
             self.assertIn('HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\@CPACK_PACKAGE_INSTALL_REGISTRY_KEY@', template)

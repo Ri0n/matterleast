@@ -1,5 +1,6 @@
 #include "WinUpdateHelpers.h"
 #include "LauncherVersion.h"
+#include "WinShellIdentity.h"
 
 using namespace MatterLeastUpdate;
 
@@ -7,6 +8,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 {
     const std::wstring root = parent(modulePath());
     if (root.empty()) return 1;
+    const auto args = arguments();
+    if (!args.empty() && args.front() == L"--set-shortcut-app-id") {
+        if (args.size() != 2) return 5;
+        return SUCCEEDED(setShortcutShellIdentity(args[1], modulePath())) ? 0 : 6;
+    }
+    SetCurrentProcessExplicitAppUserModelID(AppUserModelId);
 
     // Repair a broken pointer before starting.  The previous known-good
     // version always wins over the original bundled version.
@@ -27,12 +34,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     }
 
     PROCESS_INFORMATION child {};
-    if (!launch(appExe(root, current), arguments(), &child)) {
+    if (!launch(appExe(root, current), args, &child)) {
         // The current version may be corrupted despite an existing binary.
         const std::wstring previous = readPointer(root, L"previous.version");
         if (previous != current && completeVersion(root, previous)
             && atomicPointer(root, L"current.version", previous)
-            && launch(appExe(root, previous), arguments(), &child)) {
+            && launch(appExe(root, previous), args, &child)) {
             CloseHandle(child.hThread);
             CloseHandle(child.hProcess);
             return 0;

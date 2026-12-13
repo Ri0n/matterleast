@@ -108,6 +108,30 @@ if ($checkExit -ne 0) {
 }
 Copy-Item (Join-Path $build 'update-good-stub.exe') (Join-Path $targetBin 'matterleast.exe') -Force
 
+# Verify that a stale pinned/handmade shortcut cannot run the old runtime.
+# The redirected child writes its actual directory identity and receives the
+# original argument with spaces. Do not manipulate Explorer pin state in CI.
+$launchMarker = Join-Path $root 'stale launch result.txt'
+$oldExe = Join-Path $bin 'matterleast.exe'
+$oldLaunch = Start-Process -FilePath $oldExe -ArgumentList @(
+    '--smoke-launch-marker', ('"' + $launchMarker + '"')) -Wait -PassThru
+if ($oldLaunch.ExitCode -ne 0) { throw "Stale launch failed: $($oldLaunch.ExitCode)" }
+for ($i = 0; $i -lt 100 -and -not (Test-Path $launchMarker); $i++) {
+    Start-Sleep -Milliseconds 100
+}
+if (-not (Test-Path $launchMarker) -or
+    [System.IO.File]::ReadAllText($launchMarker, [System.Text.Encoding]::Unicode) -ne $id) {
+    throw 'Stale executable did not launch the current runtime through the launcher'
+}
+$shortcut = Join-Path $root 'MatterLeast test.lnk'
+$launcherPath = Join-Path $root 'MatterLeastLauncher.exe'
+& (Join-Path $build 'update-shell-identity-smoke.exe') $launcherPath $shortcut
+if ($LASTEXITCODE -ne 0) { throw "Shell identity regression: $LASTEXITCODE" }
+# Exercise the installer command as well, using only the synthetic link.
+$stamp = Start-Process -FilePath $launcherPath -ArgumentList @(
+    '--set-shortcut-app-id', ('"' + $shortcut + '"')) -Wait -PassThru
+if ($stamp.ExitCode -ne 0) { throw 'Launcher failed to stamp the installer shortcut' }
+
 Write-Host "Checking rollback after deliberately failed new-version startup..."
 Set-Content -Path (Join-Path $root 'current.version') -Value $oldId -NoNewline -Encoding utf8
 Copy-Item (Join-Path $build 'update-bad-stub.exe') (Join-Path $targetBin 'matterleast.exe') -Force

@@ -7,6 +7,8 @@ on:
       - '.github/workflows/windows-upgrade-smoke.yml'
       - 'tests/windows-upgrade-smoke/**'
       - 'sources/update/**'
+      - 'sources/main.cpp'
+      - 'cmake/MatterLeastPerUserNsis.cmake'
       - 'sources/options/MLOptions.*'
       - 'sources/crypto/RsaSha256Verifier.*'
       - 'dependencies.lock.json'
