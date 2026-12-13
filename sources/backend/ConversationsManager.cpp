@@ -408,33 +408,52 @@ void ConversationsManager::markCategoryRead(
         if (callback) callback(false);
         return;
     }
-    if (category->channelIds.isEmpty()) {
+    markChannelsRead(category->channelIds, std::move(callback));
+}
+
+void ConversationsManager::markChannelsRead(const QStringList& channelIds,
+                                            std::function<void(bool)> callback)
+{
+    if (!backend || !httpConnector || currentUserId().isEmpty()) {
+        if (callback) callback(false);
+        return;
+    }
+    if (channelIds.isEmpty()) {
         if (callback) callback(true);
         return;
     }
-
-    // Official API supports one request with all category members, including
-    // currently hidden/capped DMs: POST /channels/members/{user_id}/mark_read.
     QJsonArray payload;
-    for (const QString& id : category->channelIds) {
+    for (const auto& id : channelIds)
         payload.append(id);
-    }
     NetworkRequest request(backend->networkSession(), QStringLiteral("channels/members/")
                            + currentUserId() + QStringLiteral("/mark_read"));
     httpConnector->post(request, QByteArrayCreator(payload),
-        HttpResponseCallback([this, callback](QVariant status,
-                                             const QJsonDocument& doc) {
-        const bool success = status.toInt() == QNetworkReply::NoError
-            && doc.isObject();
+        HttpResponseCallback([guard = QPointer<ConversationsManager>(this),
+                              session = QPointer<Backend>(backend.data()), channelIds,
+                              callback = std::move(callback)](QVariant status,
+                                                              const QJsonDocument& doc) {
+        if (!guard || !session || guard->backend != session) {
+            if (callback) callback(false);
+            return;
+        }
+        bool success = status.toInt() == QNetworkReply::NoError && doc.isObject();
         if (success) {
             const QJsonObject viewedTimes = doc.object().value(
                 QStringLiteral("last_viewed_at_times")).toObject();
-            for (auto it = viewedTimes.constBegin(); it != viewedTimes.constEnd(); ++it) {
-                BackendChannel* channel =
-                    storage_.getChannelById(it.key());
-                if (channel) {
-                    applyServerChannelViewed(*channel,
-                        it.value().toVariant().toULongLong());
+            for (const auto& id : channelIds) {
+                const auto viewedAt = viewedTimes.value(id).toVariant().toULongLong();
+                if (!viewedAt) {
+                    success = false;
+                    continue;
+                }
+                if (auto* channel = guard->storage_.getChannelById(id)) {
+                    const auto tail = guard->usesRootUnreadCounts(*channel)
+                        ? channel->last_root_post_at : channel->last_post_at;
+                    // A delayed HTTP response must not consume newer posts.
+                    if (tail <= viewedAt)
+                        guard->applyServerChannelViewed(*channel, viewedAt);
+                    emit guard->explicitChannelReadAcknowledged(id, viewedAt);
+                    session->readReceipts().notifyDirect(id);
                 }
             }
         }
