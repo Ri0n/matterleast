@@ -18,7 +18,8 @@
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QStandardPaths>
-#include <QTableWidget>
+#include <QListWidget>
+#include "channel-tree-dialogs/DirectoryListWidgets.h"
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QUrl>
@@ -869,22 +870,21 @@ private slots:
         QVERIFY(channel->members.isEmpty());
         QPointer<UserSearchDialog> picker = UserSearchDialog::showChannelMemberPicker(backend, *channel);
         auto* edit = picker->findChild<QLineEdit*>("filterLineEdit");
-        auto* table = picker->findChild<QTableWidget*>("tableWidget");
+        auto* table = picker->findChild<QListWidget*>("listWidget");
         auto* add = picker->findChild<QPushButton*>("addSelectedMembersButton");
         QTest::keyClicks(edit, "person");
-        QTRY_COMPARE(table->rowCount(), 9);
-        QCOMPARE(table->columnCount(), 3);
-        QCOMPARE(table->item(3, 0)->text(), QStringLiteral("person03"));
-        QCOMPARE(table->item(3, 2)->text(), QStringLiteral("Already in channel"));
-        table->selectRow(3);
-        emit table->cellDoubleClicked(3, 0);
+        QTRY_COMPARE(table->count(), 9);
+        QCOMPARE(table->item(3)->text(), QStringLiteral("person03"));
+        QCOMPARE(table->item(3)->data(DirectoryMetaRole).toString(), QStringLiteral("Already in channel"));
+        table->setCurrentRow(3);
+        emit table->itemActivated(table->item(3));
         QVERIFY(!add->isEnabled());
         picker->accept();
         QVERIFY(server.additions.isEmpty());
         QVERIFY(picker);
-        table->selectRow(4);
+        table->setCurrentRow(4);
         QVERIFY(add->isEnabled());
-        QCOMPARE(table->item(4, 2)->text(), QStringLiteral("Not in channel"));
+        QCOMPARE(table->item(4)->data(DirectoryMetaRole).toString(), QStringLiteral("Not in channel"));
         picker->reject();
     }
 
@@ -900,10 +900,10 @@ private slots:
         QPointer<UserSearchDialog> picker = UserSearchDialog::showChannelMemberPicker(backend, *channel);
         QSignalSpy accepted(picker, &QDialog::accepted);
         auto* edit = picker->findChild<QLineEdit*>("filterLineEdit");
-        auto* table = picker->findChild<QTableWidget*>("tableWidget");
+        auto* table = picker->findChild<QListWidget*>("listWidget");
         auto* add = picker->findChild<QPushButton*>("addSelectedMembersButton");
         QTest::keyClicks(edit, "person");
-        QTRY_COMPARE(table->rowCount(), 9);
+        QTRY_COMPARE(table->count(), 9);
         QCOMPARE(server.search.value("team_id").toString(), QStringLiteral("team"));
         QCOMPARE(server.searches.size(), 2);
         bool searchedMembers = false;
@@ -915,8 +915,8 @@ private slots:
         QVERIFY(searchedMembers);
         QVERIFY(searchedNonMembers);
         for (int row = 0; row < 9; ++row) {
-            table->selectRow(row);
-            emit table->cellDoubleClicked(row, 0);
+            table->setCurrentRow(row);
+            emit table->itemActivated(table->item(row));
         }
         QVERIFY(add->isEnabled()); // Channels do not inherit the GM size limit.
         add->click();
@@ -926,12 +926,11 @@ private slots:
         QCOMPARE(accepted.size(), 0);
         QCOMPARE(channel->members.size(), 3);
         QCOMPARE(server.additions.size(), 4);
-        QCOMPARE(table->rowCount(), 9);
-        QCOMPARE(table->columnCount(), 3);
+        QCOMPARE(table->count(), 9);
         for (int row = 0; row < 9; ++row) {
-            QCOMPARE(table->item(row, 2)->text(), row < 3
+            QCOMPARE(table->item(row)->data(DirectoryMetaRole).toString(), row < 3
                 ? QStringLiteral("Already in channel") : QStringLiteral("Not in channel"));
-            QCOMPARE(bool(table->item(row, 0)->flags() & Qt::ItemIsSelectable), row >= 3);
+            QCOMPARE(bool(table->item(row)->flags() & Qt::ItemIsSelectable), row >= 3);
         }
         server.failUser.clear();
         add->click();
@@ -956,15 +955,15 @@ private slots:
         QPointer<UserSearchDialog> picker = UserSearchDialog::showConversationPicker(account);
         QVERIFY(picker);
         auto* edit = picker->findChild<QLineEdit*>("filterLineEdit");
-        auto* table = picker->findChild<QTableWidget*>("tableWidget");
+        auto* table = picker->findChild<QListWidget*>("listWidget");
         auto* create = picker->findChild<QPushButton*>("newConversationButton");
         QVERIFY(create);
         QVERIFY(!picker->findChild<QPushButton*>("addSelectedMembersButton"));
         QTest::keyClicks(edit, "person");
-        QTRY_COMPARE(table->rowCount(), 9);
+        QTRY_COMPARE(table->count(), 9);
         for (int row = 0; row < 8; ++row) {
-            table->selectRow(row);
-            emit table->cellDoubleClicked(row, 0);
+            table->setCurrentRow(row);
+            emit table->itemActivated(table->item(row));
         }
         QVERIFY(!create->isEnabled());
         QVERIFY(!create->toolTip().isEmpty());

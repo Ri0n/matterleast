@@ -271,8 +271,6 @@ void TeamChannelsListDialog::setupVirtualList(const FilterListDialogConfig& cfg)
     connect(createButton, &QPushButton::clicked,
             this, &TeamChannelsListDialog::openCreateChannelDialog);
 
-    ui->tableWidget->hide();
-    const int tableIndex = ui->verticalLayout->indexOf(ui->tableWidget);
 
     channelList = new DirectoryListWidget(
         [this](int index) { return createChannelRow(index); }, this);
@@ -280,15 +278,13 @@ void TeamChannelsListDialog::setupVirtualList(const FilterListDialogConfig& cfg)
     channelList->setMaterializationLimit(120);
     channelList->setRequestBlockSize(32);
     channelList->setPrefetchScreens(1);
-    ui->verticalLayout->insertWidget(std::max(0, tableIndex), channelList, 1);
+    setListView(channelList);
 
     connect(channelList, &LongListWidget::rangeRequested, this,
             [this](int first, int last, LongListWidget::RequestReason, quint64) {
         directory.requestRange(first, last);
     });
 
-    // FilterListDialog's legacy handler only knows about its hidden QTableWidget.
-    // Replace it with server-backed search so unloaded channels remain searchable.
     QObject::disconnect(ui->filterLineEdit, nullptr, this, nullptr);
     connect(ui->filterLineEdit, &QLineEdit::textEdited,
             &directory, &PublicChannelDirectory::setSearchText);

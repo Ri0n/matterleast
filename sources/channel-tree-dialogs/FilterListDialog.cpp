@@ -19,7 +19,8 @@
 
 #include "FilterListDialog.h"
 
-#include <QDebug>
+#include <QListWidget>
+#include "DirectoryListWidgets.h"
 #include <QMenu>
 #include "ui_FilterListDialog.h"
 
@@ -31,34 +32,6 @@ FilterListDialog::FilterListDialog (QWidget* parent)
 {
 	ui->setupUi(this);
 
-	connect (ui->tableWidget, &QWidget::customContextMenuRequested, [this] (const QPoint& pos) {
-
-		QTableWidgetItem* pointedItem = ui->tableWidget->itemAt (pos);
-
-		if (!pointedItem) {
-			qDebug() << "No pointed item at " << pos;
-			return;
-		}
-
-		//only the first item from the row contains a pointer to the item-specific data
-		QTableWidgetItem* pointedFirstItem = ui->tableWidget->item (pointedItem->row(), 0);
-
-		if (!pointedFirstItem) {
-			qDebug() << "No pointed name item at " << pos;
-			return;
-		}
-
-		// Create menu and insert some actions
-		QMenu menu;
-
-		addContextMenuActions (menu, pointedFirstItem->data (Qt::UserRole));
-
-		if (!menu.isEmpty()) {
-			// Handle global position
-			QPoint globalPos = ui->tableWidget->mapToGlobal (pos);
-			menu.exec (globalPos + QPoint (15, 35));
-		}
-	});
 
 	connect (ui->filterLineEdit, &QLineEdit::textEdited, this, &FilterListDialog::applyFilter);
 	setAttribute (Qt::WA_DeleteOnClose);
@@ -72,35 +45,54 @@ FilterListDialog::~FilterListDialog()
 void FilterListDialog::create (const FilterListDialogConfig& cfg)
 {
 	setWindowTitle (cfg.title);
-	ui->selectUserLabel->setText(QCoreApplication::translate("FilterListDialog", cfg.description.toStdString().c_str(), nullptr));
-	ui->filterUsersLabel->setText (cfg.filterLabelText);
+	ui->selectUserLabel->setTextFormat(Qt::PlainText);
+    ui->selectUserLabel->setText(cfg.description);
+    ui->selectUserLabel->setVisible(!cfg.description.isEmpty());
+	ui->filterUsersLabel->setText(cfg.filterLabelText);
+    ui->filterLineEdit->setClearButtonEnabled(true);
 
 	if (cfg.buttons != 0) {
 		ui->buttonBox->setStandardButtons (cfg.buttons);
 	}
 }
 
-void FilterListDialog::applyFilter (const QString& text)
+void FilterListDialog::setListView(QWidget* view)
 {
-    if (!clientSideFilteringEnabled) {
-        return;
-    }
-
-	uint32_t count = 0;
-
-	for (int row = 0; row < ui->tableWidget->rowCount(); ++row) {
-		QTableWidgetItem* item = ui->tableWidget->item (row, 0);
-
-		if (item->text ().contains(text, Qt::CaseInsensitive)) {
-			ui->tableWidget->showRow (row);
-			++count;
-		} else {
-			ui->tableWidget->hideRow (row);
-		}
-	}
-
-	setItemCountLabel (count);
+    ui->listLayout->addWidget(view);
 }
 
+QListWidget* FilterListDialog::itemList()
+{
+    if (list_) return list_;
+    list_ = new QListWidget(ui->listHost);
+    list_->setObjectName(QStringLiteral("listWidget"));
+    list_->setUniformItemSizes(true);
+    list_->setItemDelegate(new DirectoryItemDelegate(list_));
+    list_->setMouseTracking(true);
+    list_->setContextMenuPolicy(Qt::CustomContextMenu);
+    setListView(list_);
+    connect(list_, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
+        auto* item = list_->itemAt(pos);
+        if (!item) return;
+        QMenu menu(this);
+        addContextMenuActions(menu, item->data(Qt::UserRole));
+        if (!menu.isEmpty()) menu.exec(list_->viewport()->mapToGlobal(pos));
+    });
+    return list_;
+}
 
-} /* namespace Mattermost */
+void FilterListDialog::applyFilter(const QString& text)
+{
+    if (!clientSideFilteringEnabled || !list_) return;
+    uint32_t count = 0;
+    for (int row = 0; row < list_->count(); ++row) {
+        auto* item = list_->item(row);
+        const bool visible = item->text().contains(text, Qt::CaseInsensitive)
+            || item->data(DirectoryMetaRole).toString().contains(text, Qt::CaseInsensitive);
+        item->setHidden(!visible);
+        if (visible) ++count;
+    }
+    setItemCountLabel(count);
+}
+
+} // namespace Mattermost

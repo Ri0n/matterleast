@@ -2,7 +2,7 @@
 
 #include <QJsonObject>
 #include <QLineEdit>
-#include <QTableWidget>
+#include <QListWidget>
 #include <QtTest>
 
 #include "backend/Backend.h"
@@ -86,19 +86,19 @@ private slots:
         dialog.create(dialogConfig(), entries,
                       {QStringLiteral("Full Name"), QStringLiteral("Status")});
 
-        auto* table = dialog.findChild<QTableWidget*>(QStringLiteral("tableWidget"));
+        auto* table = dialog.findChild<QListWidget*>(QStringLiteral("listWidget"));
         QVERIFY(table);
-        QCOMPARE(table->rowCount(), 2);
+        QCOMPARE(table->count(), 2);
 
-        table->hideRow(0);
-        QVERIFY(table->isRowHidden(0));
+        table->item(0)->setHidden(true);
+        QVERIFY(table->item(0)->isHidden());
 
         dialog.create(dialogConfig(), entries,
                       {QStringLiteral("Full Name"), QStringLiteral("Status")});
 
-        QCOMPARE(table->rowCount(), 2);
-        QVERIFY(!table->isRowHidden(0));
-        QVERIFY(!table->isRowHidden(1));
+        QCOMPARE(table->count(), 2);
+        QVERIFY(!table->item(0)->isHidden());
+        QVERIFY(!table->item(1)->isHidden());
     }
 
     void participantMatchingDoesNotOpenSupersetGroup()
@@ -151,7 +151,7 @@ private slots:
         UserSearchDialog dialog(backend, dialogConfig(), options);
 
         auto* edit = dialog.findChild<QLineEdit*>(QStringLiteral("filterLineEdit"));
-        auto* table = dialog.findChild<QTableWidget*>(QStringLiteral("tableWidget"));
+        auto* table = dialog.findChild<QListWidget*>(QStringLiteral("listWidget"));
         QVERIFY(edit);
         QVERIFY(table);
 
@@ -160,10 +160,10 @@ private slots:
         QTest::keyClicks(edit, QStringLiteral("rion"));
 
         QCOMPARE(edit->text(), QStringLiteral("rion"));
-        QCOMPARE(table->rowCount(), 1);
-        QVERIFY(!table->isRowHidden(0));
-        QVERIFY(table->item(0, 0));
-        QCOMPARE(table->item(0, 0)->text(), QStringLiteral("Alice Example"));
+        QCOMPARE(table->count(), 1);
+        QVERIFY(!table->item(0)->isHidden());
+        QVERIFY(table->item(0));
+        QCOMPARE(table->item(0)->text(), QStringLiteral("Alice Example"));
     }
 };
 

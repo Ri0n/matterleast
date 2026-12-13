@@ -24,6 +24,7 @@
 #include "fwd.h"
 
 class QMenu;
+class QListWidget;
 
 namespace Ui {
 class FilterListDialog;
@@ -49,10 +50,12 @@ public:
 public:
     void create (const FilterListDialogConfig& cfg);
 private:
-    void applyFilter (const QString& filter);
     virtual void addContextMenuActions (QMenu& menu, const QVariant& selectedItemData) = 0;
     virtual void setItemCountLabel (uint32_t count) = 0;
 protected:
+    QListWidget* itemList();
+    void setListView(QWidget* view);
+    void applyFilter(const QString& filter);
     void setClientSideFilteringEnabled(bool enabled)
     {
         clientSideFilteringEnabled = enabled;
@@ -61,6 +64,7 @@ protected:
     Ui::FilterListDialog *ui;
 
 private:
+    QListWidget* list_ = nullptr;
     bool clientSideFilteringEnabled = true;
 };
 

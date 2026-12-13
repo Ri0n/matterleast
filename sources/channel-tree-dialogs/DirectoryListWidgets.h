@@ -2,6 +2,9 @@
 #pragma once
 
 #include <QAbstractButton>
+#include <QApplication>
+#include <QStyledItemDelegate>
+#include <QStyleOptionViewItem>
 #include <QFontMetrics>
 #include <QPainter>
 #include <QStyle>
@@ -11,6 +14,66 @@
 #include "widgets/LongListWidget.h"
 
 namespace Mattermost {
+
+// Bounded/cached directories use a model/view delegate instead of allocating
+// a QWidget per result. Keep the same visual hierarchy as sparse directories.
+inline constexpr int DirectoryMetaRole = Qt::UserRole + 20;
+inline constexpr int DirectoryStatusRole = Qt::UserRole + 21;
+
+class DirectoryItemDelegate final : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex&) const override
+    {
+        return QSize(0, qMax(54, option.fontMetrics.height() * 2 + 16));
+    }
+    void paint(QPainter* painter, const QStyleOptionViewItem& option,
+               const QModelIndex& index) const override
+    {
+        QStyleOptionViewItem styled(option);
+        initStyleOption(&styled, index);
+        const QString title = styled.text;
+        const QIcon icon = styled.icon;
+        styled.text.clear();
+        styled.icon = {};
+        const auto* style = styled.widget ? styled.widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &styled, painter, styled.widget);
+        painter->save();
+        painter->setFont(styled.font);
+        const bool selected = styled.state & QStyle::State_Selected;
+        const auto foreground = styled.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+        QRect area = styled.rect.adjusted(12, 6, -12, -6);
+        const int avatarSize = 36;
+        if (!icon.isNull()) {
+            icon.paint(painter, QRect(area.left(), area.center().y() - avatarSize / 2,
+                                       avatarSize, avatarSize));
+        }
+        area.adjust(avatarSize + 8, 0, 0, 0);
+        const QString status = index.data(DirectoryStatusRole).toString();
+        const int statusWidth = status.isEmpty() ? 0
+            : qMin(qMax(0, area.width() / 3), styled.fontMetrics.horizontalAdvance(status) + 6);
+        QRect titleArea = area.adjusted(0, 0, -statusWidth, 0);
+        painter->setPen(foreground);
+        painter->drawText(titleArea, Qt::AlignTop | Qt::AlignLeft,
+            styled.fontMetrics.elidedText(title, Qt::ElideRight, qMax(0, titleArea.width())));
+        QColor secondary = foreground;
+        secondary.setAlphaF(0.72);
+        painter->setPen(secondary);
+        if (statusWidth > 0) {
+            QRect statusArea = area.adjusted(area.width() - statusWidth + 4, 0, 0, 0);
+            painter->drawText(statusArea, Qt::AlignTop | Qt::AlignLeft,
+                styled.fontMetrics.elidedText(status, Qt::ElideRight, qMax(0, statusArea.width())));
+        }
+        painter->drawText(area.adjusted(0, styled.fontMetrics.height() + 3, 0, 0),
+            Qt::AlignTop | Qt::AlignLeft, styled.fontMetrics.elidedText(
+                index.data(DirectoryMetaRole).toString(), Qt::ElideRight, qMax(0, area.width())));
+        QColor separator = styled.palette.color(QPalette::Mid);
+        separator.setAlpha(70);
+        painter->fillRect(styled.rect.left(), styled.rect.bottom(), styled.rect.width(), 1, separator);
+        painter->restore();
+    }
+};
 
 // Only the viewport's materialized rows own QWidget controls.
 class DirectoryListWidget final : public LongListWidget

@@ -71,8 +71,6 @@ void ViewTeamMembersListDialog::refreshMembers()
 		}
 	}
 
-	dataToItemMap.clear();
-	ui->tableWidget->clearContents();
 	create (dialogCfg, entrySet, {"Full Name", "Status"});
 }
 

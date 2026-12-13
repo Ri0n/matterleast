@@ -197,7 +197,8 @@
 ## Unified directory dialogs
 
 - [x] Desktop: share virtual row factory and separator; channel members use two-line rows and keyboard-accessible role link; group browser uses a painted list, bottom filter and button box.
-- [ ] Convert conversation/user/team pickers, remove hidden legacy tables, consolidate remaining row geometry and test keyboard selection.
+- [x] Desktop: conversation/user/team pickers use shared painted two-line rows, keyboard activation and one semantic item per result. Sparse directories attach directly to a lazy view host; remove legacy table and column allocations.
+- [ ] Desktop: verify keyboard/selection behavior and render custom image emoji in lightweight directory rows.
 - [x] Quick: common IME-aware directory popup geometry, fixed bottom filters, two-line row actions, account-scoped avatar/presence and custom status rendering.
 - [ ] Quick: live status refresh for resident rows, compact footer/long translations, group editor and device acceptance.
 - [ ] Verify CI and visual acceptance (narrow windows, translations, light/dark, permission and pending states).

@@ -16,8 +16,8 @@
 #include <QLabel>
 #include <QPointer>
 #include <QPushButton>
-#include <QTableWidget>
-#include <QTableWidgetItem>
+#include <QListWidget>
+#include "DirectoryListWidgets.h"
 #include <QToolButton>
 
 #include "backend/Backend.h"
@@ -54,7 +54,7 @@ UserSearchDialog::UserSearchDialog(Backend& backend,
     , mode(mode)
 {
     // UserDiscovery owns filtering and asynchronous queries. The generic
-    // FilterListDialog filter only looks at column 0 (display name).
+    // FilterListDialog filter operates only on local list items.
     setClientSideFilteringEnabled(false);
     setProfileBackend(&backend, account);
     create(cfg, {}, {QStringLiteral("Full Name"), QStringLiteral("Status")});
@@ -101,7 +101,7 @@ UserSearchDialog* UserSearchDialog::showConversationPicker(Account& account, QWi
         "for a new one.");
     config.filterLabelText = tr("Filter or search people");
     // Conversation mode owns its action buttons; FilterListDialog must not
-    // replace them on every asynchronous table rebuild.
+    // replace them on every asynchronous list rebuild.
     config.buttons = QDialogButtonBox::NoButton;
     config.disabledItemTooltip = tr("This user cannot be selected");
 
@@ -184,9 +184,9 @@ void UserSearchDialog::setupConversationUi()
         connect(newConversationButton, &QPushButton::clicked,
                 this, &UserSearchDialog::createConversation);
     }
-    connect(ui->tableWidget, &QTableWidget::cellDoubleClicked,
-            this, [this](int row, int) { handleConversationDoubleClick(row); });
-    connect(ui->tableWidget, &QTableWidget::itemSelectionChanged,
+    connect(itemList(), &QListWidget::itemActivated,
+            this, [this](QListWidgetItem* item) { handleConversationDoubleClick(itemList()->row(item)); });
+    connect(itemList(), &QListWidget::itemSelectionChanged,
             this, &UserSearchDialog::updateConversationActions);
 
     rebuildParticipantChips();
@@ -230,9 +230,9 @@ void UserSearchDialog::accept()
 
     handledExistingConversation = false;
 
-    const auto selection = ui->tableWidget->selectedItems();
+    const auto selection = itemList()->selectedItems();
     if (!selection.isEmpty()) {
-        QTableWidgetItem* firstItem = ui->tableWidget->item(selection.first()->row(), 0);
+        QListWidgetItem* firstItem = selection.first();
         if (firstItem) {
             const QString channelId = firstItem->data(ExistingConversationRole).toString();
             if (!channelId.isEmpty()) {
@@ -261,7 +261,7 @@ void UserSearchDialog::showUsers()
     const QString selectedConversation =
         !preferredConversationId.isEmpty()
             ? preferredConversationId
-            : conversationIdForRow(ui->tableWidget->currentRow());
+            : conversationIdForRow(itemList()->currentRow());
 
     const auto projection = discovery.project(selectedParticipantIds, disabledUserIds);
     std::set<UserListEntry> entries;
@@ -272,8 +272,6 @@ void UserSearchDialog::showUsers()
             conversations.insert(candidate.user->id, candidate.conversationId);
     }
 
-    dataToItemMap.clear();
-    ui->tableWidget->clearContents();
     QStringList columns {tr("Full Name"), tr("Status")};
     if (mode == Mode::ChannelMembers) columns.append(tr("Channel membership"));
     create(cfg, entries, columns);
@@ -281,8 +279,8 @@ void UserSearchDialog::showUsers()
     // Give every person row an explicit participant identity. Existing DMs also
     // carry their channel id so the dynamic action area can distinguish "Open"
     // from "New conversation".
-    for (int row = 0; row < ui->tableWidget->rowCount(); ++row) {
-        QTableWidgetItem* item = ui->tableWidget->item(row, 0);
+    for (int row = 0; row < itemList()->count(); ++row) {
+        QListWidgetItem* item = itemList()->item(row);
         const BackendUser* user = item
             ? item->data(Qt::UserRole).value<BackendUser*>() : nullptr;
         if (!item || !user) {
@@ -291,15 +289,10 @@ void UserSearchDialog::showUsers()
 
         if (mode == Mode::ChannelMembers) {
             const bool member = disabledUserIds.contains(user->id);
-            auto* membership = new QTableWidgetItem(
-                member ? tr("Already in channel") : tr("Not in channel"));
-            ui->tableWidget->setItem(row, 2, membership);
+            item->setData(DirectoryMetaRole, member ? tr("Already in channel") : tr("Not in channel"));
             if (member) {
-                for (int column = 0; column < ui->tableWidget->columnCount(); ++column) {
-                    auto* cell = ui->tableWidget->item(row, column);
-                    cell->setFlags(cell->flags() & ~Qt::ItemIsSelectable);
-                    cell->setToolTip(tr("Already in channel"));
-                }
+                item->setFlags(item->flags() & ~Qt::ItemIsSelectable);
+                item->setToolTip(tr("Already in channel"));
             }
         }
         item->setData(ParticipantIdsRole, QStringList {user->id});
@@ -308,25 +301,19 @@ void UserSearchDialog::showUsers()
     }
 
     for (const auto& group : projection.groups) {
-        const int row = ui->tableWidget->rowCount();
-        ui->tableWidget->insertRow(row);
-
-        auto* nameItem = new QTableWidgetItem(
-            ChannelIcons::groupConversation(), group.displayName);
+        auto* nameItem = new QListWidgetItem(
+            ChannelIcons::groupConversation(), group.displayName, itemList());
         nameItem->setData(ExistingConversationRole, group.id);
-        nameItem->setData(ParticipantIdsRole,
-                          group.participants);
-        ui->tableWidget->setItem(row, 0, nameItem);
-        ui->tableWidget->setItem(
-            row, 1, new QTableWidgetItem(tr("Group conversation")));
+        nameItem->setData(ParticipantIdsRole, group.participants);
+        nameItem->setData(DirectoryMetaRole, tr("Group conversation"));
     }
 
-    setItemCountLabel(static_cast<uint32_t>(ui->tableWidget->rowCount()));
+    setItemCountLabel(static_cast<uint32_t>(itemList()->count()));
 
     if (!selectedConversation.isEmpty()) {
-        for (int row = 0; row < ui->tableWidget->rowCount(); ++row) {
+        for (int row = 0; row < itemList()->count(); ++row) {
             if (conversationIdForRow(row) == selectedConversation) {
-                ui->tableWidget->selectRow(row);
+                itemList()->setCurrentRow(row);
                 break;
             }
         }
@@ -337,19 +324,19 @@ void UserSearchDialog::showUsers()
 
 QString UserSearchDialog::conversationIdForRow(int row) const
 {
-    if (row < 0 || row >= ui->tableWidget->rowCount()) {
+    if (row < 0 || row >= itemList()->count()) {
         return {};
     }
-    QTableWidgetItem* item = ui->tableWidget->item(row, 0);
+    QListWidgetItem* item = itemList()->item(row);
     return item ? item->data(ExistingConversationRole).toString() : QString();
 }
 
 QStringList UserSearchDialog::participantIdsForRow(int row) const
 {
-    if (row < 0 || row >= ui->tableWidget->rowCount()) {
+    if (row < 0 || row >= itemList()->count()) {
         return {};
     }
-    QTableWidgetItem* item = ui->tableWidget->item(row, 0);
+    QListWidgetItem* item = itemList()->item(row);
     return item ? item->data(ParticipantIdsRole).toStringList() : QStringList();
 }
 
@@ -360,7 +347,7 @@ void UserSearchDialog::handleConversationDoubleClick(int row)
         return;
     }
 
-    QTableWidgetItem* item = ui->tableWidget->item(row, 0);
+    QListWidgetItem* item = itemList()->item(row);
     if (!item) {
         return;
     }
@@ -503,10 +490,10 @@ void UserSearchDialog::updateConversationActions()
         return;
     }
 
-    const int row = ui->tableWidget->currentRow();
+    const int row = itemList()->currentRow();
     const QString conversationId = conversationIdForRow(row);
     const QStringList rowParticipants = participantIdsForRow(row);
-    const auto* item = ui->tableWidget->item(row, 0);
+    const auto* item = itemList()->item(row);
     const auto* user = item ? item->data(Qt::UserRole).value<BackendUser*>() : nullptr;
     const auto actions = UserDiscovery::actions(selectedParticipantIds, conversationId,
         rowParticipants, user ? user->id : QString());
@@ -522,7 +509,7 @@ void UserSearchDialog::openSelectedConversation()
 {
     if (!discovery.active()) return;
     const QString channelId =
-        conversationIdForRow(ui->tableWidget->currentRow());
+        conversationIdForRow(itemList()->currentRow());
     if (channelId.isEmpty()) {
         return;
     }
@@ -540,8 +527,8 @@ void UserSearchDialog::createConversation()
     if (!selectedParticipantIds.isEmpty()) {
         userIds = selectedParticipantIds.values();
     } else {
-        QTableWidgetItem* item =
-            ui->tableWidget->item(ui->tableWidget->currentRow(), 0);
+        QListWidgetItem* item =
+            itemList()->currentItem();
         const BackendUser* user = item
             ? item->data(Qt::UserRole).value<BackendUser*>() : nullptr;
         if (user) {
@@ -562,7 +549,7 @@ void UserSearchDialog::setAddingMembers(bool adding)
 {
     addingMembers = adding;
     ui->filterLineEdit->setEnabled(!adding);
-    ui->tableWidget->setEnabled(!adding);
+    itemList()->setEnabled(!adding);
     participantHost->setEnabled(!adding);
     updateConversationActions();
 }

@@ -8,54 +8,15 @@
 #include <QSignalBlocker>
 #include <QPushButton>
 #include <QListWidget>
-#include <QStyledItemDelegate>
-#include <QPainter>
-#include <QApplication>
-#include <QStyle>
 #include <QVBoxLayout>
 
 #include "UserGroupEditorDialog.h"
+#include "DirectoryListWidgets.h"
+#include "channel-tree/ChannelIcons.h"
 #include "backend/Account.h"
 
 namespace Mattermost {
-namespace {
-class GroupRowDelegate final : public QStyledItemDelegate
-{
-public:
-    using QStyledItemDelegate::QStyledItemDelegate;
-    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex&) const override
-    {
-        return QSize(0, option.fontMetrics.height() * 2 + 16);
-    }
-    void paint(QPainter* painter, const QStyleOptionViewItem& option,
-               const QModelIndex& index) const override
-    {
-        QStyleOptionViewItem styled(option);
-        initStyleOption(&styled, index);
-        const QString title = styled.text;
-        styled.text.clear();
-        const auto* style = styled.widget ? styled.widget->style() : QApplication::style();
-        style->drawControl(QStyle::CE_ItemViewItem, &styled, painter, styled.widget);
-        painter->save();
-        const bool selected = styled.state & QStyle::State_Selected;
-        const auto foreground = styled.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
-        const QRect area = styled.rect.adjusted(12, 6, -12, -6);
-        painter->setPen(foreground);
-        painter->drawText(area, Qt::AlignTop | Qt::AlignLeft,
-                          styled.fontMetrics.elidedText(title, Qt::ElideRight, area.width()));
-        QColor secondary = foreground;
-        secondary.setAlphaF(0.72);
-        painter->setPen(secondary);
-        painter->drawText(area.adjusted(0, styled.fontMetrics.height() + 3, 0, 0),
-            Qt::AlignTop | Qt::AlignLeft, styled.fontMetrics.elidedText(
-                index.data(Qt::UserRole + 2).toString(), Qt::ElideRight, area.width()));
-        QColor separator = styled.palette.color(QPalette::Mid);
-        separator.setAlpha(70);
-        painter->fillRect(styled.rect.left(), styled.rect.bottom(), styled.rect.width(), 1, separator);
-        painter->restore();
-    }
-};
-} // namespace
+
 
 UserGroupsDialog::UserGroupsDialog(Account& account, QWidget* parent)
     : QDialog(parent)
@@ -72,7 +33,7 @@ UserGroupsDialog::UserGroupsDialog(Account& account, QWidget* parent)
     layout->addWidget(statusLabel);
 
     list = new QListWidget(this);
-    list->setItemDelegate(new GroupRowDelegate(list));
+    list->setItemDelegate(new DirectoryItemDelegate(list));
     list->setUniformItemSizes(true);
     list->setMouseTracking(true);
     list->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -118,12 +79,12 @@ void UserGroupsDialog::refresh()
         QString label = row.value("label").toString();
         if (row.value("archived").toBool())
             label += tr(" (archived)");
-        auto* item = new QListWidgetItem(label, list);
+        auto* item = new QListWidgetItem(ChannelIcons::groupConversation(), label, list);
         item->setData(Qt::UserRole, id);
         item->setData(Qt::UserRole + 1, row.value("editable"));
         if (!row.value("editable").toBool())
             item->setToolTip(tr("Read-only group"));
-        item->setData(Qt::UserRole + 2, QStringLiteral("@") + row.value("name").toString()
+        item->setData(DirectoryMetaRole, QStringLiteral("@") + row.value("name").toString()
             + QStringLiteral(" · ") + tr("%1 members").arg(row.value("count").toInt()));
         if (id == selectedId)
             selectedRow = i;

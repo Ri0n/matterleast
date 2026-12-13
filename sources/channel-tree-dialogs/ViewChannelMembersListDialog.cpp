@@ -332,8 +332,6 @@ void ViewChannelMembersListDialog::setupVirtualList()
     connect(addMembersButton, &QPushButton::clicked,
             this, &ViewChannelMembersListDialog::addMembers);
 
-    ui->tableWidget->hide();
-    const int tableIndex = ui->verticalLayout->indexOf(ui->tableWidget);
 
     memberList = new DirectoryListWidget(
         [this](int index) { return createMemberRow(index); }, this);
@@ -341,7 +339,7 @@ void ViewChannelMembersListDialog::setupVirtualList()
     memberList->setMaterializationLimit(120);
     memberList->setRequestBlockSize(24);
     memberList->setPrefetchScreens(1);
-    ui->verticalLayout->insertWidget(std::max(0, tableIndex), memberList, 1);
+    setListView(memberList);
 
     connect(memberList, &LongListWidget::rangeRequested, this,
             [this](int first,
