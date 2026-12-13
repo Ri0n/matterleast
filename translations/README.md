@@ -55,3 +55,14 @@ The initial Russian catalog is fully translated (1961 messages, including 13
 plural messages with three Russian forms each). Qt Linguist review in the
 running UI is still needed. The read-only translations CI compiles the catalogs
 with lrelease; it does not modify source files or publish translations.
+
+## Contextual translation review
+
+Translate each Qt context independently. In Russian, sidebar mute is
+«Заглушённые» / «Заглушить разговор», not an audio state; call mute refers to
+microphone state. Navigation Forward is «Вперёд», message Forward is
+«Переслать». Media Remote means «На сервере», not deleted media. Prefer explicit
+`QCoreApplication::translate` for settings choices: nesting
+`QT_TRANSLATE_NOOP` in a helper call may hide entries from lupdate. Verify both
+catalog coverage and the actual localized UI; a finished TS is not proof of
+semantic correctness.

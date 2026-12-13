@@ -260,6 +260,7 @@ void NavigationUiController::setupSidebarHeader()
     forwardButton->setAutoRaise(true);
     forwardButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
     forwardButton->setIcon(window.style()->standardIcon(QStyle::SP_ArrowForward));
+    //: History navigation, not forwarding a message.
     forwardButton->setToolTip(tr("Forward"));
     forwardButton->setAccessibleName(tr("Forward"));
 

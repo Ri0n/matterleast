@@ -206,8 +206,6 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
         if (_profileBackend) _profileBackend->retryWebSocketConnectionNow();
     });
     ui->searchButton->setEnabled(false);
-    if (auto* action = mainMenu->findChild<QAction*>(QStringLiteral("sidebarLogoutAction")))
-        action->setEnabled(false);
     if (auto* action = mainMenu->findChild<QAction*>(QStringLiteral("sidebarUserGroupsAction")))
         action->setEnabled(false);
 
@@ -447,8 +445,6 @@ void MainWindow::selectPresentationBackend(Backend* source)
     _backend = source;
     if (_profileBackend != source) setProfileBackend(source);
     ui->searchButton->setEnabled(source);
-    if (auto* action = mainMenu->findChild<QAction*>(QStringLiteral("sidebarLogoutAction")))
-        action->setEnabled(source);
     if (auto* action = mainMenu->findChild<QAction*>(QStringLiteral("sidebarUserGroupsAction")))
         action->setEnabled(source);
 }
@@ -1191,28 +1187,6 @@ void MainWindow::createMenu()
         IconUtils::refreshMenuActionIcons(*mainMenu);
     });
 
-    QMenu* fileMenu = mainMenu->addMenu("File");
-    fileMenu->setObjectName(QStringLiteral("sidebarFileMenu"));
-    IconUtils::setMenuActionIcon(*fileMenu->menuAction(),
-                                 QStringLiteral(":/icons/menu-folder"));
-    QAction* quitAction = fileMenu->addAction(tr("Quit"), qApp, &QApplication::quit);
-    quitAction->setObjectName(QStringLiteral("sidebarQuitAction"));
-    IconUtils::setMenuActionIcon(*quitAction,
-                                 QStringLiteral(":/icons/menu-power"));
-    quitAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+Q")));
-    quitAction->setShortcutContext(Qt::ApplicationShortcut);
-    quitAction->setMenuRole(QAction::QuitRole);
-    addAction(quitAction);
-    QAction* logoutAction = fileMenu->addAction("Logout", this, [this] {
-        // The application must destroy all chat/post widgets while their
-        // Backend::Storage objects are still alive. Never reset the backend
-        // from a callback that retains this MainWindow.
-        if (backendOrNull()) emit logoutRequested();
-    });
-    logoutAction->setObjectName(QStringLiteral("sidebarLogoutAction"));
-    IconUtils::setMenuActionIcon(*logoutAction,
-                                 QStringLiteral(":/icons/menu-logout"));
-
     QAction* groupsAction = mainMenu->addAction(tr("User groups…"), [this] {
         auto* session = backendOrNull();
         auto* account = session ? navigationAccountForBackend(*session) : nullptr;
@@ -1224,7 +1198,7 @@ void MainWindow::createMenu()
     IconUtils::setMenuActionIcon(*groupsAction,
                                  QStringLiteral(":/icons/members"));
 
-    QAction* settingsAction = mainMenu->addAction("Settings", [this] {
+    QAction* settingsAction = mainMenu->addAction(tr("Settings"), [this] {
 		auto* settingsWindow = new SettingsWindow(this);
 		settingsWindow->setAttribute(Qt::WA_DeleteOnClose);
 		connect(settingsWindow, &QDialog::accepted, settingsWindow,
@@ -1235,7 +1209,7 @@ void MainWindow::createMenu()
     IconUtils::setMenuActionIcon(*settingsAction,
                                  QStringLiteral(":/icons/menu-settings"));
 
-    QMenu* helpMenu = mainMenu->addMenu("Help");
+    QMenu* helpMenu = mainMenu->addMenu(tr("Help"));
     helpMenu->setObjectName(QStringLiteral("sidebarHelpMenu"));
     IconUtils::setMenuActionIcon(*helpMenu->menuAction(),
                                  QStringLiteral(":/icons/menu-help"));
@@ -1387,9 +1361,9 @@ void MainWindow::createMenu()
                 [refresh](const QVariant&) { refresh(); });
     }
 #endif
-    QAction* aboutMatterLeastAction = helpMenu->addAction("About MatterLeast", [this] {
+    QAction* aboutMatterLeastAction = helpMenu->addAction(tr("About MatterLeast"), [this] {
 		auto* msgBox = new QMessageBox(QMessageBox::Information,
-		                               "About MatterLeast", infoText());
+		                               tr("About MatterLeast"), infoText());
 		msgBox->setIconPixmap(windowIcon().pixmap(QSize(64, 64)));
 		msgBox->setTextFormat(Qt::RichText);
 		msgBox->setStandardButtons(QMessageBox::Ok);
@@ -1401,12 +1375,22 @@ void MainWindow::createMenu()
     IconUtils::setMenuActionIcon(*aboutMatterLeastAction,
                                  QStringLiteral(":/icons/menu-info"));
 
-    QAction* aboutQtAction = helpMenu->addAction("About QT", [this] {
-        QMessageBox::aboutQt(this, "About QT");
+    QAction* aboutQtAction = helpMenu->addAction(tr("About Qt"), [this] {
+        QMessageBox::aboutQt(this, tr("About Qt"));
     });
     aboutQtAction->setObjectName(QStringLiteral("sidebarAboutQtAction"));
     IconUtils::setMenuActionIcon(*aboutQtAction,
                                  QStringLiteral(":/icons/menu-info"));
+
+    mainMenu->addSeparator();
+    QAction* quitAction = mainMenu->addAction(tr("Quit"), qApp, &QApplication::quit);
+    quitAction->setObjectName(QStringLiteral("sidebarQuitAction"));
+    IconUtils::setMenuActionIcon(*quitAction,
+                                 QStringLiteral(":/icons/menu-power"));
+    quitAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+Q")));
+    quitAction->setShortcutContext(Qt::ApplicationShortcut);
+    quitAction->setMenuRole(QAction::QuitRole);
+    addAction(quitAction);
 
     ui->toolButton->setMenu(mainMenu);
 }

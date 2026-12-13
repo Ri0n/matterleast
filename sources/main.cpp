@@ -370,9 +370,6 @@ void MattermostApplication::ensureMainWindow()
             [this](const QString& id) { runtime.accounts().disconnectAccount(id); });
     connect(mainWindow.get(), &MainWindow::addServerRequested, this,
             [this] { openLoginWindow(); });
-    connect(mainWindow.get(), &MainWindow::logoutRequested, this, [this] {
-        if (auto* source = mainWindow->backendOrNull()) runtime.accounts().requestLogout(*source);
-    });
     trayWindow.setWindow(mainWindow.get());
 }
 

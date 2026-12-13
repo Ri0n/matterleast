@@ -34,9 +34,13 @@ shortcuts. They are created in `setupTabShortcuts()` once the tab bar exists.
 
 ## Exit shortcut
 
-`Ctrl+Shift+Q` is a File > Quit menu item with `Qt::ApplicationShortcut` and
+`Ctrl+Shift+Q` is the final Quit action in the sidebar menu (after a separator),
+with `Qt::ApplicationShortcut` and
 `QAction::QuitRole`. It calls `qApp->quit()`, the same path as the tray Quit
 action, so `QApplication::aboutToQuit` saves the main-window and navigation
 session state and the tray "hide on close" behavior is not triggered.
 
 On Unix desktops, SIGINT (terminal Ctrl+C) and SIGTERM enter the same normal Qt quit path via a nonblocking self-pipe and QSocketNotifier. The POSIX handler writes a byte only; `aboutToQuit` and the existing destructor save navigation sessions in the GUI thread. A second signal of the same kind can force termination if shutdown is stuck. SIGKILL and crashes cannot guarantee a final checkpoint.
+
+Account disconnection belongs to the Servers tab; the sidebar menu does not
+contain a global or implicitly selected-account Logout action.

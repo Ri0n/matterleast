@@ -116,7 +116,6 @@ public:
 	void dragMoveEvent(QDragMoveEvent* event) override;
 
 signals:
-    void logoutRequested();
     void serverOpenRequested(const QString& accountId);
     void viewOpenRequested(const QString& viewId, const QString& accountId);
     void addServerRequested();

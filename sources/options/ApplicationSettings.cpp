@@ -114,21 +114,21 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         1, 86400, QT_TRANSLATE_NOOP("ApplicationSettings", " s"), {{"objectName", "fallbackActivitySeconds"}, {"description", QCoreApplication::translate("ApplicationSettings", "Only activity and membership counters are refreshed, without downloading message history.")}});
 
     section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), "");
-    const QVariantMap nativeChoice{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Native"))},
+    const QVariantMap nativeChoice{{"title", QCoreApplication::translate("ApplicationSettings", "Native")},
                                    {"value", QStringLiteral("default")}};
     const QVariantList manualSchemes{
-            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Light"))}, {"value", QStringLiteral("light")}},
-            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Dark"))}, {"value", QStringLiteral("dark")}},
-            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Nordic"))}, {"value", QStringLiteral("nordic")}},
-            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Forest"))}, {"value", QStringLiteral("forest")}},
-            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Twilight"))}, {"value", QStringLiteral("twilight")}},
-            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Lagoon"))}, {"value", QStringLiteral("lagoon")}},
-            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Sandstone"))}, {"value", QStringLiteral("sandstone")}},
-            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Lavender"))}, {"value", QStringLiteral("lavender")}}
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Light")}, {"value", QStringLiteral("light")}},
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Dark")}, {"value", QStringLiteral("dark")}},
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Nordic")}, {"value", QStringLiteral("nordic")}},
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Forest")}, {"value", QStringLiteral("forest")}},
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Twilight")}, {"value", QStringLiteral("twilight")}},
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Lagoon")}, {"value", QStringLiteral("lagoon")}},
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Sandstone")}, {"value", QStringLiteral("sandstone")}},
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Lavender")}, {"value", QStringLiteral("lavender")}}
     };
     QVariantList schemes{QVariantMap{{"title", features.desktop
-        ? tr(QT_TRANSLATE_NOOP("ApplicationSettings", "System"))
-        : tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Default (dark)"))},
+        ? QCoreApplication::translate("ApplicationSettings", "System")
+        : QCoreApplication::translate("ApplicationSettings", "Default (dark)")},
         {"value", QStringLiteral("default")}}};
     schemes += manualSchemes;
     add(APPEARANCE_SCHEME, QT_TRANSLATE_NOOP("ApplicationSettings", "Color scheme"), "choice",
@@ -158,8 +158,8 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
             QString::fromLatin1(CHAT_THEME_DEFAULT),
             {{"objectName", "chatTheme"}, {"preview", true},
              {"choices", QVariantList{
-                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Modern"))}, {"value", QStringLiteral("modern")}},
-                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Bubble"))}, {"value", QStringLiteral("bubble")}}}}});
+                QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Modern")}, {"value", QStringLiteral("modern")}},
+                QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Bubble")}, {"value", QStringLiteral("bubble")}}}}});
         integer(CHAT_BUBBLE_COLUMNS, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum bubble width"),
             CHAT_BUBBLE_COLUMNS_DEFAULT, CHAT_BUBBLE_COLUMNS_MIN, CHAT_BUBBLE_COLUMNS_MAX,
             QT_TRANSLATE_NOOP("ApplicationSettings", " characters"),
@@ -202,9 +202,9 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
     add(EMOJI_DEFAULT_GENDER, QT_TRANSLATE_NOOP("ApplicationSettings", "Default gender"), "choice",
         EMOJI_DEFAULT_GENDER_DEFAULT,
         {{"choices", QVariantList{
-            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "No preference"))}, {"value", int(EmojiGender::none)}},
-            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Male"))}, {"value", int(EmojiGender::male)}},
-            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Female"))}, {"value", int(EmojiGender::female)}}}}});
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "No preference")}, {"value", int(EmojiGender::none)}},
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Male")}, {"value", int(EmojiGender::male)}},
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Female")}, {"value", int(EmojiGender::female)}}}}});
     section("cache", QT_TRANSLATE_NOOP("ApplicationSettings", "Cache"), QT_TRANSLATE_NOOP("ApplicationSettings", "Attachment files"));
     integer(CACHE_SIZE_MB, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum disk cache"), CACHE_SIZE_MB_DEFAULT, 16, 102400, QT_TRANSLATE_NOOP("ApplicationSettings", " MB"));
     section("cache", QT_TRANSLATE_NOOP("ApplicationSettings", "Cache"), QT_TRANSLATE_NOOP("ApplicationSettings", "Post cache on disk"));

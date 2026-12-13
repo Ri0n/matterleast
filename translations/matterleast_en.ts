@@ -469,6 +469,86 @@
         <source>Sweep interval</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="117"/>
+        <source>Native</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="120"/>
+        <source>Light</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="121"/>
+        <source>Dark</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="122"/>
+        <source>Nordic</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="123"/>
+        <source>Forest</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="124"/>
+        <source>Twilight</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="125"/>
+        <source>Lagoon</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="126"/>
+        <source>Sandstone</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="127"/>
+        <source>Lavender</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="130"/>
+        <source>System</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="131"/>
+        <source>Default (dark)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="161"/>
+        <source>Modern</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="162"/>
+        <source>Bubble</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="205"/>
+        <source>No preference</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="206"/>
+        <source>Male</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="207"/>
+        <source>Female</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>AttachedBinaryFile</name>
@@ -4262,116 +4342,116 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="472"/>
+        <location filename="../sources/mainwindow.cpp" line="468"/>
         <source>Account settings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="561"/>
+        <location filename="../sources/mainwindow.cpp" line="557"/>
         <source>Servers and views</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="562"/>
+        <location filename="../sources/mainwindow.cpp" line="558"/>
         <source>Edit server settings and workspace layout</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="659"/>
-        <location filename="../sources/mainwindow.cpp" line="660"/>
-        <location filename="../sources/mainwindow.cpp" line="1481"/>
+        <location filename="../sources/mainwindow.cpp" line="655"/>
+        <location filename="../sources/mainwindow.cpp" line="656"/>
+        <location filename="../sources/mainwindow.cpp" line="1465"/>
         <source>Show unread only</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="682"/>
+        <location filename="../sources/mainwindow.cpp" line="678"/>
         <source>Following</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="685"/>
+        <location filename="../sources/mainwindow.cpp" line="681"/>
         <source>Direct messages, mentions and followed threads (including read conversations)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="686"/>
-        <location filename="../sources/mainwindow.cpp" line="771"/>
+        <location filename="../sources/mainwindow.cpp" line="682"/>
+        <location filename="../sources/mainwindow.cpp" line="767"/>
         <source>Channels</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="689"/>
+        <location filename="../sources/mainwindow.cpp" line="685"/>
         <source>Unread public and private channels</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="690"/>
+        <location filename="../sources/mainwindow.cpp" line="686"/>
         <source>Muted</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="692"/>
+        <location filename="../sources/mainwindow.cpp" line="688"/>
         <source>Include muted channels</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="699"/>
-        <location filename="../sources/mainwindow.cpp" line="700"/>
-        <location filename="../sources/mainwindow.cpp" line="725"/>
-        <location filename="../sources/mainwindow.cpp" line="737"/>
+        <location filename="../sources/mainwindow.cpp" line="695"/>
+        <location filename="../sources/mainwindow.cpp" line="696"/>
+        <location filename="../sources/mainwindow.cpp" line="721"/>
+        <location filename="../sources/mainwindow.cpp" line="733"/>
         <source>Mark all as read</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="726"/>
+        <location filename="../sources/mainwindow.cpp" line="722"/>
         <source>Mark all unread entries in Activity for this View as read?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="738"/>
+        <location filename="../sources/mainwindow.cpp" line="734"/>
         <source>Some Activity entries could not be marked as read.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="772"/>
-        <location filename="../sources/mainwindow.cpp" line="929"/>
-        <location filename="../sources/mainwindow.cpp" line="930"/>
+        <location filename="../sources/mainwindow.cpp" line="768"/>
+        <location filename="../sources/mainwindow.cpp" line="925"/>
+        <location filename="../sources/mainwindow.cpp" line="926"/>
         <source>Activity</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="774"/>
-        <location filename="../sources/mainwindow.cpp" line="932"/>
+        <location filename="../sources/mainwindow.cpp" line="770"/>
+        <location filename="../sources/mainwindow.cpp" line="928"/>
         <source>Priority activity, unread conversations and recent read conversations</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="788"/>
+        <location filename="../sources/mainwindow.cpp" line="784"/>
         <source>Filter channels or contacts…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="789"/>
+        <location filename="../sources/mainwindow.cpp" line="785"/>
         <source>Filter channels or contacts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="933"/>
+        <location filename="../sources/mainwindow.cpp" line="929"/>
         <source>%1 unread conversation(s) or thread(s)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1055"/>
+        <location filename="../sources/mainwindow.cpp" line="1051"/>
         <source>Start conversation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1056"/>
+        <location filename="../sources/mainwindow.cpp" line="1052"/>
         <source>Browse public channels</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1198"/>
+        <location filename="../sources/mainwindow.cpp" line="1386"/>
         <source>Quit</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4381,100 +4461,122 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1244"/>
-        <location filename="../sources/mainwindow.cpp" line="1284"/>
+        <location filename="../sources/mainwindow.cpp" line="1218"/>
+        <location filename="../sources/mainwindow.cpp" line="1258"/>
         <source>Update and restart</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1255"/>
+        <location filename="../sources/mainwindow.cpp" line="1229"/>
         <source>MatterLeast updates</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1282"/>
+        <location filename="../sources/mainwindow.cpp" line="1256"/>
         <source>Check now</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1287"/>
+        <location filename="../sources/mainwindow.cpp" line="1261"/>
         <source>Close</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1304"/>
+        <location filename="../sources/mainwindow.cpp" line="1278"/>
         <source>Installed: %1%2
 Channel: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1311"/>
+        <location filename="../sources/mainwindow.cpp" line="1285"/>
         <source>Manifest: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1317"/>
+        <location filename="../sources/mainwindow.cpp" line="1291"/>
         <source>Updates are unavailable for this installation.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1320"/>
+        <location filename="../sources/mainwindow.cpp" line="1294"/>
         <source>Not checking for updates.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1323"/>
+        <location filename="../sources/mainwindow.cpp" line="1297"/>
         <source>Checking for updates...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1326"/>
+        <location filename="../sources/mainwindow.cpp" line="1300"/>
         <source>Downloading update %1...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1329"/>
+        <location filename="../sources/mainwindow.cpp" line="1303"/>
         <source>Verifying and preparing %1...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1332"/>
+        <location filename="../sources/mainwindow.cpp" line="1306"/>
         <source>Version %1 is ready to install.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1335"/>
+        <location filename="../sources/mainwindow.cpp" line="1309"/>
         <source>The previous update operation failed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1342"/>
+        <location filename="../sources/mainwindow.cpp" line="1316"/>
         <source>Last checked: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1344"/>
+        <location filename="../sources/mainwindow.cpp" line="1318"/>
         <source>Last checked: never</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1347"/>
+        <location filename="../sources/mainwindow.cpp" line="1321"/>
         <source>No previous check result.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1355"/>
+        <location filename="../sources/mainwindow.cpp" line="1329"/>
         <source>%p% (%1 / %2 MB)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1368"/>
+        <location filename="../sources/mainwindow.cpp" line="1342"/>
         <source>Check for updates</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="1480"/>
+        <location filename="../sources/mainwindow.cpp" line="1464"/>
         <source>Show all channels</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/mainwindow.cpp" line="1201"/>
+        <source>Settings</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/mainwindow.cpp" line="1212"/>
+        <source>Help</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/mainwindow.cpp" line="1364"/>
+        <location filename="../sources/mainwindow.cpp" line="1366"/>
+        <source>About MatterLeast</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/mainwindow.cpp" line="1378"/>
+        <location filename="../sources/mainwindow.cpp" line="1379"/>
+        <source>About Qt</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -4541,22 +4643,22 @@ Channel: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/main.cpp" line="398"/>
+        <location filename="../sources/main.cpp" line="395"/>
         <source>connecting</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/main.cpp" line="400"/>
+        <location filename="../sources/main.cpp" line="397"/>
         <source>sign-in required</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/main.cpp" line="400"/>
+        <location filename="../sources/main.cpp" line="397"/>
         <source>offline</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/main.cpp" line="409"/>
+        <location filename="../sources/main.cpp" line="406"/>
         <source>Add server…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5464,44 +5566,45 @@ Channel: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/navigation/NavigationUiController.cpp" line="263"/>
         <location filename="../sources/navigation/NavigationUiController.cpp" line="264"/>
+        <location filename="../sources/navigation/NavigationUiController.cpp" line="265"/>
         <source>Forward</source>
+        <extracomment>History navigation, not forwarding a message.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/navigation/NavigationUiController.cpp" line="766"/>
+        <location filename="../sources/navigation/NavigationUiController.cpp" line="767"/>
         <source>%1 · Thread</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/navigation/NavigationUiController.cpp" line="1887"/>
+        <location filename="../sources/navigation/NavigationUiController.cpp" line="1888"/>
         <source>Unpin tab</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/navigation/NavigationUiController.cpp" line="1887"/>
+        <location filename="../sources/navigation/NavigationUiController.cpp" line="1888"/>
         <source>Pin tab</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/navigation/NavigationUiController.cpp" line="1975"/>
+        <location filename="../sources/navigation/NavigationUiController.cpp" line="1976"/>
         <source>Close thread</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/navigation/NavigationUiController.cpp" line="2037"/>
-        <location filename="../sources/navigation/NavigationUiController.cpp" line="2044"/>
+        <location filename="../sources/navigation/NavigationUiController.cpp" line="2038"/>
+        <location filename="../sources/navigation/NavigationUiController.cpp" line="2045"/>
         <source>Attach thread</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/navigation/NavigationUiController.cpp" line="2037"/>
+        <location filename="../sources/navigation/NavigationUiController.cpp" line="2038"/>
         <source>Detach thread</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/navigation/NavigationUiController.cpp" line="2045"/>
+        <location filename="../sources/navigation/NavigationUiController.cpp" line="2046"/>
         <source>Open thread in new tab</source>
         <translation type="unfinished"></translation>
     </message>
