@@ -157,6 +157,8 @@ Page {
                 }
             }
             Flickable {
+                maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+                flickDeceleration: MobileTheme.flickDeceleration
                 id: scroll
                 Layout.fillWidth: true
                 Layout.fillHeight: true

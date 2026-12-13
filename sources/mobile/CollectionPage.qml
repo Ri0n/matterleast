@@ -124,6 +124,8 @@ Item {
             onClicked: page.collection.openScheduled()
         }
         ListView {
+            maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+            flickDeceleration: MobileTheme.flickDeceleration
             id: results
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -261,6 +263,8 @@ Item {
             Layout.preferredHeight: 24
         }
         ListView {
+            maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+            flickDeceleration: MobileTheme.flickDeceleration
             id: scheduledList
             Layout.fillWidth: true
             Layout.fillHeight: true

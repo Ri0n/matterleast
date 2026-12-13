@@ -76,6 +76,8 @@ Popup {
             }
         }
         ListView {
+            maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+            flickDeceleration: MobileTheme.flickDeceleration
             id: sectionList
             objectName: "settingsSectionList"
             visible: !popup.currentPage.length
@@ -121,6 +123,8 @@ Popup {
             }
         }
         Flickable {
+            maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+            flickDeceleration: MobileTheme.flickDeceleration
             id: settingsScroll
             objectName: "settingsBodyScroll"
             visible: !!popup.currentPage.length

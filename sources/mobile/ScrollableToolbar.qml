@@ -3,6 +3,8 @@
 import QtQuick
 
 Flickable {
+    maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+    flickDeceleration: MobileTheme.flickDeceleration
     id: strip
     default property alias actions: row.data
     property alias spacing: row.spacing

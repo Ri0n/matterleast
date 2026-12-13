@@ -7,6 +7,8 @@ import QtQuick.Controls.Basic
 // Domain-specific pagination, read acknowledgements and navigation belong
 // to the caller, not the generic viewport.
 Flickable {
+    maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+    flickDeceleration: MobileTheme.flickDeceleration
     id: viewport
     required property var listModel
     required property Component rowDelegate

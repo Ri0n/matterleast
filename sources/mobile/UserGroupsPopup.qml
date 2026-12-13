@@ -83,6 +83,8 @@ DirectoryPopupBase {
                 }
             }
             ListView {
+                maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+                flickDeceleration: MobileTheme.flickDeceleration
                 id: groupList
                 objectName: "groupsViewport"
                 Layout.fillWidth: true
@@ -184,6 +186,8 @@ DirectoryPopupBase {
                 font.bold: true
             }
             ListView {
+                maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+                flickDeceleration: MobileTheme.flickDeceleration
                 id: memberList
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -229,6 +233,8 @@ DirectoryPopupBase {
                 ScrollBar.vertical: ScrollBar {}
             }
             ListView {
+                maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+                flickDeceleration: MobileTheme.flickDeceleration
                 id: candidateList
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(180, contentHeight)

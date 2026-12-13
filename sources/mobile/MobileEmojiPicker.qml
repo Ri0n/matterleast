@@ -56,6 +56,8 @@ ColumnLayout {
         onTriggered: if (picker.active) picker.controller.requestEmojiCatalog(search.text, category.currentIndex)
     }
     GridView {
+        maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+        flickDeceleration: MobileTheme.flickDeceleration
         id: grid
         Layout.fillWidth: true
         Layout.preferredHeight: 240

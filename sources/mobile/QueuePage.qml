@@ -69,8 +69,8 @@ ColumnLayout {
         id: queueView
         objectName: "mobileQueueList"
         // Match the conversation tree's touch scrolling.
-        maximumFlickVelocity: 6000
-        flickDeceleration: 1500
+        maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+        flickDeceleration: MobileTheme.flickDeceleration
         flickableDirection: Flickable.VerticalFlick
         Layout.fillWidth: true
         Layout.fillHeight: true

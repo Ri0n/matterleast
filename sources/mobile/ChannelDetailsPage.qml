@@ -302,6 +302,8 @@ Page {
                 }
             }
             Flickable {
+                maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+                flickDeceleration: MobileTheme.flickDeceleration
                 id: scroll
                 objectName: "channelPropertiesScroll"
                 Layout.fillWidth: true

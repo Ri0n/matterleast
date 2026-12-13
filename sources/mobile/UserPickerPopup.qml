@@ -55,7 +55,7 @@ DirectoryPopupBase {
                 popup.controller.openConversationPicker(popup.accounts[index].id)
             }
         }
-        ScrollView {
+        MobileScrollView {
             Layout.fillWidth: true
             Layout.preferredHeight: 42
             visible: popup.picker.selected.length > 0
@@ -84,6 +84,8 @@ DirectoryPopupBase {
             wrapMode: Text.Wrap
         }
         ListView {
+            maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+            flickDeceleration: MobileTheme.flickDeceleration
             id: results
             objectName: "userPickerViewport"
             Layout.fillWidth: true

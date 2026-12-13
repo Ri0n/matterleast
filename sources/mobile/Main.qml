@@ -584,7 +584,7 @@ ApplicationWindow {
                 font.pixelSize: 20
                 color: MobileTheme.primaryText
             }
-            ScrollView {
+            MobileScrollView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.minimumHeight: 0
@@ -1466,6 +1466,8 @@ ApplicationWindow {
         Item {
             objectName: "serversPage"
             TreeView {
+                maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+                flickDeceleration: MobileTheme.flickDeceleration
                 id: serversTree
                 anchors.fill: parent
                 anchors.topMargin: 6
@@ -1670,7 +1672,7 @@ ApplicationWindow {
         id: loginPage
         // One-way geometry: the viewport fixes the column width, and the
         // children determine its height. No layout negotiation on text edits.
-        ScrollView {
+        MobileScrollView {
             id: loginScroll
             contentWidth: availableWidth
             contentHeight: loginForm.implicitHeight
@@ -1921,8 +1923,8 @@ ApplicationWindow {
                 id: tree
                 objectName: "mobileChannelTree"
                 // Keep touch scrolling responsive in long conversation lists.
-                maximumFlickVelocity: 6000
-                flickDeceleration: 1500
+                maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+                flickDeceleration: MobileTheme.flickDeceleration
                 flickableDirection: Flickable.VerticalFlick
                 visible: window.controller.queueMode === 0
                 Layout.fillWidth: true
@@ -2553,6 +2555,7 @@ ApplicationWindow {
                 ChatBackground { anchors.fill: parent }
                 QuickLongList {
                     id: history
+                    objectName: "mobileTimelineViewport"
                     anchors.fill: parent
                     listModel: window.controller.timeline
                     FontMetrics {
@@ -2909,6 +2912,8 @@ ApplicationWindow {
                             color: MobileTheme.senderText
                         }
                         Flickable {
+                            maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+                            flickDeceleration: MobileTheme.flickDeceleration
                             id: quoteScroll
                             objectName: "composerQuoteScroll"
                             Layout.fillWidth: true
@@ -2962,6 +2967,8 @@ ApplicationWindow {
                 }
             }
             ListView {
+                maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+                flickDeceleration: MobileTheme.flickDeceleration
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(count, 3) * 40
                 visible: count > 0
@@ -2999,6 +3006,8 @@ ApplicationWindow {
                 color: MobileTheme.secondaryText
             }
             ListView {
+                maximumFlickVelocity: MobileTheme.maximumFlickVelocity
+                flickDeceleration: MobileTheme.flickDeceleration
                 id: completionList
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(count, 4) * 44
@@ -3396,7 +3405,7 @@ ApplicationWindow {
                         onClicked: window.controller.finishVoice(false)
                     }
                 }
-                ScrollView {
+                MobileScrollView {
                     visible: !recordGesture.holding && !window.controller.voiceBusy
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0

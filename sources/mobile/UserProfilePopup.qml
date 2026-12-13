@@ -144,7 +144,7 @@ Popup {
                 }
             }
         }
-        ScrollView {
+        MobileScrollView {
             id: profileScroll
             Layout.fillWidth: true
             Layout.fillHeight: true
