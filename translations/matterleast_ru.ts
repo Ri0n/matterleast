@@ -7940,17 +7940,17 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="564"/>
         <source>Next</source>
-        <translation type="unfinished"></translation>
+        <translation>Следующий</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="580"/>
         <source>Retry loading this item (including download if needed)</source>
-        <translation type="unfinished"></translation>
+        <translation>Повторить загрузку этого элемента (при необходимости скачать)</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="585"/>
         <source>Rotate clockwise</source>
-        <translation type="unfinished"></translation>
+        <translation>Повернуть по часовой стрелке</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="594"/>
@@ -7968,22 +7968,22 @@ Latest published version: %3 (%4)</source>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="607"/>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="840"/>
         <source>Full screen</source>
-        <translation type="unfinished"></translation>
+        <translation>Полноэкранный режим</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="840"/>
         <source>Exit full screen</source>
-        <translation type="unfinished"></translation>
+        <translation>Выйти из полноэкранного режима</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="999"/>
         <source>Media</source>
-        <translation type="unfinished"></translation>
+        <translation>Медиа</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="1008"/>
         <source>Loading… %1%</source>
-        <translation type="unfinished"></translation>
+        <translation>Загрузка… %1%</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="1008"/>
@@ -7999,32 +7999,32 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="1124"/>
         <source>All files (*)</source>
-        <translation type="unfinished"></translation>
+        <translation>Все файлы (*)</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="1125"/>
         <source>Images (%1);;All files (*)</source>
-        <translation type="unfinished"></translation>
+        <translation>Изображения (%1);;Все файлы (*)</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="1127"/>
         <source>Save image</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить изображение</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="1131"/>
         <source>Error</source>
-        <translation type="unfinished"></translation>
+        <translation>Ошибка</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="1131"/>
         <source>Could not save the image.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось сохранить изображение.</translation>
     </message>
     <message>
         <location filename="../sources/preview-window/MediaViewer.cpp" line="1155"/>
         <source>Save as...</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить как…</translation>
     </message>
 </context>
 <context>
@@ -8032,12 +8032,12 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="96"/>
         <source>Sending…</source>
-        <translation type="unfinished"></translation>
+        <translation>Отправка…</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="116"/>
         <source>Unread messages</source>
-        <translation type="unfinished"></translation>
+        <translation>Непрочитанные сообщения</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="311"/>
@@ -8102,12 +8102,12 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="505"/>
         <source>Poll details</source>
-        <translation type="unfinished"></translation>
+        <translation>Сведения об опросе</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="510"/>
         <source>Poll closed</source>
-        <translation type="unfinished"></translation>
+        <translation>Опрос закрыт</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="634"/>
@@ -8117,7 +8117,7 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="640"/>
         <source>File</source>
-        <translation type="unfinished"></translation>
+        <translation>Файл</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="656"/>
@@ -8127,12 +8127,12 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="728"/>
         <source>Open thread (%1 replies)</source>
-        <translation type="unfinished"></translation>
+        <translation>Открыть ветку (ответов: %1)</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="729"/>
         <source>Reply in thread</source>
-        <translation type="unfinished"></translation>
+        <translation>Ответить в ветке</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="790"/>
@@ -8233,7 +8233,7 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MessagePriorityPopup.qml" line="112"/>
         <source>Message priority is no longer available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Приоритет сообщения больше недоступен.</translation>
     </message>
 </context>
 <context>
@@ -8259,72 +8259,72 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MobileEmojiPicker.qml" line="34"/>
         <source>Smileys</source>
-        <translation type="unfinished"></translation>
+        <translation>Смайлики</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileEmojiPicker.qml" line="34"/>
         <source>People</source>
-        <translation type="unfinished"></translation>
+        <translation>Люди</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileEmojiPicker.qml" line="34"/>
         <source>Components</source>
-        <translation type="unfinished"></translation>
+        <translation>Компоненты</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileEmojiPicker.qml" line="34"/>
         <source>Nature</source>
-        <translation type="unfinished"></translation>
+        <translation>Природа</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileEmojiPicker.qml" line="34"/>
         <source>Food</source>
-        <translation type="unfinished"></translation>
+        <translation>Еда</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileEmojiPicker.qml" line="35"/>
         <source>Travel</source>
-        <translation type="unfinished"></translation>
+        <translation>Путешествия</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileEmojiPicker.qml" line="35"/>
         <source>Activities</source>
-        <translation type="unfinished"></translation>
+        <translation>Занятия</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileEmojiPicker.qml" line="35"/>
         <source>Objects</source>
-        <translation type="unfinished"></translation>
+        <translation>Предметы</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileEmojiPicker.qml" line="35"/>
         <source>Symbols</source>
-        <translation type="unfinished"></translation>
+        <translation>Символы</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileEmojiPicker.qml" line="35"/>
         <source>Flags</source>
-        <translation type="unfinished"></translation>
+        <translation>Флаги</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileEmojiPicker.qml" line="35"/>
         <source>Custom</source>
-        <translation type="unfinished"></translation>
+        <translation>Пользовательские</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileEmojiPicker.qml" line="42"/>
         <source>All</source>
-        <translation type="unfinished"></translation>
+        <translation>Все</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileEmojiPicker.qml" line="43"/>
         <source>Gender preference</source>
-        <translation type="unfinished"></translation>
+        <translation>Предпочитаемый пол</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileEmojiPicker.qml" line="50"/>
         <source>Skin tone</source>
-        <translation type="unfinished"></translation>
+        <translation>Цвет кожи</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileEmojiPicker.qml" line="81"/>
@@ -8337,17 +8337,17 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/chat-area/outgoing-post/NewPollDialog.ui" line="14"/>
         <source>Create Poll - Mattermost</source>
-        <translation type="unfinished"></translation>
+        <translation>Создание опроса — Mattermost</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/NewPollDialog.ui" line="23"/>
         <source>Question</source>
-        <translation type="unfinished"></translation>
+        <translation>Вопрос</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/NewPollDialog.ui" line="33"/>
         <source>Options (one per line)</source>
-        <translation type="unfinished"></translation>
+        <translation>Варианты ответа (по одному в строке)</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/NewPollDialog.ui" line="46"/>
@@ -8355,62 +8355,65 @@ Latest published version: %3 (%4)</source>
 Option 2
 Option 3
 ...</source>
-        <translation type="unfinished"></translation>
+        <translation>Вариант 1
+Вариант 2
+Вариант 3
+...</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/NewPollDialog.ui" line="55"/>
         <source>Votes per user</source>
-        <translation type="unfinished"></translation>
+        <translation>Голосов на пользователя</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/NewPollDialog.ui" line="62"/>
         <source>How many options each user may vote for. 0 means unlimited.</source>
-        <translation type="unfinished"></translation>
+        <translation>Сколько вариантов может выбрать каждый пользователь. 0 — без ограничений.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/NewPollDialog.ui" line="65"/>
         <source>Unlimited</source>
-        <translation type="unfinished"></translation>
+        <translation>Без ограничений</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/NewPollDialog.ui" line="96"/>
         <source>Don&apos;t show who voted for what when the poll ends</source>
-        <translation type="unfinished"></translation>
+        <translation>Не показывать, кто за что проголосовал, после окончания опроса</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/NewPollDialog.ui" line="99"/>
         <source>Anonymous</source>
-        <translation type="unfinished"></translation>
+        <translation>Анонимный</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/NewPollDialog.ui" line="106"/>
         <source>Don&apos;t show who created the poll</source>
-        <translation type="unfinished"></translation>
+        <translation>Не показывать автора опроса</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/NewPollDialog.ui" line="109"/>
         <source>Anonymous creator</source>
-        <translation type="unfinished"></translation>
+        <translation>Анонимный автор</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/NewPollDialog.ui" line="116"/>
         <source>During the poll, show how many votes each answer option got</source>
-        <translation type="unfinished"></translation>
+        <translation>Во время опроса показывать количество голосов за каждый вариант ответа</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/NewPollDialog.ui" line="119"/>
         <source>Progress</source>
-        <translation type="unfinished"></translation>
+        <translation>Ход голосования</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/NewPollDialog.ui" line="126"/>
         <source>Allow all users to add additional options</source>
-        <translation type="unfinished"></translation>
+        <translation>Разрешить всем пользователям добавлять варианты ответа</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/NewPollDialog.ui" line="129"/>
         <source>Allow adding additional options</source>
-        <translation type="unfinished"></translation>
+        <translation>Разрешить добавлять варианты ответа</translation>
     </message>
 </context>
 <context>
@@ -8423,47 +8426,47 @@ Option 3
     <message>
         <location filename="../sources/mobile/NewPollPopup.qml" line="97"/>
         <source>Question</source>
-        <translation type="unfinished"></translation>
+        <translation>Вопрос</translation>
     </message>
     <message>
         <location filename="../sources/mobile/NewPollPopup.qml" line="101"/>
         <source>Answers · one per line (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation>Ответы · по одному в строке (%1)</translation>
     </message>
     <message>
         <location filename="../sources/mobile/NewPollPopup.qml" line="111"/>
         <source>One answer per line</source>
-        <translation type="unfinished"></translation>
+        <translation>По одному ответу в строке</translation>
     </message>
     <message>
         <location filename="../sources/mobile/NewPollPopup.qml" line="123"/>
         <source>Anonymous votes</source>
-        <translation type="unfinished"></translation>
+        <translation>Анонимное голосование</translation>
     </message>
     <message>
         <location filename="../sources/mobile/NewPollPopup.qml" line="124"/>
         <source>Anonymous creator</source>
-        <translation type="unfinished"></translation>
+        <translation>Анонимный автор</translation>
     </message>
     <message>
         <location filename="../sources/mobile/NewPollPopup.qml" line="125"/>
         <source>Show progress</source>
-        <translation type="unfinished"></translation>
+        <translation>Показывать ход голосования</translation>
     </message>
     <message>
         <location filename="../sources/mobile/NewPollPopup.qml" line="126"/>
         <source>Allow adding options</source>
-        <translation type="unfinished"></translation>
+        <translation>Разрешить добавлять варианты</translation>
     </message>
     <message>
         <location filename="../sources/mobile/NewPollPopup.qml" line="129"/>
         <source>Maximum votes</source>
-        <translation type="unfinished"></translation>
+        <translation>Максимум голосов</translation>
     </message>
     <message>
         <location filename="../sources/mobile/NewPollPopup.qml" line="137"/>
         <source>Unlimited</source>
-        <translation type="unfinished"></translation>
+        <translation>Без ограничений</translation>
     </message>
     <message>
         <location filename="../sources/mobile/NewPollPopup.qml" line="153"/>
@@ -8481,22 +8484,22 @@ Option 3
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="48"/>
         <source>Don&apos;t clear</source>
-        <translation type="unfinished"></translation>
+        <translation>Не сбрасывать</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="49"/>
         <source>30 minutes</source>
-        <translation type="unfinished"></translation>
+        <translation>30 минут</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="50"/>
         <source>1 hour</source>
-        <translation type="unfinished"></translation>
+        <translation>1 час</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="51"/>
         <source>4 hours</source>
-        <translation type="unfinished"></translation>
+        <translation>4 часа</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="52"/>
@@ -8511,7 +8514,7 @@ Option 3
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="54"/>
         <source>Date and time</source>
-        <translation type="unfinished"></translation>
+        <translation>Дата и время</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="58"/>
@@ -8542,12 +8545,12 @@ Option 3
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="152"/>
         <source>Enter a future local date and time (YYYY-MM-DD HH:mm).</source>
-        <translation type="unfinished"></translation>
+        <translation>Введите будущую дату и время по местному времени (YYYY-MM-DD HH:mm).</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="177"/>
         <source>Choose a new expiration date and time.</source>
-        <translation type="unfinished"></translation>
+        <translation>Выберите новую дату и время окончания действия.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="225"/>
@@ -8567,42 +8570,42 @@ Option 3
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="311"/>
         <source>Suggestions</source>
-        <translation type="unfinished"></translation>
+        <translation>Предложения</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="326"/>
         <source>Recent</source>
-        <translation type="unfinished"></translation>
+        <translation>Недавние</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="342"/>
         <source>Remove recent status</source>
-        <translation type="unfinished"></translation>
+        <translation>Удалить недавний статус</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="350"/>
         <source>Custom status</source>
-        <translation type="unfinished"></translation>
+        <translation>Пользовательский статус</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="363"/>
         <source>Choose emoji</source>
-        <translation type="unfinished"></translation>
+        <translation>Выбрать эмодзи</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="376"/>
         <source>Set a status</source>
-        <translation type="unfinished"></translation>
+        <translation>Установить статус</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="382"/>
         <source>Remove emoji</source>
-        <translation type="unfinished"></translation>
+        <translation>Удалить эмодзи</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="397"/>
         <source>YYYY-MM-DD HH:mm (local)</source>
-        <translation type="unfinished"></translation>
+        <translation>YYYY-MM-DD HH:mm (местное время)</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="414"/>
@@ -8612,7 +8615,7 @@ Option 3
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="425"/>
         <source>Clear status</source>
-        <translation type="unfinished"></translation>
+        <translation>Сбросить статус</translation>
     </message>
     <message>
         <location filename="../sources/mobile/OwnStatusPopup.qml" line="433"/>
@@ -8635,22 +8638,22 @@ Option 3
     <message>
         <location filename="../sources/mobile/PasswordField.qml" line="42"/>
         <source>Hide token</source>
-        <translation type="unfinished"></translation>
+        <translation>Скрыть токен</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PasswordField.qml" line="42"/>
         <source>Show token</source>
-        <translation type="unfinished"></translation>
+        <translation>Показать токен</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PasswordField.qml" line="43"/>
         <source>Hide password</source>
-        <translation type="unfinished"></translation>
+        <translation>Скрыть пароль</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PasswordField.qml" line="43"/>
         <source>Show password</source>
-        <translation type="unfinished"></translation>
+        <translation>Показать пароль</translation>
     </message>
 </context>
 <context>
@@ -8663,12 +8666,12 @@ Option 3
     <message>
         <location filename="../sources/mobile/PollPopup.qml" line="139"/>
         <source>Poll</source>
-        <translation type="unfinished"></translation>
+        <translation>Опрос</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PollPopup.qml" line="172"/>
         <source>Confirm: %1?</source>
-        <translation type="unfinished"></translation>
+        <translation>Подтвердить: %1?</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PollPopup.qml" line="177"/>
@@ -8678,7 +8681,7 @@ Option 3
     <message>
         <location filename="../sources/mobile/PollPopup.qml" line="181"/>
         <source>Confirm</source>
-        <translation type="unfinished"></translation>
+        <translation>Подтвердить</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PollPopup.qml" line="207"/>
@@ -8688,7 +8691,7 @@ Option 3
     <message>
         <location filename="../sources/mobile/PollPopup.qml" line="209"/>
         <source>Refresh</source>
-        <translation type="unfinished"></translation>
+        <translation>Обновить</translation>
     </message>
 </context>
 <context>
@@ -8696,17 +8699,17 @@ Option 3
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="64"/>
         <source>No forwarding destination is available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет доступных разговоров для пересылки.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="105"/>
         <source>Message is no longer available for this action.</source>
-        <translation type="unfinished"></translation>
+        <translation>Сообщение больше недоступно для этого действия.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="136"/>
         <source>The message could not be forwarded.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось переслать сообщение.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="174"/>
@@ -8721,17 +8724,17 @@ Option 3
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="207"/>
         <source>Copy message</source>
-        <translation type="unfinished"></translation>
+        <translation>Копировать сообщение</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="213"/>
         <source>Quote message</source>
-        <translation type="unfinished"></translation>
+        <translation>Цитировать сообщение</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="219"/>
         <source>Reply in thread</source>
-        <translation type="unfinished"></translation>
+        <translation>Ответить в ветке</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="225"/>
@@ -8792,12 +8795,12 @@ Option 3
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="285"/>
         <source>Private messages can only be forwarded within their original conversation.</source>
-        <translation type="unfinished"></translation>
+        <translation>Личные сообщения можно пересылать только в пределах исходного разговора.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="293"/>
         <source>Filter conversations</source>
-        <translation type="unfinished"></translation>
+        <translation>Фильтр разговоров</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="340"/>
@@ -8807,12 +8810,12 @@ Option 3
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="346"/>
         <source>Forward as permalink</source>
-        <translation type="unfinished"></translation>
+        <translation>Переслать как постоянную ссылку</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="353"/>
         <source>A message with attachments requires a valid permalink.</source>
-        <translation type="unfinished"></translation>
+        <translation>Для сообщения с вложениями нужна допустимая постоянная ссылка.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="359"/>
@@ -8823,7 +8826,7 @@ Option 3
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="370"/>
         <source>Forwarding…</source>
-        <translation type="unfinished"></translation>
+        <translation>Пересылка…</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="370"/>
@@ -8833,12 +8836,12 @@ Option 3
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="380"/>
         <source>Forwarding destination is no longer available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Целевой разговор для пересылки больше недоступен.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="405"/>
         <source>Delete this message?</source>
-        <translation type="unfinished"></translation>
+        <translation>Удалить это сообщение?</translation>
     </message>
 </context>
 <context>
@@ -8854,7 +8857,7 @@ Option 3
     <message>
         <location filename="../sources/backend/PostLengthPolicy.h" line="40"/>
         <source>Message exceeds the server limit of %1 characters.</source>
-        <translation type="unfinished"></translation>
+        <translation>Сообщение превышает серверный лимит в %1 символов.</translation>
     </message>
 </context>
 <context>
@@ -8922,42 +8925,42 @@ Option 3
         <location filename="../sources/mobile/PostTimePanel.qml" line="29"/>
         <location filename="../sources/mobile/PostTimePanel.qml" line="34"/>
         <source>Tomorrow at 09:00</source>
-        <translation type="unfinished"></translation>
+        <translation>Завтра в 09:00</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostTimePanel.qml" line="30"/>
         <source>Monday at 09:00</source>
-        <translation type="unfinished"></translation>
+        <translation>В понедельник в 09:00</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostTimePanel.qml" line="31"/>
         <source>In 30 minutes</source>
-        <translation type="unfinished"></translation>
+        <translation>Через 30 минут</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostTimePanel.qml" line="32"/>
         <source>In 1 hour</source>
-        <translation type="unfinished"></translation>
+        <translation>Через 1 час</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostTimePanel.qml" line="33"/>
         <source>In 2 hours</source>
-        <translation type="unfinished"></translation>
+        <translation>Через 2 часа</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostTimePanel.qml" line="46"/>
         <source>Custom date and time…</source>
-        <translation type="unfinished"></translation>
+        <translation>Выбрать дату и время…</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostTimePanel.qml" line="49"/>
         <source>Date (YYYY-MM-DD)</source>
-        <translation type="unfinished"></translation>
+        <translation>Дата (YYYY-MM-DD)</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostTimePanel.qml" line="58"/>
         <source>Time (HH:MM)</source>
-        <translation type="unfinished"></translation>
+        <translation>Время (HH:MM)</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostTimePanel.qml" line="76"/>
@@ -8980,22 +8983,22 @@ Option 3
     <message>
         <location filename="../sources/chat-area/post/PostWidget.ui" line="86"/>
         <source>avatar</source>
-        <translation type="unfinished"></translation>
+        <translation>аватар</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.ui" line="130"/>
         <source>authorName</source>
-        <translation type="unfinished"></translation>
+        <translation>имя автора</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.ui" line="157"/>
         <source>time</source>
-        <translation type="unfinished"></translation>
+        <translation>время</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.ui" line="193"/>
         <source>message</source>
-        <translation type="unfinished"></translation>
+        <translation>сообщение</translation>
     </message>
 </context>
 <context>
@@ -9004,32 +9007,33 @@ Option 3
         <location filename="../sources/SettingsWindowPlugins.cpp" line="161"/>
         <source>
 Failed to change plugin state.</source>
-        <translation type="unfinished"></translation>
+        <translation>
+Не удалось изменить состояние плагина.</translation>
     </message>
     <message>
         <location filename="../sources/application/ComposerDraftSession.cpp" line="185"/>
         <source>The composer destination has changed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Разговор, к которому относится редактор, изменился.</translation>
     </message>
     <message>
         <location filename="../sources/application/ComposerDraftSession.cpp" line="187"/>
         <source>This draft is being scheduled. Wait for the server response.</source>
-        <translation type="unfinished"></translation>
+        <translation>Отправка этого черновика планируется. Дождитесь ответа сервера.</translation>
     </message>
     <message>
         <location filename="../sources/application/ComposerDraftSession.cpp" line="189"/>
         <source>Enter a message or attach a file.</source>
-        <translation type="unfinished"></translation>
+        <translation>Введите сообщение или прикрепите файл.</translation>
     </message>
     <message>
         <location filename="../sources/application/ComposerDraftSession.cpp" line="196"/>
         <source>Attachment is no longer readable. Draft retained.</source>
-        <translation type="unfinished"></translation>
+        <translation>Вложение больше недоступно для чтения. Черновик сохранён.</translation>
     </message>
     <message>
         <location filename="../sources/application/ComposerDraftSession.cpp" line="205"/>
         <source>The draft has changed. Draft retained.</source>
-        <translation type="unfinished"></translation>
+        <translation>Черновик изменился. Черновик сохранён.</translation>
     </message>
     <message>
         <location filename="../sources/application/ComposerDraftSession.cpp" line="211"/>
@@ -9039,12 +9043,12 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/backend/Backend.cpp" line="1872"/>
         <source>Post action was rejected.</source>
-        <translation type="unfinished"></translation>
+        <translation>Действие с сообщением отклонено.</translation>
     </message>
     <message>
         <location filename="../sources/backend/Backend.cpp" line="2011"/>
         <source>Attachment rejected: server or proxy upload size limit exceeded.</source>
-        <translation type="unfinished"></translation>
+        <translation>Вложение отклонено: превышен лимит размера загрузки сервера или прокси.</translation>
     </message>
     <message>
         <location filename="../sources/backend/Backend.cpp" line="2463"/>
@@ -9054,22 +9058,22 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/backend/BackendChannelMembers.cpp" line="162"/>
         <source>Could not change the channel member&apos;s role.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось изменить роль участника канала.</translation>
     </message>
     <message>
         <location filename="../sources/backend/BackendChannelMembers.cpp" line="209"/>
         <source>The server did not confirm the updated channel role.</source>
-        <translation type="unfinished"></translation>
+        <translation>Сервер не подтвердил изменение роли в канале.</translation>
     </message>
     <message>
         <location filename="../sources/backend/BackendChannelMembers.cpp" line="246"/>
         <source>The server returned an invalid channel member.</source>
-        <translation type="unfinished"></translation>
+        <translation>Сервер вернул некорректные данные участника канала.</translation>
     </message>
     <message>
         <location filename="../sources/backend/BackendChannelTopic.cpp" line="84"/>
         <source>You do not have permission to edit this channel.</source>
-        <translation type="unfinished"></translation>
+        <translation>У вас нет разрешения редактировать этот канал.</translation>
     </message>
     <message>
         <location filename="../sources/backend/BackendChannelTopic.cpp" line="91"/>
@@ -9080,12 +9084,12 @@ Failed to change plugin state.</source>
         <location filename="../sources/backend/BackendChannelTopic.cpp" line="99"/>
         <location filename="../sources/backend/BackendChannelTopic.cpp" line="104"/>
         <source>The server returned an invalid channel update.</source>
-        <translation type="unfinished"></translation>
+        <translation>Сервер вернул некорректные данные обновления канала.</translation>
     </message>
     <message>
         <location filename="../sources/backend/BackendOwnStatus.cpp" line="73"/>
         <source>Server rejected the status change</source>
-        <translation type="unfinished"></translation>
+        <translation>Сервер отклонил изменение статуса</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1233"/>
@@ -9095,7 +9099,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1235"/>
         <source>Uploading attachment… %1%</source>
-        <translation type="unfinished"></translation>
+        <translation>Отправка вложения… %1%</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1236"/>
@@ -9105,137 +9109,137 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1238"/>
         <source>Queued</source>
-        <translation type="unfinished"></translation>
+        <translation>В очереди</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1241"/>
         <source>Sending · attempt %1 of %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Отправка · попытка %1 из %2</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1243"/>
         <source>Sending…</source>
-        <translation type="unfinished"></translation>
+        <translation>Отправка…</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1245"/>
         <source>Waiting to retry · attempt %1 of %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Ожидание повтора · попытка %1 из %2</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1248"/>
         <source>Waiting for previous message</source>
-        <translation type="unfinished"></translation>
+        <translation>Ожидание отправки предыдущего сообщения</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1251"/>
         <source>Failed · %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Ошибка · %1</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1254"/>
         <source>Failed · conversation moved on</source>
-        <translation type="unfinished"></translation>
+        <translation>Ошибка · в разговоре появились новые сообщения</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1256"/>
         <source>Failed to send</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось отправить</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="178"/>
         <source>Invalid reminder time or disconnected account.</source>
-        <translation type="unfinished"></translation>
+        <translation>Недопустимое время напоминания или учётная запись отключена.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="191"/>
         <source>Could not set reminder: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось установить напоминание: %1</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="245"/>
         <source>Scheduling is unavailable for this message or time.</source>
-        <translation type="unfinished"></translation>
+        <translation>Планирование недоступно для этого сообщения или времени.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="250"/>
         <source>Scheduling is already in progress.</source>
-        <translation type="unfinished"></translation>
+        <translation>Планирование уже выполняется.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="290"/>
         <source>Attachment upload failed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось отправить вложение.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="295"/>
         <source>Invalid attachment reference.</source>
-        <translation type="unfinished"></translation>
+        <translation>Некорректная ссылка на вложение.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="300"/>
         <source>The scheduled time has passed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Запланированное время прошло.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="325"/>
         <source>Scheduling not confirmed. Check Scheduled before retrying. %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Планирование не подтверждено. Проверьте запланированные сообщения перед повтором. %1</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="376"/>
         <source>Scheduled messages are not available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Запланированные сообщения недоступны.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="383"/>
         <source>No team is available for scheduled message retrieval.</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет доступной команды для получения запланированных сообщений.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="430"/>
         <source>Invalid scheduled message or time.</source>
-        <translation type="unfinished"></translation>
+        <translation>Некорректное запланированное сообщение или время.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="468"/>
         <source>This scheduled message cannot be sent now.</source>
-        <translation type="unfinished"></translation>
+        <translation>Это запланированное сообщение нельзя отправить сейчас.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="472"/>
         <source>An immediate send was already attempted. Check the conversation and cancel the schedule if necessary.</source>
-        <translation type="unfinished"></translation>
+        <translation>Попытка немедленной отправки уже выполнялась. Проверьте разговор и при необходимости отмените планирование.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="494"/>
         <source>Immediate delivery not confirmed. Check the conversation and scheduled messages before retrying.</source>
-        <translation type="unfinished"></translation>
+        <translation>Немедленная доставка не подтверждена. Проверьте разговор и запланированные сообщения перед повтором.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="500"/>
         <source>Message sent, but the schedule could not be deleted. Cancel it to avoid duplicate delivery. %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Сообщение отправлено, но не удалось удалить запланированную копию. Отмените её, чтобы избежать повторной доставки. %1</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="508"/>
         <source>Scheduled message is unavailable.</source>
-        <translation type="unfinished"></translation>
+        <translation>Запланированное сообщение недоступно.</translation>
     </message>
     <message>
         <location filename="../sources/backend/ServerDialogSubmission.h" line="73"/>
         <source>%1 is required.</source>
-        <translation type="unfinished"></translation>
+        <translation>Поле «%1» обязательно.</translation>
     </message>
     <message>
         <location filename="../sources/backend/ServerDialogSubmission.h" line="77"/>
         <source>%1 must contain at least %2 characters.</source>
-        <translation type="unfinished"></translation>
+        <translation>Поле «%1» должно содержать не менее %2 символов.</translation>
     </message>
     <message>
         <location filename="../sources/backend/ServerDialogSubmission.h" line="79"/>
         <source>%1 must contain at most %2 characters.</source>
-        <translation type="unfinished"></translation>
+        <translation>Поле «%1» должно содержать не более %2 символов.</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewChannelMembersListDialog.cpp" line="85"/>
@@ -9262,7 +9266,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewChannelMembersListDialog.cpp" line="89"/>
         <source>Unknown</source>
-        <translation type="unfinished"></translation>
+        <translation>Неизвестно</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewChannelMembersListDialog.cpp" line="125"/>
@@ -9288,12 +9292,12 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/channel-tree/ChannelTree.cpp" line="1324"/>
         <source>Category update</source>
-        <translation type="unfinished"></translation>
+        <translation>Обновление категории</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree/ChannelTree.cpp" line="1325"/>
         <source>Could not update this category.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось обновить эту категорию.</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree/ChannelTree.cpp" line="1335"/>
@@ -9303,7 +9307,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/channel-tree/ChannelTree.cpp" line="1336"/>
         <source>Could not mark the category as read.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось отметить категорию как прочитанную.</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree/ChannelTree.cpp" line="1378"/>
@@ -9313,7 +9317,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/channel-tree/ChannelTree.cpp" line="1379"/>
         <source>Could not delete this category.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось удалить эту категорию.</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree/ChannelTree.cpp" line="1401"/>
@@ -9325,42 +9329,42 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/channel-tree/ChannelTree.cpp" line="1402"/>
         <source>Could not create or position this category.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось создать эту категорию или изменить её позицию.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/QuotedPostPreview.cpp" line="268"/>
         <source>Replying to %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Ответ для %1</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/PollDraftPolicy.h" line="26"/>
         <source>Enter a poll question.</source>
-        <translation type="unfinished"></translation>
+        <translation>Введите вопрос опроса.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/PollDraftPolicy.h" line="28"/>
         <source>At least two options are required.</source>
-        <translation type="unfinished"></translation>
+        <translation>Необходимо не менее двух вариантов ответа.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/PollDraftPolicy.h" line="33"/>
         <source>Poll options cannot be empty.</source>
-        <translation type="unfinished"></translation>
+        <translation>Варианты ответа не могут быть пустыми.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/PollDraftPolicy.h" line="35"/>
         <source>Duplicate options are not allowed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Повторяющиеся варианты ответа запрещены.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/PollDraftPolicy.h" line="39"/>
         <source>Votes per user must be between zero (unlimited) and the number of options.</source>
-        <translation type="unfinished"></translation>
+        <translation>Количество голосов на пользователя должно быть от нуля (без ограничений) до количества вариантов.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostStructuredProjection.cpp" line="139"/>
         <source>**Actions:** %1</source>
-        <translation type="unfinished"></translation>
+        <translation>**Действия:** %1</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostStructuredProjection.cpp" line="145"/>
@@ -9371,7 +9375,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/chat-area/post/PostStructuredProjection.cpp" line="165"/>
         <source>[Unsupported structured Mattermost message]</source>
-        <translation type="unfinished"></translation>
+        <translation>[Неподдерживаемое структурированное сообщение Mattermost]</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/attachments/AttachmentSaveFile.cpp" line="37"/>
@@ -9381,32 +9385,32 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/chat-area/post/attachments/AttachmentSaveFile.cpp" line="51"/>
         <source>Save attachment failed</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось сохранить вложение</translation>
     </message>
     <message>
         <location filename="../sources/mobile/AndroidCallsMedia.cpp" line="80"/>
         <source>Android call media connection timed out</source>
-        <translation type="unfinished"></translation>
+        <translation>Истекло время ожидания подключения медиа в Android-звонке</translation>
     </message>
     <message>
         <location filename="../sources/mobile/AndroidCallsMedia.cpp" line="99"/>
         <source>Camera permission or foreground access unavailable</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет разрешения на доступ к камере или приложение не на переднем плане</translation>
     </message>
     <message>
         <location filename="../sources/mobile/AndroidCallsMedia.cpp" line="170"/>
         <source>Android call media failed</source>
-        <translation type="unfinished"></translation>
+        <translation>Ошибка медиа в Android-звонке</translation>
     </message>
     <message>
         <location filename="../sources/mobile/AndroidCallsMedia.cpp" line="240"/>
         <source>Could not initialize Android media bridge</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось инициализировать медиамост Android</translation>
     </message>
     <message>
         <location filename="../sources/mobile/AndroidCallsMedia.cpp" line="270"/>
         <source>Microphone permission is required for a call</source>
-        <translation type="unfinished"></translation>
+        <translation>Для звонка требуется доступ к микрофону</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileMarkdown.cpp" line="63"/>
@@ -9416,17 +9420,17 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/settings-form/WidgetsRenderer.cpp" line="255"/>
         <source> pt</source>
-        <translation type="unfinished"></translation>
+        <translation> пт</translation>
     </message>
     <message>
         <location filename="../sources/settings-form/WidgetsRenderer.cpp" line="323"/>
         <source>Browse…</source>
-        <translation type="unfinished"></translation>
+        <translation>Обзор…</translation>
     </message>
     <message>
         <location filename="../sources/settings-form/WidgetsRenderer.cpp" line="365"/>
         <source>Help: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Справка: %1</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="98"/>
@@ -9436,7 +9440,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="100"/>
         <source>The group message will become a private channel in the selected team. Its message history and members are retained. This cannot be undone.</source>
-        <translation type="unfinished"></translation>
+        <translation>Групповой разговор станет закрытым каналом в выбранной команде. История сообщений и участники сохранятся. Это действие нельзя отменить.</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="114"/>
@@ -9456,7 +9460,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="118"/>
         <source>Loading common teams…</source>
-        <translation type="unfinished"></translation>
+        <translation>Загрузка общих команд…</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="124"/>
@@ -9466,17 +9470,17 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="154"/>
         <source>Converting…</source>
-        <translation type="unfinished"></translation>
+        <translation>Преобразование…</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="188"/>
         <source>There is no common team for all group members.</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет общей команды для всех участников группы.</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="238"/>
         <source>Open in new tab</source>
-        <translation type="unfinished"></translation>
+        <translation>Открыть в новой вкладке</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="245"/>
@@ -9538,23 +9542,23 @@ Failed to change plugin state.</source>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="407"/>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="443"/>
         <source>Move to category</source>
-        <translation type="unfinished"></translation>
+        <translation>Переместить в категорию</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="377"/>
         <source>Category</source>
-        <translation type="unfinished"></translation>
+        <translation>Категория</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="408"/>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="444"/>
         <source>Could not move this conversation.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось переместить этот разговор.</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="416"/>
         <source>Create new category…</source>
-        <translation type="unfinished"></translation>
+        <translation>Создать новую категорию…</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="424"/>
@@ -9564,7 +9568,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="448"/>
         <source>Could not create this category.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось создать эту категорию.</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="455"/>
@@ -9575,7 +9579,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="462"/>
         <source>Could not remove this conversation.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось удалить этот разговор.</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="485"/>
@@ -9600,17 +9604,17 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="547"/>
         <source>Add user to channel…</source>
-        <translation type="unfinished"></translation>
+        <translation>Добавить пользователя в канал…</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="555"/>
         <source>Edit channel topic…</source>
-        <translation type="unfinished"></translation>
+        <translation>Изменить тему канала…</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="565"/>
         <source>Edit channel properties…</source>
-        <translation type="unfinished"></translation>
+        <translation>Изменить свойства канала…</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="583"/>
@@ -9621,22 +9625,22 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="588"/>
         <source>Leave the channel “%1”?</source>
-        <translation type="unfinished"></translation>
+        <translation>Покинуть канал «%1»?</translation>
     </message>
     <message>
         <location filename="../sources/ui/CustomStatusEditorDialog.cpp" line="86"/>
         <source>30 minutes</source>
-        <translation type="unfinished"></translation>
+        <translation>30 минут</translation>
     </message>
     <message>
         <location filename="../sources/ui/CustomStatusEditorDialog.cpp" line="88"/>
         <source>1 hour</source>
-        <translation type="unfinished"></translation>
+        <translation>1 час</translation>
     </message>
     <message>
         <location filename="../sources/ui/CustomStatusEditorDialog.cpp" line="90"/>
         <source>4 hours</source>
-        <translation type="unfinished"></translation>
+        <translation>4 часа</translation>
     </message>
     <message>
         <location filename="../sources/ui/CustomStatusEditorDialog.cpp" line="92"/>
@@ -9666,37 +9670,37 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/ui/ServersSidebarPage.cpp" line="194"/>
         <source>Enter credentials in server settings</source>
-        <translation type="unfinished"></translation>
+        <translation>Введите учётные данные в настройках сервера</translation>
     </message>
     <message>
         <location filename="../sources/widgets/PostTimeMenu.h" line="24"/>
         <source>In 30 minutes</source>
-        <translation type="unfinished"></translation>
+        <translation>Через 30 минут</translation>
     </message>
     <message>
         <location filename="../sources/widgets/PostTimeMenu.h" line="25"/>
         <source>In 1 hour</source>
-        <translation type="unfinished"></translation>
+        <translation>Через 1 час</translation>
     </message>
     <message>
         <location filename="../sources/widgets/PostTimeMenu.h" line="26"/>
         <source>In 2 hours</source>
-        <translation type="unfinished"></translation>
+        <translation>Через 2 часа</translation>
     </message>
     <message>
         <location filename="../sources/widgets/PostTimeMenu.h" line="28"/>
         <source>Tomorrow at 09:00</source>
-        <translation type="unfinished"></translation>
+        <translation>Завтра в 09:00</translation>
     </message>
     <message>
         <location filename="../sources/widgets/PostTimeMenu.h" line="30"/>
         <source>Monday at 09:00</source>
-        <translation type="unfinished"></translation>
+        <translation>В понедельник в 09:00</translation>
     </message>
     <message>
         <location filename="../sources/widgets/PostTimeMenu.h" line="32"/>
         <source>Custom date and time…</source>
-        <translation type="unfinished"></translation>
+        <translation>Выбрать дату и время…</translation>
     </message>
     <message>
         <location filename="../sources/widgets/PostTimeMenu.h" line="35"/>
@@ -9706,7 +9710,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/workspaces/AccountListModel.cpp" line="11"/>
         <source>Disconnected</source>
-        <translation type="unfinished"></translation>
+        <translation>Отключено</translation>
     </message>
     <message>
         <location filename="../sources/workspaces/AccountListModel.cpp" line="12"/>
@@ -9721,17 +9725,17 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/workspaces/AccountListModel.cpp" line="14"/>
         <source>Unavailable — retry</source>
-        <translation type="unfinished"></translation>
+        <translation>Недоступно — повторить</translation>
     </message>
     <message>
         <location filename="../sources/workspaces/AccountListModel.cpp" line="16"/>
         <source>Sign-in required</source>
-        <translation type="unfinished"></translation>
+        <translation>Требуется вход</translation>
     </message>
     <message>
         <location filename="../sources/workspaces/AccountListModel.cpp" line="17"/>
         <source>Account setup required</source>
-        <translation type="unfinished"></translation>
+        <translation>Требуется настройка учётной записи</translation>
     </message>
 </context>
 <context>
@@ -9765,7 +9769,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/QueuePage.qml" line="173"/>
         <source>No conversations</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет разговоров</translation>
     </message>
 </context>
 <context>
@@ -9773,22 +9777,22 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../plugins/seasonal-snow/SeasonalSnowPlugin.cpp" line="295"/>
         <source>Snowflake size</source>
-        <translation type="unfinished"></translation>
+        <translation>Размер снежинок</translation>
     </message>
     <message>
         <location filename="../plugins/seasonal-snow/SeasonalSnowPlugin.cpp" line="296"/>
         <source>Relative to the original snowflake size.</source>
-        <translation type="unfinished"></translation>
+        <translation>Относительно исходного размера снежинок.</translation>
     </message>
     <message>
         <location filename="../plugins/seasonal-snow/SeasonalSnowPlugin.cpp" line="306"/>
         <source>Snow intensity</source>
-        <translation type="unfinished"></translation>
+        <translation>Интенсивность снегопада</translation>
     </message>
     <message>
         <location filename="../plugins/seasonal-snow/SeasonalSnowPlugin.cpp" line="307"/>
         <source>Number of falling snowflakes relative to the original density.</source>
-        <translation type="unfinished"></translation>
+        <translation>Число падающих снежинок относительно исходной плотности.</translation>
     </message>
 </context>
 <context>
@@ -9796,7 +9800,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/settings-form/SettingsFormView.qml" line="134"/>
         <source>Browse…</source>
-        <translation type="unfinished"></translation>
+        <translation>Обзор…</translation>
     </message>
 </context>
 <context>
@@ -9814,42 +9818,42 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/SettingsPopup.qml" line="151"/>
         <source>System notifications can arrive while the app is running in the background. Delivery after Android suspends or stops the app is not guaranteed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Системные уведомления могут поступать, пока приложение работает в фоне. Доставка после приостановки или остановки приложения системой Android не гарантируется.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SettingsPopup.qml" line="152"/>
         <source>Notification policy currently applies to in-app notifications only.</source>
-        <translation type="unfinished"></translation>
+        <translation>Политика уведомлений пока применяется только к уведомлениям внутри приложения.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SettingsPopup.qml" line="159"/>
         <source>Android notification settings</source>
-        <translation type="unfinished"></translation>
+        <translation>Настройки уведомлений Android</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SettingsPopup.qml" line="165"/>
         <source>Full-screen incoming calls</source>
-        <translation type="unfinished"></translation>
+        <translation>Полноэкранные входящие звонки</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SettingsPopup.qml" line="175"/>
         <source>No download folder selected</source>
-        <translation type="unfinished"></translation>
+        <translation>Папка загрузок не выбрана</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SettingsPopup.qml" line="183"/>
         <source>Choose folder…</source>
-        <translation type="unfinished"></translation>
+        <translation>Выбрать папку…</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SettingsPopup.qml" line="187"/>
         <source>Forget</source>
-        <translation type="unfinished"></translation>
+        <translation>Забыть</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SettingsPopup.qml" line="194"/>
         <source>Folder access is granted by Android and takes effect immediately. Save as remains available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Доступ к папке предоставляется Android и вступает в силу сразу. Действие «Сохранить как» остаётся доступным.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SettingsPopup.qml" line="223"/>
@@ -9864,7 +9868,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/SettingsPopup.qml" line="234"/>
         <source>Could not save settings.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось сохранить настройки.</translation>
     </message>
 </context>
 <context>
@@ -9872,7 +9876,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/SettingsWindow.ui" line="14"/>
         <source>Settings - MatterLeast</source>
-        <translation type="unfinished"></translation>
+        <translation>Настройки — MatterLeast</translation>
     </message>
 </context>
 <context>
@@ -9890,7 +9894,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="175"/>
         <source>Move to category</source>
-        <translation type="unfinished"></translation>
+        <translation>Переместить в категорию</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="216"/>
@@ -9955,7 +9959,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="299"/>
         <source>Hide from Direct Messages</source>
-        <translation type="unfinished"></translation>
+        <translation>Скрыть из личных сообщений</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="306"/>
@@ -9965,7 +9969,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="314"/>
         <source>Leave team…</source>
-        <translation type="unfinished"></translation>
+        <translation>Покинуть команду…</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="323"/>
@@ -9975,22 +9979,22 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="330"/>
         <source>No categories available</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет доступных категорий</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="330"/>
         <source>Choose a team</source>
-        <translation type="unfinished"></translation>
+        <translation>Выбрать команду</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="352"/>
         <source>Return to default category</source>
-        <translation type="unfinished"></translation>
+        <translation>Вернуть в категорию по умолчанию</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="360"/>
         <source>Create category and move…</source>
-        <translation type="unfinished"></translation>
+        <translation>Создать категорию и переместить…</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="360"/>
@@ -10015,17 +10019,17 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="384"/>
         <source>Mark category read</source>
-        <translation type="unfinished"></translation>
+        <translation>Отметить категорию как прочитанную</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="393"/>
         <source>Sort direct messages</source>
-        <translation type="unfinished"></translation>
+        <translation>Сортировать личные сообщения</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="393"/>
         <source>Sort category</source>
-        <translation type="unfinished"></translation>
+        <translation>Сортировать категорию</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="400"/>
@@ -10050,22 +10054,22 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="422"/>
         <source>Category name</source>
-        <translation type="unfinished"></translation>
+        <translation>Название категории</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="427"/>
         <source>Delete this category? Conversations return to their default categories.</source>
-        <translation type="unfinished"></translation>
+        <translation>Удалить эту категорию? Разговоры вернутся в свои категории по умолчанию.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="428"/>
         <source>Hide this conversation from Direct Messages? Unread conversations, Favorites and custom categories retain their existing visibility. New messages can bring it back.</source>
-        <translation type="unfinished"></translation>
+        <translation>Скрыть этот разговор из личных сообщений? Непрочитанные разговоры, избранное и пользовательские категории останутся видимыми по прежним правилам. Новые сообщения могут вернуть разговор в список.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="429"/>
         <source>Leave this team and its channels?</source>
-        <translation type="unfinished"></translation>
+        <translation>Покинуть эту команду и её каналы?</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="430"/>
@@ -10075,7 +10079,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="431"/>
         <source>Mark every conversation in this category as read?</source>
-        <translation type="unfinished"></translation>
+        <translation>Отметить все разговоры в этой категории как прочитанные?</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="439"/>
@@ -10090,7 +10094,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="439"/>
         <source>Confirm</source>
-        <translation type="unfinished"></translation>
+        <translation>Подтвердить</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="458"/>
@@ -10103,32 +10107,32 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/application/UserGroupEditorPolicy.h" line="95"/>
         <source>Name is required.</source>
-        <translation type="unfinished"></translation>
+        <translation>Необходимо указать название.</translation>
     </message>
     <message>
         <location filename="../sources/application/UserGroupEditorPolicy.h" line="97"/>
         <source>Mention is required.</source>
-        <translation type="unfinished"></translation>
+        <translation>Необходимо указать упоминание.</translation>
     </message>
     <message>
         <location filename="../sources/application/UserGroupEditorPolicy.h" line="99"/>
         <source>Mention may contain only lowercase letters, numbers, &apos;.&apos;, &apos;-&apos; and &apos;_&apos;, and must be at most 64 characters.</source>
-        <translation type="unfinished"></translation>
+        <translation>Упоминание может содержать только строчные латинские буквы, цифры, '.', '-' и '_' и быть не длиннее 64 символов.</translation>
     </message>
     <message>
         <location filename="../sources/application/UserGroupEditorPolicy.h" line="101"/>
         <source>This mention is reserved by Mattermost.</source>
-        <translation type="unfinished"></translation>
+        <translation>Это упоминание зарезервировано Mattermost.</translation>
     </message>
     <message>
         <location filename="../sources/application/UserGroupEditorPolicy.h" line="103"/>
         <source>Add at least one person to the group.</source>
-        <translation type="unfinished"></translation>
+        <translation>Добавьте хотя бы одного человека в группу.</translation>
     </message>
     <message>
         <location filename="../sources/application/UserGroupEditorPolicy.h" line="105"/>
         <source>Invalid group.</source>
-        <translation type="unfinished"></translation>
+        <translation>Некорректная группа.</translation>
     </message>
 </context>
 <context>
@@ -10147,7 +10151,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="64"/>
         <source>User group</source>
-        <translation type="unfinished"></translation>
+        <translation>Группа пользователей</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="79"/>
@@ -10167,12 +10171,12 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="130"/>
         <source>No matching groups.</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет подходящих групп.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="130"/>
         <source>Choose a connected server.</source>
-        <translation type="unfinished"></translation>
+        <translation>Выберите подключённый сервер.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="138"/>
@@ -10187,7 +10191,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="165"/>
         <source>Group name</source>
-        <translation type="unfinished"></translation>
+        <translation>Название группы</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="173"/>
@@ -10197,7 +10201,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="180"/>
         <source>Group members</source>
-        <translation type="unfinished"></translation>
+        <translation>Участники группы</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="180"/>
@@ -10207,7 +10211,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="185"/>
         <source>Members (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation>Участники (%1)</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserGroupsPopup.qml" line="226"/>
@@ -10255,7 +10259,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserPickerPopup.qml" line="51"/>
         <source>Choose account</source>
-        <translation type="unfinished"></translation>
+        <translation>Выбрать учётную запись</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserPickerPopup.qml" line="81"/>
@@ -10275,7 +10279,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserPickerPopup.qml" line="171"/>
         <source>Search people or conversations</source>
-        <translation type="unfinished"></translation>
+        <translation>Поиск людей или разговоров</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserPickerPopup.qml" line="176"/>
@@ -10285,12 +10289,12 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserPickerPopup.qml" line="179"/>
         <source>Add selected</source>
-        <translation type="unfinished"></translation>
+        <translation>Добавить выбранных</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserPickerPopup.qml" line="179"/>
         <source>Open or create</source>
-        <translation type="unfinished"></translation>
+        <translation>Открыть или создать</translation>
     </message>
 </context>
 <context>
@@ -10308,27 +10312,27 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/info-dialogs/UserProfileDialog.ui" line="43"/>
         <source>Full Name:</source>
-        <translation type="unfinished"></translation>
+        <translation>Полное имя:</translation>
     </message>
     <message>
         <location filename="../sources/info-dialogs/UserProfileDialog.ui" line="44"/>
         <source>Nickname:</source>
-        <translation type="unfinished"></translation>
+        <translation>Псевдоним:</translation>
     </message>
     <message>
         <location filename="../sources/info-dialogs/UserProfileDialog.ui" line="45"/>
         <source>Username:</source>
-        <translation type="unfinished"></translation>
+        <translation>Имя пользователя:</translation>
     </message>
     <message>
         <location filename="../sources/info-dialogs/UserProfileDialog.ui" line="46"/>
         <source>E-mail:</source>
-        <translation type="unfinished"></translation>
+        <translation>Эл. почта:</translation>
     </message>
     <message>
         <location filename="../sources/info-dialogs/UserProfileDialog.ui" line="47"/>
         <source>Position</source>
-        <translation type="unfinished"></translation>
+        <translation>Должность</translation>
     </message>
     <message>
         <location filename="../sources/info-dialogs/UserProfileDialog.ui" line="48"/>
@@ -10338,12 +10342,12 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/info-dialogs/UserProfileDialog.ui" line="49"/>
         <source>Time Zone</source>
-        <translation type="unfinished"></translation>
+        <translation>Часовой пояс</translation>
     </message>
     <message>
         <location filename="../sources/info-dialogs/UserProfileDialog.ui" line="77"/>
         <source>Custom status:</source>
-        <translation type="unfinished"></translation>
+        <translation>Пользовательский статус:</translation>
     </message>
     <message>
         <location filename="../sources/info-dialogs/UserProfileDialog.ui" line="108"/>
@@ -10353,7 +10357,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/info-dialogs/UserProfileDialog.ui" line="109"/>
         <source>Start or open a direct message</source>
-        <translation type="unfinished"></translation>
+        <translation>Начать или открыть личный разговор</translation>
     </message>
 </context>
 <context>
@@ -10386,47 +10390,47 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/UserProfilePopup.qml" line="85"/>
         <source>Unknown availability</source>
-        <translation type="unfinished"></translation>
+        <translation>Неизвестная доступность</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserProfilePopup.qml" line="137"/>
         <source>Close profile</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрыть профиль</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserProfilePopup.qml" line="239"/>
         <source>Copied</source>
-        <translation type="unfinished"></translation>
+        <translation>Скопировано</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserProfilePopup.qml" line="239"/>
         <source>Copy username</source>
-        <translation type="unfinished"></translation>
+        <translation>Копировать имя пользователя</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserProfilePopup.qml" line="275"/>
         <source>Profile is not available yet.</source>
-        <translation type="unfinished"></translation>
+        <translation>Профиль пока недоступен.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserProfilePopup.qml" line="316"/>
         <source>Nickname</source>
-        <translation type="unfinished"></translation>
+        <translation>Псевдоним</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserProfilePopup.qml" line="317"/>
         <source>Position</source>
-        <translation type="unfinished"></translation>
+        <translation>Должность</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserProfilePopup.qml" line="318"/>
         <source>Email</source>
-        <translation type="unfinished"></translation>
+        <translation>Эл. почта</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserProfilePopup.qml" line="320"/>
         <source>Local time</source>
-        <translation type="unfinished"></translation>
+        <translation>Местное время</translation>
     </message>
     <message>
         <location filename="../sources/mobile/UserProfilePopup.qml" line="369"/>
@@ -10524,17 +10528,17 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="292"/>
         <source>Servers visible in this view, in sidebar order</source>
-        <translation type="unfinished"></translation>
+        <translation>Серверы, видимые в этом представлении, в порядке боковой панели</translation>
     </message>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="319"/>
         <source>Move server up</source>
-        <translation type="unfinished"></translation>
+        <translation>Переместить сервер вверх</translation>
     </message>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="325"/>
         <source>Move server down</source>
-        <translation type="unfinished"></translation>
+        <translation>Переместить сервер вниз</translation>
     </message>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="349"/>
