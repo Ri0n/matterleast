@@ -45,14 +45,23 @@ int main(int argc, char** argv)
         if (count > 0) zipRequested = true;
     });
     QObject::connect(&updater, &Mattermost::WindowsUpdateController::updatePrepared,
-                     &application, [&application, &zipRequested, expected](const QString& id) {
-        if (expected != QLatin1String("ready") || !zipRequested) {
+                     &application, [&application, &updater, &zipRequested, expected](const QString& id) {
+        if ((expected != QLatin1String("ready") && expected != QLatin1String("apply"))
+            || !zipRequested) {
             qCritical() << "Unexpected preparation:" << id << expected;
             application.exit(12);
             return;
         }
         qInfo() << "Signed download and ZIP preparation accepted:" << id;
-        application.exit(0);
+        if (expected == QLatin1String("apply")) {
+            // Exercise the real detached switcher and quit path. The Python
+            // harness waits for the committed pointer and health confirmation.
+            updater.startUpdateAndRestart();
+            if (updater.state() == Mattermost::WindowsUpdateController::State::Failed)
+                application.exit(15);
+        } else {
+            application.exit(0);
+        }
     });
     QObject::connect(&updater, &Mattermost::WindowsUpdateController::errorOccurred,
                      &application, [&application, expected](const QString& error) {

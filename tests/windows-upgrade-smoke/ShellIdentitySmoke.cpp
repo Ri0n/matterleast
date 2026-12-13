@@ -16,7 +16,7 @@ static bool equals(IPropertyStore* store, const PROPERTYKEY& key, const std::wst
 
 int wmain(int argc, wchar_t** argv)
 {
-    if (argc != 3) return 1;
+    if (argc != 3 && argc != 4) return 1;
     const std::wstring launcher = argv[1], shortcut = argv[2];
     ShellApartment apartment;
     if (!apartment.usable()) return 2;
@@ -27,8 +27,12 @@ int wmain(int argc, wchar_t** argv)
     IPersistFile* rawFile = nullptr;
     if (FAILED(link->QueryInterface(IID_PPV_ARGS(&rawFile)))) return 4;
     const ComPtr<IPersistFile> file(rawFile);
-    if (FAILED(link->SetPath(launcher.c_str()))
-        || FAILED(file->Save(shortcut.c_str(), TRUE))) return 5;
+    if (FAILED(link->SetPath(launcher.c_str()))) return 5;
+    if (argc == 4) {
+        const auto args = L"--smoke-launch-marker " + quote(argv[3]);
+        if (FAILED(link->SetArguments(args.c_str()))) return 5;
+    }
+    if (FAILED(file->Save(shortcut.c_str(), TRUE))) return 5;
     if (FAILED(setShortcutShellIdentity(shortcut, launcher))) return 6;
     if (FAILED(file->Load(shortcut.c_str(), STGM_READ))) return 7;
     IPropertyStore* rawStore = nullptr;

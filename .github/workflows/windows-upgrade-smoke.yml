@@ -48,7 +48,7 @@ jobs:
         shell: pwsh
         run: |
           ./tests/windows-upgrade-smoke/run.ps1 -BuildDir build-upgrade-smoke
-      - name: Verify signed manifests and reject bad signatures over real HTTPS
+      - name: Apply signed loopback update, relaunch saved shortcut and reject bad signatures
         shell: pwsh
         run: |
           python ./tests/windows-upgrade-smoke/signed_https_smoke.py --probe build-upgrade-smoke/update-signed-probe.exe

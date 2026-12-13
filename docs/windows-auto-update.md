@@ -240,3 +240,14 @@ changed by this code: users should unpin and re-pin the running fixed version
 or the installer launcher shortcut. Actual Explorer pin/unpin, grouping and
 relaunch after updates still require interactive Windows 10/11 acceptance;
 the smoke test checks real ShellLink/HWND properties and stale launch routing.
+
+The signed loopback HTTPS smoke also creates a real ShellLink to the root
+launcher before the update, launches it to verify the old runtime, downloads
+an independently signed synthetic package with the production controller,
+starts the real updater via startUpdateAndRestart(), waits for the switched
+pointer and health confirmation, and executes the same unchanged shortcut
+through Windows Shell to verify the new runtime. Only the chat GUI is replaced
+with a small native test program; no Mattermost account, live release, or
+Explorer taskbar mutation is needed. Bad signature and checksum scenarios
+remain covered by the same HTTPS test. This tests shortcut execution, not
+Explorer's interactive decision to create a pin from a running window.

@@ -1,8 +1,5 @@
 // Small Win32 replacement for the user-facing UI, enabling automated
 // launcher/rollback checks without starting a chat client or logging in.
-#include <windows.h>
-#include <shellapi.h>
-#include <string>
 #include "../../sources/update/win/WinUpdateHelpers.h"
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)

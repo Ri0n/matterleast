@@ -16,6 +16,7 @@ import ssl
 import subprocess
 import tempfile
 import threading
+import time
 import zipfile
 
 
@@ -26,20 +27,20 @@ def run(*args):
     subprocess.run(list(map(str, args)), check=True, capture_output=True, text=True)
 
 
-def fixture_zip():
+def fixture_zip(build):
     buffer = io.BytesIO()
     base = f"MatterLeast/versions/{IDENTITY}/MatterLeast/bin/"
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("MatterLeast/MatterLeastLauncher.exe", b"launcher")
-        z.writestr(base + "matterleast.exe", b"test exe")
-        z.writestr(base + "MatterLeastUpdater.exe", b"test updater")
+        z.write(build / "MatterLeastLauncher.exe", "MatterLeast/MatterLeastLauncher.exe")
+        z.write(build / "update-good-stub.exe", base + "matterleast.exe")
+        z.write(build / "MatterLeastUpdater.exe", base + "MatterLeastUpdater.exe")
         # Enough incompressible bytes for the 1024-byte minimum manifest size.
         z.writestr(base + "Qt6Core.dll", os.urandom(8192))
     return buffer.getvalue()
 
 
-def write_fixtures(folder, port, signing_key):
-    raw_zip = fixture_zip()
+def write_fixtures(folder, port, signing_key, build):
+    raw_zip = fixture_zip(build)
     payloads = {}
     for scenario in ("valid", "tampered", "bad-signature", "missing-signature", "bad-zip"):
         manifest = {
@@ -71,13 +72,52 @@ def write_fixtures(folder, port, signing_key):
     return payloads
 
 
+def wait_for(predicate, description, timeout=30):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(0.1)
+    raise AssertionError(f"Timed out: {description}")
+
+
+def launch_saved_link(shortcut, marker, identity):
+    marker.unlink(missing_ok=True)
+    # Ask the real Windows Shell to execute the same .lnk before and after
+    # updating. The link carries a marker argument (including spaces).
+    os.startfile(str(shortcut))
+    wait_for(lambda: marker.is_file()
+             and marker.read_bytes() == identity.encode("utf-16-le"),
+             f"shortcut launched {identity}")
+
+
 def test_case(root, scenario, expected, probe, cert, pubkey, port, hits):
     install = root / ("install-" + scenario)
     binary = install / "versions" / "v1.0" / "MatterLeast" / "bin"
     binary.mkdir(parents=True)
-    shutil.copy2(probe, binary / "matterleast.exe")
-    (install / "MatterLeastLauncher.exe").write_bytes(b"stub")
+    build = probe.parent
+    launcher = install / "MatterLeastLauncher.exe"
+    shutil.copy2(build / "MatterLeastLauncher.exe", launcher)
+    shutil.copy2(build / "MatterLeastUpdater.exe", binary / "MatterLeastUpdater.exe")
     (install / "current.version").write_text("v1.0", encoding="utf-8")
+    shortcut = install / "Saved MatterLeast.lnk"
+    marker = install / "launch identity.txt"
+    if scenario == "valid":
+        shutil.copy2(build / "update-good-stub.exe", binary / "matterleast.exe")
+        run(build / "update-shell-identity-smoke.exe", launcher, shortcut, marker)
+        launch_saved_link(shortcut, marker, "v1.0")
+        # The stub closes its marker just before process exit. On Windows the
+        # executable may still be mapped for a moment; wait for replacement.
+        def replace_old_stub():
+            try:
+                shutil.copy2(probe, binary / "matterleast.exe")
+                return True
+            except PermissionError:
+                return False
+        wait_for(replace_old_stub, "old runtime exited")
+        saved_link = shortcut.read_bytes()
+    else:
+        shutil.copy2(probe, binary / "matterleast.exe")
     env = dict(os.environ,
                MATTERLEAST_SIGNED_SMOKE_URL=(
                    f"https://127.0.0.1:{port}/{scenario}/windows-x64.json"),
@@ -98,6 +138,16 @@ def test_case(root, scenario, expected, probe, cert, pubkey, port, hits):
         install / "versions" / IDENTITY / "MatterLeast" / "bin" / "matterleast.exe"
     ).is_file():
         raise AssertionError("A signed and verified ZIP wasn't prepared")
+    if scenario == "valid":
+        pointer = install / "current.version"
+        prepared = install / "staging" / "prepared.json"
+        wait_for(lambda: pointer.read_text(encoding="utf-8").strip() == IDENTITY
+                 and not prepared.exists(), "native switch and successful startup")
+        assert (install / "previous.version").read_text(encoding="utf-8").strip() == "v1.0"
+        assert shortcut.read_bytes() == saved_link, "Update modified the saved shortcut"
+        launch_saved_link(shortcut, marker, IDENTITY)
+        print("PASS: unchanged ShellLink launches the new version after signed HTTPS update",
+              flush=True)
     print(f"PASS {scenario}: ZIP GETs={expected_hits}", flush=True)
 
 
@@ -142,12 +192,12 @@ def main():
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(certfile=cert, keyfile=cert_key)
         server.socket = ctx.wrap_socket(server.socket, server_side=True)
-        payloads.update(write_fixtures(root, port, signing_key))
+        payloads.update(write_fixtures(root, port, signing_key, args.probe.resolve().parent))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
             for scenario, expected in (
-                ("valid", "ready"), ("tampered", "signature"),
+                ("valid", "apply"), ("tampered", "signature"),
                 ("bad-signature", "signature"),
                 ("missing-signature", "metadata"),
                 ("bad-zip", "sha"),
