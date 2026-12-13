@@ -994,10 +994,13 @@ void FollowingModel::markThreadRead(const QString& teamId,
     }
 
     QString manualKey;
-    uint64_t explicitBoundary = 0;
+    const auto* current = findThread(threadId);
+    const uint64_t explicitBoundary = explicitRead && current ? current->lastReplyAt : 0;
+    if (explicitRead && !explicitBoundary) {
+        if (callback) callback(false);
+        return;
+    }
     if (Entry* entry = findThreadMutable(threadId)) {
-        if (explicitRead)
-            explicitBoundary = entry->lastReplyAt;
         manualKey = manualUnreadKey(entry->channelId, threadId);
         entry->unreadReplies = 0;
         entry->unreadMentions = 0;
