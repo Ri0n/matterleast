@@ -6,7 +6,7 @@
 class QLabel;
 class QLineEdit;
 class QPushButton;
-class QTableWidget;
+class QListWidget;
 
 namespace Mattermost {
 class Account;
@@ -25,7 +25,7 @@ private:
 
     UserGroupsModel model;
     QLineEdit* searchEdit = nullptr;
-    QTableWidget* table = nullptr;
+    QListWidget* list = nullptr;
     QPushButton* openButton = nullptr;
     QPushButton* createButton = nullptr;
     QLabel* statusLabel = nullptr;

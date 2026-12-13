@@ -32,7 +32,7 @@
 #include "backend/Account.h"
 #include "ui/AvatarUtils.h"
 #include "ui_FilterListDialog.h"
-#include "widgets/LongListWidget.h"
+#include "DirectoryListWidgets.h"
 
 namespace Mattermost {
 namespace {
@@ -73,7 +73,7 @@ private:
     QString fullText_;
 };
 
-class PublicChannelRow final : public QWidget
+class PublicChannelRow final : public DirectoryRowWidget
 {
 public:
     PublicChannelRow(BackendChannel& channel,
@@ -81,7 +81,7 @@ public:
                      std::function<void(const QPoint&)> contextMenu,
                      std::function<void()> activated,
                      QWidget* parent = nullptr)
-        : QWidget(parent)
+        : DirectoryRowWidget(parent)
         , contextMenu_(std::move(contextMenu))
         , activated_(std::move(activated))
     {
@@ -197,39 +197,10 @@ protected:
         QWidget::mouseDoubleClickEvent(event);
     }
 
-    void paintEvent(QPaintEvent* event) override
-    {
-        QWidget::paintEvent(event);
-        QPainter painter(this);
-        QColor separator = palette().color(QPalette::Mid);
-        separator.setAlpha(70);
-        painter.fillRect(0, height() - 1, width(), 1, separator);
-    }
 
 private:
     std::function<void(const QPoint&)> contextMenu_;
     std::function<void()> activated_;
-};
-
-class PublicChannelLongList final : public LongListWidget
-{
-public:
-    using Factory = std::function<QWidget*(int)>;
-
-    PublicChannelLongList(Factory factory, QWidget* parent)
-        : LongListWidget(parent)
-        , factory_(std::move(factory))
-    {
-    }
-
-protected:
-    QWidget* createItemWidget(int index) override
-    {
-        return factory_ ? factory_(index) : nullptr;
-    }
-
-private:
-    Factory factory_;
 };
 
 } // namespace
@@ -303,7 +274,7 @@ void TeamChannelsListDialog::setupVirtualList(const FilterListDialogConfig& cfg)
     ui->tableWidget->hide();
     const int tableIndex = ui->verticalLayout->indexOf(ui->tableWidget);
 
-    channelList = new PublicChannelLongList(
+    channelList = new DirectoryListWidget(
         [this](int index) { return createChannelRow(index); }, this);
     channelList->setDefaultItemHeight(ChannelRowHeight);
     channelList->setMaterializationLimit(120);

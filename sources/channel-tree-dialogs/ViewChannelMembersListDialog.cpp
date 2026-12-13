@@ -33,7 +33,7 @@
 #include <functional>
 #include <utility>
 
-#include <QComboBox>
+#include <QVBoxLayout>
 #include <QEvent>
 #include <QDateTime>
 #include <QFont>
@@ -54,13 +54,13 @@
 #include "ui/AvatarUtils.h"
 #include "ui/EmojiPresentation.h"
 #include "ui_FilterListDialog.h"
-#include "widgets/LongListWidget.h"
+#include "DirectoryListWidgets.h"
 
 namespace Mattermost {
 namespace {
 
-constexpr int MemberRowHeight = 38;
-constexpr int MemberAvatarSize = 28;
+constexpr int MemberRowHeight = 54;
+constexpr int MemberAvatarSize = 36;
 constexpr int MemberPresenceBadgeSize = 7;
 
 QString memberDisplayName(const BackendUser* user, const QString& fallback)
@@ -89,7 +89,7 @@ QString roleLabel(ChannelMemberRoleState::Kind kind)
     }
 }
 
-class ChannelMemberRow final : public QWidget
+class ChannelMemberRow final : public DirectoryRowWidget
 {
 public:
     ChannelMemberRow(Account& account,
@@ -99,7 +99,7 @@ public:
                      std::function<void(const BackendUser*, const QPoint&)> contextMenu,
                      std::function<void(bool)> changeRole,
                      QWidget* parent = nullptr)
-        : QWidget(parent)
+        : DirectoryRowWidget(parent)
         , account_(&account)
         , user_(user)
         , fallbackName_(std::move(fallbackName))
@@ -108,35 +108,69 @@ public:
         , changeRole_(std::move(changeRole))
     {
         setMinimumHeight(MemberRowHeight);
-        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
         setObjectName(QStringLiteral("channelMemberRow"));
         setProperty("memberUserId", user_ ? user_->id : fallbackName_);
         setContextMenuPolicy(Qt::CustomContextMenu);
 
         auto* layout = new QHBoxLayout(this);
-        layout->setContentsMargins(6, 3, 8, 3);
+        layout->setContentsMargins(12, 6, 12, 6);
         layout->setSpacing(8);
 
         avatar_ = new QLabel(this);
         avatar_->setFixedSize(MemberAvatarSize, MemberAvatarSize);
         avatar_->setAlignment(Qt::AlignCenter);
-        layout->addWidget(avatar_);
+        layout->addWidget(avatar_, 0, Qt::AlignVCenter);
 
+        auto* body = new QVBoxLayout;
+        body->setSpacing(3);
+        layout->addLayout(body, 1);
+        auto* title = new QHBoxLayout;
+        title->setSpacing(6);
+        body->addLayout(title);
         name_ = new QLabel(this);
-        name_->setTextInteractionFlags(Qt::NoTextInteraction);
-        layout->addWidget(name_, 3);
-
-        roleLabel_ = new QLabel(this);
-        roleLabel_->setObjectName(QStringLiteral("memberRole"));
-        roleLabel_->setTextInteractionFlags(Qt::NoTextInteraction);
-        layout->addWidget(roleLabel_, 1);
+        name_->setTextFormat(Qt::PlainText);
+        name_->setMinimumWidth(0);
+        name_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        title->addWidget(name_, 2);
 
         customStatus_ = new QLabel(this);
         customStatus_->setObjectName(QStringLiteral("memberCustomStatus"));
         customStatus_->setTextFormat(Qt::RichText);
         customStatus_->setMinimumWidth(0);
         customStatus_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-        layout->addWidget(customStatus_, 2);
+        title->addWidget(customStatus_, 1);
+
+        auto* actions = new QHBoxLayout;
+        actions->setSpacing(8);
+        body->addLayout(actions);
+        roleEditor_ = new InlineActionButton(this);
+        roleEditor_->setObjectName(QStringLiteral("memberRole"));
+        roleEditor_->setAccessibleName(QObject::tr("Channel role"));
+        actions->addWidget(roleEditor_);
+        connect(roleEditor_, &QAbstractButton::clicked, this, [this] {
+            if (!changeRole_ || !roleEditor_->isEnabled()) return;
+            auto* menu = new QMenu(roleEditor_);
+            for (bool admin : {false, true}) {
+                auto* action = menu->addAction(admin ? QObject::tr("Channel admin") : QObject::tr("Member"));
+                action->setObjectName(admin ? QStringLiteral("selectChannelAdmin") : QStringLiteral("selectChannelMember"));
+                action->setCheckable(true);
+                action->setChecked(admin == admin_);
+                connect(action, &QAction::triggered, this, [this, admin] {
+                    if (roleEditor_->isEnabled() && admin != admin_) changeRole_(admin);
+                });
+            }
+            connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+            menu->popup(roleEditor_->mapToGlobal(QPoint(0, roleEditor_->height())));
+        });
+        auto* more = new InlineActionButton(this);
+        more->setText(QObject::tr("More…"));
+        more->setEnabled(user_ != nullptr);
+        actions->addWidget(more);
+        connect(more, &QAbstractButton::clicked, this, [this, more] {
+            if (contextMenu_) contextMenu_(user_, more->mapToGlobal(QPoint(0, more->height())));
+        });
+        actions->addStretch(1);
 
         connect(this, &QWidget::customContextMenuRequested, this,
                 [this](const QPoint& pos) {
@@ -164,28 +198,12 @@ public:
     void setRole(QString role, bool editable, bool admin, bool pending)
     {
         role_ = std::move(role);
-        roleLabel_->setText(role_);
-        if (editable && !roleEditor_) {
-            roleEditor_ = new QComboBox(this);
-            roleEditor_->setObjectName(QStringLiteral("memberRoleEditor"));
-            roleEditor_->setAccessibleName(QObject::tr("Channel role"));
-            roleEditor_->addItem(QObject::tr("Member"), false);
-            roleEditor_->addItem(QObject::tr("Channel admin"), true);
-            roleEditor_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-            roleEditor_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-            static_cast<QHBoxLayout*>(layout())->insertWidget(3, roleEditor_, 1);
-            connect(roleEditor_, QOverload<int>::of(&QComboBox::activated), this,
-                    [this](int index) {
-                if (changeRole_)
-                    changeRole_(roleEditor_->itemData(index).toBool());
-            });
-        }
-        roleLabel_->setVisible(!editable);
-        if (roleEditor_) {
-            roleEditor_->setCurrentIndex(admin ? 1 : 0);
-            roleEditor_->setEnabled(editable && !pending);
-            roleEditor_->setVisible(editable);
-        }
+        admin_ = admin;
+        roleEditor_->setText(role_);
+        roleEditor_->setInteractive(editable);
+        roleEditor_->setEnabled(editable && !pending);
+        roleEditor_->setProperty("roleEditable", editable);
+
     }
 
 protected:
@@ -203,7 +221,7 @@ private:
     void updateText()
     {
         name_->setText(memberDisplayName(user_, fallbackName_));
-        roleLabel_->setText(role_);
+        name_->setToolTip(name_->text());
         customStatus_->clear();
         customStatus_->setToolTip({});
         if (!user_) return;
@@ -247,32 +265,11 @@ private:
     QString role_;
     std::function<void(const BackendUser*, const QPoint&)> contextMenu_;
     std::function<void(bool)> changeRole_;
-    QComboBox* roleEditor_ = nullptr;
+    InlineActionButton* roleEditor_ = nullptr;
+    bool admin_ = false;
     QLabel* avatar_ = nullptr;
     QLabel* name_ = nullptr;
-    QLabel* roleLabel_ = nullptr;
     QLabel* customStatus_ = nullptr;
-};
-
-class ChannelMemberLongList final : public LongListWidget
-{
-public:
-    using Factory = std::function<QWidget*(int)>;
-
-    ChannelMemberLongList(Factory factory, QWidget* parent)
-        : LongListWidget(parent)
-        , factory_(std::move(factory))
-    {
-    }
-
-protected:
-    QWidget* createItemWidget(int index) override
-    {
-        return factory_ ? factory_(index) : nullptr;
-    }
-
-private:
-    Factory factory_;
 };
 
 } // namespace
@@ -339,16 +336,13 @@ void ViewChannelMembersListDialog::setupVirtualList()
     ui->tableWidget->hide();
     const int tableIndex = ui->verticalLayout->indexOf(ui->tableWidget);
 
-    QWidget* header = createHeaderRow();
-    ui->verticalLayout->insertWidget(std::max(0, tableIndex), header);
-
-    memberList = new ChannelMemberLongList(
+    memberList = new DirectoryListWidget(
         [this](int index) { return createMemberRow(index); }, this);
     memberList->setDefaultItemHeight(MemberRowHeight);
     memberList->setMaterializationLimit(120);
     memberList->setRequestBlockSize(24);
     memberList->setPrefetchScreens(1);
-    ui->verticalLayout->insertWidget(std::max(0, tableIndex) + 1, memberList, 1);
+    ui->verticalLayout->insertWidget(std::max(0, tableIndex), memberList, 1);
 
     connect(memberList, &LongListWidget::rangeRequested, this,
             [this](int first,
@@ -398,34 +392,6 @@ void ViewChannelMembersListDialog::addMembers()
         memberPicker.clear();
         directory.refreshAddPermission();
     });
-}
-
-QWidget* ViewChannelMembersListDialog::createHeaderRow()
-{
-    auto* header = new QWidget(this);
-    auto* layout = new QHBoxLayout(header);
-    layout->setContentsMargins(6, 0, 8, 0);
-    layout->setSpacing(8);
-
-    auto* avatarSpacer = new QWidget(header);
-    avatarSpacer->setFixedWidth(MemberAvatarSize);
-    layout->addWidget(avatarSpacer);
-
-    auto addHeader = [layout, header](
-        const QString& text, int stretch, const QString& objectName = QString()) {
-        auto* label = new QLabel(text, header);
-        if (!objectName.isEmpty()) {
-            label->setObjectName(objectName);
-        }
-        QFont font = label->font();
-        font.setBold(true);
-        label->setFont(font);
-        layout->addWidget(label, stretch);
-    };
-    addHeader(tr("Full Name"), 3);
-    addHeader(tr("Role"), 1, QStringLiteral("memberRoleHeader"));
-    addHeader(tr("Custom status"), 2);
-    return header;
 }
 
 QWidget* ViewChannelMembersListDialog::createMemberRow(int index)

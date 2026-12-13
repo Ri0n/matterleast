@@ -58,7 +58,6 @@ private:
     void addMembers();
 
     QWidget* createMemberRow(int index);
-    QWidget* createHeaderRow();
     void showMemberContextMenu(const BackendUser* user, const QPoint& globalPos);
 
     BackendChannel& channel;

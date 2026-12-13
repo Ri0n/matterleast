@@ -8,6 +8,7 @@
 #include <QDialog>
 #include <QContextMenuEvent>
 #include <QComboBox>
+#include <QAbstractButton>
 #include <QApplication>
 #include <QTimer>
 #include <QLabel>
@@ -522,14 +523,11 @@ private slots:
         dialog.resize(800, 520);
         dialog.show();
 
-        auto* header = dialog.findChild<QLabel*>(
-            QStringLiteral("memberRoleHeader"));
-        QVERIFY(header);
-        QCOMPARE(header->text(), QStringLiteral("Role"));
+        QVERIFY(!dialog.findChild<QLabel*>(QStringLiteral("memberRoleHeader")));
 
         const auto labels = [&dialog] {
             QStringList result;
-            const auto roles = dialog.findChildren<QLabel*>(
+            const auto roles = dialog.findChildren<QAbstractButton*>(
                 QStringLiteral("memberRole"));
             for (const auto* label : roles) {
                 result.append(label->text());
@@ -543,7 +541,8 @@ private slots:
         };
         QTRY_COMPARE(labels(), expected);
         QTRY_VERIFY(dialog.property("channelRolePermissionReady").toBool());
-        QVERIFY(!dialog.findChild<QComboBox*>(QStringLiteral("memberRoleEditor")));
+        for (auto* role : dialog.findChildren<QAbstractButton*>(QStringLiteral("memberRole")))
+            QVERIFY(!role->isEnabled());
         QCOMPARE(server.roleBatchRequests, 1); // One batch for the ordered user page.
         const auto admin = channel->members.constFind(QStringLiteral("person00"));
         QVERIFY(admin != channel->members.cend());
@@ -551,7 +550,7 @@ private slots:
         const auto guest = channel->members.constFind(QStringLiteral("person01"));
         QVERIFY(guest != channel->members.cend());
         QCOMPARE(guest.value().roles, QStringLiteral("channel_guest"));
-        // The original custom status column is still present.
+        // Custom status remains part of the member row.
         QVERIFY(dialog.findChild<QLabel*>(QStringLiteral("memberCustomStatus")));
     }
 
@@ -583,9 +582,9 @@ private slots:
         QTRY_COMPARE(server.roleBatchRequests, 2);
         QCOMPARE(server.roleBatchIds,
                  QJsonArray {QStringLiteral("person04")});
-        QTRY_VERIFY(dialog.findChild<QLabel*>(
+        QTRY_VERIFY(dialog.findChild<QAbstractButton*>(
             QStringLiteral("memberRole")));
-        QTRY_COMPARE(dialog.findChild<QLabel*>(
+        QTRY_COMPARE(dialog.findChild<QAbstractButton*>(
                          QStringLiteral("memberRole"))->text(),
                      QStringLiteral("Channel admin"));
         QVERIFY(channel->members.contains(QStringLiteral("person04")));
@@ -654,7 +653,7 @@ private slots:
             return nullptr;
         };
         const auto roleFor = [&dialog](const QString& id) -> QString {
-            for (QLabel* role : dialog.findChildren<QLabel*>(
+            for (QAbstractButton* role : dialog.findChildren<QAbstractButton*>(
                      QStringLiteral("memberRole"))) {
                 if (role->parentWidget()
                     && role->parentWidget()->property(
@@ -666,16 +665,15 @@ private slots:
         };
         QTRY_VERIFY(rowFor(QStringLiteral("person03")));
         QCOMPARE(roleFor(QStringLiteral("person03")), QStringLiteral("Member"));
-        const auto comboFor = [&rowFor](const QString& id) -> QComboBox* {
+        const auto roleButtonFor = [&rowFor](const QString& id) -> QAbstractButton* {
             QWidget* row = rowFor(id);
-            return row ? row->findChild<QComboBox*>(QStringLiteral("memberRoleEditor")) : nullptr;
+            return row ? row->findChild<QAbstractButton*>(QStringLiteral("memberRole")) : nullptr;
         };
-        QTRY_VERIFY(comboFor(QStringLiteral("person03")));
-        QTRY_VERIFY(rowFor(QStringLiteral("person01")));
-        QVERIFY(!comboFor(QStringLiteral("person01")));
-        QTRY_VERIFY(rowFor(QStringLiteral("person02")));
-        QVERIFY(!comboFor(QStringLiteral("person02")));
-        QCOMPARE(comboFor(QStringLiteral("person03"))->currentData().toBool(), false);
+        QTRY_VERIFY(roleButtonFor(QStringLiteral("person03")) && roleButtonFor(QStringLiteral("person03"))->isEnabled());
+        QTRY_VERIFY(roleButtonFor(QStringLiteral("person01")));
+        QVERIFY(!roleButtonFor(QStringLiteral("person01"))->isEnabled());
+        QTRY_VERIFY(roleButtonFor(QStringLiteral("person02")));
+        QVERIFY(!roleButtonFor(QStringLiteral("person02"))->isEnabled());
 
         const auto popupActionFor = [&](const QString& userId,
                                         const QString& name,
@@ -710,19 +708,25 @@ private slots:
 
         QVERIFY(popupActionFor(QStringLiteral("person03"),
                               QStringLiteral("makeChannelAdminAction"), false));
-        QTest::keyClick(comboFor(QStringLiteral("person03")), Qt::Key_Down);
+        QTest::keyClick(roleButtonFor(QStringLiteral("person03")), Qt::Key_Space);
+        QTRY_VERIFY(qobject_cast<QMenu*>(QApplication::activePopupWidget()));
+        auto* roleMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        auto* adminAction = roleMenu->findChild<QAction*>(QStringLiteral("selectChannelAdmin"));
+        QVERIFY(adminAction);
+        adminAction->trigger();
+        roleMenu->close();
         QTRY_COMPARE(server.roleMutations, 1);
         QTRY_COMPARE(roleFor(QStringLiteral("person03")),
                      QStringLiteral("Channel admin"));
         QVERIFY(channel->members.constFind(QStringLiteral("person03")).value().isAdmin);
-        QTRY_VERIFY(comboFor(QStringLiteral("person03"))->currentData().toBool());
+        QTRY_VERIFY(roleButtonFor(QStringLiteral("person03"))->isEnabled());
 
         QVERIFY(popupActionFor(QStringLiteral("person03"),
                               QStringLiteral("makeChannelMemberAction"), true));
         QTRY_COMPARE(server.roleMutations, 2);
         QTRY_COMPARE(roleFor(QStringLiteral("person03")), QStringLiteral("Member"));
         QVERIFY(!channel->members.constFind(QStringLiteral("person03")).value().isAdmin);
-        QTRY_VERIFY(!comboFor(QStringLiteral("person03"))->currentData().toBool());
+        QTRY_VERIFY(roleButtonFor(QStringLiteral("person03"))->isEnabled());
 
         // A guest's system role cannot be changed in a channel-specific menu.
         QVERIFY(!popupActionFor(QStringLiteral("person01"),

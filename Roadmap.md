@@ -193,3 +193,10 @@
 - [x] Require standard and operator extra-CA ARM64 APKs in stable release packaging; keep regular CI/nightly unchanged and use variant-specific concurrency.
 - [x] Backfill only missing variants from an existing tag without replacing assets; verify uploaded digest and size.
 - [ ] Verify CI, signed extra-CA APK and publication for v3.1; verify normal stable release integration.
+
+## Unified directory dialogs
+
+- [x] Desktop: share virtual row factory and separator; channel members use two-line rows and keyboard-accessible role link; group browser uses a painted list, bottom filter and button box.
+- [ ] Convert conversation/user/team pickers, remove hidden legacy tables, consolidate remaining row geometry and test keyboard selection.
+- [ ] Quick: fixed bottom filters above IME, two-line row actions, avatar/presence and custom status; device acceptance.
+- [ ] Verify CI and visual acceptance (narrow windows, translations, light/dark, permission and pending states).
