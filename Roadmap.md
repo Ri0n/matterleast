@@ -194,13 +194,14 @@
 - [x] Backfill only missing variants from an existing tag without replacing assets; verify uploaded digest and size.
 - [ ] Verify CI, signed extra-CA APK and publication for v3.1; verify normal stable release integration.
 
-## Unified directory dialogs
+## Desktop sidebar row height
 
-- [x] Desktop: share virtual row factory and separator; channel members use two-line rows and keyboard-accessible role link; group browser uses a painted list, bottom filter and button box.
-- [x] Desktop: conversation/user/team pickers use shared painted two-line rows, keyboard activation and one semantic item per result. Sparse directories attach directly to a lazy view host; remove legacy table and column allocations.
-- [x] Desktop: preserve semantic selection across result refresh, block disabled activation, paint bounded custom emoji icons and show placeholder avatars.
-- [ ] Desktop: verify keyboard/selection and custom emoji rendering on real clients.
-- [x] Quick: common IME-aware directory popup geometry, fixed bottom filters, two-line row actions, account-scoped avatar/presence and custom status rendering.
-- [x] Quick: bounded status subscriptions scoped to projected users, stable role-menu target, IME smoke coverage. Fix QML final-property name collision.
-- [ ] Quick: compact footer/long translations, group editor and device acceptance.
-- [ ] Verify CI and visual acceptance (narrow windows, translations, light/dark, permission and pending states).
+- [x] Derive a shared row height from the largest decoration (DM avatar including presence badge clearance), action icons and normal/bold font metrics. Preserve hidden team rows, Activity divider and drag geometry. Extend the existing sidebar delegate regression test for normal and enlarged fonts, DM avatars, presence and unread states.
+- [ ] Verify CI and desktop rendering.
+
+## Corporate push delivery (#588)
+
+- [x] Record agreed deployment architecture and acceptance gates in [corporate push plan](docs/android/corporate-push.md); reuse configured lab and retain legacy FCM path.
+- [ ] P0: validate runtime Firebase initialization, cold delivery and supported multi-project behavior; probe Mattermost/Calls hook eligibility/order without delivery side effects.
+- [ ] P1–P2: implement server-owned direct FCM plugin and compatible client registration/verification only after feasibility gates; keep official push and Firebase-free builds independent.
+- [ ] P3–P4: physical-device acceptance and administrator/store documentation; evaluate UnifiedPush separately. No public relay or shared server credentials.

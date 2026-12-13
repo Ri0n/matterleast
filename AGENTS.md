@@ -46,7 +46,7 @@ This file is the entry point for automated coding agents working in this reposit
 - Extend existing behavioral tests and fixtures first. Cover meaningful regressions, ownership and failure paths; do not create a separate heavyweight fixture or test for every trivial change, getter or forwarding method. Delete redundant tests when their behavior is covered elsewhere. Keep smoke-test implementation outside production entry points and release targets where practical.
 - For pure refactoring, aim for a net reduction in production code; explain any increase by concrete behavior or invariants. Report added/deleted lines separately for production C++, QML, tests and documentation, and distinguish new features from refactoring. Check actual diffs and removed call sites before declaring completion.
 - Keep shared application logic independent of Widgets and QML. Frontend controllers should compose models and route navigation, not own duplicate domain policies. Preserve the authoritative Account/Backend ownership contract.
-- During architecture work, update the existing roadmap with completed and remaining work, preserved invariants, verification and explicit limitations. Do not claim completion based on file moves, test count or green CI alone.
+- Use GitHub Issues for work planning and outstanding tasks, and the pull request description for implementation progress, verification and explicit limitations. Do not append per-PR progress or CI checklists to Roadmap.md. Keep durable architectural decisions and invariants in the relevant subsystem documentation. Do not claim completion based on file moves, test count or green CI alone.
 
 ## Android frontend
 
