@@ -306,6 +306,7 @@ private:
             _clock.start();
             _frameTimer.start();
             qCDebug(snowLog) << "Frame timer running";
+        }
     }
 
     QPointer<QWidget> _host;
