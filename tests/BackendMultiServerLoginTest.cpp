@@ -2881,9 +2881,25 @@ private slots:
             QVERIFY(sidebar);
             QTRY_VERIFY(sidebar->width() > 800);
             QTRY_VERIFY(qAbs(sidebar->sizes().at(0) - 400) <= 35);
-            sidebar->setSizes({340, sidebar->sizes().at(0) + sidebar->sizes().at(1) - 340});
-            QTRY_VERIFY(qAbs(sidebar->sizes().at(0) - 340) <= 35);
+            // Native style/font metrics and sidebar controls constrain the
+            // legal splitter range. Exercise persistence at a different
+            // reachable width, not an assumed platform-independent minimum.
+            int minimum = 0, maximum = 0;
+            sidebar->getRange(1, &minimum, &maximum);
+            const int initialWidth = sidebar->sizes().at(0);
+            const int narrower = qBound(minimum, initialWidth - 60, maximum);
+            const int wider = qBound(minimum, initialWidth + 60, maximum);
+            const int target = initialWidth - narrower >= 60 ? narrower : wider;
+            const auto geometry = [&] {
+                return QStringLiteral("sidebar range %1..%2, initial %3, requested %4, actual %5")
+                    .arg(minimum).arg(maximum).arg(initialWidth).arg(target)
+                    .arg(sidebar->sizes().at(0));
+            };
+            QVERIFY2(qAbs(target - initialWidth) >= 60, qPrintable(geometry()));
+            sidebar->setSizes({target, sidebar->sizes().at(0) + sidebar->sizes().at(1) - target});
+            QTRY_VERIFY2(qAbs(sidebar->sizes().at(0) - target) <= 35, qPrintable(geometry()));
             savedWidth = sidebar->sizes().at(0);
+            QVERIFY2(qAbs(savedWidth - initialWidth) >= 25, qPrintable(geometry()));
             window.saveState();
             saved = options->value<QByteArray>(key);
             QVERIFY(!saved.isEmpty());
