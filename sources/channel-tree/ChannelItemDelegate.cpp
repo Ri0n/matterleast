@@ -20,10 +20,11 @@ namespace Mattermost {
 
 namespace {
 
-constexpr int SidebarRowHeight = 32;
 constexpr int AvatarSize = 24;
+constexpr int RowVerticalPadding = 4;
 constexpr int SavedSearchIconSize = 20;
 constexpr int StatusSize = 12;
+constexpr int StatusBadgeOutset = 2;
 constexpr int MuteIconSize = 16;
 constexpr int HorizontalMargin = 4;
 constexpr int ItemSpacing = 4;
@@ -161,11 +162,21 @@ QSize ChannelItemDelegate::sizeHint(const QStyleOptionViewItem& option,
         hint.setHeight(0);
         return hint;
     }
-    // Categories and conversations share the same vertical rhythm; do not
-    // let the native style choose a shorter height for group headers.
+    // Reserve the largest decoration for every row, even without an avatar.
+    // The presence badge extends past the avatar and its one-pixel halo
+    // needs another pixel of clearance at the row edge.
+    const int avatarHeight = AvatarSize
+        + 2 * qMax(RowVerticalPadding, StatusBadgeOutset + 2);
+    const int actionHeight = qMax(CategoryActionExtent, MuteIconSize)
+        + 2 * RowVerticalPadding;
     QStyleOptionViewItem resolved(option);
     initStyleOption(&resolved, index);
-    hint.setHeight(qMax(SidebarRowHeight, QFontMetrics(resolved.font).height() + 8));
+    QFont otherWeight = resolved.font;
+    otherWeight.setBold(!otherWeight.bold());
+    const int textHeight = qMax(QFontMetrics(resolved.font).height(),
+                                QFontMetrics(otherWeight).height())
+        + 2 * RowVerticalPadding;
+    hint.setHeight(qMax(qMax(avatarHeight, actionHeight), textHeight));
 
     const auto geometry = dragGeometry(index);
     const int contentHeight = qMax(0, qRound(hint.height() * (1.0 - geometry.collapse)));
@@ -344,8 +355,8 @@ void ChannelItemDelegate::paint(QPainter* painter,
         painter->restore();
 
         if (!status.isEmpty()) {
-            const QRect statusRect(iconRect.right() - StatusSize + 3,
-                                   iconRect.bottom() - StatusSize + 3,
+            const QRect statusRect(iconRect.right() + 1 + StatusBadgeOutset - StatusSize,
+                                   iconRect.bottom() + 1 + StatusBadgeOutset - StatusSize,
                                    StatusSize,
                                    StatusSize);
             const QColor badgeBackground = selected
