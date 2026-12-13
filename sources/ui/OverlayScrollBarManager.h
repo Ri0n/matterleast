@@ -51,6 +51,13 @@ public:
     static void install(QApplication& application);
 
     /**
+     * Keep native scroll bars in a widget subtree (e.g. settings forms).
+     * Set this before constructing/polishing its scroll areas; existing
+     * overlays are not detached at runtime.
+     */
+    static void useNativeScrollBars(QWidget& root);
+
+    /**
      * Briefly reveal the overlay for an already-populated scroll area.
      * Returns true when the area currently has scrollable content.
      */

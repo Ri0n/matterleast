@@ -61,6 +61,7 @@ constexpr qreal EdgeGlyphScale = 1.5;
 constexpr qreal EdgeButtonIdleOpacity = 0.58;
 constexpr qreal EdgeButtonHoverOpacity = 1.0;
 constexpr char InstalledProperty[] = "mattermostOverlayScrollBarsInstalled";
+constexpr char NativeScrollBarsProperty[] = "mattermostNativeScrollBars";
 constexpr char ScrollToStartEnabledProperty[] = "mattermostOverlayScrollToStartEnabled";
 constexpr char EdgeButtonsEnabledProperty[] = "mattermostOverlayEdgeButtonsEnabled";
 constexpr char VerticalObjectName[] = "mattermostOverlayVerticalScrollBar";
@@ -326,6 +327,11 @@ void OverlayScrollBarManager::install(QApplication& application)
     new OverlayScrollBarManager(application);
 }
 
+void OverlayScrollBarManager::useNativeScrollBars(QWidget& root)
+{
+    root.setProperty(NativeScrollBarsProperty, true);
+}
+
 void OverlayScrollBarManager::setScrollToStartButtonEnabled(QAbstractScrollArea& area,
                                                              bool enabled)
 {
@@ -362,6 +368,17 @@ void OverlayScrollBarManager::registerArea(QAbstractScrollArea* area)
 {
     if (!area || states.contains(area)) {
         return;
+    }
+
+    for (auto* widget = static_cast<QWidget*>(area); widget; widget = widget->parentWidget()) {
+        if (widget->property(NativeScrollBarsProperty).toBool()) {
+            return;
+        }
+        // Stop at the window boundary: an unrelated child dialog must not
+        // inherit the policy of the window that owns it.
+        if (widget->isWindow()) {
+            break;
+        }
     }
 
     auto* state = new State;

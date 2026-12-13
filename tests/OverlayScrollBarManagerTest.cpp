@@ -5,6 +5,10 @@
 #include <QPalette>
 #include <QScopeGuard>
 #include <QScrollBar>
+#include <QScrollArea>
+#include <QListWidget>
+#include <QVBoxLayout>
+#include <QDialog>
 #include <QToolButton>
 #include <QWidget>
 
@@ -48,6 +52,54 @@ private slots:
     void initTestCase()
     {
         Mattermost::OverlayScrollBarManager::install(*qApp);
+    }
+
+    void nativeScrollBarSubtreeKeepsPlatformScrollBars()
+    {
+        QDialog dialog;
+        Mattermost::OverlayScrollBarManager::useNativeScrollBars(dialog);
+        auto* layout = new QVBoxLayout(&dialog);
+        auto* body = new QWidget(&dialog);
+        auto* columns = new QVBoxLayout(body);
+        auto* sections = new QListWidget(body);
+        for (int i = 0; i < 50; ++i) {
+            sections->addItem(QString::number(i));
+        }
+        auto* area = new QScrollArea(body);
+        auto* content = new QWidget;
+        content->setMinimumHeight(1000);
+        area->setWidget(content);
+        area->setWidgetResizable(true);
+        columns->addWidget(sections);
+        columns->addWidget(area);
+        layout->addWidget(body);
+        dialog.resize(320, 240);
+        dialog.show();
+        settleEvents();
+
+        for (auto* scroll : {static_cast<QAbstractScrollArea*>(sections),
+                             static_cast<QAbstractScrollArea*>(area)}) {
+            QCOMPARE(scroll->verticalScrollBarPolicy(), Qt::ScrollBarAsNeeded);
+            QVERIFY(scroll->verticalScrollBar()->maximum() > 0);
+            QVERIFY(scroll->verticalScrollBar()->isVisible());
+            QVERIFY(!scroll->findChild<QScrollBar*>(
+                QStringLiteral("mattermostOverlayVerticalScrollBar")));
+            QVERIFY(!scroll->findChild<QToolButton*>(
+                QStringLiteral("mattermostOverlayScrollToEndButton")));
+            scroll->verticalScrollBar()->triggerAction(QAbstractSlider::SliderToMaximum);
+            QCOMPARE(scroll->verticalScrollBar()->value(), scroll->verticalScrollBar()->maximum());
+        }
+
+        // Other windows retain the existing overlays, even if the settings
+        // dialog owns them.
+        QDialog other(&dialog);
+        QAbstractScrollArea ordinary(&other);
+        ordinary.verticalScrollBar()->setRange(0, 100);
+        other.show();
+        ordinary.show();
+        settleEvents();
+        QVERIFY(ordinary.findChild<QScrollBar*>(
+            QStringLiteral("mattermostOverlayVerticalScrollBar")));
     }
 
     void existingOverlayTracksViewportPalette()

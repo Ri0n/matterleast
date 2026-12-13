@@ -37,6 +37,7 @@
 #include <QVBoxLayout>
 
 #include "options/ApplicationSettings.h"
+#include "ui/OverlayScrollBarManager.h"
 #include "settings-form/WidgetsRenderer.h"
 #include "ui_SettingsWindow.h"
 
@@ -128,6 +129,7 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
     QDialog(parent),
     ui(new Ui::SettingsWindow)
 {
+    OverlayScrollBarManager::useNativeScrollBars(*this);
     ui->setupUi(this);
     ApplicationSettingsFeatures features;
     features.desktop = true;
