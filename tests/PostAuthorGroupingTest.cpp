@@ -451,6 +451,79 @@ private slots:
         QCOMPARE(body->maximumWidth(), QWIDGETSIZE_MAX);
     }
 
+    void bubbleOppositeSideSettingMirrorsLayoutDirection()
+    {
+        auto* theme = MLOptions::instance()->optionObject<QString>(
+            CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
+        auto* columns = MLOptions::instance()->optionObject<int>(
+            CHAT_BUBBLE_COLUMNS, CHAT_BUBBLE_COLUMNS_DEFAULT);
+        auto* allow = MLOptions::instance()->optionObject<bool>(
+            CHAT_BUBBLE_ALLOW_TRAILING, CHAT_BUBBLE_ALLOW_TRAILING_DEFAULT);
+        const auto savedTheme = theme->value();
+        const auto savedColumns = columns->value();
+        const auto savedAllow = allow->value();
+        const auto restore = qScopeGuard([&] {
+            theme->setValue(savedTheme);
+            columns->setValue(savedColumns);
+            allow->setValue(savedAllow);
+        });
+        theme->setValue(QStringLiteral("bubble"));
+        columns->setValue(CHAT_BUBBLE_COLUMNS_MAX);
+        allow->setValue(true);
+        SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
+        const QString ownId = QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu");
+        backend.getStorage().addUser(QJsonObject{
+            {QStringLiteral("id"), ownId},
+            {QStringLiteral("username"), QStringLiteral("me")}}, true);
+        auto own = std::make_shared<BackendPost>(makePost(backend.getStorage(),
+            QStringLiteral("aaaaaaaaaaaaaaaaaaaaaaaaaa"), ownId, 1000));
+        auto other = std::make_shared<BackendPost>(makePost(backend.getStorage(),
+            QStringLiteral("bbbbbbbbbbbbbbbbbbbbbbbbbb"),
+            QStringLiteral("vvvvvvvvvvvvvvvvvvvvvvvvvv"), 2000));
+        PostWidget outgoing(account, *own, nullptr, nullptr);
+        PostWidget incoming(account, *other, nullptr, nullptr);
+        auto* outBody = outgoing.findChild<QWidget*>(QStringLiteral("postBody"));
+        auto* inBody = incoming.findChild<QWidget*>(QStringLiteral("postBody"));
+        QVERIFY(outBody && inBody);
+        const auto aligned = [](PostWidget& widget, bool trailing) {
+            auto* row = widget.findChild<QHBoxLayout*>(QStringLiteral("horizontalLayout_2"));
+            auto* avatar = widget.findChild<QWidget*>(QStringLiteral("authorAvatar"));
+            auto* body = widget.findChild<QWidget*>(QStringLiteral("postBody"));
+            if (!row || !avatar || !body || row->indexOf(avatar) < 0 || row->indexOf(body) < 0)
+                return false;
+            const bool logicalTrailing = row->indexOf(avatar) > row->indexOf(body);
+            const bool avatarOnRight = avatar->geometry().center().x() > body->geometry().center().x();
+            return logicalTrailing == trailing
+                && avatarOnRight == (trailing != (widget.layoutDirection() == Qt::RightToLeft));
+        };
+        outgoing.resize(400, 300);
+        incoming.resize(400, 300);
+        outgoing.show();
+        incoming.show();
+        for (const auto direction : {Qt::LeftToRight, Qt::RightToLeft}) {
+            outgoing.setLayoutDirection(direction);
+            incoming.setLayoutDirection(direction);
+            QTRY_VERIFY(aligned(outgoing, true));
+            QTRY_VERIFY(aligned(incoming, false));
+            allow->setValue(false);
+            QTRY_VERIFY(aligned(outgoing, false));
+            QTRY_VERIFY(aligned(incoming, false));
+            QCOMPARE(outgoing.findChild<QWidget*>(QStringLiteral("postBody")), outBody);
+            QCOMPARE(incoming.findChild<QWidget*>(QStringLiteral("postBody")), inBody);
+            theme->setValue(QStringLiteral("modern"));
+            QTRY_VERIFY(aligned(outgoing, false));
+            theme->setValue(QStringLiteral("bubble"));
+            QTRY_VERIFY(aligned(outgoing, false));
+            allow->setValue(true);
+            QTRY_VERIFY(aligned(outgoing, true));
+        }
+        // Allowing the opposite edge must not remove the existing wide-row rule.
+        columns->setValue(CHAT_BUBBLE_COLUMNS_MIN);
+        outgoing.resize(1800, 300);
+        QTRY_VERIFY(aligned(outgoing, false));
+    }
+
     void bubblePollRetainsCompleteOptionText()
     {
         auto* theme = MLOptions::instance()->optionObject<QString>(

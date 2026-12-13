@@ -46,6 +46,11 @@ ApplicationWindow {
     }
     Binding {
         target: MobileTheme
+        property: "bubbleAllowTrailing"
+        value: window.settingsForm.values["appearance/bubbleAllowTrailing"] !== false
+    }
+    Binding {
+        target: MobileTheme
         property: "scheme"
         value: String(window.settingsForm.values["appearance/colorScheme"] || "default")
     }

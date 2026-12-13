@@ -7,6 +7,7 @@ QtObject {
     property font chatFont
     property bool customChatFont: false
     property bool automaticImagePreviews: true
+    property bool bubbleAllowTrailing: true
     property string scheme: "default"
     readonly property bool dark: colors.dark
     readonly property var colors: MobileAppearance.colors(scheme)

@@ -243,6 +243,7 @@ private:
     void updateBubbleWidth();
     void rebuildPostRow(bool trailing);
     int bubbleMaximumWidth() const;
+    bool bubbleShouldTrail(int maximumWidth) const;
     void refreshBubbleColors();
     bool bubbleOutgoing() const;
     int hoverAnchorRight() const;
@@ -341,6 +342,7 @@ private:
     QMargins                             normalRowMargins_;
     bool                                bubbleTheme_ = false;
     bool                                bubbleTrailing_ = false;
+    bool                                bubbleAllowTrailing_ = true;
     QColor                              bubbleIncomingColor_;
     QColor                              bubbleOutgoingColor_;
     bool                                requestedAuthorRunContinuation_ = false;

@@ -655,6 +655,15 @@ PostWidget::PostWidget(Account& account,
         if (bubbleTheme_)
             emit dimensionsChanged();
     });
+    auto* allowTrailing = MLOptions::instance()->optionObject<bool>(
+        CHAT_BUBBLE_ALLOW_TRAILING, CHAT_BUBBLE_ALLOW_TRAILING_DEFAULT);
+    bubbleAllowTrailing_ = allowTrailing->value().toBool();
+    connect(allowTrailing, &MLOptionObject::changed, presentationConnections_,
+            [this](const QVariant& value) {
+        bubbleAllowTrailing_ = value.toBool();
+        if (bubbleTheme_)
+            emit dimensionsChanged();
+    });
     applyChatTheme(theme->value().toString());
     auto* scheme = MLOptions::instance()->optionObject<QString>(APPEARANCE_SCHEME, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
     connect(scheme, &MLOptionObject::changed, presentationConnections_, [this] { refreshBubbleColors(); });
@@ -1089,7 +1098,7 @@ void PostWidget::applyChatTheme(const QString& theme)
                                            bubble ? 10 : 0, bubble ? 6 : 0);
     if (!bubble)
         ui->postBody->setMaximumWidth(QWIDGETSIZE_MAX);
-    rebuildPostRow(bubble && bubbleOutgoing() && width() <= 2 * bubbleMaximumWidth());
+    rebuildPostRow(bubble && bubbleShouldTrail(bubbleMaximumWidth()));
     // Bubble displays each post independently; retain the source grouping
     // decision so switching back to Modern restores the original layout.
     {
@@ -1142,6 +1151,13 @@ int PostWidget::bubbleMaximumWidth() const
         + 2 * padding.left();
 }
 
+bool PostWidget::bubbleShouldTrail(int maximumWidth) const
+{
+    // QHBoxLayout mirrors logical leading/trailing in RTL. Keep the existing
+    // viewport-wide threshold and author colors independent of this setting.
+    return bubbleAllowTrailing_ && bubbleOutgoing() && width() <= 2 * maximumWidth;
+}
+
 void PostWidget::refreshBubbleColors()
 {
     const QString scheme = effectiveApplicationColorScheme();
@@ -1192,7 +1208,7 @@ void PostWidget::updateBubbleWidth()
     const int maximum = bubbleMaximumWidth();
     // Use a viewport-wide threshold, independent of individual message
     // lengths, selection checkboxes or avatar positions.
-    const bool trailing = bubbleOutgoing() && width() <= 2 * maximum;
+    const bool trailing = bubbleShouldTrail(maximum);
     const bool alignmentChanged = trailing != bubbleTrailing_;
     if (alignmentChanged)
         rebuildPostRow(trailing);

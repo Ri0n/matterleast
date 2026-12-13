@@ -167,6 +167,14 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
              {"enabledKey", QString::fromLatin1(CHAT_THEME)}, {"enabledValue", QStringLiteral("bubble")},
              {"hideWhenDisabled", true}});
     }
+    QVariantMap bubbleAlignment{{"objectName", "bubbleAllowTrailing"}, {"preview", true}};
+    if (features.desktop) {
+        bubbleAlignment.insert("enabledKey", QString::fromLatin1(CHAT_THEME));
+        bubbleAlignment.insert("enabledValue", QStringLiteral("bubble"));
+        bubbleAlignment.insert("hideWhenDisabled", true);
+    }
+    add(CHAT_BUBBLE_ALLOW_TRAILING, QT_TRANSLATE_NOOP("ApplicationSettings", "Allow own messages on the opposite side"),
+        "boolean", CHAT_BUBBLE_ALLOW_TRAILING_DEFAULT, bubbleAlignment);
     add(THREAD_RELATIVE_TIMESTAMPS, QT_TRANSLATE_NOOP("ApplicationSettings", "Time in threads"), "choice", THREAD_RELATIVE_TIMESTAMPS_DEFAULT,
         {{"objectName", "threadTimestampFormat"}, {"choices", QVariantList{
             QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Relative (e.g. 5 minutes ago)")}, {"value", true}},
