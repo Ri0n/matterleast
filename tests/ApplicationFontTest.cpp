@@ -142,8 +142,8 @@ private slots:
         auto* lightCombo = editor->findChild<QComboBox*>(QStringLiteral("systemLightScheme"));
         auto* darkCombo = editor->findChild<QComboBox*>(QStringLiteral("systemDarkScheme"));
         QVERIFY(lightCombo && darkCombo);
-        QVERIFY(!lightCombo->isHidden());
-        QVERIFY(!darkCombo->isHidden());
+        QVERIFY(lightCombo->isVisibleTo(editor.get()));
+        QVERIFY(darkCombo->isVisibleTo(editor.get()));
         QVERIFY(form->enabled(lightKey));
         QVERIFY(form->enabled(darkKey));
         QVERIFY(form->setValue(lightKey, QStringLiteral("lavender")));
@@ -154,11 +154,11 @@ private slots:
         QVERIFY(form->setValue(schemeKey, QStringLiteral("forest")));
         QVERIFY(!form->enabled(lightKey));
         QVERIFY(!form->enabled(darkKey));
-        QVERIFY(lightCombo->isHidden());
-        QVERIFY(darkCombo->isHidden());
+        QVERIFY(!lightCombo->isVisibleTo(editor.get()));
+        QVERIFY(!darkCombo->isVisibleTo(editor.get()));
         QVERIFY(form->setValue(schemeKey, system));
-        QVERIFY(!lightCombo->isHidden());
-        QVERIFY(!darkCombo->isHidden());
+        QVERIFY(lightCombo->isVisibleTo(editor.get()));
+        QVERIFY(darkCombo->isVisibleTo(editor.get()));
         QCOMPARE(form->values().value(lightKey).toString(), QStringLiteral("lavender"));
         QCOMPARE(form->values().value(darkKey).toString(), QStringLiteral("twilight"));
         QVERIFY(form->discard());

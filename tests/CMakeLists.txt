@@ -813,7 +813,14 @@ if(TARGET matterleast-widgets)
     add_executable(backend-multi-server-login-test BackendMultiServerLoginTest.cpp)
     target_link_libraries(backend-multi-server-login-test PRIVATE
         matterleast-widgets Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Network)
-    add_test(NAME backend-multi-server-login-test COMMAND backend-multi-server-login-test)
+    if(WIN32)
+        # GUI-subsystem QtTest may not forward assertion output to CTest.
+        # Capture the original invocation without changing its order or result.
+        add_test(NAME backend-multi-server-login-test COMMAND backend-multi-server-login-test
+            -o "${CMAKE_CURRENT_BINARY_DIR}/backend-multi-server-login-test.txt,txt")
+    else()
+        add_test(NAME backend-multi-server-login-test COMMAND backend-multi-server-login-test)
+    endif()
     set_tests_properties(backend-multi-server-login-test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()

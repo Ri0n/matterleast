@@ -627,6 +627,15 @@ jobs:
         # Tests above already ran exactly once with visible QtTest assertions.
         run: ctest --test-dir build --verbose --output-on-failure -E "^(thread-post-source-integration-test|thread-tabs-integration-test|login-bootstrap-test|windows-update-feedback-test|channel-post-source-hidden-history-test|channel-member-invite-test|channel-header-text-label-test|user-profile-recovery-test|post-author-grouping-test|application-startup-test|message-content-widget-test)$"
 
+      - name: Multi-server login test diagnostics
+        if: failure()
+        shell: pwsh
+        run: |
+          $log = 'build/tests/backend-multi-server-login-test.txt'
+          if (Test-Path $log) {
+            Get-Content $log
+          }
+
       - name: Build portable Windows ZIP for PR testing
         shell: pwsh
         run: |
