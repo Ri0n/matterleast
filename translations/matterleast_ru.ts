@@ -5021,12 +5021,12 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="1042"/>
         <source>Enter your username and personal access token.</source>
-        <translation type="unfinished"></translation>
+        <translation>Введите имя пользователя и персональный токен доступа.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="1043"/>
         <source>Enter your username and password.</source>
-        <translation type="unfinished"></translation>
+        <translation>Введите имя пользователя и пароль.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="1057"/>
@@ -5036,7 +5036,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="1069"/>
         <source>Sign-in failed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось войти.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="1442"/>
@@ -5067,12 +5067,12 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="1594"/>
         <source>Could not save conversation sorting.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось сохранить порядок сортировки разговоров.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="1717"/>
         <source>Favorites</source>
-        <translation type="unfinished"></translation>
+        <translation>Избранное</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="1718"/>
@@ -5082,37 +5082,37 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="1749"/>
         <source>Conversation or team is no longer available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Разговор или команда больше недоступны.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="1760"/>
         <source>Sidebar operation failed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось выполнить действие с боковой панелью.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="1781"/>
         <source>You do not have permission to add members to this channel.</source>
-        <translation type="unfinished"></translation>
+        <translation>У вас нет разрешения на добавление участников в этот канал.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="1984"/>
         <source>Opening Personal…</source>
-        <translation type="unfinished"></translation>
+        <translation>Открытие личного раздела…</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="1992"/>
         <source>Could not open Personal.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось открыть личный раздел.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="2005"/>
         <source>Account is offline.</source>
-        <translation type="unfinished"></translation>
+        <translation>Учётная запись не в сети.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="2032"/>
         <source>Could not retrieve teams.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось получить список команд.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="2041"/>
@@ -5124,7 +5124,7 @@ Channel: %3</source>
         <location filename="../sources/mobile/MobileController.cpp" line="2478"/>
         <location filename="../sources/mobile/MobileController.cpp" line="2492"/>
         <source>Previous position is unavailable. Scroll or jump to latest to continue.</source>
-        <translation type="unfinished"></translation>
+        <translation>Предыдущая позиция недоступна. Прокрутите список или перейдите к последнему сообщению.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="2663"/>
@@ -5134,7 +5134,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="2667"/>
         <source>Opening message…</source>
-        <translation type="unfinished"></translation>
+        <translation>Открытие сообщения…</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="2740"/>
@@ -5144,69 +5144,69 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="2932"/>
         <source>Recovered draft could not be stored.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось сохранить восстановленный черновик.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="2974"/>
         <source>Microphone access is denied. Enable it in system settings.</source>
-        <translation type="unfinished"></translation>
+        <translation>Доступ к микрофону запрещён. Разрешите его в системных настройках.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="2988"/>
         <source>Microphone access is denied.</source>
-        <translation type="unfinished"></translation>
+        <translation>Доступ к микрофону запрещён.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="3206"/>
         <source>Cannot attach pasted text: attachment limit reached.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось прикрепить вставленный текст: достигнут лимит вложений.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="3212"/>
         <source>Cannot attach pasted text: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось прикрепить вставленный текст: %1</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="3223"/>
         <source>Long pasted text attached as a file.</source>
-        <translation type="unfinished"></translation>
+        <translation>Длинный вставленный текст прикреплён как файл.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="3262"/>
         <source>Unsupported attachment location.</source>
-        <translation type="unfinished"></translation>
+        <translation>Неподдерживаемое расположение вложения.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="3269"/>
         <location filename="../sources/mobile/MobileController.cpp" line="3314"/>
         <location filename="../sources/mobile/MobileController.cpp" line="3635"/>
         <source>Attachment limit reached.</source>
-        <translation type="unfinished"></translation>
+        <translation>Достигнут лимит вложений.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="3297"/>
         <source>Attachment import cancelled.</source>
-        <translation type="unfinished"></translation>
+        <translation>Импорт вложения отменён.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="3541"/>
         <source>Message scheduled.</source>
-        <translation type="unfinished"></translation>
+        <translation>Сообщение запланировано.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="3624"/>
         <source>The original message changed or is no longer available. Cancel editing and reopen it.</source>
-        <translation type="unfinished"></translation>
+        <translation>Исходное сообщение изменилось или больше недоступно. Отмените редактирование и откройте его снова.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="3675"/>
         <source>The original message changed during editing.</source>
-        <translation type="unfinished"></translation>
+        <translation>Исходное сообщение изменилось во время редактирования.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="3689"/>
         <source>Edit failed. Your text is retained.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось сохранить изменения. Ваш текст сохранён.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="3750"/>
@@ -5231,57 +5231,57 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="4057"/>
         <source>Vote accepted.</source>
-        <translation type="unfinished"></translation>
+        <translation>Голос принят.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="4057"/>
         <source>Action accepted.</source>
-        <translation type="unfinished"></translation>
+        <translation>Действие принято.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="4073"/>
         <source>Poll is no longer available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Опрос больше недоступен.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="4093"/>
         <source>Could not retrieve current poll details.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось получить текущие данные опроса.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="4106"/>
         <source>Poll option is no longer available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Вариант ответа больше недоступен.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="4112"/>
         <source>Poll action was not confirmed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Действие с опросом не подтверждено.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="4127"/>
         <source>Send or clear the current draft before creating a poll.</source>
-        <translation type="unfinished"></translation>
+        <translation>Отправьте или очистите текущий черновик перед созданием опроса.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="4144"/>
         <source>A valid team context is required.</source>
-        <translation type="unfinished"></translation>
+        <translation>Требуется действительный контекст команды.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="4155"/>
         <source>Poll creation was not confirmed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Создание опроса не подтверждено.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="4360"/>
         <source>Could not mark message as unread.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось отметить сообщение как непрочитанное.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileController.cpp" line="4391"/>
         <source>Reconnect to open the referenced message.</source>
-        <translation type="unfinished"></translation>
+        <translation>Переподключитесь, чтобы открыть сообщение по ссылке.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileHistoryNavigation.cpp" line="160"/>
@@ -5296,7 +5296,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileHistoryNavigation.cpp" line="249"/>
         <source>History destination is not currently available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Позиция в истории навигации сейчас недоступна.</translation>
     </message>
 </context>
 <context>
@@ -5304,12 +5304,12 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileDirectoryModel.cpp" line="22"/>
         <source>Opening channel…</source>
-        <translation type="unfinished"></translation>
+        <translation>Открытие канала…</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileDirectoryModel.cpp" line="23"/>
         <source>Could not load channels. Retry.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось загрузить каналы. Повторите попытку.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileDirectoryModel.cpp" line="24"/>
@@ -5319,22 +5319,22 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileDirectoryModel.cpp" line="25"/>
         <source>No results</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет результатов</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileDirectoryModel.cpp" line="99"/>
         <source>Public channels · %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Открытые каналы · %1</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileDirectoryModel.cpp" line="132"/>
         <source>Members · %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Участники · %1</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileDirectoryModel.cpp" line="146"/>
         <source>Could not remove the member.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось удалить участника.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileDirectoryModel.cpp" line="198"/>
@@ -5344,7 +5344,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileDirectoryModel.cpp" line="199"/>
         <source>Guest</source>
-        <translation type="unfinished"></translation>
+        <translation>Гость</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileDirectoryModel.cpp" line="200"/>
@@ -5354,12 +5354,12 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileDirectoryModel.cpp" line="201"/>
         <source>System admin</source>
-        <translation type="unfinished"></translation>
+        <translation>Системный администратор</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileDirectoryModel.cpp" line="282"/>
         <source>Could not join or open channel.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось присоединиться к каналу или открыть его.</translation>
     </message>
 </context>
 <context>
@@ -5367,17 +5367,17 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileFileSource.cpp" line="113"/>
         <source>Attachment unavailable offline</source>
-        <translation type="unfinished"></translation>
+        <translation>Вложение недоступно без подключения</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileFileSource.cpp" line="119"/>
         <source>Cannot create private attachment storage</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось создать закрытое хранилище вложений</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileFileSource.cpp" line="218"/>
         <source>Cannot save to the download folder. Use Save as or choose the folder again.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось сохранить в папку загрузок. Используйте «Сохранить как» или выберите папку снова.</translation>
     </message>
 </context>
 <context>
@@ -5385,12 +5385,12 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileTimelineModel.cpp" line="502"/>
         <source>Message deleted</source>
-        <translation type="unfinished"></translation>
+        <translation>Сообщение удалено</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileTimelineModel.cpp" line="546"/>
         <source>Message unavailable</source>
-        <translation type="unfinished"></translation>
+        <translation>Сообщение недоступно</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileTimelineModel.cpp" line="555"/>
@@ -5405,12 +5405,12 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileTimelineModel.cpp" line="562"/>
         <source>Forwarded message</source>
-        <translation type="unfinished"></translation>
+        <translation>Пересланное сообщение</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileTimelineModel.cpp" line="562"/>
         <source>Forwarded from %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Переслано из %1</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileTimelineModel.cpp" line="571"/>
@@ -5423,27 +5423,27 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileUserPicker.cpp" line="141"/>
         <source>Group conversation</source>
-        <translation type="unfinished"></translation>
+        <translation>Групповой разговор</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileUserPicker.cpp" line="166"/>
         <source>Too many participants.</source>
-        <translation type="unfinished"></translation>
+        <translation>Слишком много участников.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileUserPicker.cpp" line="179"/>
         <source>Conversation is not available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Разговор недоступен.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileUserPicker.cpp" line="199"/>
         <source>Group no longer available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Группа больше недоступна.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileUserPicker.cpp" line="204"/>
         <source>Could not load group participants.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось загрузить участников группы.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileUserPicker.cpp" line="216"/>
@@ -5453,17 +5453,17 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileUserPicker.cpp" line="239"/>
         <source>Selected users are already members.</source>
-        <translation type="unfinished"></translation>
+        <translation>Выбранные пользователи уже являются участниками.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileUserPicker.cpp" line="271"/>
         <source>You no longer have permission to add members.</source>
-        <translation type="unfinished"></translation>
+        <translation>У вас больше нет разрешения добавлять участников.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileUserPicker.cpp" line="284"/>
         <source>Members added.</source>
-        <translation type="unfinished"></translation>
+        <translation>Участники добавлены.</translation>
     </message>
 </context>
 <context>
@@ -5483,38 +5483,38 @@ Channel: %3</source>
     <message>
         <location filename="../sources/navigation/NavigationUiController.cpp" line="766"/>
         <source>%1 · Thread</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 · Ветка</translation>
     </message>
     <message>
         <location filename="../sources/navigation/NavigationUiController.cpp" line="1887"/>
         <source>Unpin tab</source>
-        <translation type="unfinished"></translation>
+        <translation>Открепить вкладку</translation>
     </message>
     <message>
         <location filename="../sources/navigation/NavigationUiController.cpp" line="1887"/>
         <source>Pin tab</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрепить вкладку</translation>
     </message>
     <message>
         <location filename="../sources/navigation/NavigationUiController.cpp" line="1975"/>
         <source>Close thread</source>
-        <translation type="unfinished"></translation>
+        <translation>Закрыть ветку</translation>
     </message>
     <message>
         <location filename="../sources/navigation/NavigationUiController.cpp" line="2037"/>
         <location filename="../sources/navigation/NavigationUiController.cpp" line="2044"/>
         <source>Attach thread</source>
-        <translation type="unfinished"></translation>
+        <translation>Присоединить ветку к окну</translation>
     </message>
     <message>
         <location filename="../sources/navigation/NavigationUiController.cpp" line="2037"/>
         <source>Detach thread</source>
-        <translation type="unfinished"></translation>
+        <translation>Отсоединить ветку</translation>
     </message>
     <message>
         <location filename="../sources/navigation/NavigationUiController.cpp" line="2045"/>
         <source>Open thread in new tab</source>
-        <translation type="unfinished"></translation>
+        <translation>Открыть ветку в новой вкладке</translation>
     </message>
 </context>
 <context>
@@ -5549,7 +5549,7 @@ Channel: %3</source>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="283"/>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="784"/>
         <source>Write a message</source>
-        <translation type="unfinished"></translation>
+        <translation>Напишите сообщение</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="431"/>
@@ -5565,22 +5565,22 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="456"/>
         <source>🔴 %1 · Release to discard</source>
-        <translation type="unfinished"></translation>
+        <translation>🔴 %1 · Отпустите для отмены</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="457"/>
         <source>🔴 %1 · Release to send · Drag away to cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>🔴 %1 · Отпустите для отправки · Сдвиньте для отмены</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="569"/>
         <source>Scheduling not confirmed. Check Scheduled after reconnect.</source>
-        <translation type="unfinished"></translation>
+        <translation>Планирование не подтверждено. Проверьте запланированные сообщения после переподключения.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="571"/>
         <source>Connection interrupted · retry after reconnect</source>
-        <translation type="unfinished"></translation>
+        <translation>Соединение прервано · повторите после переподключения</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="624"/>
@@ -5592,7 +5592,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="717"/>
         <source>Scheduled message</source>
-        <translation type="unfinished"></translation>
+        <translation>Запланированное сообщение</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="777"/>
@@ -5602,94 +5602,94 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="781"/>
         <source>Editing message · Esc to cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Редактирование сообщения · Esc для отмены</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="815"/>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="903"/>
         <source>Account is disconnected</source>
-        <translation type="unfinished"></translation>
+        <translation>Учётная запись отключена</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="866"/>
         <source>Remove attachments before creating a poll</source>
-        <translation type="unfinished"></translation>
+        <translation>Удалите вложения перед созданием опроса</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="870"/>
         <source>Cannot quote poll</source>
-        <translation type="unfinished"></translation>
+        <translation>Нельзя процитировать опрос</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="871"/>
         <source>Polls cannot be sent as quoted replies. Cancel the reply first.</source>
-        <translation type="unfinished"></translation>
+        <translation>Опросы нельзя отправлять как ответы с цитатой. Сначала отмените ответ.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="980"/>
         <source>Uploading attachment…</source>
-        <translation type="unfinished"></translation>
+        <translation>Отправка вложения…</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="980"/>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1486"/>
         <source>Uploading attachments…</source>
-        <translation type="unfinished"></translation>
+        <translation>Отправка вложений…</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="982"/>
         <source>Saving edited message…</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранение изменений сообщения…</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="984"/>
         <source>Sending poll…</source>
-        <translation type="unfinished"></translation>
+        <translation>Отправка опроса…</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="986"/>
         <source>Scheduling message…</source>
-        <translation type="unfinished"></translation>
+        <translation>Планирование сообщения…</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="988"/>
         <source>Sending message…</source>
-        <translation type="unfinished"></translation>
+        <translation>Отправка сообщения…</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1013"/>
         <source>Attachment upload failed: %1 · click Send to retry</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось отправить вложение: %1 · нажмите «Отправить» для повтора</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1047"/>
         <source>Scheduling is unavailable. Draft retained.</source>
-        <translation type="unfinished"></translation>
+        <translation>Планирование недоступно. Черновик сохранён.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1085"/>
         <source>Message could not be queued. Draft retained.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось поставить сообщение в очередь. Черновик сохранён.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1310"/>
         <source>Save failed · click Send to retry</source>
-        <translation type="unfinished"></translation>
+        <translation>Ошибка сохранения · нажмите «Отправить» для повтора</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1312"/>
         <source>Poll send failed · click Send to retry</source>
-        <translation type="unfinished"></translation>
+        <translation>Ошибка отправки опроса · нажмите «Отправить» для повтора</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1314"/>
         <source>Send failed · click Send to retry</source>
-        <translation type="unfinished"></translation>
+        <translation>Ошибка отправки · нажмите «Отправить» для повтора</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1453"/>
         <source>Recording voice message</source>
-        <translation type="unfinished"></translation>
+        <translation>Запись голосового сообщения</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1454"/>
@@ -5700,7 +5700,7 @@ Channel: %3</source>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1455"/>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1465"/>
         <source>Save edited message</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить изменённое сообщение</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1455"/>
@@ -5712,62 +5712,62 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1474"/>
         <source>Retry saving edited message</source>
-        <translation type="unfinished"></translation>
+        <translation>Повторить сохранение изменённого сообщения</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1476"/>
         <source>Retry sending poll</source>
-        <translation type="unfinished"></translation>
+        <translation>Повторить отправку опроса</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1478"/>
         <source>Retry sending message</source>
-        <translation type="unfinished"></translation>
+        <translation>Повторить отправку сообщения</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1482"/>
         <source>Saving edited message</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранение изменённого сообщения</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1482"/>
         <source>Waiting for server response</source>
-        <translation type="unfinished"></translation>
+        <translation>Ожидание ответа сервера</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1489"/>
         <source>Cannot send empty message</source>
-        <translation type="unfinished"></translation>
+        <translation>Нельзя отправить пустое сообщение</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1491"/>
         <source>Send · attachment upload will continue in outbox</source>
-        <translation type="unfinished"></translation>
+        <translation>Отправить · загрузка вложений продолжится в исходящих</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1493"/>
         <source>Send · failed attachment upload can be retried from outbox</source>
-        <translation type="unfinished"></translation>
+        <translation>Отправить · неудавшуюся загрузку вложений можно повторить в исходящих</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1495"/>
         <source>Save edited message · Esc to cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить изменённое сообщение · Esc для отмены</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1505"/>
         <source>Finalizing voice message…</source>
-        <translation type="unfinished"></translation>
+        <translation>Завершение записи голосового сообщения…</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1506"/>
         <source>Release to send · Drag away or press Esc to cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Отпустите для отправки · сдвиньте или нажмите Esc для отмены</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1509"/>
         <source>Hold to record a voice message</source>
-        <translation type="unfinished"></translation>
+        <translation>Удерживайте для записи голосового сообщения</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1526"/>
@@ -5777,32 +5777,32 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1534"/>
         <source>Save scheduled message · Esc to cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить запланированное сообщение · Esc для отмены</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="1818"/>
         <source>Insert :%1:</source>
-        <translation type="unfinished"></translation>
+        <translation>Вставить :%1:</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="2277"/>
         <source>Recovered draft could not be stored.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось сохранить восстановленный черновик.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorClipboard.cpp" line="42"/>
         <source>Cannot attach pasted text: attachment limit reached.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось прикрепить вставленный текст: достигнут лимит вложений.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorClipboard.cpp" line="49"/>
         <source>Cannot attach pasted text: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось прикрепить вставленный текст: %1</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorClipboard.cpp" line="54"/>
         <source>Long pasted text attached as a file.</source>
-        <translation type="unfinished"></translation>
+        <translation>Длинный вставленный текст прикреплён как файл.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorImages.cpp" line="22"/>
@@ -5812,39 +5812,39 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorImages.cpp" line="24"/>
         <source>Images (*.png *.jpg *.jpeg *.gif *.webp *.bmp *.svg);;All files (*)</source>
-        <translation type="unfinished"></translation>
+        <translation>Изображения (*.png *.jpg *.jpeg *.gif *.webp *.bmp *.svg);;Все файлы (*)</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorPoll.cpp" line="39"/>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorPoll.cpp" line="45"/>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorPoll.cpp" line="51"/>
         <source>Cannot create poll</source>
-        <translation type="unfinished"></translation>
+        <translation>Нельзя создать опрос</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorPoll.cpp" line="40"/>
         <source>Finish or cancel the current edit before creating a poll.</source>
-        <translation type="unfinished"></translation>
+        <translation>Завершите или отмените текущее редактирование перед созданием опроса.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorPoll.cpp" line="46"/>
         <source>Cancel the quoted reply before creating a poll.</source>
-        <translation type="unfinished"></translation>
+        <translation>Отмените ответ с цитатой перед созданием опроса.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorPoll.cpp" line="52"/>
         <source>Send or clear the current draft before creating a poll.</source>
-        <translation type="unfinished"></translation>
+        <translation>Отправьте или очистите текущий черновик перед созданием опроса.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorPriority.cpp" line="48"/>
         <source>Message priority: Important</source>
-        <translation type="unfinished"></translation>
+        <translation>Приоритет сообщения: важное</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorPriority.cpp" line="50"/>
         <source>Message priority: Urgent</source>
-        <translation type="unfinished"></translation>
+        <translation>Приоритет сообщения: срочное</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorPriority.cpp" line="52"/>
@@ -5854,12 +5854,12 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorPriority.cpp" line="70"/>
         <source>Message priority is available for new root messages</source>
-        <translation type="unfinished"></translation>
+        <translation>Приоритет доступен для новых сообщений вне веток</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorPriority.cpp" line="79"/>
         <source>Standard</source>
-        <translation type="unfinished"></translation>
+        <translation>Обычный</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorPriority.cpp" line="80"/>
@@ -5874,12 +5874,12 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorPriority.cpp" line="92"/>
         <source>Request acknowledgement</source>
-        <translation type="unfinished"></translation>
+        <translation>Запросить подтверждение прочтения</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreatorPriority.cpp" line="95"/>
         <source>Persistent notifications</source>
-        <translation type="unfinished"></translation>
+        <translation>Повторяющиеся уведомления</translation>
     </message>
 </context>
 <context>
@@ -5887,12 +5887,12 @@ Channel: %3</source>
     <message>
         <location filename="../sources/ui/OverlayScrollBarManager.cpp" line="418"/>
         <source>Scroll to top</source>
-        <translation type="unfinished"></translation>
+        <translation>Прокрутить к началу</translation>
     </message>
     <message>
         <location filename="../sources/ui/OverlayScrollBarManager.cpp" line="423"/>
         <source>Scroll to bottom</source>
-        <translation type="unfinished"></translation>
+        <translation>Прокрутить к концу</translation>
     </message>
 </context>
 <context>
@@ -5900,12 +5900,12 @@ Channel: %3</source>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="138"/>
         <source>Connection closed; delivery not confirmed</source>
-        <translation type="unfinished"></translation>
+        <translation>Соединение закрыто; доставка не подтверждена</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="139"/>
         <source>Connection closed; retry to send</source>
-        <translation type="unfinished"></translation>
+        <translation>Соединение закрыто; повторите отправку</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="248"/>
@@ -5922,7 +5922,7 @@ Channel: %3</source>
         <location filename="../sources/backend/PendingPostService.cpp" line="532"/>
         <location filename="../sources/backend/PendingPostService.cpp" line="574"/>
         <source>Conversation advanced while this message was pending</source>
-        <translation type="unfinished"></translation>
+        <translation>В разговоре появились новые сообщения, пока это сообщение ожидало отправки</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="536"/>
@@ -5931,14 +5931,14 @@ Channel: %3</source>
         <location filename="../sources/backend/PendingPostService.cpp" line="682"/>
         <location filename="../sources/backend/PendingPostService.cpp" line="730"/>
         <source>Sending timed out after 10 minutes</source>
-        <translation type="unfinished"></translation>
+        <translation>Время ожидания отправки истекло через 10 минут</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="566"/>
         <location filename="../sources/backend/PendingPostService.cpp" line="653"/>
         <location filename="../sources/backend/PendingPostService.cpp" line="671"/>
         <source>Maximum send attempts reached</source>
-        <translation type="unfinished"></translation>
+        <translation>Достигнуто максимальное число попыток отправки</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="580"/>
@@ -5949,42 +5949,42 @@ Channel: %3</source>
         <location filename="../sources/backend/PendingPostService.cpp" line="643"/>
         <location filename="../sources/backend/PendingPostService.cpp" line="976"/>
         <source>Three newer messages arrived before this message was sent</source>
-        <translation type="unfinished"></translation>
+        <translation>До отправки этого сообщения пришли три более новых сообщения</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="659"/>
         <source>Server returned HTTP %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Сервер вернул HTTP %1</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="662"/>
         <source>Message could not be sent</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось отправить сообщение</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1175"/>
         <source>Waiting for message confirmation…</source>
-        <translation type="unfinished"></translation>
+        <translation>Ожидание подтверждения сообщения…</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1181"/>
         <source>Upload failed</source>
-        <translation type="unfinished"></translation>
+        <translation>Ошибка отправки файла</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1186"/>
         <source>Waiting for server…</source>
-        <translation type="unfinished"></translation>
+        <translation>Ожидание сервера…</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1188"/>
         <source>Uploading %1%</source>
-        <translation type="unfinished"></translation>
+        <translation>Отправка %1%</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1190"/>
         <source>Uploading…</source>
-        <translation type="unfinished"></translation>
+        <translation>Отправка…</translation>
     </message>
 </context>
 <context>
@@ -5997,7 +5997,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/post/attachments/PostAttachmentList.cpp" line="378"/>
         <source>Show more… (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation>Показать ещё… (%1)</translation>
     </message>
 </context>
 <context>
@@ -6015,7 +6015,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="227"/>
         <source>Delete scheduled message</source>
-        <translation type="unfinished"></translation>
+        <translation>Удалить запланированное сообщение</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="228"/>
@@ -6025,47 +6025,47 @@ Channel: %3</source>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="237"/>
         <source>Reschedule message</source>
-        <translation type="unfinished"></translation>
+        <translation>Перенести время отправки</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="265"/>
         <source>Finish the current composer operation first.</source>
-        <translation type="unfinished"></translation>
+        <translation>Сначала завершите текущее действие в редакторе.</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="334"/>
         <source>%1 messages loaded — loading more failed</source>
-        <translation type="unfinished"></translation>
+        <translation>Загружено сообщений: %1 — не удалось загрузить ещё</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="336"/>
         <source>Could not load saved messages.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось загрузить сохранённые сообщения.</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="338"/>
         <source>Could not load recent mentions.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось загрузить недавние упоминания.</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="340"/>
         <source>Search failed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ошибка поиска.</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="424"/>
         <source>0 saved messages</source>
-        <translation type="unfinished"></translation>
+        <translation>0 сохранённых сообщений</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="427"/>
         <source>0 drafts</source>
-        <translation type="unfinished"></translation>
+        <translation>0 черновиков</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="430"/>
         <source>0 recent mentions</source>
-        <translation type="unfinished"></translation>
+        <translation>0 недавних упоминаний</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="433"/>
@@ -6085,22 +6085,22 @@ Channel: %3</source>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="467"/>
         <source>Refresh drafts</source>
-        <translation type="unfinished"></translation>
+        <translation>Обновить черновики</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="469"/>
         <source>Refresh recent mentions</source>
-        <translation type="unfinished"></translation>
+        <translation>Обновить недавние упоминания</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="471"/>
         <source>Refresh saved messages</source>
-        <translation type="unfinished"></translation>
+        <translation>Обновить сохранённые сообщения</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="505"/>
         <source>Search messages…</source>
-        <translation type="unfinished"></translation>
+        <translation>Поиск сообщений…</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="513"/>
@@ -6137,7 +6137,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="636"/>
         <source>Syntax: from:user  in:channel  before:YYYY-MM-DD  after:YYYY-MM-DD  on:YYYY-MM-DD  &quot;exact phrase&quot;  -exclude  word*  #hashtag</source>
-        <translation type="unfinished"></translation>
+        <translation>Синтаксис: from:user  in:channel  before:YYYY-MM-DD  after:YYYY-MM-DD  on:YYYY-MM-DD  "точная фраза"  -exclude  word*  #hashtag</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="892"/>
@@ -6148,17 +6148,17 @@ Channel: %3</source>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1163"/>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1332"/>
         <source> • thread</source>
-        <translation type="unfinished"></translation>
+        <translation> • ветка</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1196"/>
         <source>Recovered unsent</source>
-        <translation type="unfinished"></translation>
+        <translation>Восстановленное неотправленное сообщение</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1201"/>
         <source>Recovered after MatterLeast closed before the send was confirmed</source>
-        <translation type="unfinished"></translation>
+        <translation>Восстановлено после закрытия MatterLeast до подтверждения отправки</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1218"/>
@@ -6168,7 +6168,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1220"/>
         <source>Delete draft</source>
-        <translation type="unfinished"></translation>
+        <translation>Удалить черновик</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1222"/>
@@ -6179,27 +6179,27 @@ Channel: %3</source>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1252"/>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1253"/>
         <source>Open draft</source>
-        <translation type="unfinished"></translation>
+        <translation>Открыть черновик</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1262"/>
         <source>Show this message in its conversation</source>
-        <translation type="unfinished"></translation>
+        <translation>Показать это сообщение в разговоре</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1263"/>
         <source>Jump to message</source>
-        <translation type="unfinished"></translation>
+        <translation>Перейти к сообщению</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1314"/>
         <source>Direct message</source>
-        <translation type="unfinished"></translation>
+        <translation>Личное сообщение</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1319"/>
         <source>Group message</source>
-        <translation type="unfinished"></translation>
+        <translation>Групповое сообщение</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1329"/>
@@ -6209,42 +6209,42 @@ Channel: %3</source>
     <message numerus="yes">
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1398"/>
         <source>%n saved message(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n сохранённое сообщение</numerusform>
+            <numerusform>%n сохранённых сообщения</numerusform>
+            <numerusform>%n сохранённых сообщений</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1400"/>
         <source>%n draft(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n черновик</numerusform>
+            <numerusform>%n черновика</numerusform>
+            <numerusform>%n черновиков</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1402"/>
         <source>%n recent mention(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n недавнее упоминание</numerusform>
+            <numerusform>%n недавних упоминания</numerusform>
+            <numerusform>%n недавних упоминаний</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1426"/>
         <source>No pinned messages.</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет закреплённых сообщений.</translation>
     </message>
     <message numerus="yes">
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1434"/>
         <source>Offline — %n cached message(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Не в сети — %n сообщение в кэше</numerusform>
+            <numerusform>Не в сети — %n сообщения в кэше</numerusform>
+            <numerusform>Не в сети — %n сообщений в кэше</numerusform>
         </translation>
     </message>
     <message>
@@ -6255,22 +6255,22 @@ Channel: %3</source>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1442"/>
         <source>Enter search terms or use a modifier above.</source>
-        <translation type="unfinished"></translation>
+        <translation>Введите поисковый запрос или используйте модификатор выше.</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1446"/>
         <source>No matching messages.</source>
-        <translation type="unfinished"></translation>
+        <translation>Нет подходящих сообщений.</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1450"/>
         <source>%1 messages loaded — scroll for more</source>
-        <translation type="unfinished"></translation>
+        <translation>Загружено сообщений: %1 — прокрутите для загрузки ещё</translation>
     </message>
     <message>
         <location filename="../sources/post-collection/PostCollectionView.cpp" line="1451"/>
         <source>%1 messages</source>
-        <translation type="unfinished"></translation>
+        <translation>Сообщений: %1</translation>
     </message>
 </context>
 <context>
@@ -6278,47 +6278,47 @@ Channel: %3</source>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="738"/>
         <source>The source or destination conversation is no longer available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Исходный или целевой разговор больше недоступен.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="743"/>
         <source>This message has attachments. Standalone forwarding requires copying files; enable permalink forwarding in Settings to forward it.</source>
-        <translation type="unfinished"></translation>
+        <translation>В этом сообщении есть вложения. Пересылка отдельной копии требует копирования файлов; включите пересылку с постоянной ссылкой в настройках.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="748"/>
         <source>The source message or original author is unavailable.</source>
-        <translation type="unfinished"></translation>
+        <translation>Исходное сообщение или его автор недоступны.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="762"/>
         <source> No message was sent.</source>
-        <translation type="unfinished"></translation>
+        <translation> Сообщение не отправлено.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="783"/>
         <source>The source conversation is no longer available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Исходный разговор больше недоступен.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="788"/>
         <source>The selected user is no longer available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Выбранный пользователь больше недоступен.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="803"/>
         <source>Cannot create direct conversation.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось создать личный разговор.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="820"/>
         <source>The destination conversation is no longer available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Целевой разговор больше недоступен.</translation>
     </message>
     <message>
         <location filename="../sources/backend/PostCreateService.cpp" line="841"/>
         <source>The server could not forward this message (HTTP %1).</source>
-        <translation type="unfinished"></translation>
+        <translation>Сервер не смог переслать это сообщение (HTTP %1).</translation>
     </message>
 </context>
 <context>
@@ -6326,23 +6326,23 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/PostListWidget.cpp" line="337"/>
         <source>Add reaction</source>
-        <translation type="unfinished"></translation>
+        <translation>Добавить реакцию</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/PostListWidget.cpp" line="338"/>
         <source>Open thread</source>
-        <translation type="unfinished"></translation>
+        <translation>Открыть ветку</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/PostListWidget.cpp" line="339"/>
         <location filename="../sources/chat-area/PostListWidget.cpp" line="502"/>
         <source>Save message</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить сообщение</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/PostListWidget.cpp" line="340"/>
         <source>More actions</source>
-        <translation type="unfinished"></translation>
+        <translation>Другие действия</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/PostListWidget.cpp" line="502"/>
@@ -6355,22 +6355,22 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/post/PostPermalinkService.cpp" line="61"/>
         <source>No team context is available for this message.</source>
-        <translation type="unfinished"></translation>
+        <translation>Для этого сообщения недоступен контекст команды.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostPermalinkService.cpp" line="74"/>
         <source>Cannot retrieve the server&apos;s canonical Site URL.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось получить канонический URL сайта сервера.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostPermalinkService.cpp" line="82"/>
         <source>Permalink previews are disabled on this server.</source>
-        <translation type="unfinished"></translation>
+        <translation>Предпросмотр постоянных ссылок отключён на этом сервере.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostPermalinkService.cpp" line="88"/>
         <source>The server did not provide a valid canonical message URL.</source>
-        <translation type="unfinished"></translation>
+        <translation>Сервер не предоставил допустимый канонический URL сообщения.</translation>
     </message>
 </context>
 <context>
@@ -6378,27 +6378,27 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/post/reactions/PostReaction.cpp" line="181"/>
         <source> (you)</source>
-        <translation type="unfinished"></translation>
+        <translation> (вы)</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/reactions/PostReaction.cpp" line="196"/>
         <source>Unknown user</source>
-        <translation type="unfinished"></translation>
+        <translation>Неизвестный пользователь</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/reactions/PostReaction.cpp" line="197"/>
         <source>Loading user names…</source>
-        <translation type="unfinished"></translation>
+        <translation>Загрузка имён пользователей…</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/reactions/PostReaction.cpp" line="207"/>
         <source>Click to remove your reaction</source>
-        <translation type="unfinished"></translation>
+        <translation>Нажмите, чтобы убрать свою реакцию</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/reactions/PostReaction.cpp" line="208"/>
         <source>Click to add this reaction</source>
-        <translation type="unfinished"></translation>
+        <translation>Нажмите, чтобы добавить эту реакцию</translation>
     </message>
 </context>
 <context>
@@ -6407,17 +6407,17 @@ Channel: %3</source>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="250"/>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="251"/>
         <source>Select message</source>
-        <translation type="unfinished"></translation>
+        <translation>Выбрать сообщение</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="327"/>
         <source>Add reaction</source>
-        <translation type="unfinished"></translation>
+        <translation>Добавить реакцию</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="345"/>
         <source>Open thread</source>
-        <translation type="unfinished"></translation>
+        <translation>Открыть ветку</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="353"/>
@@ -6433,22 +6433,22 @@ Channel: %3</source>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="726"/>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2085"/>
         <source>Save message</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить сообщение</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="362"/>
         <source>More actions</source>
-        <translation type="unfinished"></translation>
+        <translation>Другие действия</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="421"/>
         <source>Sending</source>
-        <translation type="unfinished"></translation>
+        <translation>Отправка</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="422"/>
         <source>Message is sending</source>
-        <translation type="unfinished"></translation>
+        <translation>Сообщение отправляется</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="449"/>
@@ -6458,27 +6458,27 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1393"/>
         <source>Unread</source>
-        <translation type="unfinished"></translation>
+        <translation>Непрочитанное</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1417"/>
         <source>Change scheduled time</source>
-        <translation type="unfinished"></translation>
+        <translation>Изменить время отправки</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1423"/>
         <source>Delete scheduled message</source>
-        <translation type="unfinished"></translation>
+        <translation>Удалить запланированное сообщение</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1549"/>
         <source>Edited</source>
-        <translation type="unfinished"></translation>
+        <translation>Изменено</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1563"/>
         <source>Edited: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Изменено: %1</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1583"/>
@@ -6493,17 +6493,17 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1678"/>
         <source>Read by: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Прочитали: %1</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1679"/>
         <source>Conversation viewed by recipient</source>
-        <translation type="unfinished"></translation>
+        <translation>Получатель просмотрел разговор</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1679"/>
         <source>Accepted by server</source>
-        <translation type="unfinished"></translation>
+        <translation>Принято сервером</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="1897"/>
@@ -6688,12 +6688,12 @@ Channel: %3</source>
     <message>
         <location filename="../sources/chat-area/post/PostWidgetPermalinks.cpp" line="70"/>
         <source>Forwarded message</source>
-        <translation type="unfinished"></translation>
+        <translation>Пересланное сообщение</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidgetPermalinks.cpp" line="71"/>
         <source>Forwarded from %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Переслано из %1</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidgetPermalinks.cpp" line="125"/>
@@ -7075,7 +7075,7 @@ Retry download</source>
         <location filename="../sources/chat-area/post/ThreadSummaryWidget.cpp" line="75"/>
         <location filename="../sources/chat-area/post/ThreadSummaryWidget.cpp" line="76"/>
         <source>Open thread</source>
-        <translation type="unfinished"></translation>
+        <translation>Открыть ветку</translation>
     </message>
 </context>
 <context>
@@ -7308,7 +7308,7 @@ Retry download</source>
     <message>
         <location filename="../sources/application/UserProfileModel.cpp" line="337"/>
         <source>Conversation is not available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Разговор недоступен.</translation>
     </message>
     <message>
         <location filename="../sources/application/UserProfileModel.cpp" line="362"/>
@@ -7407,7 +7407,7 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="313"/>
         <source>Group conversation</source>
-        <translation type="unfinished"></translation>
+        <translation>Групповой разговор</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/UserSearchDialog.cpp" line="443"/>
@@ -7445,7 +7445,7 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewChannelMembersListDialog.cpp" line="359"/>
         <source>Could not remove the member.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось удалить участника.</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewChannelMembersListDialog.cpp" line="373"/>
@@ -7489,7 +7489,7 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewTeamMembersListDialog.cpp" line="105"/>
         <source>Could not remove the member.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось удалить участника.</translation>
     </message>
 </context>
 <context>
@@ -8032,7 +8032,7 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="311"/>
         <source>Edited</source>
-        <translation type="unfinished"></translation>
+        <translation>Изменено</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="324"/>
@@ -8127,27 +8127,27 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="790"/>
         <source>Delete scheduled message</source>
-        <translation type="unfinished"></translation>
+        <translation>Удалить запланированное сообщение</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="809"/>
         <source>Add reaction</source>
-        <translation type="unfinished"></translation>
+        <translation>Добавить реакцию</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="844"/>
         <source>Read by: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Прочитали: %1</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="845"/>
         <source>Conversation viewed by recipient</source>
-        <translation type="unfinished"></translation>
+        <translation>Получатель просмотрел разговор</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="846"/>
         <source>Accepted by server</source>
-        <translation type="unfinished"></translation>
+        <translation>Принято сервером</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessageBubble.qml" line="900"/>
@@ -8188,7 +8188,7 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MessagePriorityPopup.qml" line="69"/>
         <source>Standard</source>
-        <translation type="unfinished"></translation>
+        <translation>Обычный</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessagePriorityPopup.qml" line="70"/>
@@ -8203,12 +8203,12 @@ Latest published version: %3 (%4)</source>
     <message>
         <location filename="../sources/mobile/MessagePriorityPopup.qml" line="83"/>
         <source>Request acknowledgement</source>
-        <translation type="unfinished"></translation>
+        <translation>Запросить подтверждение прочтения</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessagePriorityPopup.qml" line="90"/>
         <source>Persistent notifications</source>
-        <translation type="unfinished"></translation>
+        <translation>Повторяющиеся уведомления</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MessagePriorityPopup.qml" line="103"/>
@@ -8648,7 +8648,7 @@ Option 3
     <message>
         <location filename="../sources/mobile/PollPopup.qml" line="98"/>
         <source>Vote accepted.</source>
-        <translation type="unfinished"></translation>
+        <translation>Голос принят.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PollPopup.qml" line="139"/>
@@ -8706,7 +8706,7 @@ Option 3
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="202"/>
         <source>Add reaction</source>
-        <translation type="unfinished"></translation>
+        <translation>Добавить реакцию</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="207"/>
@@ -8736,7 +8736,7 @@ Option 3
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="231"/>
         <source>Save message</source>
-        <translation type="unfinished"></translation>
+        <translation>Сохранить сообщение</translation>
     </message>
     <message>
         <location filename="../sources/mobile/PostActionsPopup.qml" line="237"/>
@@ -9024,7 +9024,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/application/ComposerDraftSession.cpp" line="211"/>
         <source>Message could not be queued. Draft retained.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось поставить сообщение в очередь. Черновик сохранён.</translation>
     </message>
     <message>
         <location filename="../sources/backend/Backend.cpp" line="1872"/>
@@ -9080,7 +9080,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1233"/>
         <source>Waiting for server…</source>
-        <translation type="unfinished"></translation>
+        <translation>Ожидание сервера…</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1235"/>
@@ -9090,7 +9090,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1236"/>
         <source>Uploading attachment…</source>
-        <translation type="unfinished"></translation>
+        <translation>Отправка вложения…</translation>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="1238"/>
@@ -9230,7 +9230,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewChannelMembersListDialog.cpp" line="85"/>
         <source>System admin</source>
-        <translation type="unfinished"></translation>
+        <translation>Системный администратор</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewChannelMembersListDialog.cpp" line="86"/>
@@ -9241,7 +9241,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewChannelMembersListDialog.cpp" line="87"/>
         <source>Guest</source>
-        <translation type="unfinished"></translation>
+        <translation>Гость</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/ViewChannelMembersListDialog.cpp" line="88"/>
@@ -9499,7 +9499,7 @@ Failed to change plugin state.</source>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="377"/>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="397"/>
         <source>Favorites</source>
-        <translation type="unfinished"></translation>
+        <translation>Избранное</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="313"/>
@@ -9875,7 +9875,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="88"/>
         <source>Could not save conversation sorting.</source>
-        <translation type="unfinished"></translation>
+        <translation>Не удалось сохранить порядок сортировки разговоров.</translation>
     </message>
     <message>
         <location filename="../sources/mobile/SidebarCategoryPopup.qml" line="175"/>
