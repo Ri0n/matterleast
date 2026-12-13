@@ -44,6 +44,8 @@ public:
     void refreshThreads();
     void releaseSelectionRetention();
     void setUnreadFilters(const UnreadViewFilters& filters);
+    void markAllRead(std::function<void(bool)> completed);
+    uint32_t unreadCount() const { return lastUnreadCount_; }
 
 signals:
     void channelSelected(const QString& channelId, Backend* source);
