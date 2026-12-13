@@ -216,6 +216,21 @@ void ChannelMemberDirectory::setMemberRole(const QString& userId, bool admin)
         });
 }
 
+void ChannelMemberDirectory::removeMember(const QString& userId)
+{
+    if (!active_ || userId.isEmpty() || pendingRemovals.contains(userId)
+        || !channel.members.contains(userId)) return;
+    pendingRemovals.insert(userId);
+    emit removalChanged(userId);
+    const QPointer<ChannelMemberDirectory> guard(this);
+    backend.removeUserFromChannel(channel, userId, [guard, userId](bool success, const QString& error) {
+        if (!guard || !guard->active_) return;
+        guard->pendingRemovals.remove(userId);
+        emit guard->removalChanged(userId);
+        if (guard && !success) emit guard->removalFailed(error);
+    });
+}
+
 void ChannelMemberDirectory::reloadMemberCount()
 {
     const auto generation = memberGeneration;

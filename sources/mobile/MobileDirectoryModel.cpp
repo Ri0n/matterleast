@@ -141,6 +141,11 @@ void MobileDirectoryModel::openMembers(Account& owner, BackendChannel& channel)
     connect(source, &ChannelMemberDirectory::roleChangeFailed, this, [this](const QString& error) {
         _error = error; emit changed();
     });
+    connect(source, &ChannelMemberDirectory::removalChanged, this, [this] { scheduleRefresh(); });
+    connect(source, &ChannelMemberDirectory::removalFailed, this, [this](const QString& error) {
+        _error = error.isEmpty() ? tr("Could not remove the member.") : error;
+        emit changed();
+    });
     connect(source, &ChannelMemberDirectory::retired, this, &MobileDirectoryModel::clear);
     source->start();
     emit changed();
@@ -200,7 +205,8 @@ QVariantMap MobileDirectoryModel::payload(int index) const
             {"detail", QStringLiteral("@") + user->username}, {"presence", user->status},
             {"emoji", UserCustomStatus::name(*user)}, {"statusText", UserCustomStatus::text(*user)},
             {"role", label}, {"admin", role.admin}, {"editable", role.editable},
-            {"pending", role.pending}};
+            {"pending", role.pending}, {"channelRoleAction", role.contextAction},
+            {"removalPending", _members->removalPending(user->id)}};
     }
     return {};
 }
@@ -320,7 +326,13 @@ void MobileDirectoryModel::setAdmin(const QString& key, const QString& id, bool 
     if (!_members || _members->userIdAt(logicalIndex(key)) != id || id.isEmpty())
         return;
     const auto role = _members->roleState(id);
-    if (role.editable && !role.pending && role.admin != admin)
+    if (role.contextAction && !role.pending && role.admin != admin)
         _members->setMemberRole(id, admin);
 }
+void MobileDirectoryModel::removeMember(const QString& key, const QString& id)
+{
+    if (!_members || id.isEmpty() || _members->userIdAt(logicalIndex(key)) != id) return;
+    _members->removeMember(id);
+}
+
 }

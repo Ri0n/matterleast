@@ -352,7 +352,7 @@ bool UserListDialog::eventFilter(QObject* watched, QEvent* event)
     if (user) {
         const auto bounds = list->visualRect(index);
         if (DirectoryItemDelegate::avatarRect(bounds).contains(pos)) action = 1;
-        else if (DirectoryItemDelegate::removeRect(bounds, list->fontMetrics(),
+        else if (DirectoryItemDelegate::removeRect(bounds, QFontMetrics(list->item(index.row())->font().resolve(list->font())),
                      index.data(DirectoryRemoveRole).toString()).contains(pos)) action = 2;
     }
     if (event->type() == QEvent::MouseMove) {

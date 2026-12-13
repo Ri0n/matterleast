@@ -65,6 +65,8 @@ public:
     void refreshAddPermission();
     ChannelMemberRoleState roleState(const QString& userId) const;
     void setMemberRole(const QString& userId, bool admin);
+    bool removalPending(const QString& userId) const { return pendingRemovals.contains(userId); }
+    void removeMember(const QString& userId);
 
 signals:
     void resetting();
@@ -74,6 +76,8 @@ signals:
     void addPermissionChanged();
     void rolesChanged(const QString& userId);
     void roleChangeFailed(const QString& error);
+    void removalChanged(const QString& userId);
+    void removalFailed(const QString& error);
     void retired();
 
 private:
@@ -103,6 +107,7 @@ private:
     QSet<int> loadedPages;
     QSet<int> inFlightPages;
     QSet<QString> pendingRoleUpdates;
+    QSet<QString> pendingRemovals;
     QString searchTerm;
     int memberCount = 0;
     quint64 memberGeneration = 0;

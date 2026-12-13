@@ -53,6 +53,7 @@ public:
     Q_INVOKABLE bool validName(const QString& name) const;
     Q_INVOKABLE void createChannel(const QString& displayName, const QString& name, const QString& purpose, const QString& topic, bool privateChannel);
     Q_INVOKABLE void setAdmin(const QString& key, const QString& id, bool admin);
+    Q_INVOKABLE void removeMember(const QString& key, const QString& id);
 signals:
     void changed();
     void channelSelected(const QString& accountId, const QString& channelId);

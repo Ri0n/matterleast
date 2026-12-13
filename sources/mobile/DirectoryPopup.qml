@@ -191,9 +191,9 @@ DirectoryPopupBase {
                                 onClicked: popup.directory.activate(item.rowKey, String(item.rowData.id))
                             }
                             DirectoryInlineAction {
-                                visible: popup.directory.mode === 2 && !!item.rowData.editable
+                                visible: popup.directory.mode === 2 && !!item.rowData.channelRoleAction
                                 enabled: !item.rowData.pending
-                                text: String(item.rowData.role || "") + " ⌄"
+                                text: (item.rowData.editable ? String(item.rowData.role || "") : qsTr("Channel role")) + " ⌄"
                                 onClicked: {
                                     roleMenu.targetKey = item.rowKey
                                     roleMenu.targetId = String(item.rowData.id)
@@ -228,6 +228,13 @@ DirectoryPopupBase {
                                 elide: Text.ElideRight
                                 color: MobileTheme.secondaryText
                                 font.pixelSize: 12
+                            }
+                            DirectoryInlineAction {
+                                visible: popup.directory.mode === 2
+                                enabled: !item.rowData.removalPending
+                                text: qsTr("Remove")
+                                symbol: "trash"
+                                onClicked: popup.directory.removeMember(item.rowKey, String(item.rowData.id))
                             }
                             Item { Layout.fillWidth: true; visible: popup.directory.mode === 2 }
                         }

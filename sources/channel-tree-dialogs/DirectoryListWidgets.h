@@ -47,6 +47,7 @@ public:
     {
         QStyleOptionViewItem styled(option);
         initStyleOption(&styled, index);
+        styled.fontMetrics = QFontMetrics(styled.font);
         const QString title = styled.text;
         const QIcon icon = styled.icon;
         styled.text.clear();
@@ -92,8 +93,12 @@ public:
             metaArea.setRight(removeArea.left() - 6);
             const auto linkColor = selected ? foreground : styled.palette.color(QPalette::Link);
             const int extent = qMin(14, removeArea.height());
-            IconUtils::tintedSymbolicIcon(QStringLiteral(":/icons/trash"), linkColor)
-                .paint(painter, QRect(removeArea.left(), removeArea.center().y() - extent / 2, extent, extent));
+            auto& cached = removeIcons_[selected ? 1 : 0];
+            if (cached.first != linkColor) {
+                cached.first = linkColor;
+                cached.second = IconUtils::tintedSymbolicIcon(QStringLiteral(":/icons/trash"), linkColor);
+            }
+            cached.second.paint(painter, QRect(removeArea.left(), removeArea.center().y() - extent / 2, extent, extent));
             painter->setPen(linkColor);
             const QRect textArea = removeArea.adjusted(extent + 4, 0, 0, 0);
             const auto label = styled.fontMetrics.elidedText(remove, Qt::ElideRight, qMax(0, textArea.width()));
@@ -111,6 +116,8 @@ public:
         painter->fillRect(styled.rect.left(), styled.rect.bottom(), styled.rect.width(), 1, separator);
         painter->restore();
     }
+private:
+    mutable QPair<QColor, QIcon> removeIcons_[2];
 };
 
 // Only the viewport's materialized rows own QWidget controls.
@@ -152,7 +159,7 @@ public:
         setFocusPolicy(Qt::StrongFocus);
         setCursor(Qt::PointingHandCursor);
     }
-    void setSymbolicIcon(const QString& path) { iconPath_ = path; updateGeometry(); update(); }
+    void setSymbolicIcon(const QString& path) { iconPath_ = path; symbolicIcon_ = QIcon(); updateGeometry(); update(); }
     QSize sizeHint() const override
     {
         return QSize(fontMetrics().horizontalAdvance(text()) + 6 + (iconPath_.isEmpty() ? 0 : 20),
@@ -176,8 +183,11 @@ protected:
         p.setPen(color);
         auto area = rect().adjusted(3, 0, -3, -3);
         if (!iconPath_.isEmpty()) {
-            IconUtils::tintedSymbolicIcon(iconPath_, color).paint(&p,
-                QRect(area.left(), area.center().y() - 8, 16, 16));
+            if (symbolColor_ != color || symbolicIcon_.isNull()) {
+                symbolColor_ = color;
+                symbolicIcon_ = IconUtils::tintedSymbolicIcon(iconPath_, color);
+            }
+            symbolicIcon_.paint(&p, QRect(area.left(), area.center().y() - 8, 16, 16));
             area.adjust(20, 0, 0, 0);
         }
         p.drawText(area, Qt::AlignVCenter | Qt::AlignLeft, text());
@@ -198,5 +208,7 @@ protected:
 private:
     bool interactive_ = true;
     QString iconPath_;
+    QIcon symbolicIcon_;
+    QColor symbolColor_;
 };
 } // namespace Mattermost

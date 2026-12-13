@@ -94,10 +94,11 @@ private slots:
         dialog.resize(500, 400);
         dialog.show();
         const auto avatar = DirectoryItemDelegate::avatarRect(table->visualItemRect(table->item(0)));
+        const auto selectedBefore = table->selectedItems();
         QTest::mouseClick(table->viewport(), Qt::LeftButton, Qt::NoModifier, avatar.center());
         QTRY_VERIFY(dialog.findChild<UserProfileDialog*>());
         dialog.findChild<UserProfileDialog*>()->close();
-        QVERIFY(table->selectedItems().isEmpty());
+        QCOMPARE(table->selectedItems(), selectedBefore);
 
         table->item(0)->setHidden(true);
         QVERIFY(table->item(0)->isHidden());

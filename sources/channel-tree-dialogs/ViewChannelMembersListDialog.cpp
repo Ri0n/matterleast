@@ -331,6 +331,12 @@ ViewChannelMembersListDialog::ViewChannelMembersListDialog(
         QMessageBox::warning(this, tr("Change channel role"),
             error.isEmpty() ? tr("Could not change the member's role.") : error);
     });
+    connect(&directory, &ChannelMemberDirectory::removalChanged,
+            this, &ViewChannelMembersListDialog::refreshMemberRoleRows);
+    connect(&directory, &ChannelMemberDirectory::removalFailed, this, [this](const QString& error) {
+        QMessageBox::warning(this, tr("Remove from channel"),
+            error.isEmpty() ? tr("Could not remove the member.") : error);
+    });
     connect(&directory, &ChannelMemberDirectory::retired, this, &QDialog::close);
     directory.start();
 }
@@ -388,7 +394,7 @@ void ViewChannelMembersListDialog::refreshMemberRoleRow(QWidget* widget)
     const auto state = directory.roleState(widget->property("memberUserId").toString());
     static_cast<ChannelMemberRow*>(widget)->setRole(roleLabel(state.kind),
         state.editable, state.admin, state.pending, state.contextAction);
-    static_cast<ChannelMemberRow*>(widget)->setRemovalPending(pendingRemovals.contains(widget->property("memberUserId").toString()));
+    static_cast<ChannelMemberRow*>(widget)->setRemovalPending(directory.removalPending(widget->property("memberUserId").toString()));
 }
 
 void ViewChannelMembersListDialog::refreshMemberRoleRows(const QString& userId)
@@ -427,25 +433,10 @@ QWidget* ViewChannelMembersListDialog::createMemberRow(int index)
         [this, userId] {
             if (!directory.active()) return;
             if (const auto* current = backend.getStorage().getUserById(userId)) showUserProfile(*current);
-        }, [this, userId] { removeMember(userId); },
+        }, [this, userId] { directory.removeMember(userId); },
         [this, userId](bool admin) { directory.setMemberRole(userId, admin); });
     refreshMemberRoleRow(row);
     return row;
-}
-
-void ViewChannelMembersListDialog::removeMember(const QString& id)
-{
-    if (!directory.active() || pendingRemovals.contains(id) || !channel.members.contains(id)) return;
-    pendingRemovals.insert(id);
-    refreshMemberRoleRows(id);
-    const QPointer<ViewChannelMembersListDialog> guard(this);
-    backend.removeUserFromChannel(channel, id, [guard, id](bool success, const QString& error) {
-        if (!guard || !guard->directory.active()) return;
-        guard->pendingRemovals.remove(id);
-        guard->refreshMemberRoleRows(id);
-        if (!success) QMessageBox::warning(guard, guard->tr("Remove from channel"),
-            error.isEmpty() ? guard->tr("Could not remove the member.") : error);
-    });
 }
 
 } /* namespace Mattermost */

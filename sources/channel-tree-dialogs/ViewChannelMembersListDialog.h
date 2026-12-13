@@ -57,8 +57,6 @@ private:
     void addMembers();
 
     QWidget* createMemberRow(int index);
-    void removeMember(const QString& id);
-    QSet<QString> pendingRemovals;
 
     BackendChannel& channel;
     Backend& backend;
