@@ -118,6 +118,13 @@ void ChannelQuickList::setUnreadFilters(const UnreadViewFilters& filters)
     refresh();
 }
 
+void ChannelQuickList::markAllRead(std::function<void(bool)> completed)
+{
+    if (sources_.markingRead()) return;
+    releaseSelectionRetention();
+    sources_.markAllRead(unreadFilters_, std::move(completed));
+}
+
 void ChannelQuickList::keyPressEvent(QKeyEvent* event)
 {
     if (event && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {

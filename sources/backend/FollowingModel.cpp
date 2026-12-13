@@ -84,6 +84,24 @@ void FollowingModel::setBackend(Backend* backend)
         // unnecessary HTTP requests (followed + unread).
     });
 
+    connect(&conversations_, &ConversationsManager::explicitChannelReadAcknowledged, context,
+            [this](const QString& channelId, quint64 viewedAt) {
+        const auto key = manualUnreadKey(channelId, QString());
+        const auto marker = manualUnreadMarkers_.constFind(key);
+        if (marker == manualUnreadMarkers_.cend() || marker->createAt <= viewedAt) {
+            manualUnreadMarkers_.remove(key);
+            manualAttentionKeys_.remove(key);
+        }
+        for (auto it = entries_.begin(); it != entries_.end();) {
+            if (it->synthetic && it->channelId == channelId && it->lastReplyAt <= viewedAt)
+                it = entries_.erase(it);
+            else
+                ++it;
+        }
+        syncConversations();
+        emit changed();
+    });
+
     connect(backend, &Backend::onWebSocketConnect, context,
             [this] { scheduleThreadRefresh(); });
     connect(backend, &Backend::onAllTeamChannelsPopulated, context,
@@ -965,7 +983,8 @@ void FollowingModel::observeReadThrough(const QString& channelId,
 
 void FollowingModel::markThreadRead(const QString& teamId,
                                     const QString& threadId,
-                                    std::function<void(bool)> callback)
+                                    std::function<void(bool)> callback,
+                                    bool explicitRead)
 {
     if (!backend_ || teamId.isEmpty() || threadId.isEmpty()) {
         if (callback) {
@@ -975,6 +994,12 @@ void FollowingModel::markThreadRead(const QString& teamId,
     }
 
     QString manualKey;
+    const auto* current = findThread(threadId);
+    const uint64_t explicitBoundary = explicitRead && current ? current->lastReplyAt : 0;
+    if (explicitRead && !explicitBoundary) {
+        if (callback) callback(false);
+        return;
+    }
     if (Entry* entry = findThreadMutable(threadId)) {
         manualKey = manualUnreadKey(entry->channelId, threadId);
         entry->unreadReplies = 0;
@@ -985,16 +1010,14 @@ void FollowingModel::markThreadRead(const QString& teamId,
         // CRT snapshots and post create_at/last_reply_at values live on the
         // server timeline. Comparing them with the client's wall clock makes a
         // small clock skew resurrect a tail that was already visibly consumed.
-        entry->readAcknowledgementAt = entry->readThroughCreateAt != 0
-            ? entry->readThroughCreateAt
-            : entry->lastReplyAt;
+        entry->readAcknowledgementAt = explicitRead ? entry->lastReplyAt
+            : (entry->readThroughCreateAt != 0 ? entry->readThroughCreateAt : entry->lastReplyAt);
         emit changed();
     }
 
     QPointer<FollowingModel> guard(this);
-    ThreadFollowService::instance(*backend_).markThreadRead(
-        teamId, threadId,
-        [guard, generation = sessionGeneration_, threadId, manualKey, callback = std::move(callback)](bool success) mutable {
+    auto completed = [guard, generation = sessionGeneration_, threadId, manualKey,
+                      explicitRead, explicitBoundary, callback = std::move(callback)](bool success) mutable {
             if (!guard || guard->sessionGeneration_ != generation) {
                 return;
             }
@@ -1005,8 +1028,24 @@ void FollowingModel::markThreadRead(const QString& teamId,
                     entry->readAcknowledgementAt = 0;
                 }
             } else if (!manualKey.isEmpty()) {
-                guard->manualUnreadMarkers_.remove(manualKey);
-                guard->manualAttentionKeys_.remove(manualKey);
+                const auto marker = guard->manualUnreadMarkers_.constFind(manualKey);
+                const bool newerMarker = explicitRead
+                    && marker != guard->manualUnreadMarkers_.cend()
+                    && marker->createAt > explicitBoundary;
+                if (!newerMarker) {
+                    guard->manualUnreadMarkers_.remove(manualKey);
+                    guard->manualAttentionKeys_.remove(manualKey);
+                    if (explicitRead) {
+                        if (auto* entry = guard->findThreadMutable(threadId);
+                            entry && entry->lastReplyAt <= explicitBoundary) {
+                            entry->resumeState = ResumeState::AtEnd;
+                            entry->firstUnreadPostId.clear();
+                            entry->readThroughPostId.clear();
+                            entry->readThroughCreateAt = 0;
+                            emit guard->changed();
+                        }
+                    }
+                }
             }
 
             // On failure the retained manual-attention key makes the next CRT
@@ -1017,7 +1056,12 @@ void FollowingModel::markThreadRead(const QString& teamId,
             if (callback) {
                 callback(success);
             }
-        });
+        };
+    auto& service = ThreadFollowService::instance(*backend_);
+    if (explicitBoundary)
+        service.markThreadReadThrough(teamId, threadId, explicitBoundary, std::move(completed));
+    else
+        service.markThreadRead(teamId, threadId, std::move(completed));
 }
 
 

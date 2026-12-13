@@ -2656,6 +2656,22 @@ void MobileController::refreshQueue()
         _queueSources.reconcile({});
 }
 
+void MobileController::markActivityRead()
+{
+    if (_queueMode != 1 || !_unreadQueueCount || _queueSources.markingRead())
+        return;
+    const QPointer<MobileController> guard(this);
+    const auto view = _manager.activeViewId();
+    _queueSources.markAllRead(_unreadFilters, [guard, view](bool success) {
+        if (!guard) return;
+        emit guard->queueChanged();
+        guard->scheduleQueueRefresh();
+        if (!success && guard->_manager.activeViewId() == view)
+            guard->setStatus(guard->tr("Some Activity entries could not be marked as read."));
+    });
+    emit queueChanged();
+}
+
 void MobileController::cancelPendingNavigation()
 {
     if (_pendingNavigation.kind == NavigationTarget::None)

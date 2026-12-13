@@ -316,3 +316,7 @@ If future behavior conflicts with this document, either the code is a regression
 or this contract must be deliberately changed in the same PR.
 
 `FollowingModel::observeVisiblePost` now owns shared semantic channel/thread acknowledgement decisions after the frontend has established the actual lower edge and applied its view-local gate. Partial checkpoint selection and thread/channel mark-unread routing are shared as well. `ConversationsManager::acknowledgeChannelRead` uses its current session, and does not acknowledge while detached. Physical visibility, debounce and request generations are still in the desktop adapter.
+
+## Explicit Activity bulk read
+
+The confirmed double-check action is an explicit exception to viewport-only reading. Both frontends dispatch through `SidebarQueueSources` using a fresh unread projection for the active View and source filters, independent of temporary text search and retained selection. Channels are deduplicated per account and use the same batch endpoint as category read. A synthetic root mention is acknowledged through its parent channel; real CRT threads use their known server reply watermark separately. Disconnected sessions are not written to. An older batch response must not consume newer channel activity. Partial failures are reported; the ordinary viewport-read policy remains unchanged. CI and real-server verification pending.

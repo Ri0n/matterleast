@@ -69,6 +69,7 @@ class MobileController final : public QObject
     Q_PROPERTY(QAbstractItemModel* queue READ queue CONSTANT)
     Q_PROPERTY(int queueMode READ queueMode NOTIFY queueChanged)
     Q_PROPERTY(uint unreadQueueCount READ unreadQueueCount NOTIFY queueCountsChanged)
+    Q_PROPERTY(bool activityMarkReadBusy READ activityMarkReadBusy NOTIFY queueChanged)
     Q_PROPERTY(bool unreadFollowing READ unreadFollowing NOTIFY queueChanged)
     Q_PROPERTY(bool unreadChannels READ unreadChannels NOTIFY queueChanged)
     Q_PROPERTY(bool unreadMuted READ unreadMuted NOTIFY queueChanged)
@@ -165,6 +166,8 @@ public:
     QAbstractItemModel* queue() { return &_queueModel; }
     int queueMode() const { return _queueMode; }
     uint unreadQueueCount() const { return _unreadQueueCount; }
+    bool activityMarkReadBusy() const { return _queueSources.markingRead(); }
+    Q_INVOKABLE void markActivityRead();
     bool unreadFollowing() const { return _unreadFilters.following; }
     bool unreadChannels() const { return _unreadFilters.channels; }
     bool unreadMuted() const { return _unreadFilters.muted; }

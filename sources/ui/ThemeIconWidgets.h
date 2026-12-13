@@ -20,6 +20,8 @@ inline constexpr char ComposerBusyTextProperty[] = "_mmqt_composer_busy_text";
 inline constexpr char ComposerMessageLoadingProperty[] = "_mmqt_composer_message_loading";
 inline constexpr char ThemeIconResourceProperty[] = "_mmqt_theme_icon_resource";
 inline constexpr char ThemeIconBusyProperty[] = "_mmqt_theme_icon_busy";
+// Opt in to compact toolbar chrome and unattenuated enabled foreground.
+inline constexpr char ThemeIconToolbarProperty[] = "_mmqt_theme_icon_toolbar";
 
 /**
  * Borderless palette-aware action button.

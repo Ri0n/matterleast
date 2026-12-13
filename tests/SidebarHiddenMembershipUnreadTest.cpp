@@ -70,6 +70,9 @@ class ReadCheckpointHttpServer final : public QTcpServer
 public:
     int checkpointRequests = 0;
     int viewRequests = 0;
+    int batchRequests = 0;
+    QJsonArray batchIds;
+    QByteArray batchResponse = R"({"last_viewed_at_times":{"channel":3000}})";
 
     ReadCheckpointHttpServer()
     {
@@ -82,19 +85,29 @@ public:
                     QByteArray data = socket->property("requestData").toByteArray();
                     data += socket->readAll();
                     socket->setProperty("requestData", data);
-                    if (!data.contains("\r\n\r\n")
-                        || socket->property("answered").toBool()) {
+                    const int headerEnd = data.indexOf("\r\n\r\n");
+                    if (headerEnd < 0 || socket->property("answered").toBool())
                         return;
+                    int bodySize = 0;
+                    for (const auto& line : data.left(headerEnd).split('\n')) {
+                        if (line.toLower().startsWith("content-length:"))
+                            bodySize = line.mid(15).trimmed().toInt();
                     }
+                    if (data.size() < headerEnd + 4 + bodySize)
+                        return;
                     socket->setProperty("answered", true);
                     const QByteArray path = data.split(' ').value(1);
                     const bool checkpoint = path.contains("/set_unread");
+                    const bool batch = path.endsWith("/mark_read");
                     if (checkpoint) {
                         ++checkpointRequests;
                     } else if (path.contains("/members/me/view")) {
                         ++viewRequests;
+                    } else if (batch) {
+                        ++batchRequests;
+                        batchIds = QJsonDocument::fromJson(data.mid(headerEnd + 4, bodySize)).array();
                     }
-                    const QByteArray body = checkpoint
+                    const QByteArray body = batch ? batchResponse : checkpoint
                         ? R"({"channel_id":"channel","last_viewed_at":999,"msg_count":3,"msg_count_root":3,"mention_count":0,"mention_count_root":0})"
                         : R"({"status":"OK"})";
                     const QByteArray response = QByteArray(
@@ -210,6 +223,60 @@ private slots:
         QVERIFY(checkpointSucceeded);
         QTRY_COMPARE(server.viewRequests, 2);
         QCOMPARE(sidebar.channelLastViewedTime(channel->id), uint64_t(2000));
+    }
+
+    void bulkReadReconcilesOnlyAcknowledgedAccountAndPreservesNewerActivity()
+    {
+        ReadCheckpointHttpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession first(QStringLiteral("first"));
+        SingleAccountTestSession second(QStringLiteral("second"));
+        first.backend.networkSession().setHost(
+            QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        auto* channel = makeChannel(first.backend);
+        auto* other = makeChannel(second.backend);
+        QVERIFY(channel && other);
+        auto& sidebar = first.account.conversations();
+        auto& following = first.account.following();
+        publish(first.backend, *channel, {}, QStringLiteral("other"), 2000, true);
+        publish(second.backend, *other, {}, QStringLiteral("other"), 2000, true);
+        channel->last_post_at = 2000;
+        channel->last_root_post_at = 2000;
+        QVERIFY(sidebar.isChannelUnread(*channel));
+        QVERIFY(following.findEntry(channel->id, QStringLiteral("post-2000")));
+
+        bool finished = false;
+        bool success = false;
+        const auto done = [&](bool ok) { finished = true; success = ok; };
+        // The explicit operation uses the existing account-owned batch endpoint.
+        sidebar.markChannelsRead({channel->id}, done);
+        QTRY_VERIFY(finished);
+        QVERIFY(success);
+        QCOMPARE(server.batchRequests, 1);
+        QCOMPARE(server.batchIds, QJsonArray{channel->id});
+        QVERIFY(!sidebar.isChannelUnread(*channel));
+        QVERIFY(!following.findEntry(channel->id, QStringLiteral("post-2000")));
+        QVERIFY(second.account.conversations().isChannelUnread(*other));
+        QVERIFY(second.account.following().findEntry(other->id, QStringLiteral("post-2000")));
+
+        // A response for the earlier server boundary must not clear newer activity.
+        publish(first.backend, *channel, {}, QStringLiteral("other"), 4000, true);
+        channel->last_post_at = 4000;
+        channel->last_root_post_at = 4000;
+        finished = false;
+        sidebar.markChannelsRead({channel->id}, done);
+        QTRY_VERIFY(finished);
+        QVERIFY(success);
+        QVERIFY(sidebar.isChannelUnread(*channel));
+        QVERIFY(following.findEntry(channel->id, QStringLiteral("post-4000")));
+
+        // An incomplete acknowledgement is not success and must not clear rows.
+        server.batchResponse = R"({"last_viewed_at_times":{}})";
+        finished = false;
+        sidebar.markChannelsRead({channel->id}, done);
+        QTRY_VERIFY(finished);
+        QVERIFY(!success);
+        QVERIFY(sidebar.isChannelUnread(*channel));
     }
 
     void postedMentionMetadataIsRecipientSpecific()

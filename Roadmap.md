@@ -212,3 +212,12 @@
 - [ ] Verify CI and desktop rendering.
 - [x] Expose the same preference in Android settings and bind MessageBubble placement and corner to it and the UI direction. Extend Quick smoke for incoming/outgoing, LTR/RTL and live preview; preserve existing gesture and receipt behavior.
 - [ ] Verify Android CI and on-device layout.
+
+## Activity toolbar
+
+- [x] Shared View/filter-scoped mark-all-read operation, batch channels and separate CRT acknowledgements; desktop and Quick double-check action with confirmation.
+- [x] Generic horizontal QML toolbar shared by Activity and composer.
+- [x] Add loopback batch acknowledgement/account-isolation/newer-post regression and Quick narrow-toolbar checks.
+- [ ] Verify CI, multi-account real-server bulk read and physical touch scrolling.
+
+- [x] Normalize Activity double-check geometry and enabled/disabled contrast in Widgets and Quick; add raster aspect/DPR and palette-state regression.

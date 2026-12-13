@@ -67,6 +67,7 @@ public:
                                          std::function<void(bool)> callback = {});
     void markCategoryRead(const QString& teamId, const QString& categoryId,
                           std::function<void(bool)> callback = {});
+    void markChannelsRead(const QStringList& channelIds, std::function<void(bool)> callback = {});
     bool isChannelMuted(const QString& channelId) const;
     bool hasUnreadMention(const QString& channelId) const;
     void setChannelMentioned(const QString& channelId, bool mentioned);
@@ -165,6 +166,7 @@ signals:
     void channelMutedChanged(const QString& channelId, bool muted);
     void channelMentionedChanged(const QString& channelId, bool mentioned);
     void channelActivityChanged(const QString& channelId);
+    void explicitChannelReadAcknowledged(const QString& channelId, quint64 viewedAt);
     /** Server watermark moved backwards (possibly from another device). */
     void channelUnreadRewound(const QString& channelId, const QString& postId);
     void channelActivityReset();

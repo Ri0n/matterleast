@@ -276,7 +276,7 @@ private slots:
             QStringLiteral("message-priority"), QStringLiteral("add"),
             QStringLiteral("search"), QStringLiteral("members"),
             QStringLiteral("burger"), QStringLiteral("filter-variant"),
-            QStringLiteral("pin")
+            QStringLiteral("pin"), QStringLiteral("mark-all-read")
         };
         for (const QString& name : resources) {
             const QString path = QStringLiteral(":/icons/") + name;
@@ -428,6 +428,50 @@ private slots:
         QVERIFY(luma.first >= 0);
         QVERIFY(luma.second >= 0);
         QVERIFY(luma.first > luma.second + 100);
+    }
+
+    void markAllReadGlyphIsCompactAndHasDistinctEnabledState()
+    {
+        const auto path = QStringLiteral(":/icons/mark-all-read");
+        for (const qreal dpr : {1.0, 1.5, 2.0}) {
+            const auto pixmap = SvgRasterCache::instance().raster(path, QSize(20, 20), dpr);
+            QVERIFY(!pixmap.isNull());
+            const auto image = pixmap.toImage();
+            QRect ink;
+            for (int y = 0; y < image.height(); ++y) {
+                for (int x = 0; x < image.width(); ++x) {
+                    if (image.pixelColor(x, y).alpha() >= 128)
+                        ink |= QRect(x, y, 1, 1);
+                }
+            }
+            QVERIFY(ink.width() >= 14 * dpr);
+            QVERIFY(ink.height() <= 11 * dpr);
+            QVERIFY(ink.width() > ink.height() * 1.5);
+            QVERIFY(qAbs(ink.center().y() - image.rect().center().y()) <= 2 * dpr);
+        }
+
+        ThemeIconButton button;
+        button.setFixedSize(28, 28);
+        button.setIconSize(QSize(20, 20));
+        button.setProperty(ThemeIconResourceProperty, path);
+        button.setProperty(ThemeIconToolbarProperty, true);
+        for (const bool dark : {true, false}) {
+            const QColor fg = dark ? Qt::white : Qt::black;
+            const QColor bg = dark ? Qt::black : Qt::white;
+            QPalette p = button.palette();
+            p.setColor(QPalette::Window, bg);
+            p.setColor(QPalette::Button, bg);
+            p.setColor(QPalette::ButtonText, fg);
+            button.setPalette(p);
+            button.setEnabled(true);
+            const auto active = renderButton(button);
+            button.setEnabled(false);
+            const auto inactive = renderButton(button);
+            const auto luma = changedPixelLuma(active, inactive);
+            QVERIFY(luma.first >= 0 && luma.second >= 0);
+            QVERIFY(dark ? luma.first > luma.second + 60
+                         : luma.second > luma.first + 60);
+        }
     }
 
     void svgRasterCacheUsesFinalDeviceResolution()

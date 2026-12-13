@@ -3199,44 +3199,34 @@ ApplicationWindow {
                 }
 
                 // The viewport and pinned menu cannot stretch the outer layout.
-                Flickable {
+                ScrollableToolbar {
                     id: formatScroll
                     objectName: "composerFormattingScroll"
                     anchors.left: parent.left
                     anchors.right: formattingMenuButton.left
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
-                    contentWidth: formatRow.implicitWidth
-                    contentHeight: height
-                    clip: true
-                    flickableDirection: Flickable.HorizontalFlick
-                    boundsBehavior: Flickable.StopAtBounds
-                    interactive: contentWidth > width
-                    Row {
-                        id: formatRow
-                        height: formatScroll.height
-                        Repeater {
-                            model: formattingToolbar.commands
-                            delegate: ComposerActionButton {
-                                required property var modelData
-                                objectName: modelData.command === "priority" ? "messagePriorityAction"
-                                    : modelData.command === "schedule" ? "scheduleMessageAction"
-                                    : "composerFormat-" + modelData.command
-                                width: 44
-                                height: formatScroll.height
-                                visible: formattingToolbar.available(modelData.command)
-                                enabled: formattingToolbar.canInvoke(modelData.command)
-                                text: modelData.label || ""
-                                icon.source: formattingToolbar.glyphSource(modelData)
-                                icon.width: 22
-                                icon.height: 22
-                                font.bold: modelData.command === "bold"
-                                font.italic: modelData.command === "italic"
-                                font.strikeout: modelData.command === "strike"
-                                checked: formattingToolbar.selected(modelData.command)
-                                Accessible.name: modelData.name
-                                onClicked: formattingToolbar.invoke(modelData.command)
-                            }
+                    Repeater {
+                        model: formattingToolbar.commands
+                        delegate: ComposerActionButton {
+                            required property var modelData
+                            objectName: modelData.command === "priority" ? "messagePriorityAction"
+                                : modelData.command === "schedule" ? "scheduleMessageAction"
+                                : "composerFormat-" + modelData.command
+                            width: 44
+                            height: formatScroll.height
+                            visible: formattingToolbar.available(modelData.command)
+                            enabled: formattingToolbar.canInvoke(modelData.command)
+                            text: modelData.label || ""
+                            icon.source: formattingToolbar.glyphSource(modelData)
+                            icon.width: 22
+                            icon.height: 22
+                            font.bold: modelData.command === "bold"
+                            font.italic: modelData.command === "italic"
+                            font.strikeout: modelData.command === "strike"
+                            checked: formattingToolbar.selected(modelData.command)
+                            Accessible.name: modelData.name
+                            onClicked: formattingToolbar.invoke(modelData.command)
                         }
                     }
                 }
