@@ -30,7 +30,8 @@ but not separate native popups or detached thread windows.
   (8–22 degrees/second). The plugin exposes live **Intensity** (25–250%),
   scaling the population with a safety cap.
 - **Snowflake size** defaults to 150% of the original 3–6.5 logical-pixel
-  radius (resulting radii 4.5–9.75). Users can choose 50–300%. Existing
+  radius (resulting radii 4.5–9.75). The three base radii are 3, 4.75 and 6.5.
+  Users can choose 50–300%. Existing
   flakes resize immediately without restarting or respawning.
 - Small translucent flakes and slight sideways oscillation minimize
   interference with chat text. Colors follow the current palette.
@@ -57,3 +58,25 @@ mode is explicitly enabled.
 
 The `seasonal-snow-test` tests date boundaries, daily scheduling, a
 live plugin instance, click-through behavior, resizing and unload.
+
+## Animation cost and sprite cache
+
+The six identical arms have a 60-degree rotational period. Each overlay lazily
+rasterizes at most 3 sizes × 60 one-degree frames (180 pixmaps), keyed by the
+current size setting, device pixel ratio and light/dark frost color. A change
+replaces the old cache; leaving the season releases it. Cached sprites are
+painted at their final device resolution without per-frame rotation or scaling.
+No new persistent option is needed for the three size variants.
+
+At the existing 33 ms cadence the overlay invalidates only the previous and
+next sprite rectangles for changed flakes, clipped to the viewport; unchanged
+and offscreen flakes do not request a paint. Normal QWidget background
+propagation restores the underlying content at the old positions, and paint
+visits only sprites intersecting the dirty region. Resize, theme/scale and
+settings changes may still trigger a full repaint. No separate native window,
+backing-store alpha clear or change to click-through/pause/unload semantics.
+
+The existing plugin test checks frame periodicity, reuse, unclipped pixels,
+DPR/theme/size invalidation and actual sparse paint regions. Real desktop CPU
+and compositor measurements are still required; these tests do not establish a
+percentage CPU improvement.

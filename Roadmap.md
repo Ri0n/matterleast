@@ -221,3 +221,10 @@
 - [ ] Verify CI, multi-account real-server bulk read and physical touch scrolling.
 
 - [x] Normalize Activity double-check geometry and enabled/disabled contrast in Widgets and Quick; add raster aspect/DPR and palette-state regression.
+
+## Seasonal Snow animation cost
+
+- [x] Replace continuous sizes and per-frame vector drawing with three radii and lazy 60-degree sprite cache at final DPR; keep the current frame cadence and settings.
+- [x] Invalidate only old/new changed sprite bounds and skip irrelevant paints; preserve normal QWidget background propagation, pause and unload.
+- [x] Extend existing plugin tests for rotation/cache/DPR and real sparse invalidation.
+- [ ] Verify CI and compare CPU utilization on the same desktop/window and intensity with the previous implementation.

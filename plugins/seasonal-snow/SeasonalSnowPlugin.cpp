@@ -6,6 +6,8 @@
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QPainter>
+#include <QPaintEvent>
+#include <QRegion>
 #include <QPalette>
 #include <QPointer>
 #include <QHash>
@@ -16,6 +18,7 @@
 
 #include "SnowSeason.h"
 #include "SnowSettings.h"
+#include "SnowSprites.h"
 #include "plugins/api/MainWindowOverlayInterface.h"
 #include "plugins/api/PluginInterface.h"
 #include "plugins/api/PluginSettingsInterface.h"
@@ -24,6 +27,7 @@ namespace {
 
 constexpr int FrameIntervalMs = 33;
 constexpr double Pi = 3.14159265358979323846;
+using namespace MatterLeast::SeasonalSnow;
 
 double randomBetween(double lower, double upper)
 {
@@ -33,7 +37,8 @@ double randomBetween(double lower, double upper)
 struct Snowflake {
     double baseX = 0;
     double y = 0;
-    double radius = 0;
+    int sizeIndex = 0;
+    double x = 0;
     double speed = 0;
     double angle = 0;
     double spin = 0;
@@ -139,60 +144,55 @@ protected:
         _clock.invalidate();
     }
 
-    void paintEvent(QPaintEvent*) override
+    void paintEvent(QPaintEvent* event) override
     {
+        // A palette/DPR change can arrive on a partial paint; refresh the
+        // remaining old sprite bounds once, not on every animation frame.
+        if (syncSprites())
+            update();
+
         QPainter painter(this);
-        // Do not erase the shared backing store with transparent pixels:
-        // Qt composites this child over the other painted widgets. Normal
-        // background propagation on each update clears previous snowflakes.
-        painter.setRenderHint(QPainter::Antialiasing, true);
-
-        const bool dark = palette().color(QPalette::Window).lightness() < 130;
-        const QColor frost = dark ? QColor(235, 245, 255, 90)
-                                  : QColor(75, 100, 130, 66);
-        QPen pen(frost, 1.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-        painter.setPen(pen);
-
+        // Preserve normal child-widget background propagation. Never clear
+        // alpha in the shared backing store or suppress its background.
         for (const Snowflake& flake : _flakes) {
-            const double radius = flake.radius
-                * MatterLeast::SeasonalSnow::radiusScale(_sizePercent);
-            const double x = flake.baseX
-                + flake.sway * std::sin(flake.phase);
-            painter.save();
-            painter.translate(x, flake.y);
-            painter.rotate(flake.angle);
-            // Six narrow arms with tiny side branches, slowly rotating.
-            for (int arm = 0; arm < 6; ++arm) {
-                painter.drawLine(QPointF(0, 0), QPointF(0, -radius));
-                const double branchY = -radius * 0.65;
-                const double branch = radius * 0.25;
-                painter.drawLine(QPointF(0, branchY),
-                                 QPointF(-branch, branchY - branch));
-                painter.drawLine(QPointF(0, branchY),
-                                 QPointF(branch, branchY - branch));
-                painter.rotate(60);
-            }
-            painter.restore();
+            const auto target = spriteRect(flake);
+            if (!event->region().intersects(target.toAlignedRect()))
+                continue;
+            painter.drawPixmap(target.topLeft(),
+                               _sprites.frame(flake.sizeIndex, spriteAngle(flake.angle)));
         }
     }
 
 private:
+    bool syncSprites()
+    {
+        const bool dark = palette().color(QPalette::Window).lightness() < 130;
+        const QColor frost = dark ? QColor(235, 245, 255, 90)
+                                  : QColor(75, 100, 130, 66);
+        return _sprites.configure(_sizePercent, devicePixelRatioF(), frost);
+    }
+
+    QRectF spriteRect(const Snowflake& flake) const
+    {
+        return _sprites.rect(flake.sizeIndex, QPointF(flake.x, flake.y));
+    }
+
     Snowflake createFlake(bool aboveViewport) const
     {
         Snowflake flake;
         flake.baseX = randomBetween(0, std::max(1, width()));
-        flake.radius = randomBetween(3.0, 6.5);
+        flake.sizeIndex = QRandomGenerator::global()->bounded(SpriteSizeCount);
         flake.y = aboveViewport
-            ? randomBetween(-80.0, -flake.radius
-                * MatterLeast::SeasonalSnow::radiusScale(_sizePercent))
+            ? randomBetween(-80.0, -baseRadius(flake.sizeIndex) * radiusScale(_sizePercent))
             : randomBetween(0, std::max(1, height()));
         flake.speed = randomBetween(18.0, 34.0); // pixels per second
-        flake.angle = randomBetween(0.0, 360.0);
+        flake.angle = randomBetween(0.0, 60.0);
         flake.spin = randomBetween(8.0, 22.0)
             * (randomBetween(0, 1) < 0.5 ? -1.0 : 1.0); // degrees/s
         flake.sway = randomBetween(3.0, 11.0);
         flake.phase = randomBetween(0, 2.0 * Pi);
         flake.phaseSpeed = randomBetween(0.35, 0.9);
+        flake.x = flake.baseX + flake.sway * std::sin(flake.phase);
         return flake;
     }
 
@@ -219,16 +219,40 @@ private:
             _clock.start();
         }
         const double seconds = std::min(0.1, elapsed / 1000.0);
+        const bool spritesChanged = syncSprites();
+        QRegion dirty;
         for (Snowflake& flake : _flakes) {
+            const auto previous = spriteRect(flake);
+            const int previousAngle = spriteAngle(flake.angle);
+            const int previousSize = flake.sizeIndex;
             flake.y += flake.speed * seconds;
             flake.angle += flake.spin * seconds;
+            if (flake.angle >= 60.0)
+                flake.angle -= 60.0;
+            else if (flake.angle < 0.0)
+                flake.angle += 60.0;
             flake.phase += flake.phaseSpeed * seconds;
-            if (flake.y > height() + flake.radius
-                * MatterLeast::SeasonalSnow::radiusScale(_sizePercent) * 2) {
+            flake.x = flake.baseX + flake.sway * std::sin(flake.phase);
+            if (flake.y > height() + baseRadius(flake.sizeIndex)
+                * radiusScale(_sizePercent) * 2) {
                 flake = createFlake(true);
             }
+
+            const auto next = spriteRect(flake);
+            if (previous == next && previousSize == flake.sizeIndex
+                && previousAngle == spriteAngle(flake.angle))
+                continue;
+            // Invalidate both positions, including disappearance/wrap, so Qt
+            // restores the widgets behind the old sprite without repainting
+            // the whole chat window. Keep separate rectangles, not their
+            // potentially window-sized bounding rectangle.
+            dirty |= previous.toAlignedRect().intersected(rect());
+            dirty |= next.toAlignedRect().intersected(rect());
         }
-        update();
+        if (spritesChanged)
+            update();
+        else if (!dirty.isEmpty())
+            update(dirty);
     }
 
     void refreshSeason()
@@ -237,6 +261,8 @@ private:
         // It does not affect ordinary users or any persisted preferences.
         _inSeason = MatterLeast::SeasonalSnow::activeOn(QDate::currentDate())
             || qEnvironmentVariable("MATTERLEAST_SNOW_PREVIEW") == QLatin1String("1");
+        if (!_inSeason)
+            _sprites.clear();
         _calendarTimer.start(MatterLeast::SeasonalSnow::untilNextLocalMidnight(
             QDateTime::currentDateTime()));
         refreshVisibility();
@@ -267,6 +293,7 @@ private:
     QTimer _frameTimer;
     QElapsedTimer _clock;
     QVector<Snowflake> _flakes;
+    SnowSprites _sprites;
     int _sizePercent = MatterLeast::SeasonalSnow::DefaultSizePercent;
     int _intensityPercent = MatterLeast::SeasonalSnow::DefaultIntensityPercent;
     bool _inSeason = false;

@@ -5,6 +5,7 @@
 #include <QLibrary>
 #include <QPluginLoader>
 #include <QPalette>
+#include <QPaintEvent>
 #include <QWidget>
 #include <QTimeZone>
 
@@ -13,6 +14,34 @@
 #include "plugins/api/PluginSettingsInterface.h"
 #include "plugins/seasonal-snow/SnowSeason.h"
 #include "plugins/seasonal-snow/SnowSettings.h"
+#include "plugins/seasonal-snow/SnowSprites.h"
+
+namespace {
+
+// Inspect actual animation invalidation, not an independently implemented
+// approximation of the dirty area. Ignore the initial full paint.
+class SnowPaintProbe final : public QObject
+{
+public:
+    bool sawPartialFrame = false;
+
+protected:
+    bool eventFilter(QObject* object, QEvent* event) override
+    {
+        if (event->type() == QEvent::Paint) {
+            const auto* widget = static_cast<QWidget*>(object);
+            const auto* paint = static_cast<QPaintEvent*>(event);
+            qint64 area = 0;
+            for (const auto& rect : paint->region())
+                area += qint64(rect.width()) * rect.height();
+            const qint64 full = qint64(widget->width()) * widget->height();
+            sawPartialFrame |= area > 0 && area < full / 4;
+        }
+        return false;
+    }
+};
+
+} // namespace
 
 class SeasonalSnowTest final : public QObject
 {
@@ -57,6 +86,66 @@ private slots:
         QCOMPARE(flakeCountForArea(800, 600, 200), 18);
         QCOMPARE(flakeCountForArea(800, 600, 25), 2);
         QCOMPARE(flakeCountForArea(0, 600, 250), 0);
+    }
+
+    void spritesRepeatAndReuseExactlyOneRotationSector()
+    {
+        using namespace MatterLeast::SeasonalSnow;
+        QCOMPARE(SpriteSizeCount, 3);
+        QCOMPARE(SpriteAngleCount, 60);
+        QCOMPARE(spriteAngle(0), 0);
+        QCOMPARE(spriteAngle(59.6), 0);
+        QCOMPARE(spriteAngle(-1), 59);
+        for (int angle = 0; angle < SpriteAngleCount; ++angle) {
+            QCOMPARE(spriteAngle(angle + 60), angle);
+            QCOMPARE(spriteAngle(angle - 360), angle);
+        }
+
+        SnowSprites sprites;
+        const QColor frost(235, 245, 255, 90);
+        QVERIFY(sprites.configure(150, 1.0, frost));
+        QVERIFY(!sprites.configure(150, 1.0, frost));
+        QSize previousSize;
+        for (int size = 0; size < SpriteSizeCount; ++size) {
+            const auto& first = sprites.frame(size, 0);
+            QVERIFY(!first.isNull());
+            if (size > 0)
+                QVERIFY(first.width() > previousSize.width());
+            previousSize = first.size();
+            const auto key = first.cacheKey();
+            QCOMPARE(sprites.frame(size, spriteAngle(60)).cacheKey(), key);
+            for (int angle = 0; angle < SpriteAngleCount; ++angle) {
+                const auto& frame = sprites.frame(size, angle);
+                QCOMPARE(frame.size(), previousSize);
+                QCOMPARE(sprites.frame(size, angle).cacheKey(), frame.cacheKey());
+                const auto image = frame.toImage();
+                // Every edge remains transparent at every rotation.
+                for (int x = 0; x < image.width(); ++x) {
+                    QCOMPARE(image.pixelColor(x, 0).alpha(), 0);
+                    QCOMPARE(image.pixelColor(x, image.height() - 1).alpha(), 0);
+                }
+                for (int y = 0; y < image.height(); ++y) {
+                    QCOMPARE(image.pixelColor(0, y).alpha(), 0);
+                    QCOMPARE(image.pixelColor(image.width() - 1, y).alpha(), 0);
+                }
+            }
+        }
+        const auto oldKey = sprites.frame(2, 0).cacheKey();
+        QVERIFY(sprites.configure(150, 1.5, frost));
+        const auto& hiDpi = sprites.frame(2, 0);
+        QCOMPARE(hiDpi.devicePixelRatioF(), qreal(1.5));
+        QVERIFY(hiDpi.cacheKey() != oldKey);
+        const auto target = sprites.rect(2, QPointF(10.2, 20.1));
+        QCOMPARE(qRound(target.width() * 1.5), hiDpi.width());
+        QCOMPARE(qRound(target.height() * 1.5), hiDpi.height());
+        QVERIFY(qAbs(target.x() * 1.5 - qRound(target.x() * 1.5)) < 0.0001);
+        QVERIFY(qAbs(target.y() * 1.5 - qRound(target.y() * 1.5)) < 0.0001);
+        const auto hiDpiKey = hiDpi.cacheKey();
+        QVERIFY(sprites.configure(150, 1.5, QColor(75, 100, 130, 66)));
+        QVERIFY(sprites.frame(2, 0).cacheKey() != hiDpiKey);
+        const auto previousWidth = sprites.frame(2, 0).width();
+        QVERIFY(sprites.configure(300, 1.5, frost));
+        QVERIFY(sprites.frame(2, 0).width() > previousWidth);
     }
 
     void overlayStaysClickThroughAndCanBeUnloaded()
@@ -160,6 +249,12 @@ private slots:
         }
         QVERIFY2(unchanged * 100 >= samples * 90,
                  "Snow overlay blanked or repainted the underlying window");
+
+        // The real timer must request sparse old/new sprite rectangles, not
+        // repaint the whole overlay every 33 ms.
+        SnowPaintProbe probe;
+        overlay->installEventFilter(&probe);
+        QTRY_VERIFY(probe.sawPartialFrame);
 
         // A transparent overlay must never be the recipient of a mouse hit.
         QCOMPARE(mainWindow.childAt(QPoint(200, 200)), &chatPanel);
