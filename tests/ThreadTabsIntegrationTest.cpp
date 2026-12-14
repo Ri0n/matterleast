@@ -1246,12 +1246,20 @@ private slots:
         auto* sidebar = window.findChild<QMenu*>(
             QStringLiteral("sidebarMainMenu"));
         QVERIFY(sidebar);
-        auto* file = sidebar->findChild<QMenu*>(
-            QStringLiteral("sidebarFileMenu"));
+        QVERIFY(!sidebar->findChild<QMenu*>(QStringLiteral("sidebarFileMenu")));
+        QVERIFY(!sidebar->findChild<QAction*>(QStringLiteral("sidebarLogoutAction")));
         auto* help = sidebar->findChild<QMenu*>(
             QStringLiteral("sidebarHelpMenu"));
-        QVERIFY(file);
         QVERIFY(help);
+        const auto actions = sidebar->actions();
+        QVERIFY(actions.size() >= 2);
+        auto* quit = actions.constLast();
+        QCOMPARE(quit->objectName(), QStringLiteral("sidebarQuitAction"));
+        QVERIFY(actions.at(actions.size() - 2)->isSeparator());
+        QCOMPARE(quit->shortcut(), QKeySequence(QStringLiteral("Ctrl+Shift+Q")));
+        QCOMPARE(quit->shortcutContext(), Qt::ApplicationShortcut);
+        QCOMPARE(quit->menuRole(), QAction::QuitRole);
+        QVERIFY(window.actions().contains(quit));
 
         const auto verifyAllIcons = [](QMenu* menu) {
             QVERIFY(menu);
@@ -1267,11 +1275,9 @@ private slots:
             }
         };
         verifyAllIcons(sidebar);
-        verifyAllIcons(file);
         verifyAllIcons(help);
         IconUtils::refreshMenuActionIcons(*sidebar);
         verifyAllIcons(sidebar);
-        verifyAllIcons(file);
         verifyAllIcons(help);
 
         ChatArea area(&account, *channel, QString(), false);

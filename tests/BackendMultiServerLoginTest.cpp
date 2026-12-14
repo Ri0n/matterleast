@@ -13,8 +13,6 @@
 #include <QStackedWidget>
 #include <QSplitter>
 #include <QSystemTrayIcon>
-#include <QMenu>
-#include <QAction>
 #include <QTemporaryDir>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -2854,25 +2852,6 @@ private slots:
         QTRY_COMPARE(healthy.preferencesRequests, 2);
         checkCookies(healthy.preferenceCookies, "active-token", "stalled-token");
     }
-    void sidebarMenuHasDirectQuitAndNoImplicitLogout()
-    {
-        QSystemTrayIcon tray;
-        MainWindow window(nullptr, tray);
-        auto* menu = window.findChild<QMenu*>(QStringLiteral("sidebarMainMenu"));
-        QVERIFY(menu);
-        QVERIFY(!menu->findChild<QMenu*>(QStringLiteral("sidebarFileMenu")));
-        QVERIFY(!menu->findChild<QAction*>(QStringLiteral("sidebarLogoutAction")));
-        const auto actions = menu->actions();
-        QVERIFY(actions.size() >= 2);
-        auto* quit = actions.constLast();
-        QCOMPARE(quit->objectName(), QStringLiteral("sidebarQuitAction"));
-        QVERIFY(actions.at(actions.size() - 2)->isSeparator());
-        QCOMPARE(quit->shortcut(), QKeySequence(QStringLiteral("Ctrl+Shift+Q")));
-        QCOMPARE(quit->shortcutContext(), Qt::ApplicationShortcut);
-        QCOMPARE(quit->menuRole(), QAction::QuitRole);
-        QVERIFY(window.actions().contains(quit));
-    }
-
     void sidebarWidthSurvivesPermanentWindowRestartAndHiddenShutdown()
     {
         const QString key = QStringLiteral("sidebar_splitter_state");
