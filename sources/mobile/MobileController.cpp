@@ -4407,6 +4407,28 @@ QVariantMap MobileController::postActionDetails(const QString& key) const
             {QStringLiteral("thread"), _rootId.isEmpty() && post->root_id.isEmpty()}};
 }
 
+QString MobileController::selectionQuote(const QString& key, const QString& context, const QString& selection) const
+{
+    const auto* post = context == postActionContext() ? actionablePost(key) : nullptr;
+    if (!post || !_editPostId.isEmpty() || !_scheduledEdit.isEmpty() || scheduling() || voiceBusy())
+        return {};
+    return QuotedReplyFormat::buildSelection(post->id, post->getDisplayAuthorName(), selection);
+}
+
+QVariantMap MobileController::insertSelectionQuote(const QString& text, int cursor,
+    const QString& quote, const QString& context) const
+{
+    if (!_channel || context != composerContext() || !_editPostId.isEmpty()
+        || !_scheduledEdit.isEmpty() || scheduling() || voiceBusy())
+        return {};
+    const auto edit = QuotedReplyFormat::insertSelection(text, cursor, quote);
+    if (edit.cursor < 0)
+        return {};
+    return {{QStringLiteral("start"), cursor}, {QStringLiteral("end"), cursor},
+        {QStringLiteral("replacement"), edit.text}, {QStringLiteral("selectionStart"), edit.cursor},
+        {QStringLiteral("selectionEnd"), edit.cursor}};
+}
+
 bool MobileController::performPostAction(const QString& key, const QString& context,
                                          const QString& action, const QString& value)
 {
