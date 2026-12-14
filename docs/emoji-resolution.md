@@ -304,7 +304,9 @@ trusted animated registry entries and pass the matching local source and
 verified static fallback separately. Ordinary Markdown images cannot request
 animation. Animated rich parts use a read-only TextEdit; positions come from
 its actual QTextDocument line layout, including line wrapping and vertical
-image alignment. The independent GIF nodes overlay the transparent slots.
+image alignment. The TextEdit is input-disabled: the enclosing bubble owns
+long press and drag gestures. A passive TapHandler resolves links through
+linkAt on short taps only, never on long press. The independent GIF nodes overlay the transparent slots.
 Frame changes neither modify HTML nor trigger a height recalculation.
 Ordinary and static-emoji rich parts remain Text.RichText. Quick smoke
 coverage checks distinct rendered frame colors, stable message height/text

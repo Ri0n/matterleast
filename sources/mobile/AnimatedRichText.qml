@@ -21,6 +21,25 @@ Item {
         width: root.width
         sourceComponent: root.hasAnimation ? animatedText : ordinaryText
     }
+    // The animated renderer is a document layout/paint surface only.
+    // Links use a passive tap, so the bubble retains long-press, swipe
+    // and Flickable arbitration even when a GIF sits under the finger.
+    TapHandler {
+        enabled: root.hasAnimation && !!loader.item
+        acceptedButtons: Qt.LeftButton
+        gesturePolicy: TapHandler.DragThreshold
+        property bool held: false
+        onPressedChanged: if (pressed) held = false
+        onLongPressed: held = true
+        onTapped: function(eventPoint) {
+            if (held || !loader.item)
+                return
+            const pos = loader.item.mapFromItem(root, eventPoint.position.x, eventPoint.position.y)
+            const link = loader.item.linkAt(pos.x, pos.y)
+            if (link.length)
+                root.linkActivated(link)
+        }
+    }
     Component {
         id: ordinaryText
         Text {
@@ -36,6 +55,10 @@ Item {
         id: animatedText
         TextEdit {
             id: edit
+            objectName: "animatedMessageText"
+            // readOnly/activeFocusOnPress alone do not prevent TextEdit
+            // from taking a pointer grab. Disable its input entirely.
+            enabled: false
             text: root.html
             font: root.font
             color: root.color
@@ -65,7 +88,6 @@ Item {
                 target: root
                 function onAnimationsChanged() { edit.schedulePlacements() }
             }
-            onLinkActivated: function(link) { root.linkActivated(link) }
             Repeater {
                 model: edit.placements
                 delegate: EmojiGlyph {

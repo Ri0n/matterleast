@@ -890,7 +890,7 @@ ListModel {
                     return;
                 }
                 owner->emojiRegistry().addCustomEmoji(QStringLiteral("smoke_animated_image"), gif);
-                const QString mixed = QStringLiteral("Before :smoke_animated_image: after");
+                const QString mixed = QStringLiteral("Before :smoke_animated_image: [after](https://example.invalid)");
                 item->setProperty("message", mixed);
                 windowGuard->requestActivate();
                 QQuickItem* frame = nullptr;
@@ -930,6 +930,98 @@ ListModel {
                 }) || html() != stableHtml || item->implicitHeight() != stableHeight
                     || item->property("message").toString() != mixed) {
                     qWarning("Animated emoji smoke: frame pixels or stable message layout");
+                    app.exit(1);
+                    return;
+                }
+                // The animated text must not take the exclusive pointer
+                // grab from the existing bubble long-press handler.
+                QQmlComponent observerComponent(&engine);
+                observerComponent.setData(R"QML(
+                    import QtQuick
+                    Item {
+                        id: watcher
+                        property var observed
+                        property var observedBody
+                        property int actions: 0
+                        property int taps: 0
+                        property string link: ""
+                        Connections {
+                            target: observed
+                            function onActionsRequested() { ++watcher.actions }
+                            function onActivated() { ++watcher.taps }
+                        }
+                        Connections {
+                            target: observedBody
+                            function onLinkActivated(url) { watcher.link = url }
+                        }
+                    }
+                )QML", QUrl());
+                std::unique_ptr<QObject> observer(observerComponent.createWithInitialProperties({
+                    {"observed", QVariant::fromValue(static_cast<QObject*>(item))},
+                    {"observedBody", QVariant::fromValue(static_cast<QObject*>(body))}
+                }));
+                auto* edit = body->findChild<QQuickItem*>(QStringLiteral("animatedMessageText"));
+                if (!observer || !edit || edit->isEnabled()) {
+                    qWarning("Animated emoji smoke: renderer is not input transparent");
+                    app.exit(1);
+                    return;
+                }
+                const auto mouse = [&](QEvent::Type type, QPointF pos, Qt::MouseButton button,
+                                       Qt::MouseButtons buttons) {
+                    QMouseEvent event(type, pos, pos, windowGuard->mapToGlobal(pos.toPoint()),
+                                      button, buttons, Qt::NoModifier);
+                    QCoreApplication::sendEvent(windowGuard.data(), &event);
+                };
+                const auto gifPoint = frame->mapToScene(QPointF(frame->width() / 2, frame->height() / 2));
+                const auto textPoint = edit->mapToScene(QPointF(2, frame->mapToItem(edit, QPointF(0, frame->height() / 2)).y()));
+                for (const auto& point : {gifPoint, textPoint}) {
+                    const int expected = observer->property("actions").toInt() + 1;
+                    mouse(QEvent::MouseButtonPress, point, Qt::LeftButton, Qt::LeftButton);
+                    const bool opened = waitFor([&] {
+                        return observer->property("actions").toInt() == expected;
+                    });
+                    mouse(QEvent::MouseButtonRelease, point, Qt::LeftButton, Qt::NoButton);
+                    if (!opened || observer->property("actions").toInt() != expected
+                        || observer->property("taps").toInt() != 0
+                        || !observer->property("link").toString().isEmpty()) {
+                        qWarning("Animated emoji smoke: long press did not reach the bubble exactly once");
+                        app.exit(1);
+                        return;
+                    }
+                }
+                // Locate a real rich-text link and tap it without invoking
+                // any QML signal directly. The passive handler must preserve it.
+                QPointF linkPoint;
+                for (int y = 1; y < int(edit->height()) && linkPoint.isNull(); y += 2) {
+                    for (int x = 1; x < int(edit->width()); x += 2) {
+                        QString link;
+                        if (QMetaObject::invokeMethod(edit, "linkAt", Q_RETURN_ARG(QString, link),
+                                                     Q_ARG(qreal, qreal(x)), Q_ARG(qreal, qreal(y)))
+                            && link == QStringLiteral("https://example.invalid")) {
+                            linkPoint = edit->mapToScene(QPointF(x, y));
+                            break;
+                        }
+                    }
+                }
+                if (linkPoint.isNull()) {
+                    qWarning("Animated emoji smoke: no laid-out link found");
+                    app.exit(1);
+                    return;
+                }
+                // Long press on a link opens message actions, not the URL.
+                mouse(QEvent::MouseButtonPress, linkPoint, Qt::LeftButton, Qt::LeftButton);
+                const bool linkHeld = waitFor([&] { return observer->property("actions").toInt() == 3; });
+                mouse(QEvent::MouseButtonRelease, linkPoint, Qt::LeftButton, Qt::NoButton);
+                if (!linkHeld || !observer->property("link").toString().isEmpty()) {
+                    qWarning("Animated emoji smoke: long press opened a URL");
+                    app.exit(1);
+                    return;
+                }
+                mouse(QEvent::MouseButtonPress, linkPoint, Qt::LeftButton, Qt::LeftButton);
+                mouse(QEvent::MouseButtonRelease, linkPoint, Qt::LeftButton, Qt::NoButton);
+                if (observer->property("link").toString() != QStringLiteral("https://example.invalid")
+                    || observer->property("actions").toInt() != 3) {
+                    qWarning("Animated emoji smoke: link tap failed or opened message actions");
                     app.exit(1);
                     return;
                 }
