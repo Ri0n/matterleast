@@ -885,6 +885,7 @@ void CallsSession::fail(const QString& error)
     if (snapshot_.state != CallsState::Connecting && snapshot_.state != CallsState::Connected)
         return;
     snapshot_.state = CallsState::Failed;
+    endScreenSharing(true);
     snapshot_.errorMessage = error;
     qWarning() << "MatterLeast Calls:" << error;
     // Media failures can arrive from inside an engine callback. Defer

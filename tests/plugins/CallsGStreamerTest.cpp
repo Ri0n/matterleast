@@ -582,11 +582,19 @@ private slots:
             return send({{QStringLiteral("command"), QStringLiteral("rtc")},
                          {QStringLiteral("type"), type}, {QStringLiteral("data"), data}});
         };
+        QStringList screenStreams;
         calls.forwardSdp = [&](const QJsonObject& description) { return rtc(2, description); };
         calls.forwardAction = [&](const QString& action, const QJsonObject& data) {
             if (action == prefix + QStringLiteral("ice"))
                 return rtc(1, QJsonDocument::fromJson(data.value(QStringLiteral("data")).toString().toUtf8()).object());
             if (action == prefix + QStringLiteral("unmute")) return rtc(4, {});
+            if (action == prefix + QStringLiteral("screen_on")) {
+                const auto payload = QJsonDocument::fromJson(
+                    data.value(QStringLiteral("data")).toString().toUtf8()).object();
+                screenStreams.append(payload.value(QStringLiteral("screenStreamID")).toString());
+                return rtc(5, payload);
+            }
+            if (action == prefix + QStringLiteral("screen_off")) return rtc(6, {});
             return true;
         };
         connect(&relay, &QProcess::readyReadStandardOutput, this, [&] {
@@ -711,6 +719,41 @@ private slots:
         qunsetenv("MATTERLEAST_CALLS_TEST_FAKE_VIDEO");
         const auto afterCameraFailure = cacheKey(remoteVideo);
         QTRY_VERIFY_WITH_TIMEOUT(cacheKey(remoteVideo) != afterCameraFailure, 10000);
+
+        // Exercise the production screen sender twice on the same peer
+        // connection. No real desktop permission or capture in CI.
+        qputenv("MATTERLEAST_CALLS_TEST_FAKE_SCREEN", "1");
+        struct ScreenEnvironment {
+            ~ScreenEnvironment() { qunsetenv("MATTERLEAST_CALLS_TEST_FAKE_SCREEN"); }
+        } screenEnvironment;
+        // Trigger an ordinary snapshot refresh so the synthetic capability
+        // becomes available without special test-only UI entry points.
+        provider->onServerEvent(account, prefix + QStringLiteral("call_state"), stateEvent, {});
+        auto* screen = window->findChild<QToolButton*>(QStringLiteral("callsShareScreen"));
+        QVERIFY(screen);
+        QTRY_VERIFY(screen->isEnabled());
+        const QJsonObject localIdentity{{QStringLiteral("userID"), QStringLiteral("user-A")},
+                                        {QStringLiteral("session_id"), calls.localConnection}};
+        for (int attempt = 1; attempt <= 2; ++attempt) {
+            screen->click();
+            QTRY_COMPARE_WITH_TIMEOUT(screenStreams.size(), attempt, 15000);
+            QVERIFY(!screenStreams.last().isEmpty());
+            const auto decoded = marker(QStringLiteral("native-screen-%1").arg(attempt));
+            // The server knows the screen MSID, but publication is still
+            // gated until the authoritative Mattermost event arrives.
+            QTest::qWait(400);
+            QVERIFY(!QFile::exists(decoded));
+            provider->onServerEvent(account, prefix + QStringLiteral("user_screen_on"),
+                                    localIdentity, channel);
+            QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(decoded), 15000);
+            QCOMPARE(provider->snapshot().state, CallsState::Connected);
+            screen->click();
+            QTRY_VERIFY(!screen->isChecked());
+            provider->onServerEvent(account, prefix + QStringLiteral("user_screen_off"),
+                                    localIdentity, channel);
+            QCOMPARE(provider->snapshot().state, CallsState::Connected);
+        }
+        QVERIFY(screenStreams.at(0) != screenStreams.at(1));
 
         QVERIFY(signalPeer(QStringLiteral("video-off")));
         QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(marker(QStringLiteral("native-video-off"))), 10000);

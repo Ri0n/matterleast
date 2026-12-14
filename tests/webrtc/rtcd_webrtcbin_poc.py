@@ -60,6 +60,7 @@ class RTCDWebRTCPoC(RTCDSignaling):
         self.video_publishing = False
         self.video_stream_id = ""
         self.video_buffers = 0
+        self.screen_tracks = 0
         self.video_last_buffer = 0.0
         self.video_gap = False
         self.video_resume_baseline = 0
@@ -502,9 +503,18 @@ class RTCDWebRTCPoC(RTCDSignaling):
             "queue ! rtpvp8depay ! vp8dec ! fakesink name=decoded sync=false", True)
         self.pipeline.add(receiver)
         self.incoming_audio_bins.append(receiver)
-        def decoded(_pad, _info):
+        screen_frames = 0
+        def decoded(sinkpad, _info):
+            nonlocal screen_frames
             self.video_buffers += 1
             self.video_last_buffer = time.monotonic()
+            caps = sinkpad.get_current_caps()
+            # The test camera is 640x360; the independent screen sender is
+            # 1280x720. Mark each distinct decoder once after real frames.
+            if NATIVE_RECEIVER and caps and caps.get_structure(0).get_value("width") == 1280:
+                screen_frames += 1
+                if screen_frames == 3:
+                    GLib.idle_add(self.mark_native_screen)
             return Gst.PadProbeReturn.OK
         receiver.get_by_name("decoded").get_static_pad("sink").add_probe(
             Gst.PadProbeType.BUFFER, decoded)
@@ -512,6 +522,11 @@ class RTCDWebRTCPoC(RTCDSignaling):
             return self.fail("failed to link incoming VP8")
         if not receiver.sync_state_with_parent():
             return self.fail("failed to start VP8 decoder")
+        return GLib.SOURCE_REMOVE
+
+    def mark_native_screen(self):
+        self.screen_tracks += 1
+        self.mark("native-screen-%d" % self.screen_tracks)
         return GLib.SOURCE_REMOVE
 
     def on_remote_pad(self, _pc, pad):

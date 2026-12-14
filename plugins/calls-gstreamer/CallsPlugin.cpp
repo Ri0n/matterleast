@@ -180,10 +180,17 @@ private:
         message->open();
     }
 
+    static bool syntheticScreen()
+    {
+        return qEnvironmentVariableIntValue("MATTERLEAST_CALLS_TEST_FAKE_AUDIO") == 1
+            && qEnvironmentVariableIntValue("MATTERLEAST_CALLS_TEST_FAKE_SCREEN") == 1;
+    }
+
     void refreshScreenControls()
     {
         if (window_)
-            window_->setScreenState(screenSharingAvailable() && ScreenSharePicker::available(),
+            window_->setScreenState(screenSharingAvailable()
+                && (syntheticScreen() || ScreenSharePicker::available()),
                 screenSharingPending() || screenPicker_.selecting(), screenSharingActive());
     }
 
@@ -214,8 +221,11 @@ private:
                     screenPicker_.stop();
                 } else if (screenSharingPending() || screenSharingActive()) {
                     stopScreenSharing();
-                } else if (screenSharingAvailable() && ScreenSharePicker::available()) {
-                    screenPicker_.select(window_.get());
+                } else if (screenSharingAvailable()) {
+                    if (syntheticScreen())
+                        startScreenSharing(QStringLiteral("test-screen"));
+                    else if (ScreenSharePicker::available())
+                        screenPicker_.select(window_.get());
                 }
                 refreshScreenControls();
             });

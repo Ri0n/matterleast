@@ -377,3 +377,15 @@ requiring real-device performance measurements; otherwise migrate the entire
 call to native WebRTC. No separate peer connection, no system audio in the
 initial scope, no automatic capture restart. Keep sharing while switching apps
 and stop on OS revocation, user stop, call teardown or failure.
+
+Desktop outgoing implementation: the optional Linux Calls module consumes
+PsiMedia's pinned native capture/context sources (X11/XRandR and Wayland
+ScreenCast portal) and adapts Psi's display/window picker, retaining their
+GPL/LGPL notices. No PsiMedia RTP stack is linked. CallsSession owns the
+screen-on echo gate and cancellation. Each share creates a new GStreamer
+VP8 sender (1280x720, 15 fps, 1.8 Mbit/s initially) and negotiates a distinct
+MSID/SSRC. Closing the permission context synchronously quiesces the screen
+branch on the GLib worker. The existing real RTCD integration test exercises
+two synthetic screen shares, checking remote decoded frames and the gate
+before the server echo. CI and device interop are still pending. Windows/macOS
+Calls plugin support is not enabled by the current Linux-only build option.
