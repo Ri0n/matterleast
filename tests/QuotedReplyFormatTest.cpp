@@ -47,6 +47,27 @@ private slots:
         QVERIFY(!QuotedReplyFormat::parseFallback(message, QStringLiteral("different")).valid);
     }
 
+    void partialSelectionPreservesLinesAndDraft()
+    {
+        const auto quote = QuotedReplyFormat::buildSelection(
+            QStringLiteral("post-id"), QStringLiteral("User [A]"),
+            QStringLiteral("first *line*\u2029> second\n\nlast"));
+        QCOMPARE(quote, QStringLiteral("> [User \\[A\\]](/_redirect/pl/post-id)\n"
+            "> first \\*line\\*\n> \\> second\n> \n> last"));
+        QVERIFY(QuotedReplyFormat::buildSelection(QStringLiteral("post-id"), {}, QStringLiteral(" \n")).isEmpty());
+        QVERIFY(QuotedReplyFormat::buildSelection(QStringLiteral("bad)id"), {}, QStringLiteral("text")).isEmpty());
+        const auto first = QuotedReplyFormat::insertSelection(QStringLiteral("before"), 6, quote);
+        QCOMPARE(first.text, QStringLiteral("\n\n") + quote + QStringLiteral("\n\n"));
+        QCOMPARE(first.cursor, 6 + int(first.text.size()));
+        const QString draft = QStringLiteral("before") + first.text + QStringLiteral("answer");
+        const auto second = QuotedReplyFormat::insertSelection(draft, int(draft.size()), quote);
+        QCOMPARE(second.text, first.text);
+        const auto middle = QuotedReplyFormat::insertSelection(QStringLiteral("beforeafter"), 6, quote);
+        QCOMPARE(middle.text.left(middle.cursor - 6), first.text);
+        QCOMPARE(middle.text.mid(middle.cursor - 6), QStringLiteral("\n\n"));
+        QVERIFY(QuotedReplyFormat::fallbackPrefix(quote).isEmpty());
+    }
+
     void compactsLongQuotedText()
     {
         const QString longText(400, QLatin1Char('x'));
