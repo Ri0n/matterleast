@@ -6,6 +6,8 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
 import android.content.ContentResolver;
+import android.database.Cursor;
+import org.json.JSONArray;
 import android.content.UriPermission;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -471,8 +473,38 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
         }
     }
 
-    public static String exportDownload(Context context, String folder, String path, String name) {
+    // Only a complete listing permits reconciliation. A revoked permission,
+    // a loading remote provider or an exception returns no usable result.
+    public static String listDownloadDocuments(Context context, String folder) {
         if (context == null || folder.isEmpty() || !folder.equals(selectedDownloadFolder(context)))
+            return "";
+        try {
+            Uri tree = Uri.parse(folder);
+            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree,
+                    DocumentsContract.getTreeDocumentId(tree));
+            JSONArray result = new JSONArray();
+            try (Cursor cursor = context.getContentResolver().query(children,
+                    new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID}, null, null, null)) {
+                if (cursor == null || cursor.getExtras().getBoolean(DocumentsContract.EXTRA_LOADING, false))
+                    return "";
+                int id = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+                while (cursor.moveToNext()) {
+                    String documentId = cursor.getString(id);
+                    if (documentId == null || documentId.isEmpty())
+                        return "";
+                    result.put(DocumentsContract.buildDocumentUriUsingTree(tree, documentId).toString());
+                }
+            }
+            return result.toString();
+        } catch (RuntimeException unavailable) {
+            return "";
+        }
+    }
+
+    public static String exportDownload(Context context, String folder, String path, String name,
+                                        long expectedSize) {
+        if (context == null || folder.isEmpty() || expectedSize < 0
+                || !folder.equals(selectedDownloadFolder(context)))
             return "";
         ContentResolver resolver = context.getContentResolver();
         Uri document = null;
@@ -494,12 +526,18 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
                 byte[] buffer = new byte[256 * 1024];
                 int count;
                 while ((count = input.read(buffer)) != -1) {
+                    if (count > expectedSize - size)
+                        throw new IOException("Unexpected attachment size");
                     output.write(buffer, 0, count);
                     digest.update(buffer, 0, count);
                     size += count;
                 }
             }
-            return document.toString() + "\n" + digestHex(digest.digest()) + "\n" + size;
+            if (size != expectedSize)
+                throw new IOException("Unexpected attachment size");
+            Uri identity = DocumentsContract.buildDocumentUriUsingTree(tree,
+                    DocumentsContract.getDocumentId(document));
+            return identity.toString() + "\n" + digestHex(digest.digest()) + "\n" + size;
         } catch (IOException | NoSuchAlgorithmException | RuntimeException failed) {
             if (document != null) {
                 try {

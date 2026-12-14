@@ -3,6 +3,11 @@
 #include "AndroidDownloadFolder.h"
 #include <QGuiApplication>
 #include <QJniObject>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QLocale>
+#include <QThread>
+#include <memory>
 #include <QVariant>
 
 namespace {
@@ -36,6 +41,67 @@ QString AndroidDownloadFolder::label() const
         "(Ljava/lang/String;)Ljava/lang/String;", QJniObject::fromString(uri).object<jstring>()).toString();
 }
 
+QString AndroidDownloadFolder::storageUsage() const
+{
+    const qint64 bytes = AttachmentDownloadIndex::instance().managedBytes();
+    return bytes < 0 ? tr("Download index unavailable")
+        : tr("Used: %1").arg(QLocale().formattedDataSize(bytes));
+}
+
+void AndroidDownloadFolder::recheckStorage()
+{
+    if (_checking)
+        return;
+    const QString folder = selectedFolder();
+    bool ok = false;
+    const auto snapshot = AttachmentDownloadIndex::instance().providerSnapshot(folder, ok);
+    if (!ok) {
+        _storageStatus = tr("Cannot read the download index");
+        emit changed();
+        return;
+    }
+    _checking = true;
+    _storageStatus.clear();
+    auto result = std::make_shared<QString>();
+    auto* worker = QThread::create([folder, result] {
+        *result = QJniObject::callStaticObjectMethod(activityClass, "listDownloadDocuments",
+            "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+            QNativeInterface::QAndroidApplication::context().object(),
+            QJniObject::fromString(folder).object<jstring>()).toString();
+    });
+    connect(worker, &QThread::finished, this, [this, folder, snapshot, result] {
+        _checking = false;
+        const auto listing = QJsonDocument::fromJson(result->toUtf8());
+        if (selectedFolder() != folder || !listing.isArray()) {
+            _storageStatus = tr("Cannot verify the download folder. No records were removed.");
+        } else {
+            QSet<QString> present;
+            bool valid = true;
+            const auto entries = listing.array();
+            for (const auto& entry : entries) {
+                const auto uri = entry.toString();
+                if (!entry.isString() || !uri.startsWith(QLatin1String("content://"))) {
+                    valid = false;
+                    break;
+                }
+                present.insert(uri);
+            }
+            QString error;
+            if (!valid) {
+                _storageStatus = tr("Cannot verify the download folder. No records were removed.");
+            } else if (!AttachmentDownloadIndex::instance().reconcileProvider(folder, snapshot, present, error)) {
+                _storageStatus = error;
+            } else {
+                _storageStatus = tr("Download storage updated");
+            }
+        }
+        emit changed();
+    });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    worker->start();
+    emit changed();
+}
+
 void AndroidDownloadFolder::choose()
 {
     QNativeInterface::QAndroidApplication::runOnAndroidMainThread([]() -> QVariant {
@@ -53,14 +119,14 @@ void AndroidDownloadFolder::clear()
 }
 
 AttachmentDownloadIndex::ProviderDocument AndroidDownloadFolder::exportFile(
-    const QString& folder, const QString& path, const QString& name)
+    const QString& folder, const QString& path, const QString& name, qint64 expectedSize)
 {
     const auto result = QJniObject::callStaticObjectMethod(activityClass, "exportDownload",
-        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;J)Ljava/lang/String;",
         QNativeInterface::QAndroidApplication::context().object(),
         QJniObject::fromString(folder).object<jstring>(),
         QJniObject::fromString(path).object<jstring>(),
-        QJniObject::fromString(name).object<jstring>()).toString().split(QLatin1Char('\n'));
+        QJniObject::fromString(name).object<jstring>(), jlong(expectedSize)).toString().split(QLatin1Char('\n'));
     if (result.size() != 3)
         return {};
     bool valid = false;

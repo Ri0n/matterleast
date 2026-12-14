@@ -8,6 +8,7 @@
 #include <QSharedPointer>
 #include <QSqlDatabase>
 #include <QStringList>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QVector>
 
@@ -69,6 +70,11 @@ public:
     bool recordProvider(const QSharedPointer<ProviderReservation>& reservation,
                         const QString& scopeKey, const QString& fileId, const QString& folder,
                         const ProviderDocument& document);
+    // A successful complete listing of the selected tree may retire missing
+    // records; a failed or partial listing must not change accounting.
+    QHash<QString, qint64> providerSnapshot(const QString& folder, bool& ok);
+    bool reconcileProvider(const QString& folder, const QHash<QString, qint64>& snapshot,
+                           const QSet<QString>& present, QString& error);
     qint64 managedBytes();
     QStringList managedPaths(bool* ok = nullptr);
 

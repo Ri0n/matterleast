@@ -43,8 +43,11 @@ index, scoped to verified account, file ID and selected tree. Their URI,
 streaming digest and size are never returned as a filesystem path. Provider
 reservations share the global budget and reject duplicate in-flight writes
 for one identity. Provider documents are counted conservatively at their
-recorded sizes until provider-specific reconciliation is possible; a revoked
-grant is not proof of deletion. Private media playback files remain separate.
+recorded sizes. Android settings exposes managed usage and explicit Recheck
+storage; only a complete successful listing of the current tree removes
+missing index entries. A revoked grant or partial provider listing is not
+proof of deletion, and a snapshot fence preserves concurrently admitted
+records. Neither reconciliation nor the quota deletes provider files. Private media playback files remain separate.
 On Android a default Save or explicit external Open with a selected SAF
 folder writes a new provider document and records its URI, exact byte
 count and SHA-256. On a later presentation the adapter restores the

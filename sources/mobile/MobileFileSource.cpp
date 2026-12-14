@@ -285,14 +285,14 @@ bool MobileFileSource::startSave(const QUrl& destination, const QString& folder,
     Q_UNUSED(name);
 #endif
     const auto scopeKey = _service->downloadScope();
+    const qint64 sourceSize = QFileInfo(sourcePath).size();
     QSharedPointer<AttachmentDownloadIndex::ProviderReservation> reservation;
     auto exported = std::make_shared<AttachmentDownloadIndex::ProviderDocument>();
 #ifdef Q_OS_ANDROID
     if (!folder.isEmpty()) {
-        const qint64 size = QFileInfo(sourcePath).size();
         const int budget = MLOptions::instance()->value<int>(DOWNLOAD_MAX_MB, DOWNLOAD_MAX_MB_DEFAULT);
         reservation = AttachmentDownloadIndex::instance().reserveProvider(
-            scopeKey, id, folder, size, qint64(budget) * 1024 * 1024, *error);
+            scopeKey, id, folder, sourceSize, qint64(budget) * 1024 * 1024, *error);
         if (!reservation) {
             emit saved(*error);
             return true; // Report a handled rejection, not a request for Save as.
@@ -300,14 +300,16 @@ bool MobileFileSource::startSave(const QUrl& destination, const QString& folder,
     }
 #endif
     _saving = true;
-    auto* worker = QThread::create([sourcePath, targetPath, provider, folder, name, directory, error, exported] {
+    auto* worker = QThread::create([sourcePath, targetPath, provider, folder, name, directory, error, exported, sourceSize] {
 #ifdef Q_OS_ANDROID
         if (!folder.isEmpty()) {
-            *exported = AndroidDownloadFolder::exportFile(folder, sourcePath, name);
+            *exported = AndroidDownloadFolder::exportFile(folder, sourcePath, name, sourceSize);
             if (exported->uri.isEmpty())
                 *error = tr("Cannot save to the download folder. Use Save as or choose the folder again.");
             return;
         }
+#else
+        Q_UNUSED(sourceSize);
 #endif
         if (!provider) {
             *error = AttachmentSavePaths::copyFileAtomically(sourcePath, targetPath);

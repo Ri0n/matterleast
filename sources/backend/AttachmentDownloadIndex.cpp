@@ -300,8 +300,16 @@ void AttachmentDownloadIndex::release(const Reservation& reservation)
     // Only forget the journal after the private directory has been removed.
     // A failed removal remains recoverable on the next writer startup.
     const QString path = reservation.staging.path();
-    if (!path.isEmpty() && (!QFileInfo::exists(path) || QDir(path).removeRecursively()))
+    const QFileInfo info(path);
+    if (path.isEmpty())
+        return;
+    if (!info.exists() && !info.isSymLink()) {
         forgetStaging(path);
+    } else if (info.isDir() && !info.isSymLink()
+               && info.canonicalFilePath() == path
+               && QDir(path).removeRecursively()) {
+        forgetStaging(path);
+    }
 }
 
 bool AttachmentDownloadIndex::canReserve(qint64 size, qint64 limit, QString& error)
@@ -367,6 +375,9 @@ QSharedPointer<AttachmentDownloadIndex::Reservation> AttachmentDownloadIndex::re
         error = errorText("Cannot journal the download");
         return {};
     }
+    // Cleanup now belongs to the journal owner, which checks that the
+    // staging directory has not been redirected before removing it.
+    reservation->staging.setAutoRemove(false);
     reservation->owner = this;
     reservations.insert(reservation->destination.toCaseFolded(), size);
     return reservation;
@@ -456,6 +467,55 @@ bool AttachmentDownloadIndex::recordProvider(
     query.addBindValue(document.size);
     query.addBindValue(QDateTime::currentMSecsSinceEpoch());
     return query.exec();
+}
+
+QHash<QString, qint64> AttachmentDownloadIndex::providerSnapshot(const QString& folder, bool& ok)
+{
+    ok = false;
+    QHash<QString, qint64> result;
+    if (folder.isEmpty() || !open())
+        return result;
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral("SELECT uri,MAX(saved) FROM provider_downloads WHERE folder=? GROUP BY uri"));
+    query.addBindValue(folder);
+    if (!query.exec())
+        return result;
+    while (query.next())
+        result.insert(query.value(0).toString(), query.value(1).toLongLong());
+    ok = true;
+    return result;
+}
+
+bool AttachmentDownloadIndex::reconcileProvider(const QString& folder,
+    const QHash<QString, qint64>& snapshot, const QSet<QString>& present, QString& error)
+{
+    if (folder.isEmpty() || !ensureManagedWriter(error))
+        return false;
+    if (!database.transaction()) {
+        error = errorText("Cannot update the download index");
+        return false;
+    }
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral("DELETE FROM provider_downloads WHERE folder=? AND uri=? AND saved<=?"));
+    for (auto it = snapshot.cbegin(); it != snapshot.cend(); ++it) {
+        if (present.contains(it.key()))
+            continue;
+        query.bindValue(0, folder);
+        query.bindValue(1, it.key());
+        query.bindValue(2, it.value());
+        if (!query.exec()) {
+            database.rollback();
+            error = errorText("Cannot update the download index");
+            return false;
+        }
+    }
+    query.finish();
+    if (!database.commit()) {
+        database.rollback();
+        error = errorText("Cannot update the download index");
+        return false;
+    }
+    return true;
 }
 
 QString AttachmentDownloadIndex::publish(const QSharedPointer<Reservation>& reservation,

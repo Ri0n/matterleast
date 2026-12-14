@@ -213,6 +213,16 @@ private slots:
             QVERIFY(index.providerDocuments(scope, fileId, folder + QStringLiteral("b"), 4).isEmpty());
             QVERIFY(index.providerDocuments(scope, fileId, folder, 5).isEmpty());
             QVERIFY(!index.reserveProvider(scope, QStringLiteral("file-b"), folder, 3, 6, error));
+            bool ok = false;
+            const auto snapshot = index.providerSnapshot(folder, ok);
+            QVERIFY(ok);
+            QCOMPARE(snapshot.size(), 1);
+            QVERIFY(index.reconcileProvider(folder, snapshot, QSet<QString>{uri}, error));
+            QCOMPARE(index.managedBytes(), qint64(4));
+            QVERIFY(index.reconcileProvider(folder, snapshot, {}, error));
+            QCOMPARE(index.managedBytes(), qint64(0));
+            QVERIFY(index.providerDocuments(scope, fileId, folder, 4).isEmpty());
+            QVERIFY(index.reserveProvider(scope, QStringLiteral("file-b"), folder, 3, 6, error));
         }
     }
 
