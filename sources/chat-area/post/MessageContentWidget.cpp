@@ -31,10 +31,10 @@
 #include <QImage>
 #include <QMetaObject>
 #include <QMouseEvent>
-#include <QMovie>
 #include <QRegion>
 #include <map>
 #include "qite.h"
+#include "qiteanimation.h"
 #include <QPainter>
 #include <QPolygonF>
 #include <QPalette>
@@ -174,10 +174,15 @@ public:
     explicit AnimatedEmojiController(InteractiveText* interactive)
         : InteractiveTextElementController(interactive, interactive)
     {
+        itc->textEdit()->installEventFilter(this);
+        itc->textEdit()->viewport()->installEventFilter(this);
     }
+
+    ~AnimatedEmojiController() override { clear(); }
 
     void clear()
     {
+        releaseSubscriptions();
         entries_.clear();
     }
 
@@ -260,13 +265,33 @@ public:
             return;
         auto& entry = found->second;
         entry.documentRect = rect.toAlignedRect();
-        const QImage frame = entry.movie ? entry.movie->currentImage() : QImage();
-        painter->drawImage(rect, frame.isNull() ? entry.first : frame);
-        if (!entry.startQueued && !entry.finished && visible(entry)
-            && (!entry.movie || entry.movie->state() != QMovie::Running)) {
+        const QPixmap frame = scheduler_ && entry.subscription
+            ? scheduler_->pixmap(entry.subscription) : QPixmap();
+        if (frame.isNull()) {
+            entry.subscription = 0;
+            painter->drawImage(rect, entry.first);
+        } else {
+            painter->drawPixmap(rect, frame, QRectF(frame.rect()));
+        }
+        if (!entry.startQueued && !entry.unavailable && visible(entry) && !entry.subscription) {
             entry.startQueued = true;
             QTimer::singleShot(0, this, [this, id] { start(id); });
         }
+    }
+
+protected:
+    bool eventFilter(QObject* object, QEvent* event) override
+    {
+        if (event->type() == QEvent::Hide)
+            releaseSubscriptions();
+        return InteractiveTextElementController::eventFilter(object, event);
+    }
+
+    void hideEvent(QTextCursor& selected) override
+    {
+        const auto found = entries_.find(InteractiveTextFormat::id(selected.charFormat()));
+        if (found != entries_.end())
+            release(found->second);
     }
 
 private:
@@ -276,10 +301,23 @@ private:
         QSize size;
         QImage first;
         QRect documentRect;
-        std::unique_ptr<QMovie> movie;
+        ITEAnimationScheduler::Subscription subscription = 0;
         bool startQueued = false;
-        bool finished = false;
+        bool unavailable = false;
     };
+
+    void release(Entry& entry)
+    {
+        if (scheduler_ && entry.subscription)
+            scheduler_->unsubscribe(entry.subscription);
+        entry.subscription = 0;
+    }
+
+    void releaseSubscriptions()
+    {
+        for (auto& item : entries_)
+            release(item.second);
+    }
 
     QRect frameRect(const Entry& entry) const
     {
@@ -302,38 +340,32 @@ private:
             return;
         auto& entry = found->second;
         entry.startQueued = false;
-        if (entry.finished || !visible(entry))
+        if (entry.unavailable || entry.subscription || !visible(entry))
             return;
 
-        if (!entry.movie) {
-            entry.movie = std::make_unique<QMovie>(entry.source, entry.format);
-            entry.movie->setCacheMode(QMovie::CacheNone);
-            entry.movie->setScaledSize(entry.size);
-            connect(entry.movie.get(), &QMovie::frameChanged, this, [this, id](int) {
+        scheduler_ = &ITEAnimationScheduler::instance();
+        entry.subscription = scheduler_->subscribe(entry.source, entry.format, entry.size,
+            this,
+            [this, id] {
                 const auto found = entries_.find(id);
-                if (found == entries_.end())
+                if (found == entries_.end() || !itc)
                     return;
-                auto& current = found->second;
-                if (!visible(current)) {
-                    current.movie->setPaused(true);
-                    return;
-                }
                 // Only the GIF rectangle becomes dirty. In particular, do
                 // not call markContentsDirty, setHtml or viewport()->update().
-                itc->textEdit()->viewport()->update(frameRect(current));
-            });
-            connect(entry.movie.get(), &QMovie::finished, this, [this, id] {
+                itc->textEdit()->viewport()->update(frameRect(found->second));
+            },
+            [this, id] {
                 const auto found = entries_.find(id);
-                if (found != entries_.end())
-                    found->second.finished = true;
+                return found != entries_.end() && visible(found->second);
             });
+        if (!entry.subscription) {
+            entry.unavailable = true;
+            return;
         }
-        if (entry.movie->state() == QMovie::Paused)
-            entry.movie->setPaused(false);
-        else
-            entry.movie->start();
+        itc->textEdit()->viewport()->update(frameRect(entry));
     }
 
+    QPointer<ITEAnimationScheduler> scheduler_;
     std::map<InteractiveTextFormat::ElementId, Entry> entries_;
 };
 

@@ -254,13 +254,14 @@ if(TARGET matterleast-widgets)
     include(FetchContent)
     FetchContent_Declare(matterleast_qite
         GIT_REPOSITORY https://github.com/Ri0n/qite.git
-        GIT_TAG 86a64536279f9463961e43129a57c4f7fa5c76ea)
+        GIT_TAG 907a2d128ac4c53436b9813ea09676e14b319769)
     # Qite has no top-level CMakeLists.txt, so MakeAvailable fetches the
     # pinned sources without adding any of its demo or test targets.
     # This avoids deprecated FetchContent_Populate() on CMake 4.2+.
     FetchContent_MakeAvailable(matterleast_qite)
     add_library(matterleast-qite STATIC
-        "${matterleast_qite_SOURCE_DIR}/libqite/qite.cpp")
+        "${matterleast_qite_SOURCE_DIR}/libqite/qite.cpp"
+        "${matterleast_qite_SOURCE_DIR}/libqite/qiteanimation.cpp")
     target_include_directories(matterleast-qite PUBLIC
         "${matterleast_qite_SOURCE_DIR}/libqite")
     target_link_libraries(matterleast-qite PUBLIC Qt${QT_VERSION_MAJOR}::Widgets)

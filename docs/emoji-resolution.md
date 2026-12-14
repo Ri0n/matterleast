@@ -274,9 +274,14 @@ PNG/raster presentation path. Widgets use the existing pinned QITE core even
 when optional Multimedia is disabled. The inline object owns a constant
 intrinsic size; a frame change invalidates only its viewport rectangle, with
 no document mutation or height calculation. The QITE handler is also
-registered on the temporary reading-width measurement document. Decoders are
-created on first visible paint, use CacheNone and pause when their frame rect
-is no longer visible. Quick emoji glyphs instantiate AnimatedImage only for
+registered on the temporary reading-width measurement document. A single QITE GUI-thread scheduler owns the decoders and frame deadlines.
+One source identity shares its decoder, and one current QPixmap is cached
+per actively requested output size. A single-shot timer is armed for the
+earliest due frame using monotonic time and the per-frame GIF delay.
+Only due animations decode; each subscriber updates its own frame rect.
+No history of decoded frames is kept. Visibility is checked before decoding,
+and hide/destruction explicitly remove subscriptions. An unused output size
+or a source with no remaining subscribers releases its cache immediately. Quick emoji glyphs instantiate AnimatedImage only for
 multi-frame files while the item is visible and intersects its clipping
 ancestors, and retain the static image fallback.
 
