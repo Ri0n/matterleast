@@ -246,9 +246,9 @@ if(BUILD_TESTING)
 	find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Test REQUIRED)
 endif()
 
-if(TARGET matterleast-widgets)
-    # Qite owns inline animated images independently of optional video/audio.
-    # Its core requires Widgets only, not Qt Multimedia.
+if(TARGET matterleast-widgets OR MATTERLEAST_BUILD_QUICK_FRONTEND)
+    # The Qite scheduler requires only QtGui. Quick shares it without
+    # linking the Widgets text controller or optional desktop multimedia.
     # Pin the exact reviewed revision; local/offline builds may set
     # FETCHCONTENT_SOURCE_DIR_MATTERLEAST_QITE to an existing checkout.
     include(FetchContent)
@@ -260,11 +260,14 @@ if(TARGET matterleast-widgets)
     # This avoids deprecated FetchContent_Populate() on CMake 4.2+.
     FetchContent_MakeAvailable(matterleast_qite)
     add_library(matterleast-qite STATIC
-        "${matterleast_qite_SOURCE_DIR}/libqite/qite.cpp"
         "${matterleast_qite_SOURCE_DIR}/libqite/qiteanimation.cpp")
     target_include_directories(matterleast-qite PUBLIC
         "${matterleast_qite_SOURCE_DIR}/libqite")
-    target_link_libraries(matterleast-qite PUBLIC Qt${QT_VERSION_MAJOR}::Widgets)
+    target_link_libraries(matterleast-qite PUBLIC Qt${QT_VERSION_MAJOR}::Gui)
+    if(TARGET matterleast-widgets)
+        target_sources(matterleast-qite PRIVATE "${matterleast_qite_SOURCE_DIR}/libqite/qite.cpp")
+        target_link_libraries(matterleast-qite PUBLIC Qt${QT_VERSION_MAJOR}::Widgets)
+    endif()
     set_target_properties(matterleast-qite PROPERTIES CXX_STANDARD 17)
     if(BUILD_MULTIMEDIA)
         find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Multimedia REQUIRED)

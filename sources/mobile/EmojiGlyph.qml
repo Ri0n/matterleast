@@ -11,10 +11,12 @@ Item {
         || (rasterizeUnicode ? String(presentation.raster || "") : "")
     readonly property bool hasImage: imageSource.length > 0
     readonly property bool animated: !!presentation.animated
+    readonly property string animationSource: String(presentation.animationSource || imageSource)
     // Effective visibility includes clipping by a scrolled list/grid, not
     // just the Item's visible flag. Bind only for actual animated assets.
     readonly property bool animationVisible: {
-        if (!animated || !visible || Qt.application.state !== Qt.ApplicationActive)
+        if (!animated || !visible || Qt.application.state === Qt.ApplicationSuspended
+                || Qt.application.state === Qt.ApplicationHidden)
             return false
         var l = 0, t = 0, r = width, b = height
         for (var item = root; item && item.parent; item = item.parent) {
@@ -34,7 +36,7 @@ Item {
         id: label
         anchors.fill: parent
         visible: !root.hasImage || (image.status !== Image.Ready
-            && (!animation.item || animation.item.status !== AnimatedImage.Ready))
+            && (!animationLoader.item || !animationLoader.item.ready))
         text: root.glyph || ":" + String(root.presentation.name || "") + ":"
         textFormat: Text.PlainText
         font.pixelSize: root.glyph.startsWith(":") ? 12 : Math.max(12, root.glyphExtent - 4)
@@ -52,18 +54,16 @@ Item {
         source: root.imageSource
         fillMode: Image.PreserveAspectFit
         visible: root.hasImage && status === Image.Ready
-            && (!animation.item || animation.item.status !== AnimatedImage.Ready)
+            && (!animationLoader.item || !animationLoader.item.ready)
     }
     Loader {
-        id: animation
+        id: animationLoader
         anchors.fill: image
-        active: root.animationVisible
-        sourceComponent: AnimatedImage {
-            source: root.imageSource
-            sourceSize: Qt.size(72, 72)
-            cache: false
-            playing: true
-            fillMode: Image.PreserveAspectFit
+        active: root.animated
+        sourceComponent: MobileAnimatedEmoji {
+            objectName: "animatedEmojiFrame"
+            source: root.animationSource
+            active: root.animationVisible
         }
     }
 }

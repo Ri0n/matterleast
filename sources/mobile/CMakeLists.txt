@@ -26,6 +26,7 @@ qt_add_qml_module(matterleast-mobile
         ../settings-form/FontCodec.h MobileMarkdown.h MobileMarkdown.cpp
         MobileImageLayout.h MobileImageLayout.cpp MobileAppearance.h
         MobileAttachmentImage.h MobileAttachmentImage.cpp
+        MobileAnimatedEmoji.h MobileAnimatedEmoji.cpp
         MobileVideoFrameSource.h
         MobileFileSource.h MobileFileSource.cpp
     QML_FILES Main.qml WorkspaceLayoutPage.qml DragRowPreview.qml SettingsPopup.qml ../settings-form/SettingsFormView.qml MessagePriorityPopup.qml PostTimePanel.qml UserGroupsPopup.qml MobileBackNavigation.qml BackLayer.qml BackComboBox.qml InteractiveDialogPopup.qml NewPollPopup.qml PollPopup.qml JoinTeamPopup.qml SidebarCategoryPopup.qml UserProfilePopup.qml MessageBubble.qml ReferencePreview.qml EmojiGlyph.qml MobileEmojiPicker.qml PostActionsPopup.qml AttachmentFilePopup.qml CollectionPage.qml DirectoryPopup.qml DirectoryPopupBase.qml DirectoryTitle.qml DirectoryAvatar.qml DirectoryInlineAction.qml UserPickerPopup.qml ChannelDetailsPage.qml ChannelCreationPage.qml OwnStatusPopup.qml QueuePage.qml ScrollableToolbar.qml MobileScrollView.qml QuickLongList.qml PasswordField.qml
@@ -61,7 +62,7 @@ qt_add_resources(matterleast-mobile "mobile_builtin_emoji"
     BASE "${_sidebar_icon_dir}"
     FILES "${_sidebar_icon_dir}/mattermost-emoji.png")
 target_link_libraries(matterleast-mobile PRIVATE
-    matterleast-graphics matterleast-voice Qt6::Gui Qt6::Svg Qt6::Qml Qt6::Quick Qt6::Multimedia)
+    matterleast-graphics matterleast-voice matterleast-qite Qt6::Gui Qt6::Svg Qt6::Qml Qt6::Quick Qt6::Multimedia)
 target_compile_definitions(matterleast-mobile PRIVATE MATTERLEAST_VOICE_RECORDING)
 set_target_properties(matterleast-mobile PROPERTIES
     AUTOUIC OFF
