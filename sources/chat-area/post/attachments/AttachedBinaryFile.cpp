@@ -43,7 +43,7 @@
 #include "ui_AttachedBinaryFile.h"
 #include "backend/AttachmentService.h"
 #include "backend/types/BackendFile.h"
-#include "config/Config.h"
+#include "AttachmentSavePaths.h"
 #include "options/MLOptions.h"
 
 namespace Mattermost {
@@ -254,21 +254,21 @@ AttachedBinaryFile::AttachedBinaryFile(AttachmentService& attachments, const Bac
             emit dimensionsChanged();
             return;
         }
-        QString tmpName(fileName);
-        const int dot = tmpName.lastIndexOf(QLatin1Char('.'));
-        tmpName.insert(dot < 0 ? tmpName.size() : dot, QStringLiteral("XXXXXX"));
-        tempFile.setFileTemplate(Config::tempDirectory().filePath(tmpName));
-        if (!tempFile.open()) {
-            QMessageBox::warning(this, tr("Open failed"), tempFile.errorString());
+        QString pathError;
+        const QString openPath = AttachmentSavePaths::temporaryOpenPath(fileName, &pathError);
+        if (openPath.isEmpty()) {
+            QMessageBox::warning(this, tr("Open failed"), pathError);
             return;
         }
-        tempFile.close();
+        ui->downloadButton->setEnabled(false);
         ui->openButton->setEnabled(false);
         cancelButton->show();
+        ui->downloadedLabel->setText(tr("Downloading…"));
         ui->downloadedLabel->show();
+        emit dimensionsChanged();
         QPointer<AttachedBinaryFile> self(this);
         _downloadReply = attachments.downloadToFile(
-            fileId, tempFile.fileName(),
+            fileId, openPath,
             [self](qint64 received, qint64 total) {
                 if (self && total > 0)
                     self->ui->downloadedLabel->setText(
@@ -276,9 +276,12 @@ AttachedBinaryFile::AttachedBinaryFile(AttachmentService& attachments, const Bac
                             .arg(QLocale::system().formattedDataSize(received))
                             .arg(QLocale::system().formattedDataSize(total)));
             },
-            [self, cancelButton](const QString& error) {
+            [self, &attachments, openPath, cancelButton](const QString& error) {
+                if (!self || !error.isEmpty())
+                    QDir(QFileInfo(openPath).absolutePath()).removeRecursively();
                 if (!self) return;
                 self->_downloadReply = nullptr;
+                self->ui->downloadButton->setEnabled(attachments.online());
                 self->ui->openButton->setEnabled(true);
                 cancelButton->hide();
                 if (!error.isEmpty()) {
@@ -287,7 +290,11 @@ AttachedBinaryFile::AttachedBinaryFile(AttachmentService& attachments, const Bac
                     return;
                 }
                 self->ui->downloadedLabel->hide();
-                QDesktopServices::openUrl(QUrl::fromLocalFile(self->tempFile.fileName()));
+                if (!QDesktopServices::openUrl(QUrl::fromLocalFile(openPath))) {
+                    self->ui->downloadedLabel->setText(self->tr("Open failed"));
+                    self->ui->downloadedLabel->show();
+                }
+                emit self->dimensionsChanged();
             });
     });
 }

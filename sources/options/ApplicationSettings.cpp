@@ -68,6 +68,21 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
     section("composer", QT_TRANSLATE_NOOP("ApplicationSettings", "Composer"), QT_TRANSLATE_NOOP("ApplicationSettings", "Forwarding"));
     add(FORWARD_WITH_PERMALINK, QT_TRANSLATE_NOOP("ApplicationSettings", "Forward with permalink"), "boolean", FORWARD_WITH_PERMALINK_DEFAULT,
         {{"objectName", "forwardWithPermalink"}, {"description", QCoreApplication::translate("ApplicationSettings", "Enabled: native Mattermost forwarding with a message preview. Disabled: send a standalone copy with its original author recorded. Posts with file attachments currently require permalink forwarding.")}});
+    section("composer", QT_TRANSLATE_NOOP("ApplicationSettings", "Composer"), QT_TRANSLATE_NOOP("ApplicationSettings", "Emoji"));
+    add(EMOJI_CONVERT_CLASSIC, QT_TRANSLATE_NOOP("ApplicationSettings", "Convert text smileys while typing"),
+        "boolean", EMOJI_CONVERT_CLASSIC_DEFAULT, {{"objectName", "convertClassicSmileys"}});
+    QVariantList tones;
+    for (int tone = 0; tone < EmojiSkinTone::COUNT; ++tone)
+        tones.append(QVariantMap{{"title", EmojiSkinTone::descriptionString[tone]}, {"value", tone}});
+    add(EMOJI_DEFAULT_SKIN_TONE, QT_TRANSLATE_NOOP("ApplicationSettings", "Default skin tone"), "choice", EMOJI_DEFAULT_SKIN_TONE_DEFAULT,
+        {{"choices", tones}});
+
+    add(EMOJI_DEFAULT_GENDER, QT_TRANSLATE_NOOP("ApplicationSettings", "Default gender"), "choice",
+        EMOJI_DEFAULT_GENDER_DEFAULT,
+        {{"choices", QVariantList{
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "No preference")}, {"value", int(EmojiGender::none)}},
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Male")}, {"value", int(EmojiGender::male)}},
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Female")}, {"value", int(EmojiGender::female)}}}}});
     if (features.ai) {
         section("ai", QT_TRANSLATE_NOOP("ApplicationSettings", "AI"), QT_TRANSLATE_NOOP("ApplicationSettings", "Agent"));
         add(AI_AGENT_ENABLED, QT_TRANSLATE_NOOP("ApplicationSettings", "Enable AI agent integration"), "boolean", AI_AGENT_ENABLED_DEFAULT,
@@ -200,20 +215,6 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
     section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Emoji"));
     add(EMOJI_RENDER_CLASSIC, QT_TRANSLATE_NOOP("ApplicationSettings", "Render text smileys as emoji in messages"),
         "boolean", EMOJI_RENDER_CLASSIC_DEFAULT, {{"objectName", "renderClassicSmileys"}});
-    add(EMOJI_CONVERT_CLASSIC, QT_TRANSLATE_NOOP("ApplicationSettings", "Convert text smileys while typing"),
-        "boolean", EMOJI_CONVERT_CLASSIC_DEFAULT, {{"objectName", "convertClassicSmileys"}});
-    QVariantList tones;
-    for (int tone = 0; tone < EmojiSkinTone::COUNT; ++tone)
-        tones.append(QVariantMap{{"title", EmojiSkinTone::descriptionString[tone]}, {"value", tone}});
-    add(EMOJI_DEFAULT_SKIN_TONE, QT_TRANSLATE_NOOP("ApplicationSettings", "Default skin tone"), "choice", EMOJI_DEFAULT_SKIN_TONE_DEFAULT,
-        {{"choices", tones}});
-
-    add(EMOJI_DEFAULT_GENDER, QT_TRANSLATE_NOOP("ApplicationSettings", "Default gender"), "choice",
-        EMOJI_DEFAULT_GENDER_DEFAULT,
-        {{"choices", QVariantList{
-            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "No preference")}, {"value", int(EmojiGender::none)}},
-            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Male")}, {"value", int(EmojiGender::male)}},
-            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Female")}, {"value", int(EmojiGender::female)}}}}});
     section("cache", QT_TRANSLATE_NOOP("ApplicationSettings", "Cache"), QT_TRANSLATE_NOOP("ApplicationSettings", "Attachment files"));
     integer(CACHE_SIZE_MB, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum disk cache"), CACHE_SIZE_MB_DEFAULT, 16, 102400, QT_TRANSLATE_NOOP("ApplicationSettings", " MB"));
     section("cache", QT_TRANSLATE_NOOP("ApplicationSettings", "Cache"), QT_TRANSLATE_NOOP("ApplicationSettings", "Post cache on disk"));

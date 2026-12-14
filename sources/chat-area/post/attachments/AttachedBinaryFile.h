@@ -20,7 +20,6 @@
 #pragma once
 
 #include <QWidget>
-#include <QTemporaryFile>
 #include <QPointer>
 
 class QPaintEvent;
@@ -52,7 +51,6 @@ private:
     void setFileMetadata(const BackendFile& file);
 private:
     Ui::AttachedBinaryFile 	*ui;
-    QTemporaryFile			tempFile;
     QString					downloadedPath;
     QPointer<QNetworkReply> _downloadReply;
 };
