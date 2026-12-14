@@ -133,6 +133,11 @@ Q_LOGGING_CATEGORY(bubbleGeometryLog, "mattermost.chat.bubble", QtWarningMsg)
 
 namespace {
 
+QString savedPostIconPath(bool saved)
+{
+    return saved ? QStringLiteral(":/icons/bookmark-filled") : QStringLiteral(":/icons/bookmark");
+}
+
 QString internalLinkValue(const QUrl& url)
 {
     QString value = url.path();
@@ -356,10 +361,9 @@ PostWidget::PostWidget(Account& account,
             connect(replyAffordance_, &QPushButton::clicked, this, &PostWidget::beginQuotedReply);
         }
 
-        saveAffordance_ = makeActionButton(
-            IconUtils::symbolicIcon(QStringLiteral(":/icons/bookmark")),
-            QString(), session() && session()->isPostFlagged(post.id)
-                ? tr("Remove from saved") : tr("Save message"));
+        saveAffordance_ = makeActionButton({}, QString(), tr("Save message"));
+        saveAffordance_->setObjectName(QStringLiteral("postSaveButton"));
+        refreshSaveAffordance();
         connect(saveAffordance_, &QPushButton::clicked, this, [this] {
             if (session() && !this->post.isDeleted) {
                 session()->setPostSaved(this->post.id, !session()->isPostFlagged(this->post.id));
@@ -695,11 +699,7 @@ void PostWidget::bindSession(Backend* transport)
     updateReceiptIndicator();
     refreshCallActions();
     if (reactionAffordance_) reactionAffordance_->setEnabled(transport != nullptr);
-    if (saveAffordance_) {
-        saveAffordance_->setEnabled(transport != nullptr);
-        saveAffordance_->setToolTip(transport && transport->isPostFlagged(post.id)
-            ? tr("Remove from saved") : tr("Save message"));
-    }
+    if (!postListWidget()) refreshSaveAffordance();
     if (poll) poll->setSession(transport);
     if (ktalkMeeting_) ktalkMeeting_->setSession(transport);
     if (threadSummary) threadSummary->setSession(transport);
@@ -724,10 +724,9 @@ void PostWidget::bindSession(Backend* transport)
     connect(transport, &QObject::destroyed, sessionConnections_,
             [this] { bindSession(nullptr); });
     connect(transport, &Backend::onFlaggedPostChanged, sessionConnections_,
-            [this](const QString& postId, bool flagged) {
+            [this](const QString& postId, bool) {
         if (postId != post.id) return;
-        if (saveAffordance_)
-            saveAffordance_->setToolTip(flagged ? tr("Remove from saved") : tr("Save message"));
+        if (!postListWidget()) refreshSaveAffordance();
         emit networkActionsChanged();
     });
     const QString teamId = mentionTeamId();
@@ -1832,6 +1831,18 @@ void PostWidget::updateTimestampPalette()
     }
 }
 
+void PostWidget::refreshSaveAffordance()
+{
+    if (!saveAffordance_) return;
+    const auto* transport = session();
+    const bool saved = transport && transport->isPostFlagged(post.id);
+    const QString text = saved ? tr("Remove from saved") : tr("Save message");
+    saveAffordance_->setEnabled(transport != nullptr);
+    saveAffordance_->setIcon(IconUtils::symbolicIcon(savedPostIconPath(saved)));
+    saveAffordance_->setToolTip(text);
+    saveAffordance_->setAccessibleName(text);
+}
+
 void PostWidget::updateHoverActionsPalette()
 {
     if (auto* list = postListWidget()) {
@@ -1876,9 +1887,7 @@ void PostWidget::updateHoverActionsPalette()
     if (replyAffordance_) {
         replyAffordance_->setIcon(IconUtils::symbolicIcon(QStringLiteral(":/icons/reply")));
     }
-    if (saveAffordance_) {
-        saveAffordance_->setIcon(IconUtils::symbolicIcon(QStringLiteral(":/icons/bookmark")));
-    }
+    refreshSaveAffordance();
     if (moreAffordance_) {
         moreAffordance_->setIcon(IconUtils::symbolicIcon(QStringLiteral(":/icons/more-horizontal")));
     }
@@ -2146,7 +2155,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
 
     const bool saved = session() && session()->isPostFlagged(post.id);
     QAction* saveAction = menu.addAction(
-        icon(QStringLiteral(":/icons/bookmark")),
+        icon(savedPostIconPath(saved)),
         saved ? tr("Remove from saved") : tr("Save message"));
     connect(saveAction, &QAction::triggered, this, [this, saved] {
         if (session() && !post.isDeleted) {

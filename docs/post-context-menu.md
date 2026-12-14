@@ -42,3 +42,9 @@ The desktop Reply hover action and context menu invoke the same quoted-reply con
 ## Exclusive text selection within a post list
 
 On the first delivery of a physical left press, the existing router asks the enclosing PostListWidget to clear text selections in its materialized posts, including other rich-text fragments and code editors of the same post. The receiving editor alone keeps native Qt selection handling (including Shift-click and text drag). Empty viewport presses clear all text selections. Other chat logs and whole-message checkbox selections are not modified; right-click keeps the current selection for context-menu actions. No scan on mouse movement or through unmaterialized history.
+
+The Save action uses an outline or filled bookmark according to the active
+session's flagged-post state. Both the shared hover toolbar and standalone
+post chrome update on preference changes, including hover handoff and palette
+changes; the context menu selects the same silhouette when opened. No separate
+saved-state cache is owned by the toolbar.

@@ -26,6 +26,7 @@
 #include "chat-area/post/PostWidget.h"
 #include "AccountTestSession.h"
 #include "chat-area/PostListWidget.h"
+#include "ui/IconUtils.h"
 #include "chat-area/post/ReactionChipStyle.h"
 #include "chat-area/post/reactions/PostReaction.h"
 #include "chat-area/post/reactions/PostReactionList.h"
@@ -212,9 +213,33 @@ private slots:
         QCOMPARE(reaction->property("matterleastPostOwner").value<QObject*>(),
                  static_cast<QObject*>(one));
 
+        auto* save = bar->findChild<QPushButton*>(QStringLiteral("postSaveButton"));
+        QVERIFY(save);
+        const auto image = [save] { return save->icon().pixmap(24, 24).toImage(); };
+        const auto outline = image();
+        const auto filled = IconUtils::symbolicIcon(QStringLiteral(":/icons/bookmark-filled"))
+                                .pixmap(24, 24).toImage();
+        QVERIFY(!filled.isNull());
+        QVERIFY(outline != filled);
+        QCOMPARE(save->toolTip(), QStringLiteral("Save message"));
+
+        // Exercise the same preference signal as local writes and remote updates.
+        emit backend.onFlaggedPostChanged(first.id, true);
+        QCOMPARE(image(), filled);
+        QCOMPARE(save->toolTip(), QStringLiteral("Remove from saved"));
+        QCOMPARE(save->accessibleName(), save->toolTip());
+        emit backend.onFlaggedPostChanged(first.id, false);
+        QCOMPARE(image(), outline);
+        QCOMPARE(save->toolTip(), QStringLiteral("Save message"));
+        emit backend.onFlaggedPostChanged(first.id, true);
+
         // Simulate a lost Leave on the previous row: physically there is
         // still just one toolbar, and its actions now belong to the new post.
         two->setHovered(true, true);
+        QCOMPARE(image(), outline);
+        QCOMPARE(save->toolTip(), QStringLiteral("Save message"));
+        emit backend.onFlaggedPostChanged(first.id, false);
+        QCOMPARE(image(), outline); // An old target cannot update the shared bar.
         QCOMPARE(list.viewport()->findChildren<QFrame*>(
             QStringLiteral("postHoverActions"), Qt::FindDirectChildrenOnly).size(), 1);
         QCOMPARE(reaction->property("matterleastPostOwner").value<QObject*>(),
@@ -276,6 +301,16 @@ private slots:
         auto* reply = toolbar->findChild<QPushButton*>(QStringLiteral("postReplyButton"));
         QVERIFY(reply);
         QVERIFY(reply->isHidden()); // No composer in this standalone fixture.
+        auto* save = toolbar->findChild<QPushButton*>(QStringLiteral("postSaveButton"));
+        QVERIFY(save);
+        emit backend.onFlaggedPostChanged(post.id, true);
+        const auto checkSavedIcon = [save] {
+            QCOMPARE(save->icon().pixmap(24, 24).toImage(),
+                     IconUtils::symbolicIcon(QStringLiteral(":/icons/bookmark-filled"))
+                         .pixmap(24, 24).toImage());
+            QCOMPARE(save->toolTip(), QStringLiteral("Remove from saved"));
+        };
+        checkSavedIcon();
         QList<QImage> whiteIcons;
         for (auto* button : buttons) {
             const QImage icon = button->icon().pixmap(24, 24).toImage();
@@ -289,6 +324,7 @@ private slots:
         second.setColor(QPalette::Highlight, QColor(30, 110, 210));
         qApp->setPalette(second);
         QApplication::processEvents();
+        checkSavedIcon();
 
         QCOMPARE(list.viewport()->findChild<QFrame*>(
             QStringLiteral("postHoverActions"), Qt::FindDirectChildrenOnly), toolbar);

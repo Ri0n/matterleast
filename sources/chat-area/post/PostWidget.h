@@ -235,6 +235,7 @@ private:
     void animateHoverActions(bool visible, bool immediate = false);
     void positionHoverActions();
     void updateHoverActionsPalette();
+    void refreshSaveAffordance();
     PostListWidget* postListWidget() const;
     void updateTimestampPresentation();
     void updateTimestampPalette();

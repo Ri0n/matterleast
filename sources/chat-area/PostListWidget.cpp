@@ -354,6 +354,7 @@ void PostListWidget::ensureHoverActions()
     replyButton_ = makeButton(QStringLiteral(":/icons/reply"), PostWidget::tr("Reply"));
     replyButton_->setObjectName(QStringLiteral("postReplyButton"));
     saveButton_ = makeButton(QStringLiteral(":/icons/bookmark"), tr("Save message"));
+    saveButton_->setObjectName(QStringLiteral("postSaveButton"));
     moreButton_ = makeButton(QStringLiteral(":/icons/more-horizontal"), tr("More actions"));
     _toolbarIconTint = QGuiApplication::palette().color(QPalette::WindowText);
 
@@ -382,13 +383,7 @@ void PostListWidget::ensureHoverActions()
             return;
         }
         PostWidget& post = *toolbarPost_;
-        const BackendUserPreferences preference {
-            QStringLiteral("flagged_post"), post.post.id, QStringLiteral("true")};
-        if (post.session()->isPostFlagged(post.post.id)) {
-            post.session()->deleteUserPreferences(preference);
-        } else {
-            post.session()->updateUserPreferences(preference);
-        }
+        post.session()->setPostSaved(post.post.id, !post.session()->isPostFlagged(post.post.id));
     });
     connect(moreButton_, &QPushButton::clicked, this, [this] {
         if (toolbarPost_ && !toolbarPost_->post.isDeleted) {
@@ -453,7 +448,7 @@ void PostListWidget::refreshToolbarIcons()
     reactionButton_->setIcon(IconUtils::symbolicIcon(QStringLiteral(":/icons/emoji")));
     threadButton_->setIcon(IconUtils::symbolicIcon(QStringLiteral(":/icons/message-balloon")));
     replyButton_->setIcon(IconUtils::symbolicIcon(QStringLiteral(":/icons/reply")));
-    saveButton_->setIcon(IconUtils::symbolicIcon(QStringLiteral(":/icons/bookmark")));
+    if (toolbarPost_) toolbarPost_->refreshSaveAffordance();
     moreButton_->setIcon(IconUtils::symbolicIcon(QStringLiteral(":/icons/more-horizontal")));
 }
 
@@ -522,11 +517,7 @@ void PostListWidget::updateToolbarActions()
         && !post.parentChatArea->isThread && post.post.root_id.isEmpty());
     replyButton_->setVisible(bool(post.parentChatArea));
     reactionButton_->setEnabled(post.session() != nullptr);
-    saveButton_->setEnabled(post.session() != nullptr);
-    const QString saveText = post.session() && post.session()->isPostFlagged(post.post.id)
-        ? tr("Remove from saved") : tr("Save message");
-    saveButton_->setToolTip(saveText);
-    saveButton_->setAccessibleName(saveText);
+    post.refreshSaveAffordance();
 }
 
 void PostListWidget::animateToolbar(bool visible, bool immediate)
