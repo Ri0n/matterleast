@@ -3,6 +3,10 @@
 #include "MobileMarkdown.h"
 
 #include <QDesktopServices>
+#include <QAbstractTextDocumentLayout>
+#include <QQuickTextDocument>
+#include <QTextLayout>
+#include <QImage>
 #include <QPalette>
 #include "chat-area/post/UserMentionLinkifier.h"
 #include <QTextBlock>
@@ -56,6 +60,7 @@ QVariantMap projectImages(const QString& message, int mediaCount,
     // delegates or alt text, even when their URL names an existing emoji file.
     struct Image { int position; int length; QString label; int mediaIndex; QTextImageFormat emoji; };
     QVector<Image> images;
+    QVariantMap animations;
     for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
         for (auto it = block.begin(); !it.atEnd(); ++it) {
             const auto fragment = it.fragment();
@@ -76,7 +81,23 @@ QVariantMap projectImages(const QString& message, int mediaCount,
                     const QString path = EmojiRaster::smoothedPath(source, size, true);
                     if (!path.isEmpty()) {
                         emoji = format;
-                        emoji.setName(QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded));
+                        const auto fallback = QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
+                        emoji.setName(fallback);
+                        // Reserve stable geometry, without painting a static
+                        // first frame underneath an alpha animation.
+                        if (enlargeEmojiOnly && !EmojiRaster::animationFormat(source).isEmpty()) {
+                            const QString blank = path + QStringLiteral(".blank.png");
+                            QImage transparent(1, 1, QImage::Format_ARGB32_Premultiplied);
+                            transparent.fill(Qt::transparent);
+                            if (QFileInfo::exists(blank) || transparent.save(blank, "PNG")) {
+                                const auto placeholder = QUrl::fromLocalFile(blank).toString(QUrl::FullyEncoded);
+                                const QUrl original = source.startsWith(QLatin1String(":/"))
+                                    ? QUrl(QStringLiteral("qrc") + source) : QUrl::fromLocalFile(source);
+                                animations.insert(placeholder, QVariantMap{
+                                    {"image", fallback}, {"animationSource", original}, {"animated", true}});
+                                emoji.setName(placeholder);
+                            }
+                        }
                         emoji.setWidth(size.width());
                         emoji.setHeight(size.height());
                         emoji.setVerticalAlignment(QTextCharFormat::AlignMiddle);
@@ -140,7 +161,7 @@ QVariantMap projectImages(const QString& message, int mediaCount,
             remaining.append(index);
     if (inlineImages.isEmpty())
         return {{"html", document.toHtml()}, {"parts", QVariantList{}}, {"remaining", remaining},
-                {"naturalWidth", document.idealWidth()}};
+                {"naturalWidth", document.idealWidth()}, {"animations", animations}};
 
     // Fragment selection across a QTextTable can include more structure
     // than the requested character range. Remove attachment image objects
@@ -170,7 +191,8 @@ QVariantMap projectImages(const QString& message, int mediaCount,
         start = image.first + 1;
     }
     addText(start, document.characterCount() - 1);
-    return {{"html", QString()}, {"parts", parts}, {"remaining", remaining}, {"naturalWidth", 0}};
+    return {{"html", QString()}, {"parts", parts}, {"remaining", remaining}, {"naturalWidth", 0},
+            {"animations", animations}};
 }
 
 } // namespace
@@ -215,6 +237,58 @@ QVariantMap MobileMarkdown::projectDraft(const QString& message, const QVariantL
         return index >= 0 && index < imageFlags.size() && imageFlags.at(index).toBool() ? index : -1;
     }, font, textColor, linkColor, nullptr, {}, false,
         qobject_cast<EmojiRegistry*>(emojiRegistry));
+}
+
+QVariantList MobileMarkdown::animationPlacements(QObject* quickDocument,
+                                                const QVariantMap& animations) const
+{
+    const auto* quick = qobject_cast<QQuickTextDocument*>(quickDocument);
+    auto* document = quick ? quick->textDocument() : nullptr;
+    if (!document || animations.isEmpty())
+        return {};
+    auto* layout = document->documentLayout();
+    layout->documentSize();
+    QVariantList result;
+    for (auto block = document->begin(); block.isValid(); block = block.next()) {
+        const auto* textLayout = block.layout();
+        if (!textLayout)
+            continue;
+        const QPointF origin = layout->blockBoundingRect(block).topLeft();
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto fragment = it.fragment();
+            if (!fragment.isValid() || !fragment.charFormat().isImageFormat())
+                continue;
+            const auto format = fragment.charFormat().toImageFormat();
+            const auto key = QUrl(format.name()).toString(QUrl::FullyEncoded);
+            const auto presentation = animations.value(key);
+            if (!presentation.isValid() || format.width() <= 0 || format.height() <= 0)
+                continue;
+            for (int offset = 0; offset < fragment.length(); ++offset) {
+                const int position = fragment.position() + offset - block.position();
+                const auto line = textLayout->lineForTextPosition(position);
+                if (!line.isValid())
+                    continue;
+                const qreal x = qMin(line.cursorToX(position, QTextLine::Leading),
+                                     line.cursorToX(position, QTextLine::Trailing));
+                qreal top = line.ascent() - format.height();
+                switch (format.verticalAlignment()) {
+                case QTextCharFormat::AlignTop: top = 0; break;
+                case QTextCharFormat::AlignMiddle:
+                    top = (line.ascent() + line.descent() - format.height()) / 2;
+                    break;
+                case QTextCharFormat::AlignBottom:
+                    top = line.ascent() + line.descent() - format.height();
+                    break;
+                default: break;
+                }
+                result.append(QVariantMap{
+                    {"x", origin.x() + x}, {"y", origin.y() + line.y() + top},
+                    {"width", format.width()}, {"height", format.height()},
+                    {"presentation", presentation}});
+            }
+        }
+    }
+    return result;
 }
 
 bool MobileMarkdown::openLink(const QString& link) const

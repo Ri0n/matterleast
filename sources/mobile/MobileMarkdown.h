@@ -31,6 +31,9 @@ public:
     Q_INVOKABLE QVariantMap projectDraft(const QString& message, const QVariantList& imageFlags,
         const QFont& font, const QColor& textColor, const QColor& linkColor,
         QObject* emojiRegistry = nullptr) const;
+    // Use the actual laid-out Quick document, not a second wrap algorithm.
+    Q_INVOKABLE QVariantList animationPlacements(QObject* quickDocument,
+                                                const QVariantMap& animations) const;
     Q_INVOKABLE bool openLink(const QString& link) const;
 };
 

@@ -358,15 +358,14 @@ Item {
                 reference: root.quote
                 onActivated: root.referenceActivated(String(root.quote.id))
             }
-            Text {
+            AnimatedRichText {
                 id: body
                 objectName: "messageBody"
                 font: MobileTheme.chatFont
                 visible: root.callAction.length === 0 && root.message.length > 0 && root.markdownProjection.parts.length === 0
                 width: parent.width
-                text: root.markdownProjection.html
-                textFormat: Text.RichText
-                wrapMode: Text.Wrap
+                html: root.markdownProjection.html
+                animations: root.markdownProjection.animations
                 color: MobileTheme.primaryText
                 clip: true
                 onLinkActivated: function(link) { root.activateLink(link) }
@@ -380,12 +379,11 @@ Item {
                     sourceComponent: modelData.mediaIndex >= 0 ? inlineTile : richPart
                     Component {
                         id: richPart
-                        Text {
-                            text: String(part.modelData.html || "")
-                            textFormat: Text.RichText
+                        AnimatedRichText {
+                            html: String(part.modelData.html || "")
+                            animations: root.markdownProjection.animations
                             font: body.font
                             color: MobileTheme.primaryText
-                            wrapMode: Text.Wrap
                             onLinkActivated: function(link) { root.activateLink(link) }
                         }
                     }
