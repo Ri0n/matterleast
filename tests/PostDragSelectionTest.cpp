@@ -377,8 +377,9 @@ private slots:
         bool found = false;
         for (int y = 1; y < viewport->height() - 1; ++y) {
             const QPoint candidate(viewport->width() / 2, y);
-            if (!viewport->childAt(candidate)
-                && thread.log->indexAtViewportPosition(y) < 0) {
+            // The height index clamps to the nearest logical row even
+            // outside the content. QWidget hit-testing is authoritative.
+            if (!viewport->childAt(candidate)) {
                 empty = candidate;
                 found = true;
                 break;
