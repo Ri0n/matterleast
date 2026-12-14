@@ -307,7 +307,7 @@ implementation to exercise the actual import path.
 
 Semantic route resolution in `AppNavigationService` uses an optional frontend binding: the existing-destination activator is scoped to a weak QObject owner, and external links are emitted as data. Desktop `MainWindow` binds those signals to its existing presentation controller and browser adapter. The resolver does not include Widgets or launch a browser itself.
 
-### Restoring the right-hand pane
+### Comfortable width of the right-hand pane
 Dock opening uses the configured chat font and Bubble reading-width in
 characters (currently shared by Modern), plus avatar, margins, scrollbar
 and body-width constraints, to derive a comfortable pane width W. The

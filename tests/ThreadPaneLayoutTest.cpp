@@ -1,6 +1,4 @@
 #include <QtTest/QtTest>
-#include <QSplitter>
-#include <QWidget>
 
 #include "navigation/ThreadPaneLayout.h"
 

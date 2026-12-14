@@ -40,7 +40,7 @@
 #include "channel-tree/ChannelTree.h"
 #include "chat-area/ChatArea.h"
 #include "chat-area/ChatLogWidget.h"
-#include "chat-area/post/MessageContentWidget.h"
+#include "chat-area/post/PostWidget.h"
 #include "mainwindow.h"
 #include "options/MLOptions.h"
 #include "navigation/AppNavigationService.h"
@@ -2158,15 +2158,12 @@ int NavigationUiController::comfortableChatPaneWidth() const
         font = QApplication::font();
     const int columns = std::clamp(options->value<int>(CHAT_BUBBLE_COLUMNS, CHAT_BUBBLE_COLUMNS_DEFAULT),
                                    CHAT_BUBBLE_COLUMNS_MIN, CHAT_BUBBLE_COLUMNS_MAX);
-    // Both desktop themes currently share the Bubble reading-width setting.
-    // Measure real representative text using the current screen's font/DPI.
-    // Include the post avatar (48), row insets/spacing (3 * 6), Bubble
-    // padding (2 * 10), chat outer margins (2 * 2) and a scrollbar.
-    const int body = MessageContentWidget::bubbleTextWidth(font, contentSplitter, columns) + 20;
-    const int gutter = 48 + 3 * 6 + 4
+    // The post presentation owns the reading-width calculation; add only
+    // pane-level chrome here (ChatArea outer margins and vertical scrollbar).
+    const int paneChrome = 2 * 2
         + window.style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, &window);
-    // Bubble also caps a post body at 85% of its timeline row.
-    return std::max({280, body + gutter, (body * 100 + 84) / 85 + gutter - 48 - 3 * 6});
+    return std::max(threadStack->minimumWidth(),
+        PostWidget::comfortableTimelineWidth(font, contentSplitter.data(), columns) + paneChrome);
 }
 
 void NavigationUiController::resizeForThreadPane(bool opening)
@@ -2185,8 +2182,12 @@ void NavigationUiController::resizeForThreadPane(bool opening)
     const QRect available = screen->availableGeometry();
     const int frameExtra = std::max(0, window.frameGeometry().width() - window.width());
     const int maxClient = std::min(window.maximumWidth(), std::max(0, available.width() - frameExtra));
-    const int target = threadWindowWidth(window.width(), contentSplitter->width(),
+    const int requested = threadWindowWidth(window.width(), contentSplitter->width(),
         comfortableChatPaneWidth(), contentSplitter->handleWidth(), maxClient, opening);
+    // Do not request a shrink below the top-level layout's minimum; in
+    // particular, don't compute the screen position from an impossible width.
+    const int minimum = std::max(window.minimumWidth(), window.minimumSizeHint().width());
+    const int target = opening ? requested : std::min(window.width(), std::max(requested, minimum));
     if (target == window.width())
         return;
 
@@ -2199,6 +2200,8 @@ void NavigationUiController::resizeForThreadPane(bool opening)
     window.resize(target, window.height());
     if (window.layout())
         window.layout()->activate();
+    if (window.centralWidget() && window.centralWidget()->layout())
+        window.centralWidget()->layout()->activate();
     if (contentHost && contentHost->layout())
         contentHost->layout()->activate();
 }

@@ -18,6 +18,7 @@
 #include <QStandardPaths>
 #include <QSystemTrayIcon>
 #include <QSplitter>
+#include <QScreen>
 #include <QTabWidget>
 #include <QScrollBar>
 #include <QScrollArea>
@@ -1419,6 +1420,11 @@ private slots:
 
     void replacingDockDisposesOldThreadView()
     {
+        auto* columns = MLOptions::instance()->optionObject<int>(
+            CHAT_BUBBLE_COLUMNS, CHAT_BUBBLE_COLUMNS_DEFAULT);
+        const auto savedColumns = columns->value();
+        const auto restoreColumns = qScopeGuard([&] { columns->setValue(savedColumns); });
+        columns->setValue(60);
         Server server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         // Explicitly establish a blank persisted session for this isolated
@@ -1440,11 +1446,35 @@ private slots:
 
         auto& controller = NavigationUiController::instance(window);
         controller.restoreSession();
+        auto* splitter = window.findChild<QSplitter*>(QStringLiteral("contentSplitter"));
+        auto* sidebar = window.findChild<QSplitter*>(QStringLiteral("sidebarSplitter"));
+        QVERIFY(splitter && sidebar);
+        window.showNormal();
+        window.resize(760, 600);
+        QCoreApplication::processEvents();
+        const int before = window.width();
+        const int sidebarBefore = sidebar->sizes().value(0);
         QPointer<ChatArea> old = new ChatArea(&account, *channel, rootId(401), nullptr);
         controller.presentThread(old);
         QVERIFY(old);
+        QVERIFY(window.width() >= before);
+        QVERIFY(splitter->sizes().value(0) > 0 && splitter->sizes().value(1) > 0);
+        // A normal window grows at most to the current screen. The fixture
+        // may start wider than an unusually small offscreen test display.
+        if (window.screen()) {
+            const int screenWidth = window.screen()->availableGeometry().width();
+            QVERIFY(window.frameGeometry().width() <= qMax(screenWidth,
+                before + qMax(0, window.frameGeometry().width() - window.width())));
+        }
+        QCOMPARE(sidebar->sizes().value(0), sidebarBefore);
+        const int total = splitter->sizes().value(0) + splitter->sizes().value(1);
+        splitter->setSizes({total - 280, 280});
+        const auto manualSizes = splitter->sizes();
+        const int openedWidth = window.width();
         auto* replacement = new ChatArea(&account, *channel, rootId(402), nullptr);
         controller.presentThread(replacement);
+        QCOMPARE(window.width(), openedWidth);
+        QCOMPARE(splitter->sizes(), manualSizes);
         QTRY_VERIFY(old.isNull());
         QCOMPARE(controller.findThread("channel", rootId(402)), replacement);
         auto* stack = window.findChild<QStackedWidget*>(
@@ -1455,6 +1485,14 @@ private slots:
         const QJsonObject persisted = QJsonDocument::fromJson(
             MLOptions::instance()->value<QByteArray>(sessionKey(serverBaseUrl(server)))).object();
         QCOMPARE(persisted.value("threads").toArray().size(), 1);
+
+        auto* close = replacement->findChild<QToolButton*>(QStringLiteral("threadCloseButton"));
+        QVERIFY(close);
+        close->click();
+        QTRY_VERIFY(stack->isHidden());
+        QVERIFY(window.width() <= openedWidth);
+        QCOMPARE(splitter->sizes().value(1), 0);
+        QCOMPARE(sidebar->sizes().value(0), sidebarBefore);
     }
 
     void replacingDockRetainsConfirmedPartialThreadHistory()

@@ -1146,6 +1146,14 @@ void PostWidget::rebuildPostRow(bool trailing)
     row->invalidate();
 }
 
+int PostWidget::comfortableTimelineWidth(const QFont& font, const QPaintDevice* device, int columns)
+{
+    const int body = MessageContentWidget::bubbleTextWidth(font, device, columns) + 2 * 10;
+    // PostWidget.ui: avatar width 48, two 6px insets and a 6px avatar gap.
+    // A Bubble body also occupies at most 85% of the timeline row.
+    return std::max(body + 48 + 3 * 6, (body * 100 + 84) / 85);
+}
+
 int PostWidget::bubbleMaximumWidth() const
 {
     const auto padding = ui->verticalLayout->contentsMargins();

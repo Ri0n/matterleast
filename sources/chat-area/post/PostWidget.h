@@ -115,6 +115,9 @@ public:
     void activateDefault();
     bool scheduledActionsEnabled() const { return scheduledActions_; }
     bool containsDefaultClick(const QPoint& position) const;
+    // Comfortable timeline width including post chrome, not sidebar or window
+    // decorations. Modern currently uses the same reading width as Bubble.
+    static int comfortableTimelineWidth(const QFont& font, const QPaintDevice* device, int columns);
     void setWholeMessageSelectionMode(bool enabled);
     void setWholeMessageSelected(bool selected);
     void setHovered(bool hovered, bool immediate = false);
