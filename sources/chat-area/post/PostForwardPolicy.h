@@ -47,7 +47,8 @@ struct PermalinkPreview {
     QString channelName;
     QJsonObject post;
 };
-QVector<PermalinkPreview> authorizedPermalinkPreviews(const QJsonArray& embeds);
+QVector<PermalinkPreview> authorizedPermalinkPreviews(const QJsonArray& embeds,
+                                                     const QString& message = {});
 
 // Only suppress the trailing link for an authorized server permalink embed.
 QString textWithPermalinkPreview(const QString& message,
