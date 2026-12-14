@@ -7,9 +7,13 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <application android:label="RTC probe test" android:debuggable="true"
                  android:hardwareAccelerated="true">
         <activity android:name=".RtcProbeActivity" android:exported="false"/>
+        <service android:name=".ScreenProjectionService" android:exported="false"
+                 android:foregroundServiceType="mediaProjection"/>
     </application>
     <instrumentation android:name=".RtcProbeTest"
                      android:targetPackage="io.github.ri0n.matterleast"/>

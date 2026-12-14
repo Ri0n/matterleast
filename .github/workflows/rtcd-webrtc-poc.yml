@@ -166,6 +166,7 @@ jobs:
             sources/mobile/android/src/io/github/ri0n/matterleast/RtcWebView.java \
             sources/mobile/android/src/io/github/ri0n/matterleast/CallsWebView.java \
             sources/mobile/android/src/io/github/ri0n/matterleast/CallsForegroundService.java \
+            sources/mobile/android/src/io/github/ri0n/matterleast/ScreenProjectionService.java \
             sources/mobile/android/src/io/github/ri0n/matterleast/CallsConnectionService.java \
             sources/mobile/android/src/io/github/ri0n/matterleast/CallNotifications.java \
             sources/mobile/android/src/io/github/ri0n/matterleast/IncomingCallActivity.java \
