@@ -44,6 +44,12 @@ int channelType(const QModelIndex& index)
     return index.data(SidebarItem::ChannelTypeRole).toInt();
 }
 
+bool isCategoryRow(const QModelIndex& index)
+{
+    const int kind = index.data(SidebarItem::KindRole).toInt();
+    return kind == SidebarItem::Category || kind == SidebarItem::SharedConversations;
+}
+
 bool isConversationRow(const QModelIndex& index)
 {
     const int kind = index.data(SidebarItem::KindRole).toInt();
@@ -140,6 +146,8 @@ void ChannelItemDelegate::initStyleOption(QStyleOptionViewItem* option,
                                           const QModelIndex& index) const
 {
     QStyledItemDelegate::initStyleOption(option, index);
+    if (isCategoryRow(index))
+        option->text = option->text.toUpper();
     if (!isConversationRow(index)) {
         return;
     }
@@ -203,7 +211,8 @@ void ChannelItemDelegate::paint(QPainter* painter,
 
     const qreal collapse = geometry.collapse;
     QStyleOptionViewItem content(option);
-    content.rect.adjust(SidebarEdgeInset, geometry.before, -SidebarEdgeInset, -geometry.after);
+    const int inset = isCategoryRow(index) ? 0 : SidebarEdgeInset;
+    content.rect.adjust(inset, geometry.before, -inset, -geometry.after);
 #ifdef Q_OS_WIN
     // Native Windows highlight brushes sometimes produce white selected text
     // over a light gray selection. Use contrast-safe pairs while keeping
@@ -239,7 +248,25 @@ void ChannelItemDelegate::paint(QPainter* painter,
             mutedText.setAlphaF(mutedText.alphaF() * 0.65);
             labelOption.palette.setColor(QPalette::Text, mutedText);
         }
-        QStyledItemDelegate::paint(painter, labelOption, index);
+        if (isCategoryRow(index)) {
+            // Accessory space constrains the label, not the selection.
+            initStyleOption(&labelOption, index);
+            const bool selected = content.state.testFlag(QStyle::State_Selected);
+            if (selected)
+                painter->fillRect(content.rect, content.palette.brush(QPalette::Highlight));
+            QColor foreground = content.palette.color(selected
+                ? QPalette::HighlightedText : QPalette::Text);
+            if (index.data(SidebarItem::MutedRole).toBool())
+                foreground.setAlphaF(foreground.alphaF() * 0.65);
+            painter->setFont(labelOption.font);
+            painter->setPen(foreground);
+            const QRect textRect = labelOption.rect.adjusted(HorizontalMargin, 0, -HorizontalMargin, 0);
+            if (textRect.width() > 0)
+                painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeading,
+                    QFontMetrics(labelOption.font).elidedText(labelOption.text, Qt::ElideRight, textRect.width()));
+        } else {
+            QStyledItemDelegate::paint(painter, labelOption, index);
+        }
         const auto drawAction = [painter, &content](const QString& resource,
                                                     int slot,
                                                     bool hovered) {
@@ -252,7 +279,9 @@ void ChannelItemDelegate::paint(QPainter* painter,
                                  CategoryActionExtent, CategoryActionExtent);
             painter->save();
             painter->setOpacity(painter->opacity() * (hovered ? 1.0 : 0.48));
-            symbolicDestinationIcon(resource, content.palette.color(QPalette::Text))
+            symbolicDestinationIcon(resource, content.palette.color(
+                content.state.testFlag(QStyle::State_Selected)
+                    ? QPalette::HighlightedText : QPalette::Text))
                 .paint(painter, iconRect);
             painter->restore();
         };
@@ -440,6 +469,16 @@ bool ChannelItemDelegate::editorEvent(QEvent* event, QAbstractItemModel* model,
                     index.data(SidebarItem::IdRole).toString());
                 return true;
             }
+        }
+    }
+    if (event && event->type() == QEvent::MouseButtonRelease
+        && (isCategoryRow(index)
+            || index.data(SidebarItem::KindRole).toInt() == SidebarItem::AccountRoot)) {
+        const auto* mouse = static_cast<QMouseEvent*>(event);
+        if (mouse->button() == Qt::LeftButton && mouse->modifiers() == Qt::NoModifier
+            && option.rect.contains(mouse->pos()) && model->hasChildren(index)) {
+            emit categoryToggleRequested(index);
+            return true;
         }
     }
     return QStyledItemDelegate::editorEvent(event, model, option, index);
