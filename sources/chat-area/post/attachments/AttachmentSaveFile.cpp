@@ -34,6 +34,8 @@ void AttachmentSaveFile::chooseAndSave(AttachmentService& attachments, const QSt
         defaultDownloadLocation();
     const QString preferred = MLOptions::instance()
         ->optionObject<QString>(DOWNLOAD_LOCATION, defaultDir)->value().toString();
+    if (!preferred.isEmpty())
+        QDir().mkpath(preferred);
     const QString destination = QFileDialog::getSaveFileName(
         parent, QObject::tr("Save attachment as…"),
         QDir(preferred).filePath(AttachmentSavePaths::safeName(name)));

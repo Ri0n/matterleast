@@ -74,6 +74,10 @@ bool AttachmentDownloadIndex::open()
     }
     if (!database.open())
         return false;
+#ifndef Q_OS_WIN
+    // Source identifiers and local filenames are personal metadata.
+    QFile::setPermissions(databasePath, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+#endif
     QSqlQuery query(database);
     if (!query.exec(QStringLiteral(
             "CREATE TABLE IF NOT EXISTS downloads ("
@@ -151,21 +155,36 @@ bool AttachmentDownloadIndex::recordExport(const QString& scopeKey, const QStrin
     return record(scopeKey, fileId, QFileInfo(path).fileName(), path, {}, false);
 }
 
-qint64 AttachmentDownloadIndex::managedBytes()
+QStringList AttachmentDownloadIndex::managedPaths(bool* ok)
 {
+    if (ok) *ok = false;
     if (!open())
-        return -1;
+        return {};
     QSqlQuery query(database);
-    if (!query.exec(QStringLiteral("SELECT DISTINCT path FROM downloads WHERE managed=1")))
-        return -1;
-    qint64 total = 0;
+    if (!query.exec(QStringLiteral("SELECT DISTINCT path FROM downloads WHERE managed=1 ORDER BY path")))
+        return {};
+    QStringList paths;
     while (query.next()) {
         const QFileInfo file(query.value(0).toString());
-        if (file.isFile() && !file.isSymLink()) {
-            if (file.size() > std::numeric_limits<qint64>::max() - total)
-                return -1;
-            total += file.size();
-        }
+        if (file.isFile() && !file.isSymLink())
+            paths.append(file.absoluteFilePath());
+    }
+    if (ok) *ok = true;
+    return paths;
+}
+
+qint64 AttachmentDownloadIndex::managedBytes()
+{
+    bool ok = false;
+    const auto paths = managedPaths(&ok);
+    if (!ok)
+        return -1;
+    qint64 total = 0;
+    for (const auto& path : paths) {
+        const QFileInfo file(path);
+        if (file.size() > std::numeric_limits<qint64>::max() - total)
+            return -1;
+        total += file.size();
     }
     return total;
 }
@@ -222,7 +241,7 @@ QSharedPointer<AttachmentDownloadIndex::Reservation> AttachmentDownloadIndex::re
     QSet<QString> names;
     // Full paths are case-folded for conservative cross-platform reservation.
     for (auto it = reservations.cbegin(); it != reservations.cend(); ++it) {
-        if (QFileInfo(it.key()).absolutePath() == root.toCaseFolded())
+        if (QFileInfo(it.key()).absolutePath().toCaseFolded() == root.toCaseFolded())
             names.insert(QFileInfo(it.key()).fileName());
     }
     auto reservation = QSharedPointer<Reservation>(new Reservation(root));

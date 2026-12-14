@@ -6,6 +6,7 @@
 #include <QPointer>
 #include <QSharedPointer>
 #include <QSqlDatabase>
+#include <QStringList>
 #include <QTemporaryDir>
 
 namespace Mattermost {
@@ -42,6 +43,7 @@ public:
                     const QString& fileId, const QString& name, const QByteArray& digest,
                     QString& error);
     qint64 managedBytes();
+    QStringList managedPaths(bool* ok = nullptr);
 
 private:
     bool open();

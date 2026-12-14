@@ -129,7 +129,7 @@
             </size>
            </property>
            <property name="toolTip">
-            <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;If the file was not downloaded, it will be downloaded to the temporary directory and opened.&lt;/p&gt;&lt;p&gt;If the file was downloaded, the downloaded file will be opened.&lt;/p&gt;&lt;p&gt;&lt;br/&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+            <string>Open the downloaded file, or download it to the configured folder first.</string>
            </property>
            <property name="text">
             <string>Open</string>

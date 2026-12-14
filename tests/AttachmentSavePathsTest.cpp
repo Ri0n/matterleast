@@ -85,6 +85,16 @@ private slots:
                                    QStringLiteral("report.txt"), digest, error), path);
             duplicate.reset();
             QCOMPARE(index.managedBytes(), qint64(4));
+            QCOMPARE(index.managedPaths(), QStringList{path});
+            const QString exportPath = root.filePath(QStringLiteral("explicit.txt"));
+            QFile exported(exportPath);
+            QVERIFY(exported.open(QIODevice::WriteOnly));
+            QCOMPARE(exported.write("export"), qint64(6));
+            exported.close();
+            QVERIFY(index.recordExport(a, QStringLiteral("file-export"), exportPath));
+            QCOMPARE(index.lookup(a, QStringLiteral("file-export"), 6), exportPath);
+            QCOMPARE(index.managedBytes(), qint64(4));
+            QCOMPARE(index.managedPaths(), QStringList{path});
             // An unrelated same-name/same-size file is never adopted or replaced.
             auto collision = index.reserve(directory, QStringLiteral("report.txt"), 4, 8, error);
             QVERIFY(collision);
@@ -101,6 +111,12 @@ private slots:
             QVERIFY(external.open(QIODevice::ReadOnly));
             QCOMPARE(external.readAll(), QByteArray("user"));
             external.close();
+            QFile changed(path);
+            QVERIFY(changed.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QCOMPARE(changed.write("different"), qint64(9));
+            changed.close();
+            QVERIFY(index.lookup(a, id, 4).isEmpty());
+            QCOMPARE(index.managedBytes(), qint64(9));
             QVERIFY(QFile::remove(path));
             QVERIFY(index.lookup(a, id, 4).isEmpty());
             QCOMPARE(index.managedBytes(), qint64(0));

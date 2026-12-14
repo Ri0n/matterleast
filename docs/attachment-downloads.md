@@ -34,5 +34,10 @@ even if indexing fails (with a visible failure message).
 Android continues to use its existing SAF export and private media playback
 paths; its provider URIs are not treated as filesystem paths. Explicit local
 exports can use the common persistent index. Android managed provider
-downloads, full storage-management UI, automatic cleanup and stronger
-cross-process quota coordination remain follow-up work in #612.
+downloads, provider identity indexing, automatic cleanup and stronger cross-process
+quota/crash recovery remain follow-up work in #612. Desktop Settings
+displays indexed usage and a refreshable list with Show in file manager;
+manual deletion through the file manager frees space. The binary card's
+context menu offers explicit Save as even when the managed limit is reached.
+The index does not delete external files, and its fingerprint check cannot
+detect an edit that deliberately preserves both length and modification time.

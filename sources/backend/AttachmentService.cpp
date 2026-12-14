@@ -165,7 +165,7 @@ QString AttachmentService::downloadScope() const
 void AttachmentService::rememberLocalFile(const QString& fileId, const QString& path)
 {
     const QFileInfo file(path);
-    if (fileId.isEmpty() || !file.isFile() || !file.isReadable()) return;
+    if (fileId.isEmpty() || !file.isFile() || file.isSymLink() || !file.isReadable()) return;
 
     const QString absolutePath = file.absoluteFilePath();
     auto& entries = localFiles[fileId];
@@ -202,7 +202,7 @@ QString AttachmentService::localFilePath(const QString& fileId, qint64 expectedS
     QString fallback;
     for (auto it = entries.begin(); it != entries.end();) {
         const QFileInfo file(it->path);
-        if (!file.isFile() || !file.isReadable() || file.size() != it->size
+        if (!file.isFile() || file.isSymLink() || !file.isReadable() || file.size() != it->size
             || file.lastModified() != it->modified) {
             it = entries.erase(it);
             continue;
@@ -402,11 +402,11 @@ QNetworkReply* AttachmentService::downloadManagedFile(
         return existing->reply.data();
     }
     const int budgetMB = MLOptions::instance()->value<int>(DOWNLOAD_MAX_MB, DOWNLOAD_MAX_MB_DEFAULT);
-    QString error;
+    QString reservationError;
     auto reservation = AttachmentDownloadIndex::instance().reserve(
-        directory, name, expectedSize, qint64(budgetMB) * 1024 * 1024, error);
+        directory, name, expectedSize, qint64(budgetMB) * 1024 * 1024, reservationError);
     if (!reservation) {
-        if (completed) completed({}, error);
+        if (completed) completed({}, reservationError);
         return nullptr;
     }
     auto transfer = QSharedPointer<ManagedTransfer>::create();
@@ -429,11 +429,16 @@ QNetworkReply* AttachmentService::downloadManagedFile(
                     transfer->reservation, scopeKey, fileId, name, transfer->hash->result(), error);
             managedTransfers.remove(fileId);
             transfer->reservation.reset();
+            const auto generation = accountGeneration;
+            const QPointer<AttachmentService> guard(this);
             if (!path.isEmpty())
                 emit localFileSaved(fileId);
             const auto callbacks = transfer->completions;
-            for (const auto& callback : callbacks)
+            for (const auto& callback : callbacks) {
+                if (!guard || guard->accountGeneration != generation)
+                    break;
                 if (callback) callback(path, error);
+            }
         }, expectedSize, transfer->hash);
     return transfer->reply.data();
 }

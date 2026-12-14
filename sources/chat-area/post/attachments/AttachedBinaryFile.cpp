@@ -51,6 +51,9 @@ namespace Mattermost {
 AttachedBinaryFile::AttachedBinaryFile(AttachmentService& attachments, const BackendFile& file, QWidget* parent)
     : QWidget(parent)
     , ui(new Ui::AttachedBinaryFile)
+    , _attachments(&attachments)
+    , _fileId(file.id)
+    , _fileName(file.name)
 {
     ui->setupUi(this);
     ui->verticalLayout->setContentsMargins(0, 0, 0, 0);
@@ -186,9 +189,9 @@ AttachedBinaryFile::AttachedBinaryFile(AttachmentService& attachments, const Bac
     };
     connect(ui->openButton, &QPushButton::clicked, this, [transfer] { transfer(true); });
     connect(ui->downloadButton, &QPushButton::clicked, this,
-        [this, &attachments, fileId, fileName, transfer] {
+        [this, transfer] {
             if (MLOptions::instance()->value<bool>(DOWNLOAD_ASK, DOWNLOAD_ASK_DEFAULT))
-                AttachmentSaveFile::chooseAndSave(attachments, fileId, fileName, this);
+                saveAttachmentAs();
             else
                 transfer(false);
         });
@@ -198,6 +201,12 @@ AttachedBinaryFile::~AttachedBinaryFile()
 {
     // The account service owns the transfer, not the virtualized card.
     delete ui;
+}
+
+void AttachedBinaryFile::saveAttachmentAs()
+{
+    if (_attachments && !_downloadReply)
+        AttachmentSaveFile::chooseAndSave(*_attachments, _fileId, _fileName, this);
 }
 
 void AttachedBinaryFile::paintEvent(QPaintEvent* event)

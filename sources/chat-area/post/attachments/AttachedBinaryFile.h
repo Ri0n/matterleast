@@ -40,6 +40,7 @@ class AttachedBinaryFile: public QWidget {
 public:
     explicit AttachedBinaryFile (AttachmentService& attachments, const BackendFile& file, QWidget *parent = nullptr);
     ~AttachedBinaryFile();
+    void saveAttachmentAs();
 
 signals:
     void dimensionsChanged();
@@ -53,6 +54,9 @@ private:
     Ui::AttachedBinaryFile 	*ui;
     QString					downloadedPath;
     QPointer<QNetworkReply> _downloadReply;
+    QPointer<AttachmentService> _attachments;
+    QString _fileId;
+    QString _fileName;
 };
 
 } /* namespace Mattermost */

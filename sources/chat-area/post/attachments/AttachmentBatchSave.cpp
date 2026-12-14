@@ -32,6 +32,8 @@ void AttachmentBatchSave::chooseFolderAndSave(
     const QString preferred = MLOptions::instance()
         ->optionObject<QString>(DOWNLOAD_LOCATION, downloadDir)->value().toString();
 
+    if (!preferred.isEmpty())
+        QDir().mkpath(preferred);
     const QString directory = QFileDialog::getExistingDirectory(
         parent, tr("Save all attachments to…"), preferred);
     if (directory.isEmpty() || !owner || owner->dataGeneration() != generation) {
