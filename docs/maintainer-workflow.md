@@ -138,6 +138,15 @@ Keep public API surface small. Helpers and parsing/implementation details that d
 
 ## Android APK builds
 
+The optional Firebase smoke build reuses the native CMake build and portable
+Gradle dependency cache but must not reuse the standard APK's Gradle daemon,
+project intermediates or artifact-transform state. Stop the first daemon
+before moving the generated Android project; give Firebase a fresh Gradle
+user home linked only to the existing modules-2 and wrapper/dists caches.
+This isolates the suspected cause of a repeated AGP mergeReleaseNativeLibs
+null-path failure without forcing another full native compilation.
+
+
 The Android APK workflow (`android-debug.yml`, filename retained) produces a
 signed optimized ARM64 Release APK by default, including ordinary PR/master CI.
 Run it manually with `build_type=Debug` for an unoptimized APK, or use Release

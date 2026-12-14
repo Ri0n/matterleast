@@ -283,9 +283,22 @@ jobs:
           qt_cmake=$(find "$QT_ROOT_DIR" -type f -name qt-cmake -print -quit)
           test -x "$qt_cmake"
           cp build-android/sources/mobile/android-build/build.gradle "$RUNNER_TEMP/qt-android-build.gradle"
-          # Do not reuse AGP resource/manifest intermediates across variants.
-          # CMake native objects and the Gradle dependency cache are retained.
+          # Stop the first Gradle daemon before moving its project directory.
+          # The second variant must not reuse AGP transform/daemon state:
+          # mergeReleaseNativeLibs can fail with a null path after relocation.
+          (cd build-android/sources/mobile/android-build && bash ./gradlew --stop)
           mv build-android/sources/mobile/android-build "$RUNNER_TEMP/android-package-default"
+          # Share only portable downloaded dependencies and wrapper distributions.
+          # Native CMake objects, ccache and the existing dependency cache stay
+          # intact; all other Gradle state belongs to this second invocation.
+          base_gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          fcm_gradle_home="$RUNNER_TEMP/gradle-fcm"
+          mkdir -p "$base_gradle_home/caches/modules-2" "$base_gradle_home/wrapper/dists"
+          mkdir -p "$fcm_gradle_home/caches" "$fcm_gradle_home/wrapper"
+          ln -s "$base_gradle_home/caches/modules-2" "$fcm_gradle_home/caches/modules-2"
+          ln -s "$base_gradle_home/wrapper/dists" "$fcm_gradle_home/wrapper/dists"
+          export GRADLE_USER_HOME="$fcm_gradle_home"
+          printf '%s\n' 'org.gradle.logging.stacktrace=all' > "$GRADLE_USER_HOME/gradle.properties"
           if [[ "$PUBLISH_FCM" == true ]]; then
             if [[ -z "$FCM_CLIENT_RESOURCES" ]]; then
               echo 'Set MATTERLEAST_FCM_RESOURCES_XML to the operator Android client resources before requesting a Firebase APK.'
