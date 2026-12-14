@@ -114,6 +114,15 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         1, 86400, QT_TRANSLATE_NOOP("ApplicationSettings", " s"), {{"objectName", "fallbackActivitySeconds"}, {"description", QCoreApplication::translate("ApplicationSettings", "Only activity and membership counters are refreshed, without downloading message history.")}});
 
     section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), "");
+    add(INTERFACE_LANGUAGE, QT_TRANSLATE_NOOP("ApplicationSettings", "Language (after restart)"), "choice",
+        QString::fromLatin1(INTERFACE_LANGUAGE_DEFAULT),
+        {{"objectName", "interfaceLanguage"},
+         {"description", QCoreApplication::translate("ApplicationSettings", "Restart MatterLeast to apply the interface language.")},
+         {"choices", QVariantList{
+             QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "System")}, {"value", QStringLiteral("system")}},
+             QVariantMap{{"title", QStringLiteral("English")}, {"value", QStringLiteral("en")}},
+             QVariantMap{{"title", QStringLiteral("Русский")}, {"value", QStringLiteral("ru")}}}}});
+
     const QVariantMap nativeChoice{{"title", QCoreApplication::translate("ApplicationSettings", "Native")},
                                    {"value", QStringLiteral("default")}};
     const QVariantList manualSchemes{

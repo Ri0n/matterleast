@@ -1,13 +1,28 @@
 // SPDX-License-Identifier: MIT
 #include <QtTest>
 #include "application/ApplicationTranslations.h"
+#include "options/MLOptions.h"
+#include "Settings.h"
+#include <QTemporaryDir>
+#include <QSettings>
 
 using namespace Mattermost;
 
 class ApplicationTranslationTest final : public QObject
 {
     Q_OBJECT
+private:
+    QTemporaryDir config;
+
 private slots:
+    void initTestCase()
+    {
+        QVERIFY(config.isValid());
+        QCoreApplication::setOrganizationName(QStringLiteral("MatterLeastTranslationTest"));
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, config.path());
+    }
+
     void loadsCompiledCatalogAndFallsBack()
     {
         QCOMPARE(QCoreApplication::translate("ApplicationSettings", "Attachments"),
@@ -45,6 +60,56 @@ private slots:
                  QStringLiteral("Attachments"));
         ApplicationTranslations english(QLocale(QStringLiteral("en_US")));
         QCOMPARE(QCoreApplication::translate("Main", "Channels"), QStringLiteral("Channels"));
+    }
+
+    void manualLanguageOverridesLocale()
+    {
+        {
+            ApplicationTranslations russian(QLocale(QStringLiteral("en_US")), QStringLiteral("ru"));
+            QCOMPARE(QCoreApplication::translate("Main", "Channels"), QString::fromUtf8("Каналы"));
+            QCOMPARE(QCoreApplication::translate("ApplicationSettings", "Language (after restart)"),
+                     QString::fromUtf8("Язык (после перезапуска)"));
+        }
+        {
+            ApplicationTranslations english(QLocale(QStringLiteral("ru_RU")), QStringLiteral("en"));
+            QCOMPARE(QCoreApplication::translate("Main", "Channels"), QStringLiteral("Channels"));
+        }
+        ApplicationTranslations automatic(QLocale(QStringLiteral("ru_BY")), QStringLiteral("system"));
+        QCOMPARE(QCoreApplication::translate("Main", "Channels"), QString::fromUtf8("Каналы"));
+    }
+
+    void persistedSelectionCanReturnToAutomatic()
+    {
+        auto* options = MLOptions::instance();
+        const auto key = QString::fromLatin1(INTERFACE_LANGUAGE);
+        const auto read = [&] {
+            return options->value<QString>(key, QString::fromLatin1(INTERFACE_LANGUAGE_DEFAULT));
+        };
+        QString systemText;
+        {
+            ApplicationTranslations automatic(QLocale::system(), QStringLiteral("system"));
+            systemText = QCoreApplication::translate("Main", "Channels");
+        }
+        const auto choose = [&](const QString& language) {
+            options->setValue(key, language);
+            QCOMPARE(read(), language);
+        };
+        QCOMPARE(read(), QStringLiteral("system"));
+        choose(QStringLiteral("ru"));
+        {
+            ApplicationTranslations translations;
+            QCOMPARE(QCoreApplication::translate("Main", "Channels"), QString::fromUtf8("Каналы"));
+            choose(QStringLiteral("en"));
+            // A persisted edit takes effect only on the next startup.
+            QCOMPARE(QCoreApplication::translate("Main", "Channels"), QString::fromUtf8("Каналы"));
+        }
+        {
+            ApplicationTranslations translations;
+            QCOMPARE(QCoreApplication::translate("Main", "Channels"), QStringLiteral("Channels"));
+        }
+        choose(QStringLiteral("system"));
+        ApplicationTranslations translations;
+        QCOMPARE(QCoreApplication::translate("Main", "Channels"), systemText);
     }
 };
 

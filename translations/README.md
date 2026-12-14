@@ -46,10 +46,15 @@ without Zstd support. No separate files or storage permissions are needed there.
 
 The shared QtCore loader installs one application translator before runtime and
 UI construction, follows the OS UI language preferences at startup, and falls
-back to English if no preferred catalog is available. Restart after changing the
-system language. An in-app language override and native Android Java/XML resource
-localization are separate follow-up tasks. Qt-provided standard dialog translations
-remain outside the MatterLeast catalog.
+back to English if no preferred catalog is available. Settings → Appearance →
+Language (after restart) is shared by Widgets and Quick: System (default), English,
+or Русский. The setting is persisted on Save/OK; reopening the process applies
+it before UI construction. System restores OS UI-language preference order;
+an explicit language bypasses that order without changing regional formatting.
+Use `--debug-log` or `QT_LOGGING_RULES=mattermost.translations.info=true` to inspect
+the locale, UI language list, requested preference and loaded catalog or fallback.
+Native Android Java/XML resource localization and Qt-provided standard dialog
+translations remain outside the MatterLeast catalog.
 
 The initial Russian catalog is fully translated (1961 messages, including 13
 plural messages with three Russian forms each). Qt Linguist review in the

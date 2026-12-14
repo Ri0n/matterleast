@@ -549,6 +549,16 @@
         <source>Female</source>
         <translation>Женский</translation>
     </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="117"/>
+        <source>Language (after restart)</source>
+        <translation>Язык (после перезапуска)</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="120"/>
+        <source>Restart MatterLeast to apply the interface language.</source>
+        <translation>Перезапустите MatterLeast, чтобы изменить язык интерфейса.</translation>
+    </message>
 </context>
 <context>
     <name>AttachedBinaryFile</name>

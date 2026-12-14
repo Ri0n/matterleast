@@ -10,7 +10,8 @@ namespace Mattermost {
 class ApplicationTranslations final
 {
 public:
-    explicit ApplicationTranslations(const QLocale& locale = QLocale::system());
+    ApplicationTranslations();
+    explicit ApplicationTranslations(const QLocale& locale, const QString& language = {});
 
 private:
     QTranslator _translator;

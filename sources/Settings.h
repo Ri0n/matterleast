@@ -66,6 +66,9 @@ static constexpr const char* THREAD_RELATIVE_TIMESTAMPS =
     "chat/threadRelativeTimestamps";
 static constexpr bool THREAD_RELATIVE_TIMESTAMPS_DEFAULT = true;
 
+static constexpr const char* INTERFACE_LANGUAGE = "appearance/interfaceLanguage";
+static constexpr const char* INTERFACE_LANGUAGE_DEFAULT = "system";
+
 static constexpr const char* APPEARANCE_SCHEME = "appearance/colorScheme";
 static constexpr const char* APPEARANCE_SCHEME_DEFAULT = "default";
 static constexpr const char* APPEARANCE_SYSTEM_LIGHT_SCHEME = "appearance/systemLightScheme";
