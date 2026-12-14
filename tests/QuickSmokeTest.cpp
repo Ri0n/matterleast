@@ -3,6 +3,7 @@
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QQuickItem>
+#include <QQuickItemGrabResult>
 #include <QFont>
 #include "settings-form/SettingsForm.h"
 #include "options/MLOptions.h"
@@ -47,6 +48,7 @@
 #include <QTextDocument>
 #include <QTextCursor>
 #include <QTextCharFormat>
+#include "ui/EmojiRaster.h"
 #include <QTemporaryFile>
 #include <QTemporaryDir>
 #include <QTcpServer>
@@ -197,13 +199,15 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
     {
         QTemporaryDir emojiFiles;
         if (!emojiFiles.isValid()) return 1;
-        const QString a = emojiFiles.filePath(QStringLiteral("a.png"));
-        const QString b = emojiFiles.filePath(QStringLiteral("b.png"));
+        // Real server cache convention, including images that never need
+        // downscaling and a cache path that needs URL escaping.
+        const QString a = emojiFiles.filePath(QStringLiteral("a & b.gif"));
+        const QString b = emojiFiles.filePath(QStringLiteral("b.gif"));
         QImage image(8, 8, QImage::Format_ARGB32);
         image.fill(Qt::red);
-        if (!image.save(a)) return 1;
+        if (!image.save(a, "PNG")) return 1;
         image.fill(Qt::blue);
-        if (!image.save(b)) return 1;
+        if (!image.save(b, "PNG")) return 1;
         Mattermost::EmojiRegistry first, second;
         const QString name = QStringLiteral("smoke_custom");
         bool requested = false;
@@ -217,16 +221,33 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
         if (!project(first, shortcode).contains(shortcode) || !requested) return 1;
         first.addCustomEmoji(name, a);
         second.addCustomEmoji(name, b);
-        const QString aUrl = QUrl::fromLocalFile(a).toString(QUrl::FullyEncoded);
-        const QString bUrl = QUrl::fromLocalFile(b).toString(QUrl::FullyEncoded);
+        const auto originalUrl = QUrl::fromLocalFile(a).toString(QUrl::FullyEncoded);
+        const auto aUrl = QUrl::fromLocalFile(Mattermost::EmojiRaster::smoothedPath(a, QSize(8, 8), true))
+            .toString(QUrl::FullyEncoded);
+        const auto bUrl = QUrl::fromLocalFile(Mattermost::EmojiRaster::smoothedPath(b, QSize(8, 8), true))
+            .toString(QUrl::FullyEncoded);
         const auto firstHtml = project(first, shortcode + QStringLiteral(" `") + shortcode
-            + QStringLiteral("` ![Untrusted](") + aUrl + QLatin1Char(')'));
+            + QStringLiteral("` ![Untrusted](") + originalUrl + QLatin1Char(')'));
         const auto secondHtml = project(second, shortcode);
-        if (firstHtml.count(QStringLiteral("<img")) != 1 || !firstHtml.contains(aUrl)
+        if (aUrl.isEmpty() || bUrl.isEmpty()
+            || firstHtml.count(QStringLiteral("<img")) != 1 || !firstHtml.contains(aUrl)
             || !firstHtml.contains(shortcode) || !firstHtml.contains(QStringLiteral("Untrusted"))
+            || firstHtml.contains(originalUrl)
             || secondHtml.count(QStringLiteral("<img")) != 1 || !secondHtml.contains(bUrl)
             || secondHtml.contains(aUrl)) {
             qWarning("Custom emoji smoke: account scope or Markdown image authorization");
+            return 1;
+        }
+        // A packaged image-backed emoji also uses the same shared parser.
+        if (!project(first, QStringLiteral(":mattermost:")).contains(QStringLiteral("<img"))) {
+            qWarning("Custom emoji smoke: missing packaged image-backed emoji");
+            return 1;
+        }
+        const QString missing = QStringLiteral("smoke_missing");
+        first.addCustomEmoji(missing, emojiFiles.filePath(QStringLiteral("missing.gif")));
+        if (!project(first, QStringLiteral(":smoke_missing:")).contains(QStringLiteral(":smoke_missing:"))
+            || project(first, QStringLiteral(":smoke_missing:")).contains(QStringLiteral("<img"))) {
+            qWarning("Custom emoji smoke: missing image did not preserve shortcode");
             return 1;
         }
         const auto split = markdown.project(shortcode + QStringLiteral("\n![File](/api/v4/files/a)"),
@@ -770,8 +791,8 @@ ListModel {
             // changing its message when the asynchronous image arrives.
             {
                 QTemporaryDir emojiDir;
-                const QString path = emojiDir.filePath(QStringLiteral("late.png"));
-                QImage image(8, 8, QImage::Format_ARGB32);
+                const QString path = emojiDir.filePath(QStringLiteral("late.gif"));
+                QImage image(32, 32, QImage::Format_ARGB32);
                 image.fill(Qt::green);
                 auto* owner = runtime.accounts().account(QStringLiteral("b"));
                 QQmlComponent emojiComponent(&engine);
@@ -788,17 +809,60 @@ ListModel {
                         ? value.value<QJSValue>().toVariant().toMap() : value.toMap())
                         .value("html").toString();
                 };
-                if (!emojiDir.isValid() || !image.save(path) || !owner || !emojiBubble
+                if (!emojiDir.isValid() || !image.save(path, "PNG") || !owner || !emojiBubble
                     || !html().contains(shortcode)) {
                     qWarning("Custom emoji smoke: initial QML projection");
                     app.exit(1);
                     return;
                 }
+                auto* item = qobject_cast<QQuickItem*>(emojiBubble.get());
+                if (!item) {
+                    app.exit(1);
+                    return;
+                }
+                item->setParentItem(quickWindow->contentItem());
+                item->setZ(100);
                 owner->emojiRegistry().addCustomEmoji(QStringLiteral("smoke_late_image"), path);
                 if (!waitFor([&] {
-                    return html().contains(QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded));
+                    return html().contains(QStringLiteral("<img")) && html().contains(QStringLiteral(".png"));
                 })) {
                     qWarning("Custom emoji smoke: QML did not refresh after registry notification");
+                    app.exit(1);
+                    return;
+                }
+                // Validate the actual Text.RichText rendering, not merely
+                // the HTML string. No green text/background in this item.
+                auto* body = item->findChild<QQuickItem*>(QStringLiteral("messageBody"));
+                if (!body || !waitFor([&] { return body->width() > 0 && body->height() > 0; })) {
+                    app.exit(1);
+                    return;
+                }
+                QSharedPointer<QQuickItemGrabResult> grab;
+                const auto paintedEmoji = [&] {
+                    if (!grab) {
+                        grab = body->grabToImage();
+                        return false;
+                    }
+                    const auto pixels = grab->image();
+                    if (pixels.isNull())
+                        return false;
+                    int green = 0;
+                    for (int y = 0; y < pixels.height(); ++y)
+                        for (int x = 0; x < pixels.width(); ++x) {
+                            const auto color = pixels.pixelColor(x, y);
+                            if (color.green() > 180 && color.red() < 60 && color.blue() < 60 && color.alpha() > 200)
+                                ++green;
+                        }
+                    grab.clear();
+                    return green >= 16;
+                };
+                if (!waitFor(paintedEmoji)) {
+                    qWarning("Custom emoji smoke: resolved image was not painted by Quick Text");
+                    app.exit(1);
+                    return;
+                }
+                if (item->property("message").toString() != shortcode) {
+                    qWarning("Custom emoji smoke: rendering mutated the semantic message");
                     app.exit(1);
                     return;
                 }

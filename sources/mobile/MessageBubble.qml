@@ -22,7 +22,8 @@ Item {
     readonly property bool imagePreviewsVisible: MobileTheme.automaticImagePreviews
     readonly property var markdownProjection: MobileMarkdown.project(callAction.length > 0 ? "" : message, media, body.font,
         MobileTheme.primaryText, MobileTheme.senderText, mentionGroups, mentionTeam,
-        emojiController ? emojiController.markdownEmojiRegistry : null)
+        emojiController ? emojiController.markdownEmojiRegistry : null,
+        emojiController ? emojiController.emojiRevision : 0)
     readonly property var galleryMedia: markdownProjection.remaining.map(function(index) { return media[index] })
     property var attachments: []
     property var uploadLabels: ({})
@@ -471,7 +472,8 @@ Item {
                     visible: !!root.poll.text
                     text: MobileMarkdown.render(String(root.poll.text || ""), font,
                         MobileTheme.primaryText, MobileTheme.senderText, root.mentionGroups,
-                            root.emojiController ? root.emojiController.markdownEmojiRegistry : null)
+                            root.emojiController ? root.emojiController.markdownEmojiRegistry : null,
+                            root.emojiController ? root.emojiController.emojiRevision : 0)
                     textFormat: Text.RichText
                     color: MobileTheme.primaryText
                     wrapMode: Text.Wrap
@@ -526,7 +528,8 @@ Item {
                         textFormat: Text.RichText
                         text: MobileMarkdown.render(String(structuredCard.modelData.pretext || ""), font,
                             MobileTheme.primaryText, MobileTheme.senderText, root.mentionGroups,
-                            root.emojiController ? root.emojiController.markdownEmojiRegistry : null)
+                            root.emojiController ? root.emojiController.markdownEmojiRegistry : null,
+                            root.emojiController ? root.emojiController.emojiRevision : 0)
                         color: MobileTheme.primaryText
                         wrapMode: Text.Wrap
                         onLinkActivated: function(link) { root.activateLink(link) }
@@ -553,7 +556,8 @@ Item {
                                 textFormat: Text.RichText
                                 text: MobileMarkdown.render(String(structuredCard.modelData.markdown || ""), font,
                                     MobileTheme.primaryText, MobileTheme.senderText, root.mentionGroups,
-                            root.emojiController ? root.emojiController.markdownEmojiRegistry : null)
+                            root.emojiController ? root.emojiController.markdownEmojiRegistry : null,
+                            root.emojiController ? root.emojiController.emojiRevision : 0)
                                 color: MobileTheme.primaryText
                                 wrapMode: Text.Wrap
                                 onLinkActivated: function(link) { root.activateLink(link) }

@@ -62,23 +62,28 @@ QVariantMap projectImages(const QString& message, int mediaCount,
             if (!fragment.isValid() || !fragment.charFormat().isImageFormat())
                 continue;
             const auto format = fragment.charFormat().toImageFormat();
-            const auto source = format.stringProperty(MessageFormatter::RegistryEmojiSourceProperty);
-            if (!source.isEmpty()) {
-                auto emoji = format;
-                const bool resource = source.startsWith(QLatin1String(":/"));
-                if ((resource || QFileInfo(source).isAbsolute()) && QFileInfo::exists(source)) {
+            if (format.hasProperty(MessageFormatter::RegistryEmojiSourceProperty)) {
+                // The shared formatter alone authorizes these images. Handle
+                // both resource URLs and the session's cached local files.
+                const auto source = EmojiRaster::sourcePath(
+                    format.stringProperty(MessageFormatter::RegistryEmojiSourceProperty));
+                QTextImageFormat emoji;
+                if ((source.startsWith(QLatin1String(":/")) || QFileInfo(source).isAbsolute())
+                    && QFileInfo::exists(source)) {
                     const QSize size = EmojiPresentation::imageSize(source, font, mode);
-                    const QString scaled = EmojiRaster::smoothedPath(source, size);
-                    const QString path = scaled.isEmpty() ? source : scaled;
-                    const QUrl url = path.startsWith(QLatin1String(":/"))
-                        ? QUrl(QStringLiteral("qrc") + path) : QUrl::fromLocalFile(path);
-                    emoji.setName(url.toString(QUrl::FullyEncoded));
-                    emoji.setWidth(size.width());
-                    emoji.setHeight(size.height());
-                    emoji.setVerticalAlignment(QTextCharFormat::AlignMiddle);
-                } else {
-                    emoji = QTextImageFormat();
+                    // Quick's rich-text loader consumes a real PNG URL even
+                    // if the original is a small PNG/JPEG stored as *.gif.
+                    const QString path = EmojiRaster::smoothedPath(source, size, true);
+                    if (!path.isEmpty()) {
+                        emoji = format;
+                        emoji.setName(QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded));
+                        emoji.setWidth(size.width());
+                        emoji.setHeight(size.height());
+                        emoji.setVerticalAlignment(QTextCharFormat::AlignMiddle);
+                    }
                 }
+                // A missing or corrupt trusted image remains its original
+                // shortcode, never an anonymous attachment placeholder.
                 images.append({fragment.position(), fragment.length(), format.toolTip(), -1, emoji});
                 continue;
             }
@@ -172,8 +177,10 @@ QVariantMap projectImages(const QString& message, int mediaCount,
 
 QString MobileMarkdown::render(const QString& message, const QFont& font,
                                const QColor& textColor, const QColor& linkColor,
-                               const QVariantMap& groupMentionIds, QObject* emojiRegistry) const
+                               const QVariantMap& groupMentionIds, QObject* emojiRegistry,
+                               quint64 emojiRevision) const
 {
+    Q_UNUSED(emojiRevision);
     return projectImages(message, 0, [](const QString&) { return -1; },
         font, textColor, linkColor, &groupMentionIds, {}, false,
         qobject_cast<EmojiRegistry*>(emojiRegistry)).value(QStringLiteral("html")).toString();
@@ -182,8 +189,10 @@ QString MobileMarkdown::render(const QString& message, const QFont& font,
 QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& media,
                                     const QFont& font, const QColor& textColor,
                                     const QColor& linkColor, const QVariantMap& groupMentionIds,
-                                    const QString& teamName, QObject* emojiRegistry) const
+                                    const QString& teamName, QObject* emojiRegistry,
+                                    quint64 emojiRevision) const
 {
+    Q_UNUSED(emojiRevision);
     QHash<QString, int> allowed;
     for (int index = 0; index < media.size(); ++index) {
         const auto file = media.at(index).toMap();

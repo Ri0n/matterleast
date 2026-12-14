@@ -53,6 +53,13 @@ qt_add_resources(matterleast-mobile "mobile_sidebar_icons"
           "${_sidebar_icon_dir}/voice-microphone.svg" "${_sidebar_icon_dir}/eye.svg"
           "${_sidebar_icon_dir}/call-start.svg" "${_sidebar_icon_dir}/call-end.svg"
           "${_sidebar_icon_dir}/format-bullet-list.svg" "${_sidebar_icon_dir}/format-numbered-list.svg")
+# The shared registry also knows the image-backed built-in emoji. Keep its
+# resource path identical to the Widgets application without shipping all
+# unrelated desktop resources.
+qt_add_resources(matterleast-mobile "mobile_builtin_emoji"
+    PREFIX "/img"
+    BASE "${_sidebar_icon_dir}"
+    FILES "${_sidebar_icon_dir}/mattermost-emoji.png")
 target_link_libraries(matterleast-mobile PRIVATE
     matterleast-graphics matterleast-voice Qt6::Gui Qt6::Svg Qt6::Qml Qt6::Quick Qt6::Multimedia)
 target_compile_definitions(matterleast-mobile PRIVATE MATTERLEAST_VOICE_RECORDING)

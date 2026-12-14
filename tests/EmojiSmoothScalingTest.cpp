@@ -1,6 +1,7 @@
 #include <QtTest>
 
 #include <QImage>
+#include <QFile>
 #include <QTemporaryDir>
 
 #include "ui/EmojiRaster.h"
@@ -42,6 +43,28 @@ private slots:
         // No redundant reads/rewrites at the same target size.
         QCOMPARE(EmojiRaster::smoothedPath(input, QSize(16, 16)), thumb);
         QCOMPARE(EmojiRaster::smoothedPath(input, QSize(63, 63)), QString());
+    }
+
+    void forcePngNormalizesSmallMislabeledImages()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QImage original(8, 6, QImage::Format_ARGB32);
+        original.fill(Qt::green);
+        const QString input = directory.filePath(QStringLiteral("small.gif"));
+        QVERIFY(original.save(input, "PNG"));
+
+        QVERIFY(EmojiRaster::smoothedPath(input, QSize(32, 32)).isEmpty());
+        const auto png = EmojiRaster::smoothedPath(input, QSize(32, 32), true);
+        QVERIFY(png.endsWith(QStringLiteral(".png")));
+        QCOMPARE(QImage(png).convertToFormat(QImage::Format_ARGB32), original);
+        QCOMPARE(EmojiRaster::smoothedPath(input, QSize(16, 16), true), png);
+        const QString corrupt = directory.filePath(QStringLiteral("corrupt.gif"));
+        QFile file(corrupt);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("not an image"), qint64(12));
+        file.close();
+        QVERIFY(EmojiRaster::smoothedPath(corrupt, QSize(32, 32), true).isEmpty());
     }
 
     void preservesAspectRatioAndRejectsRemoteSources()

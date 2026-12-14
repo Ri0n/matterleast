@@ -22,11 +22,12 @@ public:
     using QObject::QObject;
     Q_INVOKABLE QString render(const QString& message, const QFont& font,
                                const QColor& textColor, const QColor& linkColor,
-                               const QVariantMap& groupMentionIds = {}, QObject* emojiRegistry = nullptr) const;
+                               const QVariantMap& groupMentionIds = {}, QObject* emojiRegistry = nullptr,
+                               quint64 emojiRevision = 0) const;
     Q_INVOKABLE QVariantMap project(const QString& message, const QVariantList& media,
         const QFont& font, const QColor& textColor, const QColor& linkColor,
         const QVariantMap& groupMentionIds = {}, const QString& teamName = {},
-        QObject* emojiRegistry = nullptr) const;
+        QObject* emojiRegistry = nullptr, quint64 emojiRevision = 0) const;
     Q_INVOKABLE QVariantMap projectDraft(const QString& message, const QVariantList& imageFlags,
         const QFont& font, const QColor& textColor, const QColor& linkColor,
         QObject* emojiRegistry = nullptr) const;

@@ -29,7 +29,10 @@ inline QString sourcePath(QString source)
     return url.isLocalFile() ? url.toLocalFile() : source;
 }
 
-inline QString smoothedPath(const QString& source, const QSize& size)
+// Quick rich text must be able to decode the resulting local URL without
+// guessing the original payload format from its historical .gif suffix.
+// forcePng also produces a verified static PNG for native-size images.
+inline QString smoothedPath(const QString& source, const QSize& size, bool forcePng = false)
 {
     if (source.isEmpty() || !size.isValid() || size.isEmpty()) {
         return {};
@@ -46,13 +49,13 @@ inline QString smoothedPath(const QString& source, const QSize& size)
     // The server's emoji cache may use a .gif extension for a PNG/JPEG.
     reader.setDecideFormatFromContent(true);
     const QSize native = reader.size();
-    if (!native.isValid() || native.isEmpty()
-        || (native.width() <= size.width() && native.height() <= size.height())) {
+    if (!native.isValid() || native.isEmpty()) {
         return {};
     }
 
-    const QSize target = native.scaled(size, Qt::KeepAspectRatio);
-    if (target == native) {
+    const QSize target = native.width() <= size.width() && native.height() <= size.height()
+        ? native : native.scaled(size, Qt::KeepAspectRatio);
+    if (target == native && !forcePng) {
         return {};
     }
 
