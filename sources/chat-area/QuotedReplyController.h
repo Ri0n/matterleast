@@ -23,6 +23,7 @@ public:
     static QuotedReplyController& instance(ChatArea& area);
 
     void begin(const BackendPost& post);
+    void insertSelection(const BackendPost& post, const QString& selection);
     void cancel();
 
 protected:
