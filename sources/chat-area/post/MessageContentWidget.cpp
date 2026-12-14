@@ -167,16 +167,52 @@ QImage fittedInlineImage(QImage image, const QTextBrowser& browser)
     return image;
 }
 
-// QITE supplies a fixed-size inline object and the exact paint rectangle.
-// Frame updates never change the document, text formats or measured height.
+class AnimatedEmojiFrame final : public QWidget
+{
+public:
+    explicit AnimatedEmojiFrame(QWidget* parent) : QWidget(parent)
+    {
+        setObjectName(QStringLiteral("animatedEmojiFrame"));
+        setAttribute(Qt::WA_OpaquePaintEvent);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+
+    void setFrame(const QPixmap& frame)
+    {
+        frame_ = frame;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        painter.drawPixmap(rect(), frame_, frame_.rect());
+    }
+
+private:
+    QPixmap frame_;
+};
+
+// QITE supplies the fixed-size inline object and its paint rectangle.
 class AnimatedEmojiController final : public InteractiveTextElementController
 {
 public:
     explicit AnimatedEmojiController(InteractiveText* interactive)
         : InteractiveTextElementController(interactive, interactive)
     {
-        itc->textEdit()->installEventFilter(this);
-        itc->textEdit()->viewport()->installEventFilter(this);
+        auto* editor = itc->textEdit();
+        editor->installEventFilter(this);
+        editor->viewport()->installEventFilter(this);
+        // Let the next document paint resolve the exact inline position after
+        // reflow. In particular, elementRect() computes baseline alignment.
+        connect(itc, &InteractiveText::viewportChanged, this, &AnimatedEmojiController::removeFrameWidgets);
+        connect(editor->document()->documentLayout(), &QAbstractTextDocumentLayout::update,
+                this, &AnimatedEmojiController::removeFrameWidgets);
+        connect(editor, &QTextEdit::selectionChanged, this, [this, editor] {
+            if (editor->textCursor().hasSelection())
+                removeFrameWidgets();
+        });
     }
 
     ~AnimatedEmojiController() override { clear(); }
@@ -274,19 +310,28 @@ public:
         if (found == entries_.end())
             return;
         auto& entry = found->second;
-        entry.documentRect = rect.toAlignedRect();
         const QPixmap frame = scheduler_ && entry.subscription
             ? scheduler_->pixmap(entry.subscription) : QPixmap();
-        if (frame.isNull()) {
-            entry.subscription = 0;
+        if (frame.isNull())
             painter->drawImage(rect, entry.first);
-        } else {
+        else
             painter->drawPixmap(rect, frame, QRectF(frame.rect()));
-        }
-        if (!entry.startQueued && !entry.unavailable && visible(entry) && !entry.subscription) {
-            entry.startQueued = true;
-            QTimer::singleShot(0, this, [this, id] { start(id); });
-        }
+
+        auto* editor = itc ? itc->textEdit() : nullptr;
+        if (!editor || painter->device() != editor->viewport())
+            return;
+        entry.documentRect = rect;
+        if (frame.isNull())
+            entry.subscription = 0;
+        if (entry.syncQueued || entry.unavailable)
+            return;
+        if (entry.subscription
+            && (entry.frameWidget || entry.hasTransparentFrames || editor->textCursor().hasSelection()))
+            return;
+        if (!visible(entry))
+            return;
+        entry.syncQueued = true;
+        QTimer::singleShot(0, this, [this, id] { syncFrame(id); });
     }
 
 protected:
@@ -310,14 +355,23 @@ private:
         QByteArray format;
         QSize size;
         QImage first;
-        QRect documentRect;
+        QRectF documentRect;
+        QPointer<AnimatedEmojiFrame> frameWidget;
         ITEAnimationScheduler::Subscription subscription = 0;
-        bool startQueued = false;
+        bool syncQueued = false;
         bool unavailable = false;
+        bool hasTransparentFrames = false;
     };
+
+    void removeFrameWidgets()
+    {
+        for (auto& item : entries_)
+            delete item.second.frameWidget.data();
+    }
 
     void release(Entry& entry)
     {
+        delete entry.frameWidget.data();
         if (scheduler_ && entry.subscription)
             scheduler_->unsubscribe(entry.subscription);
         entry.subscription = 0;
@@ -329,50 +383,92 @@ private:
             release(item.second);
     }
 
-    QRect frameRect(const Entry& entry) const
+    QRectF frameRect(const Entry& entry) const
     {
         const auto* editor = itc ? itc->textEdit() : nullptr;
-        return editor ? entry.documentRect.translated(-editor->horizontalScrollBar()->value(),
-                                                     -editor->verticalScrollBar()->value()) : QRect();
+        if (!editor)
+            return {};
+        return entry.documentRect.translated(-editor->horizontalScrollBar()->value(),
+                                             -editor->verticalScrollBar()->value());
     }
 
     bool visible(const Entry& entry) const
     {
+        // The viewport's visible region excludes its opaque children.
+        if (entry.frameWidget)
+            return !entry.frameWidget->visibleRegion().isEmpty();
         const auto* editor = itc ? itc->textEdit() : nullptr;
         return editor && editor->viewport()->isVisible()
-            && editor->viewport()->visibleRegion().intersects(frameRect(entry));
+            && editor->viewport()->visibleRegion().intersects(frameRect(entry).toAlignedRect());
     }
 
-    void start(InteractiveTextFormat::ElementId id)
+    void frameChanged(Entry& entry)
     {
-        const auto found = entries_.find(id);
-        if (found == entries_.end())
-            return;
-        auto& entry = found->second;
-        entry.startQueued = false;
-        if (entry.unavailable || entry.subscription || !visible(entry))
-            return;
+        if (entry.frameWidget) {
+            const QPixmap frame = scheduler_->pixmap(entry.subscription);
+            if (!frame.hasAlphaChannel()) {
+                entry.frameWidget->setFrame(frame);
+                return;
+            }
+            // An opaque widget cannot restore the pixels behind a transparent
+            // frame. Keep mixed-opacity sources in the document after this.
+            entry.hasTransparentFrames = true;
+            delete entry.frameWidget.data();
+        }
+        itc->textEdit()->viewport()->update(frameRect(entry).toAlignedRect());
+    }
 
+    void subscribe(InteractiveTextFormat::ElementId id, Entry& entry)
+    {
         scheduler_ = &ITEAnimationScheduler::instance();
         entry.subscription = scheduler_->subscribe(entry.source, entry.format, entry.size,
             this,
             [this, id] {
                 const auto found = entries_.find(id);
-                if (found == entries_.end() || !itc)
-                    return;
-                // Only the GIF rectangle becomes dirty. In particular, do
-                // not call markContentsDirty, setHtml or viewport()->update().
-                itc->textEdit()->viewport()->update(frameRect(found->second));
+                if (found != entries_.end() && itc)
+                    frameChanged(found->second);
             },
             [this, id] {
                 const auto found = entries_.find(id);
-                return found != entries_.end() && visible(found->second);
+                if (found == entries_.end())
+                    return false;
+                if (visible(found->second))
+                    return true;
+                delete found->second.frameWidget.data();
+                found->second.subscription = 0;
+                return false;
             });
-        if (!entry.subscription) {
-            entry.unavailable = true;
+        entry.unavailable = !entry.subscription;
+    }
+
+    void syncFrame(InteractiveTextFormat::ElementId id)
+    {
+        const auto found = entries_.find(id);
+        if (found == entries_.end())
             return;
+        auto& entry = found->second;
+        entry.syncQueued = false;
+        if (!visible(entry))
+            return;
+        if (!entry.subscription)
+            subscribe(id, entry);
+        if (!entry.subscription)
+            return;
+
+        auto* editor = itc->textEdit();
+        const QPixmap frame = scheduler_->pixmap(entry.subscription);
+        entry.hasTransparentFrames |= frame.hasAlphaChannel();
+        if (!entry.hasTransparentFrames && !editor->textCursor().hasSelection()) {
+            // Like the video player, an opaque child can dirty its own pixels
+            // without repainting the text browser or its ancestors.
+            if (!entry.frameWidget)
+                entry.frameWidget = new AnimatedEmojiFrame(editor->viewport());
+            entry.frameWidget->setGeometry(frameRect(entry).toRect());
+            entry.frameWidget->setFrame(frame);
+            entry.frameWidget->show();
+        } else {
+            editor->viewport()->update(frameRect(entry).toAlignedRect());
         }
-        itc->textEdit()->viewport()->update(frameRect(entry));
     }
 
     QPointer<ITEAnimationScheduler> scheduler_;

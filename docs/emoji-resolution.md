@@ -272,9 +272,21 @@ Animation is classified by the decoded file format and frame count, never by
 its historical cache extension. Static images continue through the existing
 PNG/raster presentation path. Widgets use the existing pinned QITE core even
 when optional Multimedia is disabled. The inline object owns a constant
-intrinsic size; a frame change invalidates only its viewport rectangle, with
-no document mutation or height calculation. The QITE handler is also
-registered on the temporary reading-width measurement document. A single QITE GUI-thread scheduler owns the decoders and frame deadlines.
+intrinsic size, and frame changes leave document contents and height alone.
+The QITE handler is also registered on the temporary reading-width measurement
+document.
+
+An opaque frame uses the same rendering approach as inline video. An
+input-transparent QWidget inside the text viewport paints the frame in the
+shared backing store. Frame updates dirty the child directly, skipping the
+text and message background paints. Reflow clears the child so the next
+viewport paint supplies the new inline rectangle. Selection uses the
+document painter for the glyph, and a source that shows an alpha frame keeps
+using the document painter for the life of that inline object so the frame
+blends with the message background. These document paints are clipped to the
+dirty frame rectangles during playback.
+
+A single QITE GUI-thread scheduler owns the decoders and frame deadlines.
 One source identity shares its decoder, and one current QPixmap is cached
 per actively requested output size. A single-shot timer is armed for the
 earliest due frame using monotonic time and the per-frame GIF delay.
@@ -288,5 +300,6 @@ ancestors, and retain the static image fallback.
 This is the first implementation slice: Quick inline Markdown and desktop
 reaction/picker animation still need the same visibility and resource-lifetime
 contract. Do not merge the feature as complete until these are implemented and
-verified. The desktop regression checks dirty paint rectangles and the absence
-of document size/content changes across successive frames.
+verified. Desktop regression coverage includes simultaneous opaque frames,
+transparent frame compositing, selection, wrapping and clipping. Playback
+keeps the document's size and content stable across successive frames.
