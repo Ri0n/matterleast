@@ -10,6 +10,7 @@ on:
       - 'sources/mobile/android/src/**/RtcWebView.java'
       - 'sources/mobile/android/src/**/CallsWebView.java'
       - 'sources/mobile/android/src/**/CallsForegroundService.java'
+      - 'sources/mobile/android/src/**/ScreenProjectionService.java'
       - 'sources/mobile/android/src/**/CallsConnectionService.java'
       - 'sources/mobile/android/src/**/CallNotifications.java'
       - 'sources/mobile/android/src/**/IncomingCallActivity.java'
@@ -203,7 +204,9 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated -camera-front emulated -allow-host-audio
+          # Keep the real WebView test; provide more guest memory for its
+          # renderer and Google services rather than suppressing crashes.
+          emulator-options: -no-window -memory 4096 -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated -camera-front emulated -allow-host-audio
           disable-animations: true
           script: bash tests/android-rtc-probe/run.sh
       - uses: actions/upload-artifact@v4

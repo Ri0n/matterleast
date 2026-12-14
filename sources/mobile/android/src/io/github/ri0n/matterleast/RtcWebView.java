@@ -78,7 +78,10 @@ final class RtcWebView extends WebView {
 
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-                failed.accept("System WebView renderer terminated");
+                String reason = "System WebView renderer terminated: didCrash=" + detail.didCrash()
+                        + ", priority=" + detail.rendererPriorityAtExit();
+                android.util.Log.e("MatterLeastRtcProbe", reason);
+                failed.accept(reason);
                 return true; // The owner removes and destroys this dead WebView.
             }
         });

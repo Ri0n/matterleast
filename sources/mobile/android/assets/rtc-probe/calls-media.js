@@ -224,7 +224,14 @@ function createCallsPeer(iceServers = [], silentPlayback = false, notify = null,
                 screenEvent(request, "", String(error));
             } finally { consumed(); }
         };
-        image.onerror = consumed;
+        image.onerror = () => {
+            try {
+                if (screen === item && item.publishing && !closed) {
+                    discardScreen(request);
+                    screenEvent(request, "", "Could not decode a screen frame");
+                }
+            } finally { consumed(); }
+        };
         image.src = "data:image/jpeg;base64," + jpeg;
     }
 

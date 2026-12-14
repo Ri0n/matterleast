@@ -78,6 +78,30 @@ public final class RtcProbeTest extends Instrumentation {
             // DevTools is available only in this test APK, never the app.
             runOnMainSync(() -> WebView.setWebContentsDebuggingEnabled(true));
             waitStatus(web, "Ready:");
+            // Exercise the same data-JPEG decode and manual canvas frame
+            // primitives required by the new production screen sender.
+            evaluate(web, "(function(){"
+                    + "window.__screenFrameProbe='pending';"
+                    + "try {const c=document.createElement('canvas');c.width=c.height=16;"
+                    + "const ctx=c.getContext('2d');ctx.fillStyle='red';ctx.fillRect(0,0,16,16);"
+                    + "const i=new Image();"
+                    + "i.onerror=()=>window.__screenFrameProbe='JPEG decode failed';"
+                    + "i.onload=()=>{let s;try {ctx.drawImage(i,0,0);"
+                    + "s=c.captureStream(0);const t=s.getVideoTracks()[0];t.requestFrame();"
+                    + "window.__screenFrameProbe='pass';}"
+                    + "catch(e){window.__screenFrameProbe=String(e);}"
+                    + "finally{if(s)s.getTracks().forEach(t=>t.stop());}};"
+                    + "i.src=c.toDataURL('image/jpeg');}"
+                    + "catch(e){window.__screenFrameProbe=String(e);}})()");
+            long frameDeadline = SystemClock.elapsedRealtime() + 10000;
+            String frameStatus;
+            do {
+                frameStatus = evaluate(web, "window.__screenFrameProbe");
+                if (!"\"pending\"".equals(frameStatus)) break;
+                SystemClock.sleep(100);
+            } while (SystemClock.elapsedRealtime() < frameDeadline);
+            if (!"\"pass\"".equals(frameStatus))
+                throw new AssertionError("Screen canvas probe: " + frameStatus);
             android.util.Log.i("MatterLeastRtcProbe", "RTC_WEBVIEW_READY");
             long deadline = SystemClock.elapsedRealtime() + 240000;
             while (!"true".equals(evaluate(web, "window.__rtcdDone === true"))) {

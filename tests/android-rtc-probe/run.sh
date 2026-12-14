@@ -4,7 +4,10 @@ set -euo pipefail
 port=''
 instrument=''
 cleanup() {
-    adb logcat -d > build-rtc/logcat.log || true
+    adb logcat -b all -d > build-rtc/logcat.log || true
+    adb shell dumpsys activity exit-info > build-rtc/exit-info.log || true
+    adb shell dumpsys meminfo > build-rtc/meminfo.log || true
+    grep -Ei 'lmkd|lowmemorykiller|am_kill|am_crash|Fatal signal|renderer.*(crash|terminated)|out of memory' build-rtc/logcat.log | tail -n 60 || true
     adb shell dumpsys media.audio_flinger > build-rtc/audio.log || true
     grep -Ei 'MatterLeastRtcProbe|AudioRecord|AudioFlinger|AudioTrack|AudioPolicy|NotReadableError|chromium.*(audio|error)' build-rtc/logcat.log | tail -n 80 || true
     if [[ -n "$port" ]]; then adb forward --remove "tcp:$port" || true; fi
@@ -13,8 +16,11 @@ cleanup() {
 }
 trap cleanup EXIT
 adb shell dumpsys webviewupdate | tee build-rtc/webview.log
-adb install -g build-rtc/probe.apk
+adb install --no-incremental -g build-rtc/probe.apk
 adb logcat -c
+# Wait for the newly booted guest to settle before opening Chromium.
+adb shell dumpsys meminfo | head -n 12 || true
+sleep 5
 adb shell am instrument -w io.github.ri0n.matterleast/.RtcProbeTest > build-rtc/result.log 2>&1 &
 instrument=$!
 for i in $(seq 1 60); do
