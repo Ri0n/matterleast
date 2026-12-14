@@ -27,6 +27,11 @@ import android.provider.Settings;
 import android.provider.DocumentsContract;
 import android.webkit.MimeTypeMap;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.File;
+import java.io.InputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.io.OutputStream;
 import java.io.IOException;
 import java.util.Locale;
@@ -439,12 +444,41 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
     // The worker receives a previously selected tree, never a server URL.
     // createDocument creates a new document rather than truncating a duplicate
     // filename. The provider may disambiguate the display name.
-    public static boolean exportDownload(Context context, String folder, String path, String name) {
+    private static String digestHex(byte[] digest) {
+        StringBuilder hex = new StringBuilder(digest.length * 2);
+        for (byte value : digest)
+            hex.append(String.format(Locale.ROOT, "%02x", value & 0xff));
+        return hex.toString();
+    }
+
+    // Never dereference a server URL or a document outside the currently
+    // granted tree. The URI itself is a provider identity, not a local path.
+    private static Uri grantedDownload(Context context, String folder, String value) {
         if (context == null || folder.isEmpty() || !folder.equals(selectedDownloadFolder(context)))
-            return false;
+            return null;
+        try {
+            Uri tree = Uri.parse(folder);
+            Uri document = Uri.parse(value);
+            if (!"content".equals(document.getScheme())
+                    || !tree.getAuthority().equals(document.getAuthority())
+                    || !DocumentsContract.isDocumentUri(context, document)
+                    || !DocumentsContract.getTreeDocumentId(tree)
+                        .equals(DocumentsContract.getTreeDocumentId(document)))
+                return null;
+            return document;
+        } catch (RuntimeException invalid) {
+            return null;
+        }
+    }
+
+    public static String exportDownload(Context context, String folder, String path, String name) {
+        if (context == null || folder.isEmpty() || !folder.equals(selectedDownloadFolder(context)))
+            return "";
         ContentResolver resolver = context.getContentResolver();
         Uri document = null;
         try (FileInputStream input = new FileInputStream(path)) {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            long size = 0;
             Uri tree = Uri.parse(folder);
             Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
             int dot = name.lastIndexOf('.');
@@ -453,17 +487,20 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
             document = DocumentsContract.createDocument(resolver, parent,
                     mime == null ? "application/octet-stream" : mime, name);
             if (document == null)
-                return false;
+                return "";
             try (OutputStream output = resolver.openOutputStream(document, "w")) {
                 if (output == null)
                     throw new IOException("No document stream");
                 byte[] buffer = new byte[256 * 1024];
                 int count;
-                while ((count = input.read(buffer)) != -1)
+                while ((count = input.read(buffer)) != -1) {
                     output.write(buffer, 0, count);
+                    digest.update(buffer, 0, count);
+                    size += count;
+                }
             }
-            return true;
-        } catch (IOException | RuntimeException failed) {
+            return document.toString() + "\n" + digestHex(digest.digest()) + "\n" + size;
+        } catch (IOException | NoSuchAlgorithmException | RuntimeException failed) {
             if (document != null) {
                 try {
                     DocumentsContract.deleteDocument(resolver, document);
@@ -472,6 +509,60 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
                 }
             }
             android.util.Log.w("MatterLeast", "Could not export attachment to selected download folder", failed);
+            return "";
+        }
+    }
+
+    // A provider may not supply reliable size or modification metadata.
+    // Verify the actual stream before handing the private copy to a viewer.
+    public static boolean restoreDownload(Context context, String folder, String value,
+                                          String path, long expectedSize, String expectedDigest) {
+        Uri document = grantedDownload(context, folder, value);
+        if (document == null || expectedSize < 0 || expectedDigest.length() != 64)
+            return false;
+        File target = new File(path);
+        boolean complete = false;
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            long size = 0;
+            try (InputStream input = context.getContentResolver().openInputStream(document);
+                 FileOutputStream output = new FileOutputStream(target)) {
+                if (input == null)
+                    throw new IOException("No document stream");
+                byte[] buffer = new byte[256 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    if (count > expectedSize - size)
+                        throw new IOException("Unexpected document size");
+                    output.write(buffer, 0, count);
+                    digest.update(buffer, 0, count);
+                    size += count;
+                }
+            }
+            complete = size == expectedSize && expectedDigest.equals(digestHex(digest.digest()));
+            return complete;
+        } catch (IOException | NoSuchAlgorithmException | RuntimeException failed) {
+            return false;
+        } finally {
+            if (!complete)
+                target.delete();
+        }
+    }
+
+    public static boolean openDownload(Context context, String folder, String value) {
+        Uri document = grantedDownload(context, folder, value);
+        if (document == null)
+            return false;
+        try {
+            String mime = context.getContentResolver().getType(document);
+            Intent intent = new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(document, mime == null ? "application/octet-stream" : mime)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (!(context instanceof Activity))
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent);
+            return true;
+        } catch (RuntimeException unavailable) {
             return false;
         }
     }

@@ -45,6 +45,14 @@ reservations share the global budget and reject duplicate in-flight writes
 for one identity. Provider documents are counted conservatively at their
 recorded sizes until provider-specific reconciliation is possible; a revoked
 grant is not proof of deletion. Private media playback files remain separate.
+On Android a default Save or explicit external Open with a selected SAF
+folder writes a new provider document and records its URI, exact byte
+count and SHA-256. On a later presentation the adapter restores the
+document into a private viewer file on a worker, checking the actual
+stream size and SHA-256 before reuse. An inaccessible or changed document
+falls back to an ordinary local/remote source; it never confers reuse
+authority. Explicit Save as is still an export. Without a selected tree,
+external Open retains its platform-private temporary fallback.
 Optional automatic cleanup and recovery of a completed file published
 immediately before index admission fails remain follow-up work in #612. Desktop Settings
 displays indexed usage and a refreshable list with Show in file manager;

@@ -3,6 +3,7 @@
 #pragma once
 #include <QObject>
 #include <QString>
+#include "backend/AttachmentDownloadIndex.h"
 
 namespace Mattermost {
 
@@ -18,7 +19,12 @@ public:
     Q_INVOKABLE void choose();
     Q_INVOKABLE void clear();
     static QString selectedFolder();
-    static bool exportFile(const QString& folder, const QString& path, const QString& name);
+    static AttachmentDownloadIndex::ProviderDocument exportFile(
+        const QString& folder, const QString& path, const QString& name);
+    static bool restoreFile(const QString& folder,
+                            const AttachmentDownloadIndex::ProviderDocument& document,
+                            const QString& path);
+    static bool openFile(const QString& folder, const QString& uri);
 signals:
     void changed();
 };

@@ -57,7 +57,12 @@ signals:
 private:
     void reset();
     void schedule();
-    bool startSave(const QUrl& destination, const QString& folder);
+    bool startSave(const QUrl& destination, const QString& folder, bool openAfter = false);
+    void loadOriginal(quint64 generation);
+#ifdef Q_OS_ANDROID
+    QString _providerFolder;
+    QString _providerUri;
+#endif
     QPointer<AttachmentService> _service;
     QPointer<QNetworkReply> _reply;
     std::shared_ptr<QTemporaryDir> _directory;

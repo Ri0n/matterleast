@@ -52,14 +52,44 @@ void AndroidDownloadFolder::clear()
     emit changed();
 }
 
-bool AndroidDownloadFolder::exportFile(const QString& folder, const QString& path, const QString& name)
+AttachmentDownloadIndex::ProviderDocument AndroidDownloadFolder::exportFile(
+    const QString& folder, const QString& path, const QString& name)
 {
-    return QJniObject::callStaticMethod<jboolean>(activityClass, "exportDownload",
-        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z",
+    const auto result = QJniObject::callStaticObjectMethod(activityClass, "exportDownload",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
         QNativeInterface::QAndroidApplication::context().object(),
         QJniObject::fromString(folder).object<jstring>(),
         QJniObject::fromString(path).object<jstring>(),
-        QJniObject::fromString(name).object<jstring>());
+        QJniObject::fromString(name).object<jstring>()).toString().split(QLatin1Char('\n'));
+    if (result.size() != 3)
+        return {};
+    bool valid = false;
+    const auto size = result.at(2).toLongLong(&valid);
+    const auto digest = QByteArray::fromHex(result.at(1).toLatin1());
+    if (!valid || size < 0 || digest.size() != 32 || result.first().isEmpty())
+        return {};
+    return {result.first(), digest, size};
+}
+
+bool AndroidDownloadFolder::restoreFile(const QString& folder,
+    const AttachmentDownloadIndex::ProviderDocument& document, const QString& path)
+{
+    return QJniObject::callStaticMethod<jboolean>(activityClass, "restoreDownload",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLjava/lang/String;)Z",
+        QNativeInterface::QAndroidApplication::context().object(),
+        QJniObject::fromString(folder).object<jstring>(),
+        QJniObject::fromString(document.uri).object<jstring>(),
+        QJniObject::fromString(path).object<jstring>(), jlong(document.size),
+        QJniObject::fromString(QString::fromLatin1(document.digest.toHex())).object<jstring>());
+}
+
+bool AndroidDownloadFolder::openFile(const QString& folder, const QString& uri)
+{
+    return QJniObject::callStaticMethod<jboolean>(activityClass, "openDownload",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Z",
+        QNativeInterface::QAndroidApplication::context().object(),
+        QJniObject::fromString(folder).object<jstring>(),
+        QJniObject::fromString(uri).object<jstring>());
 }
 
 } // namespace Mattermost
