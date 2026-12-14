@@ -453,6 +453,7 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
     @Override
     public void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (CallsWebView.screenConsentResult(this, request, result, data)) return;
         if (request != DOWNLOAD_FOLDER_REQUEST || result != RESULT_OK || data == null
                 || data.getData() == null)
             return;
