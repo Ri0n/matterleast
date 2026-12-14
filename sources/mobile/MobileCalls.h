@@ -97,6 +97,7 @@ private:
     void beginJoin(const QString& account, const QString& channel,
                    const QString& post, const QString& action);
     void setVideoFrame(const QString& sessionId, const QImage& frame);
+    void setScreenFrame(const QString& sessionId, const QImage& frame);
     void updatePresentation();
     enum Role { UserId = Qt::UserRole + 1, DisplayName, Muted, Speaking, VideoFrame,
                 SessionId, LocalParticipant, ScreenSharing, TileIndex };
@@ -111,6 +112,7 @@ private:
     MatterLeast::PluginApi::CallsSnapshot snapshot_;
     QList<MatterLeast::PluginApi::CallsParticipant> rows_;
     QHash<QString, QImage> videoFrames_;
+    QHash<QString, QImage> screenFrames_;
     QSet<QString> cameraSessions_;
     QSet<QString> screenSessions_;
     QHash<QString, int> tileIndices_;

@@ -350,8 +350,12 @@ RTCD v1.2.6 forwards camera and screen with distinct `video_<session>_<suffix>`
 and `screen_<session>_<suffix>` track IDs and the same session stream ID.
 The shared CallsSession separates SDP MID maps and frame signals, and only
 routes screen frames for the server-confirmed presenter. Stop and participant
-leave invalidate the presenter. This is the first receive-routing slice;
-rendering and outgoing capture are not yet wired.
+leave invalidate the presenter. The receive path now includes a separate desktop aspect-fit stage and the
+existing Quick featured tile, with independent screen and camera frame caches.
+Receiving screen video does not require EnableVideo. Android preserves up to
+1280 pixels on the longest screen edge within the existing JPEG payload
+budget; camera frames remain capped at 640. Physical interop and CI remain
+unverified. Outgoing capture is not yet wired.
 
 Outgoing: same peer connection, independent screen MSID/SSRC, honor
 AllowScreenSharing and single-presenter ownership. Calls v1.12.6 client.ts

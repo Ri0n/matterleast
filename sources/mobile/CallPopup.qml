@@ -232,7 +232,7 @@ Popup {
                             width: parent.width - 12
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.Wrap
-                            text: qsTr("Sharing screen (screen video not yet supported)")
+                            text: qsTr("Sharing screen")
                             color: "white"
                             background: Rectangle { color: "#aa000000"; radius: 4 }
                             z: 2

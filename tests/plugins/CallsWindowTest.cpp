@@ -93,6 +93,46 @@ private slots:
         QCOMPARE(leaves, 1);
     }
 
+    void screenStageDoesNotReplaceCameraOrResurrectAfterStop()
+    {
+        CallsWindow window([](bool) { return true; }, [] {});
+        CallsSnapshot state;
+        state.state = CallsState::Connected;
+        state.channelId = QStringLiteral("channel-a");
+        state.participants = {
+            CallsParticipant{QStringLiteral("user-a"), QStringLiteral("session-a"), false}
+        };
+        window.showForCall(state, QStringLiteral("Channel A"));
+        auto* stage = window.findChild<QWidget*>(QStringLiteral("callsScreenStage"));
+        QVERIFY(stage);
+        QVERIFY(stage->isHidden());
+        window.setParticipantCameraState(QStringLiteral("session-a"), true);
+        QImage camera(64, 48, QImage::Format_RGB32);
+        camera.fill(Qt::blue);
+        window.setParticipantVideo(QStringLiteral("session-a"), camera);
+        auto* cameraTile = window.findChild<QLabel*>(QStringLiteral("callsParticipantVideo"));
+        QVERIFY(cameraTile && cameraTile->isVisible());
+
+        window.setParticipantScreenSharing(QStringLiteral("session-a"), true);
+        QTRY_VERIFY(stage->isVisible());
+        QImage screen(128, 72, QImage::Format_RGB32);
+        screen.fill(Qt::red);
+        window.setParticipantScreenVideo(QStringLiteral("session-a"), screen);
+        QCoreApplication::processEvents();
+        QVERIFY(stage->width() > 0 && stage->height() > 0);
+        const auto rendered = stage->grab().toImage();
+        QCOMPARE(rendered.pixelColor(rendered.rect().center()), QColor(Qt::red));
+        QVERIFY(cameraTile->isVisible());
+        window.setParticipantScreenSharing(QStringLiteral("session-a"), false);
+        window.setParticipantScreenVideo(QStringLiteral("session-a"), screen);
+        QVERIFY(stage->isHidden());
+        QVERIFY(cameraTile->isVisible());
+        window.setParticipantScreenSharing(QStringLiteral("session-a"), true);
+        state.participants.clear();
+        window.updateSnapshot(state);
+        QVERIFY(stage->isHidden());
+    }
+
     void microphoneDeviceSelection()
     {
         QString chosen;

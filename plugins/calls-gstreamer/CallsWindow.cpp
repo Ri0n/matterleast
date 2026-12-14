@@ -93,6 +93,43 @@ QIcon hangupIcon()
 
 } // namespace
 
+// A frame never changes sizeHint or invalidates the participant layout.
+class CallsScreenView final : public QWidget
+{
+public:
+    explicit CallsScreenView(QWidget* parent) : QWidget(parent)
+    {
+        setObjectName(QStringLiteral("callsScreenStage"));
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        setMinimumHeight(120);
+    }
+
+    void setFrame(const QImage& frame)
+    {
+        frame_ = frame;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        painter.fillRect(rect(), palette().color(QPalette::Window));
+        if (frame_.isNull()) {
+            painter.setPen(palette().color(QPalette::WindowText));
+            painter.drawText(rect(), Qt::AlignCenter, CallsWindow::tr("Waiting for screen video…"));
+            return;
+        }
+        const QSize target = frame_.size().scaled(size(), Qt::KeepAspectRatio);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.drawImage(QRect(QPoint((width() - target.width()) / 2,
+                                      (height() - target.height()) / 2), target), frame_);
+    }
+
+private:
+    QImage frame_;
+};
+
 CallsWindow::CallsWindow(MuteHandler mute, EndHandler end,
                          QString localUserId, QWidget* parent)
     : QDialog(parent)
@@ -145,6 +182,9 @@ CallsWindow::CallsWindow(MuteHandler mute, EndHandler end,
     stageLayout->setContentsMargins(12, 12, 12, 12);
     stageLayout->setSpacing(0);
 
+    screenStage_ = new CallsScreenView(stage);
+    screenStage_->hide();
+    stageLayout->addWidget(screenStage_, 3);
     participantsScroll_ = new QScrollArea(stage);
     participantsScroll_->setObjectName(QStringLiteral("callsParticipantsScroll"));
     participantsScroll_->setFrameShape(QFrame::NoFrame);
@@ -462,7 +502,30 @@ void CallsWindow::setParticipantScreenSharing(const QString& sessionId, bool sha
 {
     if (sessionId.isEmpty()) return;
     participantScreenSharing_.insert(sessionId, sharing);
+    if (sharing && screenPresenter_ != sessionId) {
+        screenPresenter_ = sessionId;
+        screenStage_->setFrame({});
+    } else if (!sharing && screenPresenter_ == sessionId) {
+        screenPresenter_.clear();
+        screenStage_->setFrame({});
+    }
     refreshParticipantActivity(sessionId);
+    updateScreenStage();
+}
+
+void CallsWindow::setParticipantScreenVideo(const QString& sessionId, const QImage& frame)
+{
+    if (!sessionId.isEmpty() && sessionId == screenPresenter_)
+        screenStage_->setFrame(frame);
+}
+
+void CallsWindow::updateScreenStage()
+{
+    if (!screenPresenter_.isEmpty() && !tileOrder_.contains(screenPresenter_)) {
+        screenPresenter_.clear();
+        screenStage_->setFrame({});
+    }
+    screenStage_->setVisible(snapshot_.state == CallsState::Connected && !screenPresenter_.isEmpty());
 }
 
 void CallsWindow::refreshParticipantActivity(const QString& sessionId)
@@ -733,6 +796,7 @@ void CallsWindow::updateSnapshot(const CallsSnapshot& state, bool declined, bool
     }
 
     updateParticipants(state.participants);
+    updateScreenStage();
     updateHeader();
     QString message;
     switch (state.state) {

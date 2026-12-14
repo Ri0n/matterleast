@@ -14,6 +14,7 @@
 #include "plugins/api/CallsTypes.h"
 #include "sources/calls/CallsMediaDevice.h"
 
+class CallsScreenView;
 class QCloseEvent;
 class QEvent;
 class QFrame;
@@ -59,6 +60,7 @@ public:
     void setParticipantSpeaking(const QString& sessionId, bool speaking);
     void setParticipantHandRaised(const QString& sessionId, bool raised);
     void setParticipantScreenSharing(const QString& sessionId, bool sharing);
+    void setParticipantScreenVideo(const QString& sessionId, const QImage& frame);
     void setParticipantVideo(const QString& sessionId, const QImage& image);
 
 protected:
@@ -88,6 +90,7 @@ private:
     void updateCameraIcon();
     void refreshParticipantVideo(const QString& sessionId);
     void refreshParticipantActivity(const QString& sessionId);
+    void updateScreenStage();
     void updateAppearance();
     void updateTimerLabel();
     static QString participantLabel(const QString& userId);
@@ -106,6 +109,8 @@ private:
     QHash<QString, bool> participantSpeaking_;
     QHash<QString, bool> participantRaisedHand_;
     QHash<QString, bool> participantScreenSharing_;
+    QString screenPresenter_;
+    CallsScreenView* screenStage_ = nullptr;
     bool cameraAvailable_ = false;
     QString cameraUnavailableReason_;
     bool cameraEnabled_ = false;

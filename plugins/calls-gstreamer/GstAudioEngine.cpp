@@ -206,7 +206,7 @@ struct GstAudioEngine::Impl
          CameraHandler onCamera,
          VideoFrameHandler onVideoFrame,
          MediaMapHandler onMediaMap,
-         VideoStreamHandler onVideoStream, bool enableVideo)
+         VideoStreamHandler onVideoStream, bool enableVideo, bool receiveScreen)
         : receiver_(receiver)
         , onDescription_(std::move(onDescription))
         , onCandidate_(std::move(onCandidate))
@@ -218,6 +218,7 @@ struct GstAudioEngine::Impl
         , onMediaMap_(std::move(onMediaMap))
         , onVideoStream_(std::move(onVideoStream))
         , enableVideo_(enableVideo)
+        , receiveScreen_(receiveScreen)
         , iceServers_(std::move(iceServers))
     {
         context_ = g_main_context_new();
@@ -498,7 +499,7 @@ struct GstAudioEngine::Impl
             << "video enabled:" << self->enableVideo_;
         if (caps) gst_caps_unref(caps);
         self->attachRemoteAudio(pad);
-        if (self->enableVideo_) self->attachRemoteVideo(pad);
+        if (self->enableVideo_ || self->receiveScreen_) self->attachRemoteVideo(pad);
         qDebug() << "MatterLeast Calls remote pad linked:" << GST_PAD_NAME(pad)
                  << bool(gst_pad_is_linked(pad));
     }
@@ -888,7 +889,7 @@ struct GstAudioEngine::Impl
 
     void attachRemoteVideo(GstPad* pad)
     {
-        if (!pipeline_ || !enableVideo_) return;
+        if (!pipeline_ || (!enableVideo_ && !receiveScreen_)) return;
         GstCaps* caps = gst_pad_get_current_caps(pad);
         if (!caps) caps = gst_pad_query_caps(pad, nullptr);
         if (!caps || gst_caps_is_empty(caps)) {
@@ -1521,6 +1522,7 @@ struct GstAudioEngine::Impl
     MediaMapHandler onMediaMap_;
     VideoStreamHandler onVideoStream_;
     bool enableVideo_ = false;
+    const bool receiveScreen_;
     QStringList iceServers_;
     QHash<QString, GstDevice*> deviceCache_;
     QString selectedAudioId_;
@@ -1564,17 +1566,37 @@ GstAudioEngine::GstAudioEngine(
     ConnectedHandler onConnected, QStringList iceServers,
     DevicesHandler onDevices, CameraHandler onCamera,
     VideoFrameHandler onVideoFrame, MediaMapHandler onMediaMap,
-    VideoStreamHandler onVideoStream, bool enableVideo)
+    VideoStreamHandler onVideoStream, bool enableVideo, bool receiveScreen)
     : d_(std::make_unique<Impl>(receiver, std::move(onDescription),
                                std::move(onCandidate), std::move(onError),
                                std::move(onConnected), std::move(iceServers),
                                std::move(onDevices), std::move(onCamera),
                                std::move(onVideoFrame), std::move(onMediaMap),
-                               std::move(onVideoStream), enableVideo))
+                               std::move(onVideoStream), enableVideo, receiveScreen))
 {
 }
 
 GstAudioEngine::~GstAudioEngine() = default;
+
+QString GstAudioEngine::checkScreenReceiveRuntime()
+{
+    GError* error = nullptr;
+    if (!gst_init_check(nullptr, nullptr, &error)) {
+        const QString reason = gstError(error);
+        if (error) g_error_free(error);
+        return reason;
+    }
+    static const char* required[] = {"vp8dec", "rtpvp8depay", "videoconvert",
+                                     "appsink", "capsfilter", "queue"};
+    for (const char* name : required) {
+        auto* factory = gst_element_factory_find(name);
+        if (!factory)
+            return QStringLiteral("Missing GStreamer screen decoder element: %1")
+                .arg(QString::fromLatin1(name));
+        gst_object_unref(factory);
+    }
+    return {};
+}
 
 QString GstAudioEngine::checkVideoRuntime()
 {

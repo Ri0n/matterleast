@@ -29,7 +29,10 @@ function createCallsPeer(iceServers = [], silentPlayback = false, notify = null,
             if (!mid || video.readyState < 2 || !video.videoWidth || !video.videoHeight
                     || video.currentTime === entry.lastTime) return;
             entry.lastTime = video.currentTime;
-            const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+            // Screen text needs more detail than camera thumbnails; retain
+            // the existing encoded payload and sampling rate limits.
+            const maxExtent = entry.track.id.startsWith("screen_") ? 1280 : 640;
+            const scale = Math.min(1, maxExtent / Math.max(video.videoWidth, video.videoHeight));
             canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
             canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
             const context = canvas.getContext("2d");

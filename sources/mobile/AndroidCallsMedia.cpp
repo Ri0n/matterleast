@@ -63,8 +63,8 @@ void closeWeb(const QString& token)
 class AndroidCallsMedia final : public QObject, public CallsMediaEngine
 {
 public:
-    AndroidCallsMedia(QJsonArray servers, bool video, Callbacks cb)
-        : servers_(std::move(servers)), video_(video), cb_(std::move(cb)),
+    AndroidCallsMedia(QJsonArray servers, bool video, bool receiveScreen, Callbacks cb)
+        : servers_(std::move(servers)), video_(video), receiveScreen_(receiveScreen), cb_(std::move(cb)),
           token_(QUuid::createUuid().toString(QUuid::WithoutBraces))
     {
         connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
@@ -154,7 +154,7 @@ public:
             }
             if (!videoFramesEnabled()) return;
             const auto image = QImage::fromData(QByteArray::fromBase64(encoded), "JPEG");
-            if (!image.isNull() && image.width() <= 640 && image.height() <= 640)
+            if (!image.isNull() && image.width() <= 1280 && image.height() <= 1280)
                 cb_.videoFrame(mid, image);
         } else if (type == QLatin1String("hangup")) {
             if (cb_.hangup) cb_.hangup();
@@ -184,7 +184,7 @@ private:
 
     bool videoFramesEnabled() const
     {
-        return video_ && presentationEnabled_
+        return (video_ || receiveScreen_) && presentationEnabled_
             && qGuiApp->applicationState() == Qt::ApplicationActive;
     }
 
@@ -209,6 +209,7 @@ private:
 
     QJsonArray servers_;
     bool video_ = false;
+    bool receiveScreen_ = false;
     bool presentationEnabled_ = true;
     Callbacks cb_;
     const QString token_;
@@ -273,7 +274,8 @@ CallsMediaFactory androidCallsMediaFactory()
         [] { return QString(); },
         [](QObject*, const QJsonObject& config, bool video,
            CallsMediaEngine::Callbacks cb) -> std::unique_ptr<CallsMediaEngine> {
-            return std::make_unique<AndroidCallsMedia>(iceServers(config), video, std::move(cb));
+            return std::make_unique<AndroidCallsMedia>(iceServers(config), video,
+                config.value(QStringLiteral("AllowScreenSharing")).toBool(true), std::move(cb));
         }
     };
 }

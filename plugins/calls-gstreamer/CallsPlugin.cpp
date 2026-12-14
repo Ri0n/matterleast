@@ -73,7 +73,9 @@ CallsMediaFactory gstFactory()
                 owner, std::move(cb.description), std::move(cb.candidate),
                 std::move(cb.error), std::move(cb.connected), iceServerUrls(config),
                 std::move(cb.devices), std::move(cb.camera), std::move(cb.videoFrame),
-                std::move(cb.mediaMap), std::move(cb.videoStream), video);
+                std::move(cb.mediaMap), std::move(cb.videoStream), video,
+                config.value(QStringLiteral("AllowScreenSharing")).toBool(true)
+                    && GstAudioEngine::checkScreenReceiveRuntime().isEmpty());
         }
     };
 }
@@ -180,6 +182,8 @@ private:
             connect(this, &CallsSession::participantHandChanged, window_.get(), &CallsWindow::setParticipantHandRaised);
             connect(this, &CallsSession::participantScreenChanged, window_.get(), &CallsWindow::setParticipantScreenSharing);
             connect(this, &CallsSession::participantVideoChanged, window_.get(), &CallsWindow::setParticipantVideo);
+            connect(this, &CallsSession::participantScreenVideoChanged, window_.get(),
+                    &CallsWindow::setParticipantScreenVideo);
         }
         QString title;
         if (callsHost()) {

@@ -28,13 +28,14 @@ public:
                    VideoFrameHandler onVideoFrame = {},
                    MediaMapHandler onMediaMap = {},
                    VideoStreamHandler onVideoStream = {},
-                   bool enableVideo = false);
+                   bool enableVideo = false, bool receiveScreen = false);
     ~GstAudioEngine() override;
     GstAudioEngine(const GstAudioEngine&) = delete;
     GstAudioEngine& operator=(const GstAudioEngine&) = delete;
 
     static QString checkRuntime();
     static QString checkVideoRuntime();
+    static QString checkScreenReceiveRuntime();
     void start() override;
     void receiveDescription(const QJsonObject& description) override;
     void receiveCandidate(const QJsonObject& candidate) override;
