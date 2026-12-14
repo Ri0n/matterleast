@@ -10,9 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
 import android.graphics.PixelFormat;
-import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.Image;
@@ -29,6 +27,7 @@ import android.util.Base64;
 import android.util.DisplayMetrics;
 import android.view.WindowManager;
 import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
 import java.util.concurrent.atomic.AtomicReference;
 
 // One explicit consent, one VirtualDisplay, one foreground service. This
@@ -49,7 +48,8 @@ public final class ScreenProjectionService extends Service {
     private MediaProjection projection;
     private VirtualDisplay display;
     private ImageReader reader;
-    private Bitmap padded, cropped;
+    private Bitmap cropped;
+    private ByteBuffer compact;
     private final ByteArrayOutputStream encoded = new ByteArrayOutputStream(128 * 1024);
     private final AtomicReference<String> inFlight = new AtomicReference<>();
     private volatile boolean running, publishing;
@@ -57,7 +57,7 @@ public final class ScreenProjectionService extends Service {
     private int density;
 
     static boolean start(Context context, String token, String request, int result, Intent data) {
-        if (requestedId != null) return false;
+        if (requestedId != null || current != null) return false;
         requestedToken = token;
         requestedId = request;
         try {
@@ -136,7 +136,10 @@ public final class ScreenProjectionService extends Service {
                     .setOngoing(true)
                     .addAction(new Notification.Action.Builder(null, "Stop sharing", action).build())
                     .build();
-            startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            if (Build.VERSION.SDK_INT >= 29)
+                startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            else
+                startForeground(NOTIFICATION, notification);
             final int result = intent.getIntExtra("result", 0);
             final Intent grant = intent.getParcelableExtra("grant");
             if (grant == null) throw new IllegalArgumentException("No capture grant");
@@ -209,16 +212,34 @@ public final class ScreenProjectionService extends Service {
             Image.Plane plane = image.getPlanes()[0];
             if (plane.getPixelStride() != 4 || plane.getRowStride() % 4 != 0) return;
             int width = image.getWidth(), height = image.getHeight();
-            int strideWidth = plane.getRowStride() / 4;
-            if (padded == null || padded.getWidth() != strideWidth || padded.getHeight() != height) {
+            int rowBytes = width * 4;
+            int stride = plane.getRowStride();
+            if (stride < rowBytes) return;
+            if (cropped == null || cropped.getWidth() != width || cropped.getHeight() != height) {
                 releaseBitmaps();
-                padded = Bitmap.createBitmap(strideWidth, height, Bitmap.Config.ARGB_8888);
                 cropped = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
             }
-            plane.getBuffer().rewind();
-            padded.copyPixelsFromBuffer(plane.getBuffer());
-            new Canvas(cropped).drawBitmap(padded, new Rect(0, 0, width, height),
-                    new Rect(0, 0, width, height), null);
+            ByteBuffer pixels = plane.getBuffer();
+            pixels.rewind();
+            if (pixels.remaining() < (long)(height - 1) * stride + rowBytes) return;
+            if (stride == rowBytes) {
+                cropped.copyPixelsFromBuffer(pixels);
+            } else {
+                // ImageReader can omit the padding of its final row.
+                // Copy only valid pixels, never assume paddedWidth*height.
+                if (compact == null || compact.capacity() != rowBytes * height)
+                    compact = ByteBuffer.allocateDirect(rowBytes * height);
+                compact.clear();
+                int limit = pixels.limit();
+                for (int row = 0; row < height; ++row) {
+                    pixels.limit(limit);
+                    pixels.position(row * stride);
+                    pixels.limit(row * stride + rowBytes);
+                    compact.put(pixels);
+                }
+                compact.flip();
+                cropped.copyPixelsFromBuffer(compact);
+            }
             encoded.reset();
             if (!cropped.compress(Bitmap.CompressFormat.JPEG, 68, encoded)) return;
             if (encoded.size() > 256000) {
@@ -254,15 +275,14 @@ public final class ScreenProjectionService extends Service {
     }
 
     private void releaseBitmaps() {
-        if (padded != null) padded.recycle();
         if (cropped != null) cropped.recycle();
-        padded = cropped = null;
+        cropped = null;
+        compact = null;
     }
 
     @Override public void onDestroy() {
         running = publishing = false;
         inFlight.set(null);
-        if (current == this) current = null;
         if (requested(token, request)) {
             requestedToken = requestedId = null;
             CallsWebView.projectionStopped(token, request, "");
@@ -276,7 +296,9 @@ public final class ScreenProjectionService extends Service {
             projection = null;
             releaseBitmaps();
             thread.quitSafely();
+            MAIN.post(() -> { if (current == this) current = null; });
         });
+        else if (current == this) current = null;
         super.onDestroy();
     }
 }

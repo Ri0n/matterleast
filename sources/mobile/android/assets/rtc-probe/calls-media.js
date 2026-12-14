@@ -166,6 +166,8 @@ function createCallsPeer(iceServers = [], silentPlayback = false, notify = null,
             if (!vp8.length) throw new Error("No VP8 screen codec");
             transceiver.setCodecPreferences(vp8);
             const offer = await local(await pc.createOffer());
+            if (!screen || screen.request !== request)
+                return offer;
             if (!offer.sdp.split(/(?=^m=)/m).some(section =>
                     section.startsWith("m=video ") && section.includes("a=msid:" + captured.id + " ")))
                 throw new Error("WebView omitted the screen stream identifier");

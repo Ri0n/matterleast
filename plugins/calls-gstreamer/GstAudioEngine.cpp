@@ -338,6 +338,10 @@ struct GstAudioEngine::Impl
 
     void notifyScreen(quint64 request, const QString& stream, const QString& error = {})
     {
+        if (!error.isEmpty())
+            qWarning() << "MatterLeast Calls screen capture:" << error;
+        else
+            qDebug() << "MatterLeast Calls screen track negotiated:" << request;
         if (!receiver_ || !onScreen_) return;
         QMetaObject::invokeMethod(receiver_, [cb = onScreen_, request, stream, error] {
             cb(request, stream, error);
@@ -1107,6 +1111,7 @@ struct GstAudioEngine::Impl
             screenOfferRequest_ = screenRequest_;
             screenOfferStream_ = screenStreamId_;
             screenOfferMline_ = -1;
+            qDebug() << "MatterLeast Calls creating screen offer:" << screenOfferRequest_;
         }
         creatingDescription_ = true;
         GstPromise* promise = gst_promise_new_with_change_func(
@@ -1587,6 +1592,7 @@ struct GstAudioEngine::Impl
         if (!probe->primed.exchange(true)) {
             self->post([self, request] {
                 if (self->screenRequest_ != request || !self->screenBin_) return;
+                qDebug() << "MatterLeast Calls screen RTP caps ready:" << request;
                 self->screenOfferRequested_ = true;
                 self->makeOffer();
             });
@@ -1618,7 +1624,7 @@ struct GstAudioEngine::Impl
             "video/x-raw,width=1280,height=720,framerate=15/1,pixel-aspect-ratio=1/1 ! "
             "vp8enc deadline=1 target-bitrate=1800000 keyframe-max-dist=30 ! "
             "rtpvp8pay pt=96 ssrc=%1 ! "
-            "application/x-rtp,media=video,encoding-name=VP8,clock-rate=90000,payload=96,ssrc=(uint)%1")
+            "capsfilter caps=\"application/x-rtp,media=video,encoding-name=VP8,clock-rate=90000,payload=96,ssrc=(uint)%1\"")
             .arg(ssrc).toUtf8();
         GError* error = nullptr;
         GstElement* processing = gst_parse_bin_from_description(graph.constData(), TRUE, &error);

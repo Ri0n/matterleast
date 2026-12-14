@@ -45,8 +45,9 @@ function callsCommand(encoded) {
     // Revoke publication synchronously with the command, not after an
     // unrelated camera/SDP promise finishes. Pending JPEG decodes are fenced.
     if (command.type === "screenStop" && callsPeer) {
+        // Revoke now and again in the serialized queue: prepare may have
+        // been queued but not executed when this stop was delivered.
         callsPeer.stopScreen(command.value.request);
-        return;
     }
     callsQueue = callsQueue.then(async () => {
         if (callsClosed) return;
@@ -86,6 +87,9 @@ function callsCommand(encoded) {
                 break;
             case "screenPublishing":
                 await callsPeer.publishScreen(command.value.request, command.value.enabled);
+                break;
+            case "screenStop":
+                callsPeer.stopScreen(command.value.request);
                 break;
             case "videoFrames":
                 callsPeer.setVideoFrames(command.value);

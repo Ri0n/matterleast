@@ -389,3 +389,16 @@ branch on the GLib worker. The existing real RTCD integration test exercises
 two synthetic screen shares, checking remote decoded frames and the gate
 before the server echo. CI and device interop are still pending. Windows/macOS
 Calls plugin support is not enabled by the current Linux-only build option.
+
+Android outgoing prototype: explicit MediaProjection system consent per share,
+non-exported foreground service of type mediaProjection, one VirtualDisplay per
+grant, resize callback and stop on system revocation. Frame acquisition uses
+acquireLatestImage and at most one unacknowledged JPEG (1280 longest edge, up
+to 8 FPS). JPEG is delivered only to the existing trusted local WebView;
+Canvas.captureStream(0) and requestFrame feed a distinct VP8 sender on the
+existing PeerConnection, attaching the track only after screen_on echo.
+No recording, disk frame cache, system audio or second connection. End and
+cancel fence native and JS work by request identity. This is not zero-copy:
+physical background delivery, battery/CPU, rotation and device support must
+be measured before declaring the feature complete. Android platform contract:
+https://developer.android.com/media/grow/media-projection .
