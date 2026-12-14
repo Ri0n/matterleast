@@ -48,3 +48,5 @@ session's flagged-post state. Both the shared hover toolbar and standalone
 post chrome update on preference changes, including hover handoff and palette
 changes; the context menu selects the same silhouette when opened. No separate
 saved-state cache is owned by the toolbar.
+
+The interactive desktop context menu also offers **Quote selection** for non-whitespace selected text when the post has a composer. It captures the existing exclusive text selection and delegates insertion to QuotedReplyController. Full Reply remains available. The selection is not a whole-message checkbox operation or a thread action. See [quoted replies](quoted-replies.md#partial-text-quotes).
