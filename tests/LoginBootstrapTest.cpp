@@ -82,6 +82,30 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
     }
 
+    void signInTabOrderMatchesVisibleFields()
+    {
+        LoginDialog dialog(nullptr);
+        dialog.show();
+        QCoreApplication::processEvents();
+        const QStringList names{
+            QStringLiteral("domain_lineEdit"), QStringLiteral("serverDisplayName"),
+            QStringLiteral("personalAccessTokenCheck"), QStringLiteral("username_lineEdit"),
+            QStringLiteral("password_lineEdit"), QStringLiteral("cancel_pushButton"),
+            QStringLiteral("login_pushButton")
+        };
+        for (int i = 0; i + 1 < names.size(); ++i) {
+            auto* current = dialog.findChild<QWidget*>(names.at(i));
+            auto* expected = dialog.findChild<QWidget*>(names.at(i + 1));
+            QVERIFY(current);
+            QVERIFY(expected);
+            QWidget* next = current->nextInFocusChain();
+            while (next != current && (!(next->focusPolicy() & Qt::TabFocus)
+                   || !next->isVisible() || !next->isEnabled()))
+                next = next->nextInFocusChain();
+            QCOMPARE(next, expected);
+        }
+    }
+
     void rejectsFailedAndIdentityFreeResponses()
     {
         const QJsonDocument empty(QJsonObject{});

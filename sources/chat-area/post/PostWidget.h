@@ -112,7 +112,7 @@ public:
     QString getMessageTimeString (uint64_t timestamp) const;
     QString formatMessageText(const QString& str) const;
     QString formatForClipboardSelection (FormatType formatType) const;
-    void clearTextSelection();
+    void clearTextSelection(const QWidget* receiver = nullptr);
     void activateDefault();
     bool scheduledActionsEnabled() const { return scheduledActions_; }
     bool containsDefaultClick(const QPoint& position) const;
@@ -228,6 +228,7 @@ private:
     friend class PostListWidget;
 
     void showPostContextMenu(const QPoint& globalPos);
+    void beginQuotedReply();
     void inviteEphemeralMentionedUsers();
     void animateHoverActions(bool visible, bool immediate = false);
     void positionHoverActions();
@@ -314,6 +315,7 @@ private:
     QWidget*                           reactionQuickBarSlot_ = nullptr;
     QPushButton*                       threadAffordance_ = nullptr;
     QPushButton*                       reactionAffordance_ = nullptr;
+    QPushButton*                       replyAffordance_ = nullptr;
     QPushButton*                       saveAffordance_ = nullptr;
     QPushButton*                       moreAffordance_ = nullptr;
     QLabel*                            continuationTime_ = nullptr;

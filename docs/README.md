@@ -10,6 +10,7 @@ This directory is the durable engineering context for MatterLeast. It is intenti
 | Android port, frontend-independent models/controllers, headless build | [Android architecture and implementation plan](android-architecture-plan.md) | follow the integration branch milestones and relevant existing subsystem contracts |
 | virtualized message list, viewport stability, anchors, scrolling | [LongListWidget architecture](long-list-architecture.md) | geometry, seek, materialization or source-boundary details are involved |
 | timeline source composition, filtering, logical indices, optimistic/local outgoing rows | [Post source architecture](post-source-architecture.md) | changing IndexedPostSource, FilteredPostSource, channel/thread sources or adding a presentation augmentation such as the outbox |
+| attachment downloads, local reuse and disk budget | [Managed attachment downloads](attachment-downloads.md) | changing index scope, collision handling, transfer lifetime or managed storage policy |
 | durable post cache design | [Post cache architecture](post-cache.md) | changing admission, persistence, authority, memory policy or reconnect behavior |
 | runtime cache loading/paging/causality | [Post cache runtime contract](post-cache-runtime.md) | debugging snapshot ordering, cache-first load, paging or invalidation |
 | thread paging and sparse loading | [Thread timeline loading](thread-timeline-loading.md) | working on thread gaps, cursors, permalink islands or live replies |

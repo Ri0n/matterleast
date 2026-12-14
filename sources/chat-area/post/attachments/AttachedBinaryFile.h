@@ -20,7 +20,6 @@
 #pragma once
 
 #include <QWidget>
-#include <QTemporaryFile>
 #include <QPointer>
 
 class QPaintEvent;
@@ -41,6 +40,7 @@ class AttachedBinaryFile: public QWidget {
 public:
     explicit AttachedBinaryFile (AttachmentService& attachments, const BackendFile& file, QWidget *parent = nullptr);
     ~AttachedBinaryFile();
+    void saveAttachmentAs();
 
 signals:
     void dimensionsChanged();
@@ -52,9 +52,11 @@ private:
     void setFileMetadata(const BackendFile& file);
 private:
     Ui::AttachedBinaryFile 	*ui;
-    QTemporaryFile			tempFile;
     QString					downloadedPath;
     QPointer<QNetworkReply> _downloadReply;
+    QPointer<AttachmentService> _attachments;
+    QString _fileId;
+    QString _fileName;
 };
 
 } /* namespace Mattermost */

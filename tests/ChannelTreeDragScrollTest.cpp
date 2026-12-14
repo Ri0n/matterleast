@@ -15,6 +15,27 @@ class ChannelTreeDragScrollTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void categoryLabelTogglesWithOneClick()
+    {
+        ChannelTree tree;
+        tree.resize(320, 200);
+        auto* category = tree.appendNode();
+        category->setData(ChannelTree::ItemKindRole, int(ChannelTree::CategoryItemKind));
+        category->setText(QStringLiteral("Group A"));
+        category->appendChild()->setText(QStringLiteral("Channel A"));
+        tree.show();
+        tree.setNodeExpanded(category, true);
+        QCoreApplication::processEvents();
+        const auto click = [&] {
+            QTest::mouseClick(tree.viewport(), Qt::LeftButton, Qt::NoModifier,
+                              tree.visualItemRect(category).center());
+        };
+        click();
+        QVERIFY(!tree.isNodeExpanded(category));
+        click();
+        QVERIFY(tree.isNodeExpanded(category));
+    }
+
     void edgeScrollMovesTheRealSidebarViewportAndContentProbe()
     {
         ChannelTree tree;

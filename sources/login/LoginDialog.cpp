@@ -76,7 +76,15 @@ LoginDialog::LoginDialog(QWidget* parent, const QString& server,
 
     _tokenMode = new QCheckBox(tr("Use personal access token"), this);
     _tokenMode->setObjectName(QStringLiteral("personalAccessTokenCheck"));
-    ui->verticalLayout->insertWidget(3, _tokenMode);
+    ui->gridLayout->addWidget(_tokenMode, 2, 1);
+    // Runtime-created fields otherwise follow the dialog buttons.
+    setTabOrder(ui->domain_lineEdit, _displayName);
+    setTabOrder(_displayName, _tokenMode);
+    setTabOrder(_tokenMode, ui->username_lineEdit);
+    setTabOrder(ui->username_lineEdit, ui->password_lineEdit);
+    setTabOrder(ui->password_lineEdit, ui->cancel_pushButton);
+    setTabOrder(ui->cancel_pushButton, ui->login_pushButton);
+    ui->domain_lineEdit->setFocus();
     connect(_tokenMode, &QCheckBox::toggled, this, [this](bool enabled) {
         ui->password_label->setText(enabled ? tr("Token") : tr("Password"));
         ui->password_lineEdit->setPlaceholderText(

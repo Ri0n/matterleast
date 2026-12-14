@@ -262,4 +262,6 @@ Desktop uses an explicit QTextCharFormat property for auto-converted glyphs. Onl
 
 The QtCore `EmojiMessagePolicy` classifier is shared by Widgets and Quick: a nonempty sequence of recognized emoji graphemes or shortcodes separated by whitespace selects Jumbo. Graphical Unicode formatting uses the same 4x font scale in both frontends, with explicit point/pixel font support. Quick applies it to actual post projections, not draft previews or secondary rich text. Quick's account-scoped custom/image-backed emoji resolution and trusted image projection remain part of #579; this slice does not loosen the arbitrary Markdown image-source restrictions or introduce another resolver.
 
+The shared settings keep classic-smiley rendering under Appearance → Emoji; typing conversion and emoji insertion defaults (skin tone and gender) are in Composer → Emoji. Persisted keys are unchanged.
+
 Quick message Markdown uses the selected account's retained registry and reprojects on its existing emoji change signal. A formatter-only image property distinguishes registry-generated emoji from arbitrary Markdown image URLs (including a URL that points to the same cache file). Inline images use the shared font-relative dimensions and local raster helper; authorized post attachments remain separate gallery delegates. Composer preview uses the same registry, without Jumbo sizing.

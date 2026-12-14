@@ -68,6 +68,17 @@ ChatLogWidget* enclosingLog(QWidget* widget)
     return nullptr;
 }
 
+PostListWidget* enclosingPostList(QWidget* widget)
+{
+    for (auto* current = widget; current; current = current->parentWidget()) {
+        if (auto* list = dynamic_cast<PostListWidget*>(current))
+            return list;
+        if (current->isWindow())
+            break;
+    }
+    return nullptr;
+}
+
 QPoint globalMousePosition(const QMouseEvent* event)
 {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -314,6 +325,10 @@ private:
             clickReceiver_ = widget;
             clickOrigin_ = enclosingPost(widget);
             clickStart_ = position;
+            // Clear sibling text selections before Qt handles the new press.
+            // Keep the receiving editor's native click/Shift/drag semantics.
+            if (auto* list = enclosingPostList(widget))
+                list->clearTextSelections(widget);
             if (!clickOrigin_) {
                 return;
             }

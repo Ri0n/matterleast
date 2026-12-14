@@ -25,6 +25,16 @@
 
 #include <QApplication>
 #include <QFrame>
+#include <QDialogButtonBox>
+#include <QFileInfo>
+#include <QGroupBox>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLocale>
+#include <QPushButton>
+#include <QTreeWidget>
+#include "backend/AttachmentDownloadIndex.h"
+#include "chat-area/post/attachments/AttachmentPresentation.h"
 #include <QScrollArea>
 #include <QHBoxLayout>
 #include <QListWidget>
@@ -43,6 +53,66 @@
 
 namespace Mattermost {
 namespace {
+
+void showManagedDownloads(QWidget* parent)
+{
+    QDialog dialog(parent);
+    dialog.setWindowTitle(QObject::tr("Managed downloads"));
+    dialog.resize(720, 420);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* help = new QLabel(QObject::tr(
+        "These files count towards the managed download limit. To free space, "
+        "show a file in the file manager and remove it there. Explicit exports "
+        "and other files are not listed."), &dialog);
+    help->setWordWrap(true);
+    layout->addWidget(help);
+    auto* tree = new QTreeWidget(&dialog);
+    tree->setRootIsDecorated(false);
+    tree->setUniformRowHeights(true);
+    tree->setSelectionMode(QAbstractItemView::SingleSelection);
+    tree->setHeaderLabels({QObject::tr("File"), QObject::tr("Size"), QObject::tr("Folder")});
+    tree->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    tree->header()->setSectionResizeMode(2, QHeaderView::Stretch);
+    layout->addWidget(tree, 1);
+    auto* summary = new QLabel(&dialog);
+    layout->addWidget(summary);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+    auto* refresh = buttons->addButton(QObject::tr("Refresh"), QDialogButtonBox::ActionRole);
+    auto* reveal = buttons->addButton(QObject::tr("Show in file manager"), QDialogButtonBox::ActionRole);
+    reveal->setEnabled(false);
+    layout->addWidget(buttons);
+    const auto reload = [tree, summary, reveal] {
+        tree->clear();
+        reveal->setEnabled(false);
+        bool ok = false;
+        const auto paths = AttachmentDownloadIndex::instance().managedPaths(&ok);
+        qint64 bytes = 0;
+        for (const auto& path : paths) {
+            const QFileInfo file(path);
+            bytes += file.size();
+            auto* row = new QTreeWidgetItem(tree, {
+                file.fileName(), QLocale().formattedDataSize(file.size()), file.absolutePath()});
+            row->setData(0, Qt::UserRole, path);
+            row->setToolTip(2, path);
+            row->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
+        }
+        summary->setText(ok ? QObject::tr("%1 files — %2")
+            .arg(paths.size()).arg(QLocale().formattedDataSize(bytes))
+            : QObject::tr("Download index unavailable"));
+    };
+    QObject::connect(refresh, &QPushButton::clicked, &dialog, reload);
+    QObject::connect(tree, &QTreeWidget::itemSelectionChanged, &dialog, [tree, reveal] {
+        reveal->setEnabled(!tree->selectedItems().isEmpty());
+    });
+    QObject::connect(reveal, &QPushButton::clicked, &dialog, [tree] {
+        if (auto* row = tree->currentItem())
+            AttachmentPresentation::revealFile(row->data(0, Qt::UserRole).toString());
+    });
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    reload();
+    dialog.exec();
+}
 
 class SettingsSectionDelegate final : public QStyledItemDelegate
 {
@@ -172,6 +242,31 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
         if (id == QLatin1String("ai"))
             page->setObjectName(QStringLiteral("aiSettingsTab"));
         layout->addWidget(SettingsForm::renderWidgets(*applicationSettings_, id, page), 1);
+        if (id == QLatin1String("attachments")) {
+            auto* group = new QGroupBox(tr("Managed downloads"), page);
+            auto* groupLayout = new QHBoxLayout(group);
+            auto* usage = new QLabel(group);
+            usage->setObjectName(QStringLiteral("managedDownloadUsage"));
+            usage->setWordWrap(true);
+            auto* manage = new QPushButton(tr("Manage downloaded files…"), group);
+            manage->setObjectName(QStringLiteral("manageDownloadsButton"));
+            groupLayout->addWidget(usage, 1);
+            groupLayout->addWidget(manage);
+            const auto refresh = [usage] {
+                const qint64 bytes = AttachmentDownloadIndex::instance().managedBytes();
+                usage->setText(bytes < 0 ? tr("Download index unavailable")
+                    : tr("Used: %1").arg(QLocale().formattedDataSize(bytes)));
+            };
+            connect(manage, &QPushButton::clicked, page, [page, refresh] {
+                showManagedDownloads(page);
+                refresh();
+            });
+            layout->addWidget(group);
+            connect(pages_, &QStackedWidget::currentChanged, page, [page, refresh](int) {
+                if (page->isVisible()) refresh();
+            });
+            refresh();
+        }
         addSettingsPage(page, descriptor.value("title").toString());
     }
     if (sections_->count())

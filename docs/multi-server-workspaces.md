@@ -583,3 +583,5 @@ After successful catalog loading and completion of legacy migration, an empty ca
 ## Editing the topology
 
 Both frontend editors stage a copy of WorkspaceLayout. Shared mutations handle profile/view creation, deletion, membership and ordering; removing a profile member removes it from every view in that profile. Incomplete drafts may be repaired before Save, but validateEdit rejects empty names and memberships. AccountManager::applyLayoutEdits is the only commit and connection-reconciliation path. Cancel does not change runtime state or credentials.
+
+Desktop category and merged-conversation headings are uppercased at paint time, leaving server names and editing/search semantics intact. A primary click on the heading toggles the existing expansion state on release; category accessory actions and drag-and-drop retain their own handling. The branch and heading share a selection color, including the disclosure indicator area.

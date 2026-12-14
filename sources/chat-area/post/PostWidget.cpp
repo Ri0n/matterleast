@@ -92,6 +92,7 @@
 #include "attachments/AttachedVideoFile.h"
 #endif
 #include "attachments/AttachmentBatchSave.h"
+#include "attachments/AttachedBinaryFile.h"
 #include "attachments/PostAttachmentList.h"
 #include "attachments/PostPoll.h"
 #include "backend/Backend.h"
@@ -345,6 +346,14 @@ PostWidget::PostWidget(Account& account,
                 QString(), tr("Open thread"));
             connect(threadAffordance_, &QPushButton::clicked,
                     this, &PostWidget::openThreadWindow);
+        }
+
+        if (parentChatArea) {
+            replyAffordance_ = makeActionButton(
+                IconUtils::symbolicIcon(QStringLiteral(":/icons/reply")),
+                QString(), tr("Reply"));
+            replyAffordance_->setObjectName(QStringLiteral("postReplyButton"));
+            connect(replyAffordance_, &QPushButton::clicked, this, &PostWidget::beginQuotedReply);
         }
 
         saveAffordance_ = makeActionButton(
@@ -1461,12 +1470,13 @@ void PostWidget::setShowFullTimestamp(bool enabled)
     emit dimensionsChanged();
 }
 
-void PostWidget::clearTextSelection()
+void PostWidget::clearTextSelection(const QWidget* receiver)
 {
     if (messageContent) {
-        messageContent->clearSelection();
+        messageContent->clearSelection(receiver);
     }
-    if (ui && ui->authorName && ui->authorName->selectionStart() >= 0) {
+    if (ui && ui->authorName && ui->authorName != receiver
+        && ui->authorName->selectionStart() >= 0) {
         ui->authorName->setSelection(0, 0);
     }
 }
@@ -1824,6 +1834,9 @@ void PostWidget::updateHoverActionsPalette()
     if (threadAffordance_) {
         threadAffordance_->setIcon(IconUtils::symbolicIcon(QStringLiteral(":/icons/message-balloon")));
     }
+    if (replyAffordance_) {
+        replyAffordance_->setIcon(IconUtils::symbolicIcon(QStringLiteral(":/icons/reply")));
+    }
     if (saveAffordance_) {
         saveAffordance_->setIcon(IconUtils::symbolicIcon(QStringLiteral(":/icons/bookmark")));
     }
@@ -1870,6 +1883,12 @@ void PostWidget::positionHoverActions()
     hoverActions_->move(x, y);
 }
 
+void PostWidget::beginQuotedReply()
+{
+    if (presentationActive() && parentChatArea && !post.isDeleted)
+        QuotedReplyController::instance(*parentChatArea).begin(post);
+}
+
 void PostWidget::showPostContextMenu(const QPoint& globalPos)
 {
     if (post.isDeleted) {
@@ -1885,12 +1904,16 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
     // image targets are resolved from the original click point.
     QWidget* hit = childAt(mapFromGlobal(globalPos));
     AttachedImageFile* attachedImage = nullptr;
+    AttachedBinaryFile* attachedBinary = nullptr;
 #if BUILD_MULTIMEDIA
     AttachedVideoFile* attachedMedia = nullptr;
 #endif
     for (QWidget* current = hit; current && current != this;
          current = current->parentWidget()) {
         if ((attachedImage = qobject_cast<AttachedImageFile*>(current))) {
+            break;
+        }
+        if ((attachedBinary = qobject_cast<AttachedBinaryFile*>(current))) {
             break;
         }
 #if BUILD_MULTIMEDIA
@@ -1929,6 +1952,13 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
         menu.addSeparator();
     }
 #endif
+    else if (attachedBinary) {
+        QPointer<AttachedBinaryFile> target(attachedBinary);
+        menu.addAction(tr("Save attachment as…"), this, [target] {
+            if (target) target->saveAttachmentAs();
+        });
+        menu.addSeparator();
+    }
     else if (!inlineImage.isNull()) {
         menu.addAction(icon(QStringLiteral(":/icons/copy")), tr("Copy image"),
                        this, [this, inlineImage] {
@@ -2011,13 +2041,8 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
     }
 
     if (parentChatArea) {
-        QAction* replyAction = menu.addAction(icon(QStringLiteral(":/icons/message-balloon")),
-                                             tr("Reply"));
-        connect(replyAction, &QAction::triggered, this, [this] {
-            if (parentChatArea) {
-                QuotedReplyController::instance(*parentChatArea).begin(post);
-            }
-        });
+        QAction* replyAction = menu.addAction(icon(QStringLiteral(":/icons/reply")), tr("Reply"));
+        connect(replyAction, &QAction::triggered, this, &PostWidget::beginQuotedReply);
         menu.addSeparator();
     }
 

@@ -6,6 +6,8 @@
 #include <QUrl>
 
 #include "options/MLOptions.h"
+#include "options/ApplicationSettings.h"
+#include "Settings.h"
 #include "settings-form/SettingsForm.h"
 
 using namespace Mattermost;
@@ -55,6 +57,25 @@ private slots:
         // especially for the Windows registry backend.
         QCoreApplication::setOrganizationName(QStringLiteral("matterleast-tests"));
         QCoreApplication::setApplicationName(QStringLiteral("ml-options-test"));
+    }
+
+    void emojiSettingsFollowTheirPurpose()
+    {
+        for (bool desktop : {false, true}) {
+            ApplicationSettingsFeatures features;
+            features.desktop = desktop;
+            QObject owner;
+            const auto fields = createApplicationSettings(&owner, features)->fields();
+            QHash<QString, QString> pages;
+            for (const auto& value : fields) {
+                const auto field = value.toMap();
+                pages.insert(field.value("key").toString(), field.value("page").toString());
+            }
+            QCOMPARE(pages.value(EMOJI_RENDER_CLASSIC), QStringLiteral("appearance"));
+            QCOMPARE(pages.value(EMOJI_CONVERT_CLASSIC), QStringLiteral("composer"));
+            QCOMPARE(pages.value(EMOJI_DEFAULT_SKIN_TONE), QStringLiteral("composer"));
+            QCOMPARE(pages.value(EMOJI_DEFAULT_GENDER), QStringLiteral("composer"));
+        }
     }
 
     void boolOption()

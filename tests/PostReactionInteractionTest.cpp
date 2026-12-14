@@ -272,7 +272,10 @@ private slots:
         QCOMPARE(toolbar->palette().color(QPalette::Window), first.color(QPalette::Base));
         QCOMPARE(toolbar->palette().color(QPalette::Button), first.color(QPalette::Base));
         const auto buttons = toolbar->findChildren<QPushButton*>();
-        QCOMPARE(buttons.size(), 4);
+        QCOMPARE(buttons.size(), 5);
+        auto* reply = toolbar->findChild<QPushButton*>(QStringLiteral("postReplyButton"));
+        QVERIFY(reply);
+        QVERIFY(reply->isHidden()); // No composer in this standalone fixture.
         QList<QImage> whiteIcons;
         for (auto* button : buttons) {
             const QImage icon = button->icon().pixmap(24, 24).toImage();

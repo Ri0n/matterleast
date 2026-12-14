@@ -46,6 +46,7 @@ public:
     void positionPostHoverActions(const PostWidget& post);
     void updatePostHoverActionsPalette(const PostWidget& post);
     void noteMouseActivity(QWidget* receiver, const QPoint& local, bool moving);
+    void clearTextSelections(const QWidget* receiver = nullptr);
 
 protected:
     void destroyItemWidget(int index, QWidget* widget) override;
@@ -73,6 +74,7 @@ private:
     QWidget* quickBarSlot_ = nullptr;
     QPushButton* reactionButton_ = nullptr;
     QPushButton* threadButton_ = nullptr;
+    QPushButton* replyButton_ = nullptr;
     QPushButton* saveButton_ = nullptr;
     QPushButton* moreButton_ = nullptr;
     QGraphicsOpacityEffect* toolbarOpacity_ = nullptr;

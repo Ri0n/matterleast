@@ -233,6 +233,12 @@ ChannelTree::ChannelTree (QWidget* parent)
 
     _channelDelegate = new ChannelItemDelegate(this);
     setItemDelegate(_channelDelegate);
+    setExpandsOnDoubleClick(false);
+    connect(_channelDelegate, &ChannelItemDelegate::categoryToggleRequested,
+            this, [this](const QModelIndex& index) {
+        if (!renderingSidebar && !sidebarDragActive)
+            setExpanded(index, !isExpanded(index));
+    });
     connect(_channelDelegate, &ChannelItemDelegate::categoryMenuRequested,
             this, &ChannelTree::showCategoryMenu);
     setMouseTracking(true);

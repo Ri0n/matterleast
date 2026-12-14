@@ -101,7 +101,8 @@ inline QString unusedPath(const QDir& directory, const QString& remoteName,
                 break;
             }
         }
-        if (!alreadyReserved && !QFileInfo::exists(fullPath)) {
+        const QFileInfo candidateInfo(fullPath);
+        if (!alreadyReserved && !candidateInfo.exists() && !candidateInfo.isSymLink()) {
             return fullPath;
         }
     }

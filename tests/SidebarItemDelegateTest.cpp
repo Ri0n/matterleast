@@ -76,6 +76,19 @@ private:
     }
 
 private slots:
+    void categoryUppercaseIsPresentationOnly()
+    {
+        QStandardItemModel model;
+        auto* item = new QStandardItem(QStringLiteral("Group A"));
+        item->setData(SidebarItem::Category, SidebarItem::KindRole);
+        model.appendRow(item);
+        QStyleOptionViewItem option;
+        TestableChannelItemDelegate delegate;
+        delegate.initStyleOption(&option, item->index());
+        QCOMPARE(option.text, QStringLiteral("GROUP A"));
+        QCOMPARE(item->text(), QStringLiteral("Group A"));
+    }
+
     void savedSearchIconUsesLivePaletteAndSelection()
     {
         for (bool selected : {false, true}) {

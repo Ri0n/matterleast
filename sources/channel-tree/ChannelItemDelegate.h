@@ -35,6 +35,7 @@ public:
                      const QModelIndex& index) override;
 
 signals:
+    void categoryToggleRequested(const QModelIndex& index);
     void categoryActionRequested(const QString& accountId, const QString& teamId,
                                  const QString& categoryId);
     void categoryMenuRequested(const QString& accountId, const QString& teamId,

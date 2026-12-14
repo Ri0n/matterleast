@@ -77,7 +77,7 @@ Popup {
             }
             Button {
                 text: qsTr("Open")
-                enabled: String(transfer.source).length > 0 && !transfer.loading
+                enabled: String(transfer.source).length > 0 && !transfer.loading && !transfer.saving
                 onClicked: if (!transfer.openExternal()) popup.feedback = qsTr("No application could open this attachment.")
             }
         }

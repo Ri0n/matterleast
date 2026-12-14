@@ -25,7 +25,10 @@ Popup {
         else
             close()
     }
-    onCurrentPageChanged: settingsScroll.contentY = 0
+    onCurrentPageChanged: {
+        settingsScroll.contentY = 0
+        if (downloadPage) nativeDownloads.refreshUsage()
+    }
     onClosed: form.discard()
     onAboutToShow: {
         form.reload()
@@ -184,14 +187,36 @@ Popup {
                             onClicked: popup.nativeDownloads.choose()
                         }
                         Button {
-                            text: qsTr("Forget")
-                            enabled: !!popup.nativeDownloads && popup.nativeDownloads.label.length > 0
+                            text: qsTr("Use default")
+                            enabled: !!popup.nativeDownloads && popup.nativeDownloads.customFolder
                             onClicked: popup.nativeDownloads.clear()
                         }
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: qsTr("Folder access is granted by Android and takes effect immediately. Save as remains available.")
+                        text: qsTr("Downloads use the default folder unless you choose another. Android grants access to the selected folder immediately. Save as remains available.")
+                        wrapMode: Text.WordWrap
+                        color: MobileTheme.secondaryText
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label {
+                            Layout.fillWidth: true
+                            text: popup.nativeDownloads ? popup.nativeDownloads.storageUsage : ""
+                            wrapMode: Text.WordWrap
+                        }
+                        Button {
+                            text: popup.nativeDownloads && popup.nativeDownloads.checking
+                                ? qsTr("Checking…") : qsTr("Recheck storage")
+                            enabled: !!popup.nativeDownloads && popup.nativeDownloads.label.length > 0
+                                && !popup.nativeDownloads.checking
+                            onClicked: popup.nativeDownloads.recheckStorage()
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: popup.nativeDownloads ? popup.nativeDownloads.storageStatus : ""
+                        visible: text.length > 0
                         wrapMode: Text.WordWrap
                         color: MobileTheme.secondaryText
                     }
