@@ -38,12 +38,15 @@ A successful download is independent of row lifetime; logout retires the
 session and drops its incomplete staging data. A completed file is retained
 even if indexing fails (with a visible failure message).
  
-Android continues to use its existing SAF export and private media playback
-paths; its provider URIs are not treated as filesystem paths. Explicit local
-exports can use the common persistent index. Android managed provider
-downloads, provider identity indexing, optional automatic cleanup and recovery of
-a completed file published immediately before index admission fails remain
-follow-up work in #612. Desktop Settings
+Android SAF identities have a separate provider_downloads table in the same
+index, scoped to verified account, file ID and selected tree. Their URI,
+streaming digest and size are never returned as a filesystem path. Provider
+reservations share the global budget and reject duplicate in-flight writes
+for one identity. Provider documents are counted conservatively at their
+recorded sizes until provider-specific reconciliation is possible; a revoked
+grant is not proof of deletion. Private media playback files remain separate.
+Optional automatic cleanup and recovery of a completed file published
+immediately before index admission fails remain follow-up work in #612. Desktop Settings
 displays indexed usage and a refreshable list with Show in file manager;
 manual deletion through the file manager frees space. The binary card's
 context menu offers explicit Save as even when the managed limit is reached.

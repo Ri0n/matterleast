@@ -65,6 +65,9 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         section("attachments", QT_TRANSLATE_NOOP("ApplicationSettings", "Attachments"), QT_TRANSLATE_NOOP("ApplicationSettings", "Downloads"));
         add(DOWNLOAD_ASK, QT_TRANSLATE_NOOP("ApplicationSettings", "Always ask for save location before starting a download"), "boolean",
             DOWNLOAD_ASK_DEFAULT, {{"objectName", "askLocationCheckBox"}});
+        integer(DOWNLOAD_MAX_MB, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum managed download storage"),
+            DOWNLOAD_MAX_MB_DEFAULT, 16, 102400, QT_TRANSLATE_NOOP("ApplicationSettings", " MB"),
+            {{"description", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Applies across accounts. Files are never deleted automatically; free space or use Save as when the limit is reached."))}});
     }
     section("attachments", QT_TRANSLATE_NOOP("ApplicationSettings", "Attachments"), QT_TRANSLATE_NOOP("ApplicationSettings", "Image thumbnails"));
     add(DOWNLOAD_IMAGE_PREVIEWS, QT_TRANSLATE_NOOP("ApplicationSettings", "Show media previews"), "boolean",

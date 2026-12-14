@@ -5,6 +5,8 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -91,7 +93,12 @@ bool AttachmentDownloadIndex::open()
             "CREATE INDEX IF NOT EXISTS downloads_content ON downloads(scope, digest, name, size)"))
         || !query.exec(QStringLiteral(
             "CREATE TABLE IF NOT EXISTS download_staging ("
-            "path TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL)"))) {
+            "path TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL)"))
+        || !query.exec(QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS provider_downloads ("
+            "scope TEXT NOT NULL, file_id TEXT NOT NULL, folder TEXT NOT NULL, "
+            "uri TEXT NOT NULL, digest BLOB NOT NULL, size INTEGER NOT NULL, "
+            "saved INTEGER NOT NULL, PRIMARY KEY(scope,file_id,folder,uri))"))) {
         database.close();
         return false;
     }
@@ -264,6 +271,15 @@ qint64 AttachmentDownloadIndex::managedBytes()
             return -1;
         total += file.size();
     }
+    QSqlQuery query(database);
+    if (!query.exec(QStringLiteral("SELECT MAX(size) FROM provider_downloads GROUP BY uri")))
+        return -1;
+    while (query.next()) {
+        const qint64 bytes = query.value(0).toLongLong();
+        if (bytes < 0 || bytes > std::numeric_limits<qint64>::max() - total)
+            return -1;
+        total += bytes;
+    }
     return total;
 }
 
@@ -288,32 +304,39 @@ void AttachmentDownloadIndex::release(const Reservation& reservation)
         forgetStaging(path);
 }
 
-QSharedPointer<AttachmentDownloadIndex::Reservation> AttachmentDownloadIndex::reserve(
-    const QString& directory, const QString& name, qint64 size, qint64 limit, QString& error)
+bool AttachmentDownloadIndex::canReserve(qint64 size, qint64 limit, QString& error)
 {
     error.clear();
     if (!ensureManagedWriter(error))
-        return {};
+        return false;
     qint64 used = managedBytes();
     if (used < 0) {
         error = errorText("Cannot open the download index");
-        return {};
+        return false;
     }
     if (size < 0 || limit < 0 || used > limit || size > limit - used) {
         error = errorText("Download storage limit reached. Free space or use Save as.");
-        return {};
+        return false;
     }
     for (auto bytes : reservations) {
         if (bytes > limit - used) {
             error = errorText("Download storage limit reached. Free space or use Save as.");
-            return {};
+            return false;
         }
         used += bytes;
     }
     if (size > limit - used) {
         error = errorText("Download storage limit reached. Free space or use Save as.");
-        return {};
+        return false;
     }
+    return true;
+}
+
+QSharedPointer<AttachmentDownloadIndex::Reservation> AttachmentDownloadIndex::reserve(
+    const QString& directory, const QString& name, qint64 size, qint64 limit, QString& error)
+{
+    if (!canReserve(size, limit, error))
+        return {};
     if (directory.isEmpty() || !QDir().mkpath(directory)) {
         error = errorText("Cannot create the download directory");
         return {};
@@ -347,6 +370,92 @@ QSharedPointer<AttachmentDownloadIndex::Reservation> AttachmentDownloadIndex::re
     reservation->owner = this;
     reservations.insert(reservation->destination.toCaseFolded(), size);
     return reservation;
+}
+
+AttachmentDownloadIndex::ProviderReservation::~ProviderReservation()
+{
+    if (owner)
+        owner->reservations.remove(key);
+}
+
+QSharedPointer<AttachmentDownloadIndex::ProviderReservation> AttachmentDownloadIndex::reserveProvider(
+    const QString& scopeKey, const QString& fileId, const QString& folder,
+    qint64 size, qint64 limit, QString& error)
+{
+    if (scopeKey.isEmpty() || fileId.isEmpty() || !folder.startsWith(QLatin1String("content://"))) {
+        error = errorText("Invalid document provider destination");
+        return {};
+    }
+    // No delimiter ambiguity: hash the length-independent serialized tuple.
+    const auto identity = QJsonDocument(QJsonArray{scopeKey, fileId, folder}).toJson(QJsonDocument::Compact);
+    const QString key = QStringLiteral("provider:")
+        + QString::fromLatin1(QCryptographicHash::hash(identity, QCryptographicHash::Sha256).toHex());
+    if (reservations.contains(key)) {
+        error = errorText("This attachment is already being saved");
+        return {};
+    }
+    if (!canReserve(size, limit, error))
+        return {};
+    auto reservation = QSharedPointer<ProviderReservation>::create();
+    reservation->owner = this;
+    reservation->key = key;
+    reservation->size = size;
+    reservations.insert(key, size);
+    return reservation;
+}
+
+QVector<AttachmentDownloadIndex::ProviderDocument> AttachmentDownloadIndex::providerDocuments(
+    const QString& scopeKey, const QString& fileId, const QString& folder, qint64 expectedSize)
+{
+    QVector<ProviderDocument> result;
+    if (scopeKey.isEmpty() || fileId.isEmpty() || folder.isEmpty() || !open())
+        return result;
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral("SELECT uri,digest,size FROM provider_downloads "
+                                 "WHERE scope=? AND file_id=? AND folder=? ORDER BY saved DESC"));
+    query.addBindValue(scopeKey);
+    query.addBindValue(fileId);
+    query.addBindValue(folder);
+    if (!query.exec())
+        return result;
+    while (query.next()) {
+        const qint64 size = query.value(2).toLongLong();
+        const QString uri = query.value(0).toString();
+        const QByteArray digest = query.value(1).toByteArray();
+        if (size >= 0 && (expectedSize < 0 || size == expectedSize)
+            && digest.size() == 32 && uri.startsWith(QLatin1String("content://")))
+            result.append({uri, digest, size});
+    }
+    return result;
+}
+
+bool AttachmentDownloadIndex::recordProvider(
+    const QSharedPointer<ProviderReservation>& reservation,
+    const QString& scopeKey, const QString& fileId, const QString& folder,
+    const ProviderDocument& document)
+{
+    if (!reservation || reservation->owner != this || scopeKey.isEmpty() || fileId.isEmpty()
+        || !folder.startsWith(QLatin1String("content://"))
+        || !document.uri.startsWith(QLatin1String("content://"))
+        || document.size != reservation->size || document.digest.size() != 32 || !open())
+        return false;
+    const auto identity = QJsonDocument(QJsonArray{scopeKey, fileId, folder}).toJson(QJsonDocument::Compact);
+    const QString key = QStringLiteral("provider:")
+        + QString::fromLatin1(QCryptographicHash::hash(identity, QCryptographicHash::Sha256).toHex());
+    if (reservation->key != key)
+        return false;
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral(
+        "INSERT OR REPLACE INTO provider_downloads(scope,file_id,folder,uri,digest,size,saved)"
+        " VALUES(?,?,?,?,?,?,?)"));
+    query.addBindValue(scopeKey);
+    query.addBindValue(fileId);
+    query.addBindValue(folder);
+    query.addBindValue(document.uri);
+    query.addBindValue(document.digest);
+    query.addBindValue(document.size);
+    query.addBindValue(QDateTime::currentMSecsSinceEpoch());
+    return query.exec();
 }
 
 QString AttachmentDownloadIndex::publish(const QSharedPointer<Reservation>& reservation,

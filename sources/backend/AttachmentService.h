@@ -52,6 +52,9 @@ public:
     // Only user-owned destinations are recorded; missing/modified files are
     // rejected at lookup, and entries are scoped to this account.
     void rememberLocalFile(const QString& fileId, const QString& path);
+    // Opaque index scope for platform document-provider adapters. Empty
+    // until a remote identity has been verified for this account.
+    QString downloadScope() const;
     using ManagedCompletion = std::function<void(const QString& path, const QString& error)>;
     QNetworkReply* downloadManagedFile(const QString& fileId, const QString& name,
                                        qint64 expectedSize, const QString& directory,
@@ -84,7 +87,6 @@ private:
     QNetworkReply* streamToFile(const QString& fileId, const QString& path,
                                ProgressCallback progress, CompletionCallback completed,
                                qint64 expectedSize, const QSharedPointer<QCryptographicHash>& hash);
-    QString downloadScope() const;
     void cancelRequests();
     void retrieve(const QString& requestPath, Callback callback);
     void retrieveChecked(const QString& requestPath, DownloadCallback callback);

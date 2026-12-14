@@ -9,6 +9,7 @@
 #include <QSqlDatabase>
 #include <QStringList>
 #include <QTemporaryDir>
+#include <QVector>
 
 class QLockFile;
 
@@ -45,12 +46,36 @@ public:
     QString publish(const QSharedPointer<Reservation>& reservation, const QString& scopeKey,
                     const QString& fileId, const QString& name, const QByteArray& digest,
                     QString& error);
+    // Provider documents have no trustworthy QFileInfo identity. Their URI
+    // and content hash are verified by the platform adapter before reuse.
+    struct ProviderDocument {
+        QString uri;
+        QByteArray digest;
+        qint64 size = 0;
+    };
+    struct ProviderReservation {
+        ~ProviderReservation();
+    private:
+        friend class AttachmentDownloadIndex;
+        QPointer<AttachmentDownloadIndex> owner;
+        QString key;
+        qint64 size = 0;
+    };
+    QSharedPointer<ProviderReservation> reserveProvider(
+        const QString& scopeKey, const QString& fileId, const QString& folder,
+        qint64 size, qint64 limit, QString& error);
+    QVector<ProviderDocument> providerDocuments(const QString& scopeKey, const QString& fileId,
+                                               const QString& folder, qint64 expectedSize);
+    bool recordProvider(const QSharedPointer<ProviderReservation>& reservation,
+                        const QString& scopeKey, const QString& fileId, const QString& folder,
+                        const ProviderDocument& document);
     qint64 managedBytes();
     QStringList managedPaths(bool* ok = nullptr);
 
 private:
     bool open();
     bool ensureManagedWriter(QString& error);
+    bool canReserve(qint64 size, qint64 limit, QString& error);
     bool recoverStaging();
     bool forgetStaging(const QString& path);
     bool record(const QString& scopeKey, const QString& fileId, const QString& name,

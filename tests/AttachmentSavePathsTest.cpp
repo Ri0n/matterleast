@@ -180,6 +180,42 @@ private slots:
         QVERIFY(QFileInfo::exists(unrelated));
     }
 
+    void providerReferencesAreScopedAndCountedWithoutFakePaths()
+    {
+        QTemporaryDir root;
+        const QString database = root.filePath(QStringLiteral("index.sqlite3"));
+        const QString scope = QStringLiteral("synthetic-scope");
+        const QString fileId = QStringLiteral("file-a");
+        const QString folder = QStringLiteral("content://example.invalid/tree/a");
+        const QString uri = QStringLiteral("content://example.invalid/tree/a/document/a");
+        const QByteArray hash = QCryptographicHash::hash("test", QCryptographicHash::Sha256);
+        QString error;
+        {
+            AttachmentDownloadIndex index(database);
+            auto reservation = index.reserveProvider(scope, fileId, folder, 4, 6, error);
+            QVERIFY2(reservation, qPrintable(error));
+            QVERIFY(!index.reserveProvider(scope, fileId, folder, 4, 8, error));
+            QVERIFY(!index.reserve(root.filePath("downloads"), QStringLiteral("file.txt"), 3, 6, error));
+            QVERIFY(!index.recordProvider(reservation, scope, QStringLiteral("other"), folder, {uri, hash, 4}));
+            QVERIFY(index.recordProvider(reservation, scope, fileId, folder, {uri, hash, 4}));
+            reservation.reset();
+            QCOMPARE(index.managedBytes(), qint64(4));
+            QVERIFY(index.managedPaths().isEmpty());
+            QVERIFY(index.lookup(scope, fileId, 4).isEmpty());
+        }
+        {
+            AttachmentDownloadIndex index(database);
+            const auto documents = index.providerDocuments(scope, fileId, folder, 4);
+            QCOMPARE(documents.size(), 1);
+            QCOMPARE(documents.first().uri, uri);
+            QCOMPARE(documents.first().digest, hash);
+            QVERIFY(index.providerDocuments(QStringLiteral("other-scope"), fileId, folder, 4).isEmpty());
+            QVERIFY(index.providerDocuments(scope, fileId, folder + QStringLiteral("b"), 4).isEmpty());
+            QVERIFY(index.providerDocuments(scope, fileId, folder, 5).isEmpty());
+            QVERIFY(!index.reserveProvider(scope, QStringLiteral("file-b"), folder, 3, 6, error));
+        }
+    }
+
     void duplicateNamesNeverOverwrite()
     {
         QTemporaryDir temp;
