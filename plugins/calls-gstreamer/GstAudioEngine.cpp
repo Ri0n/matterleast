@@ -1,5 +1,6 @@
 #include "GstAudioEngine.h"
 #include "sources/calls/CallsMediaMap.h"
+#include "screencapturedevice_p.h"
 
 #include <atomic>
 #include <cmath>
@@ -206,7 +207,8 @@ struct GstAudioEngine::Impl
          CameraHandler onCamera,
          VideoFrameHandler onVideoFrame,
          MediaMapHandler onMediaMap,
-         VideoStreamHandler onVideoStream, bool enableVideo, bool receiveScreen)
+         VideoStreamHandler onVideoStream, bool enableVideo, bool receiveScreen,
+         ScreenHandler onScreen)
         : receiver_(receiver)
         , onDescription_(std::move(onDescription))
         , onCandidate_(std::move(onCandidate))
@@ -219,6 +221,7 @@ struct GstAudioEngine::Impl
         , onVideoStream_(std::move(onVideoStream))
         , enableVideo_(enableVideo)
         , receiveScreen_(receiveScreen)
+        , onScreen_(std::move(onScreen))
         , iceServers_(std::move(iceServers))
     {
         context_ = g_main_context_new();
@@ -253,7 +256,7 @@ struct GstAudioEngine::Impl
         // RTCD v1.2.6 compares MimeType against audio/opus case-sensitively.
         // GStreamer 1.24 emits OPUS. Normalize only on the signaling boundary;
         // keep GStreamer's local SDP/caps uppercase to avoid negotiation bugs.
-        if (enableVideo_ && type == QLatin1String("offer")) {
+        if (enableVideo_ && !cameraStreamAnnounced_ && type == QLatin1String("offer")) {
             // RTCD accepts an incoming camera stream only when this value
             // matches the RTP stream-id announced with video_on.
             bool inVideo = false;
@@ -273,6 +276,7 @@ struct GstAudioEngine::Impl
                         }
                     }
                     if (!msid.isEmpty() && msid != QLatin1String("-")) {
+                        cameraStreamAnnounced_ = true;
                         notifyVideoStreamId(msid);
                         break;
                     }
@@ -328,6 +332,14 @@ struct GstAudioEngine::Impl
         if (!receiver_ || !onVideoStream_) return;
         QMetaObject::invokeMethod(receiver_, [cb = onVideoStream_, id] {
             if (cb) cb(id);
+        }, Qt::QueuedConnection);
+    }
+
+    void notifyScreen(quint64 request, const QString& stream, const QString& error = {})
+    {
+        if (!receiver_ || !onScreen_) return;
+        QMetaObject::invokeMethod(receiver_, [cb = onScreen_, request, stream, error] {
+            cb(request, stream, error);
         }, Qt::QueuedConnection);
     }
 
@@ -388,6 +400,7 @@ struct GstAudioEngine::Impl
         if (!running_.exchange(false)) return;
         enqueue([this] {
             if (pipeline_) {
+                stopScreenBranch();
                 gst_element_set_state(pipeline_, GST_STATE_NULL);
                 gst_object_unref(pipeline_);
                 pipeline_ = nullptr;
@@ -434,7 +447,8 @@ struct GstAudioEngine::Impl
             // then recover on the media worker, never in this callback.
             GstObject* object = GST_MESSAGE_SRC(message)
                 ? GST_OBJECT(gst_object_ref(GST_MESSAGE_SRC(message))) : nullptr;
-            while (object && !g_object_get_data(G_OBJECT(object), "calls-live-camera")) {
+            while (object && !g_object_get_data(G_OBJECT(object), "calls-live-camera")
+                   && !g_object_get_data(G_OBJECT(object), "calls-live-screen")) {
                 GstObject* parent = gst_object_get_parent(object);
                 gst_object_unref(object);
                 object = parent;
@@ -447,6 +461,8 @@ struct GstAudioEngine::Impl
                 self->post([self, camera, reason] {
                     if (GST_OBJECT(self->cameraSource_) == camera.get())
                         self->recoverCamera(reason);
+                    else if (GST_OBJECT(self->screenBin_) == camera.get())
+                        self->failScreen(reason);
                 });
             } else {
                 self->notifyError(reason);
@@ -1055,6 +1071,19 @@ struct GstAudioEngine::Impl
             g_free(text);
             self->localDescriptionType_ = owned->type == GST_WEBRTC_SDP_TYPE_OFFER
                 ? QStringLiteral("offer") : QStringLiteral("answer");
+            if (owned->type == GST_WEBRTC_SDP_TYPE_OFFER && self->screenOfferRequest_) {
+                int mline = -1;
+                for (const auto& raw : self->localDescriptionSdp_.split(QLatin1Char('\n'))) {
+                    const auto line = raw.trimmed();
+                    if (line.startsWith(QLatin1String("m="))) ++mline;
+                    const int marker = line.indexOf(QLatin1String("msid:"));
+                    if (marker >= 0 && line.mid(marker + 5).section(QLatin1Char(' '), 0, 0)
+                            == self->screenOfferStream_) {
+                        self->screenOfferMline_ = mline;
+                        break;
+                    }
+                }
+            }
             GstPromise* pending = gst_promise_new_with_change_func(
                 onLocalApplied, self, nullptr);
             g_signal_emit_by_name(self->webrtc_, "set-local-description",
@@ -1064,12 +1093,20 @@ struct GstAudioEngine::Impl
 
     void makeOffer()
     {
-        // All local send transceivers and the data channel are created before
-        // the initial offer. Camera/mic changes only gate or replace sources.
-        // Subsequent track offers belong to RTCD; answering one must never
-        // trigger another local offer via on-negotiation-needed.
-        if (!webrtc_ || initialOfferStarted_ || (enableVideo_ && !videoPrimed_)) return;
-        initialOfferStarted_ = true;
+        // Camera/mic changes still never initiate renegotiation. Only a fresh
+        // screen sender is an explicit local offer after the initial one.
+        if (!webrtc_ || creatingDescription_ || applyingRemote_ || localOfferPending_
+            || !pendingDescriptions_.isEmpty()) return;
+        if (!initialOfferStarted_) {
+            if (enableVideo_ && !videoPrimed_) return;
+            initialOfferStarted_ = true;
+        } else {
+            if (!screenOfferRequested_ || !screenBin_ || !remoteReady_) return;
+            screenOfferRequested_ = false;
+            screenOfferRequest_ = screenRequest_;
+            screenOfferStream_ = screenStreamId_;
+            screenOfferMline_ = -1;
+        }
         creatingDescription_ = true;
         GstPromise* promise = gst_promise_new_with_change_func(
             onCreatedDescription, this, nullptr);
@@ -1102,6 +1139,15 @@ struct GstAudioEngine::Impl
                 self->makeAnswer();
             } else {
                 self->localOfferPending_ = false;
+                const auto request = std::exchange(self->screenOfferRequest_, quint64(0));
+                if (request && self->screenBin_ && request == self->screenRequest_) {
+                    if (self->screenAnswerAccepted_)
+                        self->notifyScreen(request, self->screenStreamId_);
+                    else
+                        self->failScreen(QStringLiteral("The SFU rejected the screen video track"));
+                }
+                self->screenOfferStream_.clear();
+                self->screenOfferMline_ = -1;
                 self->processRemoteDescriptions();
             }
         });
@@ -1124,8 +1170,11 @@ struct GstAudioEngine::Impl
 
     void processRemoteDescriptions()
     {
-        if (!webrtc_ || creatingDescription_ || applyingRemote_ || pendingDescriptions_.isEmpty())
+        if (!webrtc_ || creatingDescription_ || applyingRemote_) return;
+        if (pendingDescriptions_.isEmpty()) {
+            if (screenOfferRequested_) makeOffer();
             return;
+        }
         // An answer to the initial local offer must be applied before any
         // server-initiated offers, even if their messages arrive together.
         int index = 0;
@@ -1154,6 +1203,13 @@ struct GstAudioEngine::Impl
             notifyError(QStringLiteral("Invalid remote SDP"));
             gst_sdp_message_free(sdp);
             return;
+        }
+        if (!offer && screenOfferRequest_) {
+            const auto* media = screenOfferMline_ >= 0
+                ? gst_sdp_message_get_media(sdp, guint(screenOfferMline_)) : nullptr;
+            screenAnswerAccepted_ = media && gst_sdp_media_get_port(media) != 0
+                && !gst_sdp_media_get_attribute_val(media, "inactive")
+                && !gst_sdp_media_get_attribute_val(media, "sendonly");
         }
         GstWebRTCSessionDescription* remote = gst_webrtc_session_description_new(
             offer ? GST_WEBRTC_SDP_TYPE_OFFER : GST_WEBRTC_SDP_TYPE_ANSWER, sdp);
@@ -1503,6 +1559,158 @@ struct GstAudioEngine::Impl
         }
     }
 
+    // A different SSRC/MSID is required for each screen share. RTCD clears
+    // the forwarded track map on screen_off; reopening the old RTP gate
+    // would not reliably create a new OnTrack on the SFU.
+    struct ScreenProbe {
+        Impl* owner;
+        quint64 request;
+        std::atomic<bool> primed {false};
+    };
+
+    static GstPadProbeReturn onScreenRtp(GstPad*, GstPadProbeInfo* info, gpointer data)
+    {
+        auto* probe = static_cast<ScreenProbe*>(data);
+        auto* self = probe->owner;
+        const auto request = probe->request;
+        if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM) {
+            if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(info)) == GST_EVENT_EOS) {
+                self->post([self, request] {
+                    if (self->screenRequest_ == request && self->screenBin_)
+                        self->failScreen(QStringLiteral("Screen capture ended"));
+                });
+                return GST_PAD_PROBE_DROP;
+            }
+            return GST_PAD_PROBE_OK;
+        }
+        if (!probe->primed.exchange(true)) {
+            self->post([self, request] {
+                if (self->screenRequest_ != request || !self->screenBin_) return;
+                self->screenOfferRequested_ = true;
+                self->makeOffer();
+            });
+        }
+        return self->screenPublishing_.load() ? GST_PAD_PROBE_OK : GST_PAD_PROBE_DROP;
+    }
+
+    void startScreenBranch(const QString& id, quint64 request)
+    {
+        stopScreenBranch();
+        screenRequest_ = request;
+        if (!pipeline_ || !webrtc_ || !receiveScreen_) {
+            notifyScreen(request, {}, QStringLiteral("Screen sharing is unavailable"));
+            return;
+        }
+        GstElement* source = PsiMedia::makeScreenCaptureElement(id);
+        // Synthetic source is restricted to the existing media test mode.
+        if (!source && id == QLatin1String("test-screen")
+            && qEnvironmentVariableIntValue("MATTERLEAST_CALLS_TEST_FAKE_AUDIO") == 1)
+            source = gst_parse_launch("videotestsrc is-live=true pattern=ball", nullptr);
+        if (!source) {
+            notifyScreen(request, {}, QStringLiteral("Screen capture permission or source is unavailable"));
+            return;
+        }
+        const guint ssrc = qMax(1u, QRandomGenerator::global()->generate());
+        const QByteArray graph = QStringLiteral(
+            "queue max-size-buffers=2 max-size-bytes=0 max-size-time=0 leaky=downstream ! "
+            "videoconvert ! videorate ! videoscale add-borders=true ! "
+            "video/x-raw,width=1280,height=720,framerate=15/1,pixel-aspect-ratio=1/1 ! "
+            "vp8enc deadline=1 target-bitrate=1800000 keyframe-max-dist=30 ! "
+            "rtpvp8pay pt=96 ssrc=%1 ! "
+            "application/x-rtp,media=video,encoding-name=VP8,clock-rate=90000,payload=96,ssrc=(uint)%1")
+            .arg(ssrc).toUtf8();
+        GError* error = nullptr;
+        GstElement* processing = gst_parse_bin_from_description(graph.constData(), TRUE, &error);
+        if (!processing || error) {
+            const auto reason = gstError(error);
+            if (error) g_error_free(error);
+            if (processing) gst_object_unref(processing);
+            gst_object_unref(source);
+            notifyScreen(request, {}, reason);
+            return;
+        }
+        GstElement* bin = gst_bin_new(nullptr);
+        g_object_set_data(G_OBJECT(bin), "calls-live-screen", GINT_TO_POINTER(1));
+        gst_bin_add_many(GST_BIN(bin), source, processing, nullptr);
+        GstPad* output = gst_element_get_static_pad(processing, "src");
+        GstPad* ghost = output ? gst_ghost_pad_new("src", output) : nullptr;
+        if (output) gst_object_unref(output);
+        const bool linked = gst_element_link(source, processing)
+            && ghost && gst_element_add_pad(bin, ghost);
+        if (!linked) {
+            if (ghost && !GST_OBJECT_PARENT(ghost)) gst_object_unref(ghost);
+            gst_object_unref(bin);
+            notifyScreen(request, {}, QStringLiteral("Could not link the screen capture graph"));
+            return;
+        }
+        if (!gst_bin_add(GST_BIN(pipeline_), bin)) {
+            gst_object_unref(bin);
+            notifyScreen(request, {}, QStringLiteral("Could not add the screen capture graph"));
+            return;
+        }
+        screenBin_ = bin;
+        screenPad_ = gst_element_request_pad_simple(webrtc_, "sink_%u");
+        GstPad* src = gst_element_get_static_pad(bin, "src");
+        if (!screenPad_ || !src || gst_pad_link(src, screenPad_) != GST_PAD_LINK_OK) {
+            if (src) gst_object_unref(src);
+            failScreen(QStringLiteral("Could not attach the screen RTP sender"));
+            return;
+        }
+        screenStreamId_ = QStringLiteral("matterleast-screen-")
+            + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        g_object_set(screenPad_, "msid", screenStreamId_.toUtf8().constData(), nullptr);
+        GstWebRTCRTPTransceiver* transceiver = nullptr;
+        g_object_get(screenPad_, "transceiver", &transceiver, nullptr);
+        if (transceiver) {
+            g_object_set(transceiver, "direction", GST_WEBRTC_RTP_TRANSCEIVER_DIRECTION_SENDONLY, nullptr);
+            gst_object_unref(transceiver);
+        }
+        gst_pad_add_probe(src, GstPadProbeType(GST_PAD_PROBE_TYPE_BUFFER
+            | GST_PAD_PROBE_TYPE_BUFFER_LIST | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM),
+            onScreenRtp, new ScreenProbe{this, request},
+            [](gpointer data) { delete static_cast<ScreenProbe*>(data); });
+        gst_object_unref(src);
+        if (!gst_element_sync_state_with_parent(bin))
+            failScreen(QStringLiteral("Could not start the selected screen capture"));
+    }
+
+    void stopScreenBranch()
+    {
+        screenPublishing_ = false;
+        screenOfferRequested_ = false;
+        screenStreamId_.clear();
+        if (screenBin_) {
+            gst_element_set_state(screenBin_, GST_STATE_NULL);
+            if (screenPad_) {
+                auto* src = gst_element_get_static_pad(screenBin_, "src");
+                if (src) {
+                    gst_pad_unlink(src, screenPad_);
+                    gst_object_unref(src);
+                }
+            }
+            gst_bin_remove(GST_BIN(pipeline_), screenBin_);
+            screenBin_ = nullptr;
+        }
+        if (screenPad_) {
+            GstWebRTCRTPTransceiver* transceiver = nullptr;
+            g_object_get(screenPad_, "transceiver", &transceiver, nullptr);
+            if (transceiver) {
+                g_object_set(transceiver, "direction", GST_WEBRTC_RTP_TRANSCEIVER_DIRECTION_INACTIVE, nullptr);
+                gst_object_unref(transceiver);
+            }
+            gst_element_release_request_pad(webrtc_, screenPad_);
+            gst_object_unref(screenPad_);
+            screenPad_ = nullptr;
+        }
+    }
+
+    void failScreen(const QString& reason)
+    {
+        const auto request = screenRequest_;
+        stopScreenBranch();
+        notifyScreen(request, {}, reason);
+    }
+
     void setMuted(bool muted)
     {
         // Stop outgoing Opus RTP instead of transmitting encoded silence.
@@ -1523,7 +1731,19 @@ struct GstAudioEngine::Impl
     VideoStreamHandler onVideoStream_;
     bool enableVideo_ = false;
     const bool receiveScreen_;
+    ScreenHandler onScreen_;
     QStringList iceServers_;
+    bool cameraStreamAnnounced_ = false;
+    GstElement* screenBin_ = nullptr;
+    GstPad* screenPad_ = nullptr;
+    std::atomic<bool> screenPublishing_ {false};
+    quint64 screenRequest_ = 0;
+    bool screenOfferRequested_ = false;
+    quint64 screenOfferRequest_ = 0;
+    QString screenStreamId_;
+    QString screenOfferStream_;
+    int screenOfferMline_ = -1;
+    bool screenAnswerAccepted_ = false;
     QHash<QString, GstDevice*> deviceCache_;
     QString selectedAudioId_;
     QString selectedVideoId_;
@@ -1566,13 +1786,15 @@ GstAudioEngine::GstAudioEngine(
     ConnectedHandler onConnected, QStringList iceServers,
     DevicesHandler onDevices, CameraHandler onCamera,
     VideoFrameHandler onVideoFrame, MediaMapHandler onMediaMap,
-    VideoStreamHandler onVideoStream, bool enableVideo, bool receiveScreen)
+    VideoStreamHandler onVideoStream, bool enableVideo, bool receiveScreen,
+    ScreenHandler onScreen)
     : d_(std::make_unique<Impl>(receiver, std::move(onDescription),
                                std::move(onCandidate), std::move(onError),
                                std::move(onConnected), std::move(iceServers),
                                std::move(onDevices), std::move(onCamera),
                                std::move(onVideoFrame), std::move(onMediaMap),
-                               std::move(onVideoStream), enableVideo, receiveScreen))
+                               std::move(onVideoStream), enableVideo, receiveScreen,
+                               std::move(onScreen)))
 {
 }
 
@@ -1689,6 +1911,30 @@ void GstAudioEngine::setCameraEnabled(bool enabled)
 void GstAudioEngine::setCameraPublishing(bool enabled)
 {
     d_->post([self = d_.get(), enabled] { self->setCameraPublishing(enabled); });
+}
+
+bool GstAudioEngine::screenSharingSupported() const
+{
+    return d_->receiveScreen_ && checkVideoRuntime().isEmpty();
+}
+
+void GstAudioEngine::prepareScreen(const QString& sourceId, quint64 request)
+{
+    d_->post([self = d_.get(), sourceId, request] { self->startScreenBranch(sourceId, request); });
+}
+
+void GstAudioEngine::setScreenPublishing(bool enabled)
+{
+    if (!enabled) d_->screenPublishing_ = false;
+    d_->post([self = d_.get(), enabled] {
+        self->screenPublishing_ = enabled && self->screenBin_;
+    });
+}
+
+void GstAudioEngine::stopScreen()
+{
+    d_->screenPublishing_ = false;
+    d_->post([self = d_.get()] { self->stopScreenBranch(); });
 }
 
 void GstAudioEngine::setMicrophoneMuted(bool muted)

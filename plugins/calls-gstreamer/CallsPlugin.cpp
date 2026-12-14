@@ -75,7 +75,8 @@ CallsMediaFactory gstFactory()
                 std::move(cb.devices), std::move(cb.camera), std::move(cb.videoFrame),
                 std::move(cb.mediaMap), std::move(cb.videoStream), video,
                 config.value(QStringLiteral("AllowScreenSharing")).toBool(true)
-                    && GstAudioEngine::checkScreenReceiveRuntime().isEmpty());
+                    && GstAudioEngine::checkScreenReceiveRuntime().isEmpty(),
+                std::move(cb.screen));
         }
     };
 }

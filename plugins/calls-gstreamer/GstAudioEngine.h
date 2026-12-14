@@ -28,7 +28,8 @@ public:
                    VideoFrameHandler onVideoFrame = {},
                    MediaMapHandler onMediaMap = {},
                    VideoStreamHandler onVideoStream = {},
-                   bool enableVideo = false, bool receiveScreen = false);
+                   bool enableVideo = false, bool receiveScreen = false,
+                   ScreenHandler onScreen = {});
     ~GstAudioEngine() override;
     GstAudioEngine(const GstAudioEngine&) = delete;
     GstAudioEngine& operator=(const GstAudioEngine&) = delete;
@@ -45,6 +46,10 @@ public:
     void setVideoInputDevice(const QString& id) override;
     void setCameraEnabled(bool enabled) override;
     void setCameraPublishing(bool enabled) override;
+    bool screenSharingSupported() const override;
+    void prepareScreen(const QString& sourceId, quint64 request) override;
+    void setScreenPublishing(bool enabled) override;
+    void stopScreen() override;
     void stop();
 
 private:
