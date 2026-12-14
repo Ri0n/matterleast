@@ -228,6 +228,9 @@ exclusive in the existing avatar gutter, aligned to the first text line.
 A full header retains the read check beside its time. The clock's tooltip
 preserves read information when it replaces the check. The source and
 receipt protocol are unchanged; Bubble retains its existing rendering.
+The existing grouping test exercises the read transition with the synthetic
+Mattermost receipt event, the same gutter's hover clock, reconnect invalidation,
+and pending/failed/theme transitions without changing row height.
 
 ### Encoded bare URL compatibility (Qt 6.11 / Fedora 44)
 

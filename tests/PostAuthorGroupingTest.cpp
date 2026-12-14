@@ -35,6 +35,8 @@
 #include "backend/types/BackendPoll.h"
 #include "chat-area/PostListWidget.h"
 #include "AccountTestSession.h"
+#include "FakeMattermostServer.h"
+#include "backend/ReadReceiptService.h"
 
 using namespace Mattermost;
 
@@ -743,7 +745,8 @@ private slots:
         auto* deliveredBody = delivered.findChild<QWidget*>(QStringLiteral("postBody"));
         auto* pendingHeader = pending.findChild<QHBoxLayout*>(QStringLiteral("horizontalLayout"));
         auto* deliveredHeader = delivered.findChild<QHBoxLayout*>(QStringLiteral("horizontalLayout"));
-        QVERIFY(spinner && receipt && pendingBody && deliveredBody && pendingHeader && deliveredHeader);
+        auto* pendingContent = pending.findChild<MessageContentWidget*>();
+        QVERIFY(spinner && receipt && pendingBody && deliveredBody && pendingHeader && deliveredHeader && pendingContent);
         const auto verifyBubbleSlot = [&] {
             QCOMPARE(spinner->parentWidget(), pendingBody);
             QCOMPARE(pendingHeader->indexOf(spinner), -1);
@@ -758,11 +761,11 @@ private slots:
         verifyBubbleSlot();
         option->setValue(QStringLiteral("modern"));
         QVERIFY(spinner->isHidden());
-        QVERIFY(pending.messageContent->graphicsEffect());
+        QVERIFY(pendingContent->graphicsEffect());
         pending.setAuthorRunContinuation(true);
         QCOMPARE(pendingHeader->indexOf(spinner), -1);
         option->setValue(QStringLiteral("bubble"));
-        QVERIFY(!pending.messageContent->graphicsEffect());
+        QVERIFY(!pendingContent->graphicsEffect());
         verifyBubbleSlot();
         pending.setPendingDeliveryPresentation(QStringLiteral("Failed"), true, {}, {});
         QVERIFY(spinner->isHidden());
@@ -770,6 +773,112 @@ private slots:
                  deliveredBody->layout()->contentsMargins());
         pending.setPendingDeliveryPresentation(QStringLiteral("Sending"), false, {}, {});
         QVERIFY(!spinner->isHidden());
+    }
+
+    void modernReadReceiptAndHoverClockShareGutter()
+    {
+        auto* theme = MLOptions::instance()->optionObject<QString>(
+            CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
+        auto* font = MLOptions::instance()->optionObject<QString>(CHAT_FONT, QApplication::font().toString());
+        const auto savedTheme = theme->value();
+        const auto savedFont = font->value();
+        const auto restore = qScopeGuard([&] {
+            theme->setValue(savedTheme);
+            font->setValue(savedFont);
+        });
+        theme->setValue(QStringLiteral("modern"));
+        QFont compact = QApplication::font();
+        compact.setPixelSize(12);
+        font->setValue(compact.toString());
+        const QString me(26, QLatin1Char('a')), peer(26, QLatin1Char('b'));
+        const QString channelId(26, QLatin1Char('c'));
+        Test::FakeMattermostServer server(me.toUtf8());
+        server.receiptFixture = true;
+        server.receiptPeer = peer;
+        server.receiptViewedAt = 1000;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("receipt-widget-fixture"));
+        auto& [manager, account, session, backend] = fixture;
+        bool ready = false;
+        backend.login(Test::credentials(server, QStringLiteral("receipt-token")),
+            [&](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser(QJsonObject{{"id", peer}, {"username", "peer"}}));
+        auto* channel = storage.addDirectChannel(QJsonObject{
+            {"id", channelId}, {"type", "D"}, {"name", me + "__" + peer}});
+        QVERIFY(channel);
+        auto owner = std::make_shared<BackendPost>(makePost(storage,
+            QString(26, QLatin1Char('d')), me, 2000));
+        PostWidget row(account, *owner, nullptr, nullptr);
+        row.setAuthorRunContinuation(true);
+        row.resize(560, 150);
+        row.show();
+        QApplication::processEvents();
+        row.setHovered(false, true);
+        auto* clock = row.findChild<QLabel*>(QStringLiteral("continuationTime"));
+        auto* avatar = row.findChild<QWidget*>(QStringLiteral("authorAvatar"));
+        auto* header = row.findChild<QHBoxLayout*>(QStringLiteral("horizontalLayout"));
+        auto* body = row.findChild<QWidget*>(QStringLiteral("postBody"));
+        QVERIFY(clock && avatar && header && body);
+        QVERIFY(clock->isHidden());
+        QCOMPARE(backend.readReceipts().status(*owner), 1);
+        QVERIFY(!row.findChild<QLabel*>(QStringLiteral("postReceiptIndicator")));
+        const QSize sizeBefore = row.sizeHint();
+
+        emit backend.serverCustomEvent("custom_io.github.686f6c61.read-receipts_read",
+            QJsonObject{{"channel_id", channelId}, {"reader_id", peer}, {"last_viewed_at", 3000}},
+            QJsonObject{{"user_id", me}});
+        QCOMPARE(backend.readReceipts().status(*owner), 2);
+        row.setHovered(false, true);
+        auto* receipt = row.findChild<QLabel*>(QStringLiteral("postReceiptIndicator"));
+        QVERIFY(receipt && !receipt->isHidden());
+        QCOMPARE(receipt->property("receiptState").toInt(), 2);
+        QCOMPARE(receipt->parentWidget(), &row);
+        QCOMPARE(header->indexOf(receipt), -1);
+        QVERIFY(receipt->height() <= 9);
+        QVERIFY(receipt->width() <= 15);
+        QVERIFY(!receipt->toolTip().isEmpty());
+        QCOMPARE(row.sizeHint(), sizeBefore);
+        const int avatarLeft = avatar->mapTo(&row, QPoint()).x();
+        QVERIFY(receipt->x() >= avatarLeft);
+        QVERIFY(receipt->geometry().right() < avatarLeft + avatar->width());
+        const int bodyTop = body->mapTo(&row, QPoint()).y();
+        const int center = receipt->geometry().center().y();
+        QVERIFY(center >= bodyTop && center < bodyTop + QFontMetrics(compact, &row).height());
+
+        row.setHovered(true, true);
+        QVERIFY(!clock->isHidden());
+        QVERIFY(receipt->isHidden());
+        QCOMPARE(clock->width(), avatar->width());
+        QCOMPARE(clock->toolTip(), receipt->toolTip());
+        QCOMPARE(row.sizeHint(), sizeBefore);
+        row.setHovered(false, true);
+        QVERIFY(clock->isHidden());
+        QVERIFY(!receipt->isHidden());
+
+        row.setAuthorRunContinuation(false);
+        QCOMPARE(receipt->parentWidget(), body);
+        QVERIFY(header->indexOf(receipt) >= 0);
+        row.setHovered(true, true);
+        QVERIFY(!receipt->isHidden());
+        QVERIFY(clock->isHidden());
+        theme->setValue(QStringLiteral("bubble"));
+        QVERIFY(!receipt->isHidden());
+        QCOMPARE(header->indexOf(receipt), -1);
+        QCOMPARE(receipt->parentWidget(), body);
+        theme->setValue(QStringLiteral("modern"));
+        QVERIFY(header->indexOf(receipt) >= 0);
+
+        row.setAuthorRunContinuation(true);
+        row.setHovered(true, true);
+        QVERIFY(receipt->isHidden() && !clock->isHidden());
+        // A receipt invalidated by reconnect must not be resurrected when
+        // the pointer leaves the timestamp overlay.
+        emit backend.onRealtimeRecovered();
+        QCOMPARE(backend.readReceipts().status(*owner), 1);
+        row.setHovered(false, true);
+        QVERIFY(receipt->isHidden() && clock->isHidden());
     }
 
     void modernPendingDimmingDoesNotChangeRowHeight()
@@ -790,14 +899,16 @@ private slots:
         PostWidget delivered(account, *postOwner, nullptr, nullptr);
         auto* indicator = pending.findChild<QWidget*>(QStringLiteral("pendingDeliveryIndicator"));
         auto* header = pending.findChild<QHBoxLayout*>(QStringLiteral("horizontalLayout"));
-        QVERIFY(indicator && header);
+        auto* pendingContent = pending.findChild<MessageContentWidget*>();
+        auto* deliveredContent = delivered.findChild<MessageContentWidget*>();
+        QVERIFY(indicator && header && pendingContent && deliveredContent);
         QVERIFY(indicator->isHidden());
         QCOMPARE(header->indexOf(indicator), -1);
         const auto verifyDimmed = [&] {
-            auto* effect = qobject_cast<QGraphicsOpacityEffect*>(pending.messageContent->graphicsEffect());
+            auto* effect = qobject_cast<QGraphicsOpacityEffect*>(pendingContent->graphicsEffect());
             QVERIFY(effect);
             QCOMPARE(effect->opacity(), 0.5);
-            QVERIFY(!delivered.messageContent->graphicsEffect());
+            QVERIFY(!deliveredContent->graphicsEffect());
             QVERIFY(indicator->isHidden());
         };
         verifyDimmed();
@@ -816,7 +927,7 @@ private slots:
         verifyDimmed();
 
         pending.setPendingDeliveryPresentation(QStringLiteral("Failed"), true, {}, {});
-        QVERIFY(!pending.messageContent->graphicsEffect());
+        QVERIFY(!pendingContent->graphicsEffect());
         QVERIFY(indicator->isHidden());
         bool foundFailure = false;
         for (auto* label : pending.findChildren<QLabel*>())

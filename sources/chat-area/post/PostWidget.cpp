@@ -832,6 +832,7 @@ void PostWidget::changeEvent(QEvent* event)
     if (event && event->type() == QEvent::LayoutDirectionChange) {
         // QHBoxLayout mirrors the logical order automatically; repaint the
         // physical avatar-side corner after a direction change.
+        updateContinuationChrome(hoverActionsWanted_);
         update();
         return;
     }
@@ -1765,6 +1766,8 @@ void PostWidget::updateContinuationChrome(bool showTime)
     const int lineHeight = QFontMetrics(chatFont_, this).height();
     const int clockHeight = QFontMetrics(continuationTime_->font(), this).height();
     continuationTime_->setFixedSize(gutter, clockHeight);
+    continuationTime_->setAlignment((layoutDirection() == Qt::RightToLeft
+        ? Qt::AlignLeft : Qt::AlignRight) | Qt::AlignVCenter);
     continuationTime_->move(left, top + qMax(0, (lineHeight - clockHeight) / 2));
     const bool fits = QFontMetrics(continuationTime_->font())
         .horizontalAdvance(continuationTime_->text()) <= gutter;
