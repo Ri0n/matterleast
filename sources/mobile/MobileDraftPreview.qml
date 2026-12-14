@@ -27,6 +27,10 @@ MobileScrollView {
         target: MobileTheme
         function onChatFontChanged() { preview.schedule() }
     }
+    Connections {
+        target: preview.controller
+        function onEmojisChanged() { preview.schedule() }
+    }
     onDraftChanged: {
         // An ordinal can be reused after removal. Immediately discard stale
         // image delegates when the file list changes, not on timer expiry.
@@ -49,7 +53,8 @@ MobileScrollView {
             preview.paths = preview.draft.attachments || []
             preview.projectedContext = preview.context
             preview.projection = MobileMarkdown.projectDraft(preview.sourceText,
-                preview.draft.inlineImages || [], plain.font, MobileTheme.primaryText, MobileTheme.senderText)
+                preview.draft.inlineImages || [], plain.font, MobileTheme.primaryText, MobileTheme.senderText,
+                preview.controller.markdownEmojiRegistry)
         }
     }
     Column {

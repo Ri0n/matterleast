@@ -3,6 +3,7 @@
 #include <QColor>
 #include <QString>
 #include <QtGlobal>
+#include <QTextFormat>
 
 class QTextDocument;
 
@@ -10,6 +11,10 @@ namespace Mattermost {
 
 class EmojiRegistry;
 namespace MessageFormatter {
+
+// Only shortcode replacement sets this property; Markdown image URLs cannot
+// acquire it. Quick uses it to distinguish trusted emoji from attachments.
+constexpr int RegistryEmojiSourceProperty = QTextFormat::UserProperty + 1;
 
 QString formatMessageText(const QString& text, EmojiRegistry* registry = nullptr);
 // Restore URL tooltips after Qt's QTextDocument -> HTML serialization.

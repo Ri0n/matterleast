@@ -3773,6 +3773,13 @@ int MobileController::defaultEmojiGender() const
         EMOJI_DEFAULT_GENDER_DEFAULT), int(EmojiGender::COUNT) - 1);
 }
 
+QObject* MobileController::markdownEmojiRegistry() const
+{
+    // Property access (not a returned invokable QObject) keeps ownership
+    // with C++. The registry is retained by the selected Account.
+    return _account ? &_account->emojiRegistry() : nullptr;
+}
+
 QVariantMap MobileController::emojiPresentation(const QString& name, quint64 revision)
 {
     return accountEmojiPresentation(accountId(), name, revision);

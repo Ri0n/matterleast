@@ -383,7 +383,7 @@ Maintainer considers the Android frontend ready for master integration after #49
 - [x] Replace tap-to-start voice recording with press/release and upward lock gesture; retain common VoiceRecordingPolicy, recorder and upload path. Releasing during asynchronous permission acquisition cancels that request. Device verification pending.
 - [ ] Reproduce quote action/compose/send/display against desktop shared ComposerDraftSession and QuotedReplyFormat; distinguish Markdown blockquotes from message replies.
 - [ ] Reuse desktop semantic highlighting for tags, mentions, channel/account references, preserving code spans and links.
-- [ ] Supply the correct account EmojiRegistry to shared MessageFormatter and allow only trusted registry emoji image sources alongside authorized attachment projections. Preserve multi-account and offline behavior; do not enable arbitrary image URLs.
+- [x] Supply the active account EmojiRegistry to shared MessageFormatter; preserve only registry-generated image objects alongside authorized attachment projections. Reuse the existing emoji change notification for visible Quick messages/draft preview; preserve account/offline scope and do not enable arbitrary image URLs. Quick smoke added; CI and device acceptance pending.
 
 - #499 device feedback: first system-bar and recording gesture changes did not fix the reported behavior. Revised native theme and exclusive touch gesture, in-place recording timer, and recorder diagnostics; leave audio-capture diagnosis open until actual device logs/recording confirm it.
 

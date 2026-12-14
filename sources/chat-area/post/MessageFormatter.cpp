@@ -956,6 +956,8 @@ void replaceEmojisInDocument(QTextDocument& document, EmojiRegistry* registry,
         QTextImageFormat imageFormat;
         if (customEmojiImageFormat(replacement.emoji, imageFormat)) {
             imageFormat.setToolTip(replacement.shortcode);
+            imageFormat.setProperty(RegistryEmojiSourceProperty,
+                EmojiRegistry::presentationImagePath(replacement.emoji));
             cursor.removeSelectedText();
             cursor.insertImage(imageFormat);
         } else {

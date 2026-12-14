@@ -116,6 +116,7 @@ class MobileController final : public QObject
     Q_PROPERTY(QObject* profileModel READ profileModel CONSTANT)
     Q_PROPERTY(QObject* interactiveDialog READ interactiveDialog CONSTANT)
     Q_PROPERTY(quint64 emojiRevision READ emojiRevision NOTIFY emojisChanged)
+    Q_PROPERTY(QObject* markdownEmojiRegistry READ markdownEmojiRegistry NOTIFY emojisChanged)
     Q_PROPERTY(quint64 mentionRevision READ mentionRevision NOTIFY mentionsChanged)
     Q_PROPERTY(QObject* attachmentService READ attachmentService NOTIFY accountChanged)
 public:
@@ -248,6 +249,7 @@ public:
     Q_INVOKABLE QString mentionTeamName(const QString& channel) const;
     Q_INVOKABLE void openMentionLink(const QString& channel, const QString& link);
     quint64 emojiRevision() const { return _emojiRevision; }
+    QObject* markdownEmojiRegistry() const;
     Q_INVOKABLE int defaultEmojiSkinTone() const;
     Q_INVOKABLE int defaultEmojiGender() const;
     Q_INVOKABLE QVariantMap emojiPresentation(const QString& name, quint64 revision);

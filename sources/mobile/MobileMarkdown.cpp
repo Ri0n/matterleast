@@ -11,6 +11,7 @@
 #include <QTextFragment>
 #include <QTextDocumentFragment>
 #include <QHash>
+#include <QFileInfo>
 #include <QSet>
 #include <QUrl>
 #include <QVector>
@@ -29,13 +30,15 @@ QVariantMap projectImages(const QString& message, int mediaCount,
     const std::function<int(const QString&)>& resolve, const QFont& font,
     const QColor& textColor, const QColor& linkColor,
     const QVariantMap* groupMentionIds = nullptr, const QString& teamName = {},
-    bool enlargeEmojiOnly = false)
+    bool enlargeEmojiOnly = false, EmojiRegistry* registry = nullptr)
 {
     QTextDocument document;
     document.setDefaultFont(font);
-    MessageFormatter::buildMarkdownDocument(document, message, nullptr, textColor);
-    if (enlargeEmojiOnly && isEmojiOnlyMessage(message, nullptr))
-        EmojiPresentation::applyUnicode(document, EmojiPresentation::Mode::Jumbo);
+    MessageFormatter::buildMarkdownDocument(document, message, registry, textColor);
+    const auto mode = enlargeEmojiOnly && isEmojiOnlyMessage(message, registry)
+        ? EmojiPresentation::Mode::Jumbo : EmojiPresentation::Mode::Inline;
+    if (mode == EmojiPresentation::Mode::Jumbo)
+        EmojiPresentation::applyUnicode(document, mode);
     if (groupMentionIds) {
         QPalette palette;
         palette.setColor(QPalette::Text, textColor);
@@ -48,9 +51,10 @@ QVariantMap projectImages(const QString& message, int mediaCount,
     }
 
     // Inspect the parsed document, never regex-match Markdown code examples.
-    // All other image sources become alt text; no RichText item sees an img
-    // URL, including URLs which happen to look like local Mattermost files.
-    struct Image { int position; int length; QString label; int mediaIndex; };
+    // Only image objects produced by the registry shortcode replacement may
+    // stay inline. Ordinary Markdown images become authorized attachment
+    // delegates or alt text, even when their URL names an existing emoji file.
+    struct Image { int position; int length; QString label; int mediaIndex; QTextImageFormat emoji; };
     QVector<Image> images;
     for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
         for (auto it = block.begin(); !it.atEnd(); ++it) {
@@ -58,9 +62,29 @@ QVariantMap projectImages(const QString& message, int mediaCount,
             if (!fragment.isValid() || !fragment.charFormat().isImageFormat())
                 continue;
             const auto format = fragment.charFormat().toImageFormat();
+            const auto source = format.stringProperty(MessageFormatter::RegistryEmojiSourceProperty);
+            if (!source.isEmpty()) {
+                auto emoji = format;
+                const bool resource = source.startsWith(QLatin1String(":/"));
+                if ((resource || QFileInfo(source).isAbsolute()) && QFileInfo::exists(source)) {
+                    const QSize size = EmojiPresentation::imageSize(source, font, mode);
+                    const QString scaled = EmojiRaster::smoothedPath(source, size);
+                    const QString path = scaled.isEmpty() ? source : scaled;
+                    const QUrl url = path.startsWith(QLatin1String(":/"))
+                        ? QUrl(QStringLiteral("qrc") + path) : QUrl::fromLocalFile(path);
+                    emoji.setName(url.toString(QUrl::FullyEncoded));
+                    emoji.setWidth(size.width());
+                    emoji.setHeight(size.height());
+                    emoji.setVerticalAlignment(QTextCharFormat::AlignMiddle);
+                } else {
+                    emoji = QTextImageFormat();
+                }
+                images.append({fragment.position(), fragment.length(), format.toolTip(), -1, emoji});
+                continue;
+            }
             const auto alt = format.stringProperty(QTextFormat::ImageAltText);
             images.append({fragment.position(), fragment.length(),
-                           alt.isEmpty() ? QObject::tr("[Image]") : alt, resolve(format.name())});
+                           alt.isEmpty() ? QObject::tr("[Image]") : alt, resolve(format.name()), {}});
         }
     }
     for (auto it = images.crbegin(); it != images.crend(); ++it) {
@@ -69,7 +93,10 @@ QVariantMap projectImages(const QString& message, int mediaCount,
         QTextCursor cursor(&document);
         cursor.setPosition(it->position);
         cursor.setPosition(it->position + it->length, QTextCursor::KeepAnchor);
-        cursor.insertText(it->label, QTextCharFormat());
+        if (!it->emoji.name().isEmpty())
+            cursor.setCharFormat(it->emoji);
+        else
+            cursor.insertText(it->label, QTextCharFormat());
     }
 
     QVector<QPair<int, int>> links;
@@ -83,7 +110,8 @@ QVariantMap projectImages(const QString& message, int mediaCount,
             const auto format = fragment.charFormat();
             if (format.isAnchor())
                 links.append({fragment.position(), fragment.length()});
-            if (format.isImageFormat()) {
+            if (format.isImageFormat()
+                && !format.hasProperty(MessageFormatter::RegistryEmojiSourceProperty)) {
                 const int index = resolve(format.toImageFormat().name());
                 if (index >= 0) {
                     for (int offset = 0; offset < fragment.length(); ++offset)
@@ -110,8 +138,9 @@ QVariantMap projectImages(const QString& message, int mediaCount,
                 {"naturalWidth", document.idealWidth()}};
 
     // Fragment selection across a QTextTable can include more structure
-    // than the requested character range. Remove even authorized image
-    // objects before serializing any fragment, keeping UTF-16 positions.
+    // than the requested character range. Remove attachment image objects
+    // before serializing any fragment, keeping UTF-16 positions. Registry
+    // emoji are already sanitized and remain inline in text fragments.
     for (auto it = inlineImages.crbegin(); it != inlineImages.crend(); ++it) {
         QTextCursor cursor(&document);
         cursor.setPosition(it->first);
@@ -143,16 +172,17 @@ QVariantMap projectImages(const QString& message, int mediaCount,
 
 QString MobileMarkdown::render(const QString& message, const QFont& font,
                                const QColor& textColor, const QColor& linkColor,
-                               const QVariantMap& groupMentionIds) const
+                               const QVariantMap& groupMentionIds, QObject* emojiRegistry) const
 {
     return projectImages(message, 0, [](const QString&) { return -1; },
-        font, textColor, linkColor, &groupMentionIds).value(QStringLiteral("html")).toString();
+        font, textColor, linkColor, &groupMentionIds, {}, false,
+        qobject_cast<EmojiRegistry*>(emojiRegistry)).value(QStringLiteral("html")).toString();
 }
 
 QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& media,
                                     const QFont& font, const QColor& textColor,
                                     const QColor& linkColor, const QVariantMap& groupMentionIds,
-                                    const QString& teamName) const
+                                    const QString& teamName, QObject* emojiRegistry) const
 {
     QHash<QString, int> allowed;
     for (int index = 0; index < media.size(); ++index) {
@@ -163,17 +193,19 @@ QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& 
     }
     return projectImages(message, int(media.size()), [&allowed](const QString& source) {
         return allowed.value(MessageFormatter::attachmentFileIdForImageSource(source), -1);
-    }, font, textColor, linkColor, &groupMentionIds, teamName, true);
+    }, font, textColor, linkColor, &groupMentionIds, teamName, true,
+        qobject_cast<EmojiRegistry*>(emojiRegistry));
 }
 
 QVariantMap MobileMarkdown::projectDraft(const QString& message, const QVariantList& imageFlags,
                                          const QFont& font, const QColor& textColor,
-                                         const QColor& linkColor) const
+                                         const QColor& linkColor, QObject* emojiRegistry) const
 {
     return projectImages(message, int(imageFlags.size()), [&imageFlags](const QString& source) {
         const int index = LocalAttachmentMarkdown::attachmentIndexForUri(source);
         return index >= 0 && index < imageFlags.size() && imageFlags.at(index).toBool() ? index : -1;
-    }, font, textColor, linkColor);
+    }, font, textColor, linkColor, nullptr, {}, false,
+        qobject_cast<EmojiRegistry*>(emojiRegistry));
 }
 
 bool MobileMarkdown::openLink(const QString& link) const
