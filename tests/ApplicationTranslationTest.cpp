@@ -3,24 +3,28 @@
 #include "application/ApplicationTranslations.h"
 #include "options/MLOptions.h"
 #include "Settings.h"
-#include <QTemporaryDir>
-#include <QSettings>
 
 using namespace Mattermost;
 
 class ApplicationTranslationTest final : public QObject
 {
     Q_OBJECT
-private:
-    QTemporaryDir config;
-
 private slots:
     void initTestCase()
     {
-        QVERIFY(config.isValid());
-        QCoreApplication::setOrganizationName(QStringLiteral("MatterLeastTranslationTest"));
-        QSettings::setDefaultFormat(QSettings::IniFormat);
-        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, config.path());
+        // Use the same isolated native settings scope convention as MLOptionsTest.
+        QCoreApplication::setOrganizationName(QStringLiteral("matterleast-tests"));
+        QCoreApplication::setApplicationName(QStringLiteral("application-translation-test"));
+        auto* options = MLOptions::instance();
+        if (options->contains(INTERFACE_LANGUAGE))
+            options->setValue(INTERFACE_LANGUAGE, QString::fromLatin1(INTERFACE_LANGUAGE_DEFAULT));
+    }
+
+    void cleanupTestCase()
+    {
+        auto* options = MLOptions::instance();
+        options->setValue(INTERFACE_LANGUAGE, QString::fromLatin1(INTERFACE_LANGUAGE_DEFAULT));
+        QVERIFY(options->persistenceHealthy());
     }
 
     void loadsCompiledCatalogAndFallsBack()
@@ -93,6 +97,7 @@ private slots:
         const auto choose = [&](const QString& language) {
             options->setValue(key, language);
             QCOMPARE(read(), language);
+            QVERIFY(options->persistenceHealthy());
         };
         QCOMPARE(read(), QStringLiteral("system"));
         choose(QStringLiteral("ru"));
