@@ -12,6 +12,8 @@
 #include "ChatArea.h"
 #include "backend/Account.h"
 #include "QuotedPostPreview.h"
+#include "QuotedReplyFormat.h"
+#include <QTextCursor>
 #include "backend/PostProps.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
@@ -92,6 +94,24 @@ void QuotedReplyController::begin(const BackendPost& post)
         restoreReply(post.id);
     else
         editor->setProperty(PostProps::ReplyToPostId, post.id);
+    editor->setFocus(Qt::OtherFocusReason);
+}
+
+void QuotedReplyController::insertSelection(const BackendPost& post, const QString& selection)
+{
+    ensureUi();
+    if (!editor || editor->isReadOnly()
+        || editor->property(EditingPostProperty).toBool() || post.isDeleted)
+        return;
+    const auto quote = QuotedReplyFormat::buildSelection(post.id, post.getDisplayAuthorName(), selection);
+    QTextCursor cursor = editor->textCursor();
+    const auto edit = QuotedReplyFormat::insertSelection(editor->toPlainText(), cursor.selectionEnd(), quote);
+    if (edit.cursor < 0)
+        return;
+    cursor.setPosition(cursor.selectionEnd());
+    cursor.insertText(edit.text, QTextCharFormat());
+    cursor.setPosition(edit.cursor);
+    editor->setTextCursor(cursor);
     editor->setFocus(Qt::OtherFocusReason);
 }
 
