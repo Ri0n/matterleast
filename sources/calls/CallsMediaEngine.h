@@ -28,6 +28,7 @@ public:
     using VideoFrameHandler = std::function<void(const QString& streamMid, const QImage&)>;
     using MediaMapHandler = std::function<void(const QHash<QString, QString>& midToSession)>;
     using VideoStreamHandler = std::function<void(const QString& streamId)>;
+    using ScreenHandler = std::function<void(quint64 request, const QString& streamId, const QString& error)>;
 
 
     struct Callbacks {
@@ -41,6 +42,7 @@ public:
         MediaMapHandler mediaMap;
         VideoStreamHandler videoStream;
         std::function<void()> hangup = {};
+        ScreenHandler screen = {};
     };
 
     virtual ~CallsMediaEngine() = default;
@@ -53,6 +55,12 @@ public:
     virtual void setVideoInputDevice(const QString& id) = 0;
     virtual void setCameraEnabled(bool enabled) = 0;
     virtual void setCameraPublishing(bool enabled) = 0;
+    // A new share prepares a fresh sender; report its negotiated MSID before
+    // the session announces screen_on. Never transmit until publication.
+    virtual bool screenSharingSupported() const { return false; }
+    virtual void prepareScreen(const QString&, quint64) {}
+    virtual void setScreenPublishing(bool) {}
+    virtual void stopScreen() {}
     // Presentation only; does not change RTP subscriptions or camera capture.
     virtual void setVideoPresentationEnabled(bool) {}
 };

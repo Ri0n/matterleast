@@ -237,6 +237,7 @@ void CallsSession::finishCall(const QString& serverOutcome)
     retryPending_ = false;
     if (serverOutcome.isEmpty()) declined_ = false;
     snapshot_.state = CallsState::Leaving;
+    endScreenSharing(false);
     changed();
     // The server expects the client to disconnect after call_end. Close the
     // media once, but keep a terminal result visible until the user closes it.
@@ -476,6 +477,9 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
         const QString sharing = call.value(QStringLiteral("props")).toObject()
             .value(QStringLiteral("screen_sharing_session_id")).toString();
         screenPresenter_ = sessionsPresent.contains(sharing) ? sharing : QString();
+        if ((screenActive_ || screenAnnounced_) && screenPresenter_ != originalConnectionId_
+            && (!screenPresenter_.isEmpty() || screenActive_))
+            endScreenSharing(false);
         const auto generation = generation_;
         changed();
         // A shared observer may reject a mismatched conference and leave.
@@ -498,6 +502,12 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
     if (!isOurChannel) return;
     const QString sessionId = data.value(QStringLiteral("session_id")).toString();
     if (sessionId.isEmpty()) return;
+
+    if (name == QLatin1String("custom_com.mattermost.calls_host_screen_off")) {
+        if (sessionId == originalConnectionId_)
+            stopScreenSharing();
+        return;
+    }
 
     if (name == QLatin1String("custom_com.mattermost.calls_host_mute")) {
         // A host_mute is addressed to the affected user. Acknowledge with
@@ -558,6 +568,17 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
         name == QLatin1String("custom_com.mattermost.calls_user_screen_off");
     if (voiceOn || voiceOff || handRaised || handLowered || screenOn || screenOff) {
         const QString userId = data.value(QStringLiteral("userID")).toString();
+        if ((screenOn || screenOff) && sessionId == originalConnectionId_
+            && (userId.isEmpty() || userId == host_->localUserId(snapshot_.accountId))) {
+            if (screenOn && screenPending_ && screenAnnounced_ && engine_) {
+                screenPending_ = false;
+                screenActive_ = true;
+                engine_->setScreenPublishing(true);
+                emit screenSharingChanged();
+            } else if (screenOff && (screenPending_ || screenActive_)) {
+                endScreenSharing(false);
+            }
+        }
         for (const auto& participant : snapshot_.participants) {
             if (participant.sessionId != sessionId
                 || (!userId.isEmpty() && participant.userId != userId)) {
@@ -576,12 +597,15 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
                 if (screenOn) {
                     const auto previous = screenPresenter_;
                     screenPresenter_ = sessionId;
+                    if (sessionId != originalConnectionId_ && (screenPending_ || screenActive_))
+                        endScreenSharing(false);
                     if (!previous.isEmpty() && previous != sessionId)
                         emit participantScreenChanged(previous, false);
                 } else if (screenPresenter_ == sessionId) {
                     screenPresenter_.clear();
                 }
                 emit participantScreenChanged(sessionId, screenOn);
+                emit screenSharingChanged();
             }
             break;
         }
@@ -634,8 +658,10 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
             if (snapshot_.participants[i].sessionId == sessionId) {
                 snapshot_.participants.removeAt(i);
                 speaking_.remove(sessionId);
-                if (screenPresenter_ == sessionId)
+                if (screenPresenter_ == sessionId) {
                     screenPresenter_.clear();
+                    emit screenSharingChanged();
+                }
                 changed();
             }
         }
@@ -658,6 +684,8 @@ void CallsSession::onConnectionChanged(const QString& accountId, bool connected)
         // Preserve media/session state until the app's established
         // WebSocket attempts its normal reconnect.
         previousConnectionId_ = host_->connectionId(snapshot_.accountId);
+        // Do not continue publishing a screen without its signaling owner.
+        stopScreenSharing();
         snapshot_.state = CallsState::Connecting;
         changed();
         return;
@@ -740,6 +768,11 @@ void CallsSession::beginMedia()
             emit participantCameraChanged(originalConnectionId_, cameraEnabled_);
         },
         [this](const QString& mid, const QImage& frame) {
+            if (mid == QLatin1String("#local-screen")) {
+                if (screenActive_)
+                    emit participantScreenVideoChanged(originalConnectionId_, frame);
+                return;
+            }
             const auto screen = screenSdpMidToSession_.constFind(mid);
             if (screen != screenSdpMidToSession_.cend()) {
                 // Do not fall through to camera MediaMap routing, and do
@@ -780,6 +813,10 @@ void CallsSession::beginMedia()
             QMetaObject::invokeMethod(this, [this, generation] {
                 if (generation == generation_) leaveCall();
             }, Qt::QueuedConnection);
+        },
+        [this, generation = generation_](quint64 request, const QString& stream, const QString& error) {
+            if (generation == generation_)
+                screenPrepared(request, stream, error);
         }});
     engine_->setVideoPresentationEnabled(videoPresentationEnabled_);
     engine_->start();
@@ -888,6 +925,82 @@ void CallsSession::setVideoInputDevice(const QString& id)
 void CallsSession::requestDevices()
 {
     if (engine_) engine_->requestDevices();
+}
+
+bool CallsSession::screenSharingAvailable() const
+{
+    return engine_ && engine_->screenSharingSupported()
+        && iceConfig_.value(QStringLiteral("AllowScreenSharing")).toBool(true)
+        && snapshot_.state == MatterLeast::PluginApi::CallsState::Connected
+        && (screenPresenter_.isEmpty() || screenPresenter_ == originalConnectionId_);
+}
+
+bool CallsSession::startScreenSharing(const QString& sourceId)
+{
+    if (!screenSharingAvailable() || screenPending_ || screenActive_ || sourceId.isEmpty())
+        return false;
+    screenPending_ = true;
+    const auto request = ++screenRequest_;
+    const auto generation = generation_;
+    engine_->prepareScreen(sourceId, request);
+    emit screenSharingChanged();
+    QTimer::singleShot(15000, this, [this, request, generation] {
+        if (generation == generation_ && request == screenRequest_ && screenPending_) {
+            stopScreenSharing();
+            emit screenSharingError(tr("Screen sharing could not be started in time"));
+        }
+    });
+    return true;
+}
+
+void CallsSession::screenPrepared(quint64 request, const QString& stream, const QString& error)
+{
+    if (request != screenRequest_ || (!screenPending_ && !screenActive_))
+        return;
+    if (!error.isEmpty() || stream.isEmpty()) {
+        stopScreenSharing();
+        emit screenSharingError(error.isEmpty() ? tr("Screen capture ended") : error);
+        return;
+    }
+    if (!screenPending_ || screenAnnounced_) return;
+    if (!screenSharingAvailable()) {
+        stopScreenSharing();
+        return;
+    }
+    screenStreamId_ = stream;
+    screenAnnounced_ = true;
+    if (!host_->sendAction(snapshot_.accountId, QLatin1String(CallsPrefix) + QStringLiteral("screen_on"),
+            {{QStringLiteral("data"), QString::fromUtf8(QJsonDocument(QJsonObject{
+                {QStringLiteral("screenStreamID"), screenStreamId_}
+            }).toJson(QJsonDocument::Compact))}})) {
+        stopScreenSharing();
+        emit screenSharingError(tr("Could not announce screen sharing"));
+    }
+}
+
+void CallsSession::stopScreenSharing()
+{
+    endScreenSharing(true);
+}
+
+void CallsSession::endScreenSharing(bool announceOff)
+{
+    if (!screenPending_ && !screenActive_ && !screenAnnounced_) return;
+    ++screenRequest_;
+    if (engine_) {
+        engine_->setScreenPublishing(false);
+        engine_->stopScreen();
+    }
+    const bool announced = screenAnnounced_;
+    screenPending_ = screenActive_ = screenAnnounced_ = false;
+    screenStreamId_.clear();
+    if (announced && announceOff && host_)
+        host_->sendAction(snapshot_.accountId, QLatin1String(CallsPrefix) + QStringLiteral("screen_off"), {});
+    if (screenPresenter_ == originalConnectionId_) {
+        screenPresenter_.clear();
+        emit participantScreenChanged(originalConnectionId_, false);
+    }
+    emit screenSharingChanged();
 }
 
 bool CallsSession::setCameraEnabled(bool enabled)
