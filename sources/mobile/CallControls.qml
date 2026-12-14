@@ -8,7 +8,10 @@ Row {
     signal closeRequested()
     spacing: 0
     readonly property bool finished: !!calls && calls.finished === true
-    readonly property int slotCount: calls && calls.incoming ? 2 : calls && calls.active && !finished ? 4 : 1
+    readonly property bool screenControl: !!calls && (calls.screenAvailable === true
+        || calls.screenPending === true || calls.screenActive === true)
+    readonly property int slotCount: calls && calls.incoming ? 2
+        : calls && calls.active && !finished ? (screenControl ? 5 : 4) : 1
     readonly property real slotWidth: width / slotCount
     readonly property real buttonSize: Math.max(0, Math.min(62, slotWidth - 12))
     CallControl {
@@ -56,6 +59,22 @@ Row {
         glyph: Qt.resolvedUrl("icons/call-audio.svg")
         enabled: !!controls.calls && controls.calls.connected
         onActivated: controls.calls.showAudioRoutes()
+    }
+    CallControl {
+        width: controls.slotWidth
+        diameter: controls.buttonSize
+        visible: !!controls.calls && controls.calls.active && !controls.calls.incoming
+            && !controls.finished && controls.screenControl
+        buttonName: "screenCallControl"
+        caption: controls.calls && controls.calls.screenActive ? qsTr("Stop sharing")
+            : controls.calls && controls.calls.screenPending ? qsTr("Cancel") : qsTr("Screen")
+        glyph: Qt.resolvedUrl("icons/call-screen.svg")
+        tint: controls.calls && (controls.calls.screenActive || controls.calls.screenPending)
+            ? MobileTheme.accentText : MobileTheme.primaryText
+        fill: controls.calls && (controls.calls.screenActive || controls.calls.screenPending)
+            ? MobileTheme.accent : MobileTheme.surface
+        enabled: !!controls.calls && controls.calls.connected && controls.screenControl
+        onActivated: controls.calls.toggleScreen()
     }
     CallControl {
         width: controls.slotWidth

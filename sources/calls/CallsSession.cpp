@@ -945,7 +945,9 @@ bool CallsSession::startScreenSharing(const QString& sourceId)
     const auto generation = generation_;
     engine_->prepareScreen(sourceId, request);
     emit screenSharingChanged();
-    QTimer::singleShot(15000, this, [this, request, generation] {
+    // Mobile consent is an OS dialog and can take longer than negotiation.
+    // Keep a finite bound so lost callbacks cannot hold the presenter slot.
+    QTimer::singleShot(60000, this, [this, request, generation] {
         if (generation == generation_ && request == screenRequest_ && screenPending_) {
             stopScreenSharing();
             emit screenSharingError(tr("Screen sharing could not be started in time"));
@@ -960,7 +962,7 @@ void CallsSession::screenPrepared(quint64 request, const QString& stream, const 
         return;
     if (!error.isEmpty() || stream.isEmpty()) {
         stopScreenSharing();
-        emit screenSharingError(error.isEmpty() ? tr("Screen capture ended") : error);
+        if (!error.isEmpty()) emit screenSharingError(error);
         return;
     }
     if (!screenPending_ || screenAnnounced_) return;

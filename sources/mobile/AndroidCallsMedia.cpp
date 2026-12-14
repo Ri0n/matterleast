@@ -105,6 +105,39 @@ public:
         send(QStringLiteral("cameraPublishing"), enabled && qGuiApp->applicationState() == Qt::ApplicationActive);
     }
 
+    bool screenSharingSupported() const override { return receiveScreen_; }
+    void prepareScreen(const QString&, quint64 request) override {
+        if (!active_ || qGuiApp->applicationState() != Qt::ApplicationActive) {
+            if (cb_.screen) cb_.screen(request, {}, QObject::tr("Return to the call before sharing your screen"));
+            return;
+        }
+        QNativeInterface::QAndroidApplication::runOnAndroidMainThread(
+            [token = token_, request = QString::number(request)]() -> QVariant {
+                QJniObject::callStaticMethod<void>(javaClass, "requestScreen",
+                    "(Ljava/lang/String;Ljava/lang/String;)V",
+                    QJniObject::fromString(token).object<jstring>(),
+                    QJniObject::fromString(request).object<jstring>());
+                return {};
+            });
+    }
+    void setScreenPublishing(bool enabled) override {
+        QNativeInterface::QAndroidApplication::runOnAndroidMainThread(
+            [token = token_, enabled]() -> QVariant {
+                QJniObject::callStaticMethod<void>(javaClass, "publishScreen",
+                    "(Ljava/lang/String;Z)V", QJniObject::fromString(token).object<jstring>(),
+                    jboolean(enabled));
+                return {};
+            });
+    }
+    void stopScreen() override {
+        QNativeInterface::QAndroidApplication::runOnAndroidMainThread(
+            [token = token_]() -> QVariant {
+                QJniObject::callStaticMethod<void>(javaClass, "stopScreen",
+                    "(Ljava/lang/String;)V", QJniObject::fromString(token).object<jstring>());
+                return {};
+            });
+    }
+
     void setVideoPresentationEnabled(bool enabled) override {
         if (presentationEnabled_ == enabled) return;
         presentationEnabled_ = enabled;
@@ -133,6 +166,13 @@ public:
             const auto object = value.toObject();
             if (cb_.camera) cb_.camera(object.value(QStringLiteral("enabled")).toBool(),
                                       object.value(QStringLiteral("error")).toString());
+        } else if (type == QLatin1String("screen")) {
+            const auto object = value.toObject();
+            bool valid = false;
+            const auto request = object.value(QStringLiteral("request")).toString().toULongLong(&valid);
+            if (valid && cb_.screen)
+                cb_.screen(request, object.value(QStringLiteral("stream")).toString(),
+                           object.value(QStringLiteral("error")).toString());
         } else if (type == QLatin1String("cameraSwitched")) {
             if (cb_.devices) cb_.devices({}, {}, value.toString());
         } else if (type == QLatin1String("videoStream")) {

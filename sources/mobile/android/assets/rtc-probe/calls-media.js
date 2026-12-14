@@ -122,6 +122,110 @@ function createCallsPeer(iceServers = [], silentPlayback = false, notify = null,
                 await stopCamera(true, String(error));
         }
     }
+    let screen = null, pendingScreen = null;
+    function screenEvent(request, stream = "", error = "") {
+        if (notify && !closed) notify("screen", {request, stream, error});
+    }
+    function discardScreen(request) {
+        if (pendingScreen === request) pendingScreen = null;
+        if (!screen || screen.request !== request) return;
+        const old = screen;
+        screen = null; // Invalidate pending frame decodes first.
+        old.publishing = false;
+        old.track.stop();
+        old.transceiver.stop();
+        old.canvas.width = old.canvas.height = 1;
+    }
+    async function prepareScreen(request) {
+        if (closed || screen || !request) return null;
+        if (pc.signalingState !== "stable") {
+            pendingScreen = request;
+            return null;
+        }
+        pendingScreen = null;
+        try {
+            const canvas = document.createElement("canvas");
+            canvas.width = 1280;
+            canvas.height = 720;
+            const captured = canvas.captureStream(0);
+            const track = captured.getVideoTracks()[0];
+            if (!track || typeof track.requestFrame !== "function") {
+                captured.getTracks().forEach(t => t.stop());
+                throw new Error("Canvas frame capture unavailable in this WebView");
+            }
+            track.contentHint = "detail";
+            // Initially no track is attached to the sender. Even black or
+            // disabled video would otherwise classify RTP before screen_on.
+            const transceiver = pc.addTransceiver("video", {
+                direction: "sendonly", streams: [captured]
+            });
+            screen = {request, canvas, track, transceiver, stream: captured.id,
+                negotiated: false, publishing: false};
+            const vp8 = RTCRtpSender.getCapabilities("video")?.codecs.filter(
+                codec => codec.mimeType.toLowerCase() === "video/vp8") || [];
+            if (!vp8.length) throw new Error("No VP8 screen codec");
+            transceiver.setCodecPreferences(vp8);
+            const offer = await local(await pc.createOffer());
+            if (!offer.sdp.split(/(?=^m=)/m).some(section =>
+                    section.startsWith("m=video ") && section.includes("a=msid:" + captured.id + " ")))
+                throw new Error("WebView omitted the screen stream identifier");
+            return offer;
+        } catch (error) {
+            // An already installed local offer still needs its answer.
+            // Avoid silently rolling back signaling owned by the server.
+            discardScreen(request);
+            screenEvent(request, "", String(error));
+            return pc.signalingState === "have-local-offer" && pc.localDescription
+                ? pc.localDescription.toJSON() : null;
+        }
+    }
+    async function publishScreen(request, enabled) {
+        const item = screen;
+        if (!item || item.request !== request || !item.negotiated) return;
+        item.publishing = !!enabled;
+        try {
+            await item.transceiver.sender.replaceTrack(enabled ? item.track : null);
+            if (enabled && screen === item) {
+                const parameters = item.transceiver.sender.getParameters();
+                if (parameters.encodings?.length) {
+                    parameters.encodings[0].maxBitrate = 1800000;
+                    parameters.encodings[0].maxFramerate = 8;
+                    try { await item.transceiver.sender.setParameters(parameters); } catch (_) {}
+                }
+            }
+        } catch (error) {
+            discardScreen(request);
+            screenEvent(request, "", String(error));
+        }
+    }
+    function screenFrame(request, sequence, jpeg, consumed) {
+        const item = screen;
+        if (!item || item.request !== request || !item.publishing || closed
+                || typeof jpeg !== "string" || jpeg.length > 350000) {
+            consumed();
+            return;
+        }
+        const image = new Image();
+        image.onload = () => {
+            try {
+                if (screen !== item || !item.publishing || closed
+                        || !image.width || !image.height
+                        || Math.max(image.width, image.height) > 1280) return;
+                if (item.canvas.width !== image.width || item.canvas.height !== image.height) {
+                    item.canvas.width = image.width;
+                    item.canvas.height = image.height;
+                }
+                item.canvas.getContext("2d", {alpha: false}).drawImage(image, 0, 0);
+                item.track.requestFrame();
+            } catch (error) {
+                discardScreen(request);
+                screenEvent(request, "", String(error));
+            } finally { consumed(); }
+        };
+        image.onerror = consumed;
+        image.src = "data:image/jpeg;base64," + jpeg;
+    }
+
     let stream = null;
     let closed = false;
     let muted = false;
@@ -233,7 +337,20 @@ function createCallsPeer(iceServers = [], silentPlayback = false, notify = null,
         description: async description => {
             await pc.setRemoteDescription(description);
             while (pendingIce.length) await pc.addIceCandidate(pendingIce.shift());
+            if (description.type === "answer" && screen && !screen.negotiated) {
+                const item = screen;
+                if (item.transceiver.currentDirection === "sendonly"
+                        || item.transceiver.currentDirection === "sendrecv") {
+                    item.negotiated = true;
+                    screenEvent(item.request, item.stream);
+                } else {
+                    discardScreen(item.request);
+                    screenEvent(item.request, "", "The SFU rejected the screen track");
+                }
+            }
             if (description.type === "offer") return local(await pc.createAnswer());
+            if (pendingScreen && pc.signalingState === "stable")
+                return prepareScreen(pendingScreen);
             return null;
         },
         ice: async candidate => {
@@ -267,6 +384,10 @@ function createCallsPeer(iceServers = [], silentPlayback = false, notify = null,
                 await stopCamera(true, String(error));
             }
         },
+        prepareScreen,
+        publishScreen,
+        stopScreen: request => discardScreen(request),
+        screenFrame,
         switchCamera: async () => {
             if (camera && cameraPublished && cameraAllowed)
                 await captureCamera(facing === "user" ? "environment" : "user", true);
@@ -292,6 +413,8 @@ function createCallsPeer(iceServers = [], silentPlayback = false, notify = null,
         },
         close: () => {
             closed = true;
+            pendingScreen = null;
+            if (screen) discardScreen(screen.request);
             updateVideoTimer();
             videos.length = 0;
             ++cameraGeneration;

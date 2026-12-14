@@ -29,6 +29,9 @@ class MobileCalls final : public QAbstractListModel
     Q_PROPERTY(bool cameraAvailable READ cameraAvailable NOTIFY changed)
     Q_PROPERTY(bool cameraEnabled READ cameraEnabled NOTIFY changed)
     Q_PROPERTY(bool cameraBusy READ cameraBusy NOTIFY changed)
+    Q_PROPERTY(bool screenAvailable READ screenAvailable NOTIFY changed)
+    Q_PROPERTY(bool screenPending READ screenPending NOTIFY changed)
+    Q_PROPERTY(bool screenActive READ screenActive NOTIFY changed)
     Q_PROPERTY(QString accountId READ accountId NOTIFY changed)
     Q_PROPERTY(QString channelId READ channelId NOTIFY changed)
     Q_PROPERTY(QString title READ title NOTIFY changed)
@@ -60,6 +63,9 @@ public:
     bool cameraAvailable() const { return cameraAvailable_; }
     bool cameraEnabled() const { return cameraEnabled_; }
     bool cameraBusy() const { return cameraBusy_; }
+    bool screenAvailable() const { return session_ && session_->screenSharingAvailable(); }
+    bool screenPending() const { return session_ && session_->screenSharingPending(); }
+    bool screenActive() const { return session_ && session_->screenSharingActive(); }
     QString accountId() const { return snapshot_.accountId; }
     QString channelId() const { return snapshot_.channelId; }
     QString title() const { return incoming() ? incomingCaller_ : title_; }
@@ -73,6 +79,7 @@ public:
     Q_INVOKABLE void leave();
     Q_INVOKABLE void toggleMute();
     Q_INVOKABLE void toggleCamera();
+    Q_INVOKABLE void toggleScreen();
     Q_INVOKABLE void switchCamera();
     Q_INVOKABLE void setPresentationVisible(bool visible);
     Q_INVOKABLE void showAudioRoutes();

@@ -61,6 +61,11 @@ MobileCalls::MobileCalls(PluginManager& manager, CallsSession& session)
         cameraBusy_ = false;
         emit changed();
     });
+    connect(&session, &CallsSession::screenSharingChanged, this, &MobileCalls::changed);
+    connect(&session, &CallsSession::screenSharingError, this, [this](const QString& error) {
+        localError_ = error;
+        emit changed();
+    });
     connect(&session, &CallsSession::participantVideoChanged, this, &MobileCalls::setVideoFrame);
     connect(&session, &CallsSession::participantScreenVideoChanged, this, &MobileCalls::setScreenFrame);
     connect(&session, &CallsSession::participantCameraChanged, this,
@@ -609,6 +614,18 @@ void MobileCalls::toggleCamera()
     qGuiApp->requestPermission(permission, this, [enable](const QPermission& result) {
         enable(result.status() == Qt::PermissionStatus::Granted);
     });
+}
+
+void MobileCalls::toggleScreen()
+{
+    if (!session_ || !connected()) return;
+    if (screenPending() || screenActive()) {
+        session_->stopScreenSharing();
+    } else if (screenAvailable() && qGuiApp->applicationState() == Qt::ApplicationActive) {
+        localError_.clear();
+        session_->startScreenSharing(QStringLiteral("android-system-picker"));
+    }
+    emit changed();
 }
 
 void MobileCalls::switchCamera()
