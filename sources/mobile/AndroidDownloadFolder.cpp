@@ -25,20 +25,29 @@ AndroidDownloadFolder::AndroidDownloadFolder()
         });
 }
 
-QString AndroidDownloadFolder::selectedFolder()
+QString AndroidDownloadFolder::destination()
 {
-    return QJniObject::callStaticObjectMethod(activityClass, "selectedDownloadFolder",
+    return QJniObject::callStaticObjectMethod(activityClass, "downloadDestination",
         "(Landroid/content/Context;)Ljava/lang/String;",
         QNativeInterface::QAndroidApplication::context().object()).toString();
 }
 
 QString AndroidDownloadFolder::label() const
 {
-    const auto uri = selectedFolder();
+    const auto uri = destination();
     if (uri.isEmpty())
         return {};
+    if (!customFolder())
+        return QStringLiteral("Download/Matterleast");
     return QJniObject::callStaticObjectMethod(activityClass, "downloadFolderLabel",
         "(Ljava/lang/String;)Ljava/lang/String;", QJniObject::fromString(uri).object<jstring>()).toString();
+}
+
+bool AndroidDownloadFolder::customFolder() const
+{
+    return !QJniObject::callStaticObjectMethod(activityClass, "selectedDownloadFolder",
+        "(Landroid/content/Context;)Ljava/lang/String;",
+        QNativeInterface::QAndroidApplication::context().object()).toString().isEmpty();
 }
 
 QString AndroidDownloadFolder::storageUsage() const
@@ -52,7 +61,7 @@ void AndroidDownloadFolder::recheckStorage()
 {
     if (_checking)
         return;
-    const QString folder = selectedFolder();
+    const QString folder = destination();
     bool ok = false;
     const auto snapshot = AttachmentDownloadIndex::instance().providerSnapshot(folder, ok);
     if (!ok) {
@@ -72,7 +81,7 @@ void AndroidDownloadFolder::recheckStorage()
     connect(worker, &QThread::finished, this, [this, folder, snapshot, result] {
         _checking = false;
         const auto listing = QJsonDocument::fromJson(result->toUtf8());
-        if (selectedFolder() != folder || !listing.isArray()) {
+        if (destination() != folder || !listing.isArray()) {
             _storageStatus = tr("Cannot verify the download folder. No records were removed.");
         } else {
             QSet<QString> present;

@@ -110,7 +110,7 @@ void MobileFileSource::schedule()
             return;
         const auto generation = ++_generation;
 #ifdef Q_OS_ANDROID
-        const auto folder = AndroidDownloadFolder::selectedFolder();
+        const auto folder = AndroidDownloadFolder::destination();
         const auto documents = AttachmentDownloadIndex::instance().providerDocuments(
             _service->downloadScope(), _id, folder, _size);
         if (!documents.isEmpty()) {
@@ -133,7 +133,7 @@ void MobileFileSource::schedule()
                     if (_generation != generation)
                         return;
                     _loading = false;
-                    if (!restored->isEmpty() && folder == AndroidDownloadFolder::selectedFolder()) {
+                    if (!restored->isEmpty() && folder == AndroidDownloadFolder::destination()) {
                         _providerFolder = folder;
                         _providerUri = *restored;
                         _source = QUrl::fromLocalFile(path);
@@ -215,7 +215,7 @@ bool MobileFileSource::openExternal()
     if (_saving || !_source.isLocalFile() || !QFileInfo(_source.toLocalFile()).isFile())
         return false;
 #ifdef Q_OS_ANDROID
-    const auto folder = AndroidDownloadFolder::selectedFolder();
+    const auto folder = AndroidDownloadFolder::destination();
     if (!folder.isEmpty()) {
         if (_providerFolder == folder && !_providerUri.isEmpty())
             return AndroidDownloadFolder::openFile(folder, _providerUri);
@@ -229,7 +229,7 @@ bool MobileFileSource::defaultSaveAvailable() const
 {
 #ifdef Q_OS_ANDROID
     return !MLOptions::instance()->value<bool>(DOWNLOAD_ASK, DOWNLOAD_ASK_DEFAULT)
-        && !AndroidDownloadFolder::selectedFolder().isEmpty();
+        && !AndroidDownloadFolder::destination().isEmpty();
 #else
     return false;
 #endif
@@ -240,7 +240,7 @@ bool MobileFileSource::saveDefault()
 #ifdef Q_OS_ANDROID
     if (!defaultSaveAvailable())
         return false;
-    const auto folder = AndroidDownloadFolder::selectedFolder();
+    const auto folder = AndroidDownloadFolder::destination();
     if (folder.isEmpty())
         return false;
     if (folder == _providerFolder && !_providerUri.isEmpty()) {

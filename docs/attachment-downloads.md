@@ -38,8 +38,18 @@ A successful download is independent of row lifetime; logout retires the
 session and drops its incomplete staging data. A completed file is retained
 even if indexing fails (with a visible failure message).
  
-Android SAF identities have a separate provider_downloads table in the same
-index, scoped to verified account, file ID and selected tree. Their URI,
+Android MediaStore and SAF identities share the provider_downloads table in
+the same index, scoped to verified account, file ID and destination. On
+Android 10+ (API 29), the default destination is MediaStore.Downloads on
+the primary external volume, with RELATIVE_PATH Download/Matterleast/.
+A custom SAF grant overrides it; Use default releases that override.
+No broad storage permission is added. Android 9 keeps SAF and the existing
+private Open fallback when no folder is chosen. MediaStore creates a new
+row with IS_PENDING=1, streams and checks the exact length, then publishes
+with IS_PENDING=0; errors delete only the newly created row. Android
+expires abandoned pending rows. Reads and listing are restricted to owned,
+completed rows in the intended folder. MediaStore and SAF resolve names
+through their own providers; no existing document is opened for writing. Their URI,
 streaming digest and size are never returned as a filesystem path. Provider
 reservations share the global budget and reject duplicate in-flight writes
 for one identity. Provider documents are counted conservatively at their
@@ -48,14 +58,14 @@ storage; only a complete successful listing of the current tree removes
 missing index entries. A revoked grant or partial provider listing is not
 proof of deletion, and a snapshot fence preserves concurrently admitted
 records. Neither reconciliation nor the quota deletes provider files. Private media playback files remain separate.
-On Android a default Save or explicit external Open with a selected SAF
-folder writes a new provider document and records its URI, exact byte
-count and SHA-256. On a later presentation the adapter restores the
+On Android a default Save or explicit external Open writes to the effective
+MediaStore or SAF destination and records its URI, exact byte count and
+SHA-256. On a later presentation the adapter restores the
 document into a private viewer file on a worker, checking the actual
 stream size and SHA-256 before reuse. An inaccessible or changed document
 falls back to an ordinary local/remote source; it never confers reuse
-authority. Explicit Save as is still an export. Without a selected tree,
-external Open retains its platform-private temporary fallback.
+authority. Explicit Save as is still an export. On Android 9 only, without a selected tree, external Open retains its
+platform-private temporary fallback.
 Optional automatic cleanup and recovery of a completed file published
 immediately before index admission fails remain follow-up work in #612. Desktop Settings
 displays indexed usage and a refreshable list with Show in file manager;

@@ -13,12 +13,14 @@ class AndroidDownloadFolder final : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QString label READ label NOTIFY changed)
+    Q_PROPERTY(bool customFolder READ customFolder NOTIFY changed)
     Q_PROPERTY(QString storageUsage READ storageUsage NOTIFY changed)
     Q_PROPERTY(bool checking READ checking NOTIFY changed)
     Q_PROPERTY(QString storageStatus READ storageStatus NOTIFY changed)
 public:
     AndroidDownloadFolder();
     QString label() const;
+    bool customFolder() const;
     QString storageUsage() const;
     bool checking() const { return _checking; }
     QString storageStatus() const { return _storageStatus; }
@@ -26,7 +28,8 @@ public:
     Q_INVOKABLE void recheckStorage();
     Q_INVOKABLE void choose();
     Q_INVOKABLE void clear();
-    static QString selectedFolder();
+    // Effective destination: persisted SAF grant or the platform downloads collection.
+    static QString destination();
     static AttachmentDownloadIndex::ProviderDocument exportFile(
         const QString& folder, const QString& path, const QString& name, qint64 expectedSize);
     static bool restoreFile(const QString& folder,

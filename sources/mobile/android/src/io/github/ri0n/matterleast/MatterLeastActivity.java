@@ -6,6 +6,8 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
 import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.ContentValues;
 import android.database.Cursor;
 import org.json.JSONArray;
 import android.content.UriPermission;
@@ -14,6 +16,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.view.View;
@@ -27,6 +30,7 @@ import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.provider.Settings;
 import android.provider.DocumentsContract;
+import android.provider.MediaStore;
 import android.webkit.MimeTypeMap;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -344,6 +348,32 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
         return "";
     }
 
+    // A collection URI is the stable index namespace for the default
+    // destination. Each saved item has its own MediaStore row URI.
+    private static Uri defaultDownloadsCollection() {
+        return Build.VERSION.SDK_INT >= 29
+                ? MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) : null;
+    }
+
+    private static String defaultDownloadRelativePath() {
+        return Environment.DIRECTORY_DOWNLOADS + "/Matterleast/";
+    }
+
+    private static boolean isDefaultDownloadDestination(String folder) {
+        Uri collection = defaultDownloadsCollection();
+        return collection != null && collection.toString().equals(folder);
+    }
+
+    public static String downloadDestination(Context context) {
+        if (context == null)
+            return "";
+        String selected = selectedDownloadFolder(context);
+        if (!selected.isEmpty())
+            return selected;
+        Uri collection = defaultDownloadsCollection();
+        return collection == null ? "" : collection.toString();
+    }
+
     public static String downloadFolderLabel(String value) {
         try {
             return DocumentsContract.getTreeDocumentId(Uri.parse(value));
@@ -443,9 +473,9 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
         }
     }
 
-    // The worker receives a previously selected tree, never a server URL.
-    // createDocument creates a new document rather than truncating a duplicate
-    // filename. The provider may disambiguate the display name.
+    // The worker receives a platform destination, never a server URL.
+    // Both MediaStore insert and SAF createDocument create new files rather
+    // than truncating existing names.
     private static String digestHex(byte[] digest) {
         StringBuilder hex = new StringBuilder(digest.length * 2);
         for (byte value : digest)
@@ -456,8 +486,10 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
     // Never dereference a server URL or a document outside the currently
     // granted tree. The URI itself is a provider identity, not a local path.
     private static Uri grantedDownload(Context context, String folder, String value) {
-        if (context == null || folder.isEmpty() || !folder.equals(selectedDownloadFolder(context)))
+        if (context == null || folder.isEmpty() || !folder.equals(downloadDestination(context)))
             return null;
+        if (isDefaultDownloadDestination(folder))
+            return ownedDownload(context, value);
         try {
             Uri tree = Uri.parse(folder);
             Uri document = Uri.parse(value);
@@ -473,11 +505,63 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
         }
     }
 
+    // Only admit individual, completed rows owned by this installation in
+    // the default download folder. Never request access to other apps' files.
+    private static Uri ownedDownload(Context context, String value) {
+        if (Build.VERSION.SDK_INT < 29)
+            return null;
+        try {
+            Uri collection = defaultDownloadsCollection();
+            Uri row = Uri.parse(value);
+            long id = ContentUris.parseId(row);
+            if (id < 0 || !ContentUris.withAppendedId(collection, id).equals(row))
+                return null;
+            try (Cursor cursor = context.getContentResolver().query(row,
+                    new String[]{MediaStore.MediaColumns.OWNER_PACKAGE_NAME,
+                            MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.IS_PENDING},
+                    null, null, null)) {
+                if (cursor == null || !cursor.moveToFirst()
+                        || !context.getPackageName().equals(cursor.getString(0))
+                        || !defaultDownloadRelativePath().equals(cursor.getString(1))
+                        || cursor.getInt(2) != 0)
+                    return null;
+                return row;
+            }
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+    }
+
+    private static String listDefaultDownloads(Context context) {
+        if (Build.VERSION.SDK_INT < 29)
+            return "";
+        try {
+            Uri collection = defaultDownloadsCollection();
+            JSONArray result = new JSONArray();
+            try (Cursor cursor = context.getContentResolver().query(collection,
+                    new String[]{MediaStore.MediaColumns._ID},
+                    MediaStore.MediaColumns.OWNER_PACKAGE_NAME + "=? AND "
+                            + MediaStore.MediaColumns.RELATIVE_PATH + "=? AND "
+                            + MediaStore.MediaColumns.IS_PENDING + "=0",
+                    new String[]{context.getPackageName(), defaultDownloadRelativePath()}, null)) {
+                if (cursor == null)
+                    return "";
+                while (cursor.moveToNext())
+                    result.put(ContentUris.withAppendedId(collection, cursor.getLong(0)).toString());
+            }
+            return result.toString();
+        } catch (RuntimeException unavailable) {
+            return "";
+        }
+    }
+
     // Only a complete listing permits reconciliation. A revoked permission,
     // a loading remote provider or an exception returns no usable result.
     public static String listDownloadDocuments(Context context, String folder) {
-        if (context == null || folder.isEmpty() || !folder.equals(selectedDownloadFolder(context)))
+        if (context == null || folder.isEmpty() || !folder.equals(downloadDestination(context)))
             return "";
+        if (isDefaultDownloadDestination(folder))
+            return listDefaultDownloads(context);
         try {
             Uri tree = Uri.parse(folder);
             Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree,
@@ -504,20 +588,34 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
     public static String exportDownload(Context context, String folder, String path, String name,
                                         long expectedSize) {
         if (context == null || folder.isEmpty() || expectedSize < 0
-                || !folder.equals(selectedDownloadFolder(context)))
+                || !folder.equals(downloadDestination(context)))
             return "";
         ContentResolver resolver = context.getContentResolver();
         Uri document = null;
+        final boolean mediaStore = isDefaultDownloadDestination(folder);
         try (FileInputStream input = new FileInputStream(path)) {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             long size = 0;
-            Uri tree = Uri.parse(folder);
-            Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
             int dot = name.lastIndexOf('.');
             String extension = dot >= 0 ? name.substring(dot + 1).toLowerCase(Locale.ROOT) : "";
             String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
-            document = DocumentsContract.createDocument(resolver, parent,
-                    mime == null ? "application/octet-stream" : mime, name);
+            if (mime == null)
+                mime = "application/octet-stream";
+            Uri tree = Uri.parse(folder);
+            if (mediaStore) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, defaultDownloadRelativePath());
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                // Insert a new row: MediaProvider disambiguates collisions,
+                // including files not visible to this app under scoped storage.
+                document = resolver.insert(defaultDownloadsCollection(), values);
+            } else {
+                Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree,
+                        DocumentsContract.getTreeDocumentId(tree));
+                document = DocumentsContract.createDocument(resolver, parent, mime, name);
+            }
             if (document == null)
                 return "";
             try (OutputStream output = resolver.openOutputStream(document, "w")) {
@@ -535,13 +633,25 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
             }
             if (size != expectedSize)
                 throw new IOException("Unexpected attachment size");
-            Uri identity = DocumentsContract.buildDocumentUriUsingTree(tree,
-                    DocumentsContract.getDocumentId(document));
+            Uri identity;
+            if (mediaStore) {
+                ContentValues published = new ContentValues();
+                published.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                if (resolver.update(document, published, null, null) != 1)
+                    throw new IOException("Cannot publish downloaded file");
+                identity = ContentUris.withAppendedId(defaultDownloadsCollection(), ContentUris.parseId(document));
+            } else {
+                identity = DocumentsContract.buildDocumentUriUsingTree(tree,
+                        DocumentsContract.getDocumentId(document));
+            }
             return identity.toString() + "\n" + digestHex(digest.digest()) + "\n" + size;
         } catch (IOException | NoSuchAlgorithmException | RuntimeException failed) {
             if (document != null) {
                 try {
-                    DocumentsContract.deleteDocument(resolver, document);
+                    if (mediaStore)
+                        resolver.delete(document, null, null);
+                    else
+                        DocumentsContract.deleteDocument(resolver, document);
                 } catch (Exception ignored) {
                     // A remote provider may refuse cleanup after losing access.
                 }
