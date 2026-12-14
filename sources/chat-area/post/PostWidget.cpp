@@ -2079,6 +2079,14 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
     }
 
     if (parentChatArea) {
+        const QString selection = getSelectedText();
+        if (!selection.trimmed().isEmpty()) {
+            menu.addAction(icon(QStringLiteral(":/icons/reply")), tr("Quote selection"), this,
+                           [this, selection] {
+                if (presentationActive() && parentChatArea && !post.isDeleted)
+                    QuotedReplyController::instance(*parentChatArea).insertSelection(post, selection);
+            });
+        }
         QAction* replyAction = menu.addAction(icon(QStringLiteral(":/icons/reply")), tr("Reply"));
         connect(replyAction, &QAction::triggered, this, &PostWidget::beginQuotedReply);
         menu.addSeparator();
