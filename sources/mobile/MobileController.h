@@ -333,6 +333,9 @@ public:
     Q_INVOKABLE void retryPost(const QString& key);
     Q_INVOKABLE void openPostReference(const QString& key, const QString& target);
     Q_INVOKABLE QVariantMap postActionDetails(const QString& key) const;
+    Q_INVOKABLE QString selectionQuote(const QString& key, const QString& context, const QString& selection) const;
+    Q_INVOKABLE QVariantMap insertSelectionQuote(const QString& text, int cursor,
+                                                 const QString& quote, const QString& context) const;
     QStringList selectedPostIds() const;
     bool selectedPostsDeletable() const;
     Q_INVOKABLE void setPostsSelected(const QStringList& keys, bool selected);
