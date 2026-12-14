@@ -90,6 +90,20 @@ private slots:
                 }},
             }},
         }};
+        const QString quote = QStringLiteral("> [User A](/_redirect/pl/") + id
+            + QStringLiteral(")\n> excerpt");
+        QCOMPARE(authorizedPermalinkPreviews(previews, quote).size(), 0);
+        QCOMPARE(authorizedPermalinkPreviews(previews, quote + QStringLiteral("\n\n") + url).size(), 1);
+        QCOMPARE(authorizedPermalinkPreviews(previews, QStringLiteral("> > ") + url).size(), 0);
+        const QString fence = QString(3, QLatin1Char(0x60));
+        QCOMPARE(authorizedPermalinkPreviews(previews, quote + QStringLiteral("\n\n")
+            + fence + QLatin1Char('\n') + url + QLatin1Char('\n') + fence).size(), 0);
+        QCOMPARE(authorizedPermalinkPreviews(previews, fence + QStringLiteral("\n> ")
+            + url + QLatin1Char('\n') + fence + QStringLiteral("\n\n") + url).size(), 1);
+        QCOMPARE(textWithPermalinkPreview(quote + QStringLiteral("\n\n") + url, previews),
+                 quote + QLatin1Char('\n'));
+        QCOMPARE(textWithPermalinkPreview(fence + QLatin1Char('\n') + url, previews),
+                 fence + QLatin1Char('\n') + url);
         QCOMPARE(textWithPermalinkPreview(url, previews), QString());
         QCOMPARE(textWithPermalinkPreview(QStringLiteral("Comment\n") + url, previews),
                  QStringLiteral("Comment"));
