@@ -3813,6 +3813,23 @@ ApplicationWindow {
                         function applyEdit(edit) {
                             applyFormattedEdit(edit, "")
                         }
+                        Connections {
+                            target: postActions
+                            function onQuoteSelected(quote, destination) {
+                                // The modal popup may restore focus on close.
+                                // Recheck the exact composer destination before
+                                // applying the selection in the active editor.
+                                Qt.callLater(function() {
+                                    if (!editor.initialized || editor.readOnly || editor.inputMethodComposing
+                                        || editor.loadedDestination !== destination
+                                        || String(window.controller.composerDraft.context) !== destination)
+                                        return
+                                    const edit = window.controller.insertSelectionQuote(editor.text,
+                                        editor.selectionEnd, quote, destination)
+                                    editor.applyEdit(edit)
+                                })
+                            }
+                        }
                         function applyFormattedEdit(edit, command) {
                             if (!initialized || inputMethodComposing || edit.start === undefined)
                                 return
