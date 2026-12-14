@@ -760,7 +760,11 @@ ListModel {
             return;
         }
         bubble->setParentItem(quickWindow->contentItem());
-        QTimer::singleShot(250, &app, [&] {
+        QTimer::singleShot(250, &app, [&, windowGuard = QPointer<QQuickWindow>(quickWindow)] {
+            if (!windowGuard) {
+                app.exit(1);
+                return;
+            }
             // Use a credential-free catalog, with the second profile active.
             // Exercise the real shared tree and startup selection, not mocks.
             Mattermost::WorkspaceLayout layout;
@@ -820,7 +824,11 @@ ListModel {
                     app.exit(1);
                     return;
                 }
-                item->setParentItem(quickWindow->contentItem());
+                if (!windowGuard) {
+                    app.exit(1);
+                    return;
+                }
+                item->setParentItem(windowGuard->contentItem());
                 item->setZ(100);
                 owner->emojiRegistry().addCustomEmoji(QStringLiteral("smoke_late_image"), path);
                 if (!waitFor([&] {
@@ -838,7 +846,11 @@ ListModel {
                     return;
                 }
                 QSharedPointer<QQuickItemGrabResult> grab;
+                bool rendered = false;
                 const auto paintedEmoji = [&] {
+                    // waitFor evaluates its predicate again after success.
+                    if (rendered)
+                        return true;
                     if (!grab) {
                         grab = body->grabToImage();
                         return false;
@@ -854,7 +866,8 @@ ListModel {
                                 ++green;
                         }
                     grab.clear();
-                    return green >= 16;
+                    rendered = green >= 16;
+                    return rendered;
                 };
                 if (!waitFor(paintedEmoji)) {
                     qWarning("Custom emoji smoke: resolved image was not painted by Quick Text");
