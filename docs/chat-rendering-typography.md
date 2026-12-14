@@ -217,9 +217,17 @@ PostAuthorGroupingTest keeps author-run boundaries, theme switching and widget i
 
 Bubble pending delivery uses the same font-relative double-check slot and
 reserved right padding as the confirmed receipt. The animated indicator is an
-overlay on the post body, not a header layout item; switching to Modern
-restores the header or continuation overlay. Normal pending state changes do
-not add a row; actionable failures still expose the existing retry controls.
+overlay on the post body, not a header layout item. Modern has no accepted
+receipt or spinner: only pending body content (including attachments) is
+rendered at 50% opacity, with no layout change or effect on confirmed posts.
+Failure restores full opacity, adds a red status marker and keeps the existing
+Retry/Cancel controls. A Modern confirmed read uses a compact palette-aware
+double check; absence of read evidence, including an unsupported plugin, is
+normal text. In a continuation the check and hover clock are mutually
+exclusive in the existing avatar gutter, aligned to the first text line.
+A full header retains the read check beside its time. The clock's tooltip
+preserves read information when it replaces the check. The source and
+receipt protocol are unchanged; Bubble retains its existing rendering.
 
 ### Encoded bare URL compatibility (Qt 6.11 / Fedora 44)
 

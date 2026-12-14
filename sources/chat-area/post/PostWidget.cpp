@@ -397,9 +397,7 @@ PostWidget::PostWidget(Account& account,
                 return;
             }
             hoverActionsWanted_ = false;
-            if (continuationTime_) {
-                continuationTime_->hide();
-            }
+            updateContinuationChrome(false);
             if (!hoverActions_ || !hoverActionsOpacity_
                 || !hoverActionsAnimation_) {
                 return;
@@ -416,7 +414,6 @@ PostWidget::PostWidget(Account& account,
         continuationTime_ = new QLabel(this);
         continuationTime_->setObjectName(QStringLiteral("continuationTime"));
         continuationTime_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        continuationTime_->setAttribute(Qt::WA_TransparentForMouseEvents);
         continuationTime_->setFixedWidth(48);
         continuationTime_->setFont(ui->time->font());
         continuationTime_->hide();
@@ -425,13 +422,11 @@ PostWidget::PostWidget(Account& account,
 	ui->authorName->setText(post.getDisplayAuthorName());
 
     if (presentationMode_ == PresentationMode::Pending) {
-        pendingDeliveryIndicator_ = new BusyIndicatorWidget(this);
+        pendingDeliveryIndicator_ = new BusyIndicatorWidget(ui->postBody);
         pendingDeliveryIndicator_->setObjectName(QStringLiteral("pendingDeliveryIndicator"));
         pendingDeliveryIndicator_->setToolTip(tr("Sending"));
         pendingDeliveryIndicator_->setAccessibleName(tr("Message is sending"));
         ui->postBody->installEventFilter(this);
-        updateReceiptIndicator();
-        pendingDeliveryIndicator_->setAnimating(true);
     }
 
     updateAuthorNameColor(ui->authorName, post.isOwnPost(), palette());
@@ -1547,8 +1542,15 @@ void PostWidget::updateTimestampPresentation()
         // them as a regional clock time even when the full thread header uses
         // a longer relative label, otherwise "22 hours ago" would overlap body
         // text instead of behaving like Mattermost's narrow timestamp.
-        continuationTime_->setText(
-            PostTimestampPresentation::absoluteTime(timestamp, locale));
+        auto clock = PostTimestampPresentation::absoluteTime(timestamp, locale);
+        // A 12-hour locale with a day-period suffix can exceed the avatar
+        // gutter. The compact local 24-hour clock still exposes the full
+        // locale-specific timestamp in the tooltip.
+        if (QFontMetrics(continuationTime_->font()).horizontalAdvance(clock)
+                > ui->authorAvatar->width())
+            clock = locale.toString(QDateTime::fromMSecsSinceEpoch(timestamp).time(),
+                                    QStringLiteral("HH:mm"));
+        continuationTime_->setText(clock);
         continuationTime_->setToolTip(fullTimestamp);
         updateContinuationChrome(hoverActionsWanted_);
     }
@@ -1632,42 +1634,58 @@ void PostWidget::updateReceiptIndicator()
     if (presentationMode_ == PresentationMode::Pending) {
         if (!pendingDeliveryIndicator_)
             return;
-        auto* indicator = pendingDeliveryIndicator_;
-        auto* header = ui->horizontalLayout;
-        const bool inHeader = !bubbleTheme_ && !authorRunContinuation_;
-        if (!inHeader && pendingHeaderStretch_) {
-            header->removeWidget(indicator);
-            header->removeItem(pendingHeaderStretch_);
-            delete pendingHeaderStretch_;
-            pendingHeaderStretch_ = nullptr;
-            header->removeItem(pendingHeaderGap_);
-            delete pendingHeaderGap_;
-            pendingHeaderGap_ = nullptr;
+        // Only Bubble has a spinner. Modern dims pending body content, not
+        // the author, actions or timeline. No effect is allocated for ordinary
+        // confirmed posts (including posts whose receipt is unavailable).
+        pendingDeliveryIndicator_->setFixedSize(readWidth, markHeight);
+        pendingDeliveryIndicator_->setAnimating(bubbleTheme_ && !pendingFailed_);
+        const bool dim = !bubbleTheme_ && !pendingFailed_;
+        for (auto* content : {static_cast<QWidget*>(messageContent),
+                              static_cast<QWidget*>(attachments.get())}) {
+            if (!content)
+                continue;
+            if (dim && !content->graphicsEffect()) {
+                auto* effect = new QGraphicsOpacityEffect(content);
+                effect->setObjectName(QStringLiteral("pendingDeliveryOpacity"));
+                effect->setOpacity(0.5);
+                content->setGraphicsEffect(effect);
+            } else if (!dim && content->graphicsEffect()
+                       && content->graphicsEffect()->objectName() == QLatin1String("pendingDeliveryOpacity")) {
+                content->setGraphicsEffect(nullptr);
+            }
         }
-        auto* parent = bubbleTheme_ || inHeader ? ui->postBody : this;
-        if (indicator->parentWidget() != parent) {
-            indicator->setParent(parent);
-            indicator->setVisible(indicator->isAnimating());
+        if (pendingDeliveryLabel_) {
+            auto colors = pendingDeliveryLabel_->palette();
+            const auto color = bubbleTheme_ ? palette().color(QPalette::Disabled, QPalette::Text)
+                : AppearancePalette::receiptColor(QColor(210, 62, 62), palette().color(QPalette::Window));
+            colors.setColor(QPalette::WindowText, color);
+            pendingDeliveryLabel_->setPalette(colors);
+            const auto status = pendingDeliveryIndicator_->toolTip();
+            pendingDeliveryLabel_->setText(bubbleTheme_ ? status : QStringLiteral("! ") + status);
         }
-        if (inHeader && !pendingHeaderStretch_) {
-            header->insertStretch(1, 1);
-            pendingHeaderStretch_ = header->itemAt(1)->spacerItem();
-            header->insertWidget(2, indicator, 0, Qt::AlignVCenter);
-            header->insertSpacing(3, ui->time->fontMetrics().averageCharWidth());
-            pendingHeaderGap_ = header->itemAt(3)->spacerItem();
-        }
-        // Pending and confirmed Bubble posts reserve the very same
-        // double-check slot, including when a failed spinner is hidden.
-        indicator->setFixedSize(bubbleTheme_ ? QSize(readWidth, markHeight)
-                                            : QSize(12, ReactionChipStyle::chipHeight(chatFont_)));
         reserveBubbleSlot(readWidth);
         updateContinuationChrome(hoverActionsWanted_);
         return;
     }
     if (presentationMode_ != PresentationMode::Interactive || !post.isOwnPost()
         || !ReadReceiptService::eligible(post)) {
-        if (receiptIndicator_) receiptIndicator_->hide();
+        if (receiptIndicator_) {
+            receiptIndicator_->setProperty("receiptState", 0);
+            receiptIndicator_->hide();
+        }
         reserveBubbleSlot(0);
+        updateContinuationChrome(hoverActionsWanted_);
+        return;
+    }
+    auto* transport = session();
+    const auto state = transport ? transport->readReceipts().status(post) : 1;
+    // Server acceptance (also the fallback when read receipts are unsupported)
+    // is the ordinary Modern state. Avoid even allocating a label for it.
+    if (!bubbleTheme_ && state != 2) {
+        if (receiptIndicator_) {
+            receiptIndicator_->setProperty("receiptState", state);
+            receiptIndicator_->hide();
+        }
         updateContinuationChrome(hoverActionsWanted_);
         return;
     }
@@ -1691,8 +1709,6 @@ void PostWidget::updateReceiptIndicator()
     }
     receiptIndicator_->setAlignment(bubbleTheme_ ? Qt::AlignRight | Qt::AlignVCenter
                                                  : Qt::AlignLeft | Qt::AlignVCenter);
-    auto* transport = session();
-    const auto state = transport ? transport->readReceipts().status(post) : 1;
     const auto ids = transport ? transport->readReceipts().readers(post) : QStringList{};
     QStringList names;
     for (const auto& id : ids) names.append(storage().getUserDisplayNameByUserId(id));
@@ -1712,18 +1728,22 @@ void PostWidget::updateReceiptIndicator()
     receiptIndicator_->setPalette(colors);
     // Psi's native DeliveryIndicator geometry, shared as SVG with Quick.
     // Keep the full double-check slot stable when the receipt changes.
-    const int markWidth = state == 2 ? readWidth : qRound(markHeight * 1.17);
+    const int extent = bubbleTheme_ ? markHeight : qBound(7, markHeight, 9);
+    const int slotWidth = bubbleTheme_ ? readWidth : qRound(extent * 1.62);
+    const int markWidth = state == 2 ? slotWidth : qRound(extent * 1.17);
     auto pixmap = SvgRasterCache::instance().raster(
         state == 2 ? QStringLiteral(":/icons/receipt-read") : QStringLiteral(":/icons/receipt-sent"),
-        QSize(markWidth, markHeight), devicePixelRatioF());
+        QSize(markWidth, extent), devicePixelRatioF());
     if (!pixmap.isNull()) {
         QPainter painter(&pixmap);
         painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-        painter.fillRect(QRectF(0, 0, markWidth, markHeight), colors.color(QPalette::WindowText));
+        painter.fillRect(QRectF(0, 0, markWidth, extent), colors.color(QPalette::WindowText));
     }
     receiptIndicator_->setPixmap(pixmap);
-    receiptIndicator_->setFixedSize(readWidth, markHeight);
-    receiptIndicator_->show();
+    receiptIndicator_->setFixedSize(slotWidth, extent);
+    // Continuation visibility is owned by the clock/receipt switch below.
+    if (bubbleTheme_ || !authorRunContinuation_)
+        receiptIndicator_->show();
     reserveBubbleSlot(readWidth);
     updateContinuationChrome(hoverActionsWanted_);
 }
@@ -1739,26 +1759,34 @@ void PostWidget::updateContinuationChrome(bool showTime)
         delivery->raise();
     }
     if (!continuationTime_) return;
-    const int top = presentationHeaderHeight();
     const int gutter = ui->authorAvatar->width();
-    int clockWidth = gutter;
-    if (authorRunContinuation_ && receiptIndicator_ && !receiptIndicator_->isHidden()
-        && receiptIndicator_->parentWidget() == this) {
-        const int width = receiptIndicator_->width();
-        clockWidth = qMax(0, gutter - width - 2);
-        receiptIndicator_->adjustSize();
-        receiptIndicator_->move(normalRowMargins_.left() + gutter - width, top);
-        receiptIndicator_->raise();
-    }
-    continuationTime_->setFixedWidth(clockWidth);
-    continuationTime_->move(normalRowMargins_.left(), top);
-    // Some locale clocks do not fit next to the persistent receipt. In that
-    // case its tooltip exposes the complete time without covering message text.
+    const int left = ui->authorAvatar->mapTo(this, QPoint()).x();
+    const int top = presentationHeaderHeight() + ui->horizontalLayout_2->contentsMargins().top();
+    const int lineHeight = QFontMetrics(chatFont_, this).height();
+    const int clockHeight = QFontMetrics(continuationTime_->font(), this).height();
+    continuationTime_->setFixedSize(gutter, clockHeight);
+    continuationTime_->move(left, top + qMax(0, (lineHeight - clockHeight) / 2));
     const bool fits = QFontMetrics(continuationTime_->font())
-        .horizontalAdvance(continuationTime_->text()) <= clockWidth;
-    continuationTime_->setVisible(showTime && authorRunContinuation_
-        && !wholeMessageSelectionMode_ && fits);
-    if (!continuationTime_->isHidden()) continuationTime_->raise();
+        .horizontalAdvance(continuationTime_->text()) <= gutter;
+    const bool clockVisible = showTime && hovered_ && authorRunContinuation_
+        && !wholeMessageSelectionMode_ && fits;
+    const bool continuationReceipt = !bubbleTheme_ && authorRunContinuation_
+        && receiptIndicator_ && receiptIndicator_->parentWidget() == this;
+    if (continuationReceipt) {
+        const bool read = receiptIndicator_->property("receiptState").toInt() == 2;
+        receiptIndicator_->setVisible(read && !clockVisible && !wholeMessageSelectionMode_);
+        const int x = layoutDirection() == Qt::RightToLeft ? left
+            : left + gutter - receiptIndicator_->width();
+        receiptIndicator_->move(x, top + qMax(0, (lineHeight - receiptIndicator_->height()) / 2));
+        if (!receiptIndicator_->isHidden()) receiptIndicator_->raise();
+        // The pointer reveals the clock instead of the check. Keep the
+        // reader names available from that same gutter's tooltip.
+        continuationTime_->setToolTip(read ? receiptIndicator_->toolTip() : ui->time->toolTip());
+    } else {
+        continuationTime_->setToolTip(ui->time->toolTip());
+    }
+    continuationTime_->setVisible(clockVisible);
+    if (clockVisible) continuationTime_->raise();
 }
 
 void PostWidget::updateTimestampPalette()
@@ -1850,16 +1878,6 @@ void PostWidget::positionHoverActions()
     // Anchor floating actions to the message, below its presentation dividers.
     const int contentTop = presentationHeaderHeight();
     updateContinuationChrome(hoverActionsWanted_);
-
-    if (!bubbleTheme_ && authorRunContinuation_ && pendingDeliveryIndicator_) {
-        // Overlay geometry does not participate in the continuation's
-        // sizeHint; its status and animation remain visible during delivery.
-        pendingDeliveryIndicator_->move(
-            std::max(0, width() - normalRowMargins_.right()
-                            - pendingDeliveryIndicator_->width()),
-            contentTop);
-        pendingDeliveryIndicator_->raise();
-    }
 
     if (auto* list = postListWidget()) {
         list->positionPostHoverActions(*this);
@@ -2410,17 +2428,16 @@ void PostWidget::setPendingDeliveryPresentation(
 
     pendingRetry_ = std::move(retry);
     pendingCancel_ = std::move(cancel);
+    pendingFailed_ = failed;
 
     if (pendingDeliveryIndicator_) {
         pendingDeliveryIndicator_->setToolTip(statusText);
         pendingDeliveryIndicator_->setAccessibleName(statusText);
-        pendingDeliveryIndicator_->setAnimating(!failed);
     }
 
-    // Normal pending states use existing status chrome: the Bubble receipt
-    // gutter or Modern header/overlay. A textual row appears only when user
-    // action is needed.
+    // A textual row appears only when user action is needed.
     if (!failed) {
+        updateReceiptIndicator();
         if (!pendingDeliveryRow_ || !pendingDeliveryRow_->isVisible()) {
             return;
         }
@@ -2446,11 +2463,7 @@ void PostWidget::setPendingDeliveryPresentation(
         layout->setSpacing(6);
 
         pendingDeliveryLabel_ = new QLabel(pendingDeliveryRow_);
-        QPalette statusPalette = pendingDeliveryLabel_->palette();
-        statusPalette.setColor(
-            QPalette::WindowText,
-            statusPalette.color(QPalette::Disabled, QPalette::Text));
-        pendingDeliveryLabel_->setPalette(statusPalette);
+        pendingDeliveryLabel_->setTextFormat(Qt::PlainText);
         pendingDeliveryLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
         layout->addWidget(pendingDeliveryLabel_);
         layout->addStretch();
@@ -2480,7 +2493,7 @@ void PostWidget::setPendingDeliveryPresentation(
         ui->verticalLayout->addWidget(pendingDeliveryRow_);
     }
 
-    pendingDeliveryLabel_->setText(statusText);
+    updateReceiptIndicator();
     pendingRetryButton_->setVisible(true);
     pendingCancelButton_->setVisible(static_cast<bool>(pendingCancel_));
     pendingDeliveryRow_->show();
