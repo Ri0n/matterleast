@@ -115,7 +115,8 @@ but the 44px copy target never overlaps it, even at narrow phone widths.
 ## Desktop contact status tooltip
 
 Hovering a contact row in Channels displays its custom status text, emoji
-name and optional local expiration using the native Qt tooltip. The row's
+and optional local expiration using the native Qt tooltip. Embed the existing
+account-scoped sidebar emoji image, or show its shortcode when unavailable. The row's
 account and user roles resolve the current cached profile at hover time;
 text-only and unresolved emoji statuses remain readable, and an expired or
 cleared status never produces a stale tooltip on a subsequent hover. No extra

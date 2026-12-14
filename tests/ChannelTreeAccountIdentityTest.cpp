@@ -84,6 +84,19 @@ private slots:
             QLocale::ShortFormat).toHtmlEscaped()));
         QCOMPARE(tree.customStatusToolTip(b), QStringLiteral("<p>Status B</p>"));
 
+        // A resolved emoji is embedded from the owning row, not fetched.
+        auto* rowA = tree.itemFromIndex(a);
+        QVERIFY(rowA);
+        QPixmap emoji(18, 18);
+        emoji.fill(Qt::green);
+        rowA->setData(SidebarItem::CustomStatusNameRole, QStringLiteral("coffee"));
+        rowA->setData(SidebarItem::CustomStatusEmojiRole, emoji);
+        const auto imageTip = tree.customStatusToolTip(a);
+        QVERIFY(imageTip.contains(QStringLiteral("data:image/png;base64,")));
+        QVERIFY(imageTip.contains(QStringLiteral("Status &lt;b&gt;A&lt;/b&gt; &amp; more")));
+        QVERIFY(!tree.customStatusToolTip(b).contains(QStringLiteral("data:image")));
+        rowA->setData(SidebarItem::CustomStatusEmojiRole, QVariant());
+
         tree.resize(400, 200);
         tree.show();
         QCoreApplication::processEvents();

@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <QAction>
 #include <QApplication>
+#include <QBuffer>
 #include <QCursor>
 #include <QDragMoveEvent>
 #include <QDropEvent>
@@ -839,11 +840,23 @@ QString ChannelTree::customStatusToolTip(const QModelIndex& index) const
     if (name.isEmpty() && text.isEmpty())
         return {};
 
-    // Qt tooltips recognize rich text. Escape all server-provided content,
-    // including emoji names; do not interpret it as markup or load resources.
+    // Qt tooltips recognize rich text. Escape all server-provided content.
+    // Embed only the already-materialized, account-scoped sidebar pixmap.
+    // Never resolve an unknown emoji or load an arbitrary image on hover.
     QString content;
-    if (!name.isEmpty())
-        content = QStringLiteral(":") + name.toHtmlEscaped() + QLatin1Char(':');
+    if (!name.isEmpty()) {
+        if (index.data(SidebarItem::CustomStatusNameRole).toString() == name) {
+            const auto pixmap = index.data(SidebarItem::CustomStatusEmojiRole).value<QPixmap>();
+            QByteArray png;
+            QBuffer buffer(&png);
+            if (!pixmap.isNull() && buffer.open(QIODevice::WriteOnly) && pixmap.save(&buffer, "PNG")) {
+                content = QStringLiteral("<img src=\"data:image/png;base64,%1\" width=\"24\" height=\"24\">")
+                    .arg(QString::fromLatin1(png.toBase64()));
+            }
+        }
+        if (content.isEmpty())
+            content = QStringLiteral(":") + name.toHtmlEscaped() + QLatin1Char(':');
+    }
     if (!text.isEmpty()) {
         if (!content.isEmpty())
             content += QStringLiteral("<br>");
