@@ -3,72 +3,40 @@
 #include <algorithm>
 
 #include <QList>
-#include <QSplitter>
+#include <QRect>
 
 namespace Mattermost {
 
-// The right-hand pane is explicitly hidden when no docked thread is open.
-// Never persist the zero width QSplitter reports for that hidden child.
-inline int expandedThreadPaneWidth(const QSplitter& splitter)
+// All widths use logical pixels. Content width includes the splitter handle;
+// window width is the client width (the screen limit excludes native frames).
+// Preserve existing width on open if two comfortable panes already fit.
+inline int threadWindowWidth(int windowWidth, int contentWidth, int comfortable,
+                             int handleWidth, int maximumClientWidth, bool opening)
 {
-    if (splitter.count() != 2 || !splitter.widget(1)
-        || splitter.widget(1)->isHidden()) {
-        return 0;
-    }
-    const QList<int> widths = splitter.sizes();
-    return widths.size() == 2 && widths.at(0) > 0 && widths.at(1) > 0
-        ? widths.at(1) : 0;
+    const int chrome = std::max(0, windowWidth - contentWidth);
+    const int desired = chrome + comfortable * (opening ? 2 : 1)
+        + (opening ? handleWidth : 0);
+    if (opening)
+        return std::max(windowWidth, std::min(desired, maximumClientWidth));
+    return std::min(windowWidth, desired);
 }
 
-// Correct restored geometry, not manual splitter dragging. The equal split
-// is best effort when the available width or widget minima make 300px impossible.
-inline bool balanceRestoredThreadPane(QSplitter& splitter)
+// Compute from actual available pane space after the resize request. The
+// window manager or widget minima may have prevented the requested growth.
+inline QList<int> threadPaneSizes(int available, int comfortable)
 {
-    if (splitter.count() != 2 || splitter.widget(1)->isHidden())
-        return false;
-    const auto widths = splitter.sizes();
-    if (widths.size() != 2 || widths.at(0) >= 300 || widths.at(1) <= 0)
-        return false;
-    const int total = widths.at(0) + widths.at(1);
-    splitter.setSizes({total / 2, total - total / 2});
-    return true;
+    available = std::max(0, available);
+    const int right = available / 2 < comfortable ? available - available / 2 : comfortable;
+    return {available - right, right};
 }
 
-inline bool restoreThreadPaneWidth(QSplitter& splitter, int preferredWidth)
+// Preserve the left edge whenever possible, shifting only to keep a growing
+// normal window within its current screen's available horizontal geometry.
+inline int fittedThreadFrameLeft(int left, int frameWidth, const QRect& available)
 {
-    if (preferredWidth <= 0 || splitter.count() != 2
-        || !splitter.widget(1) || splitter.widget(1)->isHidden()) {
-        return false;
-    }
-    const QList<int> widths = splitter.sizes();
-    if (widths.size() != 2 || widths.at(0) + widths.at(1) <= 1) {
-        return false;
-    }
-    const int total = widths.at(0) + widths.at(1);
-    const int right = std::min(total - 1, preferredWidth);
-    splitter.setSizes({total - right, right});
-    balanceRestoredThreadPane(splitter);
-    return true;
-}
-
-inline bool ensureThreadPaneExpanded(QSplitter& splitter, bool forceDefaultSize = false)
-{
-    // QSplitter::restoreState() persists orientation as well as sizes. The
-    // thread surface is semantically a right-hand pane, so never let a stale
-    // vertical splitter state move it below the channel after restoration.
-    if (splitter.orientation() != Qt::Horizontal) {
-        splitter.setOrientation(Qt::Horizontal);
-    }
-
-    const QList<int> sizes = splitter.sizes();
-    if (!forceDefaultSize && sizes.size() >= 2 && sizes.at(1) > 0) {
-        return false;
-    }
-
-    const int width = std::max(900, splitter.width());
-    splitter.setSizes({std::max(480, width * 2 / 3),
-                       std::max(320, width / 3)});
-    return true;
+    if (!available.isValid() || frameWidth > available.width())
+        return left;
+    return std::clamp(left, available.left(), available.right() - frameWidth + 1);
 }
 
 } // namespace Mattermost

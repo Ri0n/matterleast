@@ -308,7 +308,25 @@ implementation to exercise the actual import path.
 Semantic route resolution in `AppNavigationService` uses an optional frontend binding: the existing-destination activator is scoped to a weak QObject owner, and external links are emitted as data. Desktop `MainWindow` binds those signals to its existing presentation controller and browser adapter. The resolver does not include Widgets or launch a browser itself.
 
 ### Restoring the right-hand pane
-When the preferred thread width or a legacy splitter state leaves the main chat narrower than 300 logical pixels, restore both panes to equal shares of their combined available width (excluding the handle), subject to widget minimum sizes. Healthy saved widths are unchanged. This is a restoration safeguard, not a minimum-width restriction on dragging.
+Dock opening uses the configured chat font and Bubble reading-width in
+characters (currently shared by Modern), plus avatar, margins, scrollbar
+and body-width constraints, to derive a comfortable pane width W. The
+window grows only if its central content cannot fit two W-wide panes and
+the splitter handle. Preserve sidebar width via its existing zero stretch
+factor; cap growth by the current screen's available geometry excluding
+native window frames. Keep the frame's horizontal position where possible,
+shifting it only to fit the screen. The actual post-resize pane space
+determines the split: give the dock W if both panes fit; otherwise split
+equally, subject to widget minima. Maximized/fullscreen/minimized windows
+are not resized. Wayland or another window manager may refuse positioning
+or resizing; geometry requests are best effort.
+
+Closing the dock shrinks a normal window to one comfortable pane if it
+is wider; never enlarge on close. Transient View restoration teardown
+does not shrink the window. Replacing an already expanded dock preserves
+manual splitter geometry; manual dragging remains unrestricted. The old
+fixed 300px threshold and saved inner-splitter widths are no longer used.
+Detached and tabbed threads keep their existing presentation behavior.
 
 - The explicit Open thread affordance (including the reply summary) toggles only an already visible matching dock, with account/channel/root identity checked. Other semantic navigation (permalinks, history, queues, double click, and explicit tab opening) keeps its existing activation semantics. Closing reuses normal dock retirement and records the remaining central page; the existing contextual navigation test exercises repeat, reopen and switch (#507).
 

@@ -1,6 +1,4 @@
 #include <QtTest/QtTest>
-
-#include <QCoreApplication>
 #include <QSplitter>
 #include <QWidget>
 
@@ -13,116 +11,45 @@ class ThreadPaneLayoutTest : public QObject
     Q_OBJECT
 
 private slots:
-    void collapsedPaneExpandsAfterShow()
+    void openingUsesAvailableSpace_data()
     {
-        QSplitter splitter(Qt::Horizontal);
-        splitter.setChildrenCollapsible(true);
-        splitter.resize(900, 600);
-
-        auto* mainPane = new QWidget;
-        auto* threadPane = new QWidget;
-        threadPane->setMinimumWidth(280);
-        splitter.addWidget(mainPane);
-        splitter.addWidget(threadPane);
-        splitter.show();
-        QCoreApplication::processEvents();
-
-        splitter.setSizes({900, 0});
-        QCoreApplication::processEvents();
-        QCOMPARE(splitter.sizes().at(1), 0);
-
-        // Navigation presents the previously hidden thread surface before it
-        // inspects QSplitter geometry. A persisted zero-width pane must not stay
-        // invisible after that explicit presentation request.
-        threadPane->hide();
-        QCoreApplication::processEvents();
-        threadPane->show();
-        QCoreApplication::processEvents();
-
-        ensureThreadPaneExpanded(splitter);
-        QCoreApplication::processEvents();
-
-        const QList<int> sizes = splitter.sizes();
-        QCOMPARE(sizes.size(), 2);
-        QVERIFY(sizes.at(1) > 0);
+        QTest::addColumn<int>("windowWidth");
+        QTest::addColumn<int>("contentWidth");
+        QTest::addColumn<int>("screenWidth");
+        QTest::addColumn<int>("target");
+        QTest::newRow("already-wide") << 1500 << 1200 << 1800 << 1500;
+        QTest::newRow("exact-fit") << 1301 << 1001 << 1800 << 1301;
+        QTest::newRow("grow-to-two-panes") << 900 << 600 << 1800 << 1301;
+        QTest::newRow("screen-limited") << 900 << 600 << 1100 << 1100;
+        QTest::newRow("already-at-limit") << 1000 << 700 << 1000 << 1000;
+        QTest::newRow("never-shrink-on-open") << 1500 << 1200 << 1000 << 1500;
     }
 
-    void visiblePaneKeepsUserWidth()
+    void openingUsesAvailableSpace()
     {
-        QSplitter splitter(Qt::Horizontal);
-        splitter.resize(900, 600);
-        splitter.addWidget(new QWidget);
-        splitter.addWidget(new QWidget);
-        splitter.show();
-        QCoreApplication::processEvents();
-
-        splitter.setSizes({620, 280});
-        QCoreApplication::processEvents();
-        const QList<int> before = splitter.sizes();
-        QVERIFY(before.at(1) > 0);
-
-        QVERIFY(!ensureThreadPaneExpanded(splitter));
-        QCOMPARE(splitter.sizes(), before);
+        QFETCH(int, windowWidth);
+        QFETCH(int, contentWidth);
+        QFETCH(int, screenWidth);
+        QFETCH(int, target);
+        QCOMPARE(threadWindowWidth(windowWidth, contentWidth, 500, 1, screenWidth, true), target);
     }
 
-    void legacyRestoreBalancesNarrowMainPane()
+    void closingShrinksToOneComfortablePane()
     {
-        QSplitter splitter(Qt::Horizontal);
-        splitter.addWidget(new QWidget);
-        splitter.addWidget(new QWidget);
-        splitter.setHandleWidth(1);
-        splitter.resize(901, 600);
-        splitter.show();
-        QCoreApplication::processEvents();
-        splitter.setSizes({200, 700});
-        const QByteArray saved = splitter.saveState();
-        splitter.setSizes({600, 300});
-
-        QVERIFY(splitter.restoreState(saved));
-        ensureThreadPaneExpanded(splitter);
-        QVERIFY(balanceRestoredThreadPane(splitter));
-        QCOMPARE(splitter.sizes(), (QList<int>{450, 450}));
-        QVERIFY(!balanceRestoredThreadPane(splitter));
+        QCOMPARE(threadWindowWidth(1500, 1200, 500, 1, 1800, false), 800);
+        QCOMPARE(threadWindowWidth(800, 500, 500, 1, 1800, false), 800);
+        QCOMPARE(threadWindowWidth(700, 400, 500, 1, 1800, false), 700);
     }
 
-    void forceDefaultOverridesInitialGeometry()
+    void fitsCurrentMonitorIncludingNegativeOrigin()
     {
-        QSplitter splitter(Qt::Horizontal);
-        splitter.resize(1200, 600);
-        splitter.addWidget(new QWidget);
-        splitter.addWidget(new QWidget);
-        splitter.show();
-        QCoreApplication::processEvents();
-
-        splitter.setSizes({1000, 200});
-        QCoreApplication::processEvents();
-        QVERIFY(ensureThreadPaneExpanded(splitter, true));
-
-        const QList<int> sizes = splitter.sizes();
-        QVERIFY(sizes.at(0) > sizes.at(1));
-        QVERIFY(sizes.at(1) >= 320);
-    }
-
-    void staleVerticalStateIsNormalizedToRightPane()
-    {
-        QSplitter splitter(Qt::Vertical);
-        splitter.resize(900, 600);
-        splitter.addWidget(new QWidget);
-        splitter.addWidget(new QWidget);
-        splitter.show();
-        QCoreApplication::processEvents();
-
-        splitter.setSizes({400, 200});
-        QCoreApplication::processEvents();
-        QCOMPARE(splitter.orientation(), Qt::Vertical);
-
-        ensureThreadPaneExpanded(splitter);
-        QCoreApplication::processEvents();
-
-        QCOMPARE(splitter.orientation(), Qt::Horizontal);
-        const QList<int> sizes = splitter.sizes();
-        QCOMPARE(sizes.size(), 2);
-        QVERIFY(sizes.at(1) > 0);
+        const QRect available(-1600, 40, 1600, 900);
+        QCOMPARE(fittedThreadFrameLeft(-1500, 1000, available), -1500);
+        QCOMPARE(fittedThreadFrameLeft(-600, 1000, available), -1000);
+        QCOMPARE(fittedThreadFrameLeft(-1700, 1000, available), -1600);
+        QCOMPARE(fittedThreadFrameLeft(-600, 1800, available), -600);
+        const QRect rightScreen(1920, 0, 1280, 720);
+        QCOMPARE(fittedThreadFrameLeft(2800, 900, rightScreen), 2300);
     }
 };
 

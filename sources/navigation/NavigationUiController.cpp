@@ -20,6 +20,7 @@
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QScopedValueRollback>
+#include <QScreen>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStyle>
@@ -39,6 +40,7 @@
 #include "channel-tree/ChannelTree.h"
 #include "chat-area/ChatArea.h"
 #include "chat-area/ChatLogWidget.h"
+#include "chat-area/post/MessageContentWidget.h"
 #include "mainwindow.h"
 #include "options/MLOptions.h"
 #include "navigation/AppNavigationService.h"
@@ -133,9 +135,7 @@ void NavigationUiController::beginShutdown()
     // Saving navigation belongs to MainWindow::saveState, not QObject teardown. A detached ChatArea may have
     // closed after an explicit snapshot was saved; rewriting that snapshot
     // as its test fixture is destroyed would lose the user's last state.
-    // Stop observing children before QWidget teardown, but do not persist
-    // an incomplete or partially disposed presentation.
-    persistThreadPaneWidth();
+    // Stop observing children before QWidget teardown.
     shuttingDown = true;
     if (sessionSaveTimer)
         sessionSaveTimer->stop();
@@ -222,7 +222,6 @@ void NavigationUiController::setupMainWindow()
 
     connect(qApp, &QApplication::aboutToQuit, this, [this] {
         saveSession();
-        persistThreadPaneWidth();
     });
 
     updateHistoryButtons();
@@ -368,20 +367,6 @@ void NavigationUiController::setupThreadPane()
     } else {
         sidebarSplitter->setSizes({280, std::max(360, window.width() - 280)});
     }
-
-    // Restore the right-pane width only after the thread is visible.
-    // Restoring QSplitter state here would use a hidden child with width zero.
-    _preferredThreadPaneWidth = MLOptions::instance()->value<int>(
-        QStringLiteral("content_thread_width"), 0);
-    _legacyThreadSplitterState = MLOptions::instance()->value<QByteArray>(
-        QStringLiteral("content_splitter_state"));
-    connect(contentSplitter, &QSplitter::splitterMoved, this,
-            [this] {
-        rememberThreadPaneWidth();
-    });
-    // QSplitter persists handle width in its state; do not let legacy 4 px
-    // states reintroduce layout space between channel and thread panes.
-    contentSplitter->setHandleWidth(ThinSplitter::VisibleHandleExtent);
 
     connect(navigationTabs, &QTabBar::currentChanged, this,
             [this](int index) {
@@ -541,7 +526,7 @@ void NavigationUiController::releaseSessionViews(Account& account, bool retainAc
         if (threadStack) threadStack->removeWidget(thread);
         delete thread.data();
     }
-    if (threadStack && !threadStack->count()) threadStack->hide();
+    if (threadStack && !threadStack->count()) hideThreadPane();
 
     if (mainStack) {
         for (int i = mainStack->count() - 1; i >= 0; --i) {
@@ -1179,8 +1164,7 @@ void NavigationUiController::tabifyThread(ChatArea* area, int tabIndex)
     if (threadStack && threadStack->indexOf(area) >= 0) {
         threadStack->removeWidget(area);
         if (wasDockedCurrent) {
-            persistThreadPaneWidth();
-            threadStack->hide();
+            hideThreadPane();
         }
     }
 
@@ -1998,8 +1982,7 @@ void NavigationUiController::ensureThreadButton(ChatArea* area)
                 area->hide();
                 threadStack->removeWidget(area);
                 if (wasDockedCurrent) {
-                    persistThreadPaneWidth();
-                    threadStack->hide();
+                    hideThreadPane();
                 }
             }
 
@@ -2071,6 +2054,12 @@ void NavigationUiController::attachThread(ChatArea* area)
     deferredDock.reset();
     ensureThreadButton(area);
 
+    // Replacing an already visible dock must not reset a manually dragged
+    // splitter. Only a hidden or collapsed pane is a new opening.
+    const auto previousSizes = contentSplitter->sizes();
+    const bool wasExpanded = !threadStack->isHidden()
+        && previousSizes.size() == 2 && previousSizes.at(1) > 0;
+
     const int releasedTabIndex = releaseThreadFromTabSurface(area);
     if (releasedTabIndex >= 0) {
         // Removing the tab already selects the next central destination. Do not
@@ -2102,26 +2091,20 @@ void NavigationUiController::attachThread(ChatArea* area)
     area->setProperty("threadTabbed", false);
     threadStack->setCurrentWidget(area);
 
-    // A hidden splitter child is reported as size 0 regardless of the width
-    // encoded in restoreState(). Make the pane visible first, then decide
-    // whether the restored/current geometry is actually usable.
+    // Grow before exposing the second pane, then divide the actual space
+    // that the window manager and splitter granted us.
+    if (!wasExpanded)
+        resizeForThreadPane(true);
     threadStack->show();
     area->show();
     syncSplitterEdgeGutters();
-
-    bool restored = restoreThreadPaneWidth(*contentSplitter,
-                                           _preferredThreadPaneWidth);
-    bool restoredLegacy = false;
-    if (!restored && !threadSplitterStateRestored
-        && !_legacyThreadSplitterState.isEmpty()) {
-        restored = restoredLegacy = contentSplitter->restoreState(_legacyThreadSplitterState);
-        contentSplitter->setHandleWidth(ThinSplitter::VisibleHandleExtent);
+    if (wasExpanded) {
+        contentSplitter->setSizes(previousSizes);
+    } else {
+        const int available = contentSplitter->contentsRect().width()
+            - contentSplitter->handleWidth();
+        contentSplitter->setSizes(threadPaneSizes(available, comfortableChatPaneWidth()));
     }
-    ensureThreadPaneExpanded(*contentSplitter,
-                             !restored && !threadSplitterStateRestored);
-    if (restoredLegacy)
-        balanceRestoredThreadPane(*contentSplitter);
-    threadSplitterStateRestored = true;
     updateThreadButton(area);
     recordArea(area);
 }
@@ -2158,8 +2141,7 @@ void NavigationUiController::detachThread(ChatArea* area)
     }
 
     if (wasCurrent) {
-        persistThreadPaneWidth();
-        threadStack->hide();
+        hideThreadPane();
     }
     syncSplitterEdgeGutters();
     area->show();
@@ -2168,31 +2150,65 @@ void NavigationUiController::detachThread(ChatArea* area)
     recordArea(area);
 }
 
-void NavigationUiController::rememberThreadPaneWidth()
+int NavigationUiController::comfortableChatPaneWidth() const
 {
-    if (!contentSplitter) {
-        return;
-    }
-    const int width = expandedThreadPaneWidth(*contentSplitter);
-    if (width > 0) {
-        _preferredThreadPaneWidth = width;
-    }
+    auto* options = MLOptions::instance();
+    QFont font;
+    if (!font.fromString(options->value<QString>(CHAT_FONT, QApplication::font().toString())))
+        font = QApplication::font();
+    const int columns = std::clamp(options->value<int>(CHAT_BUBBLE_COLUMNS, CHAT_BUBBLE_COLUMNS_DEFAULT),
+                                   CHAT_BUBBLE_COLUMNS_MIN, CHAT_BUBBLE_COLUMNS_MAX);
+    // Both desktop themes currently share the Bubble reading-width setting.
+    // Measure real representative text using the current screen's font/DPI.
+    // Include the post avatar (48), row insets/spacing (3 * 6), Bubble
+    // padding (2 * 10), chat outer margins (2 * 2) and a scrollbar.
+    const int body = MessageContentWidget::bubbleTextWidth(font, contentSplitter, columns) + 20;
+    const int gutter = 48 + 3 * 6 + 4
+        + window.style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, &window);
+    // Bubble also caps a post body at 85% of its timeline row.
+    return std::max({280, body + gutter, (body * 100 + 84) / 85 + gutter - 48 - 3 * 6});
 }
 
-void NavigationUiController::persistThreadPaneWidth()
+void NavigationUiController::resizeForThreadPane(bool opening)
 {
-    rememberThreadPaneWidth();
-    if (_preferredThreadPaneWidth > 0) {
-        MLOptions::instance()->setValue(QStringLiteral("content_thread_width"),
-                                        _preferredThreadPaneWidth);
-    }
-    // Keep the legacy splitter state only when both panes have real widths.
-    // This avoids replacing a good layout with a collapsed, hidden thread.
-    if (contentSplitter && expandedThreadPaneWidth(*contentSplitter) > 0) {
-        MLOptions::instance()->setValue(
-            QStringLiteral("content_splitter_state"),
-            contentSplitter->saveState());
-    }
+    if (!contentSplitter || !window.isVisible() || window.isMinimized()
+        || window.isMaximized() || window.isFullScreen() || shuttingDown)
+        return;
+    // Switching Views can transiently remove and reattach the same dock.
+    // Do not shrink during that intermediate teardown.
+    if (!opening && (restoringSession || applyingViewSession))
+        return;
+
+    const auto* screen = window.screen();
+    if (!screen)
+        return;
+    const QRect available = screen->availableGeometry();
+    const int frameExtra = std::max(0, window.frameGeometry().width() - window.width());
+    const int maxClient = std::min(window.maximumWidth(), std::max(0, available.width() - frameExtra));
+    const int target = threadWindowWidth(window.width(), contentSplitter->width(),
+        comfortableChatPaneWidth(), contentSplitter->handleWidth(), maxClient, opening);
+    if (target == window.width())
+        return;
+
+    const int left = fittedThreadFrameLeft(window.frameGeometry().left(),
+                                            target + frameExtra, available);
+    // Window positioning is best effort (e.g. Wayland compositors can refuse
+    // a move). The fallback split is based on actual client geometry.
+    if (left != window.frameGeometry().left())
+        window.move(left, window.pos().y());
+    window.resize(target, window.height());
+    if (window.layout())
+        window.layout()->activate();
+    if (contentHost && contentHost->layout())
+        contentHost->layout()->activate();
+}
+
+void NavigationUiController::hideThreadPane()
+{
+    if (!threadStack || threadStack->isHidden())
+        return;
+    threadStack->hide();
+    resizeForThreadPane(false);
 }
 
 void NavigationUiController::syncSplitterEdgeGutters()
@@ -2374,12 +2390,11 @@ void NavigationUiController::closeThreadDockIfDifferent(const QString& accountId
     // Closing, rather than merely hiding, releases the old timeline and avoids
     // restoring an unrelated dock from the session snapshot. Drafts are saved
     // by the regular ChatArea deactivation path.
-    persistThreadPaneWidth();
     docked->onDeactivate();
     docked->setSplitterEdgeGutters(false, false);
     docked->hide();
     threadStack->removeWidget(docked);
-    threadStack->hide();
+    hideThreadPane();
     if (activeArea == docked) activeArea = nullptr;
     docked->close();
     syncSplitterEdgeGutters();

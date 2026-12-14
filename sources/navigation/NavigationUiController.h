@@ -163,8 +163,9 @@ private:
     void refreshThreadButtonIcons(ChatArea* area);
     bool headerPaletteRefreshPending_ = false;
     void syncSplitterEdgeGutters();
-    void rememberThreadPaneWidth();
-    void persistThreadPaneWidth();
+    int comfortableChatPaneWidth() const;
+    void resizeForThreadPane(bool opening);
+    void hideThreadPane();
 
     ChatArea* findThreadForEntry(const NavigationTabsModel::Entry& entry) const;
     ChatArea* currentChannelPage() const;
@@ -203,9 +204,6 @@ private:
     // Ordinary contextual thread navigation can also activate/admit the parent
     // channel first. Its intermediate presentation must not be a Back step.
     std::optional<Location> pendingContextualThread;
-    bool threadSplitterStateRestored = false;
-    int _preferredThreadPaneWidth = 0;
-    QByteArray _legacyThreadSplitterState;
     QTimer* sessionSaveTimer = nullptr;
     bool sessionRestored = false;
     bool shuttingDown = false;
