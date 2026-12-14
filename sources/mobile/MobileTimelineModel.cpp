@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <QLoggingCategory>
 #include <algorithm>
+#include <cmath>
 #include <QtMath>
 #include <QSet>
 #include "backend/PostRepository.h"
@@ -43,6 +44,26 @@ MobileTimelineModel::MobileTimelineModel(QObject* parent) : VirtualListModel(par
     auto* option = MLOptions::instance()->optionObject<bool>(
         THREAD_RELATIVE_TIMESTAMPS, THREAD_RELATIVE_TIMESTAMPS_DEFAULT);
     connect(option, &MLOptionObject::changed, this, refreshTime);
+}
+
+QStringList MobileTimelineModel::residentPostKeysBetween(qreal first, qreal last) const
+{
+    QStringList keys;
+    if (!_source || !std::isfinite(first) || !std::isfinite(last))
+        return keys;
+    if (first > last)
+        std::swap(first, last);
+    for (const auto& row : _rows) {
+        const int index = logicalIndex(row.key);
+        if (index < 0 || !_source->isAuthoritativeRow(index)
+            || !_residentMeasurements.contains(row.key)
+            || row.top > last || row.top + _residentMeasurements.value(row.key) <= first)
+            continue;
+        const auto* post = _source->postAt(index);
+        if (post && !post->isDeleted && post->id == row.key)
+            keys.append(row.key);
+    }
+    return keys;
 }
 
 bool MobileTimelineModel::relativeThreadTimestamps() const

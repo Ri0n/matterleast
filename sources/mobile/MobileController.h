@@ -4,6 +4,7 @@
 
 #include <QObject>
 #include <functional>
+#include <map>
 #include <QPointer>
 #include <QModelIndex>
 #include <QUrl>
@@ -98,6 +99,8 @@ class MobileController final : public QObject
     Q_PROPERTY(QString statusDetails READ statusDetails NOTIFY statusChanged)
     Q_PROPERTY(QString conversationNotice READ conversationNotice NOTIFY conversationNoticeChanged)
     Q_PROPERTY(quint64 postActionRevision READ postActionRevision NOTIFY postActionsChanged)
+    Q_PROPERTY(QStringList selectedPostIds READ selectedPostIds NOTIFY postSelectionChanged)
+    Q_PROPERTY(bool selectedPostsDeletable READ selectedPostsDeletable NOTIFY postSelectionChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
     Q_PROPERTY(QVariantMap notification READ notification NOTIFY notificationChanged)
     Q_PROPERTY(bool canSend READ canSend NOTIFY accountChanged)
@@ -330,6 +333,12 @@ public:
     Q_INVOKABLE void retryPost(const QString& key);
     Q_INVOKABLE void openPostReference(const QString& key, const QString& target);
     Q_INVOKABLE QVariantMap postActionDetails(const QString& key) const;
+    QStringList selectedPostIds() const;
+    bool selectedPostsDeletable() const;
+    Q_INVOKABLE void setPostsSelected(const QStringList& keys, bool selected);
+    Q_INVOKABLE void clearPostSelection();
+    Q_INVOKABLE bool copySelectedPosts();
+    Q_INVOKABLE bool deleteSelectedPosts(const QStringList& expected);
     Q_INVOKABLE bool performPostAction(const QString& key, const QString& context,
                                        const QString& action, const QString& value = {});
     Q_INVOKABLE void invokeStructuredAction(const QString& key, const QString& action);
@@ -355,6 +364,7 @@ signals:
     void statusChanged();
     void conversationNoticeChanged();
     void postActionsChanged();
+    void postSelectionChanged();
     void pollDefinitionChanged();
     void pollActionFinished(const QString& key, const QString& context, const QString& request,
                             bool success, bool management, const QString& error);
@@ -486,6 +496,7 @@ private:
     quint64 _serverActionEpoch = 0;
     quint64 _postActionRevision = 0;
     QSet<QString> _pendingPostActions;
+    std::map<QString, PostResidencyLease> _selectedPosts;
     QString _conversationNotice;
     QTimer _conversationNoticeTimer;
     QMetaObject::Connection _serverDialogConnection;

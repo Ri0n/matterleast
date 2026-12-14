@@ -230,6 +230,27 @@ private slots:
         QCOMPARE(files.first().toMap().value("id").toString(), QStringLiteral("other"));
     }
 
+    void selectionSweepUsesMeasuredResidentIdentity()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        model.setSource(new Source(storage, 10));
+        model.setViewport(0, 640, 360);
+        QTRY_VERIFY(model.rowCount() > 0);
+        // Estimated slots are not selectable until a real delegate reports.
+        QVERIFY(model.residentPostKeysBetween(0, model.extent()).isEmpty());
+        for (int row = 0; row < model.rowCount(); ++row) {
+            const auto key = model.data(model.index(row), VirtualListModel::KeyRole).toString();
+            model.measure(key, 82, 360);
+        }
+        const auto first = model.data(model.index(0), VirtualListModel::TopRole).toReal();
+        const auto key = model.data(model.index(0), VirtualListModel::KeyRole).toString();
+        QCOMPARE(model.residentPostKeysBetween(first + 5, first + 5), QStringList{key});
+        const auto next = model.data(model.index(1), VirtualListModel::KeyRole).toString();
+        QCOMPARE(model.residentPostKeysBetween(first + 5, first + 90), (QStringList{key, next}));
+        QCOMPARE(model.residentPostKeysBetween(first + 90, first + 5), (QStringList{key, next}));
+    }
+
     void randomThumbSeekSupersedesOutstandingDemand()
     {
         Storage storage;

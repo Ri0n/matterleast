@@ -63,6 +63,9 @@ public:
     Q_INVOKABLE void observeVisibleEdges(bool active);
     Q_INVOKABLE void loadEarlier();
     Q_INVOKABLE void retryDemand();
+    // Content coordinates from the existing Quick viewport. Only resident,
+    // measured and actionable server rows can be swept by a selection gesture.
+    Q_INVOKABLE QStringList residentPostKeysBetween(qreal first, qreal last) const;
 
 signals:
     void visiblePostObserved(const QString& postId, bool authoritativeTail);

@@ -2256,6 +2256,21 @@ void MobileController::openConversation(const QString& id, const QString& rootId
         emit pollDefinitionChanged();
     });
     connect(channel, &BackendChannel::onPostDeleted, _channelContext, [this] {
+        // Deletion can arrive before or after the source's structural signal.
+        // Revalidate once the synchronous event fan-out has finished.
+        QTimer::singleShot(0, _channelContext, [this] {
+            bool changed = false;
+            for (auto it = _selectedPosts.begin(); it != _selectedPosts.end();) {
+                if (!actionablePost(it->first)) {
+                    it = _selectedPosts.erase(it);
+                    changed = true;
+                } else {
+                    ++it;
+                }
+            }
+            if (changed)
+                emit postSelectionChanged();
+        });
         _timeline.contentChanged();
         emit pollDefinitionChanged();
     });
@@ -3995,6 +4010,7 @@ bool MobileController::postActionPending(const QString& key, quint64 revision) c
 
 void MobileController::clearPostActions()
 {
+    clearPostSelection();
     if (_pendingPostActions.isEmpty())
         return;
     _pendingPostActions.clear();
@@ -4276,6 +4292,99 @@ const BackendPost* MobileController::actionablePost(const QString& key) const
                          : (post->id != _rootId && post->root_id != _rootId))
         return nullptr;
     return post;
+}
+
+QStringList MobileController::selectedPostIds() const
+{
+    QStringList keys;
+    keys.reserve(int(_selectedPosts.size()));
+    for (const auto& entry : _selectedPosts)
+        keys.append(entry.first);
+    // Sort the selected keys, not the potentially very long sparse history.
+    const auto* source = _timeline.source();
+    if (source) {
+        std::sort(keys.begin(), keys.end(), [source](const QString& lhs, const QString& rhs) {
+            return source->indexOfPost(lhs) < source->indexOfPost(rhs);
+        });
+    }
+    return keys;
+}
+
+void MobileController::setPostsSelected(const QStringList& keys, bool selected)
+{
+    bool changed = false;
+    for (const auto& key : keys) {
+        if (selected) {
+            if (_selectedPosts.find(key) != _selectedPosts.end())
+                continue;
+            if (const auto* post = actionablePost(key)) {
+                // Selection can outlive its materialized row. Keep just the
+                // body lease, never the delegate or a second history.
+                auto lease = _account->posts().leasePost(*post);
+                if (lease) {
+                    _selectedPosts.emplace(key, std::move(lease));
+                    changed = true;
+                }
+            }
+        } else {
+            changed |= _selectedPosts.erase(key) != 0;
+        }
+    }
+    if (changed)
+        emit postSelectionChanged();
+}
+
+void MobileController::clearPostSelection()
+{
+    if (_selectedPosts.empty())
+        return;
+    _selectedPosts.clear();
+    emit postSelectionChanged();
+}
+
+bool MobileController::selectedPostsDeletable() const
+{
+    if (!canSend() || _selectedPosts.empty())
+        return false;
+    // Do not silently delete a subset of a mixed selection.
+    return std::all_of(_selectedPosts.begin(), _selectedPosts.end(), [this](const auto& entry) {
+        const auto* post = actionablePost(entry.first);
+        return post && post->isOwnPost();
+    });
+}
+
+bool MobileController::copySelectedPosts()
+{
+    QStringList blocks;
+    for (const auto& key : selectedPostIds()) {
+        const auto* post = actionablePost(key);
+        if (!post)
+            return false;
+        const auto text = QuotedReplyFormat::stripFallback(post->message);
+        blocks.append(post->getDisplayAuthorName() + QStringLiteral("\t[")
+            + QLocale().toString(QDateTime::fromMSecsSinceEpoch(qint64(post->create_at)), QLocale::ShortFormat)
+            + QStringLiteral("]\n") + text);
+    }
+    if (blocks.isEmpty())
+        return false;
+    QGuiApplication::clipboard()->setText(blocks.join(QStringLiteral("\n\n")));
+    clearPostSelection();
+    return true;
+}
+
+bool MobileController::deleteSelectedPosts(const QStringList& expected)
+{
+    if (!selectedPostsDeletable() || expected != selectedPostIds())
+        return false;
+    const auto context = postActionContext();
+    for (const auto& key : expected) {
+        // Existing per-post permission and context validation is repeated
+        // for each operation, including synchronous model changes.
+        if (!performPostAction(key, context, QStringLiteral("delete")))
+            return false;
+    }
+    clearPostSelection();
+    return true;
 }
 
 QVariantMap MobileController::postActionDetails(const QString& key) const
