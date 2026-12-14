@@ -32,16 +32,21 @@ private slots:
         QWidget second;
         splitter.addWidget(&first);
         splitter.addWidget(&second);
-        splitter.setHandleWidth(1);
-        splitter.resize(available + 1, 400);
+        // The plain QSplitter may reserve zero pixels for a one-pixel
+        // handle on some styles. Use a conventional handle for this policy
+        // test; ThinSplitter's actual one-pixel geometry is tested separately.
+        splitter.setHandleWidth(4);
+        splitter.resize(available + 4, 400);
         second.hide();
         splitter.show();
         QCoreApplication::processEvents();
         second.show();
-        splitter.setSizes(threadPaneSizes(splitter.contentsRect().width() - splitter.handleWidth(),
-                                         comfortable));
-        QCOMPARE(splitter.sizes().at(0), expectedLeft);
-        QCOMPARE(splitter.sizes().at(1), available - expectedLeft);
+        QCoreApplication::processEvents();
+        QCOMPARE(splitter.sizes().at(0) + splitter.sizes().at(1), available);
+        const auto desired = threadPaneSizes(available, comfortable);
+        QCOMPARE(desired, (QList<int>{expectedLeft, available - expectedLeft}));
+        splitter.setSizes(desired);
+        QCOMPARE(splitter.sizes(), desired);
 
         // The opening policy is not a permanent constraint on manual sizing.
         splitter.setSizes({100, available - 100});
@@ -56,8 +61,8 @@ private slots:
         second.setMinimumWidth(280);
         splitter.addWidget(&first);
         splitter.addWidget(&second);
-        splitter.setHandleWidth(1);
-        splitter.resize(501, 400);
+        splitter.setHandleWidth(4);
+        splitter.resize(504, 400);
         splitter.show();
         splitter.setSizes(threadPaneSizes(500, 500));
         QCOMPARE(splitter.sizes().at(1), 280);

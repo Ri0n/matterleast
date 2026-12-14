@@ -1490,8 +1490,9 @@ private slots:
         QVERIFY(close);
         close->click();
         QTRY_VERIFY(stack->isHidden());
+        // Qt 5 may update splitter geometry on the next layout event.
+        QTRY_COMPARE(splitter->sizes().value(1), 0);
         QVERIFY(window.width() <= openedWidth);
-        QCOMPARE(splitter->sizes().value(1), 0);
         QCOMPARE(sidebar->sizes().value(0), sidebarBefore);
     }
 
