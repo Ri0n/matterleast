@@ -149,6 +149,88 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
         if (gesture->property("locked").toBool()) return 1;
         gestureWindow.hide();
     }
+    // Send real pointer events to the live-chat opt-in gesture contract.
+    // Collection delegates keep the default behavior.
+    {
+        QQuickWindow selectionWindow;
+        selectionWindow.resize(360, 240);
+        QQmlComponent component(&engine);
+        component.setData(R"QML(
+            import QtQuick
+            import MatterLeast.Mobile
+            Item {
+                id: fixture
+                width: 360
+                height: 240
+                property int menus: 0
+                property int selections: 0
+                MessageBubble {
+                    objectName: "selectionTestBubble"
+                    width: parent.width
+                    outgoing: false
+                    message: "A message for gesture testing"
+                    selectionEnabled: true
+                    onActivated: ++fixture.menus
+                    onSelectionRequested: {
+                        ++fixture.selections
+                        selectionMode = !selectionMode
+                        selected = selectionMode
+                    }
+                }
+            }
+        )QML", QUrl());
+        std::unique_ptr<QObject> object(component.create());
+        auto* fixture = qobject_cast<QQuickItem*>(object.get());
+        if (!fixture)
+            return 1;
+        fixture->setParentItem(selectionWindow.contentItem());
+        selectionWindow.show();
+        QCoreApplication::processEvents();
+        auto* surface = fixture->findChild<QQuickItem*>(QStringLiteral("messageBubbleSurface"));
+        auto* body = fixture->findChild<QQuickItem*>(QStringLiteral("messageBody"));
+        auto* row = fixture->findChild<QQuickItem*>(QStringLiteral("selectionTestBubble"));
+        if (!surface || !body || !row || body->width() <= 0 || body->height() <= 0)
+            return 1;
+        const auto mouse = [&](QEvent::Type type, QPointF pos, Qt::MouseButton button, Qt::MouseButtons buttons) {
+            QMouseEvent event(type, pos, pos, selectionWindow.mapToGlobal(pos.toPoint()),
+                              button, buttons, Qt::NoModifier);
+            QCoreApplication::sendEvent(&selectionWindow, &event);
+        };
+        const auto point = [&] { return body->mapToScene(QPointF(body->width()/2, body->height()/2)); };
+        const auto tap = [&](QPointF pos) {
+            mouse(QEvent::MouseButtonPress, pos, Qt::LeftButton, Qt::LeftButton);
+            mouse(QEvent::MouseButtonRelease, pos, Qt::LeftButton, Qt::NoButton);
+            QCoreApplication::processEvents();
+            QCoreApplication::processEvents();
+        };
+        tap(point());
+        if (fixture->property("menus").toInt() != 1 || fixture->property("selections").toInt() != 0) {
+            qWarning("Message selection smoke: short tap did not request the menu");
+            return 1;
+        }
+        const auto heldPoint = point();
+        mouse(QEvent::MouseButtonPress, heldPoint, Qt::LeftButton, Qt::LeftButton);
+        QElapsedTimer hold;
+        hold.start();
+        while (fixture->property("selections").toInt() == 0 && hold.elapsed() < 1500) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+            QThread::msleep(1);
+        }
+        mouse(QEvent::MouseButtonRelease, heldPoint, Qt::LeftButton, Qt::NoButton);
+        QCoreApplication::processEvents();
+        if (fixture->property("selections").toInt() != 1 || fixture->property("menus").toInt() != 1
+            || !row->property("selectionMode").toBool()) {
+            qWarning("Message selection smoke: long press must select without opening the menu");
+            return 1;
+        }
+        tap(point());
+        if (fixture->property("selections").toInt() != 2 || fixture->property("menus").toInt() != 1
+            || row->property("selectionMode").toBool()) {
+            qWarning("Message selection smoke: selection-mode tap did not toggle the row");
+            return 1;
+        }
+        selectionWindow.hide();
+    }
     // Exercise the same adapter that renders live bubbles, including
     // safe image fallback and rejection of unsafe URL schemes.
     Mattermost::MobileMarkdown markdown;

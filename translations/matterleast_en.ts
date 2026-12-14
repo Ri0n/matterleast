@@ -2600,6 +2600,32 @@
         <source>Important</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <location filename="../sources/mobile/Main.qml" line="1193"/>
+        <source>Cancel selection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/Main.qml" line="1198"/>
+        <source>%1 selected</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/Main.qml" line="1210"/>
+        <source>Copy selected messages</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/Main.qml" line="678"/>
+        <location filename="../sources/mobile/Main.qml" line="1221"/>
+        <source>Delete selected messages</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/Main.qml" line="684"/>
+        <source>Delete %1 selected messages?</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>MainWindow</name>

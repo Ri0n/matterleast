@@ -999,9 +999,9 @@ Item {
     MouseArea {
         anchors.fill: parent
         z: 10
-        enabled: root.selectionMode && root.selectionEnabled
+        enabled: root.selectionMode
         visible: enabled
-        onClicked: root.selectionRequested()
+        onClicked: if (root.selectionEnabled) root.selectionRequested()
     }
 
 }
