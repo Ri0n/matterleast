@@ -210,6 +210,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
+    bool viewportEvent(QEvent* event) override;
     void startDrag(Qt::DropActions supportedActions) override;
     void dragLeaveEvent(QDragLeaveEvent* event) override;
 	void dragMoveEvent(QDragMoveEvent* event) override;
@@ -250,6 +251,7 @@ private:
     void removeTeamSidebar(const ScopedId& teamKey);
     SidebarTreeNode* createChannelItem(const QString& accountId, SidebarTreeNode* teamItem,
                                        SidebarTreeNode& categoryItem, BackendChannel& channel);
+    QString customStatusToolTip(const QModelIndex& index) const;
     void decorateChannelItem(SidebarTreeNode& row, BackendChannel& channel);
     void decorateVirtualDestination(SidebarTreeNode& row);
     SidebarTreeNode* personalItemForTeam(const QString& teamId,

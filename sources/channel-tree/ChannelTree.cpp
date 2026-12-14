@@ -36,6 +36,9 @@
 #include <QDragMoveEvent>
 #include <QDropEvent>
 #include <QHeaderView>
+#include <QHelpEvent>
+#include <QLocale>
+#include <QToolTip>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
@@ -817,6 +820,61 @@ SidebarTreeNode* ChannelTree::createChannelItem(const QString& accountId, Sideba
     if (item)
         decorateChannelItem(*item, channel);
     return item;
+}
+
+QString ChannelTree::customStatusToolTip(const QModelIndex& index) const
+{
+    // The semantic row roles identify the user even when its emoji is not
+    // yet resolved or does not fit. Never route through the selected server.
+    const auto accountId = index.data(ItemAccountIdRole).toString();
+    const auto userId = index.data(SidebarItem::UserIdRole).toString();
+    const auto* account = accountId.isEmpty() ? nullptr : accountForId(accountId);
+    const auto* user = account && !userId.isEmpty()
+        ? account->storage()->getUserById(userId) : nullptr;
+    if (!user || UserCustomStatus::isExpired(*user))
+        return {};
+
+    const auto name = UserCustomStatus::name(*user);
+    const auto text = UserCustomStatus::text(*user).trimmed();
+    if (name.isEmpty() && text.isEmpty())
+        return {};
+
+    // Qt tooltips recognize rich text. Escape all server-provided content,
+    // including emoji names; do not interpret it as markup or load resources.
+    QString content;
+    if (!name.isEmpty())
+        content = QStringLiteral(":") + name.toHtmlEscaped() + QLatin1Char(':');
+    if (!text.isEmpty()) {
+        if (!content.isEmpty())
+            content += QStringLiteral("<br>");
+        auto escaped = text.toHtmlEscaped();
+        escaped.replace(QLatin1Char('\n'), QStringLiteral("<br>"));
+        content += escaped;
+    }
+    const auto& expiresAt = user->props.customStatus.expiresAt;
+    if (!expiresAt.isEmpty() && !expiresAt.startsWith(QStringLiteral("0001-01-01"))) {
+        const auto deadline = QDateTime::fromString(expiresAt, Qt::ISODate);
+        if (deadline.isValid()) {
+            const auto local = QLocale().toString(deadline.toLocalTime(), QLocale::ShortFormat);
+            content += QStringLiteral("<br>") + tr("Until %1").arg(local).toHtmlEscaped();
+        }
+    }
+    return QStringLiteral("<p>%1</p>").arg(content);
+}
+
+bool ChannelTree::viewportEvent(QEvent* event)
+{
+    if (event->type() == QEvent::ToolTip && !sidebarDragActive) {
+        const auto* help = static_cast<QHelpEvent*>(event);
+        const auto index = indexAt(help->pos());
+        const auto tip = customStatusToolTip(index);
+        if (!tip.isEmpty()) {
+            QToolTip::showText(help->globalPos(), tip, viewport(), visualRect(index));
+            event->accept();
+            return true;
+        }
+    }
+    return SidebarTreeView::viewportEvent(event);
 }
 
 void ChannelTree::decorateChannelItem(SidebarTreeNode& row, BackendChannel& channel)

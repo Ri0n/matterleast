@@ -111,3 +111,13 @@ and Offline; a check icon indicates the server-confirmed current value.
 Other profiles and disconnected self profiles do not open the menu. The
 username and copy action use independent layout slots: the label may elide
 but the 44px copy target never overlaps it, even at narrow phone widths.
+
+## Desktop contact status tooltip
+
+Hovering a contact row in Channels displays its custom status text, emoji
+name and optional local expiration using the native Qt tooltip. The row's
+account and user roles resolve the current cached profile at hover time;
+text-only and unresolved emoji statuses remain readable, and an expired or
+cleared status never produces a stale tooltip on a subsequent hover. No extra
+network request, row decoration or model rebuild is needed. Server-provided
+text is escaped before rich-text tooltip rendering.
