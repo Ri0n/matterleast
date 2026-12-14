@@ -63,6 +63,7 @@
 
 #include "MessageFormatter.h"
 #include "chat-area/QuotedPostPreview.h"
+#include "chat-area/QuotedReplyFormat.h"
 #include "Settings.h"
 #include "backend/emoji/EmojiMessagePolicy.h"
 #include "backend/emoji/EmojiRegistry.h"
@@ -757,126 +758,6 @@ private:
     EmojiRegistry* _emojiRegistry = nullptr;
     AnimatedEmojiController* animatedEmoji_ = nullptr;
 };
-
-struct MessageSegment {
-    bool quote = false;
-    QString text;
-};
-
-int markdownFenceRun(const QString& line, QChar& fenceCharacter, int& contentStart)
-{
-    int position = 0;
-    while (position < line.size() && position < 3 && line.at(position) == QLatin1Char(' ')) {
-        ++position;
-    }
-    contentStart = position;
-    if (position >= line.size()) {
-        return 0;
-    }
-
-    const QChar character = line.at(position);
-    if (character != QLatin1Char('`') && character != QLatin1Char('~')) {
-        return 0;
-    }
-
-    int run = 0;
-    while (position + run < line.size() && line.at(position + run) == character) {
-        ++run;
-    }
-    if (run < 3) {
-        return 0;
-    }
-    fenceCharacter = character;
-    contentStart = position + run;
-    return run;
-}
-
-bool extractQuoteLine(const QString& line, QString& content)
-{
-    int position = 0;
-    while (position < line.size() && position < 3 && line.at(position) == QLatin1Char(' ')) {
-        ++position;
-    }
-    if (position >= line.size() || line.at(position) != QLatin1Char('>')) {
-        return false;
-    }
-
-    ++position;
-    if (position < line.size() && line.at(position) == QLatin1Char(' ')) {
-        ++position;
-    }
-    content = line.mid(position);
-    return true;
-}
-
-QVector<MessageSegment> splitMessageSegments(const QString& message)
-{
-    QVector<MessageSegment> result;
-    const QStringList lines = message.split(QLatin1Char('\n'), Qt::KeepEmptyParts);
-
-    bool inFence = false;
-    QChar fenceCharacter;
-    int fenceLength = 0;
-
-    auto append = [&result](bool quote, const QString& line) {
-        if (result.isEmpty() || result.back().quote != quote) {
-            result.push_back(MessageSegment {quote, line});
-        } else {
-            result.back().text += QLatin1Char('\n');
-            result.back().text += line;
-        }
-    };
-
-    for (const QString& line : lines) {
-        QString renderedLine = line;
-
-        QChar candidateCharacter;
-        int afterFence = 0;
-        const int candidateLength = markdownFenceRun(line, candidateCharacter, afterFence);
-
-        if (inFence) {
-            append(false, renderedLine);
-            if (candidateLength >= fenceLength && candidateCharacter == fenceCharacter
-                && line.mid(afterFence).trimmed().isEmpty()) {
-                inFence = false;
-                fenceCharacter = QChar();
-                fenceLength = 0;
-            }
-            continue;
-        }
-
-        if (candidateLength >= 3) {
-            inFence = true;
-            fenceCharacter = candidateCharacter;
-            fenceLength = candidateLength;
-            append(false, renderedLine);
-            continue;
-        }
-
-        append(extractQuoteLine(line, renderedLine), renderedLine);
-    }
-
-    // A blank source line can separate paragraphs of the same Markdown
-    // blockquote. Keep them in one widget so its border remains continuous.
-    // Non-empty prose between quotes still starts a separate quote.
-    QVector<MessageSegment> merged;
-    for (const MessageSegment& segment : result) {
-        if (segment.quote && merged.size() >= 2
-            && merged.back().text.trimmed().isEmpty()
-            && !merged.back().quote
-            && merged.at(merged.size() - 2).quote) {
-            const QString blankLines = merged.back().text;
-            merged.removeLast();
-            merged.back().text += QLatin1Char('\n');
-            merged.back().text += blankLines;
-            merged.back().text += QLatin1Char('\n');
-            merged.back().text += segment.text;
-        } else {
-            merged.push_back(segment);
-        }
-    }
-    return merged;
-}
 
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
 
@@ -1715,8 +1596,8 @@ void MessageContentWidget::setMessage(const QString& message)
     }
 
     setVisible(true);
-    const QVector<MessageSegment> segments = splitMessageSegments(message);
-    for (const MessageSegment& segment : segments) {
+    const auto segments = QuotedReplyFormat::splitMessageSegments(message);
+    for (const auto& segment : segments) {
         if (segment.quote) {
             addQuote(segment.text);
             continue;
