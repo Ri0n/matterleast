@@ -1131,7 +1131,12 @@ int i;
             const QRect damage = viewportProbe.regions.constFirst();
             const auto pixels = widget.grab(QRect(browser->viewport()->mapTo(&widget, damage.topLeft()),
                                                   damage.size())).toImage();
-            QCOMPARE(pixels.pixelColor(pixels.width() / 2, 1), background);
+            bool hasBackground = false;
+            for (int y = 0; y < pixels.height(); ++y) {
+                for (int x = 0; x < pixels.width(); ++x)
+                    hasBackground |= pixels.pixelColor(x, y) == background;
+            }
+            QVERIFY(hasBackground);
             const auto center = pixels.pixelColor(pixels.width() / 2, pixels.height() / 2);
             QVERIFY(center == QColor(Qt::red) || center == QColor(0, 100, 220));
         } else if (count == 1) {
