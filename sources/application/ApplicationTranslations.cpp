@@ -39,19 +39,19 @@ ApplicationTranslations::ApplicationTranslations(const QLocale& locale, const QS
     else if (languages.isEmpty())
         languages.append(locale.name());
     QStringList tried;
-    for (auto language : languages) {
-        language.replace(QLatin1Char('-'), QLatin1Char('_'));
+    for (auto tag : languages) {
+        tag.replace(QLatin1Char('-'), QLatin1Char('_'));
         // Try the exact tag, Qt's canonical language/territory and the
         // language alone (e.g. ru_Cyrl_RU -> ru_RU -> ru).
-        const QString canonical = QLocale(language).name();
-        const QString base = language.section(QLatin1Char('_'), 0, 0);
+        const QString canonical = QLocale(tag).name();
+        const QString base = tag.section(QLatin1Char('_'), 0, 0);
         if (base == QLatin1String("en")) {
             qCInfo(translationsLog) << "Using source language (English)";
             return;
         }
         if (base == QLatin1String("C"))
             continue; // C is not a UI language preference.
-        for (const auto& candidate : {language, canonical, base}) {
+        for (const auto& candidate : {tag, canonical, base}) {
             if (candidate == QLatin1String("C") || tried.contains(candidate))
                 continue;
             tried.append(candidate);
