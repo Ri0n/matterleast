@@ -103,17 +103,20 @@ QHash<QString, QString> decodeRtcdVideoMediaMap(const QByteArray& payload)
     return senders;
 }
 
-QHash<QString, QString> decodeRtcdVideoSdpMap(const QString& sdp)
+RtcdVideoSdpTracks decodeRtcdVideoSdpTracks(const QString& sdp)
 {
-    QHash<QString, QString> senders;
+    RtcdVideoSdpTracks tracks;
     bool video = false;
     bool receivingOnly = false;
     QString mid;
     QString sender;
+    QString kind;
     bool ambiguous = false;
     const auto finish = [&] {
-        if (video && !receivingOnly && !ambiguous && !mid.isEmpty() && !sender.isEmpty())
-            senders.insert(mid, sender);
+        if (video && !receivingOnly && !ambiguous && !mid.isEmpty() && !sender.isEmpty()) {
+            auto& map = kind == QLatin1String("screen") ? tracks.screen : tracks.camera;
+            map.insert(mid, sender);
+        }
     };
     for (const QString& raw : sdp.split(QLatin1Char('\n'))) {
         const QString line = raw.trimmed();
@@ -123,6 +126,7 @@ QHash<QString, QString> decodeRtcdVideoSdpMap(const QString& sdp)
             receivingOnly = false;
             mid.clear();
             sender.clear();
+            kind.clear();
             ambiguous = false;
             continue;
         }
@@ -133,9 +137,8 @@ QHash<QString, QString> decodeRtcdVideoSdpMap(const QString& sdp)
             mid = line.mid(6);
             continue;
         }
-        // RTCD creates the forwarded track with stream ID = source session
-        // and track ID = video_<source session>_<random suffix>. Validate both,
-        // so screen sharing and unrelated SDP streams cannot be misattributed.
+        // RTCD creates separate video and screen track IDs with the same
+        // session stream ID. Never merge the two presentation lanes.
         int offset = -1;
         if (line.startsWith(QLatin1String("a=msid:"))) offset = 7;
         else if (line.startsWith(QLatin1String("a=ssrc:"))) {
@@ -145,12 +148,18 @@ QHash<QString, QString> decodeRtcdVideoSdpMap(const QString& sdp)
         if (offset < 0) continue;
         const auto fields = line.mid(offset).simplified().split(QLatin1Char(' '));
         if (fields.size() != 2 || fields.at(0).isEmpty()) continue;
-        const QString prefix = QStringLiteral("video_") + fields.at(0) + QLatin1Char('_');
-        if (!fields.at(1).startsWith(prefix) || fields.at(1).size() != prefix.size() + 8)
+        const auto track = fields.at(1);
+        const auto type = track.section(QLatin1Char('_'), 0, 0);
+        if (type != QLatin1String("video") && type != QLatin1String("screen"))
             continue;
-        if (!sender.isEmpty() && sender != fields.at(0)) ambiguous = true;
+        const QString prefix = type + QLatin1Char('_') + fields.at(0) + QLatin1Char('_');
+        if (!track.startsWith(prefix) || track.size() != prefix.size() + 8)
+            continue;
+        if (!sender.isEmpty() && (sender != fields.at(0) || kind != type))
+            ambiguous = true;
         sender = fields.at(0);
+        kind = type;
     }
     finish();
-    return senders;
+    return tracks;
 }

@@ -48,10 +48,27 @@ private slots:
             "m=video 9 UDP/TLS/RTP/SAVPF 96\r\n"
             "a=mid:7\r\na=msid:bob video_bob_abcdefgh\r\n"
             "a=ssrc:789 msid:alice video_alice_abcdefgh\r\n");
-        const auto mapping = decodeRtcdVideoSdpMap(sdp);
-        QCOMPARE(mapping.size(), 2);
-        QCOMPARE(mapping.value(QStringLiteral("2")), QStringLiteral("bob"));
-        QCOMPARE(mapping.value(QStringLiteral("3")), QStringLiteral("charlie"));
+        const auto tracks = decodeRtcdVideoSdpTracks(sdp);
+        QCOMPARE(tracks.camera.size(), 2);
+        QCOMPARE(tracks.camera.value(QStringLiteral("2")), QStringLiteral("bob"));
+        QCOMPARE(tracks.camera.value(QStringLiteral("3")), QStringLiteral("charlie"));
+        QCOMPARE(tracks.screen.size(), 1);
+        QCOMPARE(tracks.screen.value(QStringLiteral("4")), QStringLiteral("bob"));
+        QVERIFY(!tracks.camera.contains(QStringLiteral("4")));
+    }
+
+    void rejectsAmbiguousScreenIdentity()
+    {
+        const auto tracks = decodeRtcdVideoSdpTracks(QStringLiteral(
+            "m=video 9 UDP/TLS/RTP/SAVPF 96\r\n"
+            "a=mid:0\r\na=sendonly\r\na=msid:session-a screen_session-a_12345678\r\n"
+            "a=ssrc:123 msid:session-a video_session-a_12345678\r\n"
+            "m=video 9 UDP/TLS/RTP/SAVPF 96\r\n"
+            "a=mid:1\r\na=sendonly\r\na=msid:session-a screen_session-b_12345678\r\n"
+            "m=video 9 UDP/TLS/RTP/SAVPF 96\r\n"
+            "a=mid:2\r\na=inactive\r\na=msid:session-a screen_session-a_12345678\r\n"));
+        QVERIFY(tracks.camera.isEmpty());
+        QVERIFY(tracks.screen.isEmpty());
     }
 
     void rejectsMalformedFrames()

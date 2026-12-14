@@ -271,6 +271,8 @@ void CallsSession::finishCall(const QString& serverOutcome)
     videoStreamId_.clear();
     videoMidToSession_.clear();
     videoSdpMidToSession_.clear();
+    screenSdpMidToSession_.clear();
+    screenPresenter_.clear();
     speaking_.clear();
     emit cameraStateChanged(false);
     emit cameraAvailableChanged(false, tr("No active call"));
@@ -401,8 +403,10 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
         const QJsonObject decoded = QJsonDocument::fromJson(message).object();
         const QString type = decoded.value(QStringLiteral("type")).toString();
         if (type == QLatin1String("offer") || type == QLatin1String("answer")) {
-            videoSdpMidToSession_ = decodeRtcdVideoSdpMap(
+            const auto tracks = decodeRtcdVideoSdpTracks(
                 decoded.value(QStringLiteral("sdp")).toString());
+            videoSdpMidToSession_ = tracks.camera;
+            screenSdpMidToSession_ = tracks.screen;
             if (!videoSdpMidToSession_.isEmpty())
                 qDebug() << "MatterLeast Calls SDP video sources:" << videoSdpMidToSession_;
             engine_->receiveDescription(decoded);
@@ -469,6 +473,9 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
         for (const auto& participant : snapshot_.participants)
             sessionsPresent.insert(participant.sessionId);
         speaking_.intersect(sessionsPresent);
+        const QString sharing = call.value(QStringLiteral("props")).toObject()
+            .value(QStringLiteral("screen_sharing_session_id")).toString();
+        screenPresenter_ = sessionsPresent.contains(sharing) ? sharing : QString();
         const auto generation = generation_;
         changed();
         // A shared observer may reject a mismatched conference and leave.
@@ -482,10 +489,7 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
                 emit participantHandChanged(
                     sessionId, session.value(QStringLiteral("raised_hand"))
                                    .toVariant().toLongLong() > 0);
-                const QString sharing = call.value(QStringLiteral("props"))
-                    .toObject().value(
-                        QStringLiteral("screen_sharing_session_id")).toString();
-                emit participantScreenChanged(sessionId, sessionId == sharing);
+                emit participantScreenChanged(sessionId, sessionId == screenPresenter_);
             }
         }
         return;
@@ -569,6 +573,14 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
             } else if (handRaised || handLowered) {
                 emit participantHandChanged(sessionId, handRaised);
             } else {
+                if (screenOn) {
+                    const auto previous = screenPresenter_;
+                    screenPresenter_ = sessionId;
+                    if (!previous.isEmpty() && previous != sessionId)
+                        emit participantScreenChanged(previous, false);
+                } else if (screenPresenter_ == sessionId) {
+                    screenPresenter_.clear();
+                }
                 emit participantScreenChanged(sessionId, screenOn);
             }
             break;
@@ -622,6 +634,8 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
             if (snapshot_.participants[i].sessionId == sessionId) {
                 snapshot_.participants.removeAt(i);
                 speaking_.remove(sessionId);
+                if (screenPresenter_ == sessionId)
+                    screenPresenter_.clear();
                 changed();
             }
         }
@@ -726,6 +740,14 @@ void CallsSession::beginMedia()
             emit participantCameraChanged(originalConnectionId_, cameraEnabled_);
         },
         [this](const QString& mid, const QImage& frame) {
+            const auto screen = screenSdpMidToSession_.constFind(mid);
+            if (screen != screenSdpMidToSession_.cend()) {
+                // Do not fall through to camera MediaMap routing, and do
+                // not resurrect a stopped share with a late decoded frame.
+                if (screen.value() == screenPresenter_ && screen.value() != originalConnectionId_)
+                    emit participantScreenVideoChanged(screen.value(), frame);
+                return;
+            }
             const QString sessionId = mid == QLatin1String("#local")
                 ? originalConnectionId_
                 : videoSdpMidToSession_.value(mid, videoMidToSession_.value(mid));

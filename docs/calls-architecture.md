@@ -343,3 +343,33 @@ cancel before join. Physical two-client verification still required.
 ## Foreground call screen timeout (#494)
 
 Quick requests Android's window-level `FLAG_KEEP_SCREEN_ON` only for the visible active call popup while the application is foreground. Ringing-only invitations and finished/failed call cards do not request it. Minimizing the call, finishing, or backgrounding releases it; the Activity additionally gates queued requests on its resumed lifecycle and clears the flag on pause/destruction. No partial wake lock, power/lock-screen override, background microphone change, or automatic camera restart is introduced. The same visible/foreground-call gate also permits `PROXIMITY_SCREEN_OFF_WAKE_LOCK` only for a connected Telecom call with a confirmed earpiece route. On API 34+ use CallEndpoint.TYPE_EARPIECE; on older devices use CallAudioState.ROUTE_EARPIECE. Unknown or unsupported routes/sensors leave proximity disabled. The Activity owns a non-reference-counted lock, observes route and phase changes only while resumed via a weak observer, and releases immediately on route change, call end, popup minimize, pause or destruction. Late callbacks from replaced Telecom connections cannot acquire the lock. Android handles display blanking and touch suppression; no manual sensor listener or touch interception. The manifest adds the normal WAKE_LOCK permission, not a partial CPU wake lock. Physical acceptance: set a short screen timeout, verify audio/video with speaker and earpiece, cover/uncover proximity sensor, switch speaker/wired/Bluetooth, minimize/end while covered, lock intentionally, resume, and check no wake lock remains. Verify on API 28–33 and 34+ when devices are available. The existing privacy rule for intentional screen lock remains. Quick smoke exercises the real popup/application binding with a synthetic call model; Android build and physical timeout/lock/minimize checks remain necessary.
+
+## Screen sharing — transport and capture design
+
+RTCD v1.2.6 forwards camera and screen with distinct `video_<session>_<suffix>`
+and `screen_<session>_<suffix>` track IDs and the same session stream ID.
+The shared CallsSession separates SDP MID maps and frame signals, and only
+routes screen frames for the server-confirmed presenter. Stop and participant
+leave invalidate the presenter. This is the first receive-routing slice;
+rendering and outgoing capture are not yet wired.
+
+Outgoing: same peer connection, independent screen MSID/SSRC, honor
+AllowScreenSharing and single-presenter ownership. Calls v1.12.6 client.ts
+sends screen_on with JSON-string data containing screenStreamID before adding
+the track; RTCD service/rtc/sfu.go classifies on first RTP. Gate publication
+until the server echo and verify repeated share/stop and host_screen_off.
+Reuse PsiMedia X11/XRandR, Wayland ScreenCast portal/PipeWire, Windows DXGI/WGC,
+and macOS ScreenCaptureKit source/permission/lease implementation and Psi's
+Displays/Windows thumbnail picker. Preserve license notices and LGPL plugin
+boundary; extract a reusable capture component instead of duplicating native
+capture or linking a second RTP session. Low-latency VP8 with bounded raw
+queues, independent screen and camera states, quiesce on revocation/hangup.
+
+Android WebView has no getDisplayMedia (Chromium's web-exposed API exclusion
+list). Native MediaProjection with system consent and a mediaProjection typed
+foreground service owns one VirtualDisplay per grant and its stop callback.
+A bounded native-to-WebView bridge into canvas.captureStream is an experiment
+requiring real-device performance measurements; otherwise migrate the entire
+call to native WebRTC. No separate peer connection, no system audio in the
+initial scope, no automatic capture restart. Keep sharing while switching apps
+and stop on OS revocation, user stop, call teardown or failure.

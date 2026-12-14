@@ -12,4 +12,8 @@ QHash<QString, QString> decodeRtcdVideoMediaMap(const QByteArray& payload);
 
 // RTCD 1.2.6 incorrectly puts the receiving session ID in MediaMap.sender_id.
 // Its forwarded SDP identifies the actual source by stream and track IDs.
-QHash<QString, QString> decodeRtcdVideoSdpMap(const QString& sdp);
+struct RtcdVideoSdpTracks {
+    QHash<QString, QString> camera;
+    QHash<QString, QString> screen;
+};
+RtcdVideoSdpTracks decodeRtcdVideoSdpTracks(const QString& sdp);

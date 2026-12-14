@@ -63,6 +63,7 @@ signals:
     void participantHandChanged(const QString& sessionId, bool raised);
     void participantScreenChanged(const QString& sessionId, bool sharing);
     void participantVideoChanged(const QString& sessionId, const QImage& frame);
+    void participantScreenVideoChanged(const QString& sessionId, const QImage& frame);
 
 protected:
     MatterLeast::PluginApi::CallsHostInterface* callsHost() const { return host_; }
@@ -85,6 +86,8 @@ private:
     QString videoStreamId_;
     QHash<QString, QString> videoMidToSession_;
     QHash<QString, QString> videoSdpMidToSession_;
+    QHash<QString, QString> screenSdpMidToSession_;
+    QString screenPresenter_;
     QSet<QString> speaking_;
     bool videoAvailable_ = false;
     bool videoPresentationEnabled_ = true;
