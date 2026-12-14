@@ -1,4 +1,5 @@
 #include "PostForwardPolicy.h"
+#include "chat-area/QuotedReplyFormat.h"
 
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -161,9 +162,12 @@ QString nativeForwardPermalink(QString siteUrl,
 // Only suppress a technical permalink when the server supplied an authorized
 // preview for that exact post. An absent/denied embed must leave the link
 // visible rather than misleadingly pretending that forwarding succeeded.
-QVector<PermalinkPreview> authorizedPermalinkPreviews(const QJsonArray& embeds)
+QVector<PermalinkPreview> authorizedPermalinkPreviews(const QJsonArray& embeds, const QString& message)
 {
     QVector<PermalinkPreview> result;
+    if (embeds.isEmpty())
+        return result;
+    const auto segments = QuotedReplyFormat::splitMessageSegments(message, true);
     QSet<QString> seen;
     for (const auto& value : embeds) {
         const auto embed = value.toObject();
@@ -179,6 +183,23 @@ QVector<PermalinkPreview> authorizedPermalinkPreviews(const QJsonArray& embeds)
             id = bodyId;
         if (id.isEmpty() || (!bodyId.isEmpty() && bodyId != id) || seen.contains(id))
             continue;
+        // Suppress quote-only references, but retain a preview if the same
+        // destination also occurs in ordinary message prose. Fenced examples
+        // do not turn a quote reference into an ordinary permalink.
+        const QRegularExpression reference(QStringLiteral("/pl/") + QRegularExpression::escape(id)
+            + QStringLiteral("(?![A-Za-z0-9_/-])"));
+        bool inQuote = false;
+        bool inProse = false;
+        for (const auto& segment : segments) {
+            if (segment.fenced || !reference.match(segment.text).hasMatch())
+                continue;
+            if (segment.quote)
+                inQuote = true;
+            else
+                inProse = true;
+        }
+        if (inQuote && !inProse)
+            continue;
         seen.insert(id);
         result.append({id, data.value(QStringLiteral("channel_display_name")).toString(), preview});
     }
@@ -193,7 +214,10 @@ QString textWithPermalinkPreview(const QString& message, const QJsonArray& embed
     if (!url.isValid() || url.host().isEmpty()
         || (url.scheme() != QLatin1String("https") && url.scheme() != QLatin1String("http")))
         return message;
-    for (const auto& preview : authorizedPermalinkPreviews(embeds))
+    const auto segments = QuotedReplyFormat::splitMessageSegments(message, true);
+    if (segments.isEmpty() || segments.back().quote || segments.back().fenced)
+        return message;
+    for (const auto& preview : authorizedPermalinkPreviews(embeds, message))
         if (url.path().endsWith(QStringLiteral("/pl/") + preview.postId))
             return newline < 0 ? QString() : message.left(newline);
     return message;
