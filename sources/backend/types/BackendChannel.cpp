@@ -486,8 +486,12 @@ bool BackendChannel::evictPostBody(QString postId)
 	// A later partial root snapshot need not contain reply_count.
 	if ((*body)->root_id.isEmpty() && (*body)->has_thread)
 		missingRootPostIds.insert(postId);
+	const bool deleted = (*body)->isDeleted || (*body)->delete_at != 0;
 	postIdToPost.remove(postId);
 	posts.erase(body);
+	if (deleted) {
+		emit onDeletedPostBodyEvicted(postId);
+	}
 	emit onPostBodyAvailabilityChanged(postId, false);
 	return true;
 }

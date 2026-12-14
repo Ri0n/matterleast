@@ -67,6 +67,13 @@ remain represented in the historical counter but are not returned as normal visi
 visible history shorter. The source therefore treats the value as coordinate-estimation input, never
 as proof of the oldest boundary.
 
+A live remote deletion can retain a resident tombstone in an already-mapped row. Once that
+body is evicted (or a deletion arrives for an already nonresident identity), the channel source
+retires the exact logical slot through `itemsRemoved` and adjusts its historical count bias.
+A deleted body cannot be rehydrated from ordinary `/posts` pages, unlike an evicted live post.
+The eviction notification precedes ordinary availability loss so the view never substitutes an
+estimated-height sparse slot for a retired tombstone. New sources do not seed deleted cached roots.
+
 When a `/posts` page or a `before` response would fill the estimated oldest slot, a nonempty
 `prev_post_id` proves that at least one more raw position exists. Reserve that unresolved prefix
 **before** publishing the returned identities. This is server evidence, independent of how many

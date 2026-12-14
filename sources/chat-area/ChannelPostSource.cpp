@@ -30,7 +30,7 @@ QVector<BackendPost*> cachedRootPosts(const BackendChannel& channel)
     result.reserve(static_cast<int>(channel.posts.size()));
     for (const auto& handle : channel.posts) {
         const BackendPost& post = *handle;
-        if (!post.hidden && post.root_id.isEmpty()) {
+        if (!post.hidden && post.root_id.isEmpty() && !post.isDeleted && post.delete_at == 0) {
             result.push_back(channel.postIdToPost.value(post.id, nullptr));
         }
     }
@@ -110,29 +110,21 @@ ChannelPostSource::ChannelPostSource(PostRepository& repository,
     });
     connect(&channel, &BackendChannel::onPostDeleted, this,
             [this](const QString& postId) {
-        const int index = indexOfPost(postId);
-        if (index < 0) {
-            return;
-        }
-
-        BackendPost* deletedPost = channel.postIdToPost.value(postId, nullptr);
+        const BackendPost* deletedPost = channel.postIdToPost.value(postId, nullptr);
         const bool removeLikeOfficialClient = deletedPost
             && deletedPost->isOwnPost()
             && deletedPost->root_id.isEmpty()
             && !deletedPost->hidden;
 
-        if (removeLikeOfficialClient) {
-            if (hasRootCountEstimate) {
-                --rootCountAdjustment;
-            }
-            removeLogicalRange(index, 1);
-        } else {
-            // Mattermost keeps a deleted placeholder when another user's post
-            // disappears. Its identity/index mapping is unchanged; the active
-            // ChatLogWidget updates the resident PostWidget in-place from the
-            // BackendChannel deletion signal.
+        if (!deletedPost || removeLikeOfficialClient) {
+            retireDeletedPost(postId);
         }
+        // A remote deletion with a resident body remains a tombstone. When
+        // that body is evicted, remove its logical slot rather than leaving
+        // an unavailable row that /posts can never rehydrate.
     });
+    connect(&channel, &BackendChannel::onDeletedPostBodyEvicted,
+            this, &ChannelPostSource::retireDeletedPost);
     connect(&channel, &BackendChannel::onNewPosts, this,
             [this](const ChannelNewPosts&) {
         if (!hasRootCountEstimate) {
@@ -2110,6 +2102,19 @@ void ChannelPostSource::validateCachedTail()
             }
             guard->placePage(0, result.postIds, result.prevPostId);
         });
+}
+
+void ChannelPostSource::retireDeletedPost(const QString& postId)
+{
+    const int index = indexOfPost(postId);
+    if (index < 0) {
+        return;
+    }
+
+    if (hasRootCountEstimate) {
+        --rootCountAdjustment;
+    }
+    removeLogicalRange(index, 1);
 }
 
 void ChannelPostSource::removeLogicalRange(int first, int count)

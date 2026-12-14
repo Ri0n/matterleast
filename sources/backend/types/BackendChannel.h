@@ -158,6 +158,8 @@ signals:
 	void onPostDeleted (const QString& postId);
 
 	/** Resident body appeared/disappeared while its semantic timeline ID may remain mapped. */
+	// A deleted body cannot be rehydrated. Publish its retirement before ordinary availability loss.
+	void onDeletedPostBodyEvicted(const QString& postId);
 	void onPostBodyAvailabilityChanged(const QString& postId, bool available);
 
 	void onUserTyping (const BackendUser& user);

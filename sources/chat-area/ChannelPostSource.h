@@ -103,6 +103,7 @@ private:
     void validateCachedTail();
     void validateStartupTail();
     void resyncAfterCursor(const QString& cursor);
+    void retireDeletedPost(const QString& postId);
     void removeLogicalRange(int first, int count);
     void placePage(int page, const QStringList& chronologicalIds,
                    const QString& prevPostId);

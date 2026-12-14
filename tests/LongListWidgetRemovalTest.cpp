@@ -177,6 +177,43 @@ private slots:
                  "The newest remaining row must stay aligned with the viewport bottom");
     }
 
+    void removingMiddleRowsKeepsStickyBottomAndClosesGap()
+    {
+        TestList list;
+        list.resize(480, 320);
+        list.setDefaultItemHeight(64);
+        QStringList identities;
+        for (int index = 0; index < 40; ++index) {
+            identities.push_back(QStringLiteral("item-%1").arg(index));
+        }
+        list.setIdentities(identities);
+        list.setItemCount(identities.size());
+        list.setRangeAvailable(0, identities.size() - 1);
+        list.show();
+        list.scrollToEnd();
+        settleEvents();
+
+        QWidget* before = list.itemWidget(35);
+        QWidget* after = list.itemWidget(38);
+        QWidget* tail = list.itemWidget(39);
+        QVERIFY(before && after && tail);
+
+        identities.removeAt(37);
+        identities.removeAt(36);
+        list.setIdentities(identities);
+        list.removeItems(36, 2);
+        settleEvents();
+
+        QCOMPARE(list.itemCount(), 38);
+        QCOMPARE(list.itemWidget(35), before);
+        QCOMPARE(list.itemWidget(36), after);
+        QCOMPARE(list.itemWidget(37), tail);
+        QCOMPARE(before->y() + before->height(), after->y());
+        QCOMPARE(after->y() + after->height(), tail->y());
+        QCOMPARE(list.verticalScrollBar()->value(), list.verticalScrollBar()->maximum());
+        QVERIFY(qAbs(tail->y() + tail->height() - list.viewport()->height()) <= 2);
+    }
+
     void removingPhantomOldestPrefixEliminatesBlankTop()
     {
         TestList list;

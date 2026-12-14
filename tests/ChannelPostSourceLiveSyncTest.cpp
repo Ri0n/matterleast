@@ -221,6 +221,90 @@ private slots:
         QVERIFY(!bodyChanged.isEmpty());
     }
 
+    void deletedBodiesRetireTheirSlotsButLiveEvictionDoesNot()
+    {
+        ChannelServer server;
+        server.latest = 10;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("channel-deleted-rows"));
+        auto& [manager, account, session, backend] = fixture;
+        backend.networkSession().setHost(
+            QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        BackendChannel channel(backend.getStorage(), channelJson(10, timestamp(10)));
+        QVERIFY(channel.addPost(rootPost(10)));
+        ChannelPostSource source(account.posts(), channel);
+        QTRY_COMPARE(source.postIdAt(0), postId(1));
+        QCOMPARE(source.itemCount(), 10);
+
+        QSignalSpy removed(&source, &AbstractPostSource::itemsRemoved);
+        QSignalSpy availability(&source, &AbstractPostSource::bodyAvailabilityChanged);
+        QSignalSpy remapped(&source, &AbstractPostSource::layoutChanged);
+        channel.deletePost(postId(8));
+        channel.deletePost(postId(9));
+        QCOMPARE(source.itemCount(), 10);
+        QVERIFY(source.postAt(7) && source.postAt(7)->isDeleted);
+        QVERIFY(source.postAt(8) && source.postAt(8)->isDeleted);
+
+        // Add outgoing roots before leaving the conversation.
+        for (int i = 11; i <= 12; ++i) {
+            channel.total_msg_count_root = i;
+            BackendPost* post = channel.addPost(rootPost(i));
+            QVERIFY(post);
+            emit channel.onNewPost(*post);
+        }
+        QCOMPARE(source.itemCount(), 12);
+
+        // The timeline source outlives its concrete view. Once the tombstone
+        // bodies are no longer retained, they must not remain as sparse slots.
+        source.setRecoveryDemand(false);
+        availability.clear();
+        remapped.clear();
+        QVERIFY(channel.evictPostBody(postId(8)));
+        QVERIFY(channel.evictPostBody(postId(9)));
+        QCOMPARE(removed.size(), 2);
+        QCOMPARE(removed.at(0).at(0).toInt(), 7);
+        QCOMPARE(removed.at(1).at(0).toInt(), 7);
+        QCOMPARE(removed.at(0).at(1).toInt(), 1);
+        QCOMPARE(removed.at(1).at(1).toInt(), 1);
+        QVERIFY(availability.isEmpty());
+        QVERIFY(remapped.isEmpty());
+
+        // A new root observed while the view is detached must not recreate
+        // the removed slots, even though the historical counter includes them.
+        channel.total_msg_count_root = 13;
+        BackendPost* newest = channel.addPost(rootPost(13));
+        QVERIFY(newest);
+        emit channel.onNewPost(*newest);
+        source.setRecoveryDemand(true);
+        QCOMPARE(source.itemCount(), 11);
+        const QList<int> expected {1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13};
+        for (int index = 0; index < expected.size(); ++index) {
+            QCOMPARE(source.postIdAt(index), postId(expected.at(index)));
+            QVERIFY(source.isAvailable(index));
+        }
+
+        // A live body's eviction is reversible and must retain its identity.
+        QVERIFY(channel.evictPostBody(postId(7)));
+        QCOMPARE(source.itemCount(), 11);
+        QCOMPARE(source.postIdAt(6), postId(7));
+        QVERIFY(!source.isAvailable(6));
+        QCOMPARE(removed.size(), 2);
+        QCOMPARE(availability.size(), 1);
+
+        // A subsequent deletion notification for that nonresident post is
+        // final, not a request to keep a tombstone that cannot be displayed.
+        channel.deletePost(postId(7));
+        QCOMPARE(source.itemCount(), 10);
+        QCOMPARE(source.indexOfPost(postId(7)), -1);
+        QCOMPARE(source.postIdAt(6), postId(10));
+        QCOMPARE(source.postIdAt(9), postId(13));
+        QCOMPARE(removed.size(), 3);
+        QCOMPARE(removed.last().at(0).toInt(), 6);
+        QVERIFY(remapped.isEmpty());
+        channel.deletePost(postId(7));
+        QCOMPARE(removed.size(), 3);
+    }
+
     void residentBackendEventIsNotAppendedTwice()
     {
         SingleAccountTestSession fixture(QStringLiteral("channel-live-sync"));
