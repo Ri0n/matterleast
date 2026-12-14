@@ -2,6 +2,9 @@
 #include <utility>
 #include <QJsonArray>
 #include <QUrl>
+#include <QMessageBox>
+#include <QPointer>
+#include "ScreenSharePicker.h"
 
 #include "CallsWindow.h"
 #include "GstAudioEngine.h"
@@ -97,6 +100,27 @@ public:
     CallsGStreamerPlugin() : CallsSession(gstFactory())
     {
         connect(this, &CallsSession::callOpened, this, &CallsGStreamerPlugin::showCallWindow);
+        connect(&screenPicker_, &ScreenSharePicker::ready, this, [this](const QString& id) {
+            if (!startScreenSharing(id)) screenPicker_.stop();
+            refreshScreenControls();
+        });
+        connect(&screenPicker_, &ScreenSharePicker::stopped, this, [this] {
+            stopScreenSharing();
+            refreshScreenControls();
+        });
+        connect(&screenPicker_, &ScreenSharePicker::selectingChanged, this,
+                [this] { refreshScreenControls(); });
+        connect(&screenPicker_, &ScreenSharePicker::failed, this,
+                [this](const QString& reason) { showScreenError(reason); });
+        connect(this, &CallsSession::screenSharingError, this,
+                [this](const QString& reason) { showScreenError(reason); });
+        connect(this, &CallsSession::screenSharingChanged, this, [this] {
+            if (!screenSharingActive() && !screenSharingPending() && screenPicker_.active())
+                screenPicker_.stop();
+            if (screenPicker_.selecting() && !screenSharingAvailable())
+                screenPicker_.stop();
+            refreshScreenControls();
+        });
     }
 
     void setConversationAccessingHost(MatterLeast::PluginApi::ConversationAccessingHost*) override {}
@@ -104,6 +128,7 @@ public:
     bool disable() override
     {
         if (!CallsSession::disable()) return false;
+        screenPicker_.stop();
         window_.reset(); // Destroy Qt widgets before QPluginLoader unloads code.
         return true;
     }
@@ -145,6 +170,23 @@ public:
     }
 
 private:
+    void showScreenError(const QString& reason)
+    {
+        if (!window_) return;
+        auto* message = new QMessageBox(QMessageBox::Warning, tr("Screen sharing"),
+            reason, QMessageBox::Ok, window_.get());
+        message->setTextFormat(Qt::PlainText);
+        message->setAttribute(Qt::WA_DeleteOnClose);
+        message->open();
+    }
+
+    void refreshScreenControls()
+    {
+        if (window_)
+            window_->setScreenState(screenSharingAvailable() && ScreenSharePicker::available(),
+                screenSharingPending() || screenPicker_.selecting(), screenSharingActive());
+    }
+
     void showCallWindow()
     {
         if (!window_) {
@@ -167,9 +209,22 @@ private:
                     setVideoInputDevice(id);
                 });
             window_->setRetryHandler([this] { retryDeclinedCall(); });
+            window_->setScreenHandler([this] {
+                if (screenPicker_.selecting() || screenPicker_.active()) {
+                    screenPicker_.stop();
+                } else if (screenSharingPending() || screenSharingActive()) {
+                    stopScreenSharing();
+                } else if (screenSharingAvailable() && ScreenSharePicker::available()) {
+                    screenPicker_.select(window_.get());
+                }
+                refreshScreenControls();
+            });
             connect(this, &CallsSession::snapshotChanged, window_.get(),
                     [this](const auto& state) {
                 window_->updateSnapshot(state, declined(), retryPending());
+                if (state.state != MatterLeast::PluginApi::CallsState::Connected)
+                    screenPicker_.stop();
+                refreshScreenControls();
             });
             connect(this, &CallsSession::devicesChanged, window_.get(),
                     [this](const auto& devices, const QString& microphone, const QString& camera) {
@@ -192,9 +247,11 @@ private:
                                                     snapshot().channelId);
         }
         window_->showForCall(snapshot(), title);
+        refreshScreenControls();
     }
 
     std::unique_ptr<CallsWindow> window_;
+    ScreenSharePicker screenPicker_;
 };
 
 #include "CallsPlugin.moc"

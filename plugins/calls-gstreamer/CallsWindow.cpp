@@ -74,6 +74,23 @@ QIcon cameraIcon(const QColor& ink, bool disabled)
     return QIcon(pixmap);
 }
 
+QIcon screenIcon(const QColor& ink)
+{
+    QPixmap pixmap(48, 48);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(ink, 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRoundedRect(QRectF(6, 8, 36, 25), 3, 3);
+    painter.drawLine(QPointF(24, 33), QPointF(24, 40));
+    painter.drawLine(QPointF(16, 40), QPointF(32, 40));
+    painter.drawLine(QPointF(24, 27), QPointF(24, 15));
+    painter.drawLine(QPointF(18, 21), QPointF(24, 15));
+    painter.drawLine(QPointF(24, 15), QPointF(30, 21));
+    return QIcon(pixmap);
+}
+
 QIcon hangupIcon()
 {
     QPixmap pixmap(48, 48);
@@ -279,6 +296,17 @@ CallsWindow::CallsWindow(MuteHandler mute, EndHandler end,
     connect(cameraDevices_->menu(), &QMenu::aboutToShow, this, [this] {
         if (refreshDevices_) refreshDevices_();
         rebuildCameraDeviceMenu();
+    });
+    screenButton_ = new QToolButton(dock);
+    screenButton_->setObjectName(QStringLiteral("callsShareScreen"));
+    screenButton_->setCheckable(true);
+    screenButton_->setIconSize(QSize(24, 24));
+    screenButton_->setFixedSize(48, 44);
+    screenButton_->setCursor(Qt::PointingHandCursor);
+    controls->addWidget(screenButton_);
+    connect(screenButton_, &QToolButton::clicked, this, [this] {
+        if (toggleScreen_) toggleScreen_();
+        updateControls();
     });
     controls->addStretch(1);
 
@@ -835,6 +863,20 @@ void CallsWindow::updateMicrophoneIcon()
     microphone_->setIcon(microphoneIcon(ink, !enabled));
 }
 
+void CallsWindow::setScreenHandler(std::function<void()> toggle)
+{
+    toggleScreen_ = std::move(toggle);
+    updateControls();
+}
+
+void CallsWindow::setScreenState(bool available, bool pending, bool active)
+{
+    screenAvailable_ = available;
+    screenPending_ = pending;
+    screenActive_ = active;
+    updateControls();
+}
+
 void CallsWindow::updateControls()
 {
     const bool connected = snapshot_.state == CallsState::Connected;
@@ -843,6 +885,16 @@ void CallsWindow::updateControls()
     microphoneDevices_->setVisible(!finished);
     cameraButton_->setVisible(!finished);
     cameraDevices_->setVisible(!finished);
+    screenButton_->setVisible(!finished && bool(toggleScreen_));
+    screenButton_->setEnabled(connected && (screenAvailable_ || screenPending_ || screenActive_));
+    screenButton_->setChecked(screenActive_ || screenPending_);
+    const QString screenTip = screenActive_ ? tr("Stop sharing screen")
+        : screenPending_ ? tr("Cancel screen sharing")
+        : screenAvailable_ ? tr("Share screen") : tr("Screen sharing is unavailable");
+    screenButton_->setToolTip(screenTip);
+    screenButton_->setAccessibleName(screenTip);
+    screenButton_->setIcon(screenIcon(palette().color(
+        screenButton_->isChecked() ? QPalette::HighlightedText : QPalette::ButtonText)));
     retryButton_->setVisible(finished && declined_ && bool(retry_));
     retryButton_->setEnabled(!retryPending_);
     retryButton_->setText(retryPending_ ? tr("Checking…") : tr("Call again"));

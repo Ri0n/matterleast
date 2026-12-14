@@ -33,6 +33,8 @@ add_library(matterleast-calls-gstreamer MODULE
     "${CMAKE_SOURCE_DIR}/sources/calls/CallsSession.cpp"
     "${CMAKE_SOURCE_DIR}/sources/calls/CallsSession.h"
     CallsWindow.cpp
+    ScreenSharePicker.cpp
+    ScreenSharePicker.h
     GstAudioEngine.cpp
     "${_capture_dir}/gstscreencapturecontext.cpp"
     "${_capture_dir}/gstscreencapturecontext.h"

@@ -54,6 +54,8 @@ public:
                            DeviceSelectionHandler choose);
     void setCameraAvailable(bool available, const QString& unavailableReason = {});
     void setCameraState(bool enabled);
+    void setScreenHandler(std::function<void()> toggle);
+    void setScreenState(bool available, bool pending, bool active);
     void setCameraDevices(const QList<CallsMediaDevice>& available,
                           const QString& selectedId);
     void setParticipantCameraState(const QString& sessionId, bool enabled);
@@ -134,6 +136,11 @@ private:
     QToolButton* microphoneDevices_ = nullptr;
     QToolButton* cameraButton_ = nullptr;
     QToolButton* cameraDevices_ = nullptr;
+    QToolButton* screenButton_ = nullptr;
+    std::function<void()> toggleScreen_;
+    bool screenAvailable_ = false;
+    bool screenPending_ = false;
+    bool screenActive_ = false;
     QPushButton* endButton_ = nullptr;
     QPushButton* retryButton_ = nullptr;
     QWidget* resultPanel_ = nullptr;

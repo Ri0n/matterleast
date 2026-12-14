@@ -6,6 +6,7 @@
 #include <cmath>
 #include <limits>
 #include <functional>
+#include <future>
 #include <memory>
 #include <thread>
 #include <utility>
@@ -1934,7 +1935,16 @@ void GstAudioEngine::setScreenPublishing(bool enabled)
 void GstAudioEngine::stopScreen()
 {
     d_->screenPublishing_ = false;
-    d_->post([self = d_.get()] { self->stopScreenBranch(); });
+    if (!d_->running_.load()) return;
+    // The GUI owns the portal permission. The worker must release its
+    // graph before the GUI closes that permission in the stopped signal.
+    auto done = std::make_shared<std::promise<void>>();
+    auto finished = done->get_future();
+    d_->post([self = d_.get(), done] {
+        self->stopScreenBranch();
+        done->set_value();
+    });
+    finished.wait();
 }
 
 void GstAudioEngine::setMicrophoneMuted(bool muted)
