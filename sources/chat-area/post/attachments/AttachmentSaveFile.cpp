@@ -11,6 +11,7 @@
 #include <QThread>
 
 #include "AttachmentSavePaths.h"
+#include "options/DownloadLocation.h"
 #include "Settings.h"
 #include "backend/AttachmentService.h"
 #include "options/MLOptions.h"
@@ -30,7 +31,7 @@ void AttachmentSaveFile::chooseAndSave(AttachmentService& attachments, const QSt
     const auto generation = attachments.dataGeneration();
     const QPointer<QWidget> parentGuard(parent);
     const QString defaultDir =
-        QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+        defaultDownloadLocation();
     const QString preferred = MLOptions::instance()
         ->optionObject<QString>(DOWNLOAD_LOCATION, defaultDir)->value().toString();
     const QString destination = QFileDialog::getSaveFileName(

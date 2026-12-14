@@ -3,6 +3,10 @@
 #include <utility>
 
 #include <QFileInfo>
+#include <QCryptographicHash>
+#include "AttachmentDownloadIndex.h"
+#include "Settings.h"
+#include "options/MLOptions.h"
 #include <QFile>
 #include <QCoreApplication>
 #include <QThreadPool>
@@ -84,6 +88,7 @@ void AttachmentService::cancelRequests()
         reply->abort();
         reply->deleteLater();
     }
+    managedTransfers.clear();
     downloadManager.clearAccessCache();
 }
 
@@ -152,6 +157,11 @@ void AttachmentService::updateMediaMetadata(const QString& fileId, const QVarian
     emit mediaMetadataChanged(fileId, fields.toVariantMap());
 }
 
+QString AttachmentService::downloadScope() const
+{
+    return AttachmentDownloadIndex::scope(cacheServer, cacheUserId);
+}
+
 void AttachmentService::rememberLocalFile(const QString& fileId, const QString& path)
 {
     const QFileInfo file(path);
@@ -169,6 +179,9 @@ void AttachmentService::rememberLocalFile(const QString& fileId, const QString& 
     entries.prepend({absolutePath, file.size(), file.lastModified()});
     // Repeated saves of one attachment should not grow the session indefinitely.
     if (entries.size() > 8) entries.resize(8);
+    const QString scopeKey = downloadScope();
+    if (!scopeKey.isEmpty() && !isLocalOnlyFileId(fileId))
+        AttachmentDownloadIndex::instance().recordExport(scopeKey, fileId, absolutePath);
     emit localFileSaved(fileId);
 }
 
@@ -176,7 +189,12 @@ QString AttachmentService::localFilePath(const QString& fileId, qint64 expectedS
                                          const QString& preferredPath)
 {
     auto found = localFiles.find(fileId);
-    if (found == localFiles.end()) return {};
+    const auto durable = [&] {
+        const QString scopeKey = downloadScope();
+        return scopeKey.isEmpty() || isLocalOnlyFileId(fileId) ? QString()
+            : AttachmentDownloadIndex::instance().lookup(scopeKey, fileId, expectedSize, preferredPath);
+    };
+    if (found == localFiles.end()) return durable();
 
     const QString preferred = preferredPath.isEmpty()
         ? QString() : QFileInfo(preferredPath).absoluteFilePath();
@@ -196,6 +214,9 @@ QString AttachmentService::localFilePath(const QString& fileId, qint64 expectedS
         ++it;
     }
     if (entries.isEmpty()) localFiles.erase(found);
+    const QString persisted = durable();
+    if (!persisted.isEmpty() && (fallback.isEmpty() || persisted == preferred))
+        return persisted;
     return fallback;
 }
 
@@ -353,9 +374,81 @@ void AttachmentService::retrieveChecked(const QString& requestPath, DownloadCall
 }
 
 
+struct AttachmentService::ManagedTransfer {
+    QSharedPointer<AttachmentDownloadIndex::Reservation> reservation;
+    QSharedPointer<QCryptographicHash> hash;
+    QPointer<QNetworkReply> reply;
+    QVector<ProgressCallback> progress;
+    QVector<ManagedCompletion> completions;
+};
+
+QNetworkReply* AttachmentService::downloadManagedFile(
+    const QString& fileId, const QString& name, qint64 expectedSize, const QString& directory,
+    ProgressCallback progress, ManagedCompletion completed)
+{
+    const auto local = localFilePath(fileId, expectedSize);
+    if (!local.isEmpty()) {
+        if (completed) completed(local, {});
+        return nullptr;
+    }
+    const QString scopeKey = downloadScope();
+    if (!backend || scopeKey.isEmpty() || fileId.isEmpty() || isLocalOnlyFileId(fileId)) {
+        if (completed) completed({}, tr("Attachment is unavailable"));
+        return nullptr;
+    }
+    if (const auto existing = managedTransfers.value(fileId)) {
+        existing->progress.append(std::move(progress));
+        existing->completions.append(std::move(completed));
+        return existing->reply.data();
+    }
+    const int budgetMB = MLOptions::instance()->value<int>(DOWNLOAD_MAX_MB, DOWNLOAD_MAX_MB_DEFAULT);
+    QString error;
+    auto reservation = AttachmentDownloadIndex::instance().reserve(
+        directory, name, expectedSize, qint64(budgetMB) * 1024 * 1024, error);
+    if (!reservation) {
+        if (completed) completed({}, error);
+        return nullptr;
+    }
+    auto transfer = QSharedPointer<ManagedTransfer>::create();
+    transfer->reservation = reservation;
+    transfer->hash = QSharedPointer<QCryptographicHash>::create(QCryptographicHash::Sha256);
+    transfer->progress.append(std::move(progress));
+    transfer->completions.append(std::move(completed));
+    managedTransfers.insert(fileId, transfer);
+    transfer->reply = streamToFile(fileId, reservation->staging.filePath(QStringLiteral("payload")),
+        [transfer](qint64 received, qint64 total) {
+            const auto callbacks = transfer->progress;
+            for (const auto& callback : callbacks)
+                if (callback) callback(received, total);
+        },
+        [this, transfer, scopeKey, fileId, name](const QString& downloadError) {
+            QString error = downloadError;
+            QString path;
+            if (error.isEmpty())
+                path = AttachmentDownloadIndex::instance().publish(
+                    transfer->reservation, scopeKey, fileId, name, transfer->hash->result(), error);
+            managedTransfers.remove(fileId);
+            transfer->reservation.reset();
+            if (!path.isEmpty())
+                emit localFileSaved(fileId);
+            const auto callbacks = transfer->completions;
+            for (const auto& callback : callbacks)
+                if (callback) callback(path, error);
+        }, expectedSize, transfer->hash);
+    return transfer->reply.data();
+}
+
 QNetworkReply* AttachmentService::downloadToFile(
     const QString& fileId, const QString& path,
     ProgressCallback progress, CompletionCallback completed)
+{
+    return streamToFile(fileId, path, std::move(progress), std::move(completed), -1, {});
+}
+
+QNetworkReply* AttachmentService::streamToFile(
+    const QString& fileId, const QString& path,
+    ProgressCallback progress, CompletionCallback completed,
+    qint64 expectedSize, const QSharedPointer<QCryptographicHash>& hash)
 {
     if (fileId.isEmpty() || isLocalOnlyFileId(fileId)) {
         if (completed) completed(tr("Remote file is not available"));
@@ -381,10 +474,11 @@ QNetworkReply* AttachmentService::downloadToFile(
     struct State {
         QByteArray serverError;
         QString writeError;
+        qint64 received = 0;
     };
     auto state = QSharedPointer<State>::create();
 
-    const auto receive = [reply, output, state] {
+    const auto receive = [reply, output, state, expectedSize, hash] {
         const QByteArray chunk = reply->readAll();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status < 200 || status >= 300) {
@@ -392,10 +486,21 @@ QNetworkReply* AttachmentService::downloadToFile(
                 state->serverError.append(chunk.left(16384 - state->serverError.size()));
             return;
         }
-        if (state->writeError.isEmpty() && output->write(chunk) != chunk.size()) {
+        if (!state->writeError.isEmpty())
+            return;
+        if (expectedSize >= 0 && chunk.size() > expectedSize - state->received) {
+            state->writeError = tr("Downloaded file has an unexpected size");
+            reply->abort();
+            return;
+        }
+        if (output->write(chunk) != chunk.size()) {
             state->writeError = output->errorString();
             reply->abort();
+            return;
         }
+        state->received += chunk.size();
+        if (hash)
+            hash->addData(chunk);
     };
     connect(reply, &QIODevice::readyRead, this, receive);
     if (progress) {
@@ -403,7 +508,7 @@ QNetworkReply* AttachmentService::downloadToFile(
                 [progress](qint64 received, qint64 total) { progress(received, total); });
     }
     connect(reply, &QNetworkReply::finished, this,
-            [reply, output, state, receive, completed = std::move(completed), requestPath] {
+            [reply, output, state, receive, completed = std::move(completed), requestPath, expectedSize] {
         receive();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         QString error = state->writeError;
@@ -420,6 +525,8 @@ QNetworkReply* AttachmentService::downloadToFile(
             }
             error = QStringLiteral("HTTP %1: %2").arg(status).arg(error);
         }
+        if (error.isEmpty() && expectedSize >= 0 && state->received != expectedSize)
+            error = tr("Downloaded file has an unexpected size");
         if (error.isEmpty() && !output->commit()) {
             error = output->errorString();
         }

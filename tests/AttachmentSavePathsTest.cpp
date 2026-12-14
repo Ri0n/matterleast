@@ -5,6 +5,9 @@
 #include <QTemporaryDir>
 
 #include "chat-area/post/attachments/AttachmentSavePaths.h"
+#include "backend/AttachmentDownloadIndex.h"
+#include "options/DownloadLocation.h"
+#include <QCryptographicHash>
 
 using namespace Mattermost;
 
@@ -32,29 +35,77 @@ private slots:
                  QStringLiteral("image.png"));
     }
 
-    void openDestinationDoesNotHoldAFileHandle()
+    void managedDownloadsSurviveRestartAndNeverGuessIdentity()
     {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString database = root.filePath(QStringLiteral("index.sqlite3"));
+        const QString directory = root.filePath(QStringLiteral("downloads"));
+        const QString a = AttachmentDownloadIndex::scope(QStringLiteral("https://a.example.invalid/"), QStringLiteral("user-a"));
+        const QString b = AttachmentDownloadIndex::scope(QStringLiteral("https://b.example.invalid/"), QStringLiteral("user-a"));
+        const QString id = QStringLiteral("file-a");
+        QString path;
         QString error;
-        const QString first = AttachmentSavePaths::temporaryOpenPath(
-            QStringLiteral("../report.html"), &error);
-        QVERIFY2(!first.isEmpty(), qPrintable(error));
-        const QString second = AttachmentSavePaths::temporaryOpenPath(
-            QStringLiteral("report.html"), &error);
-        QVERIFY2(!second.isEmpty(), qPrintable(error));
-        QVERIFY(first != second);
-        QCOMPARE(QFileInfo(first).fileName(), QStringLiteral("report.html"));
-        QVERIFY(!QFileInfo::exists(first));
-        QVERIFY(!QFileInfo::exists(second));
-        QSaveFile output(first);
-        QVERIFY(output.open(QIODevice::WriteOnly));
-        QCOMPARE(output.write("test"), qint64(4));
-        QVERIFY2(output.commit(), qPrintable(output.errorString()));
-        QFile file(first);
-        QVERIFY(file.open(QIODevice::ReadOnly));
-        QCOMPARE(file.readAll(), QByteArray("test"));
-        file.close();
-        QVERIFY(QDir(QFileInfo(first).absolutePath()).removeRecursively());
-        QVERIFY(QDir(QFileInfo(second).absolutePath()).removeRecursively());
+        const QByteArray bytes("test");
+        const QByteArray digest = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
+        {
+            AttachmentDownloadIndex index(database);
+            auto first = index.reserve(directory, QStringLiteral("../report.txt"), 4, 8, error);
+            QVERIFY2(first, qPrintable(error));
+            auto second = index.reserve(directory, QStringLiteral("report.txt"), 4, 8, error);
+            QVERIFY2(second, qPrintable(error));
+            QCOMPARE(QFileInfo(first->destination).fileName(), QStringLiteral("report.txt"));
+            QCOMPARE(QFileInfo(second->destination).fileName(), QStringLiteral("report (1).txt"));
+            QVERIFY(!index.reserve(directory, QStringLiteral("third.txt"), 1, 8, error));
+            second.reset();
+            QSaveFile output(first->staging.filePath(QStringLiteral("payload")));
+            QVERIFY(output.open(QIODevice::WriteOnly));
+            QCOMPARE(output.write(bytes), qint64(4));
+            QVERIFY(output.commit());
+            path = index.publish(first, a, id, QStringLiteral("report.txt"), digest, error);
+            QVERIFY2(!path.isEmpty(), qPrintable(error));
+            first.reset();
+            QCOMPARE(index.managedBytes(), qint64(4));
+            QCOMPARE(index.lookup(a, id, 4), path);
+            QVERIFY(index.lookup(b, id, 4).isEmpty());
+            QVERIFY(index.lookup(a, QStringLiteral("unrelated"), 4).isEmpty());
+        }
+        {
+            AttachmentDownloadIndex index(database);
+            QCOMPARE(index.lookup(a, id, 4), path);
+            QVERIFY(index.lookup(b, id, 4).isEmpty());
+            QCOMPARE(index.managedBytes(), qint64(4));
+            auto duplicate = index.reserve(directory, QStringLiteral("report.txt"), 4, 8, error);
+            QVERIFY2(duplicate, qPrintable(error));
+            QFile output(duplicate->staging.filePath(QStringLiteral("payload")));
+            QVERIFY(output.open(QIODevice::WriteOnly));
+            QCOMPARE(output.write(bytes), qint64(4));
+            output.close();
+            QCOMPARE(index.publish(duplicate, a, QStringLiteral("file-b"),
+                                   QStringLiteral("report.txt"), digest, error), path);
+            duplicate.reset();
+            QCOMPARE(index.managedBytes(), qint64(4));
+            // An unrelated same-name/same-size file is never adopted or replaced.
+            auto collision = index.reserve(directory, QStringLiteral("report.txt"), 4, 8, error);
+            QVERIFY(collision);
+            QFile external(collision->destination);
+            QVERIFY(external.open(QIODevice::WriteOnly));
+            QCOMPARE(external.write("user"), qint64(4));
+            external.close();
+            QFile staged(collision->staging.filePath(QStringLiteral("payload")));
+            QVERIFY(staged.open(QIODevice::WriteOnly));
+            QCOMPARE(staged.write("data"), qint64(4));
+            staged.close();
+            QVERIFY(index.publish(collision, a, QStringLiteral("file-c"), QStringLiteral("report.txt"),
+                                  QCryptographicHash::hash("data", QCryptographicHash::Sha256), error).isEmpty());
+            QVERIFY(external.open(QIODevice::ReadOnly));
+            QCOMPARE(external.readAll(), QByteArray("user"));
+            external.close();
+            QVERIFY(QFile::remove(path));
+            QVERIFY(index.lookup(a, id, 4).isEmpty());
+            QCOMPARE(index.managedBytes(), qint64(0));
+        }
+        QVERIFY(defaultDownloadLocation().endsWith(QStringLiteral("/Matterleast")));
     }
 
     void duplicateNamesNeverOverwrite()

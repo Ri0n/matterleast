@@ -1,0 +1,305 @@
+// SPDX-License-Identifier: MIT
+#include "AttachmentDownloadIndex.h"
+#include "AccountIdentity.h"
+#include "chat-area/post/attachments/AttachmentSavePaths.h"
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QSet>
+#include <QSqlQuery>
+#include <QStandardPaths>
+#include <QUuid>
+#include <QVariant>
+#include <limits>
+
+namespace Mattermost {
+namespace {
+bool matches(const QFileInfo& file, qint64 size, qint64 modified)
+{
+    return file.isFile() && !file.isSymLink() && file.isReadable()
+        && file.size() == size && file.lastModified().toMSecsSinceEpoch() == modified;
+}
+QString errorText(const char* text)
+{
+    return QCoreApplication::translate("AttachmentDownloadIndex", text);
+}
+}
+
+AttachmentDownloadIndex::AttachmentDownloadIndex(const QString& path, QObject* parent)
+    : QObject(parent), databasePath(path),
+      connectionName(QStringLiteral("attachment-downloads-") + QUuid::createUuid().toString())
+{
+}
+
+AttachmentDownloadIndex::~AttachmentDownloadIndex()
+{
+    if (database.isValid()) {
+        database.close();
+        database = QSqlDatabase();
+        QSqlDatabase::removeDatabase(connectionName);
+    }
+}
+
+AttachmentDownloadIndex& AttachmentDownloadIndex::instance()
+{
+    static QPointer<AttachmentDownloadIndex> index;
+    if (!index) {
+        const QDir root(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+        index = new AttachmentDownloadIndex(root.filePath(QStringLiteral("downloads.sqlite3")),
+                                            QCoreApplication::instance());
+    }
+    return *index;
+}
+
+QString AttachmentDownloadIndex::scope(const QString& server, const QString& user)
+{
+    const QString identity = accountIdentityKey(server, user);
+    return identity.isEmpty() ? QString()
+        : QString::fromLatin1(QCryptographicHash::hash(identity.toUtf8(), QCryptographicHash::Sha256).toHex());
+}
+
+bool AttachmentDownloadIndex::open()
+{
+    if (database.isOpen())
+        return true;
+    if (!QFileInfo(databasePath).dir().mkpath(QStringLiteral(".")))
+        return false;
+    if (!database.isValid()) {
+        database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+        database.setDatabaseName(databasePath);
+        database.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=1000"));
+    }
+    if (!database.open())
+        return false;
+    QSqlQuery query(database);
+    if (!query.exec(QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS downloads ("
+            "scope TEXT NOT NULL, file_id TEXT NOT NULL, name TEXT NOT NULL, "
+            "path TEXT NOT NULL, size INTEGER NOT NULL, modified INTEGER NOT NULL, "
+            "digest BLOB NOT NULL, managed INTEGER NOT NULL, saved INTEGER NOT NULL, "
+            "PRIMARY KEY(scope, file_id, path))"))
+        || !query.exec(QStringLiteral(
+            "CREATE INDEX IF NOT EXISTS downloads_content ON downloads(scope, digest, name, size)"))) {
+        database.close();
+        return false;
+    }
+    return true;
+}
+
+QString AttachmentDownloadIndex::lookup(const QString& scopeKey, const QString& fileId,
+                                        qint64 expectedSize, const QString& preferredPath)
+{
+    if (scopeKey.isEmpty() || fileId.isEmpty() || !open())
+        return {};
+    const auto preferred = preferredPath.isEmpty() ? QString() : QFileInfo(preferredPath).absoluteFilePath();
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral("SELECT path,size,modified FROM downloads "
+                                 "WHERE scope=? AND file_id=? ORDER BY saved DESC"));
+    query.addBindValue(scopeKey);
+    query.addBindValue(fileId);
+    if (!query.exec())
+        return {};
+    QString fallback;
+    while (query.next()) {
+        const auto path = query.value(0).toString();
+        const auto size = query.value(1).toLongLong();
+        if ((expectedSize < 0 || size == expectedSize)
+            && matches(QFileInfo(path), size, query.value(2).toLongLong())) {
+            if (preferred.isEmpty() || preferred == path)
+                return path;
+            if (fallback.isEmpty())
+                fallback = path;
+        }
+    }
+    return fallback;
+}
+
+bool AttachmentDownloadIndex::record(const QString& scopeKey, const QString& fileId,
+                                     const QString& name, const QString& path,
+                                     const QByteArray& digest, bool managed)
+{
+    const QFileInfo info(path);
+    if (scopeKey.isEmpty() || fileId.isEmpty() || !info.isFile()
+        || info.isSymLink() || !info.isReadable() || !open())
+        return false;
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral(
+        "INSERT OR REPLACE INTO downloads(scope,file_id,name,path,size,modified,digest,managed,saved)"
+        " VALUES(?,?,?,?,?,?,?,?,?)"));
+    query.addBindValue(scopeKey);
+    query.addBindValue(fileId);
+    query.addBindValue(name);
+    query.addBindValue(info.absoluteFilePath());
+    query.addBindValue(info.size());
+    query.addBindValue(info.lastModified().toMSecsSinceEpoch());
+    query.addBindValue(digest.isNull() ? QByteArray("") : digest);
+    query.addBindValue(managed ? 1 : 0);
+    query.addBindValue(QDateTime::currentMSecsSinceEpoch());
+    return query.exec();
+}
+
+bool AttachmentDownloadIndex::recordExport(const QString& scopeKey, const QString& fileId,
+                                           const QString& path)
+{
+    // Do not downgrade a previously managed entry when it is re-registered
+    // by a presentation consumer.
+    if (lookup(scopeKey, fileId, -1, path) == QFileInfo(path).absoluteFilePath())
+        return true;
+    return record(scopeKey, fileId, QFileInfo(path).fileName(), path, {}, false);
+}
+
+qint64 AttachmentDownloadIndex::managedBytes()
+{
+    if (!open())
+        return -1;
+    QSqlQuery query(database);
+    if (!query.exec(QStringLiteral("SELECT DISTINCT path FROM downloads WHERE managed=1")))
+        return -1;
+    qint64 total = 0;
+    while (query.next()) {
+        const QFileInfo file(query.value(0).toString());
+        if (file.isFile() && !file.isSymLink()) {
+            if (file.size() > std::numeric_limits<qint64>::max() - total)
+                return -1;
+            total += file.size();
+        }
+    }
+    return total;
+}
+
+AttachmentDownloadIndex::Reservation::Reservation(const QString& root)
+    : staging(QDir(root).filePath(QStringLiteral(".matterleast-part-XXXXXX")))
+{
+}
+
+AttachmentDownloadIndex::Reservation::~Reservation()
+{
+    if (owner)
+        owner->release(*this);
+}
+
+void AttachmentDownloadIndex::release(const Reservation& reservation)
+{
+    reservations.remove(reservation.destination.toCaseFolded());
+}
+
+QSharedPointer<AttachmentDownloadIndex::Reservation> AttachmentDownloadIndex::reserve(
+    const QString& directory, const QString& name, qint64 size, qint64 limit, QString& error)
+{
+    error.clear();
+    qint64 used = managedBytes();
+    if (used < 0) {
+        error = errorText("Cannot open the download index");
+        return {};
+    }
+    if (size < 0 || limit < 0 || used > limit || size > limit - used) {
+        error = errorText("Download storage limit reached. Free space or use Save as.");
+        return {};
+    }
+    for (auto bytes : reservations) {
+        if (bytes > limit - used) {
+            error = errorText("Download storage limit reached. Free space or use Save as.");
+            return {};
+        }
+        used += bytes;
+    }
+    if (size > limit - used) {
+        error = errorText("Download storage limit reached. Free space or use Save as.");
+        return {};
+    }
+    if (directory.isEmpty() || !QDir().mkpath(directory)) {
+        error = errorText("Cannot create the download directory");
+        return {};
+    }
+    const QString root = QFileInfo(directory).canonicalFilePath();
+    if (root.isEmpty() || !QFileInfo(root).isDir()) {
+        error = errorText("Invalid download directory");
+        return {};
+    }
+    QSet<QString> names;
+    // Full paths are case-folded for conservative cross-platform reservation.
+    for (auto it = reservations.cbegin(); it != reservations.cend(); ++it) {
+        if (QFileInfo(it.key()).absolutePath() == root.toCaseFolded())
+            names.insert(QFileInfo(it.key()).fileName());
+    }
+    auto reservation = QSharedPointer<Reservation>(new Reservation(root));
+    if (!reservation->staging.isValid()) {
+        error = reservation->staging.errorString();
+        return {};
+    }
+    reservation->destination = AttachmentSavePaths::unusedPath(QDir(root), name, names);
+    reservation->size = size;
+    reservation->owner = this;
+    reservations.insert(reservation->destination.toCaseFolded(), size);
+    return reservation;
+}
+
+QString AttachmentDownloadIndex::publish(const QSharedPointer<Reservation>& reservation,
+                                          const QString& scopeKey, const QString& fileId,
+                                          const QString& name, const QByteArray& digest, QString& error)
+{
+    error.clear();
+    if (!reservation || reservation->owner != this || scopeKey.isEmpty()
+        || fileId.isEmpty() || digest.size() != 32 || !open()) {
+        error = errorText("Cannot record the downloaded file");
+        return {};
+    }
+    const QString staged = reservation->staging.filePath(QStringLiteral("payload"));
+    const QFileInfo info(staged);
+    if (!info.isFile() || info.isSymLink() || info.size() != reservation->size) {
+        error = errorText("Downloaded file has an unexpected size");
+        return {};
+    }
+
+    const QString safeName = AttachmentSavePaths::safeName(name);
+    QString same;
+    {
+        QSqlQuery query(database);
+        query.prepare(QStringLiteral("SELECT path,modified FROM downloads WHERE "
+                                     "scope=? AND digest=? AND name=? AND size=? AND managed=1"));
+        query.addBindValue(scopeKey);
+        query.addBindValue(digest);
+        query.addBindValue(safeName);
+        query.addBindValue(info.size());
+        if (!query.exec()) {
+            error = errorText("Cannot query the download index");
+            return {};
+        }
+        while (query.next()) {
+            const QString path = query.value(0).toString();
+            if (QFileInfo(path).absolutePath() == QFileInfo(reservation->destination).absolutePath()
+                && matches(QFileInfo(path), info.size(), query.value(1).toLongLong())) {
+                same = path;
+                break;
+            }
+        }
+    }
+    if (!same.isEmpty()) {
+        if (record(scopeKey, fileId, safeName, same, digest, true))
+            return same;
+        error = errorText("Cannot record the downloaded file");
+        return {};
+    }
+
+    // QFile::rename refuses an existing destination, including an external
+    // writer that created a file after our reservation. Never replace it.
+    QFile payload(staged);
+    const QFileInfo destination(reservation->destination);
+    if (destination.exists() || destination.isSymLink()
+        || destination.dir().canonicalPath() != destination.absolutePath()
+        || !payload.rename(reservation->destination)) {
+        error = errorText("Cannot publish the downloaded file without overwriting an existing file");
+        return {};
+    }
+    if (!record(scopeKey, fileId, safeName, reservation->destination, digest, true)) {
+        // Keep the completed user-visible file if index persistence fails.
+        error = errorText("File saved, but the download index could not be updated");
+        return {};
+    }
+    return reservation->destination;
+}
+
+} // namespace Mattermost

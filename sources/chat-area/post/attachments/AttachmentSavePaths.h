@@ -6,7 +6,6 @@
 #include <QFileInfo>
 #include <QSet>
 #include <QString>
-#include <QTemporaryDir>
 
 namespace Mattermost::AttachmentSavePaths {
 
@@ -40,25 +39,6 @@ inline QString safeName(QString name)
         name.prepend(QLatin1Char('_'));
     }
     return name;
-}
-
-// Keep successful opens alive after row virtualization, until process exit.
-// Reserve a directory, not a file: QSaveFile must create its destination
-// atomically without an already-open file handle (notably on Windows).
-inline QString temporaryOpenPath(const QString& remoteName, QString* error = nullptr)
-{
-    static QTemporaryDir root(QDir::temp().filePath(QStringLiteral("matterleast-open-XXXXXX")));
-    if (!root.isValid()) {
-        if (error) *error = root.errorString();
-        return {};
-    }
-    QTemporaryDir entry(QDir(root.path()).filePath(QStringLiteral("file-XXXXXX")));
-    if (!entry.isValid()) {
-        if (error) *error = entry.errorString();
-        return {};
-    }
-    entry.setAutoRemove(false);
-    return QDir(entry.path()).filePath(safeName(remoteName));
 }
 
 // Copy without buffering a complete attachment in memory. A regular local
@@ -121,7 +101,8 @@ inline QString unusedPath(const QDir& directory, const QString& remoteName,
                 break;
             }
         }
-        if (!alreadyReserved && !QFileInfo::exists(fullPath)) {
+        const QFileInfo candidateInfo(fullPath);
+        if (!alreadyReserved && !candidateInfo.exists() && !candidateInfo.isSymLink()) {
             return fullPath;
         }
     }

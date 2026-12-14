@@ -12,6 +12,7 @@
 #include <QTimer>
 
 #include "AttachmentSavePaths.h"
+#include "options/DownloadLocation.h"
 #include "backend/AttachmentService.h"
 #include "options/MLOptions.h"
 #include "Settings.h"
@@ -27,7 +28,7 @@ void AttachmentBatchSave::chooseFolderAndSave(
     const QPointer<AttachmentService> owner(&attachments);
     const auto generation = attachments.dataGeneration();
     const QString downloadDir =
-        QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+        defaultDownloadLocation();
     const QString preferred = MLOptions::instance()
         ->optionObject<QString>(DOWNLOAD_LOCATION, downloadDir)->value().toString();
 

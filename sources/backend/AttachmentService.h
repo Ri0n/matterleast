@@ -10,10 +10,13 @@
 #include <QObject>
 #include <QNetworkAccessManager>
 #include <QPointer>
+#include <QSharedPointer>
 #include <QVector>
 #include <QVariantMap>
 
 #include "HTTPConnector.h"
+
+class QCryptographicHash;
 
 namespace Mattermost {
 
@@ -49,6 +52,10 @@ public:
     // Only user-owned destinations are recorded; missing/modified files are
     // rejected at lookup, and entries are scoped to this account.
     void rememberLocalFile(const QString& fileId, const QString& path);
+    using ManagedCompletion = std::function<void(const QString& path, const QString& error)>;
+    QNetworkReply* downloadManagedFile(const QString& fileId, const QString& name,
+                                       qint64 expectedSize, const QString& directory,
+                                       ProgressCallback progress, ManagedCompletion completed);
     static bool isLocalOnlyFileId(const QString& fileId)
     { return fileId.startsWith(QLatin1String("local-pending-")); }
     // preferredPath is used when a media decoder reopens an earlier saved
@@ -72,6 +79,12 @@ signals:
     void mediaMetadataChanged(const QString& fileId, const QVariantMap& fields);
 
 private:
+    struct ManagedTransfer;
+    QHash<QString, QSharedPointer<ManagedTransfer>> managedTransfers;
+    QNetworkReply* streamToFile(const QString& fileId, const QString& path,
+                               ProgressCallback progress, CompletionCallback completed,
+                               qint64 expectedSize, const QSharedPointer<QCryptographicHash>& hash);
+    QString downloadScope() const;
     void cancelRequests();
     void retrieve(const QString& requestPath, Callback callback);
     void retrieveChecked(const QString& requestPath, DownloadCallback callback);

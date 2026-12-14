@@ -1,0 +1,38 @@
+# Managed attachment downloads
+
+Desktop binary Open and non-interactive Download both call the account-owned
+AttachmentService::downloadManagedFile. The default is the system Downloads
+folder plus Matterleast; explicit paths are preserved. Save as and batch export
+remain explicit user-owned destinations. No process-temporary Open store.
+
+The download index is a separate SQLite database under AppDataLocation, not
+part of the evictable post or HTTP cache. It records the verified canonical
+server/user scope (hashed), remote file ID, name, local path, size, modification
+time, optional streaming SHA-256, save time and managed/export ownership.
+No server ID is inferred from a filename/size match. Existing local references
+are validated against filesystem metadata; missing or externally changed files
+are not returned. The persistent scope is established only on verified login;
+the index survives restarts and is reusable during subsequent offline periods.
+Local pending upload references remain session-only.
+
+Managed transfers reserve their size and name globally across accounts, with
+a 5120 MiB configurable default budget. Only indexed managed files count;
+explicit exports are not automatically deleted or counted. The application
+does not automatically delete any files. At the limit, the user can free
+space or Save as. The limit is a managed-download admission budget, not a
+filesystem quota on unrelated files. Reservations cover the current process;
+concurrent external writers are handled by no-overwrite publication.
+The transfer streams to an atomic staging file in the selected directory,
+verifies its length and hashes received chunks. Publication refuses an
+existing destination. Same-account same-name same-content managed files can
+share a path without a hard link. Repeated requests for a file ID join the
+account's in-flight transfer; cancelling that transfer cancels all waiters.
+A successful download is independent of row lifetime; logout retires the
+session and drops its incomplete staging data. A completed file is retained
+even if indexing fails (with a visible failure message).
+ 
+Android continues to use its existing SAF export and private media playback
+paths; its provider URIs are not treated as filesystem paths. Explicit local
+exports can use the common persistent index. Android managed provider
+downloads, full storage-management UI, automatic cleanup and stronger
+cross-process quota coordination remain follow-up work in #612.

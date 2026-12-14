@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <QHash>
+#include <QObject>
+#include <QPointer>
+#include <QSharedPointer>
+#include <QSqlDatabase>
+#include <QTemporaryDir>
+
+namespace Mattermost {
+
+// Application-wide accounting, separate from the evictable message/HTTP caches.
+// Used on the owning application thread. Reservations include all live accounts.
+class AttachmentDownloadIndex final : public QObject
+{
+public:
+    explicit AttachmentDownloadIndex(const QString& databasePath, QObject* parent = nullptr);
+    ~AttachmentDownloadIndex() override;
+    static AttachmentDownloadIndex& instance();
+    static QString scope(const QString& server, const QString& user);
+
+    struct Reservation {
+        ~Reservation();
+        QString destination;
+        QTemporaryDir staging;
+        qint64 size = 0;
+    private:
+        friend class AttachmentDownloadIndex;
+        explicit Reservation(const QString& root);
+        QPointer<AttachmentDownloadIndex> owner;
+    };
+    QString lookup(const QString& scopeKey, const QString& fileId, qint64 expectedSize,
+                   const QString& preferredPath = {});
+    // Explicit exports are indexed but never subject to managed storage limits.
+    bool recordExport(const QString& scopeKey, const QString& fileId, const QString& path);
+    QSharedPointer<Reservation> reserve(const QString& directory, const QString& name,
+                                        qint64 size, qint64 limit, QString& error);
+    // Publish a complete, size-checked staging file without overwriting anything.
+    // Identical bytes with the same original name within one account may share a path.
+    QString publish(const QSharedPointer<Reservation>& reservation, const QString& scopeKey,
+                    const QString& fileId, const QString& name, const QByteArray& digest,
+                    QString& error);
+    qint64 managedBytes();
+
+private:
+    bool open();
+    bool record(const QString& scopeKey, const QString& fileId, const QString& name,
+                const QString& path, const QByteArray& digest, bool managed);
+    void release(const Reservation& reservation);
+    QString databasePath;
+    QString connectionName;
+    QSqlDatabase database;
+    QHash<QString, qint64> reservations;
+};
+}
