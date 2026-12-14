@@ -36,3 +36,5 @@ The same application filter owns starting a drag-selection of whole messages:
 - A press on a link with a scheme still starts a link `QDrag` inside the post. That nested drag loop bypasses message selection by design.
 
 Regression coverage: `tests/PostDragSelectionTest.cpp`, `tests/PostImageContextMenuTest.cpp` right-clicks through the `QWindow`, so Qt performs real hit-testing and the router is active.
+
+The desktop Reply hover action and context menu invoke the same quoted-reply controller for the current post. The shared list toolbar retargets the action on hover handoff and hides it when the post has no composer.

@@ -336,6 +336,8 @@ void PostListWidget::ensureHoverActions()
 
     reactionButton_ = makeButton(QStringLiteral(":/icons/emoji"), tr("Add reaction"));
     threadButton_ = makeButton(QStringLiteral(":/icons/message-balloon"), tr("Open thread"));
+    replyButton_ = makeButton(QStringLiteral(":/icons/reply"), PostWidget::tr("Reply"));
+    replyButton_->setObjectName(QStringLiteral("postReplyButton"));
     saveButton_ = makeButton(QStringLiteral(":/icons/bookmark"), tr("Save message"));
     moreButton_ = makeButton(QStringLiteral(":/icons/more-horizontal"), tr("More actions"));
     _toolbarIconTint = QGuiApplication::palette().color(QPalette::WindowText);
@@ -355,6 +357,10 @@ void PostListWidget::ensureHoverActions()
         if (toolbarPost_ && !toolbarPost_->post.isDeleted) {
             toolbarPost_->openThreadWindow();
         }
+    });
+    connect(replyButton_, &QPushButton::clicked, this, [this] {
+        if (toolbarPost_)
+            toolbarPost_->beginQuotedReply();
     });
     connect(saveButton_, &QPushButton::clicked, this, [this] {
         if (!toolbarPost_ || toolbarPost_->post.isDeleted || !toolbarPost_->session()) {
@@ -431,6 +437,7 @@ void PostListWidget::refreshToolbarIcons()
     _toolbarIconTint = tint;
     reactionButton_->setIcon(IconUtils::symbolicIcon(QStringLiteral(":/icons/emoji")));
     threadButton_->setIcon(IconUtils::symbolicIcon(QStringLiteral(":/icons/message-balloon")));
+    replyButton_->setIcon(IconUtils::symbolicIcon(QStringLiteral(":/icons/reply")));
     saveButton_->setIcon(IconUtils::symbolicIcon(QStringLiteral(":/icons/bookmark")));
     moreButton_->setIcon(IconUtils::symbolicIcon(QStringLiteral(":/icons/more-horizontal")));
 }
@@ -454,6 +461,7 @@ void PostListWidget::setToolbarTarget(PostWidget* post)
         old->reactionQuickBarSlot_ = nullptr;
         old->reactionAffordance_ = nullptr;
         old->threadAffordance_ = nullptr;
+        old->replyAffordance_ = nullptr;
         old->saveAffordance_ = nullptr;
         old->moreAffordance_ = nullptr;
     }
@@ -471,6 +479,7 @@ void PostListWidget::setToolbarTarget(PostWidget* post)
     post->reactionQuickBarSlot_ = quickBarSlot_;
     post->reactionAffordance_ = reactionButton_;
     post->threadAffordance_ = threadButton_;
+    post->replyAffordance_ = replyButton_;
     post->saveAffordance_ = saveButton_;
     post->moreAffordance_ = moreButton_;
     updateToolbarActions();
@@ -496,6 +505,7 @@ void PostListWidget::updateToolbarActions()
     PostWidget& post = *toolbarPost_;
     threadButton_->setVisible(post.parentChatArea
         && !post.parentChatArea->isThread && post.post.root_id.isEmpty());
+    replyButton_->setVisible(bool(post.parentChatArea));
     reactionButton_->setEnabled(post.session() != nullptr);
     saveButton_->setEnabled(post.session() != nullptr);
     const QString saveText = post.session() && post.session()->isPostFlagged(post.post.id)

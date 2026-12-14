@@ -35,6 +35,7 @@
         <file alias="call-start">img/call-start.svg</file>
         <file alias="call-end">img/call-end.svg</file>
         <file alias="message-balloon">img/message-balloon.svg</file>
+        <file alias="reply">sources/mobile/icons/reply.svg</file>
         <file alias="more-horizontal">img/more-horizontal.svg</file>
         <file alias="edit">img/edit.svg</file>
         <file alias="copy">img/copy.svg</file>

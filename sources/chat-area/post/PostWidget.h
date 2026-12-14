@@ -228,6 +228,7 @@ private:
     friend class PostListWidget;
 
     void showPostContextMenu(const QPoint& globalPos);
+    void beginQuotedReply();
     void inviteEphemeralMentionedUsers();
     void animateHoverActions(bool visible, bool immediate = false);
     void positionHoverActions();
@@ -314,6 +315,7 @@ private:
     QWidget*                           reactionQuickBarSlot_ = nullptr;
     QPushButton*                       threadAffordance_ = nullptr;
     QPushButton*                       reactionAffordance_ = nullptr;
+    QPushButton*                       replyAffordance_ = nullptr;
     QPushButton*                       saveAffordance_ = nullptr;
     QPushButton*                       moreAffordance_ = nullptr;
     QLabel*                            continuationTime_ = nullptr;

@@ -347,6 +347,14 @@ PostWidget::PostWidget(Account& account,
                     this, &PostWidget::openThreadWindow);
         }
 
+        if (parentChatArea) {
+            replyAffordance_ = makeActionButton(
+                IconUtils::symbolicIcon(QStringLiteral(":/icons/reply")),
+                QString(), tr("Reply"));
+            replyAffordance_->setObjectName(QStringLiteral("postReplyButton"));
+            connect(replyAffordance_, &QPushButton::clicked, this, &PostWidget::beginQuotedReply);
+        }
+
         saveAffordance_ = makeActionButton(
             IconUtils::symbolicIcon(QStringLiteral(":/icons/bookmark")),
             QString(), session() && session()->isPostFlagged(post.id)
@@ -1824,6 +1832,9 @@ void PostWidget::updateHoverActionsPalette()
     if (threadAffordance_) {
         threadAffordance_->setIcon(IconUtils::symbolicIcon(QStringLiteral(":/icons/message-balloon")));
     }
+    if (replyAffordance_) {
+        replyAffordance_->setIcon(IconUtils::symbolicIcon(QStringLiteral(":/icons/reply")));
+    }
     if (saveAffordance_) {
         saveAffordance_->setIcon(IconUtils::symbolicIcon(QStringLiteral(":/icons/bookmark")));
     }
@@ -1868,6 +1879,12 @@ void PostWidget::positionHoverActions()
     const int y = std::max(
         0, std::min(rowTopLeft.y() + contentTop - hoverActions_->height() / 2, maxY));
     hoverActions_->move(x, y);
+}
+
+void PostWidget::beginQuotedReply()
+{
+    if (presentationActive() && parentChatArea && !post.isDeleted)
+        QuotedReplyController::instance(*parentChatArea).begin(post);
 }
 
 void PostWidget::showPostContextMenu(const QPoint& globalPos)
@@ -2011,13 +2028,8 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
     }
 
     if (parentChatArea) {
-        QAction* replyAction = menu.addAction(icon(QStringLiteral(":/icons/message-balloon")),
-                                             tr("Reply"));
-        connect(replyAction, &QAction::triggered, this, [this] {
-            if (parentChatArea) {
-                QuotedReplyController::instance(*parentChatArea).begin(post);
-            }
-        });
+        QAction* replyAction = menu.addAction(icon(QStringLiteral(":/icons/reply")), tr("Reply"));
+        connect(replyAction, &QAction::triggered, this, &PostWidget::beginQuotedReply);
         menu.addSeparator();
     }
 
