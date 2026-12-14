@@ -764,6 +764,44 @@ ListModel {
                 app.exit(1);
                 return;
             }
+            // Exercise the actual QML dependency on the active registry:
+            // the existing delegate must update without being recreated or
+            // changing its message when the asynchronous image arrives.
+            {
+                QTemporaryDir emojiDir;
+                const QString path = emojiDir.filePath(QStringLiteral("late.png"));
+                QImage image(8, 8, QImage::Format_ARGB32);
+                image.fill(Qt::green);
+                auto* owner = runtime.accounts().account(QStringLiteral("b"));
+                QQmlComponent emojiComponent(&engine);
+                emojiComponent.loadFromModule(QStringLiteral("MatterLeast.Mobile"),
+                                               QStringLiteral("MessageBubble"));
+                const QString shortcode = QStringLiteral(":smoke_late_image:");
+                std::unique_ptr<QObject> emojiBubble(emojiComponent.createWithInitialProperties({
+                    {"width", 320}, {"outgoing", false}, {"message", shortcode},
+                    {"emojiController", QVariant::fromValue(static_cast<QObject*>(&controller))}
+                }));
+                const auto html = [&]() {
+                    const auto value = emojiBubble->property("markdownProjection");
+                    return (value.canConvert<QJSValue>()
+                        ? value.value<QJSValue>().toVariant().toMap() : value.toMap())
+                        .value("html").toString();
+                };
+                if (!emojiDir.isValid() || !image.save(path) || !owner || !emojiBubble
+                    || !html().contains(shortcode)) {
+                    qWarning("Custom emoji smoke: initial QML projection");
+                    app.exit(1);
+                    return;
+                }
+                owner->emojiRegistry().addCustomEmoji(QStringLiteral("smoke_late_image"), path);
+                if (!waitFor([&] {
+                    return html().contains(QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded));
+                })) {
+                    qWarning("Custom emoji smoke: QML did not refresh after registry notification");
+                    app.exit(1);
+                    return;
+                }
+            }
             // Exercise the shared setting through the real form and existing
             // delegate; only the avatar-side corner and placement may change.
             {
