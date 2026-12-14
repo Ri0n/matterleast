@@ -20,8 +20,15 @@ a 5120 MiB configurable default budget. Only indexed managed files count;
 explicit exports are not automatically deleted or counted. The application
 does not automatically delete any files. At the limit, the user can free
 space or Save as. The limit is a managed-download admission budget, not a
-filesystem quota on unrelated files. Reservations cover the current process;
-concurrent external writers are handled by no-overwrite publication.
+filesystem quota on unrelated files. A process-wide QLockFile writer lease
+prevents two application instances admitting managed transfers against the
+same budget. Readers and explicit exports remain available. Staging paths
+are recorded in a separate SQLite journal before transfer starts; after a
+crash, the next managed writer reclaims only journaled private directories
+under their original canonical roots, never similarly named user folders.
+Unavailable or redirected roots are left alone. Normal completion or
+cancellation removes the staging directory before forgetting its journal
+entry. Concurrent external writers are handled by no-overwrite publication.
 The transfer streams to an atomic staging file in the selected directory,
 verifies its length and hashes received chunks. Publication refuses an
 existing destination. Same-account same-name same-content managed files can
@@ -34,8 +41,9 @@ even if indexing fails (with a visible failure message).
 Android continues to use its existing SAF export and private media playback
 paths; its provider URIs are not treated as filesystem paths. Explicit local
 exports can use the common persistent index. Android managed provider
-downloads, provider identity indexing, automatic cleanup and stronger cross-process
-quota/crash recovery remain follow-up work in #612. Desktop Settings
+downloads, provider identity indexing, optional automatic cleanup and recovery of
+a completed file published immediately before index admission fails remain
+follow-up work in #612. Desktop Settings
 displays indexed usage and a refreshable list with Show in file manager;
 manual deletion through the file manager frees space. The binary card's
 context menu offers explicit Save as even when the managed limit is reached.

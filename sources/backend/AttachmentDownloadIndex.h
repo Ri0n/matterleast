@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <memory>
 #include <QHash>
 #include <QObject>
 #include <QPointer>
@@ -8,6 +9,8 @@
 #include <QSqlDatabase>
 #include <QStringList>
 #include <QTemporaryDir>
+
+class QLockFile;
 
 namespace Mattermost {
 
@@ -47,6 +50,9 @@ public:
 
 private:
     bool open();
+    bool ensureManagedWriter(QString& error);
+    bool recoverStaging();
+    bool forgetStaging(const QString& path);
     bool record(const QString& scopeKey, const QString& fileId, const QString& name,
                 const QString& path, const QByteArray& digest, bool managed);
     void release(const Reservation& reservation);
@@ -54,5 +60,7 @@ private:
     QString connectionName;
     QSqlDatabase database;
     QHash<QString, qint64> reservations;
+    std::unique_ptr<QLockFile> writerLock;
+    bool stagingRecovered = false;
 };
 }

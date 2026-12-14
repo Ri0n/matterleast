@@ -8,6 +8,8 @@
 #include "backend/AttachmentDownloadIndex.h"
 #include "options/DownloadLocation.h"
 #include <QCryptographicHash>
+#include <QSqlQuery>
+#include <QUuid>
 
 using namespace Mattermost;
 
@@ -122,6 +124,60 @@ private slots:
             QCOMPARE(index.managedBytes(), qint64(0));
         }
         QVERIFY(defaultDownloadLocation().endsWith(QStringLiteral("/Matterleast")));
+    }
+
+    void interruptedStagingRecoveryIsJournalScoped()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString database = root.filePath(QStringLiteral("index.sqlite3"));
+        const QString directory = root.filePath(QStringLiteral("downloads"));
+        QVERIFY(QDir().mkpath(directory));
+        const QString interrupted = QDir(directory).filePath(QStringLiteral(".matterleast-part-Ab12Cd"));
+        const QString unrelated = QDir(directory).filePath(QStringLiteral(".matterleast-part-Xy34Zz"));
+        QVERIFY(QDir().mkpath(interrupted));
+        QVERIFY(QDir().mkpath(unrelated));
+        for (const auto& folder : {interrupted, unrelated}) {
+            QFile payload(QDir(folder).filePath(QStringLiteral("payload")));
+            QVERIFY(payload.open(QIODevice::WriteOnly));
+            QCOMPARE(payload.write("partial"), qint64(7));
+        }
+        {
+            AttachmentDownloadIndex index(database);
+            QCOMPARE(index.managedBytes(), qint64(0));
+        }
+        // Simulate the durable journal left behind by a process crash.
+        const QString connection = QUuid::createUuid().toString();
+        {
+            auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+            db.setDatabaseName(database);
+            QVERIFY(db.open());
+            QSqlQuery query(db);
+            query.prepare(QStringLiteral("INSERT INTO download_staging(path,root) VALUES(?,?)"));
+            query.addBindValue(QFileInfo(interrupted).canonicalFilePath());
+            query.addBindValue(QFileInfo(directory).canonicalFilePath());
+            QVERIFY(query.exec());
+        }
+        QSqlDatabase::removeDatabase(connection);
+        {
+            AttachmentDownloadIndex writer(database);
+            AttachmentDownloadIndex other(database);
+            QString error;
+            auto job = writer.reserve(directory, QStringLiteral("file.txt"), 4, 8, error);
+            QVERIFY2(job, qPrintable(error));
+            QVERIFY(!QFileInfo::exists(interrupted));
+            QVERIFY(QFileInfo::exists(unrelated));
+            QVERIFY(!other.reserve(directory, QStringLiteral("other.txt"), 4, 8, error));
+            const QString live = job->staging.path();
+            QVERIFY(QFileInfo::exists(live));
+            job.reset();
+            QVERIFY(!QFileInfo::exists(live));
+            QVERIFY(QFileInfo::exists(unrelated));
+        }
+        AttachmentDownloadIndex next(database);
+        QString error;
+        QVERIFY(next.reserve(directory, QStringLiteral("next.txt"), 4, 8, error));
+        QVERIFY(QFileInfo::exists(unrelated));
     }
 
     void duplicateNamesNeverOverwrite()
