@@ -14,6 +14,9 @@
 #include <QImage>
 #include <QLayout>
 #include <QMouseEvent>
+#include <QMovie>
+#include <QPaintEvent>
+#include "AnimatedEmojiFixture.h"
 #include <QPalette>
 #include <QPlainTextEdit>
 #include <QPointer>
@@ -1041,6 +1044,54 @@ int i;
         QVERIFY2(jumboFormat.width() > inlineWidth * 2.8,
                  "An emoji-only custom emoji should render at roughly 4em too");
         QCOMPARE(jumboFormat.verticalAlignment(), QTextCharFormat::AlignMiddle);
+    }
+
+    void animatedEmojiRepaintsOnlyItsFrame()
+    {
+        if (!QMovie::supportedFormats().contains("gif"))
+            QSKIP("Qt GIF image plugin unavailable");
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("animated.gif"));
+        QVERIFY(AnimatedEmojiFixture::write(path));
+        EmojiRegistry registry;
+        registry.addCustomEmoji(QStringLiteral("animated_test"), path);
+
+        MessageContentWidget widget;
+        widget.setEmojiRegistry(&registry);
+        widget.setMessage(QStringLiteral("Before :animated_test: after\n\nAnother line"));
+        showAndSettle(widget, QSize(420, 200));
+        auto* browser = widget.findChild<QTextBrowser*>(QStringLiteral("messageRichText"));
+        QVERIFY(browser);
+        QTRY_VERIFY(browser->findChild<QObject*>() != nullptr);
+        // Playback belongs to the QITE controller (not the document). The
+        // frame's paint region and absence of geometry mutations are the
+        // observable contract, independent of decoder internals.
+        QTest::qWait(100);
+        class PaintProbe final : public QObject {
+        public:
+            QVector<QRect> regions;
+            bool eventFilter(QObject*, QEvent* event) override
+            {
+                if (event->type() == QEvent::Paint)
+                    regions.append(static_cast<QPaintEvent*>(event)->region().boundingRect());
+                return false;
+            }
+        } probe;
+        browser->viewport()->installEventFilter(&probe);
+        QSignalSpy contents(browser->document(), &QTextDocument::contentsChanged);
+        QSignalSpy sizes(browser->document()->documentLayout(),
+                         &QAbstractTextDocumentLayout::documentSizeChanged);
+        const auto before = browser->document()->size();
+        QTRY_VERIFY_WITH_TIMEOUT(probe.regions.size() >= 2, 2500);
+        for (const auto& rect : probe.regions) {
+            QVERIFY2(rect.width() <= 64 && rect.height() <= 64,
+                     "A GIF frame must not repaint the complete text viewport");
+        }
+        QCOMPARE(contents.size(), 0);
+        QCOMPARE(sizes.size(), 0);
+        QCOMPARE(browser->document()->size(), before);
+        browser->viewport()->removeEventFilter(&probe);
     }
 
     void jumboCustomEmojiDoesNotUpscalePastNativeBitmap()

@@ -5,6 +5,7 @@
 #include <QTemporaryDir>
 
 #include "ui/EmojiRaster.h"
+#include "AnimatedEmojiFixture.h"
 
 using namespace Mattermost;
 
@@ -65,6 +66,24 @@ private slots:
         QCOMPARE(file.write("not an image"), qint64(12));
         file.close();
         QVERIFY(EmojiRaster::smoothedPath(corrupt, QSize(32, 32), true).isEmpty());
+    }
+
+    void animationRequiresRealMultipleFrames()
+    {
+        if (!QImageReader::supportedImageFormats().contains("gif"))
+            QSKIP("Qt GIF image plugin unavailable");
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto animated = directory.filePath(QStringLiteral("animated.png"));
+        QVERIFY(AnimatedEmojiFixture::write(animated));
+        QCOMPARE(EmojiRaster::animationFormat(animated), QByteArray("gif"));
+
+        const auto staticPath = directory.filePath(QStringLiteral("static.gif"));
+        QImage still(16, 16, QImage::Format_ARGB32);
+        still.fill(Qt::red);
+        QVERIFY(still.save(staticPath, "PNG"));
+        QVERIFY(EmojiRaster::animationFormat(staticPath).isEmpty());
+        QVERIFY(EmojiRaster::animationFormat(QStringLiteral("https://example.invalid/emoji.gif")).isEmpty());
     }
 
     void preservesAspectRatioAndRejectsRemoteSources()

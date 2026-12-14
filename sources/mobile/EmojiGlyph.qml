@@ -10,12 +10,31 @@ Item {
     readonly property string imageSource: String(presentation.image || "")
         || (rasterizeUnicode ? String(presentation.raster || "") : "")
     readonly property bool hasImage: imageSource.length > 0
+    readonly property bool animated: !!presentation.animated
+    // Effective visibility includes clipping by a scrolled list/grid, not
+    // just the Item's visible flag. Bind only for actual animated assets.
+    readonly property bool animationVisible: {
+        if (!animated || !visible || Qt.application.state !== Qt.ApplicationActive)
+            return false
+        var l = 0, t = 0, r = width, b = height
+        for (var item = root; item && item.parent; item = item.parent) {
+            l += item.x; r += item.x; t += item.y; b += item.y
+            if (item.parent.clip) {
+                l = Math.max(l, 0); t = Math.max(t, 0)
+                r = Math.min(r, item.parent.width); b = Math.min(b, item.parent.height)
+                if (r <= l || b <= t)
+                    return false
+            }
+        }
+        return true
+    }
     implicitHeight: glyphExtent
     implicitWidth: hasImage ? glyphExtent : Math.max(glyphExtent, Math.min(88, label.implicitWidth))
     Text {
         id: label
         anchors.fill: parent
-        visible: !root.hasImage || image.status !== Image.Ready
+        visible: !root.hasImage || (image.status !== Image.Ready
+            && (!animation.item || animation.item.status !== AnimatedImage.Ready))
         text: root.glyph || ":" + String(root.presentation.name || "") + ":"
         textFormat: Text.PlainText
         font.pixelSize: root.glyph.startsWith(":") ? 12 : Math.max(12, root.glyphExtent - 4)
@@ -33,5 +52,18 @@ Item {
         source: root.imageSource
         fillMode: Image.PreserveAspectFit
         visible: root.hasImage && status === Image.Ready
+            && (!animation.item || animation.item.status !== AnimatedImage.Ready)
+    }
+    Loader {
+        id: animation
+        anchors.fill: image
+        active: root.animationVisible
+        sourceComponent: AnimatedImage {
+            source: root.imageSource
+            sourceSize: Qt.size(72, 72)
+            cache: false
+            playing: true
+            fillMode: Image.PreserveAspectFit
+        }
     }
 }

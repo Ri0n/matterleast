@@ -31,6 +31,10 @@
 #include <QImage>
 #include <QMetaObject>
 #include <QMouseEvent>
+#include <QMovie>
+#include <QRegion>
+#include <map>
+#include "qite.h"
 #include <QPainter>
 #include <QPolygonF>
 #include <QPalette>
@@ -162,6 +166,177 @@ QImage fittedInlineImage(QImage image, const QTextBrowser& browser)
     return image;
 }
 
+// QITE supplies a fixed-size inline object and the exact paint rectangle.
+// Frame updates never change the document, text formats or measured height.
+class AnimatedEmojiController final : public InteractiveTextElementController
+{
+public:
+    explicit AnimatedEmojiController(InteractiveText* interactive)
+        : InteractiveTextElementController(interactive, interactive)
+    {
+    }
+
+    void clear()
+    {
+        entries_.clear();
+    }
+
+    void registerMeasurement(QTextDocument& measurement)
+    {
+        measurement.documentLayout()->registerHandler(objectType, this);
+    }
+
+    void replaceImages(QTextDocument& document, const EmojiRegistry* registry)
+    {
+        clear();
+        if (!registry)
+            return;
+
+        struct Replacement {
+            int position;
+            int length;
+            QTextImageFormat image;
+            QByteArray format;
+        };
+        QVector<Replacement> replacements;
+        for (auto block = document.begin(); block.isValid(); block = block.next()) {
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                const auto fragment = it.fragment();
+                if (!fragment.isValid() || !fragment.charFormat().isImageFormat())
+                    continue;
+                const auto image = fragment.charFormat().toImageFormat();
+                if (!image.hasProperty(MessageFormatter::RegistryEmojiSourceProperty)
+                    || !registry->isCustomEmojiPath(image.name()))
+                    continue;
+                const auto format = EmojiRaster::animationFormat(image.name());
+                if (!format.isEmpty())
+                    replacements.push_back({fragment.position(), fragment.length(), image, format});
+            }
+        }
+
+        for (const auto& replacement : replacements) {
+            // A fragment can hold several adjacent equal image objects.
+            for (int i = 0; i < replacement.length; ++i) {
+                const auto id = itc->nextId();
+                Entry entry;
+                entry.source = EmojiRaster::sourcePath(replacement.image.name());
+                entry.format = replacement.format;
+                entry.size = QSize(qRound(replacement.image.width()),
+                                   qRound(replacement.image.height()));
+                if (entry.size.isEmpty())
+                    continue;
+                // Retain the static first frame as a fallback before playback.
+                QImageReader reader(entry.source, entry.format);
+                const QImage first = reader.read();
+                if (first.isNull())
+                    continue;
+                entry.first = first.scaled(entry.size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                entries_.emplace(id, std::move(entry));
+
+                QTextCharFormat format(replacement.image);
+                format.setObjectType(objectType);
+                format.setProperty(InteractiveTextFormat::Id, id);
+                QTextCursor cursor(&document);
+                cursor.setPosition(replacement.position + i);
+                cursor.setPosition(replacement.position + i + 1, QTextCursor::KeepAnchor);
+                cursor.setCharFormat(format);
+            }
+        }
+    }
+
+    bool empty() const { return entries_.empty(); }
+
+    QSizeF intrinsicSize(QTextDocument*, int, const QTextFormat& format) override
+    {
+        return QSizeF(format.doubleProperty(QTextFormat::ImageWidth),
+                      format.doubleProperty(QTextFormat::ImageHeight));
+    }
+
+    void drawITE(QPainter* painter, const QRectF& rect, int, const QTextFormat& format) override
+    {
+        const auto id = InteractiveTextFormat::id(format);
+        const auto found = entries_.find(id);
+        if (found == entries_.end())
+            return;
+        auto& entry = found->second;
+        entry.documentRect = rect.toAlignedRect();
+        const QImage frame = entry.movie ? entry.movie->currentImage() : QImage();
+        painter->drawImage(rect, frame.isNull() ? entry.first : frame);
+        if (!entry.startQueued && !entry.finished && visible(entry)
+            && (!entry.movie || entry.movie->state() != QMovie::Running)) {
+            entry.startQueued = true;
+            QTimer::singleShot(0, this, [this, id] { start(id); });
+        }
+    }
+
+private:
+    struct Entry {
+        QString source;
+        QByteArray format;
+        QSize size;
+        QImage first;
+        QRect documentRect;
+        std::unique_ptr<QMovie> movie;
+        bool startQueued = false;
+        bool finished = false;
+    };
+
+    QRect frameRect(const Entry& entry) const
+    {
+        const auto* editor = itc ? itc->textEdit() : nullptr;
+        return editor ? entry.documentRect.translated(-editor->horizontalScrollBar()->value(),
+                                                     -editor->verticalScrollBar()->value()) : QRect();
+    }
+
+    bool visible(const Entry& entry) const
+    {
+        const auto* editor = itc ? itc->textEdit() : nullptr;
+        return editor && editor->viewport()->isVisible()
+            && editor->viewport()->visibleRegion().intersects(frameRect(entry));
+    }
+
+    void start(InteractiveTextFormat::ElementId id)
+    {
+        const auto found = entries_.find(id);
+        if (found == entries_.end())
+            return;
+        auto& entry = found->second;
+        entry.startQueued = false;
+        if (entry.finished || !visible(entry))
+            return;
+
+        if (!entry.movie) {
+            entry.movie = std::make_unique<QMovie>(entry.source, entry.format);
+            entry.movie->setCacheMode(QMovie::CacheNone);
+            entry.movie->setScaledSize(entry.size);
+            connect(entry.movie.get(), &QMovie::frameChanged, this, [this, id](int) {
+                const auto found = entries_.find(id);
+                if (found == entries_.end())
+                    return;
+                auto& current = found->second;
+                if (!visible(current)) {
+                    current.movie->setPaused(true);
+                    return;
+                }
+                // Only the GIF rectangle becomes dirty. In particular, do
+                // not call markContentsDirty, setHtml or viewport()->update().
+                itc->textEdit()->viewport()->update(frameRect(current));
+            });
+            connect(entry.movie.get(), &QMovie::finished, this, [this, id] {
+                const auto found = entries_.find(id);
+                if (found != entries_.end())
+                    found->second.finished = true;
+            });
+        }
+        if (entry.movie->state() == QMovie::Paused)
+            entry.movie->setPaused(false);
+        else
+            entry.movie->start();
+    }
+
+    std::map<InteractiveTextFormat::ElementId, Entry> entries_;
+};
+
 class WrappedRichText final : public QTextBrowser
 {
 public:
@@ -265,6 +440,8 @@ public:
             || measuredDpiX_ != dpiX || measuredDpiY_ != dpiY) {
             std::unique_ptr<QTextDocument> measurement(document()->clone());
             measurement->documentLayout()->setPaintDevice(viewport());
+            if (animatedEmoji_)
+                animatedEmoji_->registerMeasurement(*measurement);
             measurement->setTextWidth(limit);
             // Force the complete layout before querying the ideal width.
             measurement->documentLayout()->documentSize();
@@ -362,6 +539,27 @@ private:
         const auto mode = jumboEmoji ? EmojiPresentation::Mode::Jumbo : EmojiPresentation::Mode::Inline;
         EmojiPresentation::applyUnicode(*document(), mode);
         EmojiPresentation::apply(*document(), mode, _emojiRegistry);
+        if (_emojiRegistry) {
+            // Only allocate QITE for a document that actually has an
+            // animated registry image.
+            bool hasAnimation = false;
+            for (auto block = document()->begin(); block.isValid() && !hasAnimation; block = block.next()) {
+                for (auto it = block.begin(); !it.atEnd(); ++it) {
+                    const auto fragment = it.fragment();
+                    if (fragment.isValid() && fragment.charFormat().isImageFormat()
+                        && fragment.charFormat().hasProperty(MessageFormatter::RegistryEmojiSourceProperty)
+                        && _emojiRegistry->isCustomEmojiPath(fragment.charFormat().toImageFormat().name())
+                        && !EmojiRaster::animationFormat(fragment.charFormat().toImageFormat().name()).isEmpty()) {
+                        hasAnimation = true;
+                        break;
+                    }
+                }
+            }
+            if (hasAnimation && !animatedEmoji_)
+                animatedEmoji_ = new AnimatedEmojiController(new InteractiveText(this));
+            if (animatedEmoji_)
+                animatedEmoji_->replaceImages(*document(), _emojiRegistry);
+        }
         applyWrapMode();
         scheduleHeightUpdate();
     }
@@ -419,6 +617,7 @@ private:
     int measuredDpiX_ = -1;
     int measuredDpiY_ = -1;
     EmojiRegistry* _emojiRegistry = nullptr;
+    AnimatedEmojiController* animatedEmoji_ = nullptr;
 };
 
 struct MessageSegment {

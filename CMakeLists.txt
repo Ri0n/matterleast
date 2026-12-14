@@ -246,11 +246,9 @@ if(BUILD_TESTING)
 	find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Test REQUIRED)
 endif()
 
-if(BUILD_MULTIMEDIA)
-    find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Multimedia REQUIRED)
-
-    # Qite's raster video output avoids QVideoWidget native child surfaces in
-    # the virtualized chat log. Fetch only for multimedia-enabled builds.
+if(TARGET matterleast-widgets)
+    # Qite owns inline animated images independently of optional video/audio.
+    # Its core requires Widgets only, not Qt Multimedia.
     # Pin the exact reviewed revision; local/offline builds may set
     # FETCHCONTENT_SOURCE_DIR_MATTERLEAST_QITE to an existing checkout.
     include(FetchContent)
@@ -262,16 +260,19 @@ if(BUILD_MULTIMEDIA)
     # This avoids deprecated FetchContent_Populate() on CMake 4.2+.
     FetchContent_MakeAvailable(matterleast_qite)
     add_library(matterleast-qite STATIC
-        "${matterleast_qite_SOURCE_DIR}/libqite/qite.cpp"
-        "${matterleast_qite_SOURCE_DIR}/libqite/qitemedia.cpp"
-        "${matterleast_qite_SOURCE_DIR}/libqite/qitevideo.cpp"
-        "${matterleast_qite_SOURCE_DIR}/libqite/qitevideoframe.cpp")
+        "${matterleast_qite_SOURCE_DIR}/libqite/qite.cpp")
     target_include_directories(matterleast-qite PUBLIC
         "${matterleast_qite_SOURCE_DIR}/libqite")
-    target_link_libraries(matterleast-qite PUBLIC
-        Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Multimedia)
+    target_link_libraries(matterleast-qite PUBLIC Qt${QT_VERSION_MAJOR}::Widgets)
     set_target_properties(matterleast-qite PROPERTIES CXX_STANDARD 17)
-
+    if(BUILD_MULTIMEDIA)
+        find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Multimedia REQUIRED)
+        target_sources(matterleast-qite PRIVATE
+            "${matterleast_qite_SOURCE_DIR}/libqite/qitemedia.cpp"
+            "${matterleast_qite_SOURCE_DIR}/libqite/qitevideo.cpp"
+            "${matterleast_qite_SOURCE_DIR}/libqite/qitevideoframe.cpp")
+        target_link_libraries(matterleast-qite PUBLIC Qt${QT_VERSION_MAJOR}::Multimedia)
+    endif()
 endif()
 
 # Keep native plugin policy independent of authentication.
@@ -605,7 +606,7 @@ if(NOT ANDROID)
     target_compile_definitions(matterleast-widgets PUBLIC MATTERLEAST_ENABLE_AI)
   endif()
   target_link_libraries(matterleast-widgets PUBLIC
-    matterleast-spellcheck Qt${QT_VERSION_MAJOR}::Widgets
+    matterleast-spellcheck matterleast-qite Qt${QT_VERSION_MAJOR}::Widgets
     Qt${QT_VERSION_MAJOR}::Svg qsourcehighlite)
   if(NOT MATTERLEAST_ENABLE_UPDATE_CHECKS)
     target_compile_definitions(matterleast-widgets PRIVATE MATTERLEAST_UPDATES_DISABLED)
@@ -616,7 +617,7 @@ if(NOT ANDROID)
     # those Qt modules in its public link interface so integration tests that
     # consume the object library inherit the same link requirements instead of
     # duplicating them target by target.
-    target_link_libraries(matterleast-widgets PUBLIC matterleast-qite matterleast-voice)
+    target_link_libraries(matterleast-widgets PUBLIC matterleast-voice)
     # The voice recorder is a private optional implementation; Qt Multimedia
     # is not required by non-multimedia distribution builds.
     target_compile_definitions(matterleast-widgets PRIVATE

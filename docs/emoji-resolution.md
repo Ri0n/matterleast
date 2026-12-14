@@ -265,3 +265,23 @@ The QtCore `EmojiMessagePolicy` classifier is shared by Widgets and Quick: a non
 The shared settings keep classic-smiley rendering under Appearance → Emoji; typing conversion and emoji insertion defaults (skin tone and gender) are in Composer → Emoji. Persisted keys are unchanged.
 
 Quick message Markdown uses the selected account's retained registry and explicitly depends on its emoji revision as well as its identity: late resolution must reproject existing delegates even when the registry object has not changed. A formatter-only image property distinguishes registry-generated emoji from arbitrary Markdown image URLs (including a URL that points to the same cache file). Inline images use the shared font-relative dimensions and local raster helper. Quick always supplies a verified PNG thumbnail, even for a native-size image with a misleading cache suffix; an unavailable or undecodable image preserves its shortcode. The packaged image-backed emoji has the same resource path as on desktop. Authorized post attachments remain separate gallery delegates. Composer preview uses the same registry, without Jumbo sizing. The raw message and headless/console model remain unchanged. The Quick smoke test checks late resolution in the actual QML delegate and rendered pixels, not just serialized HTML.
+
+## Animated custom emoji (development)
+
+Animation is classified by the decoded file format and frame count, never by
+its historical cache extension. Static images continue through the existing
+PNG/raster presentation path. Widgets use the existing pinned QITE core even
+when optional Multimedia is disabled. The inline object owns a constant
+intrinsic size; a frame change invalidates only its viewport rectangle, with
+no document mutation or height calculation. The QITE handler is also
+registered on the temporary reading-width measurement document. Decoders are
+created on first visible paint, use CacheNone and pause when their frame rect
+is no longer visible. Quick emoji glyphs instantiate AnimatedImage only for
+multi-frame files while the item is visible and intersects its clipping
+ancestors, and retain the static image fallback.
+
+This is the first implementation slice: Quick inline Markdown and desktop
+reaction/picker animation still need the same visibility and resource-lifetime
+contract. Do not merge the feature as complete until these are implemented and
+verified. The desktop regression checks dirty paint rectangles and the absence
+of document size/content changes across successive frames.

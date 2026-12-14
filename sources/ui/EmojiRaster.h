@@ -29,6 +29,22 @@ inline QString sourcePath(QString source)
     return url.isLocalFile() ? url.toLocalFile() : source;
 }
 
+// Inspect actual bytes, not the historical cache extension. A single-frame
+// GIF and a PNG stored as *.gif both use the static rendering path.
+inline QByteArray animationFormat(const QString& source)
+{
+    const QString path = sourcePath(source);
+    if (path.isEmpty() || path.contains(QStringLiteral("://"))
+        || (!QFileInfo(path).isAbsolute() && !path.startsWith(QStringLiteral(":/")))) {
+        return {};
+    }
+    QImageReader reader(path);
+    reader.setDecideFormatFromContent(true);
+    if (!reader.canRead() || !reader.supportsAnimation() || reader.imageCount() <= 1)
+        return {};
+    return reader.format();
+}
+
 // Quick rich text must be able to decode the resulting local URL without
 // guessing the original payload format from its historical .gif suffix.
 // forcePng also produces a verified static PNG for native-size images.

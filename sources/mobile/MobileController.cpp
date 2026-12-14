@@ -19,6 +19,7 @@
 #include "backend/AttachmentService.h"
 #include "backend/CustomEmojiService.h"
 #include "backend/emoji/EmojiInfo.h"
+#include "ui/EmojiRaster.h"
 #include "backend/emoji/ClassicSmiley.h"
 #include "reactions/ReactionUsageTracker.h"
 #include "backend/Backend.h"
@@ -95,6 +96,7 @@ QVariantMap quickEmojiPresentation(const Emoji& emoji)
     return {{QStringLiteral("name"), emoji.name},
             {QStringLiteral("glyph"), path.isEmpty() ? emoji.unicodeString : QString()},
             {QStringLiteral("image"), image},
+            {QStringLiteral("animated"), !path.isEmpty() && !EmojiRaster::animationFormat(path).isEmpty()},
             {QStringLiteral("raster"), path.isEmpty() && !emoji.unicodeString.isEmpty()
                 ? QUrl(QStringLiteral("image://reaction-glyphs/")
                     + QString::fromLatin1(emoji.unicodeString.toUtf8().toHex())) : QUrl()}};
