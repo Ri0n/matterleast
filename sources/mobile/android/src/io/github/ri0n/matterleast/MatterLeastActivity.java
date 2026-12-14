@@ -375,6 +375,10 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
     }
 
     public static String downloadFolderLabel(String value) {
+        if (isDefaultDownloadDestination(value)) {
+            String relative = defaultDownloadRelativePath();
+            return relative.substring(0, relative.length() - 1);
+        }
         try {
             return DocumentsContract.getTreeDocumentId(Uri.parse(value));
         } catch (IllegalArgumentException invalid) {
@@ -635,11 +639,13 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
                 throw new IOException("Unexpected attachment size");
             Uri identity;
             if (mediaStore) {
+                // Resolve the final identity before publication so failures
+                // after publication cannot accidentally delete a completed row.
+                identity = ContentUris.withAppendedId(defaultDownloadsCollection(), ContentUris.parseId(document));
                 ContentValues published = new ContentValues();
                 published.put(MediaStore.MediaColumns.IS_PENDING, 0);
                 if (resolver.update(document, published, null, null) != 1)
                     throw new IOException("Cannot publish downloaded file");
-                identity = ContentUris.withAppendedId(defaultDownloadsCollection(), ContentUris.parseId(document));
             } else {
                 identity = DocumentsContract.buildDocumentUriUsingTree(tree,
                         DocumentsContract.getDocumentId(document));

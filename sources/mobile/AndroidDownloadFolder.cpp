@@ -37,8 +37,6 @@ QString AndroidDownloadFolder::label() const
     const auto uri = destination();
     if (uri.isEmpty())
         return {};
-    if (!customFolder())
-        return QStringLiteral("Download/Matterleast");
     return QJniObject::callStaticObjectMethod(activityClass, "downloadFolderLabel",
         "(Ljava/lang/String;)Ljava/lang/String;", QJniObject::fromString(uri).object<jstring>()).toString();
 }

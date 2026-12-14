@@ -180,14 +180,27 @@ private slots:
         QVERIFY(QFileInfo::exists(unrelated));
     }
 
+    void providerReferencesAreScopedAndCountedWithoutFakePaths_data()
+    {
+        QTest::addColumn<QString>("folder");
+        QTest::addColumn<QString>("uri");
+        QTest::newRow("document-tree")
+            << QStringLiteral("content://example.invalid/tree/a")
+            << QStringLiteral("content://example.invalid/tree/a/document/a");
+        // A MediaStore-style collection has flat row IDs, not tree documents.
+        QTest::newRow("downloads-collection")
+            << QStringLiteral("content://example.invalid/primary/downloads")
+            << QStringLiteral("content://example.invalid/primary/downloads/42");
+    }
+
     void providerReferencesAreScopedAndCountedWithoutFakePaths()
     {
+        QFETCH(QString, folder);
+        QFETCH(QString, uri);
         QTemporaryDir root;
         const QString database = root.filePath(QStringLiteral("index.sqlite3"));
         const QString scope = QStringLiteral("synthetic-scope");
         const QString fileId = QStringLiteral("file-a");
-        const QString folder = QStringLiteral("content://example.invalid/tree/a");
-        const QString uri = QStringLiteral("content://example.invalid/tree/a/document/a");
         const QByteArray hash = QCryptographicHash::hash("test", QCryptographicHash::Sha256);
         QString error;
         {
@@ -210,8 +223,11 @@ private slots:
             QCOMPARE(documents.first().uri, uri);
             QCOMPARE(documents.first().digest, hash);
             QVERIFY(index.providerDocuments(QStringLiteral("other-scope"), fileId, folder, 4).isEmpty());
-            QVERIFY(index.providerDocuments(scope, fileId, folder + QStringLiteral("b"), 4).isEmpty());
+            const QString otherFolder = folder + QStringLiteral("/other");
+            QVERIFY(index.providerDocuments(scope, fileId, otherFolder, 4).isEmpty());
             QVERIFY(index.providerDocuments(scope, fileId, folder, 5).isEmpty());
+            // Changing destination does not reset the global managed budget.
+            QVERIFY(!index.reserveProvider(scope, fileId, otherFolder, 4, 6, error));
             QVERIFY(!index.reserveProvider(scope, QStringLiteral("file-b"), folder, 3, 6, error));
             bool ok = false;
             const auto snapshot = index.providerSnapshot(folder, ok);

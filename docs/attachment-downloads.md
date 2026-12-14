@@ -43,7 +43,9 @@ the same index, scoped to verified account, file ID and destination. On
 Android 10+ (API 29), the default destination is MediaStore.Downloads on
 the primary external volume, with RELATIVE_PATH Download/Matterleast/.
 A custom SAF grant overrides it; Use default releases that override.
-No broad storage permission is added. Android 9 keeps SAF and the existing
+No broad storage permission is added. The settings label uses the same
+relative path as the MediaStore insert rather than a separate hardcoded
+folder. Android 9 keeps SAF and the existing
 private Open fallback when no folder is chosen. MediaStore creates a new
 row with IS_PENDING=1, streams and checks the exact length, then publishes
 with IS_PENDING=0; errors delete only the newly created row. Android
