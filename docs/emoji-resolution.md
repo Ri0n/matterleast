@@ -293,13 +293,24 @@ earliest due frame using monotonic time and the per-frame GIF delay.
 Only due animations decode; each subscriber updates its own frame rect.
 No history of decoded frames is kept. Visibility is checked before decoding,
 and hide/destruction explicitly remove subscriptions. An unused output size
-or a source with no remaining subscribers releases its cache immediately. Quick emoji glyphs instantiate AnimatedImage only for
-multi-frame files while the item is visible and intersects its clipping
-ancestors, and retain the static image fallback.
+or a source with no remaining subscribers releases its cache immediately. Quick emoji glyphs use the same QtGui-only QITE scheduler, with no
+Widgets or Multimedia dependency in the mobile frontend. They subscribe only
+while the item is visible within clipping ancestors and the application is
+not hidden or suspended. The static image remains a fallback. A frame update
+updates only the small Quick image item, not the rich text.
 
-This is the first implementation slice: Quick inline Markdown and desktop
-reaction/picker animation still need the same visibility and resource-lifetime
-contract. Do not merge the feature as complete until these are implemented and
-verified. Desktop regression coverage includes simultaneous opaque frames,
+Quick inline message projections reserve fixed-size transparent images for
+trusted animated registry entries and pass the matching local source and
+verified static fallback separately. Ordinary Markdown images cannot request
+animation. Animated rich parts use a read-only TextEdit; positions come from
+its actual QTextDocument line layout, including line wrapping and vertical
+image alignment. The independent GIF nodes overlay the transparent slots.
+Frame changes neither modify HTML nor trigger a height recalculation.
+Ordinary and static-emoji rich parts remain Text.RichText. Quick smoke
+coverage checks distinct rendered frame colors, stable message height/text
+and release of scheduler subscriptions on hide. The actual Android device
+still needs visual verification.
+
+Desktop reaction/picker animation remains a separate outstanding task. Desktop regression coverage includes simultaneous opaque frames,
 transparent frame compositing, selection, wrapping and clipping. Playback
 keeps the document's size and content stable across successive frames.

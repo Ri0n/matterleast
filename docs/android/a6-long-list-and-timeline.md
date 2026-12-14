@@ -73,3 +73,12 @@ The Quick chat binds its unmeasured-row height estimate to the actual chat font 
 The generic Quick projection publishes contiguous new resident rows in a single insert notification. Existing delegate identities and revision fences are unchanged. Opening diagnostics separate payload construction, residency/timestamp preparation, and reconciliation (including synchronous Repeater work).
 
 Quick queues revision-fenced delegate height reports directly into the existing deferred measurement batch (no second QML callLater). Mobile timeline range planning yields to pending measurements and recomputes demand after their commit, without delaying the initial load or imposing a network timer. Headless and loopback fixtures cover avoided obsolete prefetch and ordinary versus high-rejection cursor size; device timings remain to be checked.
+
+Quick inline custom emoji animation is a presentation-only change. A rich-text
+projection reserves fixed-size transparent image slots for trusted animated
+registry entries, and the actual Quick document supplies their layout geometry.
+Only the separate frame items subscribe to the shared QtGui QITE scheduler;
+frame changes do not produce a timeline measurement or source mutation.
+Visibility and application suspension release the subscription. Ordinary text
+retains its existing static renderer. Host smoke tests check real pixels and
+stable geometry; device verification remains required.

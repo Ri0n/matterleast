@@ -4,6 +4,8 @@
 #include <QClipboard>
 #include <QQuickItem>
 #include <QQuickItemGrabResult>
+#include "AnimatedEmojiFixture.h"
+#include "qiteanimation.h"
 #include <QFont>
 #include "settings-form/SettingsForm.h"
 #include "options/MLOptions.h"
@@ -876,6 +878,65 @@ ListModel {
                 }
                 if (item->property("message").toString() != shortcode) {
                     qWarning("Custom emoji smoke: rendering mutated the semantic message");
+                    app.exit(1);
+                    return;
+                }
+
+                // A real two-frame GIF in mixed prose must animate in the
+                // actual message delegate. Do not accept metadata alone.
+                const auto gif = emojiDir.filePath(QStringLiteral("animated.gif"));
+                if (!AnimatedEmojiFixture::write(gif)) {
+                    app.exit(1);
+                    return;
+                }
+                owner->emojiRegistry().addCustomEmoji(QStringLiteral("smoke_animated_image"), gif);
+                const QString mixed = QStringLiteral("Before :smoke_animated_image: after");
+                item->setProperty("message", mixed);
+                windowGuard->requestActivate();
+                QQuickItem* frame = nullptr;
+                if (!waitFor([&] {
+                    frame = body->findChild<QQuickItem*>(QStringLiteral("animatedEmojiFrame"));
+                    return frame && frame->property("ready").toBool();
+                })) {
+                    qWarning("Animated emoji smoke: no live inline GIF frame");
+                    app.exit(1);
+                    return;
+                }
+                auto& scheduler = ITEAnimationScheduler::instance();
+                if (scheduler.subscriptionCount() != 1) {
+                    qWarning("Animated emoji smoke: unexpected subscription count");
+                    app.exit(1);
+                    return;
+                }
+                const auto stableHtml = html();
+                const qreal stableHeight = item->implicitHeight();
+                bool red = false, animatedGreen = false;
+                QSharedPointer<QQuickItemGrabResult> frameGrab;
+                if (!waitFor([&] {
+                    if (red && animatedGreen)
+                        return true;
+                    if (!frameGrab) {
+                        frameGrab = frame->grabToImage();
+                        return false;
+                    }
+                    const auto pixels = frameGrab->image();
+                    if (pixels.isNull())
+                        return false;
+                    const auto c = pixels.pixelColor(pixels.width() / 2, pixels.height() / 2);
+                    red |= c.red() > 180 && c.green() < 80;
+                    animatedGreen |= c.green() > 90 && c.red() < 80;
+                    frameGrab.clear();
+                    return red && animatedGreen;
+                }) || html() != stableHtml || item->implicitHeight() != stableHeight
+                    || item->property("message").toString() != mixed) {
+                    qWarning("Animated emoji smoke: frame pixels or stable message layout");
+                    app.exit(1);
+                    return;
+                }
+                item->setVisible(false);
+                if (!waitFor([&] { return scheduler.subscriptionCount() == 0; })
+                    || scheduler.cachedPixmapCount() != 0) {
+                    qWarning("Animated emoji smoke: hidden GIF retained its cache");
                     app.exit(1);
                     return;
                 }
