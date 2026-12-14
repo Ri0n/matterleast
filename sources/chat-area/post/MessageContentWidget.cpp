@@ -29,6 +29,7 @@
 #include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QImage>
+#include <QHash>
 #include <QMetaObject>
 #include <QMouseEvent>
 #include <QRegion>
@@ -219,23 +220,32 @@ public:
             }
         }
 
+        QHash<QString, QImage> fallbacks;
         for (const auto& replacement : replacements) {
+            const QString source = EmojiRaster::sourcePath(replacement.image.name());
+            const QSize size(qRound(replacement.image.width()), qRound(replacement.image.height()));
+            if (size.isEmpty())
+                continue;
+            const QString key = source + QLatin1Char('\n') + QString::number(size.width())
+                + QLatin1Char('x') + QString::number(size.height());
+            auto first = fallbacks.value(key);
+            if (first.isNull()) {
+                QImageReader reader(source, replacement.format);
+                const QImage decoded = reader.read();
+                if (decoded.isNull())
+                    continue;
+                first = decoded.scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                fallbacks.insert(key, first);
+            }
             // A fragment can hold several adjacent equal image objects.
+            // Share the fallback pixels within this document too.
             for (int i = 0; i < replacement.length; ++i) {
                 const auto id = itc->nextId();
                 Entry entry;
-                entry.source = EmojiRaster::sourcePath(replacement.image.name());
+                entry.source = source;
                 entry.format = replacement.format;
-                entry.size = QSize(qRound(replacement.image.width()),
-                                   qRound(replacement.image.height()));
-                if (entry.size.isEmpty())
-                    continue;
-                // Retain the static first frame as a fallback before playback.
-                QImageReader reader(entry.source, entry.format);
-                const QImage first = reader.read();
-                if (first.isNull())
-                    continue;
-                entry.first = first.scaled(entry.size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                entry.size = size;
+                entry.first = first;
                 entries_.emplace(id, std::move(entry));
 
                 QTextCharFormat format(replacement.image);

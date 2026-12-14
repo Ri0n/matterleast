@@ -254,7 +254,7 @@ if(TARGET matterleast-widgets)
     include(FetchContent)
     FetchContent_Declare(matterleast_qite
         GIT_REPOSITORY https://github.com/Ri0n/qite.git
-        GIT_TAG 907a2d128ac4c53436b9813ea09676e14b319769)
+        GIT_TAG c79521f55c73e4bc93b3ad5e55a73fd94307776e)
     # Qite has no top-level CMakeLists.txt, so MakeAvailable fetches the
     # pinned sources without adding any of its demo or test targets.
     # This avoids deprecated FetchContent_Populate() on CMake 4.2+.

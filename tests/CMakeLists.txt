@@ -12,6 +12,14 @@ set_tests_properties(application-font-test PROPERTIES
 include(headless-models/CMakeLists.txt)
 include(headless-runtime/CMakeLists.txt)
 
+if(TARGET matterleast-qite)
+    # Exercise the pinned upstream scheduler tests in our Qt5/Qt6 matrix.
+    add_executable(qite-animation-test "${matterleast_qite_SOURCE_DIR}/tests/animation.cpp")
+    target_link_libraries(qite-animation-test PRIVATE matterleast-qite Qt${QT_VERSION_MAJOR}::Test)
+    add_test(NAME qite-animation-test COMMAND qite-animation-test)
+    set_tests_properties(qite-animation-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 20)
+endif()
+
 # First run uses the real Servers tab and transient QtCore connection states.
 # All account/Widgets code is shared with the production object library.
 if(TARGET matterleast-widgets)

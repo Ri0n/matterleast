@@ -17,6 +17,7 @@
 #include <QMovie>
 #include <QPaintEvent>
 #include "AnimatedEmojiFixture.h"
+#include "qiteanimation.h"
 #include <QPalette>
 #include <QPlainTextEdit>
 #include <QPointer>
@@ -1063,7 +1064,10 @@ int i;
         showAndSettle(widget, QSize(420, 200));
         auto* browser = widget.findChild<QTextBrowser*>(QStringLiteral("messageRichText"));
         QVERIFY(browser);
-        QTRY_VERIFY(browser->findChild<QObject*>() != nullptr);
+        auto& scheduler = ITEAnimationScheduler::instance();
+        QTRY_COMPARE(scheduler.subscriptionCount(), 1);
+        QCOMPARE(scheduler.activeAnimationCount(), 1);
+        QCOMPARE(scheduler.cachedPixmapCount(), 1);
         // Playback belongs to the QITE controller (not the document). The
         // frame's paint region and absence of geometry mutations are the
         // observable contract, independent of decoder internals.
@@ -1092,6 +1096,10 @@ int i;
         QCOMPARE(sizes.size(), 0);
         QCOMPARE(browser->document()->size(), before);
         browser->viewport()->removeEventFilter(&probe);
+        widget.hide();
+        QTRY_COMPARE(scheduler.subscriptionCount(), 0);
+        QCOMPARE(scheduler.activeAnimationCount(), 0);
+        QCOMPARE(scheduler.cachedPixmapCount(), 0);
     }
 
     void jumboCustomEmojiDoesNotUpscalePastNativeBitmap()
