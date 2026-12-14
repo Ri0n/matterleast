@@ -582,7 +582,7 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
             const auto name = author ? author->getDisplayName() : QString();
             forwarded = name.isEmpty() ? tr("Forwarded message") : tr("Forwarded from %1").arg(name);
         }
-        for (const auto& preview : authorizedPermalinkPreviews(post->embeds)) {
+        for (const auto& preview : authorizedPermalinkPreviews(post->embeds, post->message)) {
             const auto* author = storage ? storage->getUserById(preview.post.value(QStringLiteral("user_id")).toString()) : nullptr;
             QString title = author ? author->getDisplayName() : QString();
             if (title.isEmpty())
