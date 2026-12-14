@@ -43,6 +43,9 @@ Item {
     signal referenceActivated(string id)
     signal hashtagActivated(string link)
     function activateLink(link) {
+        consumeActionTap()
+        if (selectionMode)
+            return
         if (link.startsWith("mattermost-hashtag:"))
             hashtagActivated(link)
         else if (emojiController)
@@ -65,6 +68,32 @@ Item {
     signal threadRequested()
     signal actionsRequested()
     signal activated()
+    // Collection delegates keep their existing gesture contract. The live
+    // timeline explicitly opts into tap-menu / hold-selection.
+    property bool selectionEnabled: false
+    property bool selectionMode: false
+    property bool selected: false
+    signal selectionRequested()
+    readonly property real selectionGutter: selectionMode ? 38 : 0
+    property bool actionTapConsumed: false
+    property int tapGeneration: 0
+    function consumeActionTap() { actionTapConsumed = true }
+    Connections {
+        target: root
+        function onReferenceActivated(id) { root.consumeActionTap() }
+        function onMediaActivated(index) { root.consumeActionTap() }
+        function onFileActivated(file) { root.consumeActionTap() }
+        function onAudioActivated(file) { root.consumeActionTap() }
+        function onReactionActivated(name) { root.consumeActionTap() }
+        function onAddReactionRequested() { root.consumeActionTap() }
+        function onThreadRequested() { root.consumeActionTap() }
+        function onCallActionRequested(action) { root.consumeActionTap() }
+        function onKtalkMeetingRequested(link) { root.consumeActionTap() }
+        function onPollRequested() { root.consumeActionTap() }
+        function onStructuredActionRequested(action) { root.consumeActionTap() }
+        function onRetryRequested() { root.consumeActionTap() }
+        function onScheduledDeleteRequested() { root.consumeActionTap() }
+    }
     // A single directional gesture, enabled only by the owning presentation.
     property string rightSwipeAction: ""
     property string rightSwipeScope: ""
@@ -103,6 +132,13 @@ Item {
     readonly property real boundaryHeight: unreadBoundary ? boundary.implicitHeight + 8 : 0
     implicitHeight: Math.max(bubble.implicitHeight, avatarSize) + 6 + boundaryHeight
     clip: rightSwipeOffset > 0
+
+    Rectangle {
+        anchors.fill: parent
+        visible: root.selectionMode && root.selected
+        color: MobileTheme.accent
+        opacity: 0.14
+    }
 
     RowLayout {
         id: boundary
@@ -153,7 +189,7 @@ Item {
         width: root.avatarSize
         height: width
         radius: width / 2
-        x: root.avatarOnRight ? root.width - width - root.sideMargin : root.sideMargin
+        x: root.avatarOnRight ? root.width - width - root.sideMargin : root.sideMargin + root.selectionGutter
         y: 3 + root.boundaryHeight
         color: MobileTheme.avatarPlaceholder
         Text {
@@ -196,7 +232,7 @@ Item {
         objectName: "messageBubbleSurface"
         readonly property real inset: 12
         readonly property real bottomInset: 7
-        readonly property real maximumWidth: Math.max(0, root.width - root.avatarSize - root.avatarGap - 2 * root.sideMargin)
+        readonly property real maximumWidth: Math.max(0, root.width - root.selectionGutter - root.avatarSize - root.avatarGap - 2 * root.sideMargin)
         // Measure a singleton against the available width, not the bubble's
         // final width, which itself depends on this measurement.
         readonly property real preferredMediaWidth: root.media.length === 0 ? 0
@@ -225,7 +261,7 @@ Item {
         DragHandler {
             id: rightSwipe
             objectName: "messageRightSwipe"
-            enabled: root.rightSwipeAction.length > 0
+            enabled: !root.selectionMode && root.rightSwipeAction.length > 0
             target: null
             xAxis.enabled: true
             yAxis.enabled: false
@@ -258,15 +294,39 @@ Item {
             }
         }
         TapHandler {
+            enabled: !root.selectionMode
             acceptedButtons: Qt.LeftButton
             gesturePolicy: TapHandler.DragThreshold
             property bool held: false
-            onPressedChanged: if (pressed) held = false
+            onPressedChanged: if (pressed) {
+                held = false
+                root.actionTapConsumed = false
+                ++root.tapGeneration
+            }
             onLongPressed: {
                 held = true
-                root.actionsRequested()
+                if (root.selectionEnabled)
+                    root.selectionRequested()
+                else
+                    root.actionsRequested()
             }
-            onTapped: if (!held) root.activated()
+            onTapped: {
+                if (held)
+                    return
+                if (!root.selectionEnabled) {
+                    root.activated()
+                    return
+                }
+                // A child link/button may emit its action on the same
+                // release. Do not open the message menu in addition to it.
+                const generation = root.tapGeneration
+                const id = root.postId
+                Qt.callLater(function() {
+                    if (root.tapGeneration === generation && root.postId === id
+                            && !root.actionTapConsumed && !root.selectionMode)
+                        root.activated()
+                })
+            }
         }
         Column {
             id: content
@@ -340,7 +400,7 @@ Item {
                     ToolTip.text: description
                     ToolTip.visible: hovered || pressed
                     ToolTip.delay: 400
-                    onClicked: ToolTip.show(description, 1500)
+                    onClicked: { root.consumeActionTap(); ToolTip.show(description, 1500) }
                 }
             }
             Text {
@@ -898,6 +958,7 @@ Item {
                         }
                     }
                     onClicked: {
+                        root.consumeActionTap()
                         if (root.scheduledTimestamp) root.timestampActivated()
                         else root.fullTimestampVisible = !root.fullTimestampVisible
                     }
@@ -910,4 +971,37 @@ Item {
             }
         }
     }
+    Rectangle {
+        visible: root.selectionMode && root.selectionEnabled
+        x: 7
+        y: root.boundaryHeight + Math.max(4, (root.height - root.boundaryHeight - height) / 2)
+        width: 24
+        height: 24
+        radius: width / 2
+        border.width: 2
+        border.color: root.selected ? MobileTheme.accent : MobileTheme.secondaryText
+        color: root.selected ? MobileTheme.accent : "transparent"
+        ToolButton {
+            anchors.fill: parent
+            visible: root.selected
+            enabled: false
+            padding: 0
+            icon.source: Qt.resolvedUrl("icons/check.svg")
+            icon.width: 16
+            icon.height: 16
+            icon.color: MobileTheme.accentText
+            background: Item {}
+        }
+    }
+    // During selection, taps anywhere in a row toggle that row, not a
+    // link, attachment or reaction. Vertical drags outside the gutter
+    // can still be stolen by the surrounding Flickable.
+    MouseArea {
+        anchors.fill: parent
+        z: 10
+        enabled: root.selectionMode && root.selectionEnabled
+        visible: enabled
+        onClicked: root.selectionRequested()
+    }
+
 }

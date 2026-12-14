@@ -10,6 +10,7 @@
 #include <QUrl>
 #include <QFileInfo>
 #include <QMimeDatabase>
+#include <QLocale>
 #include <QUuid>
 #include <QSet>
 #include <algorithm>

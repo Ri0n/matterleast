@@ -84,6 +84,8 @@ ApplicationWindow {
     readonly property bool loginVisible: showLogin || (catalogReady && !controller.hasAccounts)
     readonly property bool chatVisible: catalogReady && !loginVisible
                                         && controller.channelId.length > 0
+    readonly property bool postSelectionMode: chatVisible && controller.selectedPostIds.length > 0
+    onPostSelectionModeChanged: if (postSelectionMode) Qt.inputMethod.hide()
     readonly property bool collectionVisible: catalogReady && !loginVisible && !chatVisible
                                               && controller.collection.mode > 0
     onCollectionVisibleChanged: if (!collectionVisible && controller)
@@ -252,6 +254,10 @@ ApplicationWindow {
         return false
     }
     function goBack() {
+        if (postSelectionMode && !detailPageVisible) {
+            controller.clearPostSelection()
+            return
+        }
         if (detailPageVisible) {
             handleBack()
             return
@@ -270,7 +276,7 @@ ApplicationWindow {
         return loginVisible ? controller.hasAccounts : controller.accountId.length > 0
     }
     readonly property bool historyGestureAvailable: catalogReady && !loginVisible
-        && !detailPageVisible && !channelSearchActive && !keyboardVisible && activeBackPopup === null && !controller.busy
+        && !detailPageVisible && !channelSearchActive && !postSelectionMode && !keyboardVisible && activeBackPopup === null && !controller.busy
         && !controller.voiceBusy && !controller.importingFiles
         && !(pageLoader.item && pageLoader.item.sidebarDragActive === true)
     function moveHistory(forward) {
@@ -663,6 +669,30 @@ ApplicationWindow {
             }
         }
     }
+    Dialog {
+        id: selectionDelete
+        popupType: Popup.Item
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 32, 360)
+        title: qsTr("Delete selected messages")
+        modal: true
+        property var expected: []
+        property BackLayer backLayer: BackLayer { surface: selectionDelete; dismiss: function() { selectionDelete.reject() } }
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        contentItem: Label {
+            text: qsTr("Delete %1 selected messages?").arg(selectionDelete.expected.length)
+            wrapMode: Text.Wrap
+        }
+        onAccepted: window.controller.deleteSelectedPosts(expected)
+        Connections {
+            target: window.controller
+            function onPostSelectionChanged() {
+                if (selectionDelete.opened && JSON.stringify(selectionDelete.expected) !== JSON.stringify(window.controller.selectedPostIds))
+                    selectionDelete.reject()
+            }
+        }
+    }
     PostActionsPopup {
         id: postActions
         parent: Overlay.overlay
@@ -727,7 +757,7 @@ ApplicationWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 48
                         height: 48
-                        visible: window.backAvailable()
+                        visible: window.backAvailable() && !window.postSelectionMode
                         enabled: !window.controller.busy
                         icon.source: Qt.resolvedUrl(window.channelSearchActive ? "icons/close.svg" : "icons/back.svg")
                         icon.width: 24
@@ -743,7 +773,7 @@ ApplicationWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 48
                         height: 48
-                        visible: window.chatVisible || (window.channelActionsVisible && !window.channelSearchActive)
+                        visible: !window.postSelectionMode && (window.chatVisible || (window.channelActionsVisible && !window.channelSearchActive))
                         icon.source: "qrc:/sidebar-icons/burger_icon.svg"
                         icon.width: 24
                         icon.height: 24
@@ -1148,10 +1178,57 @@ ApplicationWindow {
                             onClicked: window.controller.collection.commitDraftRemovals()
                         }
                     }
+                    RowLayout {
+                        objectName: "postSelectionToolbar"
+                        anchors.fill: parent
+                        visible: window.postSelectionMode
+                        spacing: 2
+                        ToolButton {
+                            Layout.preferredWidth: 48
+                            Layout.preferredHeight: 48
+                            icon.source: Qt.resolvedUrl("icons/close.svg")
+                            icon.width: 24
+                            icon.height: 24
+                            icon.color: MobileTheme.headerText
+                            Accessible.name: qsTr("Cancel selection")
+                            onClicked: window.controller.clearPostSelection()
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: qsTr("%1 selected").arg(window.controller.selectedPostIds.length)
+                            font.bold: true
+                            color: MobileTheme.headerText
+                            elide: Text.ElideRight
+                        }
+                        ToolButton {
+                            Layout.preferredWidth: 48
+                            Layout.preferredHeight: 48
+                            icon.source: "qrc:/sidebar-icons/copy.svg"
+                            icon.width: 24
+                            icon.height: 24
+                            icon.color: MobileTheme.headerText
+                            Accessible.name: qsTr("Copy selected messages")
+                            onClicked: window.controller.copySelectedPosts()
+                        }
+                        ToolButton {
+                            Layout.preferredWidth: 48
+                            Layout.preferredHeight: 48
+                            enabled: window.controller.selectedPostsDeletable
+                            icon.source: "qrc:/sidebar-icons/trash.svg"
+                            icon.width: 24
+                            icon.height: 24
+                            icon.color: enabled ? MobileTheme.headerText : MobileTheme.secondaryText
+                            Accessible.name: qsTr("Delete selected messages")
+                            onClicked: {
+                                selectionDelete.expected = window.controller.selectedPostIds.slice()
+                                selectionDelete.open()
+                            }
+                        }
+                    }
                     Item {
                         id: navigationTitle
                         objectName: "mobileNavigationTitle"
-                        visible: !window.channelSearchActive
+                        visible: !window.channelSearchActive && !window.postSelectionMode
                         anchors.centerIn: parent
                         width: Math.max(0, parent.width - 2 * (Math.max(backButton.visible ? backButton.width : 0,
                                 (conversationMenuButton.visible ? conversationMenuButton.width : 0)
@@ -2560,6 +2637,10 @@ ApplicationWindow {
             readonly property var draftState: window.controller.composerDraft
             property bool previewVisible: false
             function handlePageBack() {
+                if (window.postSelectionMode) {
+                    window.controller.clearPostSelection()
+                    return true
+                }
                 if (window.controller.cancelPostEdit() || window.controller.cancelScheduledEdit()) return true
                 if (previewVisible) {
                     previewVisible = false
@@ -2682,8 +2763,13 @@ ApplicationWindow {
                         threadAvailable: window.controller.rootId.length === 0 && rowData.threadAvailable
                         replyCount: rowData.replyCount || 0
                         onThreadRequested: window.controller.openThread(rowKey)
+                        selectionEnabled: !!rowData.reactionAvailable && !rowData.delivery
+                        selectionMode: window.postSelectionMode
+                        selected: window.controller.selectedPostIds.indexOf(rowKey) >= 0
+                        onActivated: postActions.openFor(rowKey)
                         onActionsRequested: postActions.openFor(rowKey)
-                        rightSwipeAction: window.controller.personalConversation && window.controller.canSend
+                        onSelectionRequested: window.controller.setPostsSelected([rowKey], !selected)
+                        rightSwipeAction: !window.postSelectionMode && window.controller.personalConversation && window.controller.canSend
                             && !!rowData.outgoing && !rowData.delivery ? "delete" : ""
                         rightSwipeScope: window.controller.accountId + "/" + window.controller.channelId + "/" + window.controller.rootId
                         onRightSwipeRequested: postActions.openFor(rowKey, "delete")
@@ -2716,6 +2802,58 @@ ApplicationWindow {
                         onRowDataChanged: reportHeight()
                         onRowRevisionChanged: reportHeight()
                         Component.onCompleted: reportHeight()
+                    }
+                }
+                // The gutter is the only area that captures a vertical
+                // selection sweep; the rest of the viewport scrolls normally.
+                MouseArea {
+                    id: selectionRail
+                    objectName: "postSelectionRail"
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: 38
+                    z: 3
+                    visible: window.postSelectionMode
+                    preventStealing: true
+                    property bool selecting: true
+                    property real lastPosition: 0
+                    property real fingerY: 0
+                    function sweep(y) {
+                        fingerY = y
+                        const position = history.logicalOffset + Math.max(0, Math.min(history.height - 1, y))
+                        const keys = history.listModel.residentPostKeysBetween(lastPosition, position)
+                        lastPosition = position
+                        window.controller.setPostsSelected(keys, selecting)
+                    }
+                    onPressed: function(mouse) {
+                        history.cancelFlick()
+                        lastPosition = history.logicalOffset + mouse.y
+                        const keys = history.listModel.residentPostKeysBetween(lastPosition, lastPosition)
+                        if (!keys.length) {
+                            mouse.accepted = false
+                            return
+                        }
+                        selecting = window.controller.selectedPostIds.indexOf(keys[0]) < 0
+                        sweep(mouse.y)
+                    }
+                    onPositionChanged: function(mouse) { if (pressed) sweep(mouse.y) }
+                    // Continue the same sweep when holding at an edge, using
+                    // the existing logical offset rather than a second scroll model.
+                    Timer {
+                        interval: 40
+                        repeat: true
+                        running: selectionRail.pressed && selectionRail.visible
+                            && (selectionRail.fingerY < 32 || selectionRail.fingerY > history.height - 32)
+                        onTriggered: {
+                            const delta = selectionRail.fingerY < 32 ? -16 : 16
+                            const maxOffset = Math.max(0, history.listModel.extent - history.height)
+                            const offset = Math.max(0, Math.min(maxOffset, history.logicalOffset + delta))
+                            if (offset !== history.logicalOffset) {
+                                history.contentY = offset - history.coordinateShift
+                                selectionRail.sweep(selectionRail.fingerY)
+                            }
+                        }
                     }
                 }
                 Rectangle {

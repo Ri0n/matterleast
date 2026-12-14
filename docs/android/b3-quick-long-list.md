@@ -57,3 +57,17 @@ Quick scrollbar press/release now separates preview motion from network seek dem
 - #512 kinetic scrolling: ordinary geometry publication updates resident `rowTop` positions synchronously before publishing the anchor; payload/residency reconciliation remains deferred. `QuickLongList` distinguishes passive anchor correction from explicit navigation. While dragging/flicking it rebases the coordinate system using opposing Flickable margins and an inverse row-container translation, rather than assigning `contentY` (Qt's setter resets the native motion timeline even on redundant writes). Scrollbar and model viewport coordinates use the same translation. Explicit navigation clears the rebase and stops motion; idle corrections still position normally. No second motion integrator or private Qt API. Unknown-count history requests start a viewport before the top while moving, with the existing source deduplication and top-edge fallback. Existing model test verifies synchronous positions and Quick smoke exercises a real flick across prepend. CI/device verification pending; if the request completes only after reaching the old physical boundary, motion can still end naturally.
 
 - Edit marker parity: the timeline and collection delegates use the existing server `edit_at` projection, not `update_at`. Both frontends reuse the outlined edit resource; mobile places a passive icon in the bubble header (including own messages) instead of appending text to the timestamp. No protocol, cache or list ownership change. Desktop author-run continuations with edits retain a header so the mark is always visible. Widget/Quick regression checks added; CI and device validation pending.
+
+### Message multi-selection
+
+Live chat/thread rows opt into short tap for the existing post actions popup,
+long press for whole-message selection. Collection navigation retains its
+existing gestures. A left gutter in selection mode supports a fixed select
+or deselect sweep over measured resident row identities, including variable
+heights and edge autoscroll; normal drags outside it remain Flickable gestures.
+Selection belongs to the conversation controller, with post body residency
+leases, not delegates or logical indices. Back, conversation/session changes
+and deletion release the leases. Copy uses timeline order. Delete requires
+confirmation and a wholly own-post selection, and revalidates every operation.
+No bulk forward in this slice. No change to timeline geometry ownership or
+read acknowledgement policy. Host smoke and device verification are required.
