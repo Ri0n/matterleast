@@ -51,6 +51,18 @@ private slots:
                      QString::fromUtf8("Настройки"));
             QCOMPARE(QCoreApplication::translate("Mattermost::MainWindow", "Help"),
                      QString::fromUtf8("Справка"));
+            QCOMPARE(QCoreApplication::translate("ApplicationSettings", "Maximum managed download storage"),
+                     QString::fromUtf8("Лимит места для скачанных файлов"));
+            QCOMPARE(QCoreApplication::translate("Mattermost::SettingsWindow", "Managed downloads"),
+                     QString::fromUtf8("Управление загрузками"));
+            QCOMPARE(QCoreApplication::translate("Mattermost::SettingsWindow", "Used: %1"),
+                     QString::fromUtf8("Занято: %1"));
+            QCOMPARE(QCoreApplication::translate("QObject", "%1 files — %2"),
+                     QString::fromUtf8("Файлов: %1 — %2"));
+            QCOMPARE(QCoreApplication::translate("SettingsPopup", "Recheck storage"),
+                     QString::fromUtf8("Проверить загрузки"));
+            QCOMPARE(QCoreApplication::translate("AttachmentDownloadIndex", "Cannot open the download index"),
+                     QString::fromUtf8("Не удалось открыть индекс загрузок"));
             QCOMPARE(QCoreApplication::translate("ApplicationSettings", "Light"),
                      QString::fromUtf8("Светлая"));
             QCOMPARE(QCoreApplication::translate("CallPopup", "%n participant(s)", nullptr, 21),

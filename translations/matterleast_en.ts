@@ -559,6 +559,18 @@
         <source>Restart MatterLeast to apply the interface language.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="50"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="68"/>
+        <source>Maximum managed download storage</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="52"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="70"/>
+        <source>Applies across accounts. Files are never deleted automatically; free space or use Save as when the limit is reached.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>AttachedBinaryFile</name>
@@ -600,6 +612,11 @@
     <message>
         <location filename="../sources/chat-area/post/attachments/AttachedBinaryFile.ui" line="157"/>
         <source>File Downloaded</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/chat-area/post/attachments/AttachedBinaryFile.ui" line="132"/>
+        <source>Open the downloaded file, or download it to the configured folder first.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -3181,6 +3198,17 @@
         <source>Remote file is not available</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <location filename="../sources/backend/AttachmentService.cpp" line="396"/>
+        <source>Attachment is unavailable</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/AttachmentService.cpp" line="497"/>
+        <location filename="../sources/backend/AttachmentService.cpp" line="534"/>
+        <source>Downloaded file has an unexpected size</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>Mattermost::AttachmentUploadService</name>
@@ -3517,6 +3545,11 @@
     <message>
         <location filename="../sources/channel-tree/ChannelTreeReconcile.cpp" line="135"/>
         <source>Recent Mentions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/channel-tree/ChannelTree.cpp" line="872"/>
+        <source>Until %1</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -5480,6 +5513,16 @@ Channel: %3</source>
         <source>Cannot save to the download folder. Use Save as or choose the folder again.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <location filename="../sources/mobile/MobileFileSource.cpp" line="347"/>
+        <source>File saved, but the download index could not be updated</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/MobileFileSource.cpp" line="352"/>
+        <source>File saved, but no application could open it</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>Mattermost::MobileTimelineModel</name>
@@ -6965,6 +7008,26 @@ Channel: %3</source>
     <message>
         <location filename="../sources/SettingsWindowPlugins.cpp" line="177"/>
         <source>Plugins</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/SettingsWindow.cpp" line="246"/>
+        <source>Managed downloads</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/SettingsWindow.cpp" line="251"/>
+        <source>Manage downloaded files…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/SettingsWindow.cpp" line="257"/>
+        <source>Download index unavailable</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/SettingsWindow.cpp" line="258"/>
+        <source>Used: %1</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -9820,6 +9883,51 @@ Failed to change plugin state.</source>
         <source>Account setup required</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <location filename="../sources/SettingsWindow.cpp" line="60"/>
+        <source>Managed downloads</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/SettingsWindow.cpp" line="63"/>
+        <source>These files count towards the managed download limit. To free space, show a file in the file manager and remove it there. Explicit exports and other files are not listed.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/SettingsWindow.cpp" line="73"/>
+        <source>File</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/SettingsWindow.cpp" line="73"/>
+        <source>Size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/SettingsWindow.cpp" line="73"/>
+        <source>Folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/SettingsWindow.cpp" line="81"/>
+        <source>Refresh</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/SettingsWindow.cpp" line="82"/>
+        <source>Show in file manager</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/SettingsWindow.cpp" line="100"/>
+        <source>%1 files — %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/SettingsWindow.cpp" line="102"/>
+        <source>Download index unavailable</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>QueuePage</name>
@@ -9956,6 +10064,26 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/SettingsPopup.qml" line="234"/>
         <source>Could not save settings.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/SettingsPopup.qml" line="190"/>
+        <source>Use default</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/SettingsPopup.qml" line="197"/>
+        <source>Downloads use the default folder unless you choose another. Android grants access to the selected folder immediately. Save as remains available.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/SettingsPopup.qml" line="210"/>
+        <source>Checking…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/SettingsPopup.qml" line="210"/>
+        <source>Recheck storage</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -10636,6 +10764,119 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="356"/>
         <source>Save</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>Mattermost::AndroidDownloadFolder</name>
+    <message>
+        <location filename="../sources/mobile/AndroidDownloadFolder.cpp" line="54"/>
+        <source>Download index unavailable</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/AndroidDownloadFolder.cpp" line="55"/>
+        <source>Used: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/AndroidDownloadFolder.cpp" line="66"/>
+        <source>Cannot read the download index</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/AndroidDownloadFolder.cpp" line="83"/>
+        <location filename="../sources/mobile/AndroidDownloadFolder.cpp" line="98"/>
+        <source>Cannot verify the download folder. No records were removed.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/AndroidDownloadFolder.cpp" line="102"/>
+        <source>Download storage updated</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>AttachmentDownloadIndex</name>
+    <message>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="153"/>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="318"/>
+        <source>Cannot open the download index</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="162"/>
+        <source>Managed downloads are in use by another application instance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="169"/>
+        <source>Cannot recover interrupted downloads</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="322"/>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="327"/>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="333"/>
+        <source>Download storage limit reached. Free space or use Save as.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="345"/>
+        <source>Cannot create the download directory</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="350"/>
+        <source>Invalid download directory</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="371"/>
+        <source>Cannot journal the download</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="393"/>
+        <source>Invalid document provider destination</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="401"/>
+        <source>This attachment is already being saved</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="491"/>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="504"/>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="511"/>
+        <source>Cannot update the download index</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="524"/>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="562"/>
+        <source>Cannot record the downloaded file</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="530"/>
+        <source>Downloaded file has an unexpected size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="545"/>
+        <source>Cannot query the download index</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="573"/>
+        <source>Cannot publish the downloaded file without overwriting an existing file</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="578"/>
+        <source>File saved, but the download index could not be updated</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

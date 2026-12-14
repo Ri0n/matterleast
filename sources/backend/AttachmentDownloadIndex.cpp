@@ -26,10 +26,6 @@ bool matches(const QFileInfo& file, qint64 size, qint64 modified)
     return file.isFile() && !file.isSymLink() && file.isReadable()
         && file.size() == size && file.lastModified().toMSecsSinceEpoch() == modified;
 }
-QString errorText(const char* text)
-{
-    return QCoreApplication::translate("AttachmentDownloadIndex", text);
-}
 }
 
 AttachmentDownloadIndex::AttachmentDownloadIndex(const QString& path, QObject* parent)
@@ -154,7 +150,7 @@ bool AttachmentDownloadIndex::recoverStaging()
 bool AttachmentDownloadIndex::ensureManagedWriter(QString& error)
 {
     if (!open()) {
-        error = errorText("Cannot open the download index");
+        error = QCoreApplication::translate("AttachmentDownloadIndex", "Cannot open the download index");
         return false;
     }
     if (!writerLock) {
@@ -163,14 +159,14 @@ bool AttachmentDownloadIndex::ensureManagedWriter(QString& error)
         // QLockFile can still recover a dead local process using its PID.
         lock->setStaleLockTime(0);
         if (!lock->tryLock(0)) {
-            error = errorText("Managed downloads are in use by another application instance");
+            error = QCoreApplication::translate("AttachmentDownloadIndex", "Managed downloads are in use by another application instance");
             return false;
         }
         writerLock = std::move(lock);
     }
     if (!stagingRecovered) {
         if (!recoverStaging()) {
-            error = errorText("Cannot recover interrupted downloads");
+            error = QCoreApplication::translate("AttachmentDownloadIndex", "Cannot recover interrupted downloads");
             return false;
         }
         stagingRecovered = true;
@@ -319,22 +315,22 @@ bool AttachmentDownloadIndex::canReserve(qint64 size, qint64 limit, QString& err
         return false;
     qint64 used = managedBytes();
     if (used < 0) {
-        error = errorText("Cannot open the download index");
+        error = QCoreApplication::translate("AttachmentDownloadIndex", "Cannot open the download index");
         return false;
     }
     if (size < 0 || limit < 0 || used > limit || size > limit - used) {
-        error = errorText("Download storage limit reached. Free space or use Save as.");
+        error = QCoreApplication::translate("AttachmentDownloadIndex", "Download storage limit reached. Free space or use Save as.");
         return false;
     }
     for (auto bytes : reservations) {
         if (bytes > limit - used) {
-            error = errorText("Download storage limit reached. Free space or use Save as.");
+            error = QCoreApplication::translate("AttachmentDownloadIndex", "Download storage limit reached. Free space or use Save as.");
             return false;
         }
         used += bytes;
     }
     if (size > limit - used) {
-        error = errorText("Download storage limit reached. Free space or use Save as.");
+        error = QCoreApplication::translate("AttachmentDownloadIndex", "Download storage limit reached. Free space or use Save as.");
         return false;
     }
     return true;
@@ -346,12 +342,12 @@ QSharedPointer<AttachmentDownloadIndex::Reservation> AttachmentDownloadIndex::re
     if (!canReserve(size, limit, error))
         return {};
     if (directory.isEmpty() || !QDir().mkpath(directory)) {
-        error = errorText("Cannot create the download directory");
+        error = QCoreApplication::translate("AttachmentDownloadIndex", "Cannot create the download directory");
         return {};
     }
     const QString root = QFileInfo(directory).canonicalFilePath();
     if (root.isEmpty() || !QFileInfo(root).isDir()) {
-        error = errorText("Invalid download directory");
+        error = QCoreApplication::translate("AttachmentDownloadIndex", "Invalid download directory");
         return {};
     }
     QSet<QString> names;
@@ -372,7 +368,7 @@ QSharedPointer<AttachmentDownloadIndex::Reservation> AttachmentDownloadIndex::re
     journal.addBindValue(reservation->staging.path());
     journal.addBindValue(root);
     if (!journal.exec()) {
-        error = errorText("Cannot journal the download");
+        error = QCoreApplication::translate("AttachmentDownloadIndex", "Cannot journal the download");
         return {};
     }
     // Cleanup now belongs to the journal owner, which checks that the
@@ -394,7 +390,7 @@ QSharedPointer<AttachmentDownloadIndex::ProviderReservation> AttachmentDownloadI
     qint64 size, qint64 limit, QString& error)
 {
     if (scopeKey.isEmpty() || fileId.isEmpty() || !folder.startsWith(QLatin1String("content://"))) {
-        error = errorText("Invalid document provider destination");
+        error = QCoreApplication::translate("AttachmentDownloadIndex", "Invalid document provider destination");
         return {};
     }
     // No delimiter ambiguity: hash the length-independent serialized tuple.
@@ -402,7 +398,7 @@ QSharedPointer<AttachmentDownloadIndex::ProviderReservation> AttachmentDownloadI
     const QString key = QStringLiteral("provider:")
         + QString::fromLatin1(QCryptographicHash::hash(identity, QCryptographicHash::Sha256).toHex());
     if (reservations.contains(key)) {
-        error = errorText("This attachment is already being saved");
+        error = QCoreApplication::translate("AttachmentDownloadIndex", "This attachment is already being saved");
         return {};
     }
     if (!canReserve(size, limit, error))
@@ -492,7 +488,7 @@ bool AttachmentDownloadIndex::reconcileProvider(const QString& folder,
     if (folder.isEmpty() || !ensureManagedWriter(error))
         return false;
     if (!database.transaction()) {
-        error = errorText("Cannot update the download index");
+        error = QCoreApplication::translate("AttachmentDownloadIndex", "Cannot update the download index");
         return false;
     }
     QSqlQuery query(database);
@@ -505,14 +501,14 @@ bool AttachmentDownloadIndex::reconcileProvider(const QString& folder,
         query.bindValue(2, it.value());
         if (!query.exec()) {
             database.rollback();
-            error = errorText("Cannot update the download index");
+            error = QCoreApplication::translate("AttachmentDownloadIndex", "Cannot update the download index");
             return false;
         }
     }
     query.finish();
     if (!database.commit()) {
         database.rollback();
-        error = errorText("Cannot update the download index");
+        error = QCoreApplication::translate("AttachmentDownloadIndex", "Cannot update the download index");
         return false;
     }
     return true;
@@ -525,13 +521,13 @@ QString AttachmentDownloadIndex::publish(const QSharedPointer<Reservation>& rese
     error.clear();
     if (!reservation || reservation->owner != this || scopeKey.isEmpty()
         || fileId.isEmpty() || digest.size() != 32 || !open()) {
-        error = errorText("Cannot record the downloaded file");
+        error = QCoreApplication::translate("AttachmentDownloadIndex", "Cannot record the downloaded file");
         return {};
     }
     const QString staged = reservation->staging.filePath(QStringLiteral("payload"));
     const QFileInfo info(staged);
     if (!info.isFile() || info.isSymLink() || info.size() != reservation->size) {
-        error = errorText("Downloaded file has an unexpected size");
+        error = QCoreApplication::translate("AttachmentDownloadIndex", "Downloaded file has an unexpected size");
         return {};
     }
 
@@ -546,7 +542,7 @@ QString AttachmentDownloadIndex::publish(const QSharedPointer<Reservation>& rese
         query.addBindValue(safeName);
         query.addBindValue(info.size());
         if (!query.exec()) {
-            error = errorText("Cannot query the download index");
+            error = QCoreApplication::translate("AttachmentDownloadIndex", "Cannot query the download index");
             return {};
         }
         while (query.next()) {
@@ -563,7 +559,7 @@ QString AttachmentDownloadIndex::publish(const QSharedPointer<Reservation>& rese
     if (!same.isEmpty()) {
         if (record(scopeKey, fileId, safeName, same, digest, true))
             return same;
-        error = errorText("Cannot record the downloaded file");
+        error = QCoreApplication::translate("AttachmentDownloadIndex", "Cannot record the downloaded file");
         return {};
     }
 
@@ -574,12 +570,12 @@ QString AttachmentDownloadIndex::publish(const QSharedPointer<Reservation>& rese
     if (destination.exists() || destination.isSymLink()
         || destination.dir().canonicalPath() != destination.absolutePath()
         || !payload.rename(reservation->destination)) {
-        error = errorText("Cannot publish the downloaded file without overwriting an existing file");
+        error = QCoreApplication::translate("AttachmentDownloadIndex", "Cannot publish the downloaded file without overwriting an existing file");
         return {};
     }
     if (!record(scopeKey, fileId, safeName, reservation->destination, digest, true)) {
         // Keep the completed user-visible file if index persistence fails.
-        error = errorText("File saved, but the download index could not be updated");
+        error = QCoreApplication::translate("AttachmentDownloadIndex", "File saved, but the download index could not be updated");
         return {};
     }
     return reservation->destination;
