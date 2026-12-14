@@ -108,7 +108,7 @@ void PostWidget::refreshPermalinkPreviews()
     }
 
     int insertIndex = ui->verticalLayout->indexOf(messageContent) + 1;
-    for (const auto& entry : authorizedPermalinkPreviews(post.embeds)) {
+    for (const auto& entry : authorizedPermalinkPreviews(post.embeds, post.message)) {
         const auto& previewPost = entry.post;
         const auto& postId = entry.postId;
 
