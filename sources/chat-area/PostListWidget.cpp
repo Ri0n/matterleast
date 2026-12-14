@@ -126,6 +126,21 @@ void PostListWidget::activateHoverPost(QWidget* row, PostWidget* current)
     hoverSessionHasPost_ = true;
 }
 
+void PostListWidget::clearTextSelections(const QWidget* receiver)
+{
+    // Only materialized posts have text cursors. Never touch the logical
+    // history or whole-message checkbox selection.
+    for (int index : materializedIndices()) {
+        auto* row = itemWidget(index);
+        if (auto* post = qobject_cast<PostWidget*>(row)) {
+            post->clearTextSelection(receiver);
+        } else if (row) {
+            for (auto* child : row->findChildren<PostWidget*>())
+                child->clearTextSelection(receiver);
+        }
+    }
+}
+
 void PostListWidget::noteMouseActivity(QWidget* receiver, const QPoint& local, bool moving)
 {
     if (!viewport()->isVisible() || !receiver

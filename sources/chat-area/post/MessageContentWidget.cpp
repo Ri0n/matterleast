@@ -1407,26 +1407,21 @@ void MessageContentWidget::clear()
     scheduleDimensionsChanged();
 }
 
-void MessageContentWidget::clearSelection()
+void MessageContentWidget::clearSelection(const QWidget* receiver)
 {
-    const auto textEdits = findChildren<QTextEdit*>();
-    for (QTextEdit* edit : textEdits) {
-        if (!edit) {
-            continue;
-        }
+    const auto clear = [receiver](auto* edit) {
+        if (edit == receiver || edit->viewport() == receiver)
+            return;
         QTextCursor cursor = edit->textCursor();
-        cursor.setPosition(cursor.position());
+        if (!cursor.hasSelection())
+            return;
+        cursor.clearSelection();
         edit->setTextCursor(cursor);
-    }
-    const auto plainEdits = findChildren<QPlainTextEdit*>();
-    for (QPlainTextEdit* edit : plainEdits) {
-        if (!edit) {
-            continue;
-        }
-        QTextCursor cursor = edit->textCursor();
-        cursor.setPosition(cursor.position());
-        edit->setTextCursor(cursor);
-    }
+    };
+    for (auto* edit : findChildren<QTextEdit*>())
+        clear(edit);
+    for (auto* edit : findChildren<QPlainTextEdit*>())
+        clear(edit);
 }
 
 QString MessageContentWidget::selectedText() const

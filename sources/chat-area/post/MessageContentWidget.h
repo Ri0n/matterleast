@@ -50,7 +50,7 @@ public:
     QString selectedText() const;
     static int bubbleTextWidth(const QFont& font, const QPaintDevice* device, int columns);
     int bubbleWidthHint(int limit) const;
-    void clearSelection();
+    void clearSelection(const QWidget* receiver = nullptr);
 
 signals:
     void linkHovered(const QString& link);

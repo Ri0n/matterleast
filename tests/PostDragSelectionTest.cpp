@@ -330,6 +330,68 @@ private slots:
         QVERIFY(!previewOpen());
     }
 
+    void textSelectionIsExclusiveWithinChatLog()
+    {
+        Thread thread;
+        openThread(thread, QStringLiteral("Second selectable message\n\n```\ncode sample\n```"), false);
+        if (QTest::currentTestFailed())
+            return;
+        auto* first = thread.rootPost->findChild<QTextBrowser*>(QStringLiteral("messageRichText"));
+        auto* second = thread.secondPost->findChild<QTextBrowser*>(QStringLiteral("messageRichText"));
+        auto* code = thread.secondPost->findChild<QPlainTextEdit*>(QStringLiteral("messageCodeBlock"));
+        QVERIFY(first);
+        QVERIFY(second);
+        QVERIFY(code);
+        auto* area = thread.area.get();
+        auto* window = area->windowHandle();
+        const auto select = [&](QTextBrowser* browser) {
+            const QRectF line = firstLineRect(browser);
+            const QPoint start = browser->viewport()->mapTo(area,
+                QPoint(qRound(line.left()) + 2, qRound(line.center().y())));
+            const QPoint end = browser->viewport()->mapTo(area,
+                QPoint(qRound(line.right()) - 2, qRound(line.center().y())));
+            QTest::mousePress(window, Qt::LeftButton, {}, start);
+            QTest::mouseMove(window, end);
+            QTest::mouseRelease(window, Qt::LeftButton, {}, end);
+        };
+        select(first);
+        QVERIFY(first->textCursor().hasSelection());
+        select(second);
+        QVERIFY(!first->textCursor().hasSelection());
+        QVERIFY(second->textCursor().hasSelection());
+        QVERIFY(!thread.log->isMessageSelectionMode());
+
+        // Another editor in the same post must also clear the old selection.
+        QTest::mouseClick(window, Qt::LeftButton, {},
+            code->viewport()->mapTo(area, code->cursorRect().center()));
+        QVERIFY(!second->textCursor().hasSelection());
+        code->selectAll();
+        QVERIFY(code->textCursor().hasSelection());
+        select(first);
+        QVERIFY(!code->textCursor().hasSelection());
+        QVERIFY(first->textCursor().hasSelection());
+
+        // A press on empty chat-log space is not associated with any post.
+        auto* viewport = thread.log->viewport();
+        QPoint empty;
+        bool found = false;
+        for (int y = 1; y < viewport->height() - 1; ++y) {
+            const QPoint candidate(viewport->width() / 2, y);
+            if (!viewport->childAt(candidate)
+                && thread.log->indexAtViewportPosition(y) < 0) {
+                empty = candidate;
+                found = true;
+                break;
+            }
+        }
+        QVERIFY(found);
+        QTest::mouseClick(window, Qt::LeftButton, {}, viewport->mapTo(area, empty));
+        QVERIFY(!first->textCursor().hasSelection());
+        QVERIFY(!second->textCursor().hasSelection());
+        QVERIFY(!code->textCursor().hasSelection());
+        QVERIFY(!thread.log->isMessageSelectionMode());
+    }
+
     void laterPostsJoinSelectionOnEnter()
     {
         Thread thread;

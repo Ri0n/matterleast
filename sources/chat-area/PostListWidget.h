@@ -46,6 +46,7 @@ public:
     void positionPostHoverActions(const PostWidget& post);
     void updatePostHoverActionsPalette(const PostWidget& post);
     void noteMouseActivity(QWidget* receiver, const QPoint& local, bool moving);
+    void clearTextSelections(const QWidget* receiver = nullptr);
 
 protected:
     void destroyItemWidget(int index, QWidget* widget) override;

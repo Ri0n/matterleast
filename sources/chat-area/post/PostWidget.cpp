@@ -1469,12 +1469,13 @@ void PostWidget::setShowFullTimestamp(bool enabled)
     emit dimensionsChanged();
 }
 
-void PostWidget::clearTextSelection()
+void PostWidget::clearTextSelection(const QWidget* receiver)
 {
     if (messageContent) {
-        messageContent->clearSelection();
+        messageContent->clearSelection(receiver);
     }
-    if (ui && ui->authorName && ui->authorName->selectionStart() >= 0) {
+    if (ui && ui->authorName && ui->authorName != receiver
+        && ui->authorName->selectionStart() >= 0) {
         ui->authorName->setSelection(0, 0);
     }
 }

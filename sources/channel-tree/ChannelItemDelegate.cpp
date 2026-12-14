@@ -211,8 +211,8 @@ void ChannelItemDelegate::paint(QPainter* painter,
 
     const qreal collapse = geometry.collapse;
     QStyleOptionViewItem content(option);
-    const int inset = isCategoryRow(index) ? 0 : SidebarEdgeInset;
-    content.rect.adjust(inset, geometry.before, -inset, -geometry.after);
+    const int rowInset = isCategoryRow(index) ? 0 : SidebarEdgeInset;
+    content.rect.adjust(rowInset, geometry.before, -rowInset, -geometry.after);
 #ifdef Q_OS_WIN
     // Native Windows highlight brushes sometimes produce white selected text
     // over a light gray selection. Use contrast-safe pairs while keeping

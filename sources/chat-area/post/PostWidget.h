@@ -112,7 +112,7 @@ public:
     QString getMessageTimeString (uint64_t timestamp) const;
     QString formatMessageText(const QString& str) const;
     QString formatForClipboardSelection (FormatType formatType) const;
-    void clearTextSelection();
+    void clearTextSelection(const QWidget* receiver = nullptr);
     void activateDefault();
     bool scheduledActionsEnabled() const { return scheduledActions_; }
     bool containsDefaultClick(const QPoint& position) const;

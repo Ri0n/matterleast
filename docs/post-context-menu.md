@@ -38,3 +38,7 @@ The same application filter owns starting a drag-selection of whole messages:
 Regression coverage: `tests/PostDragSelectionTest.cpp`, `tests/PostImageContextMenuTest.cpp` right-clicks through the `QWindow`, so Qt performs real hit-testing and the router is active.
 
 The desktop Reply hover action and context menu invoke the same quoted-reply controller for the current post. The shared list toolbar retargets the action on hover handoff and hides it when the post has no composer.
+
+## Exclusive text selection within a post list
+
+On the first delivery of a physical left press, the existing router asks the enclosing PostListWidget to clear text selections in its materialized posts, including other rich-text fragments and code editors of the same post. The receiving editor alone keeps native Qt selection handling (including Shift-click and text drag). Empty viewport presses clear all text selections. Other chat logs and whole-message checkbox selections are not modified; right-click keeps the current selection for context-menu actions. No scan on mouse movement or through unmaterialized history.
