@@ -23,7 +23,8 @@ Item {
     Connections {
         target: root.emojiController
         function onMentionProfileChanged(username) {
-            if (root.markdownProjection.userMentions.indexOf(username) !== -1)
+            if (root.markdownProjection && root.markdownProjection.userMentions
+                    && root.markdownProjection.userMentions.indexOf(username) !== -1)
                 ++root.mentionNameRevision
         }
     }

@@ -4,6 +4,7 @@
 
 #include <QPalette>
 #include <QSet>
+#include <QVector>
 #include <QRegularExpression>
 #include <QTextBlock>
 #include <QTextCharFormat>

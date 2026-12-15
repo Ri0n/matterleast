@@ -3793,7 +3793,7 @@ int MobileController::defaultEmojiGender() const
 
 QObject* MobileController::markdownMentionAccount() const
 {
-    return _account;
+    return _account.data();
 }
 
 QObject* MobileController::markdownEmojiRegistry() const

@@ -121,7 +121,7 @@ class MobileController final : public QObject
     Q_PROPERTY(quint64 emojiRevision READ emojiRevision NOTIFY emojisChanged)
     Q_PROPERTY(QObject* markdownEmojiRegistry READ markdownEmojiRegistry NOTIFY emojisChanged)
     Q_PROPERTY(quint64 mentionRevision READ mentionRevision NOTIFY mentionsChanged)
-    Q_PROPERTY(QObject* markdownMentionAccount READ markdownMentionAccount NOTIFY mentionsChanged)
+    Q_PROPERTY(QObject* markdownMentionAccount READ markdownMentionAccount NOTIFY accountChanged)
     Q_PROPERTY(QObject* attachmentService READ attachmentService NOTIFY accountChanged)
 public:
     explicit MobileController(AccountManager& manager);
