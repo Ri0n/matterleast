@@ -2,30 +2,24 @@
 #pragma once
 
 #include <QString>
+#include "AppearanceCatalog.h"
 
 namespace Mattermost::AppearanceScheme {
 
 inline bool isNamedScheme(const QString& scheme)
 {
-    return scheme == QLatin1String("nordic")
-        || scheme == QLatin1String("forest")
-        || scheme == QLatin1String("twilight")
-        || scheme == QLatin1String("lagoon")
-        || scheme == QLatin1String("sandstone")
-        || scheme == QLatin1String("lavender");
+    return scheme != QLatin1String("light") && scheme != QLatin1String("dark")
+        && AppearanceCatalog::current().contains(scheme);
 }
 
 inline bool isManualScheme(const QString& scheme)
 {
-    return scheme == QLatin1String("light") || scheme == QLatin1String("dark") || isNamedScheme(scheme);
+    return AppearanceCatalog::current().contains(scheme);
 }
 
 inline bool isDarkScheme(const QString& scheme)
 {
-    return scheme != QLatin1String("light")
-        && scheme != QLatin1String("lagoon")
-        && scheme != QLatin1String("sandstone")
-        && scheme != QLatin1String("lavender");
+    return AppearanceCatalog::current().dark(scheme);
 }
 
 // The requested mode stays unchanged when the OS appearance changes.
