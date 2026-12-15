@@ -90,6 +90,7 @@
 #include "ui/AccountTrayBadgeMonitor.h"
 #include "notifications/AccountNotifications.h"
 #include "notifications/NotificationManager.h"
+#include "notifications/DesktopSoundOutput.h"
 #include "navigation/NavigationUiController.h"
 #include "navigation/AppNavigationService.h"
 #include "ui/TeamSelectorLabel.h"
@@ -265,6 +266,12 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
             &notificationDelivery, &NotificationManager::closeIncomingCall);
     connect(&accountNotifications, &AccountNotifications::ringingChanged,
             &notificationDelivery, &NotificationManager::setRinging);
+    connect(&accountNotifications, &AccountNotifications::localSoundRequested,
+            this, [](SoundEvent event) { DesktopSoundOutput::instance().playEvent(event); });
+    connect(&accountNotifications, &AccountNotifications::missedCallRequested,
+            this, [](const QString&, const QString&, const NotificationTarget& target) {
+        if (target.soundAllowed) DesktopSoundOutput::instance().playEvent(SoundEvent::Missed);
+    });
     connect(&notificationDelivery, &NotificationManager::incomingCallAnswered,
             &accountNotifications, &AccountNotifications::answerIncomingCall);
 
