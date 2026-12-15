@@ -14,7 +14,14 @@ public:
     static constexpr int InitialObservationMs = 2 * WatchTimeoutMs;
 
     void arm(qint64 now) { *this = {}; _armedAt = now; }
-    void confirm() { _confirmed = true; }
+    void confirm(qint64 now)
+    {
+        // The timer begins on the server, not when the request is queued.
+        if (!_confirmed) {
+            _confirmed = true;
+            _armedAt = now;
+        }
+    }
 
     void idled(qint64 now)
     {
