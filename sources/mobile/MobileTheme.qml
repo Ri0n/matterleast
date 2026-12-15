@@ -13,7 +13,10 @@ QtObject {
     property bool bubbleAllowTrailing: true
     property string scheme: "default"
     readonly property bool dark: colors.dark
-    readonly property var colors: MobileAppearance.colors(scheme)
+    readonly property var colors: {
+        MobileAppearance.revision
+        return MobileAppearance.colors(scheme)
+    }
     readonly property color windowBackground: colors.windowBackground
     readonly property color surface: colors.surface
     readonly property color headerBackground: colors.headerBackground
