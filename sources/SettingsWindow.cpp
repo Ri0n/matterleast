@@ -28,7 +28,6 @@
 #include <QDialogButtonBox>
 #include <QFileInfo>
 #include <QGroupBox>
-#include <QGridLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLocale>
@@ -255,17 +254,10 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
             // Put the action next to the scheme selector without widening
             // every other field's common editor column.
             if (combo) {
-                auto* grid = qobject_cast<QGridLayout*>(combo->parentWidget()->layout());
-                if (grid && grid->indexOf(combo) >= 0) {
-                    int row = 0, column = 0, rowSpan = 0, columnSpan = 0;
-                    grid->getItemPosition(grid->indexOf(combo), &row, &column, &rowSpan, &columnSpan);
-                    grid->removeWidget(combo);
-                    auto* cell = new QWidget(page);
-                    auto* horizontal = new QHBoxLayout(cell);
-                    horizontal->setContentsMargins(0, 0, 0, 0);
-                    horizontal->addWidget(combo, 1);
-                    horizontal->addWidget(edit);
-                    grid->addWidget(cell, row, column, rowSpan, columnSpan);
+                auto* line = qobject_cast<QHBoxLayout*>(combo->parentWidget()->layout());
+                if (line && line->indexOf(combo) >= 0) {
+                    line->insertWidget(line->indexOf(combo) + 1, edit);
+                    line->setSpacing(6);
                 } else {
                     layout->insertWidget(0, edit, 0, Qt::AlignRight);
                 }
