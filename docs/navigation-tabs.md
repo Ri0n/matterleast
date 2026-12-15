@@ -328,6 +328,15 @@ manual splitter geometry; manual dragging remains unrestricted. The old
 fixed 300px threshold and saved inner-splitter widths are no longer used.
 Detached and tabbed threads keep their existing presentation behavior.
 
+`Sidebar → Thread sidebar → Resize window when opening and closing threads`
+(`navigation/threadSidebarResizeWindow`, enabled by default) controls only
+automatic main-window geometry changes. When disabled, opening and closing a
+dock do not request a window move or resize; the same comfortable-width split
+uses the current available space, falling back to equal panes subject to widget
+minima. The option is read at each open/close transition, requires no restart
+and does not immediately resize an already open window. Manual splitter sizing,
+tabbed and detached threads, and contextual thread selection remain independent.
+
 - The explicit Open thread affordance (including the reply summary) toggles only an already visible matching dock, with account/channel/root identity checked. Other semantic navigation (permalinks, history, queues, double click, and explicit tab opening) keeps its existing activation semantics. Closing reuses normal dock retirement and records the remaining central page; the existing contextual navigation test exercises repeat, reopen and switch (#507).
 
 - Header copy-link actions (including the desktop title context menu) distinguish the semantic channel from a thread root. Both frontends use the existing universal post redirect permalink for a thread, without requiring the root to be cached or a team slug to be available. Sidebar channel actions continue to copy channel links.
