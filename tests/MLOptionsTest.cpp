@@ -115,7 +115,7 @@ private slots:
         const auto oldCatalog = options->value<QString>(APPEARANCE_CUSTOM_SCHEMES);
         const auto oldScheme = options->value<QString>(APPEARANCE_SYSTEM_DARK_SCHEME, QStringLiteral("default"));
         options->setValue(APPEARANCE_CUSTOM_SCHEMES, QString());
-        options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, QStringLiteral("default"));
+        options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, QStringLiteral(""));
         ApplicationSettingsFeatures features;
         features.desktop = true;
         QObject owner;
@@ -126,7 +126,7 @@ private slots:
         QCOMPARE(options->value<QString>(APPEARANCE_SYSTEM_DARK_SCHEME), id);
         QVERIFY(AppearanceCatalog::current().contains(id));
         QVERIFY(form->discard());
-        QCOMPARE(options->value<QString>(APPEARANCE_SYSTEM_DARK_SCHEME), QStringLiteral("default"));
+        QVERIFY(options->value<QString>(APPEARANCE_SYSTEM_DARK_SCHEME).isEmpty());
         QVERIFY(!AppearanceCatalog::current().contains(id));
         QVERIFY(!form->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, id));
         options->setValue(APPEARANCE_CUSTOM_SCHEMES, oldCatalog);
