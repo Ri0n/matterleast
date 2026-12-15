@@ -57,6 +57,8 @@ public:
 
 signals:
     void callOpened();
+    void outgoingCallDeclined(const QString& accountId, const QString& channelId,
+                              const QString& callId, const QString& postId);
     void snapshotChanged(const MatterLeast::PluginApi::CallsSnapshot& snapshot);
     void devicesChanged(const QList<CallsMediaDevice>& devices,
                         const QString& microphone, const QString& camera);
@@ -111,6 +113,9 @@ private:
     QString originalConnectionId_;
     QString previousConnectionId_;
     QString callPostId_;
+    QString creationCandidate_;
+    QString locallyCreatedCallId_;
+    bool declineSoundEmitted_ = false;
     bool terminalPostRequestPending_ = false;
     bool declined_ = false;
     bool retryPending_ = false;
