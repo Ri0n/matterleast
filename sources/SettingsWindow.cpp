@@ -323,6 +323,7 @@ void SettingsWindow::addSettingsPage(QWidget* page, const QString& title)
 
 SettingsWindow::~SettingsWindow()
 {
+    DesktopSoundOutput::instance().stopPreview();
     delete ui;
 }
 
