@@ -157,6 +157,8 @@ private slots:
                 loader->disableAndUnload();
             }
         } cleanup{provider, &loader};
+        QSignalSpy declinedSignal(loader.instance(), SIGNAL(outgoingCallDeclined(QString,QString,QString,QString)));
+        QVERIFY(declinedSignal.isValid());
         auto* menu = qobject_cast<MatterLeast::PluginApi::ConversationMenuInterface*>(
             loader.instance());
         QVERIFY(menu);
@@ -218,6 +220,11 @@ private slots:
              {QStringLiteral("post_id"), QStringLiteral("test-call-post")},
              {QStringLiteral("owner_id"), QStringLiteral("user-A")},
              {QStringLiteral("channelID"), QStringLiteral("channel-A")}}, {});
+        provider->onServerEvent(QStringLiteral("account-A"),
+            QStringLiteral("custom_com.mattermost.calls_user_joined"),
+            {{QStringLiteral("user_id"), QStringLiteral("user-A")},
+             {QStringLiteral("session_id"), QStringLiteral("conn-A")}},
+            {{QStringLiteral("channel_id"), QStringLiteral("channel-A")}});
         const QJsonObject callState {
             {QStringLiteral("id"), QStringLiteral("call-abc")},
             {QStringLiteral("sessions"), QJsonArray {
@@ -403,6 +410,11 @@ private slots:
              {QStringLiteral("data"), QStringLiteral("Synthetic transport failure")}}, {});
         QTRY_COMPARE(provider->snapshot().errorMessage, QStringLiteral("Call declined"));
         QCOMPARE(calls.terminalRequests, 1);
+        QCOMPARE(declinedSignal.count(), 1);
+        QCOMPARE(declinedSignal.at(0).at(2).toString(), QStringLiteral("call-abc"));
+        provider->onServerEvent(QStringLiteral("account-A"), QStringLiteral("post_edited"),
+            terminalEvent(QStringLiteral("test-call-post"), QStringLiteral("declined")), broadcast);
+        QCOMPARE(declinedSignal.count(), 1);
         QCOMPARE(provider->snapshot().state, MatterLeast::PluginApi::CallsState::Failed);
         QCOMPARE(provider->snapshot().errorMessage, QStringLiteral("Call declined"));
         QVERIFY(provider->snapshot().participants.isEmpty());
