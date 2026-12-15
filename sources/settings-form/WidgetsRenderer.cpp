@@ -4,6 +4,8 @@
 #include "SettingsForm.h"
 
 #include <QCheckBox>
+#include <QRadioButton>
+#include <QButtonGroup>
 #include <QFontComboBox>
 #include <QFontDatabase>
 #include <QFontInfo>
@@ -47,7 +49,7 @@ public:
     using QWidget::QWidget;
 
     QVector<QGridLayout*> grids;
-    QVector<QLabel*> titles;
+    QVector<QWidget*> titles;
     QVector<QSpinBox*> integers;
     QVector<QWidget*> wideEditors;
     struct FontRow {
@@ -178,6 +180,8 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             index = 0;
         }
         QWidget* control = nullptr;
+        QCheckBox* choiceCheck = nullptr;
+        const auto presentation = descriptor.value("presentation").toString();
         if (type == QLatin1String("boolean")) {
             auto* edit = new QCheckBox(title, panel);
             const auto sync = [&form, key, edit] {
@@ -208,30 +212,88 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             });
             sync();
             control = edit;
+        } else if (type == QLatin1String("choice") && presentation == QLatin1String("radio")) {
+            auto* cell = new QWidget(panel);
+            auto* line = new QHBoxLayout(cell);
+            line->setContentsMargins(0, 0, 0, 0);
+            auto* buttons = new QButtonGroup(cell);
+            buttons->setExclusive(true);
+            for (const auto& choice : form.choices(key)) {
+                const auto item = choice.toMap();
+                const auto value = item.value("value");
+                auto* radio = new QRadioButton(item.value("title").toString(), cell);
+                radio->setProperty("choiceValue", value);
+                buttons->addButton(radio);
+                line->addWidget(radio);
+                QObject::connect(radio, &QRadioButton::clicked, radio, [&form, key, value, radio] {
+                    if (!form.setValue(key, value))
+                        radio->setChecked(form.values().value(key) == value);
+                });
+            }
+            const auto sync = [&form, key, buttons] {
+                for (auto* button : buttons->buttons()) {
+                    const QSignalBlocker blocker(button);
+                    button->setChecked(button->property("choiceValue") == form.values().value(key));
+                }
+            };
+            QObject::connect(&form, &Form::valuesChanged, cell, sync);
+            sync();
+            line->addStretch(1);
+            control = cell;
         } else if (type == QLatin1String("choice")) {
             auto* edit = new QComboBox(panel);
+            const bool optional = presentation == QLatin1String("optionalChoice");
+            if (optional)
+                choiceCheck = new QCheckBox(title, panel);
+            auto* check = choiceCheck;
             edit->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
             edit->setMinimumContentsLength(12);
-            const auto populate = [&form, key, edit] {
+            const auto populate = [&form, key, edit, optional] {
                 const QSignalBlocker blocker(edit);
+                const auto previous = edit->currentData();
                 edit->clear();
                 for (const auto& choice : form.choices(key)) {
                     const auto item = choice.toMap();
+                    if (optional && item.value("value").toString().isEmpty())
+                        continue;
                     edit->addItem(item.value("title").toString(), item.value("value"));
                 }
-                edit->setCurrentIndex(edit->findData(form.values().value(key)));
+                int selected = edit->findData(form.values().value(key));
+                if (optional && selected < 0)
+                    selected = qMax(0, edit->findData(previous));
+                edit->setCurrentIndex(selected);
             };
             populate();
             QObject::connect(&form, &Form::fieldsChanged, edit, populate);
-            const auto sync = [&form, key, edit] {
+            const auto sync = [&form, key, edit, check] {
                 const QSignalBlocker blocker(edit);
-                edit->setCurrentIndex(edit->findData(form.values().value(key)));
+                const auto value = form.values().value(key);
+                if (check) {
+                    const QSignalBlocker checkBlock(check);
+                    check->setChecked(!value.toString().isEmpty());
+                    edit->setEnabled(form.enabled(key) && check->isChecked());
+                    // While unchecked keep the last local choice, but do not
+                    // persist it. Rechecking can restore it in this session.
+                    if (check->isChecked())
+                        edit->setCurrentIndex(edit->findData(value));
+                } else {
+                    edit->setCurrentIndex(edit->findData(value));
+                }
                 edit->setToolTip(edit->currentText());
             };
             QObject::connect(&form, &Form::valuesChanged, edit, sync);
-            QObject::connect(edit, qOverload<int>(&QComboBox::currentIndexChanged), edit, [&form, key, edit, sync](int) {
-                if (!form.setValue(key, edit->currentData())) sync();
-            });
+            QObject::connect(edit, qOverload<int>(&QComboBox::currentIndexChanged), edit,
+                [&form, key, edit, check, sync](int) {
+                    if (check && !check->isChecked()) return;
+                    if (!form.setValue(key, edit->currentData())) sync();
+                });
+            if (check) {
+                check->setObjectName(descriptor.value("objectName", key).toString() + QStringLiteral("Override"));
+                QObject::connect(check, &QCheckBox::toggled, edit, [&form, key, edit, sync](bool checked) {
+                    if (!form.setValue(key, checked ? edit->currentData() : QVariant(QStringLiteral(""))))
+                        sync();
+                });
+            }
             sync();
             control = edit;
         } else if (type == QLatin1String("font") || type == QLatin1String("fontFamily")) {
@@ -354,7 +416,7 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             && !(type == QLatin1String("string") && descriptor.contains("browse")))
             control->setObjectName(descriptor.value("objectName", key).toString());
         const bool boolean = type == QLatin1String("boolean");
-        QLabel* label = boolean ? nullptr : plainLabel(title, panel);
+        QLabel* label = boolean || choiceCheck ? nullptr : plainLabel(title, panel);
         if (label) {
             label->setBuddy(control);
             panel->titles.append(label);
@@ -395,9 +457,14 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
         }
         if (label)
             rows->addWidget(label, index, 0, Qt::AlignVCenter);
+        if (choiceCheck) {
+            panel->titles.append(choiceCheck);
+            rows->addWidget(choiceCheck, index, 0, Qt::AlignVCenter);
+        }
         // A trailing stretch absorbs surplus width, not the editors. All
         // wide fields share the page's cap; standalone numbers stay compact.
-        const bool wide = type == QLatin1String("string") || type == QLatin1String("choice")
+        const bool wide = type == QLatin1String("string")
+            || (type == QLatin1String("choice") && presentation != QLatin1String("radio"))
             || type == QLatin1String("font") || type == QLatin1String("fontFamily");
         if (wide) {
             // Ignore content-derived horizontal hints; the real layout
@@ -413,11 +480,14 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             controlCell = cell;
         }
         rows->addWidget(controlCell, index++, boolean ? 0 : 1, 1, boolean ? 2 : 1,
-                        wide ? Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter);
+                        wide || presentation == QLatin1String("radio")
+                            ? Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter);
         const bool hideWhenDisabled = descriptor.value("hideWhenDisabled").toBool();
-        const auto syncEnabled = [&form, key, control, controlCell, label, help, hideWhenDisabled] {
+        const auto syncEnabled = [&form, key, control, controlCell, label, help, choiceCheck, hideWhenDisabled] {
             const bool enabled = form.enabled(key);
-            control->setEnabled(enabled);
+            control->setEnabled(enabled && (!choiceCheck || choiceCheck->isChecked()));
+            if (choiceCheck)
+                choiceCheck->setEnabled(enabled);
             // Keep contextual help available even when its field is disabled.
             if (label)
                 label->setEnabled(enabled || help);
