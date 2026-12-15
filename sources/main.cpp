@@ -89,6 +89,7 @@
 #include "ui/ServersSidebarPage.h"
 #include "ui/AccountTrayBadgeMonitor.h"
 #include "notifications/AccountNotifications.h"
+#include "graphics/NotificationMentionDetector.h"
 #include "notifications/NotificationManager.h"
 #include "navigation/NavigationUiController.h"
 #include "navigation/AppNavigationService.h"
@@ -251,6 +252,7 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
     connect(servers, &QMenu::aboutToShow, this,
             [this, servers] { populateAccountMenu(*servers); });
 
+    accountNotifications.setPersonalMentionDetector(containsPersonalMention);
     auto& notificationDelivery = NotificationManager::instance(*trayIcon);
     connect(&accountNotifications, &AccountNotifications::notificationRequested,
             this, [this, &notificationDelivery](const QString& title, const QString& body,

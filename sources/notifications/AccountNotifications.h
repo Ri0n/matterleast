@@ -28,6 +28,10 @@ public:
                                   Visibility visible = {}, QObject* parent = nullptr);
     ~AccountNotifications() override;
 
+    // Optional shared Markdown recognition supplied by GUI frontends. The
+    // server's mention metadata still decides notification admission.
+    using PersonalMentionDetector = std::function<bool(const QString&, const QString&)>;
+    void setPersonalMentionDetector(PersonalMentionDetector detector);
     void watch(Account& owner);
     void unwatch(const Backend* source);
     void answerIncomingCall(const NotificationTarget& target, bool accept);
@@ -48,6 +52,7 @@ private:
     void stopRinging(Backend* source, const QString& callId, quint64 generation = 0);
     PluginManager& plugins_;
     Visibility visible_;
+    PersonalMentionDetector personalMention_;
     struct Subscription {
         QPointer<Account> owner;
         QPointer<Backend> source;

@@ -41,6 +41,7 @@
 #include "options/ApplicationSettings.h"
 #include "settings-form/FontCodec.h"
 #include "notifications/AccountNotifications.h"
+#include "graphics/NotificationMentionDetector.h"
 #include "crypto/CryptoInitializer.h"
 #include "diagnostics/LoggingConfiguration.h"
 #include "build-config.h"
@@ -344,6 +345,7 @@ int main(int argc, char** argv)
         [&controller](Mattermost::Backend& session, const QString& channel, const QString& root) {
             return controller.notificationDestinationVisible(session, channel, root);
         });
+    notifications.setPersonalMentionDetector(Mattermost::containsPersonalMention);
 #ifdef Q_OS_ANDROID
 #ifdef MATTERLEAST_ANDROID_FCM
     // Adopt a verified cold Telecom handle before MobileCalls presents

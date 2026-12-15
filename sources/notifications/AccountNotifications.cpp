@@ -8,6 +8,7 @@
 #include "DesktopPostFreshnessPolicy.h"
 #include "Settings.h"
 #include "backend/Backend.h"
+#include "backend/KTalkService.h"
 #include "backend/Account.h"
 #include "backend/FollowingModel.h"
 #include "backend/ConversationsManager.h"
@@ -52,6 +53,11 @@ AccountNotifications::~AccountNotifications()
     // Disconnect callbacks before the monitor's own members disappear.
     for (const auto& subscription : subscriptions_)
         delete subscription.context;
+}
+
+void AccountNotifications::setPersonalMentionDetector(PersonalMentionDetector detector)
+{
+    personalMention_ = std::move(detector);
 }
 
 void AccountNotifications::watch(Account& owner)
@@ -241,8 +247,14 @@ void AccountNotifications::notify(Account& owner, Backend& source, BackendChanne
         title = post.getDisplayAuthorName() + " posted in '" + channel.display_name + "'";
     }
 
-    emit notificationRequested(title, post.message,
-                               {channel.id, post.id, post.root_id, {}, &source}, true);
+    const bool ktalk = KTalkService::supports(post);
+    const bool personal = !ktalk && post.currentUserMentioned && loginUser
+        && personalMention_ && personalMention_(post.message, loginUser->username);
+    NotificationTarget target{channel.id, post.id, post.root_id, {}, &source};
+    target.soundEvent = postSoundEvent(ktalk, post.currentUserMentioned, personal,
+                                       sidebar.isChannelFavorite(channel));
+    target.soundAllowed = !loginUser || loginUser->status != QLatin1String("dnd");
+    emit notificationRequested(title, post.message, target, true);
 }
 
 
