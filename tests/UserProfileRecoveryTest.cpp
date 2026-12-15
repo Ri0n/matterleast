@@ -759,10 +759,13 @@ private slots:
         auto* browser = content->findChild<QTextBrowser*>(
             QStringLiteral("messageRichText"));
         QVERIFY(browser);
-        for (const QString& username : {QStringLiteral("retried.author"),
-                                        QStringLiteral("second.user")}) {
-            QTextCursor mention = browser->document()->find(
-                QLatin1Char('@') + username);
+        const QList<QPair<QString, QString>> mentions{
+            {QStringLiteral("retried.author"), QStringLiteral("@Resolved Author")},
+            {QStringLiteral("second.user"), QStringLiteral("@second.user")}
+        };
+        for (const auto& entry : mentions) {
+            const QString& username = entry.first;
+            QTextCursor mention = browser->document()->find(entry.second);
             QVERIFY(!mention.isNull());
             mention.setPosition(mention.selectionStart() + 2);
             QVERIFY(mention.charFormat().isAnchor());
@@ -773,7 +776,7 @@ private slots:
         // The sender is already in Storage, so clicking its name must open a
         // profile immediately without waiting for another server lookup.
         QTextCursor senderMention = browser->document()->find(
-            QStringLiteral("@retried.author"));
+            QStringLiteral("@Resolved Author"));
         QVERIFY(!senderMention.isNull());
         const int begin = senderMention.selectionStart();
         const auto mentionPoint = [browser, begin] {
