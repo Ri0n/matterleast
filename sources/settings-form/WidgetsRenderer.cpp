@@ -18,6 +18,7 @@
 #include <QEvent>
 #include <QStyle>
 #include <QVector>
+#include <QSet>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QPushButton>
@@ -41,9 +42,9 @@ QLabel* plainLabel(const QString& text, QWidget* parent)
     return label;
 }
 
-// Native group boxes need separate layouts, but their editor columns belong
-// to the page, not to the individual group. Recompute natural widths when
-// Qt invalidates the layout (including live font and style changes).
+// Ordinary groups share editor columns; font-only groups use their own
+// natural label widths and stretch. Recompute widths on layout, font and
+// style changes.
 class SettingsPage final : public QWidget {
 public:
     using QWidget::QWidget;
@@ -52,13 +53,7 @@ public:
     QVector<QWidget*> titles;
     QVector<QSpinBox*> integers;
     QVector<QWidget*> wideEditors;
-    struct FontRow {
-        QSpinBox* size;
-        QSlider* slider;
-        QHBoxLayout* layout;
-        QSpacerItem* suffix;
-    };
-    QVector<FontRow> fontRows;
+    QVector<QSpinBox*> fontSizes;
 
     void alignColumns()
     {
@@ -96,31 +91,12 @@ public:
 
         const int digit = qMax(1, fontMetrics().horizontalAdvance(QLatin1Char('0')));
         const int editorWidth = 48 * digit;
-        const int available = qMin(editorWidth,
-            qMax(0, contentsRect().width() - left - right - titleWidth - gap));
         int sizeWidth = 0;
-        for (const auto& row : fontRows) {
-            if (row.size)
-                sizeWidth = qMax(sizeWidth, row.size->sizeHint().width());
-        }
-        for (const auto& row : fontRows) {
-            // Prefer a long slider, but reserve room for the font name.
-            // No slider or spacer may establish a minimum page width.
-            const int innerGap = qMax(0, row.layout->spacing());
-            const int sliderWidth = qMin(18 * digit,
-                qMax(0, (available - sizeWidth - 2 * innerGap) / 2));
-            if (row.size) {
-                if (row.size->minimumWidth() != sizeWidth || row.size->maximumWidth() != sizeWidth)
-                    row.size->setFixedWidth(sizeWidth);
-                if (row.slider->maximumWidth() != sliderWidth)
-                    row.slider->setMaximumWidth(sliderWidth);
-            } else if (row.suffix) {
-                const int width = sizeWidth ? sizeWidth + sliderWidth + 2 * innerGap : 0;
-                if (row.suffix->sizeHint().width() != width) {
-                    row.suffix->changeSize(width, 0, QSizePolicy::Maximum, QSizePolicy::Minimum);
-                    row.layout->invalidate();
-                }
-            }
+        for (auto* size : fontSizes)
+            sizeWidth = qMax(sizeWidth, size->sizeHint().width());
+        for (auto* size : fontSizes) {
+            if (size->minimumWidth() != sizeWidth || size->maximumWidth() != sizeWidth)
+                size->setFixedWidth(sizeWidth);
         }
 
         // The common editor width is a cap, never a minimum.
@@ -154,6 +130,15 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             && entry.toMap().value("page").toString() == page)
             fields.append(entry);
     }
+    // A font-only section has its own label column and uses all available
+    // editor space. Long labels in unrelated groups must not squeeze fonts.
+    QSet<QString> nonFontGroups;
+    for (const auto& entry : fields) {
+        const auto field = entry.toMap();
+        const auto type = field.value("type").toString();
+        if (type != QLatin1String("font") && type != QLatin1String("fontFamily"))
+            nonFontGroups.insert(field.value("group").toString());
+    }
     QGridLayout* rows = nullptr;
     QString group;
     int index = 0;
@@ -163,6 +148,7 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
         const auto title = descriptor.value("title").toString();
         const auto type = descriptor.value("type").toString();
         const auto section = descriptor.value("group").toString();
+        const bool localColumns = !nonFontGroups.contains(section);
         if (!rows || section != group) {
             group = section;
             // Do not frame a whole page containing only one option.
@@ -176,7 +162,8 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
                 rows->setContentsMargins(0, 0, 0, 0);
             rows->setColumnStretch(1, 1);
             sections->addWidget(container);
-            panel->grids.append(rows);
+            if (!localColumns)
+                panel->grids.append(rows);
             index = 0;
         }
         QWidget* control = nullptr;
@@ -312,7 +299,7 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             family->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
             if (descriptor.value("monospaced").toBool())
                 family->setFontFilters(QFontComboBox::MonospacedFonts);
-            fontLayout->addWidget(family, 1);
+            fontLayout->addWidget(family, 2);
             const auto readFont = [&form, key, familyOnly, panel] {
                 const auto stored = form.values().value(key).toString();
                 QFont result = familyOnly ? QFontDatabase::systemFont(QFontDatabase::FixedFont) : panel->font();
@@ -338,13 +325,8 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
                 fontLayout->addWidget(size);
                 slider->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
                 fontLayout->addWidget(slider, 1);
+                panel->fontSizes.append(size);
             }
-            QSpacerItem* suffix = nullptr;
-            if (familyOnly) {
-                suffix = new QSpacerItem(0, 0, QSizePolicy::Maximum, QSizePolicy::Minimum);
-                fontLayout->addItem(suffix);
-            }
-            panel->fontRows.append({size, slider, fontLayout, suffix});
             const auto sync = [family, size, slider, readFont] {
                 const auto font = readFont();
                 const QSignalBlocker familyBlock(family);
@@ -422,7 +404,8 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
         QLabel* label = boolean || choiceCheck ? nullptr : plainLabel(title, panel);
         if (label) {
             label->setBuddy(control);
-            panel->titles.append(label);
+            if (!localColumns)
+                panel->titles.append(label);
         }
 
         QWidget* controlCell = control;
@@ -466,9 +449,11 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
         }
         // A trailing stretch absorbs surplus width, not the editors. All
         // wide fields share the page's cap; standalone numbers stay compact.
+        const bool fontEditor = type == QLatin1String("font") || type == QLatin1String("fontFamily");
         const bool wide = type == QLatin1String("string")
-            || (type == QLatin1String("choice") && presentation != QLatin1String("radio"))
-            || type == QLatin1String("font") || type == QLatin1String("fontFamily");
+            || (type == QLatin1String("choice") && presentation != QLatin1String("radio"));
+        if (fontEditor)
+            controlCell->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         if (wide) {
             // Ignore content-derived horizontal hints; the real layout
             // budget and common cap determine the width of every editor.
@@ -483,7 +468,7 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             controlCell = cell;
         }
         rows->addWidget(controlCell, index++, boolean ? 0 : 1, 1, boolean ? 2 : 1,
-                        wide || presentation == QLatin1String("radio")
+                        wide || fontEditor || presentation == QLatin1String("radio")
                             ? Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter);
         const bool hideWhenDisabled = descriptor.value("hideWhenDisabled").toBool();
         const auto syncEnabled = [&form, key, control, controlCell, label, help, choiceCheck, hideWhenDisabled] {
