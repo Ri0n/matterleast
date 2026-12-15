@@ -9,9 +9,10 @@
 
 namespace Mattermost {
 
-QStringList AppearanceCatalog::builtinIds()
+const QStringList& AppearanceCatalog::builtinIds()
 {
-    return {"light", "dark", "nordic", "forest", "twilight", "lagoon", "sandstone", "lavender"};
+    static const QStringList values{"light", "dark", "nordic", "forest", "twilight", "lagoon", "sandstone", "lavender"};
+    return values;
 }
 
 QString AppearanceCatalog::builtinName(const QString& id)
@@ -34,15 +35,17 @@ bool AppearanceCatalog::builtinDark(const QString& id)
         && id != QLatin1String("sandstone") && id != QLatin1String("lavender");
 }
 
-QStringList AppearanceCatalog::interfaceRoles()
+const QStringList& AppearanceCatalog::interfaceRoles()
 {
-    return {"window", "surface", "header", "headerText", "text", "muted", "placeholder",
+    static const QStringList values{"window", "surface", "header", "headerText", "text", "muted", "placeholder",
             "link", "accent", "accentText", "divider", "avatar"};
+    return values;
 }
 
-QStringList AppearanceCatalog::chatRoles()
+const QStringList& AppearanceCatalog::chatRoles()
 {
-    return {"background", "incoming", "outgoing"};
+    static const QStringList values{"background", "incoming", "outgoing"};
+    return values;
 }
 
 bool AppearanceCatalog::validEntry(const QJsonObject& entry)
