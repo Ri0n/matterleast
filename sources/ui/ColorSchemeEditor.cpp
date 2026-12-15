@@ -7,6 +7,9 @@
 #include "Settings.h"
 
 #include <QCheckBox>
+#include <QCoreApplication>
+#include <QPixmap>
+#include <QBrush>
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDialog>
@@ -37,7 +40,7 @@
 namespace Mattermost {
 namespace {
 
-QString tr(const char* text)
+QString editorTr(const char* text)
 {
     return QCoreApplication::translate("ColorSchemeEditor", text);
 }
@@ -60,7 +63,7 @@ public:
         auto* layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(0);
-        header_ = label(tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Development")), this);
+        header_ = label(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Development")), this);
         header_->setMargin(8);
         header_->setAutoFillBackground(true);
         layout->addWidget(header_);
@@ -74,7 +77,7 @@ public:
         sidebar_->setSelectionMode(QAbstractItemView::SingleSelection);
         sidebar_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         sidebar_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
-        sidebar_->addItem(tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Channels")));
+        sidebar_->addItem(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Channels")));
         sidebar_->addItem(QStringLiteral("# general"));
         sidebar_->addItem(QStringLiteral("# development"));
         sidebar_->addItem(QStringLiteral("# off-topic"));
@@ -86,9 +89,9 @@ public:
         messages->setContentsMargins(6, 8, 6, 6);
         messages->setSpacing(6);
         columns->addWidget(chat_, 3);
-        incoming_ = bubble(messages, tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Incoming message")), Qt::AlignLeft);
-        outgoing_ = bubble(messages, tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Outgoing message")), Qt::AlignRight);
-        link_ = label(tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Example link")), chat_);
+        incoming_ = bubble(messages, editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Incoming message")), Qt::AlignLeft);
+        outgoing_ = bubble(messages, editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Outgoing message")), Qt::AlignRight);
+        link_ = label(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Example link")), chat_);
         link_->setForegroundRole(QPalette::Link);
         auto font = link_->font();
         font.setUnderline(true);
@@ -97,7 +100,7 @@ public:
         messages->addStretch(1);
         composer_ = new QLineEdit(chat_);
         composer_->setReadOnly(true);
-        composer_->setPlaceholderText(tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Write a message…")));
+        composer_->setPlaceholderText(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Write a message…")));
         messages->addWidget(composer_);
         setMinimumWidth(260);
     }
@@ -165,7 +168,7 @@ public:
     SchemeEditor(const AppearanceCatalog& catalog, const QString& selected, QWidget* parent)
         : QDialog(parent), catalog_(catalog)
     {
-        setWindowTitle(tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Color scheme editor")));
+        setWindowTitle(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Color scheme editor")));
         auto* layout = new QVBoxLayout(this);
         auto* toolbar = new QHBoxLayout;
         layout->addLayout(toolbar);
@@ -181,17 +184,17 @@ public:
             toolbar->addWidget(button);
             return button;
         };
-        action(tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Save as…")), [this] { saveAs(); });
-        reset_ = action(tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Reset")), [this] {
+        action(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Save as…")), [this] { saveAs(); });
+        reset_ = action(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Reset")), [this] {
             catalog_.remove(id_);
             refresh(id_);
         });
-        remove_ = action(tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Delete")), [this] {
+        remove_ = action(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Delete")), [this] {
             catalog_.remove(id_);
             refresh(QStringLiteral("dark"));
         });
-        action(tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Import…")), [this] { importScheme(); });
-        action(tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Export…")), [this] { exportScheme(); });
+        action(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Import…")), [this] { importScheme(); });
+        action(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Export…")), [this] { exportScheme(); });
 
         auto* columns = new QHBoxLayout;
         layout->addLayout(columns, 1);
@@ -208,24 +211,24 @@ public:
         columns->addWidget(scroll, 1);
 
         const std::array<QString, 15> names{
-            tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Window")),
-            tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Surface")),
-            tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Header")),
-            tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Header text")),
-            tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Text")),
-            tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Muted text")),
-            tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Placeholder")),
-            tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Link")),
-            tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Accent")),
-            tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Accent text")),
-            tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Divider")),
-            tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Avatar")),
-            tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Chat background")),
-            tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Incoming")),
-            tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Outgoing"))
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Window")),
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Surface")),
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Header")),
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Header text")),
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Text")),
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Muted text")),
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Placeholder")),
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Link")),
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Accent")),
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Accent text")),
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Divider")),
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Avatar")),
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Chat background")),
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Incoming")),
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Outgoing"))
         };
-        grid->addWidget(label(tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Interface")), controls), 0, 0, 1, 4);
-        grid->addWidget(label(tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Chat")), controls), 7, 0, 1, 4);
+        grid->addWidget(label(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Interface")), controls), 0, 0, 1, 4);
+        grid->addWidget(label(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Chat")), controls), 7, 0, 1, 4);
         for (size_t i = 0; i < names.size(); ++i) {
             const int row = int(i / 2) + (i < 12 ? 1 : 2);
             const int col = int(i % 2) * 2;
@@ -259,9 +262,9 @@ public:
         opacity_ = new QSpinBox(controls);
         opacity_->setRange(0, 100);
         opacity_->setSuffix(QStringLiteral("%"));
-        grid->addWidget(label(tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Pattern")), controls), 9, 2);
+        grid->addWidget(label(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Pattern")), controls), 9, 2);
         grid->addWidget(opacity_, 9, 3);
-        dark_ = new QCheckBox(tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Dark scheme")), controls);
+        dark_ = new QCheckBox(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Dark scheme")), controls);
         grid->addWidget(dark_, 10, 0, 1, 4);
         grid->setRowStretch(11, 1);
         connect(opacity_, qOverload<int>(&QSpinBox::valueChanged), this, [this](int value) {
@@ -270,7 +273,7 @@ public:
             updatePreview();
         });
         connect(dark_, &QCheckBox::toggled, this, [this] { store(); });
-        auto* previewGroup = new QGroupBox(tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Preview")), this);
+        auto* previewGroup = new QGroupBox(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Preview")), this);
         auto* previewLayout = new QVBoxLayout(previewGroup);
         preview_ = new SchemePreview(previewGroup);
         previewLayout->addWidget(preview_);
@@ -305,6 +308,7 @@ private:
             return;
         id_ = id;
         const auto entry = catalog_.entry(id);
+        loadedEntry_ = entry;
         palette_ = entry.isEmpty() ? AppearancePalette::builtinForScheme(id) : AppearancePalette::fromEntry(entry);
         const QSignalBlocker opacityBlock(opacity_), darkBlock(dark_);
         opacity_->setValue(qRound(palette_.chat.patternOpacity * 100));
@@ -341,27 +345,37 @@ private:
     {
         bool ok = false;
         const auto name = QInputDialog::getText(this, windowTitle(),
-            tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Scheme name")),
-            QLineEdit::Normal, catalog_.name(id_), &ok).trimmed();
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Scheme name")),
+            QLineEdit::Normal,
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "%1 copy")).arg(catalog_.name(id_)), &ok).trimmed();
         if (!ok || name.isEmpty()) return;
-        addNew(palette_.toEntry(name, dark_->isChecked()));
+        const auto entry = palette_.toEntry(name, dark_->isChecked());
+        // Save As copies the draft rather than also overriding its source.
+        const auto previous = catalog_;
+        if (loadedEntry_.isEmpty())
+            catalog_.remove(id_);
+        else
+            catalog_.setEntry(id_, loadedEntry_);
+        if (!addNew(entry))
+            catalog_ = previous;
     }
 
-    void addNew(const QJsonObject& entry)
+    bool addNew(const QJsonObject& entry)
     {
         const auto id = QStringLiteral("custom-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
         if (!catalog_.setEntry(id, entry)) {
             QMessageBox::warning(this, windowTitle(),
-                tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Invalid scheme or scheme limit reached.")));
-            return;
+                editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Invalid scheme or scheme limit reached.")));
+            return false;
         }
         refresh(id);
+        return true;
     }
 
     void importScheme()
     {
         const auto path = QFileDialog::getOpenFileName(this, windowTitle(), {},
-            tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Color schemes (*.json)")));
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Color schemes (*.json)")));
         if (path.isEmpty()) return;
         QFile file(path);
         QJsonObject root;
@@ -370,7 +384,7 @@ private:
         const auto entry = root.value("scheme").toObject();
         if (root.value("version").toInt() != 1 || !AppearanceCatalog::validEntry(entry)) {
             QMessageBox::warning(this, windowTitle(),
-                tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Invalid color scheme file.")));
+                editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Invalid color scheme file.")));
             return;
         }
         addNew(entry);
@@ -379,19 +393,20 @@ private:
     void exportScheme()
     {
         const auto path = QFileDialog::getSaveFileName(this, windowTitle(), {},
-            tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Color schemes (*.json)")));
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Color schemes (*.json)")));
         if (path.isEmpty()) return;
         QSaveFile file(path);
         const auto bytes = QJsonDocument(QJsonObject{{"version", 1},
             {"scheme", palette_.toEntry(catalog_.name(id_), dark_->isChecked())}}).toJson();
         if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
             QMessageBox::warning(this, windowTitle(),
-                tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Could not export color scheme.")));
+                editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Could not export color scheme.")));
     }
 
     AppearanceCatalog catalog_;
     AppearancePalette palette_{};
     QString id_;
+    QJsonObject loadedEntry_;
     QComboBox* schemes_;
     QPushButton *reset_, *remove_;
     QSpinBox* opacity_;
@@ -415,7 +430,7 @@ void editColorSchemes(SettingsForm::Form& form, QWidget* parent)
     if (!form.updateChoices(applicationSchemeChoices(catalog, true),
             {{APPEARANCE_CUSTOM_SCHEMES, catalog.toJson()}})) {
         QMessageBox::warning(parent, editor.windowTitle(),
-            tr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Could not save color schemes.")));
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Could not save color schemes.")));
     }
 }
 
