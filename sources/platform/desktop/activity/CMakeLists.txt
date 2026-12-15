@@ -29,6 +29,36 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_definitions(matterleast-desktop-activity PRIVATE MATTERLEAST_HAVE_XSS)
     message(STATUS "MatterLeast presence: X11 desktop-wide idle monitoring enabled")
   else()
-    message(STATUS "MatterLeast presence: Qt input fallback (no XScreenSaver)")
+    message(STATUS "MatterLeast presence: no XScreenSaver")
+  endif()
+
+  # GNOME/Phosh publish the compositor's idle counter on the session bus.
+  if(TARGET Qt${QT_VERSION_MAJOR}::DBus)
+    target_link_libraries(matterleast-desktop-activity PRIVATE Qt${QT_VERSION_MAJOR}::DBus)
+    target_compile_definitions(matterleast-desktop-activity PRIVATE MATTERLEAST_HAVE_MUTTER_IDLE)
+  endif()
+
+  # The Wayland client library is independent of Qt's major version and
+  # private QPA API. Generate the small binding at build time, offline.
+  find_package(PkgConfig QUIET)
+  if(PkgConfig_FOUND)
+    pkg_check_modules(MATTERLEAST_WAYLAND_CLIENT QUIET IMPORTED_TARGET wayland-client)
+  endif()
+  find_program(MATTERLEAST_WAYLAND_SCANNER wayland-scanner)
+  if(TARGET PkgConfig::MATTERLEAST_WAYLAND_CLIENT AND MATTERLEAST_WAYLAND_SCANNER AND CMAKE_C_COMPILER)
+    set(idle_xml "${CMAKE_CURRENT_SOURCE_DIR}/ext-idle-notify-v1.xml")
+    set(idle_header "${CMAKE_CURRENT_BINARY_DIR}/ext-idle-notify-v1-client.h")
+    set(idle_code "${CMAKE_CURRENT_BINARY_DIR}/ext-idle-notify-v1-protocol.c")
+    add_custom_command(OUTPUT "${idle_header}" "${idle_code}"
+      COMMAND "${MATTERLEAST_WAYLAND_SCANNER}" client-header "${idle_xml}" "${idle_header}"
+      COMMAND "${MATTERLEAST_WAYLAND_SCANNER}" private-code "${idle_xml}" "${idle_code}"
+      DEPENDS "${idle_xml}" VERBATIM)
+    target_sources(matterleast-desktop-activity PRIVATE "${idle_header}" "${idle_code}")
+    target_include_directories(matterleast-desktop-activity PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_libraries(matterleast-desktop-activity PRIVATE PkgConfig::MATTERLEAST_WAYLAND_CLIENT)
+    target_compile_definitions(matterleast-desktop-activity PRIVATE MATTERLEAST_HAVE_WAYLAND_IDLE)
+    message(STATUS "MatterLeast presence: Wayland idle notifications enabled")
+  else()
+    message(STATUS "MatterLeast presence: no Wayland idle protocol binding (optional)")
   endif()
 endif()
