@@ -28,6 +28,7 @@
 #include <QDialogButtonBox>
 #include <QFileInfo>
 #include <QGroupBox>
+#include <QGridLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLocale>
@@ -48,6 +49,9 @@
 
 #include "options/ApplicationSettings.h"
 #include "ui/OverlayScrollBarManager.h"
+#include "ui/ColorSchemeEditor.h"
+#include "Settings.h"
+#include <QComboBox>
 #include "settings-form/WidgetsRenderer.h"
 #include "ui_SettingsWindow.h"
 
@@ -241,7 +245,37 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
         layout->setSpacing(8);
         if (id == QLatin1String("ai"))
             page->setObjectName(QStringLiteral("aiSettingsTab"));
-        layout->addWidget(SettingsForm::renderWidgets(*applicationSettings_, id, page), 1);
+        auto* fields = SettingsForm::renderWidgets(*applicationSettings_, id, page);
+        layout->addWidget(fields, 1);
+        if (id == QLatin1String("appearance")) {
+            auto* combo = fields->findChild<QComboBox*>(QStringLiteral("appearanceColorScheme"));
+            auto* edit = new QPushButton(tr("Edit schemes…"), page);
+            edit->setObjectName(QStringLiteral("editColorSchemes"));
+            edit->setAutoDefault(false);
+            // Put the action next to the scheme selector without widening
+            // every other field's common editor column.
+            if (combo) {
+                auto* grid = qobject_cast<QGridLayout*>(combo->parentWidget()->layout());
+                if (grid && grid->indexOf(combo) >= 0) {
+                    int row = 0, column = 0, rowSpan = 0, columnSpan = 0;
+                    grid->getItemPosition(grid->indexOf(combo), &row, &column, &rowSpan, &columnSpan);
+                    grid->removeWidget(combo);
+                    auto* cell = new QWidget(page);
+                    auto* horizontal = new QHBoxLayout(cell);
+                    horizontal->setContentsMargins(0, 0, 0, 0);
+                    horizontal->addWidget(combo, 1);
+                    horizontal->addWidget(edit);
+                    grid->addWidget(cell, row, column, rowSpan, columnSpan);
+                } else {
+                    layout->insertWidget(0, edit, 0, Qt::AlignRight);
+                }
+            } else {
+                layout->insertWidget(0, edit, 0, Qt::AlignRight);
+            }
+            connect(edit, &QPushButton::clicked, this, [this] {
+                editColorSchemes(*applicationSettings_, this);
+            });
+        }
         if (id == QLatin1String("attachments")) {
             auto* group = new QGroupBox(tr("Managed downloads"), page);
             auto* groupLayout = new QHBoxLayout(group);
