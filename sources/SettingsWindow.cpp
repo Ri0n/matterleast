@@ -49,6 +49,7 @@
 #include "options/ApplicationSettings.h"
 #include "ui/OverlayScrollBarManager.h"
 #include "ui/ColorSchemeEditor.h"
+#include "ui/ThemeIconWidgets.h"
 #include <QScreen>
 #include <QWindow>
 #include "settings-form/WidgetsRenderer.h"
@@ -247,10 +248,22 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
         auto* fields = SettingsForm::renderWidgets(*applicationSettings_, id, page);
         layout->addWidget(fields, 1);
         if (id == QLatin1String("appearance")) {
-            auto* edit = new QPushButton(tr("Edit schemes…"), page);
+            auto* edit = new ThemeIconButton(page);
             edit->setObjectName(QStringLiteral("editColorSchemes"));
             edit->setAutoDefault(false);
-            layout->insertWidget(0, edit, 0, Qt::AlignRight);
+            edit->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/edit"));
+            edit->setProperty(ThemeIconToolbarProperty, true);
+            edit->setToolTip(tr("Edit schemes…"));
+            edit->setAccessibleName(edit->toolTip());
+            const int extent = qMax(26, edit->fontMetrics().height() + 8);
+            edit->setFixedSize(extent, extent);
+            edit->setIconSize(QSize(extent - 8, extent - 8));
+            auto* mode = fields->findChild<QWidget*>(QStringLiteral("appearanceMode"));
+            auto* line = mode ? qobject_cast<QHBoxLayout*>(mode->layout()) : nullptr;
+            if (line)
+                line->insertWidget(line->count() - 1, edit);
+            else
+                layout->insertWidget(0, edit, 0, Qt::AlignRight);
             connect(edit, &QPushButton::clicked, this, [this] {
                 editColorSchemes(*applicationSettings_, this);
             });
