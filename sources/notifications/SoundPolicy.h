@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <QCoreApplication>
 #include <QVariantMap>
 #include <QString>
 #include <array>
@@ -20,10 +21,9 @@ struct SoundEventOption {
 inline constexpr char SoundThemeKey[] = "sounds/theme";
 inline constexpr char SoundVolumeKey[] = "sounds/volume";
 
-// PersonalMention and Declined are reserved until their authoritative
-// producers are connected. Never guess a direct mention from rendered text
-// or a call decline from an error message.
-inline constexpr std::array<SoundEventOption, 7> SoundEvents {{
+// PersonalMention is reserved until the server distinguishes mention sources.
+// Never guess a direct mention from rendered text.
+inline constexpr std::array<SoundEventOption, 8> SoundEvents {{
     {SoundEvent::Message, "sounds/message", "sounds/messageFile", QT_TRANSLATE_NOOP("ApplicationSettings", "Incoming message"), "theme"},
     {SoundEvent::Favorite, "sounds/favorite", "sounds/favoriteFile", QT_TRANSLATE_NOOP("ApplicationSettings", "Favorite conversation"), "theme"},
     {SoundEvent::Mention, "sounds/mention", "sounds/mentionFile", QT_TRANSLATE_NOOP("ApplicationSettings", "Mention"), "theme"},
@@ -31,6 +31,7 @@ inline constexpr std::array<SoundEventOption, 7> SoundEvents {{
     {SoundEvent::Sent, "sounds/sent", "sounds/sentFile", QT_TRANSLATE_NOOP("ApplicationSettings", "Message sent"), "none"},
     {SoundEvent::Ring, "sounds/ring", "sounds/ringFile", QT_TRANSLATE_NOOP("ApplicationSettings", "Incoming call"), "theme"},
     {SoundEvent::Missed, "sounds/missed", "sounds/missedFile", QT_TRANSLATE_NOOP("ApplicationSettings", "Missed call"), "none"},
+    {SoundEvent::Declined, "sounds/declined", "sounds/declinedFile", QT_TRANSLATE_NOOP("ApplicationSettings", "Call declined"), "theme"},
 }};
 
 // Called only AFTER admission by AccountNotifications. Never opens a new
