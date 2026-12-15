@@ -4,6 +4,7 @@
 #include "Settings.h"
 #include "options/AppearanceScheme.h"
 #include "options/DownloadLocation.h"
+#include "notifications/SoundPolicy.h"
 
 #include "backend/emoji/EmojiDefs.h"
 #include <QCoreApplication>
@@ -137,6 +138,30 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         1, 86400, QT_TRANSLATE_NOOP("ApplicationSettings", " s"), {{"objectName", "fallbackPostSeconds"}, {"description", QCoreApplication::translate("ApplicationSettings", "Polling stops automatically when WebSocket delivery is restored.")}});
     integer(REALTIME_FALLBACK_ACTIVITY_SECONDS, QT_TRANSLATE_NOOP("ApplicationSettings", "Other channel unread counts"), REALTIME_FALLBACK_ACTIVITY_SECONDS_DEFAULT,
         1, 86400, QT_TRANSLATE_NOOP("ApplicationSettings", " s"), {{"objectName", "fallbackActivitySeconds"}, {"description", QCoreApplication::translate("ApplicationSettings", "Only activity and membership counters are refreshed, without downloading message history.")}});
+
+    if (features.desktop) {
+        section("sounds", QT_TRANSLATE_NOOP("ApplicationSettings", "Sounds"), "");
+        const auto choice = [](const char* label, const char* value) {
+            return QVariantMap{{"title", tr(label)}, {"value", QString::fromLatin1(value)}};
+        };
+        add(SoundThemeKey, QT_TRANSLATE_NOOP("ApplicationSettings", "Sound theme"), "choice",
+            QStringLiteral("system"), {{"choices", QVariantList{
+                choice(QT_TRANSLATE_NOOP("ApplicationSettings", "System"), "system"),
+                choice(QT_TRANSLATE_NOOP("ApplicationSettings", "Quiet"), "quiet"),
+                choice(QT_TRANSLATE_NOOP("ApplicationSettings", "Soft"), "soft"),
+                choice(QT_TRANSLATE_NOOP("ApplicationSettings", "Silent"), "silent")}}});
+        integer(SoundVolumeKey, QT_TRANSLATE_NOOP("ApplicationSettings", "Sound volume"), 45, 0, 100, "%");
+        for (const auto& event : SoundEvents) {
+            add(event.key, event.title, "choice", QString::fromLatin1(event.defaultMode),
+                {{"objectName", QString::fromLatin1(event.key)}, {"choices", QVariantList{
+                    choice(QT_TRANSLATE_NOOP("ApplicationSettings", "Theme default"), "theme"),
+                    choice(QT_TRANSLATE_NOOP("ApplicationSettings", "None"), "none"),
+                    choice(QT_TRANSLATE_NOOP("ApplicationSettings", "Custom WAV"), "custom")}}});
+            add(event.pathKey, QT_TRANSLATE_NOOP("ApplicationSettings", "Sound file"), "string", QString(),
+                {{"browse", "file"}, {"enabledKey", QString::fromLatin1(event.key)},
+                 {"enabledValue", QStringLiteral("custom")}, {"hideWhenDisabled", true}});
+        }
+    }
 
     section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), "");
     add(INTERFACE_LANGUAGE, QT_TRANSLATE_NOOP("ApplicationSettings", "Language (after restart)"), "choice",
