@@ -168,7 +168,7 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         {{"objectName", "interfaceLanguage"},
          {"description", QCoreApplication::translate("ApplicationSettings", "Restart MatterLeast to apply the interface language.")},
          {"choices", QVariantList{
-             QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "System")}, {"value", QStringLiteral("system")}},
+             QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "System language")}, {"value", QStringLiteral("system")}},
              QVariantMap{{"title", QStringLiteral("English")}, {"value", QStringLiteral("en")}},
              QVariantMap{{"title", QStringLiteral("Русский")}, {"value", QStringLiteral("ru")}}}}});
 
