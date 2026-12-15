@@ -111,6 +111,9 @@ static constexpr const char* AI_AGENT_ARGUMENTS = "ai/agent/arguments";
 static constexpr const char* THREAD_SIDEBAR_FOLLOWS_CHANNEL =
     "navigation/threadSidebarFollowsChannel";
 static constexpr bool THREAD_SIDEBAR_FOLLOWS_CHANNEL_DEFAULT = true;
+static constexpr const char* THREAD_SIDEBAR_RESIZE_WINDOW =
+    "navigation/threadSidebarResizeWindow";
+static constexpr bool THREAD_SIDEBAR_RESIZE_WINDOW_DEFAULT = true;
 
 // Text filtering can temporarily suspend the Channels unread gate so a
 // known read channel can still be found by name.
