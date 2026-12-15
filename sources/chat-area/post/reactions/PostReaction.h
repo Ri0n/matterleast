@@ -56,11 +56,14 @@ signals:
     void clicked(const QString& emojiName);
 
 protected:
+    bool event(QEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void changeEvent(QEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
 
 private:
     void applyPresentationFont();
+    void refreshCountColor();
     void updateToolTip();
 
     Storage& storage_;

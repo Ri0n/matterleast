@@ -23,13 +23,16 @@ public:
         : QObject(&app), app_(app),
           systemDark_(app.palette().color(QPalette::Window).lightness() < 128)
     {
+        AppearanceScheme::migrateDesktopMode();
         auto* options = MLOptions::instance();
-        for (const auto* key : {APPEARANCE_SCHEME, APPEARANCE_SYSTEM_LIGHT_SCHEME,
+        for (const auto* key : {APPEARANCE_DESKTOP_MODE, APPEARANCE_SYSTEM_LIGHT_SCHEME,
                                 APPEARANCE_SYSTEM_DARK_SCHEME}) {
             auto* option = options->optionObject<QString>(
                 key, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
             connect(option, &MLOptionObject::changed, this, [this] { apply(); });
         }
+        auto* custom = options->optionObject<QString>(APPEARANCE_CUSTOM_SCHEMES);
+        connect(custom, &MLOptionObject::changed, this, [this] { apply(); });
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
         // The signal precedes Qt's native palette update. Apply after it.
         connect(app.styleHints(), &QStyleHints::colorSchemeChanged, this,
@@ -82,15 +85,13 @@ private:
         const auto read = [options](const char* key) {
             return options->value<QString>(key, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
         };
-        const QString requested = read(APPEARANCE_SCHEME);
-#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
-        const bool manual = AppearanceScheme::isManualScheme(requested);
-#endif
+        const QString requested = read(APPEARANCE_DESKTOP_MODE);
+        const bool manual = requested == QLatin1String("light") || requested == QLatin1String("dark");
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
         // System mode MUST NOT force the style hint to the mapped palette:
         // doing so would stop delivery of OS appearance changes.
         const auto hint = manual
-            ? (AppearanceScheme::isDarkScheme(requested) ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light)
+            ? (requested == QLatin1String("dark") ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light)
             : Qt::ColorScheme::Unknown;
         if (!hintInitialized_ || hint != requestedHint_) {
             hintInitialized_ = true;
@@ -105,8 +106,16 @@ private:
                 systemDark_ = systemScheme == Qt::ColorScheme::Dark;
         }
 #endif
-        const auto effective = AppearanceScheme::effectiveScheme(requested,
+        auto effective = AppearanceScheme::desktopEffectiveScheme(requested,
             read(APPEARANCE_SYSTEM_LIGHT_SCHEME), read(APPEARANCE_SYSTEM_DARK_SCHEME), systemDark_);
+#if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
+        // Older Qt cannot force the native platform's color-scheme hint.
+        // If a forced mode disagrees with the native appearance, use the
+        // corresponding built-in palette instead of silently ignoring it.
+        if (manual && effective == QLatin1String("default")
+            && AppearanceScheme::desktopModeDark(requested, systemDark_) != systemDark_)
+            effective = requested;
+#endif
         const bool custom = AppearanceScheme::isManualScheme(effective);
         // Publish before palette events: bubbles and wallpaper must resolve
         // the same scheme as the chrome, without rewriting persisted options.

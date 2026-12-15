@@ -3,6 +3,8 @@
 #include "settings-form/SettingsForm.h"
 
 namespace Mattermost {
+class AppearanceCatalog;
+QVariantMap applicationSchemeChoices(const AppearanceCatalog& catalog, bool desktop);
 // MatterLeast-specific adapter; the reusable form knows nothing about MLOptions.
 struct ApplicationSettingsFeatures {
     bool desktop = false;

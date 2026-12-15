@@ -31,6 +31,7 @@
 #include "chat-area/post/PostTimestampPresentation.h"
 #include "chat-area/post/PostDateBoundaryPresentation.h"
 #include "chat-area/post/PostWidget.h"
+#include "chat-area/post/reactions/PostReaction.h"
 #include "chat-area/post/attachments/PostPoll.h"
 #include "backend/types/BackendPoll.h"
 #include "chat-area/PostListWidget.h"
@@ -324,6 +325,41 @@ private slots:
         QVERIFY(!divider->isHidden());
         QCOMPARE(root->indexOf(divider), 1);
         QVERIFY(!widget.containsDefaultClick(QPoint(2, 1)));
+    }
+
+    void existingReactionCountFollowsPalette()
+    {
+        Storage storage;
+        EmojiRegistry registry;
+        QWidget parent;
+        QWidget replacementParent;
+        auto colors = parent.palette();
+        colors.setColor(QPalette::WindowText, QColor("#eeeeee"));
+        parent.setPalette(colors);
+        PostReaction reaction(storage, registry, QStringLiteral("thumbsup"),
+            QStringLiteral("+"), {QStringLiteral("Alex"), QStringLiteral("Maria")}, &parent);
+        parent.show();
+        reaction.show();
+        auto* count = reaction.findChild<QLabel*>(QStringLiteral("count"));
+        QVERIFY(count);
+        QCOMPARE(count->text(), QStringLiteral("2"));
+        QTRY_COMPARE(count->palette().color(count->foregroundRole()).rgb(), QColor("#eeeeee").rgb());
+        colors.setColor(QPalette::WindowText, QColor("#222222"));
+        parent.setPalette(colors);
+        QTRY_COMPARE(count->palette().color(count->foregroundRole()).rgb(), QColor("#222222").rgb());
+        colors.setColor(QPalette::WindowText, QColor("#eeeeee"));
+        parent.setPalette(colors);
+        QTRY_COMPARE(count->palette().color(count->foregroundRole()).rgb(), QColor("#eeeeee").rgb());
+        QCOMPARE(reaction.findChild<QLabel*>(QStringLiteral("count")), count);
+
+        replacementParent.setPalette(colors);
+        reaction.setParent(&replacementParent);
+        replacementParent.show();
+        reaction.show();
+        colors.setColor(QPalette::WindowText, QColor("#222222"));
+        replacementParent.setPalette(colors);
+        QTRY_COMPARE(count->palette().color(count->foregroundRole()).rgb(), QColor("#222222").rgb());
+        QCOMPARE(reaction.findChild<QLabel*>(QStringLiteral("count")), count);
     }
 
     void dateDividerCaptionFollowsLightAndDarkPalettes()

@@ -7,6 +7,8 @@
 #include <QColor>
 #include <QPalette>
 #include <QString>
+#include <array>
+#include "options/AppearanceCatalog.h"
 
 namespace Mattermost {
 
@@ -19,7 +21,53 @@ struct AppearancePalette {
         qreal patternOpacity;
     } chat;
 
+    std::array<QColor*, 15> colorRoles()
+    {
+        return {&window, &surface, &header, &headerText, &text, &muted, &placeholder,
+                &link, &accent, &accentText, &divider, &avatar,
+                &chat.background, &chat.incoming, &chat.outgoing};
+    }
+
+    QJsonObject toEntry(const QString& name, bool dark) const
+    {
+        auto copy = *this;
+        const auto roles = copy.colorRoles();
+        QJsonObject colors, decoration;
+        const auto interfaceKeys = AppearanceCatalog::interfaceRoles();
+        const auto chatKeys = AppearanceCatalog::chatRoles();
+        for (int i = 0; i < interfaceKeys.size(); ++i)
+            colors.insert(interfaceKeys.at(i), roles[size_t(i)]->name());
+        for (int i = 0; i < chatKeys.size(); ++i)
+            decoration.insert(chatKeys.at(i), roles[size_t(interfaceKeys.size() + i)]->name());
+        decoration.insert("patternOpacity", chat.patternOpacity);
+        return {{"name", name}, {"dark", dark}, {"colors", colors}, {"chat", decoration}};
+    }
+
+    static AppearancePalette fromEntry(const QJsonObject& entry)
+    {
+        auto result = builtinForScheme(QStringLiteral("dark"));
+        if (!AppearanceCatalog::validEntry(entry))
+            return result;
+        const auto roles = result.colorRoles();
+        const auto interfaceKeys = AppearanceCatalog::interfaceRoles();
+        const auto chatKeys = AppearanceCatalog::chatRoles();
+        const auto colors = entry.value("colors").toObject();
+        const auto decoration = entry.value("chat").toObject();
+        for (int i = 0; i < interfaceKeys.size(); ++i)
+            *roles[size_t(i)] = QColor(colors.value(interfaceKeys.at(i)).toString());
+        for (int i = 0; i < chatKeys.size(); ++i)
+            *roles[size_t(interfaceKeys.size() + i)] = QColor(decoration.value(chatKeys.at(i)).toString());
+        result.chat.patternOpacity = decoration.value("patternOpacity").toDouble();
+        return result;
+    }
+
     static AppearancePalette forScheme(const QString& scheme)
+    {
+        const auto entry = AppearanceCatalog::current().entry(scheme);
+        return entry.isEmpty() ? builtinForScheme(scheme) : fromEntry(entry);
+    }
+
+    static AppearancePalette builtinForScheme(const QString& scheme)
     {
         if (scheme == QLatin1String("nordic")) {
             return {

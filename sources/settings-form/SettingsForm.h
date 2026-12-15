@@ -13,7 +13,7 @@ namespace SettingsForm {
 class Form final : public QObject
 {
     Q_OBJECT
-    Q_PROPERTY(QVariantList fields READ fields CONSTANT)
+    Q_PROPERTY(QVariantList fields READ fields NOTIFY fieldsChanged)
     Q_PROPERTY(QVariantMap values READ values NOTIFY valuesChanged)
     Q_PROPERTY(QVariantList pages READ pages CONSTANT)
 public:
@@ -24,6 +24,9 @@ public:
 
     QVariantList fields() const { return fields_; }
     QVariantList pages() const;
+    QVariantList choices(const QString& key) const;
+    // Replace dependent choices and stage their backing value atomically.
+    bool updateChoices(const QVariantMap& choices, const QVariantMap& changes);
     Q_INVOKABLE bool enabled(const QString& key) const;
     QVariantMap values() const { return values_; }
     Q_INVOKABLE int maximum(const QString& key) const;
@@ -33,6 +36,7 @@ public:
     Q_INVOKABLE bool discard();
 
 signals:
+    void fieldsChanged();
     void valuesChanged();
 
 private:
@@ -41,6 +45,7 @@ private:
     void constrain(QVariantMap& values) const;
     QVariantMap changesSince(const QVariantMap& previous, bool previewOnly = false) const;
     QVariantList fields_;
+    QVariantList initialFields_;
     Read read_;
     Commit commit_;
     bool immediate_;

@@ -126,9 +126,9 @@ bool scaleWav(QByteArray& wav, int volume)
         || dataSize % align || quint64(dataSize) > quint64(rate) * align * 30)
         return false;
     auto* pcm = wav.data() + dataOffset;
-    for (int pos = 0; pos < dataSize; pos += 2) {
-        const auto sample = qFromLittleEndian<qint16>(pcm + pos);
-        qToLittleEndian<qint16>(qint16(int(sample) * volume / 100), pcm + pos);
+    for (int offset = 0; offset < dataSize; offset += 2) {
+        const auto sample = qFromLittleEndian<qint16>(pcm + offset);
+        qToLittleEndian<qint16>(qint16(int(sample) * volume / 100), pcm + offset);
     }
     return true;
 }

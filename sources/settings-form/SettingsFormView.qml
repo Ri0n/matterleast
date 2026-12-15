@@ -11,7 +11,7 @@ ColumnLayout {
     // Optional QtGui bridge, supplied only by hosts exposing font fields.
     property var fontCodec: null
     property string page: ""
-    readonly property var fields: form.fields.filter(field => !page.length || field.page === page)
+    readonly property var fields: form.fields.filter(field => !field.hidden && (!page.length || field.page === page))
     spacing: 8
     Repeater {
         model: view.fields

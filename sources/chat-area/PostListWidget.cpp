@@ -34,6 +34,7 @@
 #include "graphics/AppearancePalette.h"
 #include "options/AppearanceScheme.h"
 #include "ui/ApplicationAppearance.h"
+#include "ui/ChatWallpaper.h"
 #include "options/MLOptions.h"
 #include <QPainter>
 #include <QPixmapCache>
@@ -67,8 +68,13 @@ PostListWidget::PostListWidget(QWidget* parent)
     viewport()->installEventFilter(this);
     auto* theme = MLOptions::instance()->optionObject<QString>(CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
     connect(theme, &MLOptionObject::changed, this, [this] { refreshChatWallpaper(); });
-    auto* scheme = MLOptions::instance()->optionObject<QString>(APPEARANCE_SCHEME, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
-    connect(scheme, &MLOptionObject::changed, this, [this] { refreshChatWallpaper(); });
+    for (const auto* key : {APPEARANCE_DESKTOP_MODE, APPEARANCE_SYSTEM_LIGHT_SCHEME,
+                            APPEARANCE_SYSTEM_DARK_SCHEME}) {
+        auto* scheme = MLOptions::instance()->optionObject<QString>(key, QStringLiteral("default"));
+        connect(scheme, &MLOptionObject::changed, this, [this] { refreshChatWallpaper(); });
+    }
+    auto* customSchemes = MLOptions::instance()->optionObject<QString>(APPEARANCE_CUSTOM_SCHEMES);
+    connect(customSchemes, &MLOptionObject::changed, this, [this] { refreshChatWallpaper(); });
     refreshChatWallpaper();
 
     connect(qApp, &QGuiApplication::focusWindowChanged, this, [this] {
@@ -266,23 +272,7 @@ void PostListWidget::refreshChatWallpaper()
     if (bubbleTheme_) {
         const QColor tint = manual ? colors.text : palette().color(QPalette::Text);
         const int opacity = manual ? qRound(colors.chat.patternOpacity * 255) : 46;
-        const QString key = QStringLiteral("matterleast-chat-wallpaper-") + tint.name() + QString::number(opacity);
-        if (!QPixmapCache::find(key, &chatWallpaper_)) {
-            QSvgRenderer svg(QStringLiteral(":/chat/chat-pattern.svg"));
-            if (svg.isValid()) {
-                QPixmap tile(640, 640);
-                tile.fill(Qt::transparent);
-                QPainter painter(&tile);
-                svg.render(&painter);
-                painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-                QColor ink = tint;
-                ink.setAlpha(opacity);
-                painter.fillRect(tile.rect(), ink);
-                painter.end();
-                QPixmapCache::insert(key, tile);
-                chatWallpaper_ = tile;
-            }
-        }
+        chatWallpaper_ = chatWallpaperTile(tint, opacity);
     }
     viewport()->update();
 }

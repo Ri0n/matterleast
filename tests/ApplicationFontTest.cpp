@@ -4,6 +4,7 @@
 #include <QComboBox>
 #include <QToolButton>
 #include <QCheckBox>
+#include <QRadioButton>
 #include <QTextDocument>
 #include <QStyle>
 #include <QScrollArea>
@@ -16,6 +17,8 @@
 #include <QUuid>
 #include <QSlider>
 #include "settings-form/SettingsForm.h"
+#include "graphics/AppearancePalette.h"
+#include "options/AppearanceCatalog.h"
 #include "settings-form/WidgetsRenderer.h"
 #include "options/ApplicationSettings.h"
 #include <memory>
@@ -32,12 +35,73 @@ class ApplicationFontTest final : public QObject
     QFont systemFont;
 
 private slots:
+    void appearancePaletteRoundTrip()
+    {
+        for (const auto& id : AppearanceCatalog::builtinIds()) {
+            const auto palette = AppearancePalette::builtinForScheme(id);
+            const auto entry = palette.toEntry(AppearanceCatalog::builtinName(id), AppearanceCatalog::builtinDark(id));
+            QVERIFY(AppearanceCatalog::validEntry(entry));
+            QCOMPARE(AppearancePalette::fromEntry(entry).toEntry(
+                AppearanceCatalog::builtinName(id), AppearanceCatalog::builtinDark(id)), entry);
+        }
+    }
+
     void initTestCase()
     {
         QCoreApplication::setOrganizationName(QStringLiteral("MatterLeast-Tests"));
         QCoreApplication::setApplicationName(QStringLiteral("ApplicationFontTest-")
             + QUuid::createUuid().toString(QUuid::WithoutBraces));
         systemFont = QApplication::font();
+    }
+
+    void customSchemesRefreshExistingComboBoxes()
+    {
+        auto* options = MLOptions::instance();
+        const auto savedCatalog = options->value<QString>(APPEARANCE_CUSTOM_SCHEMES);
+        const auto savedScheme = options->value<QString>(APPEARANCE_SYSTEM_LIGHT_SCHEME, QStringLiteral("default"));
+        options->setValue(APPEARANCE_CUSTOM_SCHEMES, QString());
+        options->setValue(APPEARANCE_SYSTEM_LIGHT_SCHEME, QStringLiteral(""));
+        ApplicationSettingsFeatures features;
+        features.desktop = true;
+        std::unique_ptr<SettingsForm::Form> form(createApplicationSettings(nullptr, features));
+        std::unique_ptr<QWidget> page(SettingsForm::renderWidgets(*form, QStringLiteral("appearance")));
+        auto* mode = page->findChild<QWidget*>(QStringLiteral("appearanceMode"));
+        auto* light = page->findChild<QComboBox*>(QStringLiteral("systemLightScheme"));
+        auto* dark = page->findChild<QComboBox*>(QStringLiteral("systemDarkScheme"));
+        QVERIFY(mode && light && dark);
+        QCOMPARE(mode->findChildren<QRadioButton*>().size(), 3);
+        auto* override = page->findChild<QCheckBox*>(QStringLiteral("systemLightSchemeOverride"));
+        QVERIFY(override);
+        QVERIFY(!override->isChecked());
+        QVERIFY(!light->isEnabled());
+        QVERIFY(!page->findChild<QComboBox*>(QStringLiteral("appearanceColorScheme")));
+        const QString id = QStringLiteral("custom-preview-test");
+        AppearanceCatalog catalog;
+        QVERIFY(catalog.setEntry(id, AppearancePalette::builtinForScheme(QStringLiteral("light"))
+            .toEntry(QStringLiteral("Preview test"), false)));
+        QVERIFY(form->updateChoices(applicationSchemeChoices(catalog, true),
+            {{APPEARANCE_CUSTOM_SCHEMES, catalog.toJson()}}));
+        QVERIFY(light->findData(id) >= 0);
+        QCOMPARE(dark->findData(id), -1);
+        override->setChecked(true);
+        QVERIFY(light->isEnabled());
+        light->setCurrentIndex(light->findData(id));
+        QCOMPARE(options->value<QString>(APPEARANCE_SYSTEM_LIGHT_SCHEME), id);
+        override->setChecked(false);
+        QVERIFY(!light->isEnabled());
+        QVERIFY(options->value<QString>(APPEARANCE_SYSTEM_LIGHT_SCHEME).isEmpty());
+        override->setChecked(true);
+        QCOMPARE(options->value<QString>(APPEARANCE_SYSTEM_LIGHT_SCHEME), id);
+        catalog.remove(id);
+        QVERIFY(form->updateChoices(applicationSchemeChoices(catalog, true),
+            {{APPEARANCE_CUSTOM_SCHEMES, catalog.toJson()}}));
+        QVERIFY(!override->isChecked());
+        QVERIFY(!light->isEnabled());
+        QVERIFY(options->value<QString>(APPEARANCE_SYSTEM_LIGHT_SCHEME).isEmpty());
+        QCOMPARE(light->findData(id), -1);
+        QVERIFY(form->discard());
+        options->setValue(APPEARANCE_CUSTOM_SCHEMES, savedCatalog);
+        options->setValue(APPEARANCE_SYSTEM_LIGHT_SCHEME, savedScheme);
     }
 
     void restoresSavedSizeAndUpdatesExistingAndNewWidgets()
@@ -131,15 +195,15 @@ private slots:
     {
         auto* options = MLOptions::instance();
         const QString system = QStringLiteral("default");
-        options->setValue(APPEARANCE_SCHEME, system);
-        options->setValue(APPEARANCE_SYSTEM_LIGHT_SCHEME, system);
-        options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, system);
+        options->setValue(APPEARANCE_DESKTOP_MODE, system);
+        options->setValue(APPEARANCE_SYSTEM_LIGHT_SCHEME, QStringLiteral(""));
+        options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, QStringLiteral(""));
         ApplicationSettingsFeatures features;
         features.desktop = true;
         std::unique_ptr<SettingsForm::Form> form(createApplicationSettings(nullptr, features));
         const auto lightKey = QString::fromLatin1(APPEARANCE_SYSTEM_LIGHT_SCHEME);
         const auto darkKey = QString::fromLatin1(APPEARANCE_SYSTEM_DARK_SCHEME);
-        const auto schemeKey = QString::fromLatin1(APPEARANCE_SCHEME);
+        const auto schemeKey = QString::fromLatin1(APPEARANCE_DESKTOP_MODE);
         std::unique_ptr<QWidget> editor(SettingsForm::renderWidgets(*form, QStringLiteral("appearance")));
         auto* lightCombo = editor->findChild<QComboBox*>(QStringLiteral("systemLightScheme"));
         auto* darkCombo = editor->findChild<QComboBox*>(QStringLiteral("systemDarkScheme"));
@@ -153,23 +217,34 @@ private slots:
         QCOMPARE(options->value<QString>(lightKey), QStringLiteral("lavender"));
         QCOMPARE(options->value<QString>(darkKey), QStringLiteral("twilight"));
         QCOMPARE(options->value<QString>(schemeKey), system);
-        QVERIFY(form->setValue(schemeKey, QStringLiteral("forest")));
-        QVERIFY(!form->enabled(lightKey));
-        QVERIFY(!form->enabled(darkKey));
-        QVERIFY(!lightCombo->isVisibleTo(editor.get()));
-        QVERIFY(!darkCombo->isVisibleTo(editor.get()));
+        auto* mode = editor->findChild<QWidget*>(QStringLiteral("appearanceMode"));
+        QVERIFY(mode);
+        QRadioButton* darkMode = nullptr;
+        for (auto* radio : mode->findChildren<QRadioButton*>()) {
+            if (radio->property("choiceValue").toString() == QLatin1String("dark"))
+                darkMode = radio;
+        }
+        QVERIFY(darkMode);
+        darkMode->click();
+        QCOMPARE(form->values().value(schemeKey).toString(), QStringLiteral("dark"));
+        QVERIFY(form->enabled(lightKey));
+        QVERIFY(form->enabled(darkKey));
+        QVERIFY(lightCombo->isVisibleTo(editor.get()));
+        QVERIFY(darkCombo->isVisibleTo(editor.get()));
         QVERIFY(form->setValue(schemeKey, system));
         QVERIFY(lightCombo->isVisibleTo(editor.get()));
         QVERIFY(darkCombo->isVisibleTo(editor.get()));
         QCOMPARE(form->values().value(lightKey).toString(), QStringLiteral("lavender"));
         QCOMPARE(form->values().value(darkKey).toString(), QStringLiteral("twilight"));
         QVERIFY(form->discard());
-        QCOMPARE(options->value<QString>(lightKey), system);
-        QCOMPARE(options->value<QString>(darkKey), system);
+        QVERIFY(options->value<QString>(lightKey).isEmpty());
+        QVERIFY(options->value<QString>(darkKey).isEmpty());
         QCOMPARE(options->value<QString>(schemeKey), system);
         std::unique_ptr<SettingsForm::Form> mobile(createApplicationSettings(nullptr, {}));
         QVERIFY(!mobile->values().contains(lightKey));
         QVERIFY(!mobile->values().contains(darkKey));
+        QVERIFY(!mobile->values().contains(schemeKey));
+        QVERIFY(mobile->values().contains(APPEARANCE_SCHEME));
     }
 
     void describedControlsHaveCompactHelpAndAlignedFields()
@@ -321,10 +396,9 @@ private slots:
         scroll.resize(650, 700);
         scroll.show();
         const auto boxes = page->findChildren<QGroupBox*>();
-        QCOMPARE(boxes.size(), 3);
-        QCOMPARE(boxes.at(0)->title(), QStringLiteral("Attachment files"));
-        QCOMPARE(boxes.at(1)->title(), QStringLiteral("Post cache on disk"));
-        QCOMPARE(boxes.at(2)->title(), QStringLiteral("Post cache in memory"));
+        QCOMPARE(boxes.size(), 2);
+        QCOMPARE(boxes.at(0)->title(), QStringLiteral("Post cache on disk"));
+        QCOMPARE(boxes.at(1)->title(), QStringLiteral("Post cache in memory"));
         const auto edits = page->findChildren<QSpinBox*>();
         QCOMPARE(edits.size(), 11);
         const auto aligned = [&] {
@@ -350,10 +424,10 @@ private slots:
         QVERIFY(singlePage->findChildren<QGroupBox*>().isEmpty());
     }
 
-    void wideEditorsAlignAndLeaveRoomForFontSliders()
+    void fontGroupsUseIndependentColumnsAndStretch()
     {
         const auto choice = [](const QString& key, const QString& title, const QString& group) {
-            return QVariantMap{{"key", key}, {"title", key}, {"type", "choice"}, {"group", group},
+            return QVariantMap{{"key", key}, {"title", QStringLiteral("A much longer setting label")}, {"type", "choice"}, {"group", group},
                 {"default", 1}, {"choices", QVariantList{QVariantMap{{"title", title}, {"value", 1}}}}};
         };
         SettingsForm::Form form({
@@ -376,7 +450,12 @@ private slots:
         auto* code = page->findChild<QFontComboBox*>("code");
         auto* slider = page->findChild<QSlider*>("chatFontSizeSlider");
         auto* otherSlider = page->findChild<QSlider*>("interfaceFontSizeSlider");
-        QVERIFY(first && second && family && other && code && slider && otherSlider);
+        auto* size = page->findChild<QSpinBox*>("chatFontSize");
+        auto* otherSize = page->findChild<QSpinBox*>("interfaceFontSize");
+        QVERIFY(first && second && family && other && code && slider && otherSlider && size && otherSize);
+        const auto boxes = page->findChildren<QGroupBox*>();
+        QCOMPARE(boxes.size(), 1);
+        QCOMPARE(boxes.first()->title(), QStringLiteral("Fonts"));
         const auto aligned = [&] {
             const int x = first->mapTo(page, QPoint()).x();
             const int digit = page->fontMetrics().horizontalAdvance(QLatin1Char('0'));
@@ -385,19 +464,29 @@ private slots:
                 && first->width() <= 48 * digit
                 && scroll.horizontalScrollBar()->maximum() == 0
                 && slider->mapTo(page, QPoint()).x() + slider->width() <= page->width()
-                && family->mapTo(page, QPoint()).x() == x
+                && family->mapTo(page, QPoint()).x() < x
+                && family->mapTo(page, QPoint()).x() == other->mapTo(page, QPoint()).x()
+                && family->mapTo(page, QPoint()).x() == code->mapTo(page, QPoint()).x()
                 && family->width() == other->width()
-                && family->width() == code->width()
-                && slider->width() > 0 && slider->width() <= 18 * digit
+                && code->width() > family->width()
+                && size->width() == otherSize->width()
+                && slider->width() > 0
                 && otherSlider->width() == slider->width()
+                && code->mapTo(page, QPoint()).x() + code->width()
+                    == slider->mapTo(page, QPoint()).x() + slider->width()
                 && slider->mapTo(page, QPoint()).x() == otherSlider->mapTo(page, QPoint()).x();
         };
         QTRY_VERIFY(aligned());
-        QTRY_COMPARE(slider->width(), 18 * page->fontMetrics().horizontalAdvance(QLatin1Char('0')));
         const int wideWidth = first->width();
+        const int wideFamily = family->width();
+        const int wideSlider = slider->width();
+        const int spinWidth = size->width();
         scroll.resize(520, 420);
         QTRY_VERIFY(aligned());
         QVERIFY(first->width() < wideWidth);
+        QVERIFY(family->width() < wideFamily);
+        QVERIFY(slider->width() < wideSlider);
+        QCOMPARE(size->width(), spinWidth);
         auto font = page->font();
         font.setPointSize(18);
         page->setFont(font);

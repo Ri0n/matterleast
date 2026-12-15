@@ -21,6 +21,7 @@
 
 #include <QEvent>
 #include <QMouseEvent>
+#include <QMetaObject>
 #include <QPointer>
 #include <QStringList>
 
@@ -85,6 +86,8 @@ PostReaction::PostReaction(Storage& storage, EmojiRegistry& registry,
     ReactionChipStyle::apply(this, ui_->horizontalLayout,
                              QStringLiteral("postReaction"));
     applyPresentationFont();
+    refreshCountColor();
+    if (parentWidget()) parentWidget()->installEventFilter(this);
 
     profileLookupFinished_ = !profiles || unresolvedUserIds.isEmpty();
     updateToolTip();
@@ -113,6 +116,7 @@ PostReaction::~PostReaction()
 void PostReaction::retirePresentation()
 {
     retired_ = true;
+    if (parentWidget()) parentWidget()->removeEventFilter(this);
     HoverEmoji::clear(this);
 }
 
@@ -124,12 +128,51 @@ void PostReaction::setPresentationFont(const QFont& presentationFont)
     applyPresentationFont();
 }
 
+bool PostReaction::event(QEvent* event)
+{
+    if (event->type() == QEvent::ParentAboutToChange && parentWidget())
+        parentWidget()->removeEventFilter(this);
+    const bool handled = QWidget::event(event);
+    if (event->type() == QEvent::ParentChange && !retired_) {
+        if (parentWidget()) parentWidget()->installEventFilter(this);
+        refreshCountColor();
+    }
+    return handled;
+}
+
+bool PostReaction::eventFilter(QObject* watched, QEvent* event)
+{
+    // A styled chip may not inherit a new palette from its parent at all.
+    // Refresh after the parent's palette propagation and stylesheet polish,
+    // rather than depending solely on PaletteChange on the chip itself.
+    if (!retired_ && watched == parentWidget() && event->type() == QEvent::PaletteChange)
+        QMetaObject::invokeMethod(this, [this] { refreshCountColor(); }, Qt::QueuedConnection);
+    return QWidget::eventFilter(watched, event);
+}
+
 void PostReaction::changeEvent(QEvent* event)
 {
     QWidget::changeEvent(event);
-    if (event && event->type() == QEvent::FontChange) {
+    if (!event)
+        return;
+    if (event->type() == QEvent::FontChange)
         applyPresentationFont();
-    }
+    else if (event->type() == QEvent::PaletteChange
+             || event->type() == QEvent::ApplicationPaletteChange)
+        refreshCountColor();
+}
+
+void PostReaction::refreshCountColor()
+{
+    if (retired_ || !ui_ || !ui_->count)
+        return;
+    // The chip's local stylesheet can retain a polished child palette
+    // across theme changes. Resolve the foreground from the surrounding
+    // post, not from that cached label palette.
+    const auto colors = parentWidget() ? parentWidget()->palette() : palette();
+    const auto style = QStringLiteral("color: %1;").arg(colors.color(QPalette::WindowText).name());
+    if (ui_->count->styleSheet() != style)
+        ui_->count->setStyleSheet(style);
 }
 
 void PostReaction::applyPresentationFont()

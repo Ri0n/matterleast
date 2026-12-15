@@ -1,0 +1,74 @@
+# Color schemes
+
+The shared QtCore `AppearanceCatalog` owns scheme IDs, translated built-in
+names, light/dark classification and validated user entries. The shared
+QtGui `AppearancePalette` owns the built-in color definitions and maps the
+same 15 roles and pattern opacity to Widgets and Quick. No backend, account
+or server setting owns UI appearance.
+
+## Storage and selection
+
+`appearance/customSchemes` is a QString JSON document:
+```json
+{"version":1,"schemes":{"nordic":{"name":"Nordic","dark":true,"colors":{},"chat":{}}}}
+```
+The example omits the required role values. `colors` contains window,
+surface, header, headerText, text, muted, placeholder, link, accent,
+accentText, divider and avatar; `chat` contains background, incoming,
+outgoing and patternOpacity. Every color is an opaque six-digit HEX value,
+opacity is a number from 0 to 1. Invalid entries are ignored; malformed or
+unknown document versions fall back to built-ins. Names are bounded to 100
+characters, the catalog to 128 entries and input to 1 MiB. Native/System
+(`default`) is never an editable scheme. Built-in IDs remain stable; a
+same-ID entry overrides all roles, and resetting removes only that entry.
+New IDs are generated independently of the display name. Light/dark
+classification is explicit and determines the light/dark mappings.
+
+Desktop exposes three radio buttons (Light, Dark, Auto) and two always-visible
+palette override rows. Each checkbox is derived from its mapping: unchecked
+means an empty scheme ID, checked means the selected palette ID. The combo
+box is disabled when unchecked and the last selection is retained only in the
+open settings session. No separate checkbox options are persisted. Auto follows
+the OS; a forced mode selects its corresponding palette regardless of the OS.
+An empty override in a
+forced mode uses Qt's native hint where supported; older Qt falls back to
+the matching built-in palette when the requested mode differs from the OS.
+A one-time migration from the old global palette preserves manual selection
+by moving it into the corresponding mapping and selecting its mode; the
+other mapping and Android's existing global selector remain unchanged.
+
+## Desktop editor
+
+Appearance → Edit schemes opens a modal, local editing session. Fifteen
+swatches in a two-column grid open QColorDialog; a separate opacity control
+and Dark scheme checkbox complete the editor. The compact preview uses
+ordinary widgets, the real palette conversion and the same desktop
+wallpaper tile renderer as the timeline. It intentionally does not create
+a live Account, ChatArea or network-backed post widget. Preview colors
+never recolor the editing controls. Switching schemes keeps edits in
+the local catalog; Save As copies the current draft and leaves its source
+as it was when loaded. Reset and Delete are reversible until Save.
+Import and Export use a single-scheme JSON document
+`{"version":1,"scheme":{...}}` with the same complete validated entry;
+import generates a fresh ID and cannot overwrite another scheme.
+
+The editor's Save stages the catalog and both palette choice lists in
+the parent settings form. Other pending settings remain intact. Existing
+selector widgets refresh without rebuilding the form. Invalidated selections
+fall back to an empty (native) override. The normal preview/persistence path updates
+application palette, wallpaper and existing bubbles; Cancel in the parent
+restores the initial catalog, choices and selections. No restart required.
+Styled reaction chips observe their immediate parent's palette changes as
+well as their own because Qt stylesheet polish can prevent child palette
+inheritance. The existing label updates without recreating its reaction widget.
+A new scheme becomes available in the selector but does not automatically
+replace the active scheme. Quick can resolve and display stored custom
+schemes; the editor itself is desktop-only.
+
+## Verification
+
+Regression cases in MLOptionsTest and ApplicationFontTest cover complete
+palette serialization, invalid color/ID rejection, built-in overrides,
+catalog rollback, live selector updates, light/dark filtering and deletion
+of an active scheme. Real editor layout, native QColorDialog behavior and
+platform-specific palette rendering still need interactive acceptance.

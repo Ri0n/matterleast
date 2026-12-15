@@ -309,7 +309,7 @@
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="176"/>
         <source>Allow own messages on the opposite side</source>
-        <translation>Разрешить смещение своих сообщений на противоположную сторону</translation>
+        <translation>Свои сообщения могут быть с другой стороны</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="178"/>
@@ -570,6 +570,26 @@
         <location filename="../sources/options/ApplicationSettings.cpp" line="70"/>
         <source>Applies across accounts. Files are never deleted automatically; free space or use Save as when the limit is reached.</source>
         <translation>Общий лимит для всех учётных записей. Файлы не удаляются автоматически. При достижении лимита освободите место или воспользуйтесь командой «Сохранить как».</translation>
+    </message>
+    <message>
+        <source>Appearance mode</source>
+        <translation>Режим оформления</translation>
+    </message>
+    <message>
+        <source>Light color scheme</source>
+        <translation>Светлая схема</translation>
+    </message>
+    <message>
+        <source>Dark color scheme</source>
+        <translation>Тёмная схема</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Авто</translation>
+    </message>
+    <message>
+        <source>System language</source>
+        <translation>Системный</translation>
     </message>
 </context>
 <context>
@@ -7073,6 +7093,10 @@ Channel: %3</source>
         <source>Used: %1</source>
         <translation>Занято: %1</translation>
     </message>
+    <message>
+        <source>Edit schemes…</source>
+        <translation>Редактировать схемы…</translation>
+    </message>
 </context>
 <context>
     <name>Mattermost::SidebarUpdateBanner</name>
@@ -10934,6 +10958,161 @@ Failed to change plugin state.</source>
         <location filename="../sources/backend/AttachmentDownloadIndex.cpp" line="578"/>
         <source>File saved, but the download index could not be updated</source>
         <translation>Файл сохранён, но не удалось обновить индекс загрузок</translation>
+    </message>
+</context>
+<context>
+    <name>ColorSchemeEditor</name>
+    <message>
+        <source>Color scheme editor</source>
+        <translation>Редактор цветовых схем</translation>
+    </message>
+    <message>
+        <source>New colors?</source>
+        <translation>Новые цвета?</translation>
+    </message>
+    <message>
+        <source>Looks good!</source>
+        <translation>Отлично!</translation>
+    </message>
+    <message>
+        <source>Channels</source>
+        <translation>Каналы</translation>
+    </message>
+    <message>
+        <source>Example link</source>
+        <translation>Пример ссылки</translation>
+    </message>
+    <message>
+        <source>Write a message…</source>
+        <translation>Напишите сообщение…</translation>
+    </message>
+    <message>
+        <source>Save as…</source>
+        <translation>Сохранить как…</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>Сбросить</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Удалить</translation>
+    </message>
+    <message>
+        <source>Import…</source>
+        <translation>Импорт…</translation>
+    </message>
+    <message>
+        <source>Export…</source>
+        <translation>Экспорт…</translation>
+    </message>
+    <message>
+        <source>Window</source>
+        <translation>Окно</translation>
+    </message>
+    <message>
+        <source>Surface</source>
+        <translation>Поверхность</translation>
+    </message>
+    <message>
+        <source>Header</source>
+        <translation>Заголовок</translation>
+    </message>
+    <message>
+        <source>Header text</source>
+        <translation>Текст заголовка</translation>
+    </message>
+    <message>
+        <source>Text</source>
+        <translation>Текст</translation>
+    </message>
+    <message>
+        <source>Muted text</source>
+        <translation>Приглушённый текст</translation>
+    </message>
+    <message>
+        <source>Placeholder</source>
+        <translation>Подсказка</translation>
+    </message>
+    <message>
+        <source>Link</source>
+        <translation>Ссылка</translation>
+    </message>
+    <message>
+        <source>Accent</source>
+        <translation>Акцент</translation>
+    </message>
+    <message>
+        <source>Accent text</source>
+        <translation>Текст акцента</translation>
+    </message>
+    <message>
+        <source>Divider</source>
+        <translation>Разделитель</translation>
+    </message>
+    <message>
+        <source>Avatar</source>
+        <translation>Аватар</translation>
+    </message>
+    <message>
+        <source>Chat background</source>
+        <translation>Фон чата</translation>
+    </message>
+    <message>
+        <source>Incoming</source>
+        <translation>Входящие</translation>
+    </message>
+    <message>
+        <source>Outgoing</source>
+        <translation>Исходящие</translation>
+    </message>
+    <message>
+        <source>Interface</source>
+        <translation>Интерфейс</translation>
+    </message>
+    <message>
+        <source>Chat</source>
+        <translation>Чат</translation>
+    </message>
+    <message>
+        <source>Pattern</source>
+        <translation>Узор</translation>
+    </message>
+    <message>
+        <source>Dark scheme</source>
+        <translation>Тёмная схема</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>Предпросмотр</translation>
+    </message>
+    <message>
+        <source>Scheme name</source>
+        <translation>Название схемы</translation>
+    </message>
+    <message>
+        <source>%1 copy</source>
+        <translation>%1 — копия</translation>
+    </message>
+    <message>
+        <source>Invalid scheme or scheme limit reached.</source>
+        <translation>Недопустимая схема или достигнут лимит схем.</translation>
+    </message>
+    <message>
+        <source>Color schemes (*.json)</source>
+        <translation>Цветовые схемы (*.json)</translation>
+    </message>
+    <message>
+        <source>Invalid color scheme file.</source>
+        <translation>Недопустимый файл цветовой схемы.</translation>
+    </message>
+    <message>
+        <source>Could not export color scheme.</source>
+        <translation>Не удалось экспортировать цветовую схему.</translation>
+    </message>
+    <message>
+        <source>Could not save color schemes.</source>
+        <translation>Не удалось сохранить цветовые схемы.</translation>
     </message>
 </context>
 </TS>

@@ -8,6 +8,8 @@
 #include "options/MLOptions.h"
 #include "options/ApplicationSettings.h"
 #include "notifications/SoundTheme.h"
+#include "options/AppearanceCatalog.h"
+#include "options/AppearanceScheme.h"
 #include "Settings.h"
 #include "settings-form/SettingsForm.h"
 
@@ -97,6 +99,73 @@ private slots:
         QVERIFY(form->apply());
         QCOMPARE(options->value<QString>(key), QStringLiteral("theme"));
         options->setValue<QString>(key, previous);
+    }
+
+    void customSchemeCatalogAndSettingsTransaction()
+    {
+        const QJsonObject colors{{"window", "#112233"}, {"surface", "#112233"},
+            {"header", "#112233"}, {"headerText", "#ffffff"}, {"text", "#ffffff"},
+            {"muted", "#999999"}, {"placeholder", "#888888"}, {"link", "#ffffff"},
+            {"accent", "#224466"}, {"accentText", "#ffffff"}, {"divider", "#888888"},
+            {"avatar", "#888888"}};
+        const QJsonObject entry{{"name", "Test scheme"}, {"dark", true}, {"colors", colors},
+            {"chat", QJsonObject{{"background", "#112233"}, {"incoming", "#223344"},
+                {"outgoing", "#334455"}, {"patternOpacity", 0.12}}}};
+        AppearanceCatalog catalog;
+        const QString id = QStringLiteral("custom-test");
+        QVERIFY(!catalog.setEntry(QStringLiteral("default"), entry));
+        QVERIFY(catalog.setEntry(id, entry));
+        QVERIFY(catalog.setEntry(QStringLiteral("nordic"), entry));
+        const auto restored = AppearanceCatalog::fromJson(catalog.toJson());
+        QCOMPARE(restored.entry(id), entry);
+        QCOMPARE(restored.name(id), QStringLiteral("Test scheme"));
+        QVERIFY(restored.dark(id));
+        QVERIFY(restored.ids().contains(QStringLiteral("nordic")));
+        auto bad = entry;
+        bad.insert("chat", QJsonObject{});
+        QVERIFY(!catalog.setEntry(id, bad));
+        QCOMPARE(catalog.entry(id), entry);
+        QVERIFY(!catalog.setEntry(QStringLiteral("custom-invalid\n"), entry));
+        auto invalidColor = colors;
+        invalidColor.insert("window", "#112233\n");
+        bad = entry;
+        bad.insert("colors", invalidColor);
+        QVERIFY(!catalog.setEntry(id, bad));
+
+        auto* options = MLOptions::instance();
+        const auto oldCatalog = options->value<QString>(APPEARANCE_CUSTOM_SCHEMES);
+        const auto oldScheme = options->value<QString>(APPEARANCE_SYSTEM_DARK_SCHEME, QStringLiteral("default"));
+        options->setValue(APPEARANCE_CUSTOM_SCHEMES, QString());
+        options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, QStringLiteral(""));
+        ApplicationSettingsFeatures features;
+        features.desktop = true;
+        QObject owner;
+        auto* form = createApplicationSettings(&owner, features);
+        QVERIFY(form->updateChoices(applicationSchemeChoices(catalog, true),
+            {{APPEARANCE_CUSTOM_SCHEMES, catalog.toJson()}}));
+        QVERIFY(form->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, id));
+        QCOMPARE(options->value<QString>(APPEARANCE_SYSTEM_DARK_SCHEME), id);
+        QVERIFY(AppearanceCatalog::current().contains(id));
+        QVERIFY(form->discard());
+        QVERIFY(options->value<QString>(APPEARANCE_SYSTEM_DARK_SCHEME).isEmpty());
+        QVERIFY(!AppearanceCatalog::current().contains(id));
+        QVERIFY(!form->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, id));
+        options->setValue(APPEARANCE_CUSTOM_SCHEMES, oldCatalog);
+        options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, oldScheme);
+    }
+
+    void desktopAppearanceModeSelectsOnlyItsMappedPalette()
+    {
+        using namespace AppearanceScheme;
+        const QString light = QStringLiteral("lavender");
+        const QString dark = QStringLiteral("twilight");
+        QCOMPARE(desktopEffectiveScheme(QStringLiteral("default"), light, dark, false), light);
+        QCOMPARE(desktopEffectiveScheme(QStringLiteral("default"), light, dark, true), dark);
+        QCOMPARE(desktopEffectiveScheme(QStringLiteral("light"), light, dark, true), light);
+        QCOMPARE(desktopEffectiveScheme(QStringLiteral("dark"), light, dark, false), dark);
+        QCOMPARE(desktopEffectiveScheme(QStringLiteral("dark"), light, QStringLiteral("default"), false),
+                 QStringLiteral("default"));
+        QCOMPARE(desktopEffectiveScheme(QStringLiteral("light"), dark, light, false), QStringLiteral("default"));
     }
 
     void boolOption()

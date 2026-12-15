@@ -2,6 +2,7 @@
 
 #include "backend/PresenceActivityPolicy.h"
 #include "backend/PresenceWebSocketPayload.h"
+#include "platform/desktop/activity/WaylandIdleEvidence.h"
 
 using Mattermost::PresenceActivityPolicy;
 
@@ -58,6 +59,44 @@ private slots:
         QVERIFY(policy.shouldSendActive(2000, 0, true));
         QVERIFY(!policy.shouldSendActive(3000, -1, true));
         QVERIFY(policy.shouldSendActive(4000, 0, true));
+    }
+
+    void compositorWatchRequiresFreshEvidence()
+    {
+        Mattermost::WaylandIdleEvidence watch;
+        QCOMPARE(watch.idleMs(0), qint64(-1));
+        watch.arm(1000);
+        QCOMPARE(watch.idleMs(4000), qint64(-1)); // no compositor acknowledgement
+        watch.confirm(1000);
+        QCOMPARE(watch.idleMs(1999), qint64(-1));
+        // Initial idle may predate app startup by hours.
+        watch.idled(2000);
+        QCOMPARE(watch.idleMs(4000), qint64(-1));
+        watch.resumed();
+        QCOMPARE(watch.idleMs(4000), qint64(0));
+        watch.idled(5000);
+        QCOMPARE(watch.idleMs(5000), qint64(1000));
+        QCOMPARE(watch.idleMs(64001), qint64(60001));
+        watch.resumed();
+        QCOMPARE(watch.idleMs(65000), qint64(0));
+        watch.arm(66000);
+        QCOMPARE(watch.idleMs(67000), qint64(-1));
+    }
+
+    void compositorActivityDoesNotRequireApplicationInput()
+    {
+        Mattermost::WaylandIdleEvidence watch;
+        PresenceActivityPolicy policy;
+        watch.arm(1000);
+        watch.confirm(1000);
+        // No idle event over the observation interval means the seat is
+        // active, even though MatterLeast has not received Qt input.
+        QVERIFY(policy.shouldSendActive(3000, watch.idleMs(3000), true));
+        QVERIFY(policy.shouldSendActive(63000, watch.idleMs(63000), true));
+        watch.idled(64000);
+        QVERIFY(!policy.shouldSendActive(123001, watch.idleMs(123001), true));
+        watch.resumed();
+        QVERIFY(policy.shouldSendActive(124000, watch.idleMs(124000), true));
     }
 
     void monotonicClockDiscontinuityRecovers()

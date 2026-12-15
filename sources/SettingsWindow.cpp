@@ -50,6 +50,10 @@
 #include "options/ApplicationSettings.h"
 #include "notifications/SoundThemeAudio.h"
 #include "ui/OverlayScrollBarManager.h"
+#include "ui/ColorSchemeEditor.h"
+#include "ui/ThemeIconWidgets.h"
+#include <QScreen>
+#include <QWindow>
 #include "settings-form/WidgetsRenderer.h"
 #include "ui_SettingsWindow.h"
 
@@ -269,7 +273,29 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
                 layout->addWidget(help);
             }
         }
-        layout->addWidget(SettingsForm::renderWidgets(*applicationSettings_, id, page, action), 1);
+        auto* fields = SettingsForm::renderWidgets(*applicationSettings_, id, page, action);
+        layout->addWidget(fields, 1);
+        if (id == QLatin1String("appearance")) {
+            auto* edit = new ThemeIconButton(page);
+            edit->setObjectName(QStringLiteral("editColorSchemes"));
+            edit->setAutoDefault(false);
+            edit->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/edit"));
+            edit->setProperty(ThemeIconToolbarProperty, true);
+            edit->setToolTip(tr("Edit schemes…"));
+            edit->setAccessibleName(edit->toolTip());
+            const int extent = qMax(26, edit->fontMetrics().height() + 8);
+            edit->setFixedSize(extent, extent);
+            edit->setIconSize(QSize(extent - 8, extent - 8));
+            auto* mode = fields->findChild<QWidget*>(QStringLiteral("appearanceMode"));
+            auto* line = mode ? qobject_cast<QHBoxLayout*>(mode->layout()) : nullptr;
+            if (line)
+                line->insertWidget(line->count() - 1, edit);
+            else
+                layout->insertWidget(0, edit, 0, Qt::AlignRight);
+            connect(edit, &QPushButton::clicked, this, [this] {
+                editColorSchemes(*applicationSettings_, this);
+            });
+        }
         if (id == QLatin1String("attachments")) {
             auto* group = new QGroupBox(tr("Managed downloads"), page);
             auto* groupLayout = new QHBoxLayout(group);
@@ -300,6 +326,19 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
     if (sections_->count())
         sections_->setCurrentRow(0);
     ui->verticalLayout->insertWidget(0, body, 1);
+    // Keep the initial page readable at translated label lengths; the
+    // dialog remains resizable and small screens retain the scroll fallback.
+    const auto* screen = parent && parent->windowHandle()
+        ? parent->windowHandle()->screen() : QApplication::primaryScreen();
+    const int available = screen ? qMax(320, screen->availableGeometry().width() - 48) : 1200;
+    int preferred = width();
+    for (int i = 0; i < pages_->count(); ++i) {
+        auto* scroll = qobject_cast<QScrollArea*>(pages_->widget(i));
+        if (scroll && scroll->widget())
+            preferred = qMax(preferred, scroll->widget()->minimumSizeHint().width()
+                + sections_->sizeHint().width() + 52);
+    }
+    resize(qMin(preferred, available), height());
 }
 
 void SettingsWindow::addSettingsPage(QWidget* page, const QString& title)

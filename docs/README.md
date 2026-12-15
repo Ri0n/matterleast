@@ -17,6 +17,7 @@ This directory is the durable engineering context for MatterLeast. It is intenti
 | Following queue membership, sorting and click/navigation behavior | [Following behavior](following.md) | changing which rows appear, ordering, repeated activation, channel/thread navigation or manual-unread behavior |
 | unread/read state or Attention | [Following, Attention and read tracking](following-attention-read-tracking.md) | changing scroll-derived reads, resume cursors or server acknowledgement |
 | Unread sidebar tab, Following/Channels/Muted checkboxes, Channels unread-only toggle | [Sidebar Unread filtering](unread-mode.md) | changing source selection, muted inclusion, persisted filters or sidebar projection |
+| desktop-wide input and automatic Online/Away presence | [Desktop presence](desktop-presence.md) | changing native idle sources, fallback or heartbeat cadence |
 | desktop notification conditions, Favorites policy and preference modes | [Desktop notifications](desktop-notifications.md) | changing root-post eligibility, notification settings, muted-channel suppression or Following boundaries |
 | virtual sidebar views and collections | [Virtual sidebar destinations](sidebar-virtual-destinations.md) | changing Personal, Saved, Recent Mentions or search paging |
 | multi-server connection profiles, overlapping views, per-view tabs/history | [Multi-server workspaces](multi-server-workspaces.md) | changing account/session ownership, view membership, navigation isolation, aggregation or cross-account routing |
@@ -34,6 +35,7 @@ This directory is the durable engineering context for MatterLeast. It is intenti
 | lazy author profiles and missing avatars in already-rendered posts | [User profile resolution](user-profile-resolution.md) | changing `/users/ids` batching, late profile rebinding, image retries or account-reset fences |
 | user-group browser, creation, membership and editing | [User groups](user-groups.md) | changing custom-group CRUD, membership mutations, or sidebar entry points |
 | reaction quick bar/ranking | [Reaction quick bar](reaction-quick-bar.md) | changing ranking, cooling, persistence or custom emoji behavior |
+| custom appearance palettes, scheme selection and editing | [Color schemes](color-schemes.md) | changing theme storage, validation, system mappings or editor preview |
 | emoji picker, custom emoji lookup/search, live theme propagation | [Emoji resolution and picker search](emoji-resolution.md) | changing custom emoji discovery, caching, registry synchronization or picker palette behavior |
 | HTTP request headers, cookies, CSRF, HTTP/2 or TLS behavior | [HTTP client profile and transport](network-transport.md) | changing the shared request identity or transport negotiation |
 | debugging from logs | [Debug logging](debug-logging.md) | selecting categories or interpreting upload/read/navigation traces |
