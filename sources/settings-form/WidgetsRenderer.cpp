@@ -19,6 +19,7 @@
 #include <QStyle>
 #include <QVector>
 #include <QSet>
+#include <QHash>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QPushButton>
@@ -133,8 +134,10 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
     // A font-only section has its own label column and uses all available
     // editor space. Long labels in unrelated groups must not squeeze fonts.
     QSet<QString> nonFontGroups;
+    QHash<QString, int> groupCounts;
     for (const auto& entry : fields) {
         const auto field = entry.toMap();
+        ++groupCounts[field.value("group").toString()];
         const auto type = field.value("type").toString();
         if (type != QLatin1String("font") && type != QLatin1String("fontFamily"))
             nonFontGroups.insert(field.value("group").toString());
@@ -151,10 +154,8 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
         const bool localColumns = !nonFontGroups.contains(section);
         if (!rows || section != group) {
             group = section;
-            // Do not frame a whole page containing only one option.
-            // On a multi-field page even a one-field named section may
-            // distinguish a real subsystem (e.g. attachment vs post cache).
-            QWidget* container = !group.isEmpty() && fields.size() > 1
+            // A section with a single option needs no enclosing frame.
+            QWidget* container = !group.isEmpty() && groupCounts.value(group) > 1
                 ? static_cast<QWidget*>(new QGroupBox(group, panel))
                 : new QWidget(panel);
             rows = new QGridLayout(container);
