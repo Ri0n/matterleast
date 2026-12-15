@@ -34,6 +34,7 @@ This directory is the durable engineering context for MatterLeast. It is intenti
 | lazy author profiles and missing avatars in already-rendered posts | [User profile resolution](user-profile-resolution.md) | changing `/users/ids` batching, late profile rebinding, image retries or account-reset fences |
 | user-group browser, creation, membership and editing | [User groups](user-groups.md) | changing custom-group CRUD, membership mutations, or sidebar entry points |
 | reaction quick bar/ranking | [Reaction quick bar](reaction-quick-bar.md) | changing ranking, cooling, persistence or custom emoji behavior |
+| custom appearance palettes, scheme selection and editing | [Color schemes](color-schemes.md) | changing theme storage, validation, system mappings or editor preview |
 | emoji picker, custom emoji lookup/search, live theme propagation | [Emoji resolution and picker search](emoji-resolution.md) | changing custom emoji discovery, caching, registry synchronization or picker palette behavior |
 | HTTP request headers, cookies, CSRF, HTTP/2 or TLS behavior | [HTTP client profile and transport](network-transport.md) | changing the shared request identity or transport negotiation |
 | debugging from logs | [Debug logging](debug-logging.md) | selecting categories or interpreting upload/read/navigation traces |
