@@ -4,11 +4,11 @@
 #include <QImageReader>
 #include <QPainter>
 #include <QPixmap>
-#include <QUrl>
 
 #include "backend/emoji/EmojiRegistry.h"
 #include "backend/types/UserCustomStatus.h"
 #include "ui/EmojiFont.h"
+#include "ui/EmojiRaster.h"
 
 namespace Mattermost::UserStatusEmoji {
 
@@ -33,7 +33,7 @@ inline QPixmap pixmap(EmojiRegistry& registry, const QString& emojiName,
     const QString presentation = emoji->unicodeString.trimmed();
     const QString source = EmojiRegistry::presentationImagePath(*emoji);
     if (!source.isEmpty()) {
-        QImageReader reader(source);
+        QImageReader reader(EmojiRaster::sourcePath(source));
         reader.setDecideFormatFromContent(true);
         const QPixmap original = QPixmap::fromImage(reader.read());
         if (original.isNull()) {

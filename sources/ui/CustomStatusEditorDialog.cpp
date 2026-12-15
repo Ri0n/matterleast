@@ -294,9 +294,9 @@ QPushButton* CustomStatusEditorDialog::createSuggestionButton(
         HoverEmoji::bind(button, source, icon.size(), [emoji, icon](const QPixmap& frame) {
             emoji->setPixmap(frame.isNull() ? icon : HoverEmojiPlayback::centered(frame, icon.size()));
         }, [emoji] { return emoji->geometry(); });
-    }
-    else
+    } else {
         emoji->setText(QStringLiteral(":%1:").arg(status.emoji));
+    }
     layout->addWidget(emoji);
 
     auto* label = new QLabel(status.text, button);

@@ -8,6 +8,7 @@
 #include "backend/emoji/EmojiRegistry.h"
 #include "ui/EmojiPresentation.h"
 #include "ui/EmojiRaster.h"
+#include "ui/HoverEmoji.h"
 
 namespace Mattermost::RankedEmojiPresentation {
 namespace {
@@ -60,6 +61,7 @@ QStringList renderableNames(EmojiRegistry& registry, const QStringList& names)
 bool configureButton(EmojiRegistry& registry, QPushButton& button,
                      const QString& name)
 {
+    HoverEmoji::clear(&button);
     const auto emoji = registry.resolveByName(name);
     if (!emoji) {
         return false;
@@ -73,8 +75,13 @@ bool configureButton(EmojiRegistry& registry, QPushButton& button,
         if (pixmap.isNull()) {
             return false;
         }
-        button.setIcon(QIcon(pixmap));
+        const QIcon still(pixmap);
+        button.setIcon(still);
         button.setIconSize(QSize(20, 20));
+        HoverEmoji::bind(&button, original, button.iconSize(),
+                         [&button, still](const QPixmap& frame) {
+            button.setIcon(frame.isNull() ? still : QIcon(frame));
+        });
     } else {
         const QString text = emoji->unicodeString.trimmed();
         if (text.isEmpty()) {

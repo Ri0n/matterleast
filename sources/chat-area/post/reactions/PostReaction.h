@@ -50,7 +50,7 @@ public:
     ~PostReaction();
 
     void setPresentationFont(const QFont& font);
-    void retirePresentation() { retired_ = true; }
+    void retirePresentation();
 
 signals:
     void clicked(const QString& emojiName);

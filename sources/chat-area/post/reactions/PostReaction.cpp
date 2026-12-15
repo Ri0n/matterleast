@@ -32,6 +32,7 @@
 #include "chat-area/post/ReactionChipStyle.h"
 #include "ui/EmojiFont.h"
 #include "ui/EmojiPresentation.h"
+#include "ui/HoverEmoji.h"
 #include "ui_PostReaction.h"
 
 namespace Mattermost {
@@ -105,7 +106,14 @@ PostReaction::PostReaction(Storage& storage, EmojiRegistry& registry,
 
 PostReaction::~PostReaction()
 {
+    HoverEmoji::clear(this);
     delete ui_;
+}
+
+void PostReaction::retirePresentation()
+{
+    retired_ = true;
+    HoverEmoji::clear(this);
 }
 
 void PostReaction::setPresentationFont(const QFont& presentationFont)
@@ -147,6 +155,14 @@ void PostReaction::applyPresentationFont()
         emojiSource_, imageSizingFont, EmojiPresentation::Mode::Reaction,
         &registry_);
     ui_->emoji->setText(emojiValue_);
+    const auto source = EmojiRegistry::presentationImagePath(Emoji{emojiName_, emojiSource_});
+    const auto size = QSize(extent, extent);
+    HoverEmoji::bind(this, source, size, [this](const QPixmap& frame) {
+        if (frame.isNull())
+            ui_->emoji->setText(emojiValue_);
+        else
+            ui_->emoji->setPixmap(frame);
+    }, [this] { return ui_->emoji->geometry(); });
 
     ui_->count->setFont(ReactionChipStyle::countFont(font()));
     ui_->count->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);

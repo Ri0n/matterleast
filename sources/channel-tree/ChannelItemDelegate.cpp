@@ -119,31 +119,39 @@ void ChannelItemDelegate::resetEmojiHover()
 void ChannelItemDelegate::moveEmojiHover(const QPoint& position)
 {
     const auto index = view_->indexAt(position);
-    if (emojiHoverIndex_ != index || !emojiHoverRect_.contains(position))
+    if (emojiHoverIndex_ != index) {
         resetEmojiHover();
-    emojiHoverPosition_ = position;
-    if (index.isValid() && !index.data(SidebarItem::CustomStatusImageSourceRole).toString().isEmpty()) {
-        emojiHoverIndex_ = index;
-        view_->viewport()->update(view_->visualRect(index));
+        if (index.isValid() && !index.data(SidebarItem::CustomStatusImageSourceRole).toString().isEmpty())
+            emojiHoverIndex_ = index;
     }
+    const bool wasInside = emojiHoverRect_.contains(emojiHoverPosition_);
+    emojiHoverPosition_ = position;
+    const bool inside = emojiHoverRect_.contains(position);
+    if (!inside)
+        emojiPlayback_.stop();
+    if (emojiHoverIndex_.isValid() && (emojiHoverRect_.isNull() || wasInside != inside))
+        view_->viewport()->update(view_->visualRect(index));
 }
 
 bool ChannelItemDelegate::eventFilter(QObject* watched, QEvent* event)
 {
-    if (view_ && watched == view_->viewport() && event->type() == QEvent::MouseMove) {
+    if (!view_ || (watched != view_ && watched != view_->viewport()))
+        return QStyledItemDelegate::eventFilter(watched, event);
+    if (watched == view_->viewport() && event->type() == QEvent::MouseMove) {
         auto* mouse = static_cast<QMouseEvent*>(event);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         moveEmojiHover(mouse->position().toPoint());
 #else
         moveEmojiHover(mouse->pos());
 #endif
-    } else if (view_ && (watched == view_ || watched == view_->viewport())
-               && (event->type() == QEvent::Leave || event->type() == QEvent::Hide
-                   || event->type() == QEvent::Resize || event->type() == QEvent::WindowDeactivate
-                   || event->type() == QEvent::DragEnter)) {
+    } else if (event->type() == QEvent::Leave || event->type() == QEvent::Hide
+               || event->type() == QEvent::Resize || event->type() == QEvent::WindowDeactivate
+               || event->type() == QEvent::DragEnter) {
         resetEmojiHover();
     }
-    return QStyledItemDelegate::eventFilter(watched, event);
+    // The viewport is not a delegate-created editor. Do not send its events
+    // to the editor-specific base filter (which can intercept key presses).
+    return false;
 }
 
 ChannelItemDelegate::DragGeometry ChannelItemDelegate::dragGeometry(const QModelIndex& index) const
@@ -489,6 +497,10 @@ void ChannelItemDelegate::paint(QPainter* painter,
     painter->drawText(QRect(textRect.left(), textRect.top(), nameWidth,
                             textRect.height()),
                       Qt::AlignLeft | Qt::AlignVCenter, elided);
+    if (!showEmoji && index == emojiHoverIndex_) {
+        emojiHoverRect_ = QRect();
+        emojiPlayback_.stop();
+    }
     if (showEmoji) {
         const int namePixels = qMin(metrics.horizontalAdvance(elided), nameWidth);
         const QRect emojiRect(textRect.left() + namePixels + gap,
@@ -502,10 +514,18 @@ void ChannelItemDelegate::paint(QPainter* painter,
                 if (!source.isEmpty()) {
                     auto* self = const_cast<ChannelItemDelegate*>(this);
                     emojiPlayback_.start(source, emojiRect.size(), self, [self] {
-                        if (self->view_ && self->emojiHoverIndex_.isValid())
-                            self->view_->viewport()->update(self->emojiHoverRect_);
+                        if (!self->view_ || !self->emojiHoverIndex_.isValid()
+                            || !self->view_->isVisible()
+                            || !self->view_->visualRect(self->emojiHoverIndex_).intersects(
+                                self->view_->viewport()->rect())) {
+                            self->resetEmojiHover();
+                            return;
+                        }
+                        self->view_->viewport()->update(self->emojiHoverRect_);
                     });
                     frame = emojiPlayback_.frame();
+                } else {
+                    emojiPlayback_.stop();
                 }
             } else {
                 emojiPlayback_.stop();

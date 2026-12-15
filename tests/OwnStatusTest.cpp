@@ -57,6 +57,7 @@ private slots:
         registry.addCustomEmoji(QStringLiteral("animated_test"), path);
         QLabel label;
         label.resize(32, 32);
+        label.setAlignment(Qt::AlignCenter);
         QString source;
         const auto still = UserStatusEmoji::pixmap(registry, QStringLiteral("animated_test"),
                                                   20, label.font(), &source);
@@ -67,7 +68,8 @@ private slots:
         HoverEmoji::setLabel(&label, still, source);
         QCOMPARE(scheduler.subscriptionCount(), before);
         label.show();
-        QMouseEvent move(QEvent::MouseMove, QPointF(10, 10), QPointF(10, 10),
+        QCoreApplication::processEvents();
+        QMouseEvent move(QEvent::MouseMove, QPointF(16, 16), QPointF(16, 16),
                          Qt::NoButton, Qt::NoButton, Qt::NoModifier);
         QCoreApplication::sendEvent(&label, &move);
         QCOMPARE(scheduler.subscriptionCount(), before + 1);
@@ -77,6 +79,20 @@ private slots:
         QCoreApplication::sendEvent(&label, &move);
         QCOMPARE(scheduler.subscriptionCount(), before + 1);
         label.hide();
+        QCOMPARE(scheduler.subscriptionCount(), before);
+
+        QImage staticImage(16, 16, QImage::Format_ARGB32);
+        staticImage.fill(Qt::green);
+        const auto stillPath = directory.filePath(QStringLiteral("static.gif"));
+        QVERIFY(staticImage.save(stillPath, "PNG"));
+        label.show();
+        HoverEmoji::setLabel(&label, still, stillPath);
+        QCoreApplication::sendEvent(&label, &move);
+        QCOMPARE(scheduler.subscriptionCount(), before);
+        HoverEmoji::setLabel(&label, still, source);
+        QCoreApplication::sendEvent(&label, &move);
+        QCOMPARE(scheduler.subscriptionCount(), before + 1);
+        HoverEmoji::clear(&label);
         QCOMPARE(scheduler.subscriptionCount(), before);
     }
 

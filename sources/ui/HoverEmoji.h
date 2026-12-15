@@ -8,6 +8,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QRegion>
+#include <QStyle>
 #include <functional>
 #include <utility>
 
@@ -59,8 +60,10 @@ public:
 
     static QPixmap centered(const QPixmap& frame, const QSize& size)
     {
-        if (frame.isNull())
+        if (frame.isNull() || size.isEmpty())
             return {};
+        if (frame.size() == size)
+            return frame;
         QPixmap result(size);
         result.fill(Qt::transparent);
         QPainter painter(&result);
@@ -110,6 +113,9 @@ public:
         bind(label, source, still.size(), [label, still](const QPixmap& frame) {
             label->setPixmap(frame.isNull() ? still :
                 HoverEmojiPlayback::centered(frame, still.size()));
+        }, [label, size = still.size()] {
+            return QStyle::alignedRect(label->layoutDirection(), label->alignment(),
+                                       size, label->contentsRect());
         });
     }
 

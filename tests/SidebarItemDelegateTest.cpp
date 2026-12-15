@@ -4,6 +4,10 @@
 #include <QListView>
 #include <QPainter>
 #include <QStandardItemModel>
+#include <QTemporaryDir>
+#include <QImageReader>
+#include <QMouseEvent>
+#include "AnimatedEmojiFixture.h"
 
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/ChannelItemDelegate.h"
@@ -76,6 +80,76 @@ private:
     }
 
 private slots:
+    void hoverStartsOnlyInStatusEmojiRect()
+    {
+        if (!QImageReader::supportedImageFormats().contains("gif"))
+            QSKIP("Qt GIF plugin unavailable");
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto path = directory.filePath(QStringLiteral("animated.png"));
+        QVERIFY(AnimatedEmojiFixture::write(path));
+        QStandardItemModel model;
+        auto* item = new QStandardItem(QStringLiteral("User A"));
+        item->setData(SidebarItem::Channel, SidebarItem::KindRole);
+        item->setData(BackendChannel::directChannel, SidebarItem::ChannelTypeRole);
+        QPixmap avatar(24, 24);
+        avatar.fill(Qt::black);
+        item->setIcon(QIcon(avatar));
+        QPixmap still(18, 18);
+        still.fill(Qt::magenta);
+        item->setData(still, SidebarItem::CustomStatusEmojiRole);
+        item->setData(path, SidebarItem::CustomStatusImageSourceRole);
+        model.appendRow(item);
+
+        QListView view;
+        view.resize(320, 200);
+        view.setModel(&model);
+        auto* delegate = new ChannelItemDelegate(&view);
+        view.setItemDelegate(delegate);
+        view.show();
+        QCoreApplication::processEvents();
+        const auto index = model.index(0, 0);
+        const auto rect = view.visualRect(index);
+        QVERIFY(!rect.isEmpty());
+        QStyleOptionViewItem option;
+        option.initFrom(&view);
+        option.widget = &view;
+        option.rect = rect;
+        option.state = QStyle::State_Enabled;
+        QImage image(view.viewport()->size(), QImage::Format_ARGB32_Premultiplied);
+        const auto paint = [&] {
+            image.fill(Qt::white);
+            QPainter painter(&image);
+            delegate->paint(&painter, option, index);
+        };
+        paint();
+        QRect emoji;
+        for (int y = rect.top(); y <= rect.bottom(); ++y)
+            for (int x = rect.left(); x <= rect.right() && x < image.width(); ++x)
+                if (image.rect().contains(x, y) && image.pixelColor(x, y) == QColor(Qt::magenta))
+                    emoji = emoji.united(QRect(x, y, 1, 1));
+        QVERIFY(!emoji.isEmpty());
+
+        auto& scheduler = ITEAnimationScheduler::instance();
+        const int baseline = scheduler.subscriptionCount();
+        const auto move = [&](const QPoint& point) {
+            QMouseEvent event(QEvent::MouseMove, QPointF(point), QPointF(point),
+                              Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(view.viewport(), &event);
+            paint();
+        };
+        move(QPoint(rect.left() + 2, rect.center().y()));
+        QCOMPARE(scheduler.subscriptionCount(), baseline);
+        move(emoji.center());
+        QCOMPARE(scheduler.subscriptionCount(), baseline + 1);
+        move(QPoint(rect.left() + 2, rect.center().y()));
+        QCOMPARE(scheduler.subscriptionCount(), baseline);
+        move(emoji.center());
+        QCOMPARE(scheduler.subscriptionCount(), baseline + 1);
+        model.removeRow(0);
+        QCOMPARE(scheduler.subscriptionCount(), baseline);
+    }
+
     void categoryUppercaseIsPresentationOnly()
     {
         QStandardItemModel model;

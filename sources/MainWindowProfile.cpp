@@ -5,6 +5,8 @@
 #include "backend/emoji/EmojiInfo.h"
 
 #include <QActionGroup>
+#include <QBuffer>
+#include <QRegularExpression>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDateTimeEdit>
@@ -28,6 +30,7 @@
 #include "info-dialogs/UserProfileDialog.h"
 #include "notifications/NotificationManager.h"
 #include "ui/EmojiPresentation.h"
+#include "ui/HoverEmoji.h"
 #include "ui/PresenceAvatarLabel.h"
 
 namespace Mattermost {
@@ -45,6 +48,7 @@ void MainWindow::setProfileBackend(Backend* source)
     _profileBackend = source;
     avatar->setConnectionIndicatorState(PresenceAvatarLabel::ConnectionIndicatorState::None);
     if (!source || !source->getStorage().loginUser) {
+        HoverEmoji::clear(ui->statusLabel);
         avatar->setPixmap(QPixmap());
         avatar->setStatus(QString());
         avatar->setToolTip(QString());
@@ -102,6 +106,7 @@ void MainWindow::refreshProfileHeader()
         identity.push_back(QStringLiteral("@") + accountName);
     avatar->setToolTip(identity.join(QLatin1Char('\n')));
 
+    HoverEmoji::clear(ui->statusLabel);
     const auto& custom = user->props.customStatus;
     const bool emojiOnly = isEmojiOnlyCustomStatus(custom.emoji, custom.text);
     ui->statusLabel->setFont(emojiOnly
@@ -137,7 +142,43 @@ void MainWindow::refreshProfileHeader()
     }
     const QString message = custom.text.isEmpty()
         ? QString() : QStringLiteral(" ") + custom.text.toHtmlEscaped();
-    ui->statusLabel->setText(QStringLiteral("<span>%1%2</span>").arg(icon, message));
+    const auto html = QStringLiteral("<span>%1%2</span>").arg(icon, message);
+    ui->statusLabel->setText(html);
+    if (!presentation)
+        return;
+    const auto imageSource = EmojiRaster::sourcePath(EmojiRegistry::presentationImagePath(*presentation));
+    if (imageSource.isEmpty())
+        return;
+    const auto size = EmojiPresentation::imageSize(
+        imageSource, _defaultProfileStatusFont,
+        emojiOnly ? EmojiPresentation::Mode::StatusJumbo : EmojiPresentation::Mode::StatusInline);
+    static const QRegularExpression sourceExpression(
+        QStringLiteral(R"(\bsrc\s*=\s*["']([^"']+)["'])"));
+    const auto match = sourceExpression.match(html);
+    if (!match.hasMatch())
+        return;
+    QLabel* label = ui->statusLabel;
+    // QLabel owns a private rich-text document. Replace only the inline image
+    // URL; keep the status text and its established geometry unchanged.
+    HoverEmoji::bind(label, imageSource, size,
+                     [label, html, match](const QPixmap& frame) {
+        if (frame.isNull()) {
+            label->setText(html);
+            return;
+        }
+        QByteArray png;
+        QBuffer buffer(&png);
+        if (!buffer.open(QIODevice::WriteOnly) || !frame.save(&buffer, "PNG"))
+            return;
+        QString current = html;
+        current.replace(match.capturedStart(1), match.capturedLength(1),
+                        QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64()));
+        label->setText(current);
+    }, [label, size] {
+        const auto rect = label->contentsRect();
+        return QRect(rect.left() + label->margin(), rect.center().y() - size.height() / 2,
+                     size.width(), size.height());
+    });
 }
 
 void MainWindow::reportStatusResult(bool success, const QString& reason)
