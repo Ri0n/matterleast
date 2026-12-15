@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ColorSchemeEditor.h"
+#include "ChatWallpaper.h"
 #include "graphics/AppearancePalette.h"
 #include "options/AppearanceCatalog.h"
 #include "options/ApplicationSettings.h"
@@ -81,6 +82,7 @@ public:
         sidebar_->addItem(QStringLiteral("# general"));
         sidebar_->addItem(QStringLiteral("# development"));
         sidebar_->addItem(QStringLiteral("# off-topic"));
+        sidebar_->addItem(QStringLiteral("Alex"));
         sidebar_->setCurrentRow(2);
         columns->addWidget(sidebar_, 2);
         chat_ = new QWidget(this);
@@ -118,19 +120,26 @@ public:
         sidebar_->setPalette(sidebarPalette);
         sidebar_->item(0)->setForeground(appearance.muted);
         sidebar_->item(3)->setForeground(appearance.muted);
+        QPixmap avatar(16, 16);
+        avatar.fill(Qt::transparent);
+        QPainter avatarPainter(&avatar);
+        avatarPainter.setRenderHint(QPainter::Antialiasing);
+        avatarPainter.setPen(Qt::NoPen);
+        avatarPainter.setBrush(appearance.avatar);
+        avatarPainter.drawEllipse(avatar.rect().adjusted(1, 1, -1, -1));
+        avatarPainter.end();
+        sidebar_->item(4)->setIcon(QIcon(avatar));
         auto chatPalette = palette;
         chatPalette.setColor(QPalette::Window, appearance.chat.background);
-        // Small neutral pattern sample, isolated to the preview.
-        QPixmap pattern(24, 24);
-        pattern.fill(appearance.chat.background);
-        QPainter painter(&pattern);
-        auto tint = appearance.muted;
-        tint.setAlphaF(appearance.chat.patternOpacity);
-        painter.setPen(tint);
-        painter.drawEllipse(QPoint(6, 6), 2, 2);
-        painter.drawEllipse(QPoint(18, 18), 2, 2);
-        painter.end();
-        chatPalette.setBrush(QPalette::Window, QBrush(pattern));
+        const auto tile = chatWallpaperTile(appearance.text, qRound(appearance.chat.patternOpacity * 255));
+        if (!tile.isNull()) {
+            QPixmap pattern(tile.size());
+            pattern.fill(appearance.chat.background);
+            QPainter painter(&pattern);
+            painter.drawPixmap(0, 0, tile);
+            painter.end();
+            chatPalette.setBrush(QPalette::Window, QBrush(pattern));
+        }
         chat_->setPalette(chatPalette);
         const auto colorBubble = [&](QLabel* bubble, const QColor& background) {
             auto colors = palette;
@@ -318,7 +327,11 @@ private:
 
     void store()
     {
-        catalog_.setEntry(id_, palette_.toEntry(catalog_.name(id_), dark_->isChecked()));
+        if (!catalog_.setEntry(id_, palette_.toEntry(catalog_.name(id_), dark_->isChecked()))) {
+            QMessageBox::warning(this, windowTitle(),
+                editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Invalid scheme or scheme limit reached.")));
+            load(id_);
+        }
     }
 
     void updatePreview()
