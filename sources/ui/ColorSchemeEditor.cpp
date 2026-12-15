@@ -4,6 +4,7 @@
 #include "graphics/AppearancePalette.h"
 #include "options/AppearanceCatalog.h"
 #include "options/ApplicationSettings.h"
+#include "ApplicationAppearance.h"
 #include "settings-form/SettingsForm.h"
 #include "Settings.h"
 
@@ -515,7 +516,7 @@ private:
 
 void editColorSchemes(SettingsForm::Form& form, QWidget* parent)
 {
-    const auto selected = form.values().value(APPEARANCE_SCHEME).toString();
+    const auto selected = effectiveApplicationColorScheme();
     const auto original = AppearanceCatalog::current();
     SchemeEditor editor(original, selected, parent);
     if (editor.exec() != QDialog::Accepted)
