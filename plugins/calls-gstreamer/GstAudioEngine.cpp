@@ -1267,95 +1267,94 @@ struct GstAudioEngine::Impl
             gst_device_monitor_set_show_all_devices(monitor, TRUE);
             gst_device_monitor_add_filter(monitor, "Audio/Source", nullptr);
             gst_device_monitor_add_filter(monitor, "Video/Source", nullptr);
-            if (gst_device_monitor_start(monitor)) {
-                GList* found = gst_device_monitor_get_devices(monitor);
-                for (GList* cursor = found; cursor; cursor = cursor->next) {
-                    auto* device = GST_DEVICE(cursor->data);
-                    gchar* name = gst_device_get_display_name(device);
-                    GstStructure* properties = gst_device_get_properties(device);
-                    gchar* serialized = properties
-                        ? gst_structure_to_string(properties) : nullptr;
-                    const QString label = QString::fromUtf8(name ? name : "");
-                    gchar* rawClass = gst_device_get_device_class(device);
-                    const QString deviceClass = QString::fromUtf8(rawClass ? rawClass : "");
-                    const bool isCamera = deviceClass.contains(QStringLiteral("Video/Source"));
-                    const CallsDeviceKind kind = isCamera ? CallsDeviceKind::Camera
-                                                          : CallsDeviceKind::Microphone;
-                    const QByteArray identity =
-                        (deviceClass + QLatin1Char('|') + label + QLatin1Char('|')
-                         + QString::fromUtf8(serialized ? serialized : "")).toUtf8();
-                    QString id = (isCamera ? QStringLiteral("video:")
-                                            : QStringLiteral("audio:"))
-                        + QString::fromLatin1(
-                        QCryptographicHash::hash(identity, QCryptographicHash::Sha256)
-                            .toHex().left(20));
-                    QString displayName = label.isEmpty()
-                        ? (isCamera ? QStringLiteral("Camera")
-                                    : QStringLiteral("Microphone"))
-                        : label;
-                    const QString logicalKey =
-                        QString::number(int(kind)) + QLatin1Char('|')
-                        + displayName.simplified().toCaseFolded();
-                    const QString provider =
-                        (QString::fromLatin1(G_OBJECT_TYPE_NAME(device))
-                         + QLatin1Char(' ')
-                         + QString::fromUtf8(serialized ? serialized : ""))
-                            .toCaseFolded();
-                    if (isCamera) {
-                        // The direct Linux camera provider is the preferred
-                        // default; PipeWire remains explicitly selectable.
-                        const bool v4l2 = provider.contains(QLatin1String("v4l2"));
-                        const bool pw = provider.contains(QLatin1String("pipewire"));
-                        const int priority = v4l2 ? 2 : pw ? 0 : 1;
-                        if (priority > defaultVideoPriority
-                            || (priority == defaultVideoPriority
-                                && (displayName < defaultVideoName
-                                    || (displayName == defaultVideoName && id < defaultVideoId_)))) {
-                            defaultVideoPriority = priority;
-                            defaultVideoName = displayName;
-                            defaultVideoId_ = id;
-                        }
-                        if (v4l2) displayName += QStringLiteral(" (V4L2)");
-                        else if (pw) displayName += QStringLiteral(" (PipeWire)");
+            // Only take a snapshot; starting a monitor enables asynchronous
+            // provider monitoring in GStreamer 1.28 and is unnecessary here.
+            GList* found = gst_device_monitor_get_devices(monitor);
+            for (GList* cursor = found; cursor; cursor = cursor->next) {
+                auto* device = GST_DEVICE(cursor->data);
+                gchar* name = gst_device_get_display_name(device);
+                GstStructure* properties = gst_device_get_properties(device);
+                gchar* serialized = properties
+                    ? gst_structure_to_string(properties) : nullptr;
+                const QString label = QString::fromUtf8(name ? name : "");
+                gchar* rawClass = gst_device_get_device_class(device);
+                const QString deviceClass = QString::fromUtf8(rawClass ? rawClass : "");
+                const bool isCamera = deviceClass.contains(QStringLiteral("Video/Source"));
+                const CallsDeviceKind kind = isCamera ? CallsDeviceKind::Camera
+                                                      : CallsDeviceKind::Microphone;
+                const QByteArray identity =
+                    (deviceClass + QLatin1Char('|') + label + QLatin1Char('|')
+                     + QString::fromUtf8(serialized ? serialized : "")).toUtf8();
+                QString id = (isCamera ? QStringLiteral("video:")
+                                        : QStringLiteral("audio:"))
+                    + QString::fromLatin1(
+                    QCryptographicHash::hash(identity, QCryptographicHash::Sha256)
+                        .toHex().left(20));
+                QString displayName = label.isEmpty()
+                    ? (isCamera ? QStringLiteral("Camera")
+                                : QStringLiteral("Microphone"))
+                    : label;
+                const QString logicalKey =
+                    QString::number(int(kind)) + QLatin1Char('|')
+                    + displayName.simplified().toCaseFolded();
+                const QString provider =
+                    (QString::fromLatin1(G_OBJECT_TYPE_NAME(device))
+                     + QLatin1Char(' ')
+                     + QString::fromUtf8(serialized ? serialized : ""))
+                        .toCaseFolded();
+                if (isCamera) {
+                    // The direct Linux camera provider is the preferred
+                    // default; PipeWire remains explicitly selectable.
+                    const bool v4l2 = provider.contains(QLatin1String("v4l2"));
+                    const bool pw = provider.contains(QLatin1String("pipewire"));
+                    const int priority = v4l2 ? 2 : pw ? 0 : 1;
+                    if (priority > defaultVideoPriority
+                        || (priority == defaultVideoPriority
+                            && (displayName < defaultVideoName
+                                || (displayName == defaultVideoName && id < defaultVideoId_)))) {
+                        defaultVideoPriority = priority;
+                        defaultVideoName = displayName;
+                        defaultVideoId_ = id;
                     }
-                    // An existing user choice wins over backend preference
-                    // when the same logical device is enumerated twice.
-                    const int score =
-                        (id == selectedAudioId_ || id == selectedVideoId_ ? 1000 : 0)
-                        + (provider.contains(QLatin1String("pipewire")) ? 70
-                           : provider.contains(QLatin1String("pulse")) ? 60
-                           : provider.contains(QLatin1String("wasapi")) ? 60
-                           : provider.contains(QLatin1String("alsa")) ? 20 : 0);
-                    const auto existing = logicalDeviceIndex.constFind(isCamera ? id : logicalKey);
-                    if (existing != logicalDeviceIndex.cend()) {
-                        const int index = existing.value();
-                        const int oldScore = logicalDevicePriority.value(isCamera ? id : logicalKey);
-                        const QString previousId = devices.at(index).id;
-                        if (score < oldScore
-                            || (score == oldScore && id >= previousId)) {
-                            g_free(rawClass);
-                            g_free(serialized);
-                            if (properties) gst_structure_free(properties);
-                            g_free(name);
-                            continue;
-                        }
-                        gst_object_unref(deviceCache_.take(previousId));
-                        devices[index] = {id, displayName, kind};
-                        logicalDevicePriority[isCamera ? id : logicalKey] = score;
-                    } else {
-                        logicalDeviceIndex.insert(isCamera ? id : logicalKey, devices.size());
-                        logicalDevicePriority.insert(isCamera ? id : logicalKey, score);
-                        devices.append({id, displayName, kind});
-                    }
-                    deviceCache_.insert(id, GST_DEVICE(gst_object_ref(device)));
-                    g_free(rawClass);
-                    g_free(serialized);
-                    if (properties) gst_structure_free(properties);
-                    g_free(name);
+                    if (v4l2) displayName += QStringLiteral(" (V4L2)");
+                    else if (pw) displayName += QStringLiteral(" (PipeWire)");
                 }
-                g_list_free_full(found, reinterpret_cast<GDestroyNotify>(gst_object_unref));
-                gst_device_monitor_stop(monitor);
+                // An existing user choice wins over backend preference
+                // when the same logical device is enumerated twice.
+                const int score =
+                    (id == selectedAudioId_ || id == selectedVideoId_ ? 1000 : 0)
+                    + (provider.contains(QLatin1String("pipewire")) ? 70
+                       : provider.contains(QLatin1String("pulse")) ? 60
+                       : provider.contains(QLatin1String("wasapi")) ? 60
+                       : provider.contains(QLatin1String("alsa")) ? 20 : 0);
+                const auto existing = logicalDeviceIndex.constFind(isCamera ? id : logicalKey);
+                if (existing != logicalDeviceIndex.cend()) {
+                    const int index = existing.value();
+                    const int oldScore = logicalDevicePriority.value(isCamera ? id : logicalKey);
+                    const QString previousId = devices.at(index).id;
+                    if (score < oldScore
+                        || (score == oldScore && id >= previousId)) {
+                        g_free(rawClass);
+                        g_free(serialized);
+                        if (properties) gst_structure_free(properties);
+                        g_free(name);
+                        continue;
+                    }
+                    gst_object_unref(deviceCache_.take(previousId));
+                    devices[index] = {id, displayName, kind};
+                    logicalDevicePriority[isCamera ? id : logicalKey] = score;
+                } else {
+                    logicalDeviceIndex.insert(isCamera ? id : logicalKey, devices.size());
+                    logicalDevicePriority.insert(isCamera ? id : logicalKey, score);
+                    devices.append({id, displayName, kind});
+                }
+                deviceCache_.insert(id, GST_DEVICE(gst_object_ref(device)));
+                g_free(rawClass);
+                g_free(serialized);
+                if (properties) gst_structure_free(properties);
+                g_free(name);
             }
+            g_list_free_full(found, reinterpret_cast<GDestroyNotify>(gst_object_unref));
             gst_object_unref(monitor);
         }
         notifyDevices(devices);
