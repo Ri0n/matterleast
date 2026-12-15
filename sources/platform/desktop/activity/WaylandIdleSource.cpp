@@ -191,7 +191,7 @@ private:
         self._sync = nullptr;
         self._lastSync = self._now;
         if (self._syncObservesWatch)
-            self._evidence.confirm();
+            self._evidence.confirm(self._now);
         if (!self._notification)
             self._invalid = true; // No idle protocol or usable seat.
     }
