@@ -587,6 +587,10 @@
         <source>Auto</source>
         <translation>Авто</translation>
     </message>
+    <message>
+        <source>System language</source>
+        <translation>Системный</translation>
+    </message>
 </context>
 <context>
     <name>AttachedBinaryFile</name>
