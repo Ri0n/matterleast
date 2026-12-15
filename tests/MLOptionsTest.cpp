@@ -7,6 +7,7 @@
 
 #include "options/MLOptions.h"
 #include "options/ApplicationSettings.h"
+#include "options/AppearanceCatalog.h"
 #include "Settings.h"
 #include "settings-form/SettingsForm.h"
 
@@ -76,6 +77,53 @@ private slots:
             QCOMPARE(pages.value(EMOJI_DEFAULT_SKIN_TONE), QStringLiteral("composer"));
             QCOMPARE(pages.value(EMOJI_DEFAULT_GENDER), QStringLiteral("composer"));
         }
+    }
+
+    void customSchemeCatalogAndSettingsTransaction()
+    {
+        const QJsonObject colors{{"window", "#112233"}, {"surface", "#112233"},
+            {"header", "#112233"}, {"headerText", "#ffffff"}, {"text", "#ffffff"},
+            {"muted", "#999999"}, {"placeholder", "#888888"}, {"link", "#ffffff"},
+            {"accent", "#224466"}, {"accentText", "#ffffff"}, {"divider", "#888888"},
+            {"avatar", "#888888"}};
+        const QJsonObject entry{{"name", "Test scheme"}, {"dark", true}, {"colors", colors},
+            {"chat", QJsonObject{{"background", "#112233"}, {"incoming", "#223344"},
+                {"outgoing", "#334455"}, {"patternOpacity", 0.12}}}};
+        AppearanceCatalog catalog;
+        const QString id = QStringLiteral("custom-test");
+        QVERIFY(!catalog.setEntry(QStringLiteral("default"), entry));
+        QVERIFY(catalog.setEntry(id, entry));
+        QVERIFY(catalog.setEntry(QStringLiteral("nordic"), entry));
+        const auto restored = AppearanceCatalog::fromJson(catalog.toJson());
+        QCOMPARE(restored.entry(id), entry);
+        QCOMPARE(restored.name(id), QStringLiteral("Test scheme"));
+        QVERIFY(restored.dark(id));
+        QVERIFY(restored.ids().contains(QStringLiteral("nordic")));
+        auto bad = entry;
+        bad.insert("chat", QJsonObject{});
+        QVERIFY(!catalog.setEntry(id, bad));
+        QCOMPARE(catalog.entry(id), entry);
+
+        auto* options = MLOptions::instance();
+        const auto oldCatalog = options->value<QString>(APPEARANCE_CUSTOM_SCHEMES);
+        const auto oldScheme = options->value<QString>(APPEARANCE_SCHEME, QStringLiteral("default"));
+        options->setValue(APPEARANCE_CUSTOM_SCHEMES, QString());
+        options->setValue(APPEARANCE_SCHEME, QStringLiteral("default"));
+        ApplicationSettingsFeatures features;
+        features.desktop = true;
+        QObject owner;
+        auto* form = createApplicationSettings(&owner, features);
+        QVERIFY(form->updateChoices(applicationSchemeChoices(catalog, true),
+            {{APPEARANCE_CUSTOM_SCHEMES, catalog.toJson()}}));
+        QVERIFY(form->setValue(APPEARANCE_SCHEME, id));
+        QCOMPARE(options->value<QString>(APPEARANCE_SCHEME), id);
+        QVERIFY(AppearanceCatalog::current().contains(id));
+        QVERIFY(form->discard());
+        QCOMPARE(options->value<QString>(APPEARANCE_SCHEME), QStringLiteral("default"));
+        QVERIFY(!AppearanceCatalog::current().contains(id));
+        QVERIFY(!form->setValue(APPEARANCE_SCHEME, id));
+        options->setValue(APPEARANCE_CUSTOM_SCHEMES, oldCatalog);
+        options->setValue(APPEARANCE_SCHEME, oldScheme);
     }
 
     void boolOption()
