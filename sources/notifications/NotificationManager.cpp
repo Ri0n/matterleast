@@ -6,6 +6,9 @@
 #include "NotificationManager.h"
 
 #include "TaskbarAttentionPolicy.h"
+#ifdef MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS
+#include "DesktopSoundOutput.h"
+#endif
 
 #include <algorithm>
 
@@ -280,8 +283,21 @@ bool NotificationManager::showFreedesktop(const QString& title, const QString& b
         {QStringLiteral("desktop-entry"),
          QStringLiteral("io.github.Ri0n.MatterLeast")},
     };
-    if (!target.callId.isEmpty()) {
+    // Let the notification server own playback and its DND policy. Never
+    // also start a local player for a message popup.
+    if (!target.callId.isEmpty() || !target.soundAllowed) {
         hints.insert(QStringLiteral("suppress-sound"), true);
+    } else if (target.sound != SoundEvent::None) {
+        const auto choice = resolveSound(target.sound, DesktopSoundOutput::savedSettings());
+        if (choice.kind == SoundChoice::Silent) {
+            hints.insert(QStringLiteral("suppress-sound"), true);
+        } else if (choice.kind != SoundChoice::Native) {
+            const auto path = DesktopSoundOutput::instance().nativeFile(choice);
+            if (path.isEmpty())
+                hints.insert(QStringLiteral("suppress-sound"), true);
+            else
+                hints.insert(QStringLiteral("sound-file"), path);
+        }
     }
     const QList<QVariant> arguments {
         qApp->applicationName(),
