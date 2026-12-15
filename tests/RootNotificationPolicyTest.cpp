@@ -2,6 +2,7 @@
 
 #include "Settings.h"
 #include "notifications/RootNotificationPolicy.h"
+#include "notifications/SoundPolicy.h"
 #include "plugins/IncomingCallState.h"
 
 using namespace Mattermost;
@@ -11,6 +12,39 @@ class RootNotificationPolicyTest : public QObject
     Q_OBJECT
 
 private slots:
+    void soundPriority()
+    {
+        QCOMPARE(notificationSoundEvent(true, true, true, true), SoundEvent::KTalk);
+        QCOMPARE(notificationSoundEvent(false, true, true, true), SoundEvent::PersonalMention);
+        QCOMPARE(notificationSoundEvent(false, false, true, true), SoundEvent::Mention);
+        QCOMPARE(notificationSoundEvent(false, true, false, true), SoundEvent::Favorite);
+        QCOMPARE(notificationSoundEvent(false, false, false, false), SoundEvent::Message);
+    }
+
+    void soundOverrides()
+    {
+        QVariantMap values;
+        QCOMPARE(resolveSound(SoundEvent::Message, values).kind, SoundChoice::Native);
+        QCOMPARE(resolveSound(SoundEvent::Sent, values).kind, SoundChoice::Silent);
+        QCOMPARE(resolveSound(SoundEvent::Missed, values).kind, SoundChoice::Silent);
+        QCOMPARE(resolveSound(SoundEvent::Declined, values).kind, SoundChoice::Tone);
+        QCOMPARE(resolveSound(SoundEvent::Ring, values).file, QStringLiteral(":/sounds/incoming-call.wav"));
+        values.insert(SoundThemeKey, QStringLiteral("soft"));
+        QVERIFY(resolveSound(SoundEvent::KTalk, values).soft);
+        QCOMPARE(resolveSound(SoundEvent::Favorite, values).kind, SoundChoice::Tone);
+        values.insert(QStringLiteral("sounds/mention"), QStringLiteral("none"));
+        QCOMPARE(resolveSound(SoundEvent::PersonalMention, values).kind, SoundChoice::Silent);
+        values.insert(QStringLiteral("sounds/mention"), QStringLiteral("custom"));
+        QCOMPARE(resolveSound(SoundEvent::Mention, values).kind, SoundChoice::Silent);
+        values.insert(QStringLiteral("sounds/mentionFile"), QStringLiteral("example.wav"));
+        QCOMPARE(resolveSound(SoundEvent::Mention, values).kind, SoundChoice::File);
+        values.insert(SoundThemeKey, QStringLiteral("silent"));
+        QCOMPARE(resolveSound(SoundEvent::Ring, values).kind, SoundChoice::Silent);
+        QCOMPARE(resolveSound(SoundEvent::Mention, values).kind, SoundChoice::File);
+        values.insert(SoundVolumeKey, 0);
+        QCOMPARE(resolveSound(SoundEvent::Mention, values).kind, SoundChoice::Silent);
+    }
+
     void defaultsToMentionsOrFavorites()
     {
         QCOMPARE(CHANNEL_ROOT_NOTIFICATION_MODE_DEFAULT,
