@@ -47,6 +47,8 @@
 #include <QVBoxLayout>
 
 #include "options/ApplicationSettings.h"
+#include "notifications/DesktopSoundOutput.h"
+#include <QComboBox>
 #include "ui/OverlayScrollBarManager.h"
 #include "settings-form/WidgetsRenderer.h"
 #include "ui_SettingsWindow.h"
@@ -201,6 +203,7 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
 {
     OverlayScrollBarManager::useNativeScrollBars(*this);
     ui->setupUi(this);
+    connect(this, &QDialog::finished, this, [](int) { DesktopSoundOutput::instance().stopPreview(); });
     ApplicationSettingsFeatures features;
     features.desktop = true;
 #ifdef MATTERLEAST_ENABLE_AI
@@ -241,7 +244,40 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
         layout->setSpacing(8);
         if (id == QLatin1String("ai"))
             page->setObjectName(QStringLiteral("aiSettingsTab"));
-        layout->addWidget(SettingsForm::renderWidgets(*applicationSettings_, id, page), 1);
+        auto* fields = SettingsForm::renderWidgets(*applicationSettings_, id, page);
+        layout->addWidget(fields, 1);
+        if (id == QLatin1String("sounds")) {
+            page->setObjectName(QStringLiteral("soundSettingsPage"));
+            for (const auto& event : SoundEvents) {
+                auto* combo = fields->findChild<QComboBox*>(QString::fromLatin1(event.key));
+                if (!combo) continue;
+                auto* preview = new QPushButton(tr("Preview"), page);
+                preview->setAutoDefault(false);
+                preview->setEnabled(DesktopSoundOutput::canPreview());
+                preview->setAccessibleName(tr("Preview") + QStringLiteral(": ")
+                    + QCoreApplication::translate("ApplicationSettings", event.title));
+                if (!DesktopSoundOutput::canPreview())
+                    preview->setToolTip(tr("Audio preview is unavailable in this build."));
+                auto* line = qobject_cast<QHBoxLayout*>(combo->parentWidget()->layout());
+                if (line)
+                    line->insertWidget(line->indexOf(combo) + 1, preview);
+                else
+                    layout->addWidget(preview);
+                connect(preview, &QPushButton::clicked, page, [this, event, preview] {
+                    if (!DesktopSoundOutput::instance().preview(event.event, applicationSettings_->values()))
+                        preview->setToolTip(tr("Sound disabled, unavailable, or an incoming call is ringing."));
+                    else
+                        preview->setToolTip(tr("Preview"));
+                });
+            }
+            auto* note = new QLabel(tr("Native notification sounds depend on the operating system. "
+                "Custom files must be PCM 16-bit WAV. The system sound is previewed with a quiet sample."), page);
+            note->setWordWrap(true);
+            layout->addWidget(note);
+            connect(pages_, &QStackedWidget::currentChanged, page, [this, page](int) {
+                if (!page->isVisible()) DesktopSoundOutput::instance().stopPreview();
+            });
+        }
         if (id == QLatin1String("attachments")) {
             auto* group = new QGroupBox(tr("Managed downloads"), page);
             auto* groupLayout = new QHBoxLayout(group);
