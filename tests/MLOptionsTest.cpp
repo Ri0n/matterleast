@@ -103,6 +103,12 @@ private slots:
         bad.insert("chat", QJsonObject{});
         QVERIFY(!catalog.setEntry(id, bad));
         QCOMPARE(catalog.entry(id), entry);
+        QVERIFY(!catalog.setEntry(QStringLiteral("custom-invalid\n"), entry));
+        auto invalidColor = colors;
+        invalidColor.insert("window", "#112233\n");
+        bad = entry;
+        bad.insert("colors", invalidColor);
+        QVERIFY(!catalog.setEntry(id, bad));
 
         auto* options = MLOptions::instance();
         const auto oldCatalog = options->value<QString>(APPEARANCE_CUSTOM_SCHEMES);
