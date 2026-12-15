@@ -674,8 +674,11 @@ PostWidget::PostWidget(Account& account,
             emit dimensionsChanged();
     });
     applyChatTheme(theme->value().toString());
-    auto* scheme = MLOptions::instance()->optionObject<QString>(APPEARANCE_SCHEME, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
-    connect(scheme, &MLOptionObject::changed, presentationConnections_, [this] { refreshBubbleColors(); });
+    for (const auto* key : {APPEARANCE_DESKTOP_MODE, APPEARANCE_SYSTEM_LIGHT_SCHEME,
+                            APPEARANCE_SYSTEM_DARK_SCHEME}) {
+        auto* scheme = MLOptions::instance()->optionObject<QString>(key, QStringLiteral("default"));
+        connect(scheme, &MLOptionObject::changed, presentationConnections_, [this] { refreshBubbleColors(); });
+    }
     auto* customSchemes = MLOptions::instance()->optionObject<QString>(APPEARANCE_CUSTOM_SCHEMES);
     connect(customSchemes, &MLOptionObject::changed, presentationConnections_, [this] { refreshBubbleColors(); });
     refreshBubbleColors();
