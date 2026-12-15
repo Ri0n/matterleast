@@ -73,6 +73,7 @@ static constexpr const char* INTERFACE_LANGUAGE_DEFAULT = "system";
 
 static constexpr const char* APPEARANCE_SCHEME = "appearance/colorScheme";
 static constexpr const char* APPEARANCE_SCHEME_DEFAULT = "default";
+static constexpr const char* APPEARANCE_CUSTOM_SCHEMES = "appearance/customSchemes";
 static constexpr const char* APPEARANCE_SYSTEM_LIGHT_SCHEME = "appearance/systemLightScheme";
 static constexpr const char* APPEARANCE_SYSTEM_DARK_SCHEME = "appearance/systemDarkScheme";
 static constexpr const char* CHAT_THEME = "appearance/chatTheme";
