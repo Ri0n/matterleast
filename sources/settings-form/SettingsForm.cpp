@@ -23,6 +23,8 @@ QVariantList Form::pages() const
     QSet<QString> seen;
     for (const auto& entry : fields_) {
         const auto descriptor = entry.toMap();
+        if (descriptor.value("hidden").toBool())
+            continue;
         const auto id = descriptor.value("page").toString();
         if (seen.contains(id))
             continue;
@@ -115,6 +117,50 @@ int Form::maximum(const QString& key) const
         qMin(maximum, values_.value(bound).toInt()));
 }
 
+QVariantList Form::choices(const QString& key) const
+{
+    return field(key).value("choices").toList();
+}
+
+bool Form::updateChoices(const QVariantMap& choices, const QVariantMap& changes)
+{
+    const auto previous = values_;
+    const auto previousFields = fields_;
+    for (auto& entry : fields_) {
+        auto descriptor = entry.toMap();
+        const auto key = descriptor.value("key").toString();
+        if (!choices.contains(key) || descriptor.value("type").toString() != QLatin1String("choice"))
+            continue;
+        descriptor.insert("choices", choices.value(key));
+        entry = descriptor;
+        if (!normalize(descriptor, values_.value(key)).isValid())
+            values_[key] = normalize(descriptor, descriptor.value("default"));
+    }
+    for (auto it = changes.cbegin(); it != changes.cend(); ++it) {
+        const auto normalized = normalize(field(it.key()), it.value());
+        if (!values_.contains(it.key()) || !normalized.isValid()) {
+            fields_ = previousFields;
+            values_ = previous;
+            return false;
+        }
+        values_[it.key()] = normalized;
+    }
+    constrain(values_);
+    const auto preview = changesSince(previous, !immediate_);
+    if (!preview.isEmpty() && (!commit_ || !commit_(preview))) {
+        fields_ = previousFields;
+        values_ = previous;
+        return false;
+    }
+    if (immediate_) {
+        initial_ = values_;
+        initialFields_ = fields_;
+    }
+    emit fieldsChanged();
+    emit valuesChanged();
+    return true;
+}
+
 void Form::reload()
 {
     values_.clear();
@@ -128,6 +174,7 @@ void Form::reload()
         values_.insert(key, stored.isValid() ? stored : fallback);
     }
     initial_ = values_;
+    initialFields_ = fields_;
     constrain(values_);
     emit valuesChanged();
 }
@@ -177,6 +224,7 @@ bool Form::apply()
     if (!changes.isEmpty() && (!commit_ || !commit_(changes)))
         return false;
     initial_ = values_;
+    initialFields_ = fields_;
     if (immediate_)
         emit valuesChanged();
     return true;
@@ -185,12 +233,17 @@ bool Form::apply()
 bool Form::discard()
 {
     const auto previous = values_;
+    const auto previousFields = fields_;
     values_ = initial_;
+    fields_ = initialFields_;
     const auto preview = changesSince(previous, true);
     if (!preview.isEmpty() && (!commit_ || !commit_(preview))) {
         values_ = previous;
+        fields_ = previousFields;
         return false;
     }
+    if (fields_ != previousFields)
+        emit fieldsChanged();
     emit valuesChanged();
     return true;
 }
