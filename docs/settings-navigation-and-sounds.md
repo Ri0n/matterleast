@@ -22,8 +22,39 @@ Android now uses a full-safe-area settings section list and nested scrollable pa
 - Desktop first; Android's notification-channel/background delivery rules
   require separate integration, not a second notification policy.
 
-Status: settings navigation implemented; event playback, theme assets and
-sound controls tracked in #516. Build and visual validation pending.
+Desktop implementation (first stage of #516):
+
+- Sound settings are transactional and shared through MLOptions. System preserves the
+  existing default incoming ringtone; Quiet and Soft supply original synthesized
+  PCM tones, and Silent disables theme-default events. Explicit custom files
+  override the theme; zero volume disables every sound. Sent and Missed default
+  to off.
+- One event is selected after notification admission: KTalk, mention, Favorite,
+  ordinary message, in that order. The server's current mention list identifies
+  recipients but not mention sources; personal mentions currently inherit the
+  mention sound. A distinct personal override needs authoritative source data.
+- Freedesktop notifications receive sound-file or suppress-sound hints. The
+  notification daemon owns playback (including its interruption policy).
+  Daemons that ignore sound hints and the native tray fallback retain OS sound
+  behavior; no parallel message player is started to compensate.
+- The desktop player owns ring, confirmed-send, missed-call, declined-call and
+  preview playback. Account DND suppresses sound; local playback also checks
+  the notification daemon's Inhibited property when available. Platforms not
+  exposing this state cannot guarantee system-wide DND for local playback.
+  Preview uses draft settings and stops on settings exit; a real ring wins.
+- WAV files are bounded to 10 MiB, PCM 16-bit mono/stereo, 8–192 kHz.
+  Prepared volume-scaled files are process-local temporary files, retained
+  for asynchronous native playback. Qt Multimedia remains optional.
+- A decline sound requires a locally created call, identified by the live
+  creator call_start followed by its first matching session join. The exact
+  terminal call post must confirm declined. Duplicate WebSocket and REST
+  outcomes share the same one-shot guard. Incomplete creation evidence,
+  reconnect, local dismissal, and non-DM declines do not produce a tone.
+  The optional provider signal does not change the published plugin ABI.
+
+Android still uses its existing native notification channels; integration of
+theme overrides and decline audio there is pending. Physical playback, visual
+validation and CI results are pending.
 
 The desktop section list uses the live QPalette::AlternateBase background
 role for its viewport, separating it from the page without hardcoded colors.
