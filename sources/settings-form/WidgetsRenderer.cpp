@@ -225,9 +225,12 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
                 radio->setProperty("choiceValue", value);
                 buttons->addButton(radio);
                 line->addWidget(radio);
-                QObject::connect(radio, &QRadioButton::clicked, radio, [&form, key, value, radio] {
-                    if (!form.setValue(key, value))
-                        radio->setChecked(form.values().value(key) == value);
+                QObject::connect(radio, &QRadioButton::clicked, radio, [&form, key, value, buttons] {
+                    if (!form.setValue(key, value)) {
+                        for (auto* button : buttons->buttons())
+                            if (button->property("choiceValue") == form.values().value(key))
+                                button->setChecked(true);
+                    }
                 });
             }
             const auto sync = [&form, key, buttons] {
