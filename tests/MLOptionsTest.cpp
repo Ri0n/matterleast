@@ -7,6 +7,7 @@
 
 #include "options/MLOptions.h"
 #include "options/ApplicationSettings.h"
+#include "notifications/SoundPolicy.h"
 #include "Settings.h"
 #include "settings-form/SettingsForm.h"
 
@@ -76,6 +77,25 @@ private slots:
             QCOMPARE(pages.value(EMOJI_DEFAULT_SKIN_TONE), QStringLiteral("composer"));
             QCOMPARE(pages.value(EMOJI_DEFAULT_GENDER), QStringLiteral("composer"));
         }
+    }
+
+    void soundSettingsTransaction()
+    {
+        auto* options = MLOptions::instance();
+        const auto previous = options->value<QString>(SoundThemeKey, QStringLiteral("system"));
+        options->setValue<QString>(SoundThemeKey, QStringLiteral("system"));
+        QObject owner;
+        ApplicationSettingsFeatures features;
+        features.desktop = true;
+        auto* form = createApplicationSettings(&owner, features);
+        QVERIFY(form->setValue(SoundThemeKey, QStringLiteral("soft")));
+        QCOMPARE(options->value<QString>(SoundThemeKey), QStringLiteral("system"));
+        QVERIFY(form->discard());
+        QCOMPARE(form->values().value(SoundThemeKey).toString(), QStringLiteral("system"));
+        QVERIFY(form->setValue(SoundThemeKey, QStringLiteral("soft")));
+        QVERIFY(form->apply());
+        QCOMPARE(options->value<QString>(SoundThemeKey), QStringLiteral("soft"));
+        options->setValue<QString>(SoundThemeKey, previous);
     }
 
     void boolOption()
