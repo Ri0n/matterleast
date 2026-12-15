@@ -3791,6 +3791,11 @@ int MobileController::defaultEmojiGender() const
         EMOJI_DEFAULT_GENDER_DEFAULT), int(EmojiGender::COUNT) - 1);
 }
 
+QObject* MobileController::markdownMentionAccount() const
+{
+    return _account;
+}
+
 QObject* MobileController::markdownEmojiRegistry() const
 {
     // Property access (not a returned invokable QObject) keeps ownership
@@ -4202,6 +4207,7 @@ void MobileController::bindServerUi()
         emit schedulingChanged();
     }
     disconnect(_mentionGroupsConnection);
+    disconnect(_mentionProfilesConnection);
     if (_serverUiSession)
         ServerUiService::instance(*_serverUiSession).unregisterEphemeralPostHandler(this);
     _serverUiSession = session;
@@ -4234,6 +4240,14 @@ void MobileController::bindServerUi()
             ++_mentionRevision;
             emit mentionsChanged();
         });
+    _mentionProfilesConnection = connect(&UserProfileService::instance(*session),
+        &UserProfileService::profileResolved, this,
+        [this, guard = QPointer<Backend>(session)](const QString& userId) {
+            if (!guard || !_account || _account->backend() != guard.data())
+                return;
+            if (const auto* user = _account->storage()->getUserById(userId))
+                emit mentionProfileChanged(user->username.toLower());
+        }, Qt::QueuedConnection);
     _scheduledAvailabilityConnection = connect(session, &Backend::scheduledPostsAvailabilityChanged,
         this, &MobileController::accountChanged);
     _scheduledSummaryConnection = connect(session, &Backend::scheduledSummaryChanged,

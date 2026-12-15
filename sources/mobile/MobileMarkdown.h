@@ -27,7 +27,8 @@ public:
     Q_INVOKABLE QVariantMap project(const QString& message, const QVariantList& media,
         const QFont& font, const QColor& textColor, const QColor& linkColor,
         const QVariantMap& groupMentionIds = {}, const QString& teamName = {},
-        QObject* emojiRegistry = nullptr, quint64 emojiRevision = 0) const;
+        QObject* emojiRegistry = nullptr, quint64 emojiRevision = 0,
+        QObject* mentionAccount = nullptr, quint64 mentionNameRevision = 0) const;
     Q_INVOKABLE QVariantMap projectDraft(const QString& message, const QVariantList& imageFlags,
         const QFont& font, const QColor& textColor, const QColor& linkColor,
         QObject* emojiRegistry = nullptr) const;

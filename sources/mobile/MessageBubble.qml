@@ -19,11 +19,21 @@ Item {
     readonly property var mentionGroups: emojiController
         ? emojiController.mentionGroups(channelId, emojiController.mentionRevision) : ({})
     readonly property string mentionTeam: emojiController ? emojiController.mentionTeamName(channelId) : ""
+    property int mentionNameRevision: 0
+    Connections {
+        target: root.emojiController
+        function onMentionProfileChanged(username) {
+            if (root.markdownProjection.userMentions.indexOf(username) !== -1)
+                ++root.mentionNameRevision
+        }
+    }
     readonly property bool imagePreviewsVisible: MobileTheme.automaticImagePreviews
     readonly property var markdownProjection: MobileMarkdown.project(callAction.length > 0 ? "" : message, media, body.font,
         MobileTheme.primaryText, MobileTheme.senderText, mentionGroups, mentionTeam,
         emojiController ? emojiController.markdownEmojiRegistry : null,
-        emojiController ? emojiController.emojiRevision : 0)
+        emojiController ? emojiController.emojiRevision : 0,
+        emojiController ? emojiController.markdownMentionAccount : null,
+        mentionNameRevision)
     readonly property var galleryMedia: markdownProjection.remaining.map(function(index) { return media[index] })
     property var attachments: []
     property var uploadLabels: ({})

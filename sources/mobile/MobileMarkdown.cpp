@@ -9,6 +9,10 @@
 #include <QImage>
 #include <QPalette>
 #include "chat-area/post/UserMentionLinkifier.h"
+#include "backend/Account.h"
+#include "backend/Backend.h"
+#include "backend/Storage.h"
+#include "backend/UserProfileService.h"
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -34,7 +38,8 @@ QVariantMap projectImages(const QString& message, int mediaCount,
     const std::function<int(const QString&)>& resolve, const QFont& font,
     const QColor& textColor, const QColor& linkColor,
     const QVariantMap* groupMentionIds = nullptr, const QString& teamName = {},
-    bool enlargeEmojiOnly = false, EmojiRegistry* registry = nullptr)
+    bool enlargeEmojiOnly = false, EmojiRegistry* registry = nullptr,
+    Account* mentionAccount = nullptr)
 {
     QTextDocument document;
     document.setDefaultFont(font);
@@ -52,6 +57,18 @@ QVariantMap projectImages(const QString& message, int mediaCount,
         for (auto it = groupMentionIds->cbegin(); it != groupMentionIds->cend(); ++it)
             groups.insert(it.key(), it.value().toString());
         UserMentionLinkifier::linkifyWithPalette(document, palette, groups, teamName);
+    }
+
+    const auto userMentions = UserMentionLinkifier::userMentions(document);
+    if (mentionAccount) {
+        for (const auto& username : userMentions) {
+            if (const auto* user = mentionAccount->storage()->getUserByUsername(username)) {
+                UserMentionLinkifier::setUserDisplayName(document, username, user->getDisplayName());
+            } else if (auto* session = mentionAccount->backend();
+                       session && mentionAccount->state() == AccountConnectionState::Connected) {
+                UserProfileService::instance(*session).ensureUserByUsername(username);
+            }
+        }
     }
 
     // Inspect the parsed document, never regex-match Markdown code examples.
@@ -161,7 +178,8 @@ QVariantMap projectImages(const QString& message, int mediaCount,
             remaining.append(index);
     if (inlineImages.isEmpty())
         return {{"html", document.toHtml()}, {"parts", QVariantList{}}, {"remaining", remaining},
-                {"naturalWidth", document.idealWidth()}, {"animations", animations}};
+                {"naturalWidth", document.idealWidth()}, {"animations", animations},
+                {"userMentions", userMentions}};
 
     // Fragment selection across a QTextTable can include more structure
     // than the requested character range. Remove attachment image objects
@@ -192,7 +210,7 @@ QVariantMap projectImages(const QString& message, int mediaCount,
     }
     addText(start, document.characterCount() - 1);
     return {{"html", QString()}, {"parts", parts}, {"remaining", remaining}, {"naturalWidth", 0},
-            {"animations", animations}};
+            {"animations", animations}, {"userMentions", userMentions}};
 }
 
 } // namespace
@@ -212,9 +230,11 @@ QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& 
                                     const QFont& font, const QColor& textColor,
                                     const QColor& linkColor, const QVariantMap& groupMentionIds,
                                     const QString& teamName, QObject* emojiRegistry,
-                                    quint64 emojiRevision) const
+                                    quint64 emojiRevision, QObject* mentionAccount,
+                                    quint64 mentionNameRevision) const
 {
     Q_UNUSED(emojiRevision);
+    Q_UNUSED(mentionNameRevision);
     QHash<QString, int> allowed;
     for (int index = 0; index < media.size(); ++index) {
         const auto file = media.at(index).toMap();
@@ -225,7 +245,7 @@ QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& 
     return projectImages(message, int(media.size()), [&allowed](const QString& source) {
         return allowed.value(MessageFormatter::attachmentFileIdForImageSource(source), -1);
     }, font, textColor, linkColor, &groupMentionIds, teamName, true,
-        qobject_cast<EmojiRegistry*>(emojiRegistry));
+        qobject_cast<EmojiRegistry*>(emojiRegistry), qobject_cast<Account*>(mentionAccount));
 }
 
 QVariantMap MobileMarkdown::projectDraft(const QString& message, const QVariantList& imageFlags,

@@ -121,6 +121,7 @@ class MobileController final : public QObject
     Q_PROPERTY(quint64 emojiRevision READ emojiRevision NOTIFY emojisChanged)
     Q_PROPERTY(QObject* markdownEmojiRegistry READ markdownEmojiRegistry NOTIFY emojisChanged)
     Q_PROPERTY(quint64 mentionRevision READ mentionRevision NOTIFY mentionsChanged)
+    Q_PROPERTY(QObject* markdownMentionAccount READ markdownMentionAccount NOTIFY mentionsChanged)
     Q_PROPERTY(QObject* attachmentService READ attachmentService NOTIFY accountChanged)
 public:
     explicit MobileController(AccountManager& manager);
@@ -253,6 +254,7 @@ public:
     Q_INVOKABLE void openMentionLink(const QString& channel, const QString& link);
     quint64 emojiRevision() const { return _emojiRevision; }
     QObject* markdownEmojiRegistry() const;
+    QObject* markdownMentionAccount() const;
     Q_INVOKABLE int defaultEmojiSkinTone() const;
     Q_INVOKABLE int defaultEmojiGender() const;
     Q_INVOKABLE QVariantMap emojiPresentation(const QString& name, quint64 revision);
@@ -389,6 +391,7 @@ signals:
     void sidebarCategoryActionFinished(const QString& request, bool success, const QString& error);
     void emojisChanged();
     void mentionsChanged();
+    void mentionProfileChanged(const QString& username);
     void mentionProfileRequested(const QString& account, const QString& user);
     void mentionGroupRequested();
     void typingChanged();
@@ -512,6 +515,7 @@ private:
     QJsonObject _scheduledEdit;
     QString _scheduledEditText;
     QMetaObject::Connection _mentionGroupsConnection;
+    QMetaObject::Connection _mentionProfilesConnection;
     InteractiveDialogModel _interactiveDialog;
     QPointer<Account> _account;
     QPointer<BackendChannel> _channel;

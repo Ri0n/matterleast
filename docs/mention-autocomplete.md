@@ -71,6 +71,17 @@ sentence-final punctuation such as a period is not part of the link. The
 `mattermost-user` route resolves the exact username against local profiles first,
 then by the server API if missing.
 
+Message bodies in Widgets and Quick now use the cached profile's existing
+MatterLeast display name (first and last name, with username fallback).
+Generated mentions retain their canonical username and link, while their
+label can change without changing the message. Explicit links, code and
+group/special mentions are excluded. Missing username requests reuse the
+account-scoped UserProfileService; concurrent lookups coalesce and failed
+lookups have a bounded cooldown. Quick tracks the actual username dependencies
+of each projected body and refreshes only matching materialized delegates
+after profile resolution. This does not synchronize the server's separate
+Teammate Name Display preference.
+
 `MessageContentWidget::setMessage()` replaces the QTextBrowser children on
 every content refresh (including emoji, font, palette and inline-attachment
 updates). `contentRebuilt()` is the single notification used by `PostWidget`

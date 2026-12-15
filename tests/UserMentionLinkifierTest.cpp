@@ -21,6 +21,7 @@ private slots:
     void channelReferenceInCodeRemainsPlain();
     void generatedChannelRoutesStayAccountRelative();
     void dottedUsernamesLinkImmediatelyWithoutTrailingPunctuation();
+    void displayNamesPreserveCanonicalTargetsAndExplicitLinks();
     void mentionFollowingExistingLinkIsNotSuppressed();
     void groupAndSpecialMentionsUseSuppliedPalette();
     void fencedCodeAndEmailRemainUnlinked();
@@ -106,6 +107,29 @@ void UserMentionLinkifierTest::dottedUsernamesLinkImmediatelyWithoutTrailingPunc
     QTextCursor punctuation(&document);
     punctuation.setPosition(document.toPlainText().length());
     QVERIFY(!punctuation.charFormat().isAnchor());
+}
+
+void UserMentionLinkifierTest::displayNamesPreserveCanonicalTargetsAndExplicitLinks()
+{
+    QTextDocument document;
+    document.setHtml(QStringLiteral(
+        "<p>@login.name. @LOGIN.NAME <a href=\"mattermost-user:///login.name\">@login.name</a> "
+        "@group @here <span style=\"font-family:monospace;\">literal</span></p>"));
+    UserMentionLinkifier::linkifyWithPalette(document, QPalette(),
+        {{QStringLiteral("group"), QStringLiteral("group-id")}});
+    QCOMPARE(UserMentionLinkifier::userMentions(document),
+             QStringList{QStringLiteral("login.name")});
+    QVERIFY(UserMentionLinkifier::setUserDisplayName(document, QStringLiteral("LOGIN.NAME"),
+                                                   QStringLiteral("User A <&>")));
+    QCOMPARE(document.toPlainText(),
+        QStringLiteral("@User A <&>. @User A <&> @login.name @group @here literal"));
+    QCOMPARE(document.find(QStringLiteral("@User A <&>")).charFormat().anchorHref(),
+             QStringLiteral("mattermost-user:///login.name"));
+    QVERIFY(!UserMentionLinkifier::setUserDisplayName(document, QStringLiteral("login.name"),
+                                                    QStringLiteral("User A <&>")));
+    QVERIFY(UserMentionLinkifier::setUserDisplayName(document, QStringLiteral("login.name"),
+                                                   QStringLiteral("User B")));
+    QVERIFY(document.toPlainText().contains(QStringLiteral("@User B. @User B @login.name")));
 }
 
 void UserMentionLinkifierTest::mentionFollowingExistingLinkIsNotSuppressed()
