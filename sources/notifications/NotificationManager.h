@@ -17,7 +17,6 @@
 class QSystemTrayIcon;
 class QWidget;
 class QTimer;
-class QSoundEffect;
 
 namespace Mattermost {
 
@@ -58,8 +57,6 @@ private:
 
     QSystemTrayIcon& trayIcon;
     NotificationTarget fallbackTarget;
-    QTimer* ringtoneTimer_ = nullptr;
-    QSoundEffect* ringtone_ = nullptr;
 };
 
 } // namespace Mattermost
