@@ -148,7 +148,8 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
     // Keep descriptor order, including the ungrouped beginning of Appearance.
     QVariantList fields;
     for (const auto& entry : form.fields()) {
-        if (entry.toMap().value("page").toString() == page)
+        if (!entry.toMap().value("hidden").toBool()
+            && entry.toMap().value("page").toString() == page)
             fields.append(entry);
     }
     QGridLayout* rows = nullptr;
@@ -211,10 +212,17 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
             auto* edit = new QComboBox(panel);
             edit->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
             edit->setMinimumContentsLength(12);
-            for (const auto& choice : descriptor.value("choices").toList()) {
-                const auto item = choice.toMap();
-                edit->addItem(item.value("title").toString(), item.value("value"));
-            }
+            const auto populate = [&form, key, edit] {
+                const QSignalBlocker blocker(edit);
+                edit->clear();
+                for (const auto& choice : form.choices(key)) {
+                    const auto item = choice.toMap();
+                    edit->addItem(item.value("title").toString(), item.value("value"));
+                }
+                edit->setCurrentIndex(edit->findData(form.values().value(key)));
+            };
+            populate();
+            QObject::connect(&form, &Form::fieldsChanged, edit, populate);
             const auto sync = [&form, key, edit] {
                 const QSignalBlocker blocker(edit);
                 edit->setCurrentIndex(edit->findData(form.values().value(key)));
