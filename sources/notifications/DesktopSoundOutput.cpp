@@ -80,7 +80,9 @@ QByteArray tone(const SoundChoice& choice)
 QByteArray scaledFile(const QString& path, int volume)
 {
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly) || file.size() < 44 || file.size() > MaxWavBytes)
+    const QFileInfo info(path);
+    if ((!path.startsWith(QLatin1String(":/sounds/")) && (!info.isAbsolute() || !info.isFile()))
+        || !file.open(QIODevice::ReadOnly) || file.size() < 44 || file.size() > MaxWavBytes)
         return {};
     auto data = file.read(MaxWavBytes + 1);
     if (data.size() > MaxWavBytes || data.left(4) != "RIFF" || data.mid(8, 4) != "WAVE")
