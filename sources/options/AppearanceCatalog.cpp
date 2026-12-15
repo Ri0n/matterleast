@@ -56,7 +56,8 @@ bool AppearanceCatalog::validEntry(const QJsonObject& entry)
     static const QRegularExpression color(QStringLiteral("^#[0-9a-fA-F]{6}$"));
     const auto check = [&](const QJsonObject& group, const QStringList& roles) {
         for (const auto& key : roles) {
-            if (!color.match(group.value(key).toString()).hasMatch())
+            const auto value = group.value(key).toString();
+            if (value.size() != 7 || !color.match(value).hasMatch())
                 return false;
         }
         return true;
@@ -71,7 +72,8 @@ bool AppearanceCatalog::validEntry(const QJsonObject& entry)
 bool AppearanceCatalog::validId(const QString& id)
 {
     static const QRegularExpression custom(QStringLiteral("^custom-[a-z0-9-]{1,64}$"));
-    return builtinIds().contains(id) || custom.match(id).hasMatch();
+    const auto match = custom.match(id);
+    return builtinIds().contains(id) || (match.hasMatch() && match.capturedLength() == id.size());
 }
 
 AppearanceCatalog AppearanceCatalog::fromJson(const QString& json)
