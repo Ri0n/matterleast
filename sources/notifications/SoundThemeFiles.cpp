@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QList>
 #include <QDateTime>
 #include <QSaveFile>
 #include <QTemporaryDir>
@@ -20,8 +21,10 @@ constexpr int MaxWavBytes = 8 * 1024 * 1024;
 
 // Original, short, soft sine/chime motifs. These are not sampled system or
 // third-party sounds. Synthesize only when a theme sound is first requested.
-QByteArray tone(const QString& name)
+QByteArray tone(QString name)
 {
+    const bool minimal = name.startsWith(QLatin1String("minimal:"));
+    if (minimal) name.remove(0, 8);
     struct Note { double hz; int startMs; int lengthMs; };
     QList<Note> notes;
     if (name == QLatin1String("message")) notes = {{660, 0, 150}};
@@ -32,6 +35,13 @@ QByteArray tone(const QString& name)
     else if (name == QLatin1String("ktalk"))
         notes = {{523.25, 0, 140}, {783.99, 0, 140}, {659.25, 180, 220}, {1046.5, 180, 220}};
     else return {};
+    if (minimal) {
+        for (auto& note : notes) {
+            note.hz *= 0.8;
+            note.startMs = note.startMs * 2 / 3;
+            note.lengthMs = note.lengthMs * 2 / 3;
+        }
+    }
     int duration = 0;
     for (const auto& note : notes)
         duration = qMax(duration, note.startMs + note.lengthMs);
@@ -78,7 +88,8 @@ bool scaleWav(QByteArray& wav, int volume)
     if (qFromLittleEndian<quint32>(bytes + 4) != quint32(size - 8))
         return false;
     int formatOffset = -1, dataOffset = -1, dataSize = 0;
-    for (int pos = 12; pos <= size - 8;) {
+    int pos = 12;
+    for (; pos <= size - 8;) {
         const quint32 length = qFromLittleEndian<quint32>(bytes + pos + 4);
         const int start = pos + 8;
         if (length > quint32(size - start))
@@ -96,7 +107,7 @@ bool scaleWav(QByteArray& wav, int volume)
         }
         pos = end + int(length & 1u);
     }
-    if (formatOffset < 0 || dataOffset < 0 || dataSize == 0)
+    if (pos != size || formatOffset < 0 || dataOffset < 0 || dataSize == 0)
         return false;
     const auto* fmt = bytes + formatOffset;
     const auto channels = qFromLittleEndian<quint16>(fmt + 2);
@@ -132,7 +143,7 @@ QString soundFileForChoice(const SoundChoice& choice)
         return {};
     const bool builtin = choice.source.startsWith(QLatin1String("builtin:"));
     const QFileInfo info(choice.source);
-    if (!builtin && (!info.isFile() || info.size() > MaxWavBytes))
+    if (!builtin && (!info.isAbsolute() || !info.isFile() || info.size() > MaxWavBytes))
         return {};
     const int volume = std::clamp(choice.volume, 0, 100);
     const QString key = choice.source + QLatin1Char('|') + QString::number(volume)

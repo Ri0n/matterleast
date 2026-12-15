@@ -88,9 +88,9 @@ void AccountNotifications::unwatch(const Backend* source)
     delete subscription.context;
     if (subscription.source)
         emit sessionCleared(*subscription.source);
-    const bool wasRinging = !ringing_.isEmpty();
+    const bool wasRinging = hasAudibleRinging();
     ringing_.remove(source);
-    if (wasRinging && ringing_.isEmpty()) emit ringingChanged(false);
+    if (wasRinging && !hasAudibleRinging()) emit ringingChanged(false);
 }
 
 Backend* AccountNotifications::sourceForAccount(const QString& accountId) const
@@ -121,18 +121,30 @@ void AccountNotifications::incomingCall(const IncomingCall& call, bool missed)
     }
     // Account + call ID is the key, not a server-wide call ID alone. A late
     // timeout for a previous invitation cannot stop a replacement.
+    const auto* self = source->getStorage().loginUser;
+    const bool audible = !self || self->status != QLatin1String("dnd");
     const quint64 generation = ++callGeneration_;
-    const bool wasRinging = !ringing_.isEmpty();
-    ringing_[source].insert(call.id, generation);
-    if (!wasRinging) emit ringingChanged(true);
+    const bool wasRinging = hasAudibleRinging();
+    ringing_[source].insert(call.id, {generation, audible});
+    if (wasRinging != hasAudibleRinging()) emit ringingChanged(!wasRinging);
     QPointer<Backend> guard(source);
     QTimer::singleShot(RingingDurationMs, this, [this, guard, id = call.id, generation] {
         if (guard) stopRinging(guard.data(), id, generation);
     });
-    emit notificationRequested(tr("Incoming audio call"), callerName,
-                               {call.channelId, call.postId,
-                                call.threadId == call.postId ? QString() : call.threadId,
-                                call.id, source}, false);
+    NotificationTarget target{call.channelId, call.postId,
+                              call.threadId == call.postId ? QString() : call.threadId,
+                              call.id, source};
+    target.soundEvent = SoundEvent::IncomingCall;
+    target.soundAllowed = audible;
+    emit notificationRequested(tr("Incoming audio call"), callerName, target, false);
+}
+
+bool AccountNotifications::hasAudibleRinging() const
+{
+    for (const auto& account : ringing_)
+        for (const auto& invitation : account)
+            if (invitation.audible) return true;
+    return false;
 }
 
 void AccountNotifications::stopRinging(Backend* source, const QString& callId,
@@ -141,12 +153,13 @@ void AccountNotifications::stopRinging(Backend* source, const QString& callId,
     auto account = ringing_.find(source);
     if (account == ringing_.end()) return;
     auto invitation = account->find(callId);
-    if (invitation == account->end() || (generation && invitation.value() != generation))
+    if (invitation == account->end() || (generation && invitation->generation != generation))
         return;
+    const bool wasRinging = hasAudibleRinging();
     account->erase(invitation);
     if (account->isEmpty())
         ringing_.erase(account);
-    if (ringing_.isEmpty()) emit ringingChanged(false);
+    if (wasRinging && !hasAudibleRinging()) emit ringingChanged(false);
     emit invitationRingingStopped(*source, callId);
 }
 

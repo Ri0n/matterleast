@@ -43,6 +43,7 @@
 #include "backend/AccountManager.h"
 #include "backend/types/BackendPost.h"
 #include "notifications/AccountNotifications.h"
+#include "graphics/NotificationMentionDetector.h"
 #include "notifications/NotificationManager.h"
 #include "application/ApplicationRuntime.h"
 #include "backend/FollowingModel.h"
@@ -3575,6 +3576,7 @@ private slots:
             QVERIFY(attention);
             delivered.append(target);
         });
+        notifications.setPersonalMentionDetector(containsPersonalMention);
         notifications.watch(accountA);
         notifications.watch(accountA); // Repeated registration is idempotent.
         notifications.watch(accountB);
@@ -3599,6 +3601,30 @@ private slots:
         QCOMPARE(queried.last(), &second);
         QCOMPARE(delivered.size(), 2);
         QCOMPARE(delivered.last().accountSession.data(), static_cast<QObject*>(&second));
+        QCOMPARE(delivered.last().soundEvent, SoundEvent::Message);
+        const auto postEvent = [&second](const QString& text, bool mentioned,
+                                        const QString& type = {}, qint64 ageMs = 0) {
+            const double at = double(QDateTime::currentMSecsSinceEpoch() - ageMs);
+            BackendPost post(QJsonObject{{"id", "sound-fixture-post"}, {"channel_id", "channel"},
+                {"user_id", "sender"}, {"message", text}, {"type", type},
+                {"create_at", at}, {"update_at", at},
+                {"_mmqt_current_user_mentioned", mentioned}}, second.getStorage());
+            emit second.onNewPost(*second.getStorage().getChannelById("channel"), post);
+        };
+        postEvent(QStringLiteral("@tester"), false);
+        QCOMPARE(delivered.last().soundEvent, SoundEvent::Message);
+        postEvent(QStringLiteral("@tester"), true);
+        QCOMPARE(delivered.last().soundEvent, SoundEvent::PersonalMention);
+        postEvent(QStringLiteral("@group"), true);
+        QCOMPARE(delivered.last().soundEvent, SoundEvent::Mention);
+        postEvent(QStringLiteral("@tester"), true, QStringLiteral("custom_ktalk_meeting"));
+        QCOMPARE(delivered.last().soundEvent, SoundEvent::KTalk);
+        second.getStorage().loginUser->status = QStringLiteral("dnd");
+        postEvent(QStringLiteral("Quiet"), false);
+        QVERIFY(!delivered.last().soundAllowed);
+        const auto before = delivered.size();
+        postEvent(QStringLiteral("@tester"), true, {}, 10 * 60 * 1000);
+        QCOMPARE(delivered.size(), before);
     }
 
     void trayMonitorCountsAccountsOutsideCurrentQueue()

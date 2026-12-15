@@ -161,6 +161,13 @@ target_link_libraries(root-notification-policy-test
     PRIVATE Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Core)
 add_test(NAME root-notification-policy-test COMMAND root-notification-policy-test)
 
+add_executable(notification-sound-theme-test
+    NotificationSoundThemeTest.cpp
+    "${CMAKE_SOURCE_DIR}/sources/notifications/SoundThemeFiles.cpp")
+target_include_directories(notification-sound-theme-test PRIVATE "${CMAKE_SOURCE_DIR}/sources")
+target_link_libraries(notification-sound-theme-test PRIVATE Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Core)
+add_test(NAME notification-sound-theme-test COMMAND notification-sound-theme-test)
+
 add_executable(sidebar-conversation-search-policy-test
     SidebarConversationSearchPolicyTest.cpp
 )
@@ -279,6 +286,8 @@ add_test(NAME post-source-decorator-chain-test COMMAND post-source-decorator-cha
 add_executable(message-formatter-test
     MessageFormatterTest.cpp
     "${CMAKE_SOURCE_DIR}/sources/chat-area/post/MessageFormatter.cpp"
+    "${CMAKE_SOURCE_DIR}/sources/chat-area/post/UserMentionLinkifier.cpp"
+    "${CMAKE_SOURCE_DIR}/sources/graphics/NotificationMentionDetector.cpp"
 )
 
 target_include_directories(message-formatter-test

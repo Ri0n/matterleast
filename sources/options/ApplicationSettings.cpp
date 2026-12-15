@@ -139,6 +139,7 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         add("sounds/theme", QT_TRANSLATE_NOOP("ApplicationSettings", "Sound theme"), "choice",
             QStringLiteral("quiet"), {{"choices", QVariantList{
                 QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Quiet chimes"))}, {"value", QStringLiteral("quiet")}},
+                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Minimal tones"))}, {"value", QStringLiteral("minimal")}},
                 QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "System sounds"))}, {"value", QStringLiteral("system")}},
                 QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Silent"))}, {"value", QStringLiteral("silent")}}}},
                 {"description", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Message sounds follow system notifications. Custom sounds require native notification sound support; otherwise the system retains control. The incoming call ringtone is separate."))}});

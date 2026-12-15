@@ -22,8 +22,33 @@ Android now uses a full-safe-area settings section list and nested scrollable pa
 - Desktop first; Android's notification-channel/background delivery rules
   require separate integration, not a second notification policy.
 
-Status: settings navigation implemented; event playback, theme assets and
-sound controls tracked in #516. Build and visual validation pending.
+Desktop sound themes: the existing AccountNotifications admission attaches a
+single semantic sound event (KTalk > personal mention > mention > Favorites >
+message). The server-confirmed mention flag is required; exact username
+recognition uses the shared Markdown linkifier and does not change eligibility.
+A non-username server-confirmed mention remains a generic mention. Personal
+mentions inherit the generic sound by default. A DND account marks its message
+notifications silent and does not contribute to the repeated desktop ringtone.
+
+Settings use the existing transaction, with Quiet chimes, Minimal tones,
+System sounds and Silent; event-specific default/off/custom WAV and a personal
+mention inheritance option. Local preview uses staged values, stops on page
+change/close, and never interrupts an audible incoming call. Original short
+tones are generated on demand as PCM WAV; volume is applied to local and
+native file sounds. Custom files are limited to valid PCM16 mono/stereo WAV,
+30 seconds and 8 MiB. A process-owned temporary directory retains native-readable
+paths, and an indexed cache avoids repeated decoding or synthesis.
+
+Linux desktop notifications delegate playback to the native notification
+daemon using sound-file/sound-name/suppress-sound hints when available. Native
+notification policy, including OS DND, remains authoritative; no simultaneous
+local message playback. Systems without this native capability retain their
+existing system notification sound, including Windows tray fallback. Local
+preview/custom repeated call audio require the existing optional Multimedia
+build; the non-multimedia default ringtone retains its beep fallback. No
+changes to Android sound channels or FCM in this stage. Outgoing send,
+confirmed remote decline and missed call sound delivery remain in #516.
+Build, native daemon behavior and physical-device validation pending.
 
 The desktop section list uses the live QPalette::AlternateBase background
 role for its viewport, separating it from the page without hardcoded colors.

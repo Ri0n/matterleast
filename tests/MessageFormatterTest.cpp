@@ -19,6 +19,7 @@
 #include "options/MLOptions.h"
 #include <QScopeGuard>
 #include "chat-area/post/MessageFormatter.h"
+#include "graphics/NotificationMentionDetector.h"
 #include "navigation/HashtagLink.h"
 
 using namespace Mattermost;
@@ -116,6 +117,20 @@ class MessageFormatterTest : public QObject
     Q_OBJECT
 
 private slots:
+    void personalSoundRecognitionUsesOriginalMarkdown()
+    {
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+        const auto username = QStringLiteral("user.a");
+        QVERIFY(containsPersonalMention(QStringLiteral("Hello @User.A."), username));
+        QVERIFY(!containsPersonalMention(QStringLiteral("@user.ab"), username));
+        QVERIFY(!containsPersonalMention(QStringLiteral("mail@user.a"), username));
+        QVERIFY(!containsPersonalMention(QStringLiteral("`@user.a`"), username));
+        QVERIFY(!containsPersonalMention(QStringLiteral("[@user.a](https://example.invalid)"), username));
+        QVERIFY(!containsPersonalMention(QStringLiteral("```\n@user.a\n```"), username));
+        QVERIFY(!containsPersonalMention(QStringLiteral("@group.a"), username));
+#endif
+    }
+
     void pastedNumberedItemsUseNativeListAndLinkColor()
     {
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)

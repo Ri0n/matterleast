@@ -185,3 +185,7 @@ Otherwise Qt 5's test executable link fails even though the app builds.
 ## Incoming call ringtone
 
 - Desktop call sound is selected from the actual Widgets target's Qt Multimedia build option, not the source-tree generated build-config header (which can be overwritten by another build directory). QSoundEffect waits for Ready before playback and logs resource availability, status, and playback transitions. A multimedia error emits a diagnostic and a single fallback beep instead of repeating the beep every 2.6 seconds. Non-multimedia builds retain their existing system beep fallback. Device output and DND behavior need manual acceptance (#497).
+
+## Sound events
+
+An admitted notification carries one SoundEvent with its original account target. Classification never grants notification eligibility. The native freedesktop sound capability selects a file or system theme name, or suppresses sound, in the same Notify call; the application does not also play a local message tone. Unsupported native delivery retains the existing platform sound policy. See [sound themes](settings-navigation-and-sounds.md) for settings, call audio and current platform scope.

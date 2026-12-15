@@ -81,7 +81,9 @@ SoundChoice resolveSound(SoundEvent event, const Read& read, bool allowed = true
         return {SoundChoice::File, QStringLiteral(":/sounds/incoming-call.wav"), volume};
     if (theme == QLatin1String("system"))
         return {SoundChoice::System, {}, volume};
-    return {SoundChoice::File, QStringLiteral("builtin:") + soundEventName(event), volume};
+    const auto prefix = theme == QLatin1String("minimal")
+        ? QStringLiteral("builtin:minimal:") : QStringLiteral("builtin:");
+    return {SoundChoice::File, prefix + soundEventName(event), volume};
 }
 
 } // namespace Mattermost

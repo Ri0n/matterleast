@@ -39,6 +39,8 @@ private slots:
         QCOMPARE(resolveSound(SoundEvent::PersonalMention, read).kind, SoundChoice::Silent);
         values.insert(soundFileKey(SoundEvent::PersonalMention), QStringLiteral("/synthetic/tone.wav"));
         QCOMPARE(resolveSound(SoundEvent::PersonalMention, read).source, QStringLiteral("/synthetic/tone.wav"));
+        values.insert(QStringLiteral("sounds/theme"), QStringLiteral("minimal"));
+        QCOMPARE(resolveSound(SoundEvent::Favorite, read).source, QStringLiteral("builtin:minimal:favorite"));
         values.insert(QStringLiteral("sounds/theme"), QStringLiteral("system"));
         QCOMPARE(resolveSound(SoundEvent::Message, read).kind, SoundChoice::System);
         QCOMPARE(resolveSound(SoundEvent::IncomingCall, read).source, QStringLiteral(":/sounds/incoming-call.wav"));
