@@ -27,6 +27,7 @@
 #include "choose-emoji-dialog/ChooseEmojiDialog.h"
 #include "backend/Backend.h"
 #include "ui/UserStatusEmoji.h"
+#include "ui/HoverEmoji.h"
 #include "ui/OverlayScrollBarManager.h"
 
 namespace Mattermost {
@@ -55,15 +56,13 @@ public:
 
 // QLineEdit owns the clickable leading QAction; the separator is drawn
 // together with its icon, avoiding hard-coded overlay widget geometry.
-QIcon statusEmojiActionIcon(EmojiRegistry& registry, const QString& name,
-                            const QPalette& palette, const QFont& font)
+QIcon statusEmojiActionIcon(const QPixmap& emoji, const QPalette& palette)
 {
     QPixmap image(32, 32);
     image.fill(Qt::transparent);
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
-    const QPixmap emoji = UserStatusEmoji::pixmap(registry, name, 27, font);
     if (!emoji.isNull()) {
         painter.drawPixmap(1, 2, emoji);
     } else {
@@ -288,9 +287,14 @@ QPushButton* CustomStatusEditorDialog::createSuggestionButton(
     auto* emoji = new QLabel(button);
     emoji->setAttribute(Qt::WA_TransparentForMouseEvents);
     emoji->setFixedSize(24, 24);
-    const QPixmap icon = UserStatusEmoji::pixmap(m_registry, status.emoji, 22, font());
-    if (!icon.isNull())
+    QString source;
+    const QPixmap icon = UserStatusEmoji::pixmap(m_registry, status.emoji, 22, font(), &source);
+    if (!icon.isNull()) {
         emoji->setPixmap(icon);
+        HoverEmoji::bind(button, source, icon.size(), [emoji, icon](const QPixmap& frame) {
+            emoji->setPixmap(frame.isNull() ? icon : HoverEmojiPlayback::centered(frame, icon.size()));
+        }, [emoji] { return emoji->geometry(); });
+    }
     else
         emoji->setText(QStringLiteral(":%1:").arg(status.emoji));
     layout->addWidget(emoji);
@@ -401,8 +405,16 @@ void CustomStatusEditorDialog::updateEmojiAction()
 {
     if (!m_emojiAction)
         return;
-    m_emojiAction->setIcon(statusEmojiActionIcon(
-        m_registry, m_selectedEmoji, m_text->palette(), m_text->font()));
+    QString source;
+    const auto still = UserStatusEmoji::pixmap(m_registry, m_selectedEmoji, 27,
+                                              m_text->font(), &source);
+    m_emojiAction->setIcon(statusEmojiActionIcon(still, m_text->palette()));
+    if (auto* button = m_text->findChild<QToolButton*>(QStringLiteral("customStatusEmojiButton"))) {
+        HoverEmoji::bind(button, source, still.size(), [this, still](const QPixmap& frame) {
+            const auto image = frame.isNull() ? still : HoverEmojiPlayback::centered(frame, still.size());
+            m_emojiAction->setIcon(statusEmojiActionIcon(image, m_text->palette()));
+        });
+    }
     m_emojiAction->setToolTip(m_selectedEmoji.isEmpty()
         ? tr("Choose an emoji")
         : tr("Change emoji: %1 (Backspace at the start removes it)").arg(m_selectedEmoji));

@@ -416,6 +416,7 @@ target_include_directories(sidebar-item-delegate-test
 
 target_link_libraries(sidebar-item-delegate-test
     PRIVATE
+        matterleast-qite
         Qt${QT_VERSION_MAJOR}::Test
         Qt${QT_VERSION_MAJOR}::Widgets
         Qt${QT_VERSION_MAJOR}::Svg

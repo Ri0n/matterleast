@@ -3,6 +3,10 @@
 #include <QHash>
 #include <QPersistentModelIndex>
 #include <QStyledItemDelegate>
+#include <QPointer>
+#include "ui/HoverEmoji.h"
+
+class QAbstractItemView;
 
 namespace Mattermost {
 
@@ -42,11 +46,19 @@ signals:
                                const QString& categoryId);
 
 protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void initStyleOption(QStyleOptionViewItem* option,
                          const QModelIndex& index) const override;
 
 private:
     void updateDragGeometry(const QModelIndex& index, const DragGeometry& geometry);
+    void resetEmojiHover();
+    void moveEmojiHover(const QPoint& position);
+    QPointer<QAbstractItemView> view_;
+    QPersistentModelIndex emojiHoverIndex_;
+    QPoint emojiHoverPosition_;
+    mutable QRect emojiHoverRect_;
+    mutable HoverEmojiPlayback emojiPlayback_;
     QHash<QPersistentModelIndex, DragGeometry> dragGeometry_;
     QPersistentModelIndex hoverIndex_;
     bool addHovered_ = false;

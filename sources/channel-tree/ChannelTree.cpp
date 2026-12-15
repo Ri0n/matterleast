@@ -58,6 +58,7 @@
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendUser.h"
 #include "ui/UserStatusEmoji.h"
+#include "channel-tree/SidebarStatusEmoji.h"
 #include "backend/types/BackendTeam.h"
 #include "chat-area/ChatArea.h"
 #include "navigation/ChannelPageHost.h"
@@ -899,15 +900,14 @@ void ChannelTree::decorateChannelItem(SidebarTreeNode& row, BackendChannel& chan
         if (auto* user = account->storage()->getUserById(channel.name)) {
             AvatarService::forAccount(*account)->ensureAvatar(*user);
             row.setData(Qt::DecorationRole, QIcon(avatarPixmap(user->avatar)));
-            row.setData(SidebarItem::CustomStatusEmojiRole,
-                        UserStatusEmoji::pixmap(account->emojiRegistry(), *user, 18, font()));
+            setSidebarStatusEmoji(row, &account->emojiRegistry(), user, font());
         } else {
             row.setData(Qt::DecorationRole, QVariant());
-            row.setData(SidebarItem::CustomStatusEmojiRole, QVariant());
+            setSidebarStatusEmoji(row, nullptr, nullptr, font());
         }
     } else {
         row.setData(Qt::DecorationRole, ChannelIcons::conversation(channel.type));
-        row.setData(SidebarItem::CustomStatusEmojiRole, QVariant());
+        setSidebarStatusEmoji(row, nullptr, nullptr, font());
     }
 }
 
@@ -939,12 +939,10 @@ void ChannelTree::updateDirectCustomStatusForAccount(const QString& accountId, c
     const auto* channel = account->storage()->getDirectChannelByUserId(user.id);
     if (!channel)
         return;
-    const QPixmap image = UserStatusEmoji::pixmap(
-        account->emojiRegistry(), user, 18, font());
     for (SidebarTreeNode* row : sidebarModel()->channelRows().value(
              {accountId, channel->id})) {
         if (row && row->data(ItemKindRole).toInt() == ChannelItemKind) {
-            row->setData(SidebarItem::CustomStatusEmojiRole, image);
+            setSidebarStatusEmoji(*row, &account->emojiRegistry(), &user, font());
         }
     }
 }

@@ -34,7 +34,7 @@
 #include "channel-tree/FollowingPresentation.h"
 #include "channel-tree/FollowingNavigation.h"
 #include "channel-tree/SidebarItem.h"
-#include "ui/UserStatusEmoji.h"
+#include "channel-tree/SidebarStatusEmoji.h"
 #include "navigation/AppNavigationService.h"
 #include "navigation/ChannelPageHost.h"
 #include "chat-area/ChatArea.h"
@@ -374,9 +374,7 @@ void ChannelQuickList::refresh()
         const bool thread = item->data(SidebarItem::KindRole).toInt() == SidebarItem::Thread;
         auto* user = !thread && type == BackendChannel::directChannel
             ? account->storage()->getUserById(item->data(SidebarItem::UserIdRole).toString()) : nullptr;
-        item->setData(SidebarItem::CustomStatusEmojiRole,
-            user ? QVariant::fromValue(UserStatusEmoji::pixmap(
-                account->emojiRegistry(), *user, 18, font())) : QVariant());
+        setSidebarStatusEmoji(*item, &account->emojiRegistry(), user, font());
         if (user) {
             AvatarService::forAccount(*account)->ensureAvatar(*user);
             const QPixmap pixmap = avatarPixmap(user->avatar);
@@ -415,9 +413,7 @@ void ChannelQuickList::updateDirectUser(const QString& accountId, const BackendU
         return;
     }
 
-    item->setData(SidebarItem::CustomStatusEmojiRole,
-                  UserStatusEmoji::pixmap(
-                      account->emojiRegistry(), user, 18, font()));
+    setSidebarStatusEmoji(*item, &account->emojiRegistry(), &user, font());
     const QPixmap pixmap = avatarPixmap(user.avatar);
     if (!pixmap.isNull() || user.avatar.isNull())
         item->setData(Qt::DecorationRole, QIcon(pixmap));

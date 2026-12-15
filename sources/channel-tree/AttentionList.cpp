@@ -33,7 +33,7 @@
 #include "backend/types/BackendUser.h"
 #include "channel-tree/ChannelIcons.h"
 #include "channel-tree/ChannelItemDelegate.h"
-#include "ui/UserStatusEmoji.h"
+#include "channel-tree/SidebarStatusEmoji.h"
 #include "channel-tree/FollowingActivationPolicy.h"
 #include "channel-tree/FollowingNavigation.h"
 #include "navigation/AppNavigationService.h"
@@ -306,8 +306,7 @@ void AttentionList::updateDirectUser(const QString& accountId, const BackendUser
             || item->data(SidebarItem::KindRole).toInt() != SidebarItem::Channel
             || item->data(SidebarItem::IdRole).toString() != channel->id)
             continue;
-        item->setData(SidebarItem::CustomStatusEmojiRole,
-                      UserStatusEmoji::pixmap(owner->emojiRegistry(), user, 18, font()));
+        setSidebarStatusEmoji(*item, &owner->emojiRegistry(), &user, font());
         const QPixmap pixmap = avatarPixmap(user.avatar);
         if (!pixmap.isNull() || user.avatar.isNull())
             item->setData(Qt::DecorationRole, QIcon(pixmap));
@@ -354,9 +353,7 @@ void AttentionList::refresh()
         item->setData(Qt::FontRole, rowFont);
         auto* user = !thread && type == BackendChannel::directChannel
             ? account->storage()->getUserById(item->data(SidebarItem::UserIdRole).toString()) : nullptr;
-        item->setData(SidebarItem::CustomStatusEmojiRole,
-            user ? QVariant::fromValue(UserStatusEmoji::pixmap(
-                account->emojiRegistry(), *user, 18, font())) : QVariant());
+        setSidebarStatusEmoji(*item, &account->emojiRegistry(), user, font());
         if (user) {
             const QPixmap pixmap = avatarPixmap(user->avatar);
             if (!pixmap.isNull() || user->avatar.isNull())

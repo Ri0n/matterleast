@@ -32,6 +32,10 @@
 #include "ui/EmojiPresentation.h"
 #include "ui/CustomStatusEditorDialog.h"
 #include "ui/UserStatusEmoji.h"
+#include "ui/HoverEmoji.h"
+#include "AnimatedEmojiFixture.h"
+#include <QTemporaryDir>
+#include <QImageReader>
 #include "backend/types/BackendUser.h"
 #include "info-dialogs/UserProfileDialog.h"
 
@@ -41,6 +45,41 @@ class OwnStatusTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void hoverStatusEmojiSharesSchedulerAndReleasesOnHide()
+    {
+        if (!QImageReader::supportedImageFormats().contains("gif"))
+            QSKIP("Qt GIF plugin unavailable");
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto path = directory.filePath(QStringLiteral("animated.png"));
+        QVERIFY(AnimatedEmojiFixture::write(path));
+        EmojiRegistry registry;
+        registry.addCustomEmoji(QStringLiteral("animated_test"), path);
+        QLabel label;
+        label.resize(32, 32);
+        QString source;
+        const auto still = UserStatusEmoji::pixmap(registry, QStringLiteral("animated_test"),
+                                                  20, label.font(), &source);
+        QVERIFY(!still.isNull());
+        QVERIFY(!source.isEmpty());
+        auto& scheduler = ITEAnimationScheduler::instance();
+        const int before = scheduler.subscriptionCount();
+        HoverEmoji::setLabel(&label, still, source);
+        QCOMPARE(scheduler.subscriptionCount(), before);
+        label.show();
+        QMouseEvent move(QEvent::MouseMove, QPointF(10, 10), QPointF(10, 10),
+                         Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&label, &move);
+        QCOMPARE(scheduler.subscriptionCount(), before + 1);
+        QEvent leave(QEvent::Leave);
+        QCoreApplication::sendEvent(&label, &leave);
+        QCOMPARE(scheduler.subscriptionCount(), before);
+        QCoreApplication::sendEvent(&label, &move);
+        QCOMPARE(scheduler.subscriptionCount(), before + 1);
+        label.hide();
+        QCOMPARE(scheduler.subscriptionCount(), before);
+    }
+
     void emojiOnlyAndEmptyStatusContent()
     {
         QVERIFY(hasCustomStatusContent(QStringLiteral("coffee"), QString()));

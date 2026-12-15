@@ -35,6 +35,7 @@
 #include "backend/emoji/EmojiRegistry.h"
 #include "options/MLOptions.h"
 #include "ui/EmojiRaster.h"
+#include "ui/HoverEmoji.h"
 #include "ui/FlowLayout.h"
 #include "ui/OverlayScrollBarManager.h"
 
@@ -264,22 +265,6 @@ void useBaseBackground(QWidget& widget)
     widget.setAutoFillBackground(true);
 }
 
-QString customEmojiImagePath(const QString& value)
-{
-    int first = value.indexOf(QLatin1Char('"'));
-    if (first < 0) {
-        return {};
-    }
-    ++first;
-    const int second = value.indexOf(QLatin1Char('"'), first);
-    if (second < 0) {
-        return {};
-    }
-
-    QString path = value.mid(first, second - first);
-    path.replace(QStringLiteral("qrc://"), QStringLiteral(":/"));
-    return path;
-}
 
 } // namespace
 
@@ -863,13 +848,17 @@ QPushButton* EmojiPickerWidget::createEmojiButton(
         button->setProperty(EmojiValueProperty, selected.unicodeString);
     }
 
-    const QString imagePath = customEmojiImagePath(selected.unicodeString);
+    const QString imagePath = EmojiRegistry::presentationImagePath(selected);
     if (!imagePath.isEmpty()) {
         button->setText(QString());
         const QString smoothed =
             EmojiRaster::smoothedPath(imagePath, QSize(24, 24));
-        button->setIcon(QIcon(smoothed.isEmpty() ? imagePath : smoothed));
+        const QIcon still(smoothed.isEmpty() ? imagePath : smoothed);
+        button->setIcon(still);
         button->setIconSize(QSize(24, 24));
+        HoverEmoji::bind(button, imagePath, button->iconSize(), [button, still](const QPixmap& frame) {
+            button->setIcon(frame.isNull() ? still : QIcon(frame));
+        });
     }
 
     connect(button, &QPushButton::clicked, this, [this, button] {

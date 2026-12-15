@@ -33,6 +33,7 @@
 
 #include "backend/types/BackendUser.h"
 #include "ui/UserStatusEmoji.h"
+#include "ui/HoverEmoji.h"
 #include "navigation/AppNavigationService.h"
 
 namespace Mattermost {
@@ -145,6 +146,7 @@ void UserProfileDialog::refreshCustomStatus(const BackendUser& user)
     const QString emojiName = UserStatusEmoji::name(user);
     const QString message = UserStatusEmoji::text(user);
     const bool hasStatus = !emojiName.isEmpty() || !message.isEmpty();
+    HoverEmoji::clear(ui->customStatusEmoji);
     if (!hasStatus) {
         ui->customStatusEmoji->clear();
         ui->customStatusText->clear();
@@ -157,10 +159,11 @@ void UserProfileDialog::refreshCustomStatus(const BackendUser& user)
         static EmojiRegistry builtins;
         auto* owner = model.account();
         EmojiRegistry& registry = owner ? owner->emojiRegistry() : builtins;
+        QString source;
         const QPixmap image = UserStatusEmoji::pixmap(
-            registry, user, 20, ui->customStatusEmoji->font());
+            registry, user, 20, ui->customStatusEmoji->font(), &source);
         if (!image.isNull()) {
-            ui->customStatusEmoji->setPixmap(image);
+            HoverEmoji::setLabel(ui->customStatusEmoji, image, source);
         } else {
             // Keep emoji-only statuses visible even if the image is still
             // being resolved from the server.

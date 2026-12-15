@@ -316,3 +316,14 @@ still needs visual verification.
 Desktop reaction/picker animation remains a separate outstanding task. Desktop regression coverage includes simultaneous opaque frames,
 transparent frame compositing, selection, wrapping and clipping. Playback
 keeps the document's size and content stable across successive frames.
+
+## Desktop hover playback
+
+Status rasters retain the original registry-resolved local image path separately
+from the first-frame pixmap. Hover on the author/profile/status editor/picker
+widget or the sidebar emoji rectangle subscribes to the existing Qite animation
+scheduler. Static images do not subscribe, and the original source is inspected
+only on hover. The per-view sidebar delegate owns at most one hover subscription;
+scroll, row/model changes, leaving and hiding cancel it. The model never stores
+animation frames. Widgets restore their static presentation on leave or hide.
+Android retains its visibility-driven playback policy.

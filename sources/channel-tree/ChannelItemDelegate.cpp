@@ -1,6 +1,8 @@
 #include "ChannelItemDelegate.h"
 
 #include <QApplication>
+#include <QAbstractItemView>
+#include <QScrollBar>
 #include <QFontMetrics>
 #include <QHash>
 #include <QMouseEvent>
@@ -82,8 +84,66 @@ QIcon symbolicDestinationIcon(const QString& path, const QColor& color)
 } // namespace
 
 ChannelItemDelegate::ChannelItemDelegate(QObject* parent)
-    : QStyledItemDelegate(parent)
+    : QStyledItemDelegate(parent), view_(qobject_cast<QAbstractItemView*>(parent))
 {
+    if (!view_)
+        return;
+    view_->viewport()->installEventFilter(this);
+    view_->viewport()->setMouseTracking(true);
+    view_->installEventFilter(this);
+    connect(view_->verticalScrollBar(), &QScrollBar::valueChanged, this, &ChannelItemDelegate::resetEmojiHover);
+    connect(view_->horizontalScrollBar(), &QScrollBar::valueChanged, this, &ChannelItemDelegate::resetEmojiHover);
+    if (auto* model = view_->model()) {
+        connect(model, &QAbstractItemModel::modelAboutToBeReset, this, &ChannelItemDelegate::resetEmojiHover);
+        connect(model, &QAbstractItemModel::rowsAboutToBeRemoved, this, &ChannelItemDelegate::resetEmojiHover);
+        connect(model, &QAbstractItemModel::rowsAboutToBeMoved, this, &ChannelItemDelegate::resetEmojiHover);
+        connect(model, &QAbstractItemModel::layoutAboutToBeChanged, this, &ChannelItemDelegate::resetEmojiHover);
+        connect(model, &QAbstractItemModel::dataChanged, this,
+                [this](const QModelIndex& first, const QModelIndex& last, const QVector<int>&) {
+            if (emojiHoverIndex_.isValid() && first.parent() == emojiHoverIndex_.parent()
+                && first.row() <= emojiHoverIndex_.row() && last.row() >= emojiHoverIndex_.row())
+                resetEmojiHover();
+        });
+    }
+}
+
+void ChannelItemDelegate::resetEmojiHover()
+{
+    emojiPlayback_.stop();
+    if (view_ && emojiHoverIndex_.isValid())
+        view_->viewport()->update(view_->visualRect(emojiHoverIndex_));
+    emojiHoverIndex_ = QPersistentModelIndex();
+    emojiHoverRect_ = QRect();
+}
+
+void ChannelItemDelegate::moveEmojiHover(const QPoint& position)
+{
+    const auto index = view_->indexAt(position);
+    if (emojiHoverIndex_ != index || !emojiHoverRect_.contains(position))
+        resetEmojiHover();
+    emojiHoverPosition_ = position;
+    if (index.isValid() && !index.data(SidebarItem::CustomStatusImageSourceRole).toString().isEmpty()) {
+        emojiHoverIndex_ = index;
+        view_->viewport()->update(view_->visualRect(index));
+    }
+}
+
+bool ChannelItemDelegate::eventFilter(QObject* watched, QEvent* event)
+{
+    if (view_ && watched == view_->viewport() && event->type() == QEvent::MouseMove) {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        moveEmojiHover(mouse->position().toPoint());
+#else
+        moveEmojiHover(mouse->pos());
+#endif
+    } else if (view_ && (watched == view_ || watched == view_->viewport())
+               && (event->type() == QEvent::Leave || event->type() == QEvent::Hide
+                   || event->type() == QEvent::Resize || event->type() == QEvent::WindowDeactivate
+                   || event->type() == QEvent::DragEnter)) {
+        resetEmojiHover();
+    }
+    return QStyledItemDelegate::eventFilter(watched, event);
 }
 
 ChannelItemDelegate::DragGeometry ChannelItemDelegate::dragGeometry(const QModelIndex& index) const
@@ -434,7 +494,25 @@ void ChannelItemDelegate::paint(QPainter* painter,
         const QRect emojiRect(textRect.left() + namePixels + gap,
                               textRect.center().y() - emojiSize / 2,
                               emojiSize, emojiSize);
-        painter->drawPixmap(emojiRect, statusEmoji);
+        QPixmap frame;
+        if (view_ && index == emojiHoverIndex_ && view_->isVisible()) {
+            emojiHoverRect_ = emojiRect;
+            if (emojiRect.contains(emojiHoverPosition_)) {
+                const auto source = index.data(SidebarItem::CustomStatusImageSourceRole).toString();
+                if (!source.isEmpty()) {
+                    auto* self = const_cast<ChannelItemDelegate*>(this);
+                    emojiPlayback_.start(source, emojiRect.size(), self, [self] {
+                        if (self->view_ && self->emojiHoverIndex_.isValid())
+                            self->view_->viewport()->update(self->emojiHoverRect_);
+                    });
+                    frame = emojiPlayback_.frame();
+                }
+            } else {
+                emojiPlayback_.stop();
+            }
+        }
+        painter->drawPixmap(emojiRect, frame.isNull() ? statusEmoji :
+                            HoverEmojiPlayback::centered(frame, emojiRect.size()));
     }
     painter->restore();
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QFont>
+#include <QImageReader>
 #include <QPainter>
 #include <QPixmap>
 #include <QUrl>
@@ -16,8 +17,10 @@ using UserCustomStatus::name;
 using UserCustomStatus::text;
 
 inline QPixmap pixmap(EmojiRegistry& registry, const QString& emojiName,
-                      int size, const QFont& baseFont)
+                      int size, const QFont& baseFont, QString* sourceOut = nullptr)
 {
+    if (sourceOut)
+        sourceOut->clear();
     if (emojiName.isEmpty() || size <= 0) {
         return {};
     }
@@ -28,23 +31,16 @@ inline QPixmap pixmap(EmojiRegistry& registry, const QString& emojiName,
     }
 
     const QString presentation = emoji->unicodeString.trimmed();
-    const QString imagePrefix = QStringLiteral("src=\"");
-    const int sourceStart = presentation.indexOf(imagePrefix);
-    if (sourceStart >= 0) {
-        const int begin = sourceStart + imagePrefix.size();
-        const int end = presentation.indexOf(QLatin1Char('"'), begin);
-        if (end <= begin) {
-            return {};
-        }
-        QString source = presentation.mid(begin, end - begin);
-        source.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
-        if (source.startsWith(QStringLiteral("file://"))) {
-            source = QUrl(source).toLocalFile();
-        }
-        const QPixmap original(source);
+    const QString source = EmojiRegistry::presentationImagePath(*emoji);
+    if (!source.isEmpty()) {
+        QImageReader reader(source);
+        reader.setDecideFormatFromContent(true);
+        const QPixmap original = QPixmap::fromImage(reader.read());
         if (original.isNull()) {
             return {};
         }
+        if (sourceOut)
+            *sourceOut = source;
         QPixmap result(size, size);
         result.fill(Qt::transparent);
         QPainter painter(&result);
@@ -73,9 +69,9 @@ inline QPixmap pixmap(EmojiRegistry& registry, const QString& emojiName,
 }
 
 inline QPixmap pixmap(EmojiRegistry& registry, const BackendUser& user,
-                      int size, const QFont& baseFont)
+                      int size, const QFont& baseFont, QString* sourceOut = nullptr)
 {
-    return pixmap(registry, name(user), size, baseFont);
+    return pixmap(registry, name(user), size, baseFont, sourceOut);
 }
 
 } // namespace Mattermost::UserStatusEmoji

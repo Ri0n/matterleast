@@ -124,6 +124,7 @@
 #include "ui/SvgRasterCache.h"
 #include "ui/EmojiFont.h"
 #include "ui/UserStatusEmoji.h"
+#include "ui/HoverEmoji.h"
 #include "ui_PostWidget.h"
 
 namespace Mattermost {
@@ -2580,13 +2581,15 @@ void PostWidget::updateAuthorStatusEmoji()
     if (!presentationActive()) return;
     if (!statusEmojiLabel_) return;
     if (!post.author || authorRunContinuation_) {
+        HoverEmoji::clear(statusEmojiLabel_);
         statusEmojiLabel_->hide();
         return;
     }
     const int size = qBound(14, QFontMetrics(ui->authorName->font()).height(), 22);
+    QString source;
     const QPixmap image = UserStatusEmoji::pixmap(
-        emojiRegistry(), *post.author, size, ui->authorName->font());
-    statusEmojiLabel_->setPixmap(image);
+        emojiRegistry(), *post.author, size, ui->authorName->font(), &source);
+    HoverEmoji::setLabel(statusEmojiLabel_, image, source);
     statusEmojiLabel_->setToolTip(UserStatusEmoji::text(*post.author));
     statusEmojiLabel_->setVisible(!image.isNull());
 }
