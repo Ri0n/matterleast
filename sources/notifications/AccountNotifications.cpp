@@ -23,7 +23,7 @@
 
 namespace Mattermost {
 namespace {
-bool soundAllowed(const Backend& source)
+bool soundAllowed(Backend& source)
 {
     const auto* user = source.getStorage().loginUser;
     return user && user->status != QLatin1String("dnd");
@@ -134,7 +134,7 @@ void AccountNotifications::incomingCall(const IncomingCall& call, bool missed)
     const quint64 generation = ++callGeneration_;
     const bool wasRinging = audibleRinging();
     ringing_[source].insert(call.id, {generation, soundAllowed(*source)});
-    if (!wasRinging && audibleRinging()) emit ringingChanged(true);
+    if (wasRinging != audibleRinging()) emit ringingChanged(audibleRinging());
     QPointer<Backend> guard(source);
     QTimer::singleShot(RingingDurationMs, this, [this, guard, id = call.id, generation] {
         if (guard) stopRinging(guard.data(), id, generation);
