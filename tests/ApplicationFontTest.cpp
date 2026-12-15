@@ -57,36 +57,36 @@ private slots:
     {
         auto* options = MLOptions::instance();
         const auto savedCatalog = options->value<QString>(APPEARANCE_CUSTOM_SCHEMES);
-        const auto savedScheme = options->value<QString>(APPEARANCE_SCHEME, QStringLiteral("default"));
+        const auto savedScheme = options->value<QString>(APPEARANCE_SYSTEM_LIGHT_SCHEME, QStringLiteral("default"));
         options->setValue(APPEARANCE_CUSTOM_SCHEMES, QString());
-        options->setValue(APPEARANCE_SCHEME, QStringLiteral("default"));
+        options->setValue(APPEARANCE_SYSTEM_LIGHT_SCHEME, QStringLiteral("default"));
         ApplicationSettingsFeatures features;
         features.desktop = true;
         std::unique_ptr<SettingsForm::Form> form(createApplicationSettings(nullptr, features));
         std::unique_ptr<QWidget> page(SettingsForm::renderWidgets(*form, QStringLiteral("appearance")));
-        auto* main = page->findChild<QComboBox*>(QStringLiteral("appearanceColorScheme"));
+        auto* mode = page->findChild<QComboBox*>(QStringLiteral("appearanceMode"));
         auto* light = page->findChild<QComboBox*>(QStringLiteral("systemLightScheme"));
         auto* dark = page->findChild<QComboBox*>(QStringLiteral("systemDarkScheme"));
-        QVERIFY(main && light && dark);
+        QVERIFY(mode && light && dark);
+        QVERIFY(!page->findChild<QComboBox*>(QStringLiteral("appearanceColorScheme")));
         const QString id = QStringLiteral("custom-preview-test");
         AppearanceCatalog catalog;
         QVERIFY(catalog.setEntry(id, AppearancePalette::builtinForScheme(QStringLiteral("light"))
             .toEntry(QStringLiteral("Preview test"), false)));
         QVERIFY(form->updateChoices(applicationSchemeChoices(catalog, true),
             {{APPEARANCE_CUSTOM_SCHEMES, catalog.toJson()}}));
-        QVERIFY(main->findData(id) >= 0);
         QVERIFY(light->findData(id) >= 0);
         QCOMPARE(dark->findData(id), -1);
-        main->setCurrentIndex(main->findData(id));
-        QCOMPARE(options->value<QString>(APPEARANCE_SCHEME), id);
+        light->setCurrentIndex(light->findData(id));
+        QCOMPARE(options->value<QString>(APPEARANCE_SYSTEM_LIGHT_SCHEME), id);
         catalog.remove(id);
         QVERIFY(form->updateChoices(applicationSchemeChoices(catalog, true),
             {{APPEARANCE_CUSTOM_SCHEMES, catalog.toJson()}}));
-        QCOMPARE(main->currentData().toString(), QStringLiteral("default"));
-        QCOMPARE(main->findData(id), -1);
+        QCOMPARE(light->currentData().toString(), QStringLiteral("default"));
+        QCOMPARE(light->findData(id), -1);
         QVERIFY(form->discard());
         options->setValue(APPEARANCE_CUSTOM_SCHEMES, savedCatalog);
-        options->setValue(APPEARANCE_SCHEME, savedScheme);
+        options->setValue(APPEARANCE_SYSTEM_LIGHT_SCHEME, savedScheme);
     }
 
     void restoresSavedSizeAndUpdatesExistingAndNewWidgets()
@@ -180,7 +180,7 @@ private slots:
     {
         auto* options = MLOptions::instance();
         const QString system = QStringLiteral("default");
-        options->setValue(APPEARANCE_SCHEME, system);
+        options->setValue(APPEARANCE_DESKTOP_MODE, system);
         options->setValue(APPEARANCE_SYSTEM_LIGHT_SCHEME, system);
         options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, system);
         ApplicationSettingsFeatures features;
@@ -188,7 +188,7 @@ private slots:
         std::unique_ptr<SettingsForm::Form> form(createApplicationSettings(nullptr, features));
         const auto lightKey = QString::fromLatin1(APPEARANCE_SYSTEM_LIGHT_SCHEME);
         const auto darkKey = QString::fromLatin1(APPEARANCE_SYSTEM_DARK_SCHEME);
-        const auto schemeKey = QString::fromLatin1(APPEARANCE_SCHEME);
+        const auto schemeKey = QString::fromLatin1(APPEARANCE_DESKTOP_MODE);
         std::unique_ptr<QWidget> editor(SettingsForm::renderWidgets(*form, QStringLiteral("appearance")));
         auto* lightCombo = editor->findChild<QComboBox*>(QStringLiteral("systemLightScheme"));
         auto* darkCombo = editor->findChild<QComboBox*>(QStringLiteral("systemDarkScheme"));
@@ -202,11 +202,11 @@ private slots:
         QCOMPARE(options->value<QString>(lightKey), QStringLiteral("lavender"));
         QCOMPARE(options->value<QString>(darkKey), QStringLiteral("twilight"));
         QCOMPARE(options->value<QString>(schemeKey), system);
-        QVERIFY(form->setValue(schemeKey, QStringLiteral("forest")));
-        QVERIFY(!form->enabled(lightKey));
-        QVERIFY(!form->enabled(darkKey));
-        QVERIFY(!lightCombo->isVisibleTo(editor.get()));
-        QVERIFY(!darkCombo->isVisibleTo(editor.get()));
+        QVERIFY(form->setValue(schemeKey, QStringLiteral("dark")));
+        QVERIFY(form->enabled(lightKey));
+        QVERIFY(form->enabled(darkKey));
+        QVERIFY(lightCombo->isVisibleTo(editor.get()));
+        QVERIFY(darkCombo->isVisibleTo(editor.get()));
         QVERIFY(form->setValue(schemeKey, system));
         QVERIFY(lightCombo->isVisibleTo(editor.get()));
         QVERIFY(darkCombo->isVisibleTo(editor.get()));
@@ -219,6 +219,8 @@ private slots:
         std::unique_ptr<SettingsForm::Form> mobile(createApplicationSettings(nullptr, {}));
         QVERIFY(!mobile->values().contains(lightKey));
         QVERIFY(!mobile->values().contains(darkKey));
+        QVERIFY(!mobile->values().contains(schemeKey));
+        QVERIFY(mobile->values().contains(APPEARANCE_SCHEME));
     }
 
     void describedControlsHaveCompactHelpAndAlignedFields()
