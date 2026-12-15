@@ -266,6 +266,7 @@ PluginManager::PluginManager(ApplicationRuntime* runtime)
     , callsHost_(std::make_unique<CallsHost>(*this))
 {
     setObjectName(ManagerObjectName);
+    connect(this, &PluginManager::pluginActivated, this, &PluginManager::watchProviderEvents);
     connect(&accounts(), &AccountManager::accountRegistered, this,
             [this](Backend* backend) {
         if (backend) connectBackendSignals(*backend);
@@ -558,6 +559,7 @@ bool PluginManager::installBundledCallsProvider(std::unique_ptr<QObject> object)
     accessor->setCallsHost(callsHost_.get());
     if (!lifecycle->enable()) return false;
     bundledCalls_ = std::move(object);
+    watchProviderEvents(bundledCalls_.get());
     emit callsAvailabilityChanged(true);
     emit callsSnapshotChanged();
     return true;
@@ -577,6 +579,28 @@ MatterLeast::PluginApi::CallsProviderInterface* PluginManager::callsProvider() c
         }
     }
     return nullptr;
+}
+
+void PluginManager::watchProviderEvents(QObject* object)
+{
+    // Optional QObject signal; keep the published provider ABI unchanged.
+    if (object && object->metaObject()->indexOfSignal("outgoingCallDeclined(QString,QString,QString,QString)") >= 0)
+        connect(object, SIGNAL(outgoingCallDeclined(QString,QString,QString,QString)),
+                this, SLOT(onProviderCallDeclined(QString,QString,QString,QString)), Qt::UniqueConnection);
+}
+
+void PluginManager::onProviderCallDeclined(const QString& accountId, const QString& channelId,
+                                          const QString& callId, const QString& postId)
+{
+    auto* provider = callsProvider();
+    if (!provider || qobject_cast<MatterLeast::PluginApi::CallsProviderInterface*>(sender()) != provider)
+        return;
+    const auto snapshot = provider->snapshot();
+    auto* backend = backendForAccount(accountId);
+    if (!backend || !backend->loggedIn() || callId.isEmpty() || postId.isEmpty()
+        || snapshot.accountId != accountId || snapshot.channelId != channelId || snapshot.callId != callId)
+        return;
+    emit outgoingCallDeclined(accountId, channelId, callId, postId);
 }
 
 bool PluginManager::callsAvailable() const

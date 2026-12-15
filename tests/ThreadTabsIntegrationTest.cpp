@@ -39,6 +39,7 @@
 
 #include "backend/Backend.h"
 #include "backend/Account.h"
+#include "backend/PendingPostService.h"
 #include "AccountTestSession.h"
 #include "backend/AccountManager.h"
 #include "backend/types/BackendPost.h"
@@ -3580,6 +3581,16 @@ private slots:
         notifications.watch(accountA);
         notifications.watch(accountA); // Repeated registration is idempotent.
         notifications.watch(accountB);
+        QVector<SoundEvent> localSounds;
+        connect(&notifications, &AccountNotifications::localSoundRequested, &notifications,
+            [&localSounds](SoundEvent event) { localSounds.append(event); });
+        // Only outbox confirmations on currently observed sessions can emit
+        // a send sound; unconfirmed messages and own-post echoes cannot.
+        emit accountA.outbox().postConfirmed(QStringLiteral("pending-a"), QStringLiteral("post-a"));
+        QCOMPARE(localSounds.size(), 1);
+        QCOMPARE(localSounds.last(), SoundEvent::Sent);
+        emit accountB.outbox().postConfirmed(QStringLiteral("pending-b"), QString());
+        QCOMPARE(localSounds.size(), 1);
         const auto send = [](Backend& owner) {
             const double now = static_cast<double>(QDateTime::currentMSecsSinceEpoch());
             BackendPost post(QJsonObject {{"id", "same-post"}, {"channel_id", "channel"},
@@ -3595,6 +3606,10 @@ private slots:
         QCOMPARE(delivered.size(), 1);
         QCOMPARE(delivered.front().accountSession.data(), static_cast<QObject*>(&second));
         notifications.unwatch(&first);
+        emit accountA.outbox().postConfirmed(QStringLiteral("pending-a2"), QStringLiteral("post-a2"));
+        QCOMPARE(localSounds.size(), 1);
+        emit accountB.outbox().postConfirmed(QStringLiteral("pending-b2"), QStringLiteral("post-b2"));
+        QCOMPARE(localSounds.size(), 2);
         send(first);
         send(second);
         QCOMPARE(queried.size(), 3);
@@ -3620,6 +3635,8 @@ private slots:
         postEvent(QStringLiteral("@tester"), true, QStringLiteral("custom_ktalk_meeting"));
         QCOMPARE(delivered.last().soundEvent, SoundEvent::KTalk);
         second.getStorage().loginUser->status = QStringLiteral("dnd");
+        emit accountB.outbox().postConfirmed(QStringLiteral("pending-b3"), QStringLiteral("post-b3"));
+        QCOMPARE(localSounds.size(), 2);
         postEvent(QStringLiteral("Quiet"), false);
         QVERIFY(!delivered.last().soundAllowed);
         const auto before = delivered.size();

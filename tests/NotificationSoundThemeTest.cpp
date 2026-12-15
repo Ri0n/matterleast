@@ -22,6 +22,12 @@ private slots:
         const auto minimal = soundFileForChoice({SoundChoice::File, QStringLiteral("builtin:minimal:message"), 100});
         QVERIFY(!favorite.isEmpty() && !ktalk.isEmpty() && !minimal.isEmpty());
         QVERIFY(first != favorite && favorite != ktalk && first != minimal);
+        const auto sent = soundFileForChoice({SoundChoice::File, QStringLiteral("builtin:sent"), 100});
+        const auto missed = soundFileForChoice({SoundChoice::File, QStringLiteral("builtin:missed"), 100});
+        const auto declined = soundFileForChoice({SoundChoice::File, QStringLiteral("builtin:declined"), 100});
+        const auto ring = soundFileForChoice({SoundChoice::File, QStringLiteral("builtin:incomingCall"), 100});
+        QVERIFY(!sent.isEmpty() && !missed.isEmpty() && !declined.isEmpty() && !ring.isEmpty());
+        QVERIFY(sent != missed && missed != declined && ring != declined);
 
         QFile a(first);
         QFile b(soundFileForChoice({SoundChoice::File, full.source, 50}));

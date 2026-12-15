@@ -34,6 +34,12 @@ QByteArray tone(QString name)
         notes = {{784, 0, 105}, {988, 100, 105}, {1318.5, 200, 165}};
     else if (name == QLatin1String("ktalk"))
         notes = {{523.25, 0, 140}, {783.99, 0, 140}, {659.25, 180, 220}, {1046.5, 180, 220}};
+    else if (name == QLatin1String("incomingCall"))
+        notes = {{440, 0, 250}, {660, 250, 250}, {440, 550, 250}, {660, 800, 300}};
+    else if (name == QLatin1String("sent")) notes = {{880, 0, 95}};
+    else if (name == QLatin1String("missed")) notes = {{660, 0, 160}, {440, 160, 220}};
+    else if (name == QLatin1String("declined"))
+        notes = {{784, 0, 130}, {587, 125, 140}, {440, 260, 220}};
     else return {};
     if (minimal) {
         for (auto& note : notes) {
@@ -143,7 +149,8 @@ QString soundFileForChoice(const SoundChoice& choice)
         return {};
     const bool builtin = choice.source.startsWith(QLatin1String("builtin:"));
     const QFileInfo info(choice.source);
-    if (!builtin && (!info.isAbsolute() || !info.isFile() || info.size() > MaxWavBytes))
+    if (!builtin && ((!info.isAbsolute() && choice.source != QLatin1String(":/sounds/incoming-call.wav"))
+        || !info.isFile() || info.size() > MaxWavBytes))
         return {};
     const int volume = std::clamp(choice.volume, 0, 100);
     const QString key = choice.source + QLatin1Char('|') + QString::number(volume)

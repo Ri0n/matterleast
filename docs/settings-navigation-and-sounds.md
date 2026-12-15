@@ -46,8 +46,21 @@ local message playback. Systems without this native capability retain their
 existing system notification sound, including Windows tray fallback. Local
 preview/custom repeated call audio require the existing optional Multimedia
 build; the non-multimedia default ringtone retains its beep fallback. No
-changes to Android sound channels or FCM in this stage. Outgoing send,
-confirmed remote decline and missed call sound delivery remain in #516.
+changes to Android sound channels or FCM in this stage. Send audio is
+triggered only by the watched account's confirmed outbox submission, not by
+own-post echoes. Missed call audio is opt-in and uses the existing missed-call
+admission. Decline audio is DM-only: the Calls session must observe local
+creation and an exact server-confirmed declined call post; a transport failure
+alone is not a decline. The optional QObject signal leaves the provider ABI
+unchanged; older plugins do not offer this event. Send and missed default to
+off, and the system theme uses the existing ringtone while Quiet/Minimal
+synthesize distinct ringtone variants.
+
+Local events share the preview player, do not interrupt explicit previews,
+and are suppressed during ringing. Account DND silences local events and
+updates the audible ring set on status changes; freedesktop notification
+Inhibited, where exposed, also suppresses local event audio and ringtone.
+Unsupported platforms retain their existing native notification behavior.
 Build, native daemon behavior and physical-device validation pending.
 
 The desktop section list uses the live QPalette::AlternateBase background

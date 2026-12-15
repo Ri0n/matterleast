@@ -8,6 +8,13 @@
 #include <QUrl>
 #include <QDebug>
 
+#ifdef MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusReply>
+#include <QDBusVariant>
+#endif
+
 #ifdef MATTERLEAST_RINGTONE_MULTIMEDIA
 #include <QSoundEffect>
 #endif
@@ -18,6 +25,13 @@ bool blocked = false;
 #ifdef MATTERLEAST_RINGTONE_MULTIMEDIA
 QPointer<QSoundEffect> player;
 bool pending = false;
+bool previewing = false;
+void stopLocalSound()
+{
+    pending = false;
+    previewing = false;
+    if (player) player->stop();
+}
 #endif
 QString message(const char* text)
 {
@@ -44,20 +58,38 @@ bool soundPreviewAvailable()
 void stopSoundPreview()
 {
 #ifdef MATTERLEAST_RINGTONE_MULTIMEDIA
-    pending = false;
-    if (player) player->stop();
+    if (previewing) stopLocalSound();
 #endif
 }
 
 void blockSoundPreview(bool value)
 {
     blocked = value;
-    if (blocked) stopSoundPreview();
+#ifdef MATTERLEAST_RINGTONE_MULTIMEDIA
+    if (blocked) stopLocalSound();
+#endif
 }
 
-QString previewSound(const SoundChoice& choice)
+bool systemSoundInhibited()
 {
-    stopSoundPreview();
+#ifdef MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS
+    auto request = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"),
+        QStringLiteral("/org/freedesktop/Notifications"), QStringLiteral("org.freedesktop.DBus.Properties"),
+        QStringLiteral("Get"));
+    request << QStringLiteral("org.freedesktop.Notifications") << QStringLiteral("Inhibited");
+    const QDBusReply<QDBusVariant> reply = QDBusConnection::sessionBus().call(request, QDBus::Block, 150);
+    return reply.isValid() && reply.value().variant().toBool();
+#else
+    return false;
+#endif
+}
+
+namespace {
+QString startLocalSound(const SoundChoice& choice, bool preview)
+{
+#ifdef MATTERLEAST_RINGTONE_MULTIMEDIA
+    stopLocalSound();
+#endif
     if (blocked)
         return message(QT_TRANSLATE_NOOP("SoundThemeAudio", "Preview is unavailable during an incoming call."));
     if (choice.kind == SoundChoice::Silent)
@@ -75,14 +107,19 @@ QString previewSound(const SoundChoice& choice)
             if (!pending || !player) return;
             if (player->status() == QSoundEffect::Ready) {
                 pending = false;
-                player->play();
+                if (previewing || !systemSoundInhibited()) player->play();
             } else if (player->status() == QSoundEffect::Error) {
                 pending = false;
-                qWarning() << "Sound theme preview could not load or open audio";
+                previewing = false;
+                qWarning() << "Local sound could not load or open audio";
             }
+        });
+        QObject::connect(player.data(), &QSoundEffect::playingChanged, player.data(), [] {
+            if (!pending && player && !player->isPlaying()) previewing = false;
         });
     }
     const auto source = QUrl::fromLocalFile(file);
+    previewing = preview;
     pending = true;
     if (player->source() != source || player->status() == QSoundEffect::Error) {
         if (player->source() == source) player->setSource(QUrl());
@@ -90,14 +127,36 @@ QString previewSound(const SoundChoice& choice)
     }
     if (pending && player->status() == QSoundEffect::Ready) {
         pending = false;
-        player->play();
+        if (previewing || !systemSoundInhibited()) player->play();
     } else if (player->status() == QSoundEffect::Error) {
         pending = false;
+        previewing = false;
         return message(QT_TRANSLATE_NOOP("SoundThemeAudio", "The audio device or sound file is unavailable."));
     }
     return {};
 #else
+    Q_UNUSED(preview);
     return message(QT_TRANSLATE_NOOP("SoundThemeAudio", "This build has no local audio preview support."));
+#endif
+}
+
+} // namespace
+
+QString previewSound(const SoundChoice& choice)
+{
+    return startLocalSound(choice, true);
+}
+
+void playLocalSound(SoundEvent event)
+{
+#ifdef MATTERLEAST_RINGTONE_MULTIMEDIA
+    if (blocked || previewing) return;
+    const auto choice = persistedSound(event);
+    if (choice.kind != SoundChoice::File || systemSoundInhibited()) return;
+    const auto error = startLocalSound(choice, false);
+    if (!error.isEmpty()) qWarning() << "Local event sound unavailable";
+#else
+    Q_UNUSED(event);
 #endif
 }
 

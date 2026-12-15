@@ -154,7 +154,10 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
             {SoundEvent::Mention, QT_TRANSLATE_NOOP("ApplicationSettings", "Mention")},
             {SoundEvent::PersonalMention, QT_TRANSLATE_NOOP("ApplicationSettings", "Personal mention")},
             {SoundEvent::KTalk, QT_TRANSLATE_NOOP("ApplicationSettings", "KTalk meeting")},
-            {SoundEvent::IncomingCall, QT_TRANSLATE_NOOP("ApplicationSettings", "Incoming call")}
+            {SoundEvent::IncomingCall, QT_TRANSLATE_NOOP("ApplicationSettings", "Incoming call")},
+            {SoundEvent::Sent, QT_TRANSLATE_NOOP("ApplicationSettings", "Message sent")},
+            {SoundEvent::Missed, QT_TRANSLATE_NOOP("ApplicationSettings", "Missed call")},
+            {SoundEvent::Declined, QT_TRANSLATE_NOOP("ApplicationSettings", "Call declined")}
         };
         for (const auto& event : events) {
             const auto modeKey = soundModeKey(event.event).toLatin1();

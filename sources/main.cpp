@@ -91,6 +91,7 @@
 #include "notifications/AccountNotifications.h"
 #include "graphics/NotificationMentionDetector.h"
 #include "notifications/NotificationManager.h"
+#include "notifications/SoundThemeAudio.h"
 #include "navigation/NavigationUiController.h"
 #include "navigation/AppNavigationService.h"
 #include "ui/TeamSelectorLabel.h"
@@ -267,6 +268,12 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
             &notificationDelivery, &NotificationManager::closeIncomingCall);
     connect(&accountNotifications, &AccountNotifications::ringingChanged,
             &notificationDelivery, &NotificationManager::setRinging);
+    connect(&accountNotifications, &AccountNotifications::localSoundRequested,
+            this, [](SoundEvent event) { playLocalSound(event); });
+    connect(&accountNotifications, &AccountNotifications::missedCallRequested,
+            this, [](const QString&, const QString&, const NotificationTarget& target) {
+        if (target.soundAllowed) playLocalSound(target.soundEvent);
+    });
     connect(&notificationDelivery, &NotificationManager::incomingCallAnswered,
             &accountNotifications, &AccountNotifications::answerIncomingCall);
 

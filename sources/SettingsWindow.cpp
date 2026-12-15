@@ -251,7 +251,8 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
             if (soundPreviewAvailable()) {
                 action = [this](const QString& key) {
                     for (const auto event : {SoundEvent::Message, SoundEvent::Favorite, SoundEvent::Mention,
-                            SoundEvent::PersonalMention, SoundEvent::KTalk, SoundEvent::IncomingCall}) {
+                            SoundEvent::PersonalMention, SoundEvent::KTalk, SoundEvent::IncomingCall,
+                            SoundEvent::Sent, SoundEvent::Missed, SoundEvent::Declined}) {
                         if (key != soundModeKey(event)) continue;
                         const auto values = applicationSettings_->values();
                         const auto choice = resolveSound(event, [&values](const QString& name, const QVariant& fallback) {

@@ -43,6 +43,7 @@ signals:
     void callClosed(QObject& session, const QString& callId);
     void missedCallRequested(const QString& title, const QString& body, const NotificationTarget& target);
     void ringingChanged(bool ringing);
+    void localSoundRequested(SoundEvent event);
     void invitationRingingStopped(QObject& source, const QString& callId);
 
 private:

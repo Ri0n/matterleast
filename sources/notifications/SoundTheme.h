@@ -8,7 +8,7 @@
 namespace Mattermost {
 
 enum class SoundEvent {
-    Native, Message, Favorite, Mention, PersonalMention, KTalk, IncomingCall
+    Native, Message, Favorite, Mention, PersonalMention, KTalk, IncomingCall, Sent, Missed, Declined
 };
 
 // Called only after the existing notification policy admits a post. The
@@ -29,6 +29,9 @@ inline QString soundEventName(SoundEvent event)
     case SoundEvent::PersonalMention: return QStringLiteral("personalMention");
     case SoundEvent::KTalk: return QStringLiteral("ktalk");
     case SoundEvent::IncomingCall: return QStringLiteral("incomingCall");
+    case SoundEvent::Sent: return QStringLiteral("sent");
+    case SoundEvent::Missed: return QStringLiteral("missed");
+    case SoundEvent::Declined: return QStringLiteral("declined");
     default: return {};
     }
 }
@@ -43,7 +46,9 @@ inline QString soundFileKey(SoundEvent event)
 }
 inline QString defaultSoundMode(SoundEvent event)
 {
-    return event == SoundEvent::PersonalMention ? QStringLiteral("inherit") : QStringLiteral("theme");
+    if (event == SoundEvent::PersonalMention) return QStringLiteral("inherit");
+    if (event == SoundEvent::Sent || event == SoundEvent::Missed) return QStringLiteral("off");
+    return QStringLiteral("theme");
 }
 
 struct SoundChoice {
@@ -77,9 +82,11 @@ SoundChoice resolveSound(SoundEvent event, const Read& read, bool allowed = true
     const QString theme = read(QStringLiteral("sounds/theme"), QVariant(QStringLiteral("quiet"))).toString();
     if (theme == QLatin1String("silent"))
         return {SoundChoice::Silent, {}, volume};
-    if (event == SoundEvent::IncomingCall)
+    if (event == SoundEvent::IncomingCall && theme == QLatin1String("system"))
         return {SoundChoice::File, QStringLiteral(":/sounds/incoming-call.wav"), volume};
-    if (theme == QLatin1String("system"))
+    // There is no native system event for local decline/send/missed sounds.
+    if (theme == QLatin1String("system") && event != SoundEvent::Declined
+        && event != SoundEvent::Sent && event != SoundEvent::Missed)
         return {SoundChoice::System, {}, volume};
     const auto prefix = theme == QLatin1String("minimal")
         ? QStringLiteral("builtin:minimal:") : QStringLiteral("builtin:");

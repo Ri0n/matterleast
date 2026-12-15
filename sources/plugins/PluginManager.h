@@ -114,9 +114,15 @@ signals:
     void incomingCallStarted(const IncomingCall& call);
     void incomingCallClosed(const QString& accountId, const QString& callId);
     void incomingCallMissed(const IncomingCall& call);
+    void outgoingCallDeclined(const QString& accountId, const QString& channelId,
+                              const QString& callId, const QString& postId);
     void incomingCallAnswerFailed(const QString& accountId, const QString& callId);
 
+private slots:
+    void onProviderCallDeclined(const QString& accountId, const QString& channelId,
+                                const QString& callId, const QString& postId);
 private:
+    void watchProviderEvents(QObject* object);
     class ConversationHost;
     class CallsHost;
     struct IncomingInvitation {
