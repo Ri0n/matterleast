@@ -583,6 +583,10 @@
         <source>Dark color scheme</source>
         <translation>Тёмная схема</translation>
     </message>
+    <message>
+        <source>Auto</source>
+        <translation>Авто</translation>
+    </message>
 </context>
 <context>
     <name>AttachedBinaryFile</name>
