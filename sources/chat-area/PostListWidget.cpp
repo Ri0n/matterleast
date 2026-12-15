@@ -68,8 +68,11 @@ PostListWidget::PostListWidget(QWidget* parent)
     viewport()->installEventFilter(this);
     auto* theme = MLOptions::instance()->optionObject<QString>(CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
     connect(theme, &MLOptionObject::changed, this, [this] { refreshChatWallpaper(); });
-    auto* scheme = MLOptions::instance()->optionObject<QString>(APPEARANCE_SCHEME, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
-    connect(scheme, &MLOptionObject::changed, this, [this] { refreshChatWallpaper(); });
+    for (const auto* key : {APPEARANCE_DESKTOP_MODE, APPEARANCE_SYSTEM_LIGHT_SCHEME,
+                            APPEARANCE_SYSTEM_DARK_SCHEME}) {
+        auto* scheme = MLOptions::instance()->optionObject<QString>(key, QStringLiteral("default"));
+        connect(scheme, &MLOptionObject::changed, this, [this] { refreshChatWallpaper(); });
+    }
     auto* customSchemes = MLOptions::instance()->optionObject<QString>(APPEARANCE_CUSTOM_SCHEMES);
     connect(customSchemes, &MLOptionObject::changed, this, [this] { refreshChatWallpaper(); });
     refreshChatWallpaper();
