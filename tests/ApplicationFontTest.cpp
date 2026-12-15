@@ -4,6 +4,7 @@
 #include <QComboBox>
 #include <QToolButton>
 #include <QCheckBox>
+#include <QRadioButton>
 #include <QTextDocument>
 #include <QStyle>
 #include <QScrollArea>
@@ -59,15 +60,20 @@ private slots:
         const auto savedCatalog = options->value<QString>(APPEARANCE_CUSTOM_SCHEMES);
         const auto savedScheme = options->value<QString>(APPEARANCE_SYSTEM_LIGHT_SCHEME, QStringLiteral("default"));
         options->setValue(APPEARANCE_CUSTOM_SCHEMES, QString());
-        options->setValue(APPEARANCE_SYSTEM_LIGHT_SCHEME, QStringLiteral("default"));
+        options->setValue(APPEARANCE_SYSTEM_LIGHT_SCHEME, QStringLiteral(""));
         ApplicationSettingsFeatures features;
         features.desktop = true;
         std::unique_ptr<SettingsForm::Form> form(createApplicationSettings(nullptr, features));
         std::unique_ptr<QWidget> page(SettingsForm::renderWidgets(*form, QStringLiteral("appearance")));
-        auto* mode = page->findChild<QComboBox*>(QStringLiteral("appearanceMode"));
+        auto* mode = page->findChild<QWidget*>(QStringLiteral("appearanceMode"));
         auto* light = page->findChild<QComboBox*>(QStringLiteral("systemLightScheme"));
         auto* dark = page->findChild<QComboBox*>(QStringLiteral("systemDarkScheme"));
         QVERIFY(mode && light && dark);
+        QCOMPARE(mode->findChildren<QRadioButton*>().size(), 3);
+        auto* override = page->findChild<QCheckBox*>(QStringLiteral("systemLightSchemeOverride"));
+        QVERIFY(override);
+        QVERIFY(!override->isChecked());
+        QVERIFY(!light->isEnabled());
         QVERIFY(!page->findChild<QComboBox*>(QStringLiteral("appearanceColorScheme")));
         const QString id = QStringLiteral("custom-preview-test");
         AppearanceCatalog catalog;
@@ -77,12 +83,21 @@ private slots:
             {{APPEARANCE_CUSTOM_SCHEMES, catalog.toJson()}}));
         QVERIFY(light->findData(id) >= 0);
         QCOMPARE(dark->findData(id), -1);
+        override->setChecked(true);
+        QVERIFY(light->isEnabled());
         light->setCurrentIndex(light->findData(id));
+        QCOMPARE(options->value<QString>(APPEARANCE_SYSTEM_LIGHT_SCHEME), id);
+        override->setChecked(false);
+        QVERIFY(!light->isEnabled());
+        QVERIFY(options->value<QString>(APPEARANCE_SYSTEM_LIGHT_SCHEME).isEmpty());
+        override->setChecked(true);
         QCOMPARE(options->value<QString>(APPEARANCE_SYSTEM_LIGHT_SCHEME), id);
         catalog.remove(id);
         QVERIFY(form->updateChoices(applicationSchemeChoices(catalog, true),
             {{APPEARANCE_CUSTOM_SCHEMES, catalog.toJson()}}));
-        QCOMPARE(light->currentData().toString(), QStringLiteral("default"));
+        QVERIFY(!override->isChecked());
+        QVERIFY(!light->isEnabled());
+        QVERIFY(options->value<QString>(APPEARANCE_SYSTEM_LIGHT_SCHEME).isEmpty());
         QCOMPARE(light->findData(id), -1);
         QVERIFY(form->discard());
         options->setValue(APPEARANCE_CUSTOM_SCHEMES, savedCatalog);
@@ -181,8 +196,8 @@ private slots:
         auto* options = MLOptions::instance();
         const QString system = QStringLiteral("default");
         options->setValue(APPEARANCE_DESKTOP_MODE, system);
-        options->setValue(APPEARANCE_SYSTEM_LIGHT_SCHEME, system);
-        options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, system);
+        options->setValue(APPEARANCE_SYSTEM_LIGHT_SCHEME, QStringLiteral(""));
+        options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, QStringLiteral(""));
         ApplicationSettingsFeatures features;
         features.desktop = true;
         std::unique_ptr<SettingsForm::Form> form(createApplicationSettings(nullptr, features));
@@ -202,7 +217,16 @@ private slots:
         QCOMPARE(options->value<QString>(lightKey), QStringLiteral("lavender"));
         QCOMPARE(options->value<QString>(darkKey), QStringLiteral("twilight"));
         QCOMPARE(options->value<QString>(schemeKey), system);
-        QVERIFY(form->setValue(schemeKey, QStringLiteral("dark")));
+        auto* mode = editor->findChild<QWidget*>(QStringLiteral("appearanceMode"));
+        QVERIFY(mode);
+        QRadioButton* darkMode = nullptr;
+        for (auto* radio : mode->findChildren<QRadioButton*>()) {
+            if (radio->property("choiceValue").toString() == QLatin1String("dark"))
+                darkMode = radio;
+        }
+        QVERIFY(darkMode);
+        darkMode->click();
+        QCOMPARE(form->values().value(schemeKey).toString(), QStringLiteral("dark"));
         QVERIFY(form->enabled(lightKey));
         QVERIFY(form->enabled(darkKey));
         QVERIFY(lightCombo->isVisibleTo(editor.get()));
@@ -213,8 +237,8 @@ private slots:
         QCOMPARE(form->values().value(lightKey).toString(), QStringLiteral("lavender"));
         QCOMPARE(form->values().value(darkKey).toString(), QStringLiteral("twilight"));
         QVERIFY(form->discard());
-        QCOMPARE(options->value<QString>(lightKey), system);
-        QCOMPARE(options->value<QString>(darkKey), system);
+        QVERIFY(options->value<QString>(lightKey).isEmpty());
+        QVERIFY(options->value<QString>(darkKey).isEmpty());
         QCOMPARE(options->value<QString>(schemeKey), system);
         std::unique_ptr<SettingsForm::Form> mobile(createApplicationSettings(nullptr, {}));
         QVERIFY(!mobile->values().contains(lightKey));
