@@ -61,6 +61,7 @@ protected:
 
 private:
     void applyPresentationFont();
+    void refreshCountColor();
     void updateToolTip();
 
     Storage& storage_;
