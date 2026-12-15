@@ -8,6 +8,7 @@
 #include "options/MLOptions.h"
 #include "options/ApplicationSettings.h"
 #include "options/AppearanceCatalog.h"
+#include "options/AppearanceScheme.h"
 #include "Settings.h"
 #include "settings-form/SettingsForm.h"
 
@@ -112,24 +113,38 @@ private slots:
 
         auto* options = MLOptions::instance();
         const auto oldCatalog = options->value<QString>(APPEARANCE_CUSTOM_SCHEMES);
-        const auto oldScheme = options->value<QString>(APPEARANCE_SCHEME, QStringLiteral("default"));
+        const auto oldScheme = options->value<QString>(APPEARANCE_SYSTEM_DARK_SCHEME, QStringLiteral("default"));
         options->setValue(APPEARANCE_CUSTOM_SCHEMES, QString());
-        options->setValue(APPEARANCE_SCHEME, QStringLiteral("default"));
+        options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, QStringLiteral("default"));
         ApplicationSettingsFeatures features;
         features.desktop = true;
         QObject owner;
         auto* form = createApplicationSettings(&owner, features);
         QVERIFY(form->updateChoices(applicationSchemeChoices(catalog, true),
             {{APPEARANCE_CUSTOM_SCHEMES, catalog.toJson()}}));
-        QVERIFY(form->setValue(APPEARANCE_SCHEME, id));
-        QCOMPARE(options->value<QString>(APPEARANCE_SCHEME), id);
+        QVERIFY(form->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, id));
+        QCOMPARE(options->value<QString>(APPEARANCE_SYSTEM_DARK_SCHEME), id);
         QVERIFY(AppearanceCatalog::current().contains(id));
         QVERIFY(form->discard());
-        QCOMPARE(options->value<QString>(APPEARANCE_SCHEME), QStringLiteral("default"));
+        QCOMPARE(options->value<QString>(APPEARANCE_SYSTEM_DARK_SCHEME), QStringLiteral("default"));
         QVERIFY(!AppearanceCatalog::current().contains(id));
-        QVERIFY(!form->setValue(APPEARANCE_SCHEME, id));
+        QVERIFY(!form->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, id));
         options->setValue(APPEARANCE_CUSTOM_SCHEMES, oldCatalog);
-        options->setValue(APPEARANCE_SCHEME, oldScheme);
+        options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, oldScheme);
+    }
+
+    void desktopAppearanceModeSelectsOnlyItsMappedPalette()
+    {
+        using namespace AppearanceScheme;
+        const QString light = QStringLiteral("lavender");
+        const QString dark = QStringLiteral("twilight");
+        QCOMPARE(desktopEffectiveScheme(QStringLiteral("default"), light, dark, false), light);
+        QCOMPARE(desktopEffectiveScheme(QStringLiteral("default"), light, dark, true), dark);
+        QCOMPARE(desktopEffectiveScheme(QStringLiteral("light"), light, dark, true), light);
+        QCOMPARE(desktopEffectiveScheme(QStringLiteral("dark"), light, dark, false), dark);
+        QCOMPARE(desktopEffectiveScheme(QStringLiteral("dark"), light, QStringLiteral("default"), false),
+                 QStringLiteral("default"));
+        QCOMPARE(desktopEffectiveScheme(QStringLiteral("light"), dark, light, false), QStringLiteral("default"));
     }
 
     void boolOption()
