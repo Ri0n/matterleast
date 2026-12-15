@@ -14,6 +14,13 @@
 #include <QtEndian>
 #include <QtMath>
 
+#ifdef MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusReply>
+#include <QDBusVariant>
+#endif
+
 #ifdef MATTERLEAST_RINGTONE_MULTIMEDIA
 #include <QSoundEffect>
 #endif
@@ -24,6 +31,20 @@ namespace {
 constexpr int SampleRate = 24000;
 constexpr int MaxWavBytes = 10 * 1024 * 1024;
 constexpr int MaxPreparedFiles = 128;
+
+bool systemInhibited()
+{
+#ifdef MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS
+    auto request = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"),
+        QStringLiteral("/org/freedesktop/Notifications"), QStringLiteral("org.freedesktop.DBus.Properties"),
+        QStringLiteral("Get"));
+    request << QStringLiteral("org.freedesktop.Notifications") << QStringLiteral("Inhibited");
+    const QDBusReply<QDBusVariant> reply = QDBusConnection::sessionBus().call(request, QDBus::Block, 150);
+    return reply.isValid() && reply.value().variant().toBool();
+#else
+    return false;
+#endif
+}
 
 template<typename T> void appendLE(QByteArray& bytes, T value)
 {
@@ -43,8 +64,8 @@ QByteArray tone(const SoundChoice& choice)
     case SoundEvent::KTalk: notes = {550, 660, 880}; break;
     case SoundEvent::Sent: notes = {660}; break;
     case SoundEvent::Ring: notes = {440, 660, 440, 660}; break;
-    case SoundEvent::Missed:
-    case SoundEvent::Declined: notes = {660, 440}; break;
+    case SoundEvent::Missed: notes = {660, 440}; break;
+    case SoundEvent::Declined: notes = {700, 510, 350}; break;
     default: notes = {520, 660}; break;
     }
     QByteArray pcm;
@@ -149,9 +170,11 @@ DesktopSoundOutput::DesktopSoundOutput(QObject* parent) : QObject(parent)
     repeat_.setInterval(2600);
     connect(&repeat_, &QTimer::timeout, this, [this] {
 #ifdef MATTERLEAST_RINGTONE_MULTIMEDIA
+        if (systemInhibited()) { stop(); return; }
         if (effect_ && mode_ == Mode::Ring && effect_->status() == QSoundEffect::Ready
             && !effect_->isPlaying()) effect_->play();
 #else
+        if (systemInhibited()) { stop(); return; }
         QApplication::beep();
 #endif
     });
@@ -234,7 +257,9 @@ void DesktopSoundOutput::stop()
 void DesktopSoundOutput::playEvent(SoundEvent event)
 {
     if (ringing_ || mode_ == Mode::Preview) return;
-    start(resolveSound(event, savedSettings()), Mode::Event);
+    const auto choice = resolveSound(event, savedSettings());
+    if (choice.kind == SoundChoice::Silent || choice.kind == SoundChoice::Native || systemInhibited()) return;
+    start(choice, Mode::Event);
 }
 
 bool DesktopSoundOutput::preview(SoundEvent event, const QVariantMap& draft)
@@ -257,6 +282,8 @@ void DesktopSoundOutput::setRinging(bool ringing)
     if (ringing_ == ringing) return;
     ringing_ = ringing;
     if (ringing) {
+        stopPreview();
+        if (systemInhibited()) return;
         const auto choice = resolveSound(SoundEvent::Ring, savedSettings());
         if (!start(choice, Mode::Ring) && choice.kind != SoundChoice::Silent)
             QApplication::beep();
