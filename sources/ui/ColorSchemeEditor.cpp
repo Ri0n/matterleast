@@ -34,7 +34,6 @@
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSpinBox>
-#include <QToolButton>
 #include <QScreen>
 #include <QWindow>
 #include <QGuiApplication>
@@ -242,10 +241,7 @@ public:
         setWindowTitle(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Color scheme editor")));
         setObjectName(QStringLiteral("colorSchemeEditor"));
         auto* layout = new QVBoxLayout(this);
-        layout->setContentsMargins(9, 9, 9, 9);
-        layout->setSpacing(6);
         auto* toolbar = new QHBoxLayout;
-        toolbar->setSpacing(4);
         layout->addLayout(toolbar);
         schemes_ = new QComboBox(this);
         schemes_->setObjectName(QStringLiteral("colorSchemeEditorSchemes"));
@@ -281,8 +277,8 @@ public:
         auto* controls = new QWidget(scroll);
         auto* grid = new QGridLayout(controls);
         grid->setContentsMargins(0, 0, 0, 0);
-        grid->setHorizontalSpacing(6);
-        grid->setVerticalSpacing(2);
+        grid->setHorizontalSpacing(8);
+        grid->setVerticalSpacing(4);
         grid->setColumnStretch(0, 1);
         grid->setColumnStretch(2, 1);
         scroll->setWidget(controls);
@@ -311,17 +307,17 @@ public:
         for (size_t i = 0; i < names.size(); ++i) {
             const int row = int(i / 2) + (i < 12 ? 1 : 2);
             const int col = int(i % 2) * 2;
-            auto* button = new QToolButton(controls);
+            auto* button = new QPushButton(controls);
             button->setObjectName(QStringLiteral("schemeColor%1").arg(int(i)));
             button->setAccessibleName(names[i]);
-            button->setAutoRaise(false);
-            button->setFixedSize(34, qMax(20, fontMetrics().height() + 2));
+            button->setAutoDefault(false);
+            button->setFixedWidth(qMax(44, button->fontMetrics().height() * 2));
             auto* title = label(names[i], controls);
             title->setBuddy(button);
             grid->addWidget(title, row, col);
             grid->addWidget(button, row, col + 1);
             swatches_[i] = button;
-            connect(button, &QToolButton::clicked, this, [this, i, name = names[i]] {
+            connect(button, &QPushButton::clicked, this, [this, i, name = names[i]] {
                 QColorDialog dialog(*palette_.colorRoles()[i], this);
                 dialog.setWindowTitle(name);
                 const auto original = *palette_.colorRoles()[i];
@@ -377,11 +373,12 @@ public:
             ? parent->windowHandle()->screen() : QGuiApplication::primaryScreen();
         const int heightBudget = screen ? qMax(240, screen->availableGeometry().height() - 72) : 800;
         const int chrome = qMax(0, layout->sizeHint().height() - scroll->sizeHint().height());
-        const int controlsHeight = controls->minimumSizeHint().height() + 2;
+        const int controlsHeight = controls->sizeHint().height() + 4;
         scroll->setMinimumHeight(qMin(controlsHeight, qMax(120, heightBudget - chrome)));
         scroll->setMinimumWidth(controls->minimumSizeHint().width() + scroll->verticalScrollBar()->sizeHint().width());
         layout->activate();
-        resize(qMax(740, minimumSizeHint().width()), qMax(qMin(400, heightBudget), minimumSizeHint().height()));
+        resize(qMax(800, minimumSizeHint().width()),
+               qMax(qMin(480, heightBudget), minimumSizeHint().height()));
     }
 
     const AppearanceCatalog& catalog() const { return catalog_; }
@@ -511,7 +508,7 @@ private:
     QSpinBox* opacity_;
     QCheckBox* dark_;
     SchemePreview* preview_;
-    std::array<QToolButton*, 15> swatches_{};
+    std::array<QPushButton*, 15> swatches_{};
 };
 
 } // namespace
