@@ -326,18 +326,29 @@ ChatArea::~ChatArea()
     delete sessionConnections_;
     sessionConnections_ = nullptr;
     deinit();
-    if (isThread && postSource) {
-        // Drop every view connection and body lease before transferring the
-        // logical chain. A failed retention leaves ordinary QObject ownership.
-        ui->listWidget->setSource(nullptr);
-        account_.retainThreadPostSource(channel, *postSource);
-        postSource = nullptr;
-    }
+    retireThreadSource();
     if (isThread && parentArea) {
         parentArea->threadsAreas.remove(this);
     }
     delete ui;
     ui = nullptr;
+}
+
+void ChatArea::retireThreadSource()
+{
+    if (!isThread || !postSource)
+        return;
+    // Invalidate queued positioning and disconnect the old presentation
+    // before detaching its list. A closed dock must not issue more range
+    // requests during hide/layout or while waiting for DeferredDelete.
+    ++viewportNavigationGeneration;
+    auto* source = postSource;
+    disconnect(source, nullptr, this, nullptr);
+    disconnect(source->authoritativeSource(), nullptr, this, nullptr);
+    setSessionViewVisible(session(), false);
+    ui->listWidget->setSource(nullptr);
+    postSource = nullptr;
+    account_.retainThreadPostSource(channel, *source);
 }
 
 void ChatArea::setupHeaderUi()

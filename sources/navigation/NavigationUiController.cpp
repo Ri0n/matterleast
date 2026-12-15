@@ -2075,6 +2075,7 @@ void NavigationUiController::attachThread(ChatArea* area)
         // Only the currently visible dock is a presentation; persist the
         // previous draft, then release its message list and residency leases.
         previous->onDeactivate();
+        previous->retireThreadSource();
         previous->setSplitterEdgeGutters(false, false);
         previous->hide();
         threadStack->removeWidget(previous);

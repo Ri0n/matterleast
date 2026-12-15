@@ -165,6 +165,8 @@ private slots:
 private:
     friend class ChannelTree;
     friend class ChannelPageHost;
+    friend class NavigationUiController;
+    void retireThreadSource();
     bool eventFilter(QObject* watched, QEvent* event) override;
 	void changeEvent(QEvent* event) override;
 	void showEvent(QShowEvent* event) override;

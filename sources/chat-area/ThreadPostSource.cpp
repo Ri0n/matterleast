@@ -1373,8 +1373,17 @@ bool ThreadPostSource::canReuse() const
 
 bool ThreadPostSource::prepareForReuse()
 {
-    if (!canReuse())
+    if (!canReuse()) {
+        qCDebug(lcThreadTimelineTrace) << "THREAD_RETAIN_SKIPPED"
+            << "root" << bool(rootPost()) << "hydrating" << _cacheHydrationPending
+            << "recovery" << _recoveryInFlight << _recoveryPending
+            << "island load" << bool(islandLoad)
+            << "provisional" << provisionalPostIds.size()
+            << "navigation" << navigationPlacement.isActive()
+            << "active demands" << std::count_if(activeDemands.begin(), activeDemands.end(),
+                   [](const auto& weak) { const auto d = weak.lock(); return d && !d->finished; });
         return false;
+    }
     activeDemands.clear();
     latestGeneration = 0;
     return true;

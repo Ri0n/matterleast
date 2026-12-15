@@ -284,6 +284,13 @@ void ChatLogWidget::setSource(AbstractPostSource* sourceInstance)
         << " newCount=" << (sourceInstance ? sourceInstance->itemCount() : 0);
 
     ++sourceRevision_;
+    // Clear the old source before resetting geometry/viewport locks. Those
+    // operations can synchronously publish visibility or range demand.
+    // Neither a retired source nor the new source may receive that demand.
+    postSource = nullptr;
+    for (const QMetaObject::Connection& connection : sourceConnections)
+        disconnect(connection);
+    sourceConnections.clear();
     navigationFinalizePending_ = false;
     clearNavigationLock();
     cancelMessageSelection();
@@ -303,10 +310,6 @@ void ChatLogWidget::setSource(AbstractPostSource* sourceInstance)
     ++readProgressGeneration_;
     readProgressInFlight_ = false;
     readProgressTimer_->stop();
-    for (const QMetaObject::Connection& connection : sourceConnections) {
-        disconnect(connection);
-    }
-    sourceConnections.clear();
     // A different source can have the same count and entirely different rows.
     // Reattaching the retained instance above remains a no-op.
     setItemCount(0);
