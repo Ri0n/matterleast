@@ -30,6 +30,8 @@ public:
                 key, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
             connect(option, &MLOptionObject::changed, this, [this] { apply(); });
         }
+        auto* custom = options->optionObject<QString>(APPEARANCE_CUSTOM_SCHEMES);
+        connect(custom, &MLOptionObject::changed, this, [this] { apply(); });
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
         // The signal precedes Qt's native palette update. Apply after it.
         connect(app.styleHints(), &QStyleHints::colorSchemeChanged, this,
