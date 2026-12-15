@@ -1,4 +1,5 @@
 #include "DesktopActivitySource.h"
+#include "WaylandIdleSource.h"
 
 #include <QCoreApplication>
 #include <QEvent>
@@ -50,8 +51,21 @@ void DesktopActivitySource::setMonitor(UserActivityMonitor* monitor)
     if (_monitor)
         _monitor->setIdleTimeProvider({});
     _monitor = monitor;
-    if (_monitor)
-        _monitor->setIdleTimeProvider(&DesktopActivitySource::systemIdleTimeMs);
+    if (!_monitor)
+        return;
+#ifdef Q_OS_LINUX
+    const auto platform = QGuiApplication::platformName();
+    const auto sessionType = qEnvironmentVariable("XDG_SESSION_TYPE");
+    const bool wayland = platform.startsWith(QLatin1String("wayland"))
+        || (platform == QLatin1String("xcb")
+            && (sessionType.compare(QLatin1String("wayland"), Qt::CaseInsensitive) == 0
+                || (sessionType.isEmpty() && !qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY"))));
+    if (wayland) {
+        _monitor->setIdleTimeProvider(makeWaylandIdleProvider());
+        return;
+    }
+#endif
+    _monitor->setIdleTimeProvider(&DesktopActivitySource::systemIdleTimeMs);
 }
 
 bool DesktopActivitySource::eventFilter(QObject* watched, QEvent* event)
