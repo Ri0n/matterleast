@@ -86,6 +86,9 @@ bool CallsSession::joinCall(const QString& accountId, const QString& channelId)
 
     const quint64 generation = ++generation_;
     callPostId_.clear();
+    creationCandidate_.clear();
+    locallyCreatedCallId_.clear();
+    declineSoundEmitted_ = false;
     terminalPostRequestPending_ = false;
     declined_ = retryPending_ = joinSent_ = false;
     snapshot_ = {};
@@ -263,7 +266,9 @@ void CallsSession::finishCall(const QString& serverOutcome)
         snapshot_.errorMessage = serverOutcome;
     } else {
         callPostId_.clear();
+        locallyCreatedCallId_.clear();
     }
+    creationCandidate_.clear();
     iceConfig_ = {};
     videoAvailable_ = false;
     videoUnavailableReason_.clear();
@@ -349,6 +354,7 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
             && data.value(QStringLiteral("owner_id")).toString() == host_->localUserId(accountId)) {
             snapshot_.callId = id;
             callPostId_ = postId;
+            creationCandidate_ = id;
             qCDebug(callsLifecycleLog) << "CALL_IDENTITY source=call_start";
             changed();
         }
@@ -464,7 +470,11 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
                 participants.append(participant);
             }
         }
-        if (snapshot_.callId != id) callPostId_.clear();
+        creationCandidate_.clear();
+        if (snapshot_.callId != id) {
+            callPostId_.clear();
+            locallyCreatedCallId_.clear();
+        }
         snapshot_.callId = id;
         const QString postId = call.value(QStringLiteral("post_id")).toString();
         if (!postId.isEmpty()) callPostId_ = postId;
@@ -644,6 +654,14 @@ void CallsSession::onServerEvent(const QString& accountId, const QString& name,
     const QString userId = data.value(QStringLiteral("user_id")).toString();
     if (userId.isEmpty()) return;
     if (name == QLatin1String("custom_com.mattermost.calls_user_joined")) {
+        // call_start alone identifies the account, not the creating device.
+        // Only the first join after that event can establish local creation.
+        if (!creationCandidate_.isEmpty()) {
+            if (creationCandidate_ == snapshot_.callId && sessionId == originalConnectionId_
+                && userId == host_->localUserId(accountId))
+                locallyCreatedCallId_ = creationCandidate_;
+            creationCandidate_.clear();
+        }
         for (const auto& participant : snapshot_.participants) {
             if (participant.sessionId == sessionId) return;
         }
@@ -681,6 +699,8 @@ void CallsSession::onConnectionChanged(const QString& accountId, bool connected)
         return;
     }
     if (!connected) {
+        creationCandidate_.clear();
+        locallyCreatedCallId_.clear();
         // Preserve media/session state until the app's established
         // WebSocket attempts its normal reconnect.
         previousConnectionId_ = host_->connectionId(snapshot_.accountId);
@@ -838,6 +858,12 @@ bool CallsSession::applyTerminalPost(const QJsonObject& post)
 
     const auto status = props.value(QStringLiteral("call_status")).toString();
     declined_ = status == QLatin1String("declined");
+    if (declined_ && !declineSoundEmitted_ && !locallyCreatedCallId_.isEmpty()
+        && locallyCreatedCallId_ == snapshot_.callId) {
+        declineSoundEmitted_ = true;
+        emit outgoingCallDeclined(snapshot_.accountId, snapshot_.channelId,
+                                  snapshot_.callId, callPostId_);
+    }
     const QString outcome = status == QLatin1String("declined") ? tr("Call declined")
         : status == QLatin1String("no_answer") ? tr("No answer")
         : tr("Call ended");
