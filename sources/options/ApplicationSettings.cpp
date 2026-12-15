@@ -119,6 +119,9 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         add(THREAD_SIDEBAR_FOLLOWS_CHANNEL, QT_TRANSLATE_NOOP("ApplicationSettings", "Keep the thread pane in the current conversation"), "boolean",
             THREAD_SIDEBAR_FOLLOWS_CHANNEL_DEFAULT,
             {{"objectName", "threadSidebarFollowsChannel"}, {"description", QCoreApplication::translate("ApplicationSettings", "Switching channels or direct/group messages closes an unrelated thread pane. Opening a thread also switches to its parent conversation unless the active tab is pinned. Middle-click opens only a separate tab.")}});
+        add(THREAD_SIDEBAR_RESIZE_WINDOW, QT_TRANSLATE_NOOP("ApplicationSettings", "Resize window when opening and closing threads"), "boolean",
+            THREAD_SIDEBAR_RESIZE_WINDOW_DEFAULT,
+            {{"objectName", "threadSidebarResizeWindow"}, {"description", QCoreApplication::translate("ApplicationSettings", "Keep a comfortable reading width for the channel and docked thread. Turn off to split the available space without resizing the main window.")}});
     }
 
     section("notifications", QT_TRANSLATE_NOOP("ApplicationSettings", "Notifications"), QT_TRANSLATE_NOOP("ApplicationSettings", "Channel message notifications"));
