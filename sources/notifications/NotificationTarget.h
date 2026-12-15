@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include "SoundPolicy.h"
 
 namespace Mattermost {
 
@@ -14,6 +15,8 @@ struct NotificationTarget {
     // The exact originating connection; QPointer invalidates delayed clicks
     // when that session disappears, even if its remote IDs are reused.
     QPointer<QObject> accountSession;
+    SoundEvent sound = SoundEvent::None;
+    bool soundAllowed = true;
 
     bool isValid() const
     {
