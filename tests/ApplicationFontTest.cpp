@@ -53,6 +53,42 @@ private slots:
         systemFont = QApplication::font();
     }
 
+    void customSchemesRefreshExistingComboBoxes()
+    {
+        auto* options = MLOptions::instance();
+        const auto savedCatalog = options->value<QString>(APPEARANCE_CUSTOM_SCHEMES);
+        const auto savedScheme = options->value<QString>(APPEARANCE_SCHEME, QStringLiteral("default"));
+        options->setValue(APPEARANCE_CUSTOM_SCHEMES, QString());
+        options->setValue(APPEARANCE_SCHEME, QStringLiteral("default"));
+        ApplicationSettingsFeatures features;
+        features.desktop = true;
+        std::unique_ptr<SettingsForm::Form> form(createApplicationSettings(nullptr, features));
+        std::unique_ptr<QWidget> page(SettingsForm::renderWidgets(*form, QStringLiteral("appearance")));
+        auto* main = page->findChild<QComboBox*>(QStringLiteral("appearanceColorScheme"));
+        auto* light = page->findChild<QComboBox*>(QStringLiteral("systemLightScheme"));
+        auto* dark = page->findChild<QComboBox*>(QStringLiteral("systemDarkScheme"));
+        QVERIFY(main && light && dark);
+        const QString id = QStringLiteral("custom-preview-test");
+        AppearanceCatalog catalog;
+        QVERIFY(catalog.setEntry(id, AppearancePalette::builtinForScheme(QStringLiteral("light"))
+            .toEntry(QStringLiteral("Preview test"), false)));
+        QVERIFY(form->updateChoices(applicationSchemeChoices(catalog, true),
+            {{APPEARANCE_CUSTOM_SCHEMES, catalog.toJson()}}));
+        QVERIFY(main->findData(id) >= 0);
+        QVERIFY(light->findData(id) >= 0);
+        QCOMPARE(dark->findData(id), -1);
+        main->setCurrentIndex(main->findData(id));
+        QCOMPARE(options->value<QString>(APPEARANCE_SCHEME), id);
+        catalog.remove(id);
+        QVERIFY(form->updateChoices(applicationSchemeChoices(catalog, true),
+            {{APPEARANCE_CUSTOM_SCHEMES, catalog.toJson()}}));
+        QCOMPARE(main->currentData().toString(), QStringLiteral("default"));
+        QCOMPARE(main->findData(id), -1);
+        QVERIFY(form->discard());
+        options->setValue(APPEARANCE_CUSTOM_SCHEMES, savedCatalog);
+        options->setValue(APPEARANCE_SCHEME, savedScheme);
+    }
+
     void restoresSavedSizeAndUpdatesExistingAndNewWidgets()
     {
         auto* options = MLOptions::instance();
