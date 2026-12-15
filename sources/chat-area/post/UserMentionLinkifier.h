@@ -13,6 +13,7 @@
 
 #include <QHash>
 #include <QString>
+#include <QStringList>
 
 #include <functional>
 
@@ -22,6 +23,7 @@ class QTextDocument;
 
 namespace Mattermost {
 class Backend;
+class Account;
 namespace UserMentionLinkifier {
 
 void linkify(QTextDocument& document,
@@ -32,6 +34,15 @@ void linkify(QTextDocument& document,
 void linkifyWithPalette(QTextDocument& document, const QPalette& palette,
              const QHash<QString, QString>& groupMentionIds = {},
              const QString& teamName = QString());
+
+// Generated user mentions carry their canonical username independently of
+// the rendered label. Explicit Markdown links are never rewritten.
+QStringList userMentions(const QTextDocument& document);
+bool setUserDisplayName(QTextDocument& document, const QString& username,
+                        const QString& displayName);
+
+void resolveUserDisplayNames(QTextDocument& document, Account& account,
+                             QObject* owner, std::function<void()> changed = {});
 
 void resolveChannelDisplayNames(QTextDocument& document, Backend& backend,
                                 const QString& teamName, QObject* owner,

@@ -751,10 +751,20 @@ void PostWidget::bindSession(Backend* transport)
         if (userId == forwardedCopyInfo(this->post.props).originalAuthorId) {
             refreshForwardedInfo();
         }
+        const BackendUser* author = storage().getUserById(userId);
+        if (author) {
+            bool changed = false;
+            for (auto* browser : messageContent->findChildren<QTextBrowser*>())
+                changed |= UserMentionLinkifier::setUserDisplayName(
+                    *browser->document(), author->username, author->getDisplayName());
+            if (changed) {
+                updateBubbleWidth();
+                emit dimensionsChanged();
+            }
+        }
         if (userId != this->post.user_id) {
             return;
         }
-        const BackendUser* author = storage().getUserById(userId);
         if (!author) {
             return;
         }
@@ -2724,6 +2734,13 @@ void PostWidget::connectMessageLinks()
         // Both post bodies and channel topics use the same async display-name
         // resolution. Anchors keep their original team+slug destinations.
         QPointer<PostWidget> owner(this);
+        if (_account) UserMentionLinkifier::resolveUserDisplayNames(
+            *browser->document(), *_account, this, [owner] {
+                if (owner && owner->presentationActive()) {
+                    owner->updateBubbleWidth();
+                    emit owner->dimensionsChanged();
+                }
+            });
         if (session()) UserMentionLinkifier::resolveChannelDisplayNames(
             *browser->document(), *session(), teamName, this, [owner] {
                 if (owner && owner->presentationActive()) {

@@ -90,6 +90,7 @@ UserProfileService::UserProfileService(Backend& backend)
             return;
         }
 
+        usernameRetryAfter.clear();
         const qint64 since = disconnectedAt;
         disconnectedAt = 0;
         refreshKnownUsersSince(since);
@@ -103,6 +104,8 @@ void UserProfileService::invalidatePendingWork()
     inFlightUserIds.clear();
     sidebarGroupTitles.clear();
     waiters.clear();
+    usernameWaiters.clear();
+    usernameRetryAfter.clear();
     disconnectedAt = 0;
     flushScheduled = false;
 }
@@ -158,47 +161,60 @@ void UserProfileService::ensureUserByUsername(
     std::function<void(const BackendUser*)> callback)
 {
     if (username.isEmpty()) {
-        if (callback) {
-            callback(nullptr);
-        }
+        if (callback) callback(nullptr);
+        return;
+    }
+    if (const auto* user = backend.getStorage().getUserByUsername(username)) {
+        if (callback) callback(user);
         return;
     }
 
-    for (const auto& entry : backend.getStorage().getAllUsers()) {
-        const BackendUser& user = entry.second;
-        if (user.username.compare(username, Qt::CaseInsensitive) == 0) {
-            if (callback) {
-                callback(&user);
-            }
-            return;
-        }
+    const auto key = username.toLower();
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    if (usernameRetryAfter.value(key) > now) {
+        if (callback) callback(nullptr);
+        return;
     }
+    auto pending = usernameWaiters.find(key);
+    if (pending != usernameWaiters.end()) {
+        if (callback) pending->push_back(std::move(callback));
+        return;
+    }
+    usernameWaiters.insert(key, {});
+    if (callback) usernameWaiters[key].push_back(std::move(callback));
 
-    const QString encodedUsername =
-        QString::fromLatin1(QUrl::toPercentEncoding(username));
-    NetworkRequest request(backend.networkSession(), 
-        QStringLiteral("users/username/") + encodedUsername);
+    const auto generation = _profileGeneration;
+    NetworkRequest request(backend.networkSession(),
+        QStringLiteral("users/username/") + QString::fromLatin1(QUrl::toPercentEncoding(key)));
     httpConnector.get(request, HttpResponseCallback(
-        [this, username, callback = std::move(callback)](
-            const QJsonDocument& doc) mutable {
-            const QJsonObject object = doc.object();
-            const QString resolvedUsername =
-                object.value(QStringLiteral("username")).toString();
-            if (resolvedUsername.isEmpty()
-                || resolvedUsername.compare(
-                       username, Qt::CaseInsensitive) != 0) {
-                if (callback) {
-                    callback(nullptr);
-                }
+        [this, key, generation](QVariant, QByteArray data, const QNetworkReply& reply) {
+            if (generation != _profileGeneration)
                 return;
+            const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const auto object = QJsonDocument::fromJson(data).object();
+            BackendUser* user = nullptr;
+            if (reply.error() == QNetworkReply::NoError && status >= 200 && status < 300
+                && !object.value(QStringLiteral("id")).toString().isEmpty()
+                && object.value(QStringLiteral("username")).toString().compare(key, Qt::CaseInsensitive) == 0) {
+                user = backend.getStorage().addUser(object);
             }
-
-            BackendUser* user = backend.getStorage().addUser(object);
+            const auto callbacks = usernameWaiters.take(key);
+            const QPointer<UserProfileService> guard(this);
+            const QPointer<BackendUser> resolved(user);
             if (user) {
+                usernameRetryAfter.remove(key);
                 resolveReferences(*user);
+            } else {
+                // Avoid request storms when an unresolved token rematerializes.
+                if (usernameRetryAfter.size() >= 1024)
+                    usernameRetryAfter.erase(usernameRetryAfter.begin());
+                usernameRetryAfter.insert(key, QDateTime::currentMSecsSinceEpoch()
+                    + ((status == 403 || status == 404) ? 300000 : 15000));
             }
-            if (callback) {
-                callback(user);
+            for (const auto& current : callbacks) {
+                if (!guard || guard->_profileGeneration != generation)
+                    return;
+                if (current) current(resolved.data());
             }
         }));
 }

@@ -12,6 +12,10 @@
 #include <QVector>
 
 #include "backend/ChannelReferenceService.h"
+#include "backend/Account.h"
+#include "backend/Backend.h"
+#include "backend/Storage.h"
+#include "backend/UserProfileService.h"
 
 namespace Mattermost::UserMentionLinkifier {
 namespace {
@@ -40,6 +44,29 @@ void linkify(QTextDocument& document, const QHash<QString, QString>& groupMentio
 {
     const auto* widget = qobject_cast<const QWidget*>(document.parent());
     linkifyWithPalette(document, widget ? widget->palette() : QApplication::palette(), groupMentionIds, teamName);
+}
+
+void resolveUserDisplayNames(QTextDocument& document, Account& account,
+                             QObject* owner, std::function<void()> changed)
+{
+    const auto names = userMentions(document);
+    const QPointer<QTextDocument> doc(&document);
+    const QPointer<QObject> guard(owner);
+    const QPointer<Account> source(&account);
+    const QPointer<Backend> session(account.backend());
+    for (const auto& name : names) {
+        if (const auto* user = account.storage()->getUserByUsername(name)) {
+            if (setUserDisplayName(document, name, user->getDisplayName()) && changed)
+                changed();
+        } else if (session && account.state() == AccountConnectionState::Connected) {
+            UserProfileService::instance(*session).ensureUserByUsername(name,
+                [doc, guard, source, session, name, changed](const BackendUser* user) {
+                    if (doc && guard && source && session && source->backend() == session
+                        && user && setUserDisplayName(*doc, name, user->getDisplayName()) && changed)
+                        changed();
+                });
+        }
+    }
 }
 
 void resolveChannelDisplayNames(QTextDocument& document, Backend& backend,

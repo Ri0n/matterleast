@@ -65,6 +65,7 @@ public:
 
 	BackendUser* getUserById (const QString& userID);
 	const BackendUser* getUserById (const QString& userID) const;
+    const BackendUser* getUserByUsername(const QString& username) const;
 
 	/**
 	 * Get user's display name by given user ID.

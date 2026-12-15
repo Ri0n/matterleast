@@ -150,6 +150,9 @@ private:
     QSet<const BackendChannel*> sidebarGroupTitles;
     quint64 _profileGeneration = 0;
     QMap<QString, QVector<std::function<void(const BackendUser*)>>> waiters;
+    QMap<QString, QVector<std::function<void(const BackendUser*)>>> usernameWaiters;
+    // Bounded failure cooldown; never store a duplicate positive profile.
+    QMap<QString, qint64> usernameRetryAfter;
     qint64 disconnectedAt = 0;
     bool flushScheduled = false;
 };

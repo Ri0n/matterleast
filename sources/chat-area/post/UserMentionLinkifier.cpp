@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include <QPalette>
+#include <QSet>
 #include <QRegularExpression>
 #include <QTextBlock>
 #include <QTextCharFormat>
@@ -13,6 +14,8 @@
 namespace Mattermost {
 namespace UserMentionLinkifier {
 namespace {
+
+constexpr int UserMentionNameProperty = QTextFormat::UserProperty + 20;
 
 const QRegularExpression& mentionExpression()
 {
@@ -176,16 +179,64 @@ void linkifyWithPalette(QTextDocument& document, const QPalette& palette,
             cursor.mergeCharFormat(clickableMentionFormat(
                 palette, groupMentionHref(replacement.value)));
             break;
-        case Kind::User:
-            cursor.mergeCharFormat(clickableMentionFormat(
-                palette, userMentionHref(replacement.value)));
+        case Kind::User: {
+            auto format = clickableMentionFormat(palette, userMentionHref(replacement.value));
+            format.setProperty(UserMentionNameProperty, replacement.value.toLower());
+            cursor.mergeCharFormat(format);
             break;
+        }
         case Kind::Channel:
             cursor.mergeCharFormat(clickableMentionFormat(
                 palette, channelHref(teamName, replacement.value)));
             break;
         }
     }
+}
+
+QStringList userMentions(const QTextDocument& document)
+{
+    QSet<QString> names;
+    for (auto block = document.begin(); block.isValid(); block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto name = it.fragment().charFormat().stringProperty(UserMentionNameProperty);
+            if (!name.isEmpty())
+                names.insert(name);
+        }
+    }
+    return names.values();
+}
+
+bool setUserDisplayName(QTextDocument& document, const QString& username,
+                        const QString& displayName)
+{
+    if (username.isEmpty() || displayName.isEmpty())
+        return false;
+    struct Range { int start; int length; QTextCharFormat format; };
+    QVector<Range> ranges;
+    const auto key = username.toLower();
+    for (auto block = document.begin(); block.isValid(); block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto fragment = it.fragment();
+            if (fragment.charFormat().stringProperty(UserMentionNameProperty) != key)
+                continue;
+            if (!ranges.isEmpty() && ranges.back().start + ranges.back().length == fragment.position())
+                ranges.back().length += fragment.length();
+            else
+                ranges.append({fragment.position(), fragment.length(), fragment.charFormat()});
+        }
+    }
+    const QString label = QLatin1Char('@') + displayName;
+    bool changed = false;
+    for (auto it = ranges.crbegin(); it != ranges.crend(); ++it) {
+        QTextCursor cursor(&document);
+        cursor.setPosition(it->start);
+        cursor.setPosition(it->start + it->length, QTextCursor::KeepAnchor);
+        if (cursor.selectedText() == label)
+            continue;
+        cursor.insertText(label, it->format);
+        changed = true;
+    }
+    return changed;
 }
 
 QString linkifyHtmlTextSegment(

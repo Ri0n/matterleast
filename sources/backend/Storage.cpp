@@ -111,6 +111,16 @@ const BackendUser* Storage::getUserById (const QString& userID) const
 }
 
 
+const BackendUser* Storage::getUserByUsername(const QString& username) const
+{
+    if (username.isEmpty())
+        return nullptr;
+    for (const auto& entry : users)
+        if (entry.second.username.compare(username, Qt::CaseInsensitive) == 0)
+            return &entry.second;
+    return nullptr;
+}
+
 QString Storage::getUserDisplayNameByUserId (const QString& userID, bool explainLoginUser) const
 {
 	const BackendUser* user = getUserById (userID);
