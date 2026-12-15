@@ -7,15 +7,31 @@
 
 namespace Mattermost {
 
+struct SidebarStatusEmoji {
+    QPixmap image;
+    QString source;
+};
+
+inline SidebarStatusEmoji sidebarStatusEmoji(EmojiRegistry* registry,
+                                             const BackendUser* user, const QFont& font)
+{
+    SidebarStatusEmoji result;
+    if (registry && user)
+        result.image = UserStatusEmoji::pixmap(*registry, *user, 18, font, &result.source);
+    return result;
+}
+
+inline void setSidebarStatusEmoji(SidebarTreeNode& row, const SidebarStatusEmoji& emoji)
+{
+    row.setData(SidebarItem::CustomStatusImageSourceRole, emoji.source);
+    row.setData(SidebarItem::CustomStatusEmojiRole, emoji.image.isNull()
+        ? QVariant() : QVariant::fromValue(emoji.image));
+}
+
 inline void setSidebarStatusEmoji(SidebarTreeNode& row, EmojiRegistry* registry,
                                   const BackendUser* user, const QFont& font)
 {
-    QString source;
-    const auto image = registry && user
-        ? UserStatusEmoji::pixmap(*registry, *user, 18, font, &source) : QPixmap();
-    row.setData(SidebarItem::CustomStatusImageSourceRole, source);
-    row.setData(SidebarItem::CustomStatusEmojiRole, image.isNull()
-        ? QVariant() : QVariant::fromValue(image));
+    setSidebarStatusEmoji(row, sidebarStatusEmoji(registry, user, font));
 }
 
 } // namespace Mattermost

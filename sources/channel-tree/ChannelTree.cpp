@@ -939,10 +939,11 @@ void ChannelTree::updateDirectCustomStatusForAccount(const QString& accountId, c
     const auto* channel = account->storage()->getDirectChannelByUserId(user.id);
     if (!channel)
         return;
+    const auto emoji = sidebarStatusEmoji(&account->emojiRegistry(), &user, font());
     for (SidebarTreeNode* row : sidebarModel()->channelRows().value(
              {accountId, channel->id})) {
         if (row && row->data(ItemKindRole).toInt() == ChannelItemKind) {
-            setSidebarStatusEmoji(*row, &account->emojiRegistry(), &user, font());
+            setSidebarStatusEmoji(*row, emoji);
         }
     }
 }

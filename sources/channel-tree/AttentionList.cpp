@@ -300,13 +300,14 @@ void AttentionList::updateDirectUser(const QString& accountId, const BackendUser
     if (!owner || refreshing_) return;
     const auto* channel = owner->storage()->getDirectChannelByUserId(user.id);
     if (!channel) return;
+    const auto emoji = sidebarStatusEmoji(&owner->emojiRegistry(), &user, font());
     for (int i = 0; i < topLevelItemCount(); ++i) {
         auto* item = topLevelItem(i);
         if (item->data(SidebarItem::AccountIdRole).toString() != accountId
             || item->data(SidebarItem::KindRole).toInt() != SidebarItem::Channel
             || item->data(SidebarItem::IdRole).toString() != channel->id)
             continue;
-        setSidebarStatusEmoji(*item, &owner->emojiRegistry(), &user, font());
+        setSidebarStatusEmoji(*item, emoji);
         const QPixmap pixmap = avatarPixmap(user.avatar);
         if (!pixmap.isNull() || user.avatar.isNull())
             item->setData(Qt::DecorationRole, QIcon(pixmap));

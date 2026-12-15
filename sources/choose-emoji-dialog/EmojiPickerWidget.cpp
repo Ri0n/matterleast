@@ -848,7 +848,7 @@ QPushButton* EmojiPickerWidget::createEmojiButton(
         button->setProperty(EmojiValueProperty, selected.unicodeString);
     }
 
-    const QString imagePath = EmojiRegistry::presentationImagePath(selected);
+    const QString imagePath = EmojiRaster::sourcePath(EmojiRegistry::presentationImagePath(selected));
     if (!imagePath.isEmpty()) {
         button->setText(QString());
         const QString smoothed =
