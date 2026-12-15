@@ -327,6 +327,9 @@ private:
     QStringList                         _visibleAccountRootIds;
     QHash<QString, QString> _selectedTeams;
 	bool							renderingSidebar;
+    // Category headers are both click targets and vertical reorder handles.
+    bool categoryPress = false;
+    QPoint categoryPressPosition;
     // True during an internal sidebar mouse drag. Structural sidebar
     // mutations from network/realtime callbacks are deferred while this is set.
     bool                                sidebarDragActive = false;

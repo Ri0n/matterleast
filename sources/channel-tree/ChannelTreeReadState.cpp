@@ -1,6 +1,7 @@
 #include "ChannelTree.h"
 #include "ChannelItemDelegate.h"
 
+#include <QApplication>
 #include <QMouseEvent>
 #include <QTimer>
 
@@ -123,6 +124,13 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
         }
     }
 
+    if (event->button() == Qt::LeftButton) {
+        const auto index = indexAt(eventPos);
+        categoryPress = index.isValid()
+            && index.data(ItemKindRole).toInt() == CategoryItemKind;
+        categoryPressPosition = eventPos;
+    }
+
     SidebarTreeNode* previousItem = currentItem();
     SidebarTreeView::mousePressEvent(event);
 
@@ -167,6 +175,19 @@ void ChannelTree::mouseMoveEvent(QMouseEvent* event)
     if (_channelDelegate->setCategoryHover(index, addHovered, menuHovered))
         viewport()->update();
 
+    // Qt's default Manhattan-distance threshold is appropriate for channel
+    // rows, but a category header also toggles on release. Suppress its
+    // drag initiation until the pointer has deliberately moved vertically.
+    // Keep the normal press/release path so a jittery click still toggles.
+    if (!(event->buttons() & Qt::LeftButton)) {
+        categoryPress = false;
+    } else if (categoryPress
+               && qAbs(event->pos().y() - categoryPressPosition.y())
+                    < qMax(12, 2 * QApplication::startDragDistance())) {
+        event->accept();
+        return;
+    }
+
     SidebarTreeView::mouseMoveEvent(event);
 }
 
@@ -177,6 +198,8 @@ void ChannelTree::mouseReleaseEvent(QMouseEvent* event)
         event->accept();
         return;
     }
+    if (event->button() == Qt::LeftButton)
+        categoryPress = false;
     if (sidebarDragActive && event->button() == Qt::LeftButton) {
         finishInternalDrag(event->pos(), true);
         event->accept();

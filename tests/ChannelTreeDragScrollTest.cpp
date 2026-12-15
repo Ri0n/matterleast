@@ -36,6 +36,57 @@ private slots:
         QVERIFY(tree.isNodeExpanded(category));
     }
 
+    void categoryClickJitterDoesNotStartReorder()
+    {
+        ChannelTree tree;
+        tree.resize(400, 240);
+        auto* category = tree.appendNode();
+        category->setData(ChannelTree::ItemKindRole, int(ChannelTree::CategoryItemKind));
+        category->setText(QStringLiteral("Group A"));
+        category->appendChild()->setText(QStringLiteral("Channel A"));
+        auto* other = tree.appendNode();
+        other->setData(ChannelTree::ItemKindRole, int(ChannelTree::CategoryItemKind));
+        other->setText(QStringLiteral("Group B"));
+        other->appendChild()->setText(QStringLiteral("Channel B"));
+        tree.show();
+        tree.setNodeExpanded(category, true);
+        QCoreApplication::processEvents();
+
+        const int distance = qMax(12, 2 * QApplication::startDragDistance());
+        const auto move = [&](const QPoint& pos) {
+            QMouseEvent event(QEvent::MouseMove, QPointF(pos), QPointF(pos),
+                              QPointF(tree.viewport()->mapToGlobal(pos)),
+                              Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(tree.viewport(), &event);
+        };
+        const auto clickWithJitter = [&](bool expanded) {
+            const QPoint origin = tree.visualItemRect(category).center();
+            const QPoint jitter = origin + QPoint(2, 2);
+            const QPoint sideways = origin + QPoint(distance + 1, 2);
+            QTest::mousePress(tree.viewport(), Qt::LeftButton, Qt::NoModifier, origin);
+            move(jitter);
+            QVERIFY(!tree.sidebarDragActive);
+            move(sideways);
+            move(sideways + QPoint(1, 0));
+            QVERIFY(!tree.sidebarDragActive);
+            QTest::mouseRelease(tree.viewport(), Qt::LeftButton, Qt::NoModifier, jitter);
+            QCOMPARE(tree.isNodeExpanded(category), expanded);
+        };
+        clickWithJitter(false);
+        clickWithJitter(true);
+
+        const QPoint origin = tree.visualItemRect(category).center();
+        QTest::mousePress(tree.viewport(), Qt::LeftButton, Qt::NoModifier, origin);
+        move(origin + QPoint(0, distance - 1));
+        QVERIFY(!tree.sidebarDragActive);
+        move(origin + QPoint(0, distance + 1));
+        move(origin + QPoint(0, distance + 2));
+        QVERIFY(tree.sidebarDragActive);
+        tree.finishInternalDrag(origin, false);
+        QVERIFY(!tree.sidebarDragActive);
+        QVERIFY(tree.isNodeExpanded(category));
+    }
+
     void edgeScrollMovesTheRealSidebarViewportAndContentProbe()
     {
         ChannelTree tree;
