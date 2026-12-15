@@ -30,16 +30,21 @@ inline bool isDarkScheme(const QString& scheme)
 inline void migrateDesktopMode()
 {
     auto* options = MLOptions::instance();
-    if (options->contains(APPEARANCE_DESKTOP_MODE))
-        return;
-    const auto previous = options->value<QString>(APPEARANCE_SCHEME, QStringLiteral("default"));
-    QString mode = QStringLiteral("default");
-    if (isManualScheme(previous)) {
-        const bool dark = isDarkScheme(previous);
-        options->setValue(dark ? APPEARANCE_SYSTEM_DARK_SCHEME : APPEARANCE_SYSTEM_LIGHT_SCHEME, previous);
-        mode = dark ? QStringLiteral("dark") : QStringLiteral("light");
+    if (!options->contains(APPEARANCE_DESKTOP_MODE)) {
+        const auto previous = options->value<QString>(APPEARANCE_SCHEME, QStringLiteral("default"));
+        QString mode = QStringLiteral("default");
+        if (isManualScheme(previous)) {
+            const bool dark = isDarkScheme(previous);
+            options->setValue(dark ? APPEARANCE_SYSTEM_DARK_SCHEME : APPEARANCE_SYSTEM_LIGHT_SCHEME, previous);
+            mode = dark ? QStringLiteral("dark") : QStringLiteral("light");
+        }
+        options->setValue(APPEARANCE_DESKTOP_MODE, mode);
     }
-    options->setValue(APPEARANCE_DESKTOP_MODE, mode);
+    // Normalize the historical Native sentinel to an empty override.
+    for (const auto* key : {APPEARANCE_SYSTEM_LIGHT_SCHEME, APPEARANCE_SYSTEM_DARK_SCHEME}) {
+        if (options->value<QString>(key) == QLatin1String("default"))
+            options->setValue(key, QStringLiteral(""));
+    }
 }
 
 inline bool desktopModeDark(const QString& mode, bool systemDark)
