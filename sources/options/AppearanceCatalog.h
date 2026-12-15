@@ -14,11 +14,11 @@ namespace Mattermost {
 class AppearanceCatalog
 {
 public:
-    static QStringList builtinIds();
+    static const QStringList& builtinIds();
     static QString builtinName(const QString& id);
     static bool builtinDark(const QString& id);
-    static QStringList interfaceRoles();
-    static QStringList chatRoles();
+    static const QStringList& interfaceRoles();
+    static const QStringList& chatRoles();
     static bool validEntry(const QJsonObject& entry);
     static bool validId(const QString& id);
     static AppearanceCatalog fromJson(const QString& json);
