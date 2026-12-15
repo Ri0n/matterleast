@@ -93,7 +93,7 @@ AppearanceCatalog AppearanceCatalog::fromJson(const QString& json)
 const AppearanceCatalog& AppearanceCatalog::current()
 {
     // The shared appearance clients and settings forms live on the GUI thread.
-    // Cache the validated catalog, not a QSettings read per rendered post.
+    // Cache the validated catalog, not a persistent-storage read per rendered post.
     static auto* option = MLOptions::instance()->optionObject<QString>(APPEARANCE_CUSTOM_SCHEMES);
     static QString last;
     static AppearanceCatalog catalog;
