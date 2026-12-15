@@ -3,9 +3,12 @@
 #pragma once
 
 #include <QString>
+#include <functional>
 
 class QWidget;
 namespace SettingsForm {
 class Form;
-QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent = nullptr);
+using FieldAction = std::function<void(const QString& key)>;
+QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent = nullptr,
+                       FieldAction action = {});
 }

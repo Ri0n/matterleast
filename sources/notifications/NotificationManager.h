@@ -52,6 +52,7 @@ private:
                          const NotificationTarget& target);
     void clearLauncherUrgency();
     bool freedesktopActionsSupported;
+    bool freedesktopSoundSupported = false;
     bool launcherUrgent = false;
     QMap<uint, NotificationTarget> freedesktopTargets;
 #endif

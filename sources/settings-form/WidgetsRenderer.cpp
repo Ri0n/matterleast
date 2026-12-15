@@ -140,7 +140,7 @@ protected:
 
 }
 
-QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
+QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent, FieldAction action)
 {
     auto* panel = new SettingsPage(parent);
     auto* sections = new QVBoxLayout(panel);
@@ -326,10 +326,10 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
                 pathLayout->addWidget(edit, 1);
                 auto* button = new QPushButton(QObject::tr("Browse…"), pathRow);
                 pathLayout->addWidget(button);
-                QObject::connect(button, &QPushButton::clicked, edit, [&form, key, edit, browse, title] {
+                QObject::connect(button, &QPushButton::clicked, edit, [&form, key, edit, browse, title, filter = descriptor.value("fileFilter").toString()] {
                     const auto path = browse == QLatin1String("directory")
                         ? QFileDialog::getExistingDirectory(edit, title, edit->text())
-                        : QFileDialog::getOpenFileName(edit, title, edit->text());
+                        : QFileDialog::getOpenFileName(edit, title, edit->text(), filter);
                     if (!path.isEmpty())
                         form.setValue(key, path);
                 });
@@ -384,6 +384,19 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent)
                 line->addWidget(help, 0, Qt::AlignVCenter);
                 controlCell = cell;
             }
+        }
+        const auto actionTitle = descriptor.value("actionTitle").toString();
+        if (action && !actionTitle.isEmpty()) {
+            auto* cell = new QWidget(panel);
+            auto* line = new QHBoxLayout(cell);
+            line->setContentsMargins(0, 0, 0, 0);
+            auto* button = new QPushButton(actionTitle, cell);
+            button->setAccessibleName(actionTitle + QLatin1Char(' ') + title);
+            button->setObjectName(key + QStringLiteral("/action"));
+            line->addWidget(controlCell, 1);
+            line->addWidget(button);
+            QObject::connect(button, &QPushButton::clicked, button, [action, key] { action(key); });
+            controlCell = cell;
         }
         if (label)
             rows->addWidget(label, index, 0, Qt::AlignVCenter);

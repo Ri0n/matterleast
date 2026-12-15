@@ -2,6 +2,7 @@
 #include "ApplicationSettings.h"
 #include "MLOptions.h"
 #include "Settings.h"
+#include "notifications/SoundTheme.h"
 #include "options/AppearanceScheme.h"
 #include "options/DownloadLocation.h"
 
@@ -132,6 +133,46 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
             QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "When I'm mentioned or for all messages in favorite channels")}, {"value", 1}},
             QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "For all messages in unmuted channels")}, {"value", 2}}}},
          {"description", QCoreApplication::translate("ApplicationSettings", "Applies to new top-level messages. Muted channels remain silent. Direct/group messages and thread replies use their existing rules.")}});
+    if (features.desktop) {
+        section("sounds", QT_TRANSLATE_NOOP("ApplicationSettings", "Sounds"),
+            QT_TRANSLATE_NOOP("ApplicationSettings", "Theme"));
+        add("sounds/theme", QT_TRANSLATE_NOOP("ApplicationSettings", "Sound theme"), "choice",
+            QStringLiteral("quiet"), {{"choices", QVariantList{
+                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Quiet chimes"))}, {"value", QStringLiteral("quiet")}},
+                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "System sounds"))}, {"value", QStringLiteral("system")}},
+                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Silent"))}, {"value", QStringLiteral("silent")}}}},
+                {"description", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Message sounds follow system notifications. Custom sounds require native notification sound support; otherwise the system retains control. The incoming call ringtone is separate."))}});
+        integer("sounds/volume", QT_TRANSLATE_NOOP("ApplicationSettings", "Volume"), 45, 0, 100,
+                QT_TRANSLATE_NOOP("ApplicationSettings", " %"),
+                {{"step", 5}, {"description", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Controls local and custom WAV sounds, not the system theme volume."))}});
+        section("sounds", QT_TRANSLATE_NOOP("ApplicationSettings", "Sounds"),
+            QT_TRANSLATE_NOOP("ApplicationSettings", "Events"));
+        const struct { SoundEvent event; const char* title; } events[] = {
+            {SoundEvent::Message, QT_TRANSLATE_NOOP("ApplicationSettings", "Incoming message")},
+            {SoundEvent::Favorite, QT_TRANSLATE_NOOP("ApplicationSettings", "Favorite conversation")},
+            {SoundEvent::Mention, QT_TRANSLATE_NOOP("ApplicationSettings", "Mention")},
+            {SoundEvent::PersonalMention, QT_TRANSLATE_NOOP("ApplicationSettings", "Personal mention")},
+            {SoundEvent::KTalk, QT_TRANSLATE_NOOP("ApplicationSettings", "KTalk meeting")},
+            {SoundEvent::IncomingCall, QT_TRANSLATE_NOOP("ApplicationSettings", "Incoming call")}
+        };
+        for (const auto& event : events) {
+            const auto modeKey = soundModeKey(event.event).toLatin1();
+            const auto fileKey = soundFileKey(event.event).toLatin1();
+            QVariantList choices;
+            if (event.event == SoundEvent::PersonalMention)
+                choices.append(QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Same as mention"))}, {"value", QStringLiteral("inherit")}});
+            choices.append(QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Theme default"))}, {"value", QStringLiteral("theme")}});
+            choices.append(QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Off"))}, {"value", QStringLiteral("off")}});
+            choices.append(QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Custom WAV"))}, {"value", QStringLiteral("custom")}});
+            add(modeKey.constData(), event.title, "choice", defaultSoundMode(event.event),
+                {{"choices", choices}, {"actionTitle", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Preview"))}});
+            add(fileKey.constData(), QT_TRANSLATE_NOOP("ApplicationSettings", "Sound file"), "string", QString(),
+                {{"browse", QStringLiteral("file")}, {"fileFilter", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "WAV audio (*.wav)"))},
+                 {"enabledKey", QString::fromLatin1(modeKey)}, {"enabledValue", QStringLiteral("custom")}, {"hideWhenDisabled", true},
+                 {"description", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "16-bit PCM WAV, mono or stereo, at most 30 seconds and 8 MB."))}});
+        }
+    }
+
     section("connection", QT_TRANSLATE_NOOP("ApplicationSettings", "Connection"), QT_TRANSLATE_NOOP("ApplicationSettings", "HTTP fallback"));
     integer(REALTIME_FALLBACK_POST_SECONDS, QT_TRANSLATE_NOOP("ApplicationSettings", "Open conversations"), REALTIME_FALLBACK_POST_SECONDS_DEFAULT,
         1, 86400, QT_TRANSLATE_NOOP("ApplicationSettings", " s"), {{"objectName", "fallbackPostSeconds"}, {"description", QCoreApplication::translate("ApplicationSettings", "Polling stops automatically when WebSocket delivery is restored.")}});

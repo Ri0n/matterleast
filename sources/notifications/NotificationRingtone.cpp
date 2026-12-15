@@ -1,8 +1,9 @@
 #include "NotificationManager.h"
+#include "SoundThemeAudio.h"
+#include "SoundThemeFiles.h"
 
 #include <QApplication>
 #include <QDebug>
-#include <QFile>
 #include <QTimer>
 #include <QUrl>
 
@@ -14,6 +15,7 @@ namespace Mattermost {
 
 void NotificationManager::setRinging(bool ringing)
 {
+    blockSoundPreview(ringing);
     if (!ringing) {
         if (ringtoneTimer_) ringtoneTimer_->stop();
 #ifdef MATTERLEAST_RINGTONE_MULTIMEDIA
@@ -22,53 +24,51 @@ void NotificationManager::setRinging(bool ringing)
         return;
     }
     if (ringtoneTimer_ && ringtoneTimer_->isActive()) return;
-
+    const auto choice = persistedSound(SoundEvent::IncomingCall);
+    if (choice.kind == SoundChoice::Silent) return;
+#ifdef MATTERLEAST_RINGTONE_MULTIMEDIA
+    const QString file = soundFileForChoice(choice);
+    if (file.isEmpty()) {
+        qWarning() << "Invalid incoming call sound";
+        return;
+    }
+#else
+    // Preserve the original optional-multimedia build's ringtone fallback.
+    // A custom WAV cannot be played in that build; never beep in its place.
+    if (choice.source != QLatin1String(":/sounds/incoming-call.wav")) return;
+#endif
     if (!ringtoneTimer_) {
         ringtoneTimer_ = new QTimer(this);
         ringtoneTimer_->setInterval(2600);
         connect(ringtoneTimer_, &QTimer::timeout, this, [this] {
 #ifdef MATTERLEAST_RINGTONE_MULTIMEDIA
-            if (ringtone_->status() == QSoundEffect::Ready) {
-                if (!ringtone_->isPlaying()) ringtone_->play();
-            }
-            // Loading is asynchronous. Do not repeatedly substitute a
-            // system beep for an unavailable audio device or invalid WAV.
+            if (ringtone_ && ringtone_->status() == QSoundEffect::Ready && !ringtone_->isPlaying())
+                ringtone_->play();
 #else
             QApplication::beep();
 #endif
         });
     }
-
     ringtoneTimer_->start();
 #ifdef MATTERLEAST_RINGTONE_MULTIMEDIA
     if (!ringtone_) {
         ringtone_ = new QSoundEffect(this);
-        ringtone_->setVolume(0.45f);
+        ringtone_->setVolume(1.0f);
         connect(ringtone_, &QSoundEffect::statusChanged, this, [this] {
-            qDebug() << "MatterLeast ringtone status:" << ringtone_->status();
-            if (ringtone_->status() == QSoundEffect::Ready && ringtoneTimer_->isActive()) {
+            if (ringtone_->status() == QSoundEffect::Ready && ringtoneTimer_->isActive())
                 ringtone_->play();
-            } else if (ringtone_->status() == QSoundEffect::Error) {
-                qWarning() << "MatterLeast ringtone could not load or open audio:"
-                           << ringtone_->source();
-                if (ringtoneTimer_->isActive()) QApplication::beep();
-            }
+            else if (ringtone_->status() == QSoundEffect::Error)
+                qWarning() << "MatterLeast ringtone could not load or open audio";
         });
-        connect(ringtone_, &QSoundEffect::playingChanged, this, [this] {
-            qDebug() << "MatterLeast ringtone playing:" << ringtone_->isPlaying();
-        });
-        qInfo() << "MatterLeast ringtone: Qt Multimedia, WAV present:"
-                << QFile::exists(QStringLiteral(":/sounds/incoming-call.wav"));
-        ringtone_->setSource(QUrl(QStringLiteral("qrc:/sounds/incoming-call.wav")));
-    } else if (ringtone_->status() == QSoundEffect::Ready) {
-        ringtone_->play();
-    } else if (ringtone_->status() == QSoundEffect::Error) {
-        // Retry the audio device/resource for a later invitation.
-        ringtone_->setSource(QUrl());
-        ringtone_->setSource(QUrl(QStringLiteral("qrc:/sounds/incoming-call.wav")));
     }
+    const auto url = QUrl::fromLocalFile(file);
+    if (ringtone_->source() != url || ringtone_->status() == QSoundEffect::Error) {
+        if (ringtone_->source() == url) ringtone_->setSource(QUrl());
+        ringtone_->setSource(url);
+    }
+    if (ringtone_->status() == QSoundEffect::Ready && !ringtone_->isPlaying())
+        ringtone_->play();
 #else
-    qInfo() << "MatterLeast ringtone: system beep (Qt Multimedia not built)";
     QApplication::beep();
 #endif
 }

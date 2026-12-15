@@ -6,6 +6,10 @@
 #include "NotificationManager.h"
 
 #include "TaskbarAttentionPolicy.h"
+#ifdef MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS
+#include "SoundThemeAudio.h"
+#include "SoundThemeFiles.h"
+#endif
 
 #include <algorithm>
 
@@ -119,6 +123,8 @@ NotificationManager::NotificationManager(QSystemTrayIcon& trayIcon)
     }
 
     const QDBusReply<QStringList> capabilities = notifications.call(QStringLiteral("GetCapabilities"));
+    if (capabilities.isValid())
+        freedesktopSoundSupported = capabilities.value().contains(QStringLiteral("sound"));
     if (!capabilities.isValid()
         || !capabilities.value().contains(QStringLiteral("actions"))) {
         return;
@@ -282,6 +288,21 @@ bool NotificationManager::showFreedesktop(const QString& title, const QString& b
     };
     if (!target.callId.isEmpty()) {
         hints.insert(QStringLiteral("suppress-sound"), true);
+    } else {
+        const auto choice = persistedSound(target.soundEvent, target.soundAllowed);
+        if (choice.kind == SoundChoice::Silent) {
+            hints.insert(QStringLiteral("suppress-sound"), true);
+        } else if (freedesktopSoundSupported && target.soundEvent != SoundEvent::Native) {
+            if (choice.kind == SoundChoice::System) {
+                hints.insert(QStringLiteral("sound-name"), QStringLiteral("message-new-instant"));
+            } else {
+                const auto file = soundFileForChoice(choice);
+                if (file.isEmpty())
+                    hints.insert(QStringLiteral("suppress-sound"), true);
+                else
+                    hints.insert(QStringLiteral("sound-file"), file);
+            }
+        }
     }
     const QList<QVariant> arguments {
         qApp->applicationName(),
