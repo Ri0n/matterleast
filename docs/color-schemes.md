@@ -22,7 +22,16 @@ characters, the catalog to 128 entries and input to 1 MiB. Native/System
 (`default`) is never an editable scheme. Built-in IDs remain stable; a
 same-ID entry overrides all roles, and resetting removes only that entry.
 New IDs are generated independently of the display name. Light/dark
-classification is explicit and determines the System mappings.
+classification is explicit and determines the light/dark mappings.
+
+Desktop exposes Appearance mode (System, Light, Dark) and two always-visible
+palette selectors, each including Native. System follows the OS; a forced
+mode selects its corresponding palette regardless of the OS. Native in a
+forced mode uses Qt's native hint where supported; older Qt falls back to
+the matching built-in palette when the requested mode differs from the OS.
+A one-time migration from the old global palette preserves manual selection
+by moving it into the corresponding mapping and selecting its mode; the
+other mapping and Android's existing global selector remain unchanged.
 
 ## Desktop editor
 
@@ -39,7 +48,7 @@ Import and Export use a single-scheme JSON document
 `{"version":1,"scheme":{...}}` with the same complete validated entry;
 import generates a fresh ID and cannot overwrite another scheme.
 
-The editor's Save stages the catalog and all three selector choice lists in
+The editor's Save stages the catalog and both palette choice lists in
 the parent settings form. Other pending settings remain intact. Existing
 selector widgets refresh without rebuilding the form. Invalidated selections
 fall back to System/Native. The normal preview/persistence path updates
