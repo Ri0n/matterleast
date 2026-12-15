@@ -85,6 +85,7 @@ PostReaction::PostReaction(Storage& storage, EmojiRegistry& registry,
     ReactionChipStyle::apply(this, ui_->horizontalLayout,
                              QStringLiteral("postReaction"));
     applyPresentationFont();
+    refreshCountColor();
 
     profileLookupFinished_ = !profiles || unresolvedUserIds.isEmpty();
     updateToolTip();
@@ -127,9 +128,26 @@ void PostReaction::setPresentationFont(const QFont& presentationFont)
 void PostReaction::changeEvent(QEvent* event)
 {
     QWidget::changeEvent(event);
-    if (event && event->type() == QEvent::FontChange) {
+    if (!event)
+        return;
+    if (event->type() == QEvent::FontChange)
         applyPresentationFont();
-    }
+    else if (event->type() == QEvent::PaletteChange
+             || event->type() == QEvent::ApplicationPaletteChange)
+        refreshCountColor();
+}
+
+void PostReaction::refreshCountColor()
+{
+    if (retired_ || !ui_ || !ui_->count)
+        return;
+    // The chip's local stylesheet can retain a polished child palette
+    // across theme changes. Resolve the foreground from the surrounding
+    // post, not from that cached label palette.
+    const auto colors = parentWidget() ? parentWidget()->palette() : palette();
+    const auto style = QStringLiteral("color: %1;").arg(colors.color(QPalette::WindowText).name());
+    if (ui_->count->styleSheet() != style)
+        ui_->count->setStyleSheet(style);
 }
 
 void PostReaction::applyPresentationFont()
