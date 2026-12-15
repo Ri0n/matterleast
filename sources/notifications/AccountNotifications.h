@@ -39,6 +39,7 @@ signals:
     void callClosed(QObject& session, const QString& callId);
     void missedCallRequested(const QString& title, const QString& body, const NotificationTarget& target);
     void ringingChanged(bool ringing);
+    void localSoundRequested(SoundEvent event);
     void invitationRingingStopped(QObject& source, const QString& callId);
 
 private:
@@ -54,7 +55,9 @@ private:
         QObject* context = nullptr;
     };
     QHash<const Backend*, Subscription> subscriptions_;
-    QHash<const Backend*, QHash<QString, quint64>> ringing_;
+    struct RingingInvitation { quint64 generation; bool audible; };
+    QHash<const Backend*, QHash<QString, RingingInvitation>> ringing_;
+    bool audibleRinging() const;
     quint64 callGeneration_ = 0;
 };
 
