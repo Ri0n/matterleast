@@ -14,8 +14,10 @@ namespace Mattermost {
 
 QVariantMap applicationSchemeChoices(const AppearanceCatalog& catalog, bool desktop)
 {
+    // Empty mapping means native; the Widgets checkbox represents this
+    // choice without showing a redundant Native item in the combo box.
     const auto native = QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Native")},
-                                    {"value", QStringLiteral("default")}};
+                                    {"value", QStringLiteral("")}};
     QVariantMap result;
     if (desktop) {
         QVariantList light{native}, dark{native};
@@ -172,16 +174,17 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
 
     const auto schemeLists = applicationSchemeChoices(AppearanceCatalog::current(), features.desktop);
     if (features.desktop) {
-        add(APPEARANCE_DESKTOP_MODE, QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance mode"), "choice",
+        add(APPEARANCE_DESKTOP_MODE, QT_TRANSLATE_NOOP("ApplicationSettings", "Color scheme"), "choice",
             QStringLiteral("default"), {{"objectName", "appearanceMode"}, {"preview", true},
+             {"presentation", "radio"},
              {"choices", QVariantList{
-                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "System"))}, {"value", QStringLiteral("default")}},
                 QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Light"))}, {"value", QStringLiteral("light")}},
-                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Dark"))}, {"value", QStringLiteral("dark")}}}}});
+                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Dark"))}, {"value", QStringLiteral("dark")}},
+                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Auto"))}, {"value", QStringLiteral("default")}}}}});
         const auto addSystemScheme = [&](const char* key, const char* title, const char* objectName) {
-            add(key, title, "choice", QStringLiteral("default"),
+            add(key, title, "choice", QStringLiteral(""),
                  {{"objectName", QString::fromLatin1(objectName)}, {"preview", true},
-                  {"choices", schemeLists.value(key)}});
+                  {"presentation", "optionalChoice"}, {"choices", schemeLists.value(key)}});
         };
         addSystemScheme(APPEARANCE_SYSTEM_LIGHT_SCHEME,
             QT_TRANSLATE_NOOP("ApplicationSettings", "Light color scheme"), "systemLightScheme");
