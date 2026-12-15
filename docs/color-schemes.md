@@ -58,6 +58,9 @@ selector widgets refresh without rebuilding the form. Invalidated selections
 fall back to an empty (native) override. The normal preview/persistence path updates
 application palette, wallpaper and existing bubbles; Cancel in the parent
 restores the initial catalog, choices and selections. No restart required.
+Styled reaction chips observe their immediate parent's palette changes as
+well as their own because Qt stylesheet polish can prevent child palette
+inheritance. The existing label updates without recreating its reaction widget.
 A new scheme becomes available in the selector but does not automatically
 replace the active scheme. Quick can resolve and display stored custom
 schemes; the editor itself is desktop-only.

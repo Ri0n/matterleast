@@ -332,6 +332,7 @@ private slots:
         Storage storage;
         EmojiRegistry registry;
         QWidget parent;
+        QWidget replacementParent;
         auto colors = parent.palette();
         colors.setColor(QPalette::WindowText, QColor("#eeeeee"));
         parent.setPalette(colors);
@@ -349,6 +350,15 @@ private slots:
         colors.setColor(QPalette::WindowText, QColor("#eeeeee"));
         parent.setPalette(colors);
         QTRY_COMPARE(count->palette().color(count->foregroundRole()).rgb(), QColor("#eeeeee").rgb());
+        QCOMPARE(reaction.findChild<QLabel*>(QStringLiteral("count")), count);
+
+        replacementParent.setPalette(colors);
+        reaction.setParent(&replacementParent);
+        replacementParent.show();
+        reaction.show();
+        colors.setColor(QPalette::WindowText, QColor("#222222"));
+        replacementParent.setPalette(colors);
+        QTRY_COMPARE(count->palette().color(count->foregroundRole()).rgb(), QColor("#222222").rgb());
         QCOMPARE(reaction.findChild<QLabel*>(QStringLiteral("count")), count);
     }
 
