@@ -396,10 +396,9 @@ private slots:
         scroll.resize(650, 700);
         scroll.show();
         const auto boxes = page->findChildren<QGroupBox*>();
-        QCOMPARE(boxes.size(), 3);
-        QCOMPARE(boxes.at(0)->title(), QStringLiteral("Attachment files"));
-        QCOMPARE(boxes.at(1)->title(), QStringLiteral("Post cache on disk"));
-        QCOMPARE(boxes.at(2)->title(), QStringLiteral("Post cache in memory"));
+        QCOMPARE(boxes.size(), 2);
+        QCOMPARE(boxes.at(0)->title(), QStringLiteral("Post cache on disk"));
+        QCOMPARE(boxes.at(1)->title(), QStringLiteral("Post cache in memory"));
         const auto edits = page->findChildren<QSpinBox*>();
         QCOMPARE(edits.size(), 11);
         const auto aligned = [&] {
@@ -425,10 +424,10 @@ private slots:
         QVERIFY(singlePage->findChildren<QGroupBox*>().isEmpty());
     }
 
-    void wideEditorsAlignAndLeaveRoomForFontSliders()
+    void fontGroupsUseIndependentColumnsAndStretch()
     {
         const auto choice = [](const QString& key, const QString& title, const QString& group) {
-            return QVariantMap{{"key", key}, {"title", key}, {"type", "choice"}, {"group", group},
+            return QVariantMap{{"key", key}, {"title", QStringLiteral("A much longer setting label")}, {"type", "choice"}, {"group", group},
                 {"default", 1}, {"choices", QVariantList{QVariantMap{{"title", title}, {"value", 1}}}}};
         };
         SettingsForm::Form form({
@@ -451,7 +450,12 @@ private slots:
         auto* code = page->findChild<QFontComboBox*>("code");
         auto* slider = page->findChild<QSlider*>("chatFontSizeSlider");
         auto* otherSlider = page->findChild<QSlider*>("interfaceFontSizeSlider");
-        QVERIFY(first && second && family && other && code && slider && otherSlider);
+        auto* size = page->findChild<QSpinBox*>("chatFontSize");
+        auto* otherSize = page->findChild<QSpinBox*>("interfaceFontSize");
+        QVERIFY(first && second && family && other && code && slider && otherSlider && size && otherSize);
+        const auto boxes = page->findChildren<QGroupBox*>();
+        QCOMPARE(boxes.size(), 1);
+        QCOMPARE(boxes.first()->title(), QStringLiteral("Fonts"));
         const auto aligned = [&] {
             const int x = first->mapTo(page, QPoint()).x();
             const int digit = page->fontMetrics().horizontalAdvance(QLatin1Char('0'));
@@ -460,19 +464,29 @@ private slots:
                 && first->width() <= 48 * digit
                 && scroll.horizontalScrollBar()->maximum() == 0
                 && slider->mapTo(page, QPoint()).x() + slider->width() <= page->width()
-                && family->mapTo(page, QPoint()).x() == x
+                && family->mapTo(page, QPoint()).x() < x
+                && family->mapTo(page, QPoint()).x() == other->mapTo(page, QPoint()).x()
+                && family->mapTo(page, QPoint()).x() == code->mapTo(page, QPoint()).x()
                 && family->width() == other->width()
-                && family->width() == code->width()
-                && slider->width() > 0 && slider->width() <= 18 * digit
+                && code->width() > family->width()
+                && size->width() == otherSize->width()
+                && slider->width() > 0
                 && otherSlider->width() == slider->width()
+                && code->mapTo(page, QPoint()).x() + code->width()
+                    == slider->mapTo(page, QPoint()).x() + slider->width()
                 && slider->mapTo(page, QPoint()).x() == otherSlider->mapTo(page, QPoint()).x();
         };
         QTRY_VERIFY(aligned());
-        QTRY_COMPARE(slider->width(), 18 * page->fontMetrics().horizontalAdvance(QLatin1Char('0')));
         const int wideWidth = first->width();
+        const int wideFamily = family->width();
+        const int wideSlider = slider->width();
+        const int spinWidth = size->width();
         scroll.resize(520, 420);
         QTRY_VERIFY(aligned());
         QVERIFY(first->width() < wideWidth);
+        QVERIFY(family->width() < wideFamily);
+        QVERIFY(slider->width() < wideSlider);
+        QCOMPARE(size->width(), spinWidth);
         auto font = page->font();
         font.setPointSize(18);
         page->setFont(font);
