@@ -14,7 +14,9 @@ Item {
                 return true
         return false
     }
-    implicitHeight: loader.item ? loader.item.implicitHeight : 0
+    // Both renderers size themselves to the actual laid-out text. For the
+    // TextEdit this is contentHeight, not its unconstrained implicit size.
+    implicitHeight: loader.item ? loader.item.height : 0
     height: implicitHeight
     Loader {
         id: loader
@@ -90,15 +92,22 @@ Item {
             }
             Repeater {
                 model: edit.placements
-                delegate: EmojiGlyph {
+                delegate: Item {
+                    id: placement
                     required property var modelData
-                    objectName: "inlineAnimatedEmoji"
                     x: Number(modelData.x)
                     y: Number(modelData.y)
                     width: Number(modelData.width)
                     height: Number(modelData.height)
-                    glyphExtent: Math.max(width, height)
-                    presentation: modelData.presentation
+                    EmojiGlyph {
+                        objectName: "inlineAnimatedEmoji"
+                        anchors.fill: parent
+                        // Derive the extent from the document's explicit image
+                        // metrics, not the glyph's implicit size.
+                        glyphExtent: Math.ceil(Math.max(Number(placement.modelData.width),
+                                                       Number(placement.modelData.height)))
+                        presentation: placement.modelData.presentation
+                    }
                 }
             }
         }

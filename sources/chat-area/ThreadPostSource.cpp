@@ -1357,7 +1357,7 @@ void ThreadPostSource::validateCachedTail()
         requestRangeImpl(first, last, RequestReason::Initial, latestGeneration, false);
 }
 
-bool ThreadPostSource::prepareForReuse()
+bool ThreadPostSource::canReuse() const
 {
     if (!channelGuard || !rootPost() || _cacheHydrationPending
         || _recoveryInFlight || _recoveryPending || islandLoad
@@ -1368,6 +1368,13 @@ bool ThreadPostSource::prepareForReuse()
         if (demand && !demand->finished)
             return false;
     }
+    return true;
+}
+
+bool ThreadPostSource::prepareForReuse()
+{
+    if (!canReuse())
+        return false;
     activeDemands.clear();
     latestGeneration = 0;
     return true;

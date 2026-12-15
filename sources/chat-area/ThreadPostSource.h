@@ -50,6 +50,7 @@ public:
 
     // A new presentation starts its own seek generations. Never recycle a
     // source whose old presentation still owns an unresolved demand.
+    bool canReuse() const;
     bool prepareForReuse();
 
     /** Reconcile the server tail without reconstructing the thread. */

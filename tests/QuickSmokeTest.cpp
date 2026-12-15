@@ -999,12 +999,37 @@ ListModel {
                 const QString mixed = QStringLiteral("Before :smoke_animated_image: [after](https://example.invalid)");
                 item->setProperty("message", mixed);
                 windowGuard->requestActivate();
+                // Repeater delegates are visual children of the TextEdit.
+                // Their QObject ownership is an implementation detail, so
+                // inspect the actual Quick scene tree.
+                const std::function<QQuickItem*(QQuickItem*, const QString&)> findVisual =
+                    [&](QQuickItem* root, const QString& name) -> QQuickItem* {
+                        if (!root)
+                            return nullptr;
+                        if (root->objectName() == name)
+                            return root;
+                        for (auto* child : root->childItems())
+                            if (auto* found = findVisual(child, name))
+                                return found;
+                        return nullptr;
+                    };
                 QQuickItem* frame = nullptr;
                 if (!waitFor([&] {
-                    frame = body->findChild<QQuickItem*>(QStringLiteral("animatedEmojiFrame"));
+                    frame = findVisual(body, QStringLiteral("animatedEmojiFrame"));
                     return frame && frame->property("ready").toBool();
                 })) {
-                    qWarning("Animated emoji smoke: no live inline GIF frame");
+                    auto* glyph = findVisual(body, QStringLiteral("inlineAnimatedEmoji"));
+                    qWarning() << "Animated emoji smoke: no live inline GIF frame"
+                               << "application state" << app.applicationState()
+                               << "body size" << body->size()
+                               << "glyph" << glyph
+                               << "glyph size" << (glyph ? glyph->size() : QSizeF())
+                               << "animation visible" << (glyph ? glyph->property("animationVisible") : QVariant())
+                               << "frame" << frame
+                               << "frame size" << (frame ? frame->size() : QSizeF())
+                               << "source" << (frame ? frame->property("source") : QVariant())
+                               << "active" << (frame ? frame->property("active") : QVariant())
+                               << "subscriptions" << ITEAnimationScheduler::instance().subscriptionCount();
                     app.exit(1);
                     return;
                 }
@@ -1014,28 +1039,69 @@ ListModel {
                     app.exit(1);
                     return;
                 }
-                const auto stableHtml = html();
-                const qreal stableHeight = item->implicitHeight();
-                bool red = false, animatedGreen = false;
+                // The first successful scene-graph grab is also the layout
+                // synchronization point: ready only means the decoder has a
+                // frame, not that Quick has completed its initial polish.
                 QSharedPointer<QQuickItemGrabResult> frameGrab;
-                if (!waitFor([&] {
-                    if (red && animatedGreen)
-                        return true;
-                    if (!frameGrab) {
-                        frameGrab = frame->grabToImage();
+                QPointer<QQuickItem> grabbedFrame;
+                QColor lastPixel;
+                int samples = 0;
+                const auto sample = [&] {
+                    auto* current = findVisual(body, QStringLiteral("animatedEmojiFrame"));
+                    if (!current || !current->property("ready").toBool())
+                        return false;
+                    if (!frameGrab || grabbedFrame != current) {
+                        grabbedFrame = current;
+                        frameGrab = current->grabToImage();
                         return false;
                     }
                     const auto pixels = frameGrab->image();
                     if (pixels.isNull())
                         return false;
-                    const auto c = pixels.pixelColor(pixels.width() / 2, pixels.height() / 2);
-                    red |= c.red() > 180 && c.green() < 80;
-                    animatedGreen |= c.green() > 90 && c.red() < 80;
+                    lastPixel = pixels.pixelColor(pixels.width() / 2, pixels.height() / 2);
+                    ++samples;
                     frameGrab.clear();
+                    return true;
+                };
+                if (!waitFor([&] { return samples > 0 || sample(); })) {
+                    qWarning("Animated emoji smoke: first scene-graph grab failed");
+                    app.exit(1);
+                    return;
+                }
+                const auto stableHtml = html();
+                const qreal stableHeight = item->implicitHeight();
+                bool red = false, animatedGreen = false, layoutChanged = false;
+                const auto observe = [&] {
+                    red |= lastPixel.red() > 180 && lastPixel.green() < 80 && lastPixel.alpha() > 200;
+                    animatedGreen |= lastPixel.green() > 90 && lastPixel.red() < 80 && lastPixel.alpha() > 200;
+                    layoutChanged |= html() != stableHtml || item->implicitHeight() != stableHeight
+                        || item->property("message").toString() != mixed;
+                };
+                observe();
+                const bool bothFrames = waitFor([&] {
+                    if (red && animatedGreen)
+                        return true;
+                    if (sample())
+                        observe();
                     return red && animatedGreen;
-                }) || html() != stableHtml || item->implicitHeight() != stableHeight
+                });
+                if (!bothFrames || layoutChanged || html() != stableHtml
+                    || item->implicitHeight() != stableHeight
                     || item->property("message").toString() != mixed) {
-                    qWarning("Animated emoji smoke: frame pixels or stable message layout");
+                    qWarning() << "Animated emoji smoke: frame/layout verification failed"
+                               << "red" << red << "green" << animatedGreen
+                               << "samples" << samples << "last pixel" << lastPixel
+                               << "height before/after" << stableHeight << item->implicitHeight()
+                               << "html unchanged" << (html() == stableHtml)
+                               << "message unchanged" << (item->property("message").toString() == mixed)
+                               << "layout changed during frames" << layoutChanged
+                               << "subscriptions" << scheduler.subscriptionCount();
+                    app.exit(1);
+                    return;
+                }
+                frame = findVisual(body, QStringLiteral("animatedEmojiFrame"));
+                if (!frame || !frame->property("ready").toBool()) {
+                    qWarning("Animated emoji smoke: live frame disappeared after playback");
                     app.exit(1);
                     return;
                 }

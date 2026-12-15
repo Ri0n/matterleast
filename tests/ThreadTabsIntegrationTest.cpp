@@ -1537,8 +1537,12 @@ private slots:
                         ->isPostPositionAuthoritative(replyId(401, server.replyCount)));
         QPointer<AbstractPostSource> firstSource = firstLog->source();
         QTRY_VERIFY(server.threadLookups.contains(rootId(401)));
-        // Demand completion and geometry settling can follow first paint.
-        QTest::qWait(200);
+        // A confirmed visible tail does not imply that every demand has
+        // finished. The idle cache deliberately rejects unresolved sources.
+        // Synchronize with the same predicate as production admission.
+        auto* firstThread = qobject_cast<ThreadPostSource*>(firstSource->authoritativeSource());
+        QVERIFY(firstThread);
+        QTRY_VERIFY(firstThread->canReuse());
 
         QPointer<ChatArea> second = present(402);
         auto* secondLog = second->findChild<ChatLogWidget*>("listWidget");
@@ -1548,18 +1552,33 @@ private slots:
         QTRY_VERIFY(secondLog->source()->authoritativeSource()
                         ->isPostPositionAuthoritative(replyId(402, server.replyCount)));
         QPointer<AbstractPostSource> secondSource = secondLog->source();
-        QTest::qWait(200);
+        auto* secondThread = qobject_cast<ThreadPostSource*>(secondSource->authoritativeSource());
+        QVERIFY(secondThread);
+        QTRY_VERIFY(secondThread->canReuse());
         QVERIFY(firstSource);
         const int firstRequests = server.threadLookups.count(rootId(401));
         const int secondRequests = server.threadLookups.count(rootId(402));
 
+        QPointer<ChatArea> previous = second;
         for (int number : {401, 402, 401, 402}) {
+            // WA_DeleteOnClose retires the old view asynchronously. Even a
+            // fully cached new view can satisfy all its readiness checks
+            // synchronously, before DeferredDelete transfers the old source.
+            // Wait for that ownership transfer before reopening its thread.
             QPointer<ChatArea> reopened = present(number);
             auto* log = reopened->findChild<ChatLogWidget*>("listWidget");
             QVERIFY(log);
+            QVERIFY2(number == 401 ? bool(firstSource) : bool(secondSource),
+                     "Expected retained thread source was destroyed");
             QCOMPARE(log->source(), number == 401 ? firstSource.data() : secondSource.data());
+            QTRY_VERIFY(previous.isNull());
+            QVERIFY(firstSource);
+            QVERIFY(secondSource);
             QTRY_VERIFY(log->findPost(replyId(number, server.replyCount)));
-            QTest::qWait(100);
+            auto* thread = qobject_cast<ThreadPostSource*>(log->source()->authoritativeSource());
+            QVERIFY(thread);
+            QTRY_VERIFY(thread->canReuse());
+            previous = reopened;
         }
         QCOMPARE(server.threadLookups.count(rootId(401)), firstRequests);
         QCOMPARE(server.threadLookups.count(rootId(402)), secondRequests);
