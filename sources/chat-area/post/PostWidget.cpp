@@ -676,6 +676,8 @@ PostWidget::PostWidget(Account& account,
     applyChatTheme(theme->value().toString());
     auto* scheme = MLOptions::instance()->optionObject<QString>(APPEARANCE_SCHEME, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
     connect(scheme, &MLOptionObject::changed, presentationConnections_, [this] { refreshBubbleColors(); });
+    auto* customSchemes = MLOptions::instance()->optionObject<QString>(APPEARANCE_CUSTOM_SCHEMES);
+    connect(customSchemes, &MLOptionObject::changed, presentationConnections_, [this] { refreshBubbleColors(); });
     refreshBubbleColors();
 }
 
