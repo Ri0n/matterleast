@@ -49,8 +49,8 @@
 #include "options/ApplicationSettings.h"
 #include "ui/OverlayScrollBarManager.h"
 #include "ui/ColorSchemeEditor.h"
-#include "Settings.h"
-#include <QComboBox>
+#include <QScreen>
+#include <QWindow>
 #include "settings-form/WidgetsRenderer.h"
 #include "ui_SettingsWindow.h"
 
@@ -247,23 +247,10 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
         auto* fields = SettingsForm::renderWidgets(*applicationSettings_, id, page);
         layout->addWidget(fields, 1);
         if (id == QLatin1String("appearance")) {
-            auto* combo = fields->findChild<QComboBox*>(QStringLiteral("appearanceColorScheme"));
             auto* edit = new QPushButton(tr("Edit schemes…"), page);
             edit->setObjectName(QStringLiteral("editColorSchemes"));
             edit->setAutoDefault(false);
-            // Put the action next to the scheme selector without widening
-            // every other field's common editor column.
-            if (combo) {
-                auto* line = qobject_cast<QHBoxLayout*>(combo->parentWidget()->layout());
-                if (line && line->indexOf(combo) >= 0) {
-                    line->insertWidget(line->indexOf(combo) + 1, edit);
-                    line->setSpacing(6);
-                } else {
-                    layout->insertWidget(0, edit, 0, Qt::AlignRight);
-                }
-            } else {
-                layout->insertWidget(0, edit, 0, Qt::AlignRight);
-            }
+            layout->insertWidget(0, edit, 0, Qt::AlignRight);
             connect(edit, &QPushButton::clicked, this, [this] {
                 editColorSchemes(*applicationSettings_, this);
             });
@@ -298,6 +285,19 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
     if (sections_->count())
         sections_->setCurrentRow(0);
     ui->verticalLayout->insertWidget(0, body, 1);
+    // Keep the initial page readable at translated label lengths; the
+    // dialog remains resizable and small screens retain the scroll fallback.
+    const auto* screen = parent && parent->windowHandle()
+        ? parent->windowHandle()->screen() : QApplication::primaryScreen();
+    const int available = screen ? qMax(320, screen->availableGeometry().width() - 48) : 1200;
+    int preferred = width();
+    for (int i = 0; i < pages_->count(); ++i) {
+        auto* scroll = qobject_cast<QScrollArea*>(pages_->widget(i));
+        if (scroll && scroll->widget())
+            preferred = qMax(preferred, scroll->widget()->minimumSizeHint().width()
+                + sections_->sizeHint().width() + 52);
+    }
+    resize(qMin(preferred, available), height());
 }
 
 void SettingsWindow::addSettingsPage(QWidget* page, const QString& title)
