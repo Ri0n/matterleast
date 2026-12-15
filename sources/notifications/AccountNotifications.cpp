@@ -38,6 +38,14 @@ AccountNotifications::AccountNotifications(PluginManager& plugins, Visibility vi
             this, [this](const IncomingCall& call) { incomingCall(call); });
     connect(&plugins_, &PluginManager::incomingCallMissed,
             this, [this](const IncomingCall& call) { incomingCall(call, true); });
+    connect(&plugins_, &PluginManager::outgoingCallDeclined, this,
+            [this](const QString& accountId, const QString& channelId, const QString&, const QString&) {
+        auto* source = sourceForAccount(accountId);
+        if (!source || !soundAllowed(*source)) return;
+        const auto* channel = source->getStorage().getChannelById(channelId);
+        if (channel && channel->type == BackendChannel::directChannel)
+            emit localSoundRequested(SoundEvent::Declined);
+    });
     connect(&plugins_, &PluginManager::incomingCallClosed, this,
             [this](const QString& accountId, const QString& callId) {
         if (auto* source = sourceForAccount(accountId)) {
@@ -82,6 +90,16 @@ void AccountNotifications::watch(Account& owner)
                 && !serverPostId.isEmpty() && soundAllowed(*guard))
                 emit localSoundRequested(SoundEvent::Sent);
         });
+    if (auto* user = source.getStorage().loginUser) {
+        connect(user, &BackendUser::onStatusChanged, context, [this, guard] {
+            if (!guard) return;
+            auto invitations = ringing_.find(guard.data());
+            if (invitations == ringing_.end()) return;
+            const bool previous = audibleRinging();
+            for (auto& invitation : invitations.value()) invitation.audible = soundAllowed(*guard);
+            if (previous != audibleRinging()) emit ringingChanged(audibleRinging());
+        });
+    }
     connect(&source, &QObject::destroyed, context, [this, key = &source] {
         unwatch(key);
     });
