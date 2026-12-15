@@ -84,7 +84,8 @@ inline SoundChoice resolveSound(SoundEvent event, const QVariantMap& values)
         result.kind = SoundChoice::File;
         result.file = QStringLiteral(":/sounds/incoming-call.wav");
     } else if (theme == QLatin1String("system")
-               && event != SoundEvent::Sent) {
+               && event != SoundEvent::Sent && event != SoundEvent::Missed
+               && event != SoundEvent::Declined) {
         result.kind = SoundChoice::Native;
     } else {
         result.kind = SoundChoice::Tone;
