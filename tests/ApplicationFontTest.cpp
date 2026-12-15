@@ -16,6 +16,8 @@
 #include <QUuid>
 #include <QSlider>
 #include "settings-form/SettingsForm.h"
+#include "graphics/AppearancePalette.h"
+#include "options/AppearanceCatalog.h"
 #include "settings-form/WidgetsRenderer.h"
 #include "options/ApplicationSettings.h"
 #include <memory>
@@ -32,6 +34,17 @@ class ApplicationFontTest final : public QObject
     QFont systemFont;
 
 private slots:
+    void appearancePaletteRoundTrip()
+    {
+        for (const auto& id : AppearanceCatalog::builtinIds()) {
+            const auto palette = AppearancePalette::builtinForScheme(id);
+            const auto entry = palette.toEntry(AppearanceCatalog::builtinName(id), AppearanceCatalog::builtinDark(id));
+            QVERIFY(AppearanceCatalog::validEntry(entry));
+            QCOMPARE(AppearancePalette::fromEntry(entry).toEntry(
+                AppearanceCatalog::builtinName(id), AppearanceCatalog::builtinDark(id)), entry);
+        }
+    }
+
     void initTestCase()
     {
         QCoreApplication::setOrganizationName(QStringLiteral("MatterLeast-Tests"));
