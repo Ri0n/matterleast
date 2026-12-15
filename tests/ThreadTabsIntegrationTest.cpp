@@ -1418,8 +1418,21 @@ private slots:
         }
     }
 
+    void replacingDockDisposesOldThreadView_data()
+    {
+        QTest::addColumn<bool>("resizeWindow");
+        QTest::newRow("automatic-resize") << true;
+        QTest::newRow("fixed-window") << false;
+    }
+
     void replacingDockDisposesOldThreadView()
     {
+        QFETCH(bool, resizeWindow);
+        auto* resizeOption = MLOptions::instance()->optionObject<bool>(
+            THREAD_SIDEBAR_RESIZE_WINDOW, THREAD_SIDEBAR_RESIZE_WINDOW_DEFAULT);
+        const auto savedResize = resizeOption->value();
+        const auto restoreResize = qScopeGuard([&] { resizeOption->setValue(savedResize); });
+        resizeOption->setValue(resizeWindow);
         auto* columns = MLOptions::instance()->optionObject<int>(
             CHAT_BUBBLE_COLUMNS, CHAT_BUBBLE_COLUMNS_DEFAULT);
         const auto savedColumns = columns->value();
@@ -1453,11 +1466,14 @@ private slots:
         window.resize(760, 600);
         QCoreApplication::processEvents();
         const int before = window.width();
+        const QRect geometryBefore = window.geometry();
         const int sidebarBefore = sidebar->sizes().value(0);
         QPointer<ChatArea> old = new ChatArea(&account, *channel, rootId(401), nullptr);
         controller.presentThread(old);
         QVERIFY(old);
         QVERIFY(window.width() >= before);
+        if (!resizeWindow)
+            QCOMPARE(window.geometry(), geometryBefore);
         QVERIFY(splitter->sizes().value(0) > 0 && splitter->sizes().value(1) > 0);
         // A normal window grows at most to the current screen. The fixture
         // may start wider than an unusually small offscreen test display.
@@ -1493,6 +1509,8 @@ private slots:
         // Qt 5 may update splitter geometry on the next layout event.
         QTRY_COMPARE(splitter->sizes().value(1), 0);
         QVERIFY(window.width() <= openedWidth);
+        if (!resizeWindow)
+            QCOMPARE(window.geometry(), geometryBefore);
         QCOMPARE(sidebar->sizes().value(0), sidebarBefore);
     }
 
