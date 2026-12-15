@@ -34,6 +34,12 @@
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QToolButton>
+#include <QScreen>
+#include <QWindow>
+#include <QGuiApplication>
+#include <QScrollBar>
+#include <QSizePolicy>
 #include <QUuid>
 #include <QVBoxLayout>
 #include <array>
@@ -53,6 +59,63 @@ QLabel* label(const QString& text, QWidget* parent)
     return result;
 }
 
+// Paint only the rounded message surface; the contents are ordinary labels.
+class PreviewBubble final : public QWidget
+{
+public:
+    PreviewBubble(const QString& message, const QString& sender, const QString& time,
+                  QWidget* parent) : QWidget(parent)
+    {
+        auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(9, 5, 9, 5);
+        layout->setSpacing(2);
+        sender_ = label(sender, this);
+        auto font = sender_->font();
+        font.setBold(true);
+        sender_->setFont(font);
+        sender_->setForegroundRole(QPalette::Link);
+        if (!sender.isEmpty())
+            layout->addWidget(sender_);
+        else
+            sender_->hide();
+        message_ = label(message, this);
+        message_->setWordWrap(true);
+        layout->addWidget(message_);
+        time_ = label(time, this);
+        font = time_->font();
+        if (font.pointSizeF() > 0)
+            font.setPointSizeF(qMax(7.0, font.pointSizeF() * 0.8));
+        time_->setFont(font);
+        layout->addWidget(time_, 0, Qt::AlignRight);
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+    }
+
+    void setAppearance(const AppearancePalette& appearance, const QColor& fill)
+    {
+        fill_ = fill;
+        auto colors = appearance.widgetPalette();
+        colors.setColor(QPalette::WindowText, appearance.text);
+        setPalette(colors);
+        colors.setColor(QPalette::WindowText, appearance.muted);
+        time_->setPalette(colors);
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(fill_);
+        painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 9, 9);
+    }
+
+private:
+    QColor fill_;
+    QLabel *sender_, *message_, *time_;
+};
+
 // The demo uses ordinary Qt controls and the same widgetPalette as the
 // application. It has no Account, Backend, storage or network side effects.
 class SchemePreview final : public QWidget
@@ -64,7 +127,10 @@ public:
         auto* layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(0);
-        header_ = label(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Development")), this);
+        header_ = label(QStringLiteral("# development"), this);
+        auto headerFont = header_->font();
+        headerFont.setBold(true);
+        header_->setFont(headerFont);
         header_->setMargin(8);
         header_->setAutoFillBackground(true);
         layout->addWidget(header_);
@@ -77,7 +143,9 @@ public:
         sidebar_->setFocusPolicy(Qt::NoFocus);
         sidebar_->setSelectionMode(QAbstractItemView::SingleSelection);
         sidebar_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        sidebar_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+        sidebar_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
+        sidebar_->setMinimumWidth(fontMetrics().horizontalAdvance(QStringLiteral("# development")) + 12);
+        sidebar_->setSpacing(2);
         sidebar_->addItem(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Channels")));
         sidebar_->addItem(QStringLiteral("# general"));
         sidebar_->addItem(QStringLiteral("# development"));
@@ -88,23 +156,28 @@ public:
         chat_ = new QWidget(this);
         chat_->setAutoFillBackground(true);
         auto* messages = new QVBoxLayout(chat_);
-        messages->setContentsMargins(6, 8, 6, 6);
-        messages->setSpacing(6);
+        messages->setContentsMargins(9, 10, 9, 8);
+        messages->setSpacing(8);
         columns->addWidget(chat_, 3);
-        incoming_ = bubble(messages, editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Incoming message")), Qt::AlignLeft);
-        outgoing_ = bubble(messages, editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Outgoing message")), Qt::AlignRight);
+        incoming_ = new PreviewBubble(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "New colors?")),
+                                      QStringLiteral("Alex"), QStringLiteral("14:32"), chat_);
+        outgoing_ = new PreviewBubble(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Looks good!")),
+                                      QString(), QStringLiteral("14:33"), chat_);
+        messages->addWidget(incoming_, 0, Qt::AlignLeft);
+        messages->addWidget(outgoing_, 0, Qt::AlignRight);
         link_ = label(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Example link")), chat_);
         link_->setForegroundRole(QPalette::Link);
         auto font = link_->font();
         font.setUnderline(true);
         link_->setFont(font);
-        messages->addWidget(link_);
+        link_->setMargin(7);
+        messages->addWidget(link_, 0, Qt::AlignLeft);
         messages->addStretch(1);
         composer_ = new QLineEdit(chat_);
         composer_->setReadOnly(true);
         composer_->setPlaceholderText(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Write a message…")));
         messages->addWidget(composer_);
-        setMinimumWidth(260);
+        setMinimumWidth(300);
     }
 
     void setAppearance(const AppearancePalette& appearance)
@@ -133,41 +206,30 @@ public:
         chatPalette.setColor(QPalette::Window, appearance.chat.background);
         const auto tile = chatWallpaperTile(appearance.text, qRound(appearance.chat.patternOpacity * 255));
         if (!tile.isNull()) {
-            QPixmap pattern(tile.size());
+            // The sample is a miniature chat; keep the real pattern, scaled
+            // to the preview rather than showing a few oversized fragments.
+            const auto small = tile.scaled(320, 320, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            QPixmap pattern(small.size());
             pattern.fill(appearance.chat.background);
             QPainter painter(&pattern);
-            painter.drawPixmap(0, 0, tile);
+            painter.drawPixmap(0, 0, small);
             painter.end();
             chatPalette.setBrush(QPalette::Window, QBrush(pattern));
         }
         chat_->setPalette(chatPalette);
-        const auto colorBubble = [&](QLabel* bubble, const QColor& background) {
-            auto colors = palette;
-            colors.setColor(QPalette::Window, background);
-            bubble->setPalette(colors);
-        };
-        colorBubble(incoming_, appearance.chat.incoming);
-        colorBubble(outgoing_, appearance.chat.outgoing);
+        incoming_->setAppearance(appearance, appearance.chat.incoming);
+        outgoing_->setAppearance(appearance, appearance.chat.outgoing);
         composer_->setPalette(palette);
         link_->setPalette(palette);
         update();
     }
 
 private:
-    QLabel* bubble(QVBoxLayout* layout, const QString& text, Qt::Alignment alignment)
-    {
-        auto* result = label(text, chat_);
-        result->setAutoFillBackground(true);
-        result->setMargin(7);
-        result->setWordWrap(true);
-        layout->addWidget(result, 0, alignment);
-        return result;
-    }
-
     QLabel* header_;
     QListWidget* sidebar_;
     QWidget* chat_;
-    QLabel *incoming_, *outgoing_, *link_;
+    PreviewBubble *incoming_, *outgoing_;
+    QLabel* link_;
     QLineEdit* composer_;
 };
 
@@ -178,8 +240,12 @@ public:
         : QDialog(parent), catalog_(catalog)
     {
         setWindowTitle(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Color scheme editor")));
+        setObjectName(QStringLiteral("colorSchemeEditor"));
         auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(9, 9, 9, 9);
+        layout->setSpacing(6);
         auto* toolbar = new QHBoxLayout;
+        toolbar->setSpacing(4);
         layout->addLayout(toolbar);
         schemes_ = new QComboBox(this);
         schemes_->setObjectName(QStringLiteral("colorSchemeEditorSchemes"));
@@ -208,13 +274,17 @@ public:
         auto* columns = new QHBoxLayout;
         layout->addLayout(columns, 1);
         auto* scroll = new QScrollArea(this);
+        scroll->setObjectName(QStringLiteral("schemeColorScroll"));
         scroll->setWidgetResizable(true);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         scroll->setFrameShape(QFrame::NoFrame);
         auto* controls = new QWidget(scroll);
         auto* grid = new QGridLayout(controls);
         grid->setContentsMargins(0, 0, 0, 0);
-        grid->setHorizontalSpacing(8);
-        grid->setVerticalSpacing(4);
+        grid->setHorizontalSpacing(6);
+        grid->setVerticalSpacing(2);
+        grid->setColumnStretch(0, 1);
+        grid->setColumnStretch(2, 1);
         scroll->setWidget(controls);
         scroll->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
         columns->addWidget(scroll, 1);
@@ -241,16 +311,17 @@ public:
         for (size_t i = 0; i < names.size(); ++i) {
             const int row = int(i / 2) + (i < 12 ? 1 : 2);
             const int col = int(i % 2) * 2;
-            auto* button = new QPushButton(controls);
-            button->setAutoDefault(false);
+            auto* button = new QToolButton(controls);
+            button->setObjectName(QStringLiteral("schemeColor%1").arg(int(i)));
             button->setAccessibleName(names[i]);
-            button->setFixedWidth(44);
+            button->setAutoRaise(false);
+            button->setFixedSize(34, qMax(20, fontMetrics().height() + 2));
             auto* title = label(names[i], controls);
             title->setBuddy(button);
             grid->addWidget(title, row, col);
             grid->addWidget(button, row, col + 1);
             swatches_[i] = button;
-            connect(button, &QPushButton::clicked, this, [this, i, name = names[i]] {
+            connect(button, &QToolButton::clicked, this, [this, i, name = names[i]] {
                 QColorDialog dialog(*palette_.colorRoles()[i], this);
                 dialog.setWindowTitle(name);
                 const auto original = *palette_.colorRoles()[i];
@@ -269,11 +340,13 @@ public:
             });
         }
         opacity_ = new QSpinBox(controls);
+        opacity_->setObjectName(QStringLiteral("schemePatternOpacity"));
         opacity_->setRange(0, 100);
         opacity_->setSuffix(QStringLiteral("%"));
         grid->addWidget(label(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Pattern")), controls), 9, 2);
         grid->addWidget(opacity_, 9, 3);
         dark_ = new QCheckBox(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Dark scheme")), controls);
+        dark_->setObjectName(QStringLiteral("schemeDark"));
         grid->addWidget(dark_, 10, 0, 1, 4);
         grid->setRowStretch(11, 1);
         connect(opacity_, qOverload<int>(&QSpinBox::valueChanged), this, [this](int value) {
@@ -284,6 +357,7 @@ public:
         connect(dark_, &QCheckBox::toggled, this, [this] { store(); });
         auto* previewGroup = new QGroupBox(editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Preview")), this);
         auto* previewLayout = new QVBoxLayout(previewGroup);
+        previewLayout->setContentsMargins(5, 6, 5, 5);
         preview_ = new SchemePreview(previewGroup);
         previewLayout->addWidget(preview_);
         columns->addWidget(previewGroup, 1);
@@ -295,7 +369,19 @@ public:
             load(schemes_->currentData().toString());
         });
         refresh(catalog_.contains(selected) ? selected : QStringLiteral("dark"));
-        resize(740, 400);
+        // Base the initial height on the actual controls and font metrics,
+        // not a guessed pixel budget. Scroll only on a genuinely small screen.
+        grid->activate();
+        layout->activate();
+        const auto* screen = parent && parent->windowHandle()
+            ? parent->windowHandle()->screen() : QGuiApplication::primaryScreen();
+        const int heightBudget = screen ? qMax(240, screen->availableGeometry().height() - 72) : 800;
+        const int chrome = qMax(0, layout->sizeHint().height() - scroll->sizeHint().height());
+        const int controlsHeight = controls->minimumSizeHint().height() + 2;
+        scroll->setMinimumHeight(qMin(controlsHeight, qMax(120, heightBudget - chrome)));
+        scroll->setMinimumWidth(controls->minimumSizeHint().width() + scroll->verticalScrollBar()->sizeHint().width());
+        layout->activate();
+        resize(qMax(740, minimumSizeHint().width()), qMax(qMin(400, heightBudget), minimumSizeHint().height()));
     }
 
     const AppearanceCatalog& catalog() const { return catalog_; }
@@ -425,7 +511,7 @@ private:
     QSpinBox* opacity_;
     QCheckBox* dark_;
     SchemePreview* preview_;
-    std::array<QPushButton*, 15> swatches_{};
+    std::array<QToolButton*, 15> swatches_{};
 };
 
 } // namespace
