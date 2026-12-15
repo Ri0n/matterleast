@@ -2169,6 +2169,9 @@ int NavigationUiController::comfortableChatPaneWidth() const
 
 void NavigationUiController::resizeForThreadPane(bool opening)
 {
+    if (!MLOptions::instance()->value<bool>(THREAD_SIDEBAR_RESIZE_WINDOW,
+                                            THREAD_SIDEBAR_RESIZE_WINDOW_DEFAULT))
+        return;
     if (!contentSplitter || !window.isVisible() || window.isMinimized()
         || window.isMaximized() || window.isFullScreen() || shuttingDown)
         return;
