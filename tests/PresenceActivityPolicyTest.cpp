@@ -67,7 +67,7 @@ private slots:
         QCOMPARE(watch.idleMs(0), qint64(-1));
         watch.arm(1000);
         QCOMPARE(watch.idleMs(4000), qint64(-1)); // no compositor acknowledgement
-        watch.confirm();
+        watch.confirm(1000);
         QCOMPARE(watch.idleMs(1999), qint64(-1));
         // Initial idle may predate app startup by hours.
         watch.idled(2000);
@@ -88,7 +88,7 @@ private slots:
         Mattermost::WaylandIdleEvidence watch;
         PresenceActivityPolicy policy;
         watch.arm(1000);
-        watch.confirm();
+        watch.confirm(1000);
         // No idle event over the observation interval means the seat is
         // active, even though MatterLeast has not received Qt input.
         QVERIFY(policy.shouldSendActive(3000, watch.idleMs(3000), true));
