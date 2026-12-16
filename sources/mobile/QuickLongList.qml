@@ -16,6 +16,9 @@ Flickable {
     signal userScrollStarted()
     signal thumbDragFinished()
     property bool initialized: false
+    // A parked viewport retains its last applied logical geometry even if a
+    // different page's composer or keyboard resizes the shared host.
+    property bool viewportActive: true
     // A passive geometry correction translates the content coordinate
     // system, not the native Flickable animation. The opposing margins
     // translate both scroll bounds without changing the scrollable length.
@@ -31,7 +34,7 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     flickableDirection: Flickable.VerticalFlick
     function syncViewport() {
-        if (!initialized)
+        if (!initialized || !viewportActive)
             return
         // contentYChanged can run before the derived QML binding updates.
         // Read the underlying coordinates in the synchronous model callback.
@@ -39,7 +42,7 @@ Flickable {
         viewportActivity()
     }
     onMovementStarted: {
-        if (!thumb.pressed) {
+        if (viewportActive && !thumb.pressed) {
             listModel.cancelSeek()
             userScrollStarted()
         }
@@ -51,18 +54,40 @@ Flickable {
         interval: 16
         onTriggered: viewport.syncViewport()
     }
-    onContentYChanged: if (!viewportSync.running) viewportSync.start()
+    onContentYChanged: if (viewportActive && !viewportSync.running) viewportSync.start()
     onHeightChanged: syncViewport()
     onWidthChanged: syncViewport()
-    Component.onCompleted: {
+    function activateViewport() {
+        // The model may have received live changes while hidden. Apply its
+        // current logical offset after adopting the actual viewport size.
+        coordinateShift = 0
         listModel.setViewport(listModel.viewportOffset, height, width)
         contentY = listModel.viewportOffset
+        syncViewport()
+    }
+    onViewportActiveChanged: {
+        if (!initialized)
+            return
+        if (viewportActive)
+            activateViewport()
+        else {
+            viewportSync.stop()
+            cancelFlick()
+        }
+    }
+    Component.onCompleted: {
+        if (viewportActive) {
+            listModel.setViewport(listModel.viewportOffset, height, width)
+            contentY = listModel.viewportOffset
+        }
         initialized = true
         syncViewport()
     }
     Connections {
         target: viewport.listModel
         function onOffsetRequested(offset, preserveMotion) {
+            if (!viewport.viewportActive)
+                return
             if (preserveMotion && (viewport.moving || viewport.flicking || viewport.dragging) && !thumb.pressed) {
                 const delta = offset - (viewport.contentY + viewport.coordinateShift)
                 // The model quantizes to logical pixels. Don't accumulate
