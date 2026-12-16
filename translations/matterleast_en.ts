@@ -3089,6 +3089,21 @@
         <source>Delete %1 selected messages?</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <location filename="../sources/mobile/Main.qml"/>
+        <source>Leave empty to keep saved credentials.</source>
+        <translation>Leave empty to keep saved credentials.</translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/Main.qml"/>
+        <source>Disconnect to change server URL or credentials</source>
+        <translation>Disconnect to change server URL or credentials</translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/Main.qml"/>
+        <source>Server user ID</source>
+        <translation>Server user ID</translation>
+    </message>
 </context>
 <context>
     <name>MainWindow</name>
@@ -5939,6 +5954,46 @@ Channel: %3</source>
         <location filename="../sources/mobile/MobileHistoryNavigation.cpp" line="249"/>
         <source>History destination is not currently available.</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/MobileController.cpp"/>
+        <source>Sign-in cancelled.</source>
+        <translation>Sign-in cancelled.</translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/MobileController.cpp"/>
+        <source>This account is no longer available.</source>
+        <translation>This account is no longer available.</translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/MobileController.cpp"/>
+        <source>Disconnect to change server URL or credentials</source>
+        <translation>Disconnect to change server URL or credentials</translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/MobileController.cpp"/>
+        <source>A connection attempt is already in progress. Please wait or disconnect first.</source>
+        <translation>A connection attempt is already in progress. Please wait or disconnect first.</translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/MobileController.cpp"/>
+        <source>Enter your password or access token to verify the changed login settings.</source>
+        <translation>Enter your password or access token to verify the changed login settings.</translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/MobileController.cpp"/>
+        <source>Enter your username and password or access token.</source>
+        <translation>Enter your username and password or access token.</translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/MobileController.cpp"/>
+        <source>These credentials belong to another configured account.</source>
+        <translation>These credentials belong to another configured account.</translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/MobileController.cpp"/>
+        <source>Login failed.</source>
+        <translation>Login failed.</translation>
     </message>
 </context>
 <context>
