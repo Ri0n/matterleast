@@ -86,36 +86,14 @@ private:
             return options->value<QString>(key, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
         };
         const QString requested = read(APPEARANCE_DESKTOP_MODE);
-        const bool manual = requested == QLatin1String("light") || requested == QLatin1String("dark");
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-        // System mode MUST NOT force the style hint to the mapped palette:
-        // doing so would stop delivery of OS appearance changes.
-        const auto hint = manual
-            ? (requested == QLatin1String("dark") ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light)
-            : Qt::ColorScheme::Unknown;
-        if (!hintInitialized_ || hint != requestedHint_) {
-            hintInitialized_ = true;
-            requestedHint_ = hint;
-            app_.styleHints()->setColorScheme(hint);
-        }
-#endif
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
-        if (!manual) {
-            const auto systemScheme = app_.styleHints()->colorScheme();
-            if (systemScheme != Qt::ColorScheme::Unknown)
-                systemDark_ = systemScheme == Qt::ColorScheme::Dark;
-        }
+        // Observe the OS hint; never force it to the application's own mode.
+        const auto systemScheme = app_.styleHints()->colorScheme();
+        if (systemScheme != Qt::ColorScheme::Unknown)
+            systemDark_ = systemScheme == Qt::ColorScheme::Dark;
 #endif
-        auto effective = AppearanceScheme::desktopEffectiveScheme(requested,
+        const auto effective = AppearanceScheme::desktopEffectiveScheme(requested,
             read(APPEARANCE_SYSTEM_LIGHT_SCHEME), read(APPEARANCE_SYSTEM_DARK_SCHEME), systemDark_);
-#if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
-        // Older Qt cannot force the native platform's color-scheme hint.
-        // If a forced mode disagrees with the native appearance, use the
-        // corresponding built-in palette instead of silently ignoring it.
-        if (manual && effective == QLatin1String("default")
-            && AppearanceScheme::desktopModeDark(requested, systemDark_) != systemDark_)
-            effective = requested;
-#endif
         const bool custom = AppearanceScheme::isManualScheme(effective);
         // Publish before palette events: bubbles and wallpaper must resolve
         // the same scheme as the chrome, without rewriting persisted options.
@@ -136,10 +114,6 @@ private:
     bool overridden_ = false;
     bool applying_ = false;
     bool pending_ = false;
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-    bool hintInitialized_ = false;
-    Qt::ColorScheme requestedHint_ = Qt::ColorScheme::Unknown;
-#endif
 };
 } // namespace
 
