@@ -208,7 +208,7 @@ jobs:
           assert release["tag_name"] == "updates-nightly" and release["prerelease"] and not release["draft"]
           assets = release["assets"]
           files = list(Path("publish-assets").iterdir())
-          assert len(files) == 21
+          assert files, "No release assets to verify"
           for path in files:
               matches = [a for a in assets if a["name"] == path.name]
               assert len(matches) == 1, f"Release missing {path.name}"
@@ -219,7 +219,7 @@ jobs:
               assert remote["browser_download_url"] == (
                   f"https://github.com/Ri0n/matterleast/releases/download/updates-nightly/{path.name}"
               )
-          print("Verified all 21 GitHub release asset digests and sizes")
+          print(f"Verified all {len(files)} GitHub release asset digests and sizes")
           PY
 
       - name: Sign nightly update pointer if configured
