@@ -30,6 +30,7 @@ class MobileTimelineModel final : public VirtualListModel
     Q_OBJECT
     Q_PROPERTY(bool canLoadEarlier READ canLoadEarlier NOTIFY extentChanged)
     Q_PROPERTY(quint64 unreadCount READ unreadCount NOTIFY edgeChanged)
+    Q_PROPERTY(bool restoringViewport READ restoringViewport NOTIFY edgeChanged)
 public:
     explicit MobileTimelineModel(QObject* parent = nullptr);
     ~MobileTimelineModel() override;
