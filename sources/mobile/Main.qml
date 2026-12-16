@@ -2982,7 +2982,8 @@ ApplicationWindow {
                     width: 48
                     height: 48
                     z: 2
-                    visible: !!timelineArea.history && (!timelineArea.history.listModel.atTail || timelineArea.history.listModel.unreadCount > 0)
+                    visible: !!timelineArea.history && (timelineArea.history.listModel.restoringViewport
+                        || !timelineArea.history.listModel.atTail || timelineArea.history.listModel.unreadCount > 0)
                     icon.source: Qt.resolvedUrl("icons/down.svg")
                     icon.width: 24
                     icon.height: 24
