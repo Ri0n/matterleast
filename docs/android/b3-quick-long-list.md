@@ -98,3 +98,26 @@ Regression coverage in the host Quick smoke exercises a scrolled channel,
 thread navigation, live channel insertion while hidden, intact parent source and
 delegate identity, retained offset, inactive read observation, retired thread
 source and the shared composer. CI and physical device profiling are pending.
+
+
+### Cold bookmark startup and optional bubble content
+
+When a semantic bookmark has no mapped index, the controller is already
+resolving that context. The mobile model must not materialize or request the
+default tail viewport in parallel. Source-level cache hydration and validation
+remain intact (the authoritative source may need the tail to establish exact
+coordinates). Resume normal viewport demand once the target maps, or if
+explicit navigation cancels restoration. Keep the latest/unread action
+available even if the unresolved bookmark is currently at the default tail.
+This prevents constructing a transient second set of delegate rows.
+
+Live bubbles use synchronous conditional Loaders for quotes, poll cards,
+call/meeting actions, image grids and retry actions, rather than constructing
+their entire invisible subtrees for plain messages. The same data bindings,
+geometry and event handlers apply when content becomes available. No visual
+placeholder or delayed loading for actual present content is introduced.
+The model test exercises an unrelated cache suffix arriving before the target
+and cancellation; Quick smoke verifies optional subtrees only exist when
+needed and can be changed on a living bubble. Device profiling remains pending:
+the existing REFRESH counters include synchronous QML creation but not later
+layout/paint.
