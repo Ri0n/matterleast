@@ -3181,6 +3181,21 @@
         <source>Delete %1 selected messages?</source>
         <translation>Удалить выбранные сообщения (%1)?</translation>
     </message>
+    <message>
+        <location filename="../sources/mobile/Main.qml"/>
+        <source>Leave empty to keep saved credentials.</source>
+        <translation>Оставьте поле пустым, чтобы сохранить текущие учётные данные.</translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/Main.qml"/>
+        <source>Disconnect to change server URL or credentials</source>
+        <translation>Отключитесь, чтобы изменить URL сервера или учётные данные</translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/Main.qml"/>
+        <source>Server user ID</source>
+        <translation>ID пользователя на сервере</translation>
+    </message>
 </context>
 <context>
     <name>MainWindow</name>
@@ -6050,6 +6065,46 @@ Channel: %3</source>
         <location filename="../sources/mobile/MobileHistoryNavigation.cpp" line="249"/>
         <source>History destination is not currently available.</source>
         <translation>Позиция в истории навигации сейчас недоступна.</translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/MobileController.cpp"/>
+        <source>Sign-in cancelled.</source>
+        <translation>Вход отменён.</translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/MobileController.cpp"/>
+        <source>This account is no longer available.</source>
+        <translation>Эта учётная запись больше недоступна.</translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/MobileController.cpp"/>
+        <source>Disconnect to change server URL or credentials</source>
+        <translation>Отключитесь, чтобы изменить URL сервера или учётные данные</translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/MobileController.cpp"/>
+        <source>A connection attempt is already in progress. Please wait or disconnect first.</source>
+        <translation>Уже выполняется подключение. Дождитесь его завершения или отключитесь.</translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/MobileController.cpp"/>
+        <source>Enter your password or access token to verify the changed login settings.</source>
+        <translation>Введите пароль или токен для проверки изменённых параметров входа.</translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/MobileController.cpp"/>
+        <source>Enter your username and password or access token.</source>
+        <translation>Введите имя пользователя и пароль или токен доступа.</translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/MobileController.cpp"/>
+        <source>These credentials belong to another configured account.</source>
+        <translation>Эти учётные данные принадлежат другой настроенной учётной записи.</translation>
+    </message>
+    <message>
+        <location filename="../sources/mobile/MobileController.cpp"/>
+        <source>Login failed.</source>
+        <translation>Не удалось войти.</translation>
     </message>
 </context>
 <context>
