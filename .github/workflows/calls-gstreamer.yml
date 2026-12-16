@@ -20,6 +20,7 @@ on:
       - 'CMakeLists.txt'
       - '.github/workflows/calls-gstreamer.yml'
       - 'scripts/check-calls-deb.sh'
+      - 'scripts/package-deb-debug.sh'
       - '.github/workflows/packages.yml'
   workflow_dispatch:
 
@@ -150,6 +151,13 @@ jobs:
           bash scripts/check-linux-package-layout.sh deb "$runtime" build
           bash scripts/check-calls-deb.sh "$runtime" "$calls" build
           version=$(dpkg-deb -f "$runtime" Version)
+          symbols="package/matterleast-calls-gstreamer-dbgsym_${version}_amd64.deb"
+          before=$(stat -c %s "$calls")
+          bash scripts/package-deb-debug.sh "$calls" "$symbols"
+          test "$(stat -c %s "$calls")" -lt "$before"
+          test "$(dpkg-deb -f "$symbols" Package)" = matterleast-calls-gstreamer-dbgsym
+          test "$(dpkg-deb -f "$symbols" Depends)" = "matterleast-calls-gstreamer (= $version)"
+          bash scripts/check-calls-deb.sh "$runtime" "$calls" build
           test "$(dpkg-deb -f "$calls" Version)" = "$version"
           core_depends=$(dpkg-deb -f "$runtime" Depends)
           calls_depends=$(dpkg-deb -f "$calls" Depends)
