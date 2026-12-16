@@ -6,6 +6,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: page
     required property var controller
+    readonly property bool verticalScrollActive: queueView.draggingVertically
     spacing: 2
     ScrollableToolbar {
         id: activityToolbar
