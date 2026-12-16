@@ -135,6 +135,8 @@ private slots:
         auto* options = MLOptions::instance();
         const auto oldCatalog = options->value<QString>(APPEARANCE_CUSTOM_SCHEMES);
         const auto oldScheme = options->value<QString>(APPEARANCE_SYSTEM_DARK_SCHEME, QStringLiteral("default"));
+        const auto oldMode = options->value<QString>(APPEARANCE_DESKTOP_MODE, QStringLiteral("default"));
+        options->setValue(APPEARANCE_DESKTOP_MODE, QStringLiteral("default"));
         options->setValue(APPEARANCE_CUSTOM_SCHEMES, QString());
         options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, QStringLiteral(""));
         ApplicationSettingsFeatures features;
@@ -152,6 +154,17 @@ private slots:
         QVERIFY(!form->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, id));
         options->setValue(APPEARANCE_CUSTOM_SCHEMES, oldCatalog);
         options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, oldScheme);
+        options->setValue(APPEARANCE_DESKTOP_MODE, oldMode);
+
+        // A user can reclassify the editable Light scheme. The forced fallback
+        // must still be light, not the overridden dark palette.
+        QVERIFY(catalog.setEntry(QStringLiteral("light"), entry));
+        options->setValue(APPEARANCE_CUSTOM_SCHEMES, catalog.toJson());
+        const auto fallback = AppearanceScheme::desktopEffectiveScheme(QStringLiteral("light"), {}, {}, true);
+        QCOMPARE(fallback, QStringLiteral("builtin-light"));
+        QVERIFY(AppearanceScheme::isManualScheme(fallback));
+        QVERIFY(!AppearanceScheme::isDarkScheme(fallback));
+        options->setValue(APPEARANCE_CUSTOM_SCHEMES, oldCatalog);
     }
 
     void desktopAppearanceModeSelectsOnlyItsMappedPalette()
