@@ -5,6 +5,8 @@
 #include <QJsonObject>
 #include <QList>
 #include <QSignalSpy>
+#include <QScrollBar>
+#include <QScopeGuard>
 
 #include "backend/Backend.h"
 #include "AccountTestSession.h"
@@ -13,6 +15,8 @@
 #include "channel-tree/ChannelQuickList.h"
 #include "channel-tree/ChannelTree.h"
 #include "channel-tree/SidebarItem.h"
+#include "Settings.h"
+#include "options/MLOptions.h"
 
 using namespace Mattermost;
 
@@ -43,6 +47,127 @@ private slots:
         view.setFlatTextFilter({});
         QVERIFY(!view.isNodeHidden(alpha));
         QVERIFY(!view.isNodeHidden(beta));
+    }
+
+    void unreadCategoryToggleKeepsThePhysicalBranchExpanded_data()
+    {
+        QTest::addColumn<bool>("rtl");
+        QTest::newRow("left-to-right") << false;
+        QTest::newRow("right-to-left") << true;
+    }
+
+    void unreadCategoryToggleKeepsThePhysicalBranchExpanded()
+    {
+        QFETCH(bool, rtl);
+        auto* option = MLOptions::instance()->optionObject<bool>(SHOW_UNREAD_IN_COLLAPSED, false);
+        const auto old = option->value();
+        const auto restore = qScopeGuard([&] { option->setValue(old); });
+        option->setValue(true);
+
+        ChannelTree tree;
+        tree.setHeaderHidden(true);
+        tree.setRootIsDecorated(true);
+        tree.setIndentation(16);
+        tree.setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
+        tree.resize(360, 220);
+        // Enough content above and below the category that no end-of-list
+        // scrollbar clamp is needed during a visibility-only update.
+        for (int i = 0; i < 12; ++i)
+            tree.appendNode()->setText(QStringLiteral("Above %1").arg(i));
+        auto* category = tree.appendNode();
+        category->setText(QStringLiteral("Category A"));
+        category->setData(SidebarItem::KindRole, SidebarItem::Category);
+        category->setData(SidebarItem::IdRole, QStringLiteral("category-a"));
+        const auto child = [&](const QString& name, bool unread) {
+            auto* row = category->appendChild();
+            row->setText(name);
+            row->setData(SidebarItem::KindRole, SidebarItem::Channel);
+            row->setData(SidebarItem::UnreadRole, unread);
+            return row;
+        };
+        auto* unreadA = child(QStringLiteral("Unread A"), true);
+        auto* read = child(QStringLiteral("Read"), false);
+        auto* unreadB = child(QStringLiteral("Unread B"), true);
+        for (int i = 0; i < 20; ++i)
+            tree.appendNode()->setText(QStringLiteral("Below %1").arg(i));
+
+        // Exercise the native expander/keyboard path with the same
+        // visibility-only projection that the window applies to children.
+        connect(&tree, &ChannelTree::categoryPresentationChanged, &tree, [&] {
+            if (!tree.categoryShowsUnread(category))
+                return;
+            QVERIFY(tree.isNodeExpanded(category));
+            for (int i = 0; i < category->childCount(); ++i) {
+                auto* row = category->childNode(i);
+                tree.setNodeHidden(row, tree.categoryIsCollapsed(category)
+                    && !row->data(SidebarItem::UnreadRole).toBool());
+            }
+        });
+        tree.show();
+        tree.setNodeExpanded(category, true);
+        tree.scrollToItem(category, QAbstractItemView::PositionAtTop);
+        QTRY_VERIFY(tree.verticalScrollBar()->value() > 0);
+        QTRY_VERIFY(tree.visualItemRect(unreadA).isValid());
+        tree.setAnimated(true);
+
+        const QPersistentModelIndex retained(tree.indexFromItem(unreadA));
+        const auto top = tree.visualItemRect(category).top();
+        const auto scroll = tree.verticalScrollBar()->value();
+        QSignalSpy nativeCollapsed(&tree, &QTreeView::collapsed);
+        QSignalSpy nativeExpanded(&tree, &QTreeView::expanded);
+        QSignalSpy projected(&tree, &ChannelTree::categoryPresentationChanged);
+        const auto branchPosition = [&] {
+            const QRect rect = tree.visualItemRect(category);
+            return QPoint(rtl ? rect.right() + tree.indentation() / 2
+                              : rect.left() - tree.indentation() / 2, rect.center().y());
+        };
+        QVERIFY(tree.viewport()->rect().contains(branchPosition()));
+        QTest::mouseClick(tree.viewport(), Qt::LeftButton, Qt::NoModifier, branchPosition());
+        QVERIFY(tree.categoryIsCollapsed(category));
+        QVERIFY(tree.isNodeExpanded(category));
+        QVERIFY(tree.isNodeHidden(read));
+        QVERIFY(!tree.isNodeHidden(unreadA));
+        QVERIFY(!tree.isNodeHidden(unreadB));
+        QCOMPARE(tree.itemFromIndex(retained), unreadA);
+        QCOMPARE(tree.visualItemRect(category).top(), top);
+        QCOMPARE(tree.verticalScrollBar()->value(), scroll);
+        QCOMPARE(projected.size(), 1);
+
+        QTest::mouseClick(tree.viewport(), Qt::LeftButton, Qt::NoModifier, branchPosition());
+        QVERIFY(!tree.categoryIsCollapsed(category));
+        QVERIFY(!tree.isNodeHidden(read));
+        QCOMPARE(tree.verticalScrollBar()->value(), scroll);
+        QCOMPARE(projected.size(), 2);
+
+        // Clicking the category title uses the same logical transition.
+        for (bool expected : {true, false}) {
+            QTest::mouseClick(tree.viewport(), Qt::LeftButton, Qt::NoModifier,
+                              tree.visualItemRect(category).center());
+            QCOMPARE(tree.categoryIsCollapsed(category), expected);
+            QCOMPARE(tree.isNodeHidden(read), expected);
+            QVERIFY(tree.isNodeExpanded(category));
+            QCOMPARE(tree.verticalScrollBar()->value(), scroll);
+        }
+        QCOMPARE(projected.size(), 4);
+
+        tree.setCurrentItem(category);
+        QTest::keyClick(&tree, rtl ? Qt::Key_Right : Qt::Key_Left);
+        QVERIFY(tree.categoryIsCollapsed(category));
+        QVERIFY(tree.isNodeHidden(read));
+        QTest::keyClick(&tree, rtl ? Qt::Key_Left : Qt::Key_Right);
+        QVERIFY(!tree.categoryIsCollapsed(category));
+        QVERIFY(!tree.isNodeHidden(read));
+        QCOMPARE(nativeCollapsed.size(), 0);
+        QCOMPARE(nativeExpanded.size(), 0);
+        QCOMPARE(projected.size(), 6);
+        QVERIFY(tree.isNodeExpanded(category));
+
+        // With the option off, the regular Qt tree expander still works.
+        option->setValue(false);
+        tree.setAnimated(false);
+        QTest::mouseClick(tree.viewport(), Qt::LeftButton, Qt::NoModifier, branchPosition());
+        QTRY_VERIFY(!tree.isNodeExpanded(category));
+        QCOMPARE(nativeCollapsed.size(), 1);
     }
 
     void rightClickDoesNotSelectOrOpenAnotherConversation()

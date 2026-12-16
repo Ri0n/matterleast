@@ -103,3 +103,18 @@ queue entries, not individual messages. Hidden queues use a count-only projectio
 (no sorting or row materialization); zero hides the badge and visual values above
 999 are displayed as 999+. Accessibility exposes the uncapped count. Existing
 coalesced sidebar/following notifications drive updates, not additional polling.
+
+
+## Unread children of collapsed categories (desktop)
+
+When the sidebar option to show unread chats in collapsed categories is
+enabled, a category's saved collapsed bit is a logical visibility gate.
+Its QTreeView branch remains expanded; the Channels filter changes only
+individual child rows whose eligibility changed. Native expander clicks
+and keyboard collapse/expand requests are routed to the logical toggle,
+rather than briefly closing the physical branch and reopening it. This
+preserves surviving child indices and avoids Qt's transient collapse
+animation and scrollbar clamp. Reproject the active chat and retain the
+scroll offset across a toggle; a shorter final list can still clamp the
+scrollbar normally. With the option disabled, native expand/collapse
+behavior is unchanged.

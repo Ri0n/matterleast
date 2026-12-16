@@ -214,6 +214,7 @@ protected:
 	void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
     void leaveEvent(QEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
     bool viewportEvent(QEvent* event) override;
@@ -268,6 +269,7 @@ private:
                               const QString& accountId = {});
 	void activateChannelItem(SidebarTreeNode* item);
     void activateVirtualDestination(SidebarTreeNode* item);
+    void toggleUnreadCategory(SidebarTreeNode* item);
 	void setCategoryCollapsed(SidebarTreeNode* item, bool collapsed);
     void showCategoryMenu(const QString& accountId, const QString& teamId,
                           const QString& categoryId);
@@ -338,6 +340,7 @@ private:
     QString projectedAccountId_;
     // Category headers are both click targets and vertical reorder handles.
     bool categoryPress = false;
+    bool unreadCategoryBranchPress = false;
     QPoint categoryPressPosition;
     // True during an internal sidebar mouse drag. Structural sidebar
     // mutations from network/realtime callbacks are deferred while this is set.

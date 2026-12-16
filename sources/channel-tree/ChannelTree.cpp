@@ -51,6 +51,7 @@
 #include <utility>
 #include <QItemSelectionModel>
 #include <QScopedValueRollback>
+#include <QScrollBar>
 #include <QSignalBlocker>
 
 #include "backend/Backend.h"
@@ -159,8 +160,7 @@ ChannelTree::ChannelTree (QWidget* parent)
     connect(this, &SidebarTreeView::itemCollapsed, this, [this](SidebarTreeNode* item) {
         if (!renderingSidebar) {
             if (categoryShowsUnread(item)) {
-                setCategoryCollapsed(item, !SidebarChannelSources::branchCollapsed(_accountManager, *item));
-                updateCategoryPresentation();
+                toggleUnreadCategory(item);
             } else {
                 setCategoryCollapsed(item, true);
                 projectOpenConversation();
@@ -253,8 +253,7 @@ ChannelTree::ChannelTree (QWidget* parent)
         if (renderingSidebar || sidebarDragActive) return;
         auto* row = itemFromIndex(index);
         if (categoryShowsUnread(row)) {
-            setCategoryCollapsed(row, !SidebarChannelSources::branchCollapsed(_accountManager, *row));
-            updateCategoryPresentation();
+            toggleUnreadCategory(row);
         } else {
             setExpanded(index, !isExpanded(index));
         }
@@ -679,6 +678,31 @@ bool ChannelTree::categoryIsCollapsed(const SidebarTreeNode* row) const
 bool ChannelTree::branchExpandedForPresentation(const SidebarTreeNode& row) const
 {
     return categoryShowsUnread(&row) || !SidebarChannelSources::branchCollapsed(_accountManager, row);
+}
+
+void ChannelTree::toggleUnreadCategory(SidebarTreeNode* row)
+{
+    if (!categoryShowsUnread(row))
+        return;
+    const QPersistentModelIndex category(indexFromItem(row));
+    const int scroll = verticalScrollBar()->value();
+    // In unread-while-collapsed mode, "collapsed" is a logical filtering
+    // state. Never collapse the physical tree branch: that would remove
+    // every child (and clamp the scrollbar) before unread rows reappear.
+    setCategoryCollapsed(row, !categoryIsCollapsed(row));
+    {
+        const QScopedValueRollback<bool> guard(renderingSidebar, true);
+        if (category.isValid() && !isExpanded(category))
+            setExpanded(category, true); // Recovery for external native collapse requests.
+        projectOpenConversation();
+    }
+    // Selection projection and the delayed row-hidden layout must not
+    // scroll to a different open chat. The toggled header and everything
+    // above it are unchanged; keep the scroll offset, clamping at the end
+    // only if the remaining content is genuinely shorter.
+    executeDelayedItemsLayout();
+    verticalScrollBar()->setValue(scroll);
+    viewport()->update();
 }
 
 void ChannelTree::updateCategoryPresentation()
@@ -1489,12 +1513,16 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
         update(std::move(changed));
     } else if (chosen == collapse) {
         if (auto* target = categoryRow()) {
-            const bool wasCollapsed = SidebarChannelSources::branchCollapsed(_accountManager, *target);
-            setCategoryCollapsed(target, !wasCollapsed);
-            // Updating server categories may reconcile the tree synchronously.
-            if (auto* current = categoryRow()) {
-                const QScopedValueRollback<bool> guard(renderingSidebar, true);
-                setNodeExpanded(current, branchExpandedForPresentation(*current));
+            if (categoryShowsUnread(target)) {
+                toggleUnreadCategory(target);
+            } else {
+                const bool wasCollapsed = categoryIsCollapsed(target);
+                setCategoryCollapsed(target, !wasCollapsed);
+                // Updating server categories may reconcile the tree synchronously.
+                if (auto* current = categoryRow()) {
+                    const QScopedValueRollback<bool> guard(renderingSidebar, true);
+                    setNodeExpanded(current, branchExpandedForPresentation(*current));
+                }
             }
         } else {
             SidebarCategory changed = *liveCategory;
@@ -1557,20 +1585,17 @@ void ChannelTree::setCategoryCollapsed(SidebarTreeNode* item, bool collapsed)
 {
     if (!item)
         return;
-    if (_accountManager)
-        SidebarChannelSources::saveBranchCollapsed(_accountManager, *item, collapsed);
+    SidebarChannelSources::saveBranchCollapsed(_accountManager, *item, collapsed);
     if (item->data(ItemKindRole).toInt() != CategoryItemKind)
         return;
-    Backend* owner = backendForRow(item);
-    if (!owner)
-        return;
-
-    const QString teamId = item->data(ItemTeamIdRole).toString();
-    const QString categoryId = item->data(ItemIdRole).toString();
-    auto* model = sidebarContext(accountIdForBackend(owner)).model;
-    if (!model)
-        return;
-    model->setCategoryCollapsed(teamId, categoryId, collapsed);
+    // The View's logical state is usable even while its account is offline.
+    // Persist to the server when a live owner is available.
+    if (auto* owner = backendForRow(item)) {
+        const QString teamId = item->data(ItemTeamIdRole).toString();
+        const QString categoryId = item->data(ItemIdRole).toString();
+        if (auto* model = sidebarContext(accountIdForBackend(owner)).model)
+            model->setCategoryCollapsed(teamId, categoryId, collapsed);
+    }
     emit categoryPresentationChanged();
 }
 
