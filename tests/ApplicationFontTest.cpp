@@ -26,6 +26,7 @@
 #include "Settings.h"
 #include "options/MLOptions.h"
 #include "ui/ApplicationFont.h"
+#include "ui/ApplicationAppearance.h"
 
 using namespace Mattermost;
 
@@ -529,6 +530,38 @@ private slots:
         largeSize->setValue(30);
         QVERIFY(saved.fromString(form.values().value("large").toString()));
         QCOMPARE(saved.pointSize(), 30);
+    }
+
+    void forcedModesApplyActualPaletteAndRestoreNative()
+    {
+        auto* options = MLOptions::instance();
+        const auto savedMode = options->value<QString>(APPEARANCE_DESKTOP_MODE, QStringLiteral("default"));
+        const auto savedLight = options->value<QString>(APPEARANCE_SYSTEM_LIGHT_SCHEME);
+        const auto savedDark = options->value<QString>(APPEARANCE_SYSTEM_DARK_SCHEME);
+        const auto savedCatalog = options->value<QString>(APPEARANCE_CUSTOM_SCHEMES);
+        options->setValue(APPEARANCE_CUSTOM_SCHEMES, QString());
+        options->setValue(APPEARANCE_DESKTOP_MODE, QStringLiteral("default"));
+        options->setValue(APPEARANCE_SYSTEM_LIGHT_SCHEME, QStringLiteral(""));
+        options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, QStringLiteral(""));
+        const auto native = QApplication::palette();
+        initializeApplicationAppearance(*qApp);
+        for (const auto& mode : {QStringLiteral("light"), QStringLiteral("dark")}) {
+            options->setValue(APPEARANCE_DESKTOP_MODE, mode);
+            QCOMPARE(effectiveApplicationColorScheme(), mode);
+            const auto expected = AppearancePalette::builtinForScheme(mode).widgetPalette();
+            QCOMPARE(QApplication::palette().color(QPalette::Window), expected.color(QPalette::Window));
+            QCOMPARE(QApplication::palette().color(QPalette::WindowText), expected.color(QPalette::WindowText));
+        }
+        options->setValue(APPEARANCE_DESKTOP_MODE, QStringLiteral("default"));
+        QCOMPARE(effectiveApplicationColorScheme(), QStringLiteral("default"));
+        QCOMPARE(QApplication::palette().color(QPalette::Window), native.color(QPalette::Window));
+        QCOMPARE(QApplication::palette().color(QPalette::WindowText), native.color(QPalette::WindowText));
+        QVERIFY(options->value<QString>(APPEARANCE_SYSTEM_LIGHT_SCHEME).isEmpty());
+        QVERIFY(options->value<QString>(APPEARANCE_SYSTEM_DARK_SCHEME).isEmpty());
+        options->setValue(APPEARANCE_CUSTOM_SCHEMES, savedCatalog);
+        options->setValue(APPEARANCE_SYSTEM_LIGHT_SCHEME, savedLight);
+        options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, savedDark);
+        options->setValue(APPEARANCE_DESKTOP_MODE, savedMode);
     }
 
 };
