@@ -1607,6 +1607,8 @@ void MobileController::refreshChannels()
     for (int i = 0; i < _sidebarModel.rootNode()->childCount(); ++i)
         filterRows(filterRows, *_sidebarModel.rootNode()->childNode(i));
 
+    if (MLOptions::instance()->value<bool>(SHOW_UNREAD_IN_COLLAPSED, false))
+        _sidebarProxy.refreshCollapsedFilter(!_conversationSearch.isEmpty());
     synchronizeSidebarTeam();
     emit channelsChanged();
 }
@@ -2225,21 +2227,25 @@ void MobileController::openChannel(const QString& id)
 void MobileController::requestReactionDetails(const QString& key, const QString& name)
 {
     const auto* post = actionablePost(key);
-    auto* session = _account ? _account->backend() : nullptr;
-    if (!post || !session)
-        return;
+    if (!post || !_account) return;
     const auto found = post->reactions.find(name);
-    if (found == post->reactions.end())
-        return;
+    if (found == post->reactions.end()) return;
     QStringList users;
-    for (const auto& id : found->second)
-        users.append(id);
+    for (const auto& id : found->second) users.append(id);
     const QPointer<MobileController> guard(this);
     const auto context = postActionContext();
-    UserProfileService::instance(*session).ensureUsers(users, [guard, context] {
-        if (guard && guard->postActionContext() == context)
-            guard->_timeline.contentChanged();
-    });
+    const auto present = [guard, context, key, name, users](bool initial) {
+        if (!guard || !guard->_account || guard->postActionContext() != context) return;
+        QStringList readers;
+        for (const auto& id : users) {
+            const auto* user = guard->_account->storage()->getUserById(id);
+            readers.append(user ? user->getDisplayName() : tr("Unknown user"));
+        }
+        emit guard->reactionDetailsReady(key, name, readers, initial);
+    };
+    present(true);
+    if (auto* session = _account->backend())
+        UserProfileService::instance(*session).ensureUsers(users, [present] { present(false); });
 }
 
 void MobileController::openThread(const QString& rootId)

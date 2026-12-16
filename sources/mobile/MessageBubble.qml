@@ -344,6 +344,12 @@ Item {
             }
             onLongPressed: {
                 held = true
+                for (let i = 0; i < reactionRepeater.count; ++i) {
+                    const chip = reactionRepeater.itemAt(i)
+                    if (chip && chip.contains(chip.mapFromItem(bubble, point.position)))
+                        return
+                }
+                if (root.actionTapConsumed) return
                 if (root.selectionEnabled)
                     root.selectionRequested()
                 else
@@ -877,18 +883,14 @@ Item {
                             width: Math.min(implicitWidth, reactionFlow.width)
                             padding: 4
                             focusPolicy: Qt.NoFocus
-                            enabled: root.reactionInteractive
                             Accessible.name: String(modelData.name) + " · " + String(modelData.count)
-                            onClicked: root.reactionActivated(String(modelData.name))
+                            onClicked: {
+                                root.consumeActionTap()
+                                if (root.reactionInteractive) root.reactionActivated(String(modelData.name))
+                            }
                             onPressAndHold: {
                                 root.consumeActionTap()
                                 root.reactionDetailsRequested(String(modelData.name))
-                                reactionNames.open()
-                            }
-                            ToolTip {
-                                id: reactionNames
-                                text: (chip.modelData.readers || []).join("\n")
-                                timeout: 5000
                             }
                             background: Rectangle {
                                 radius: footerRow.chipRadius

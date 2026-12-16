@@ -62,6 +62,7 @@ LoginDialog::LoginDialog(QWidget* parent, const QString& server,
     ui->username_lineEdit->setText(login);
     auto* hintProbe = new LoginHintProbe(this);
     const auto applyHint = [this](const QString& hint) {
+        ui->username_label->setTextFormat(Qt::PlainText);
         ui->username_label->setText(hint);
         ui->username_lineEdit->setPlaceholderText(hint);
     };

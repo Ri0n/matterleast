@@ -13,6 +13,9 @@
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "chat-area/QuotedReplyFormat.h"
 #include "backend/PostProps.h"
+#include "backend/LoginHintProbe.h"
+#include "backend/PlainTextAttachment.h"
+#include <QTemporaryDir>
 
 using namespace Mattermost;
 
@@ -159,6 +162,31 @@ private slots:
         QVERIFY(reactions.at(0).toMap().value("mine").toBool());
         QCOMPARE(reactions.at(1).toMap().value("name").toString(), QStringLiteral("custom_name"));
         QVERIFY(!reactions.at(1).toMap().value("mine").toBool());
+    }
+
+    void loginHintsFollowServerCapabilities()
+    {
+        QCOMPARE(LoginHintProbe::hint(QJsonObject{{"EnableSignInWithEmail", "true"}, {"EnableSignInWithUsername", false}}), QStringLiteral("Email"));
+        QCOMPARE(LoginHintProbe::hint(QJsonObject{{"EnableSignInWithUsername", true}, {"EnableSignInWithEmail", false}}), QStringLiteral("Username"));
+        QCOMPARE(LoginHintProbe::hint(QJsonObject{}), LoginHintProbe::genericHint());
+    }
+
+    void plaintextAttachmentRejectsBinary()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto path = directory.filePath(QStringLiteral("sample.log"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.write("one\ntwo") > 0);
+        file.close();
+        const auto result = plainTextAttachment(path, QStringLiteral("application/octet-stream"));
+        QVERIFY(result.has_value());
+        QCOMPARE(*result, QStringLiteral("one\ntwo"));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QCOMPARE(file.write("x\0y", 3), qint64(3));
+        file.close();
+        QVERIFY(!plainTextAttachment(path, QStringLiteral("text/plain")));
     }
 
     void hiddenThreadReplyRetainsReactions()

@@ -146,6 +146,7 @@ public:
     void openChannelForAccount(QString channelID, const QString& accountId);
     void projectOpenConversation();
     bool categoryShowsUnread(const SidebarTreeNode* row) const;
+    bool categoryIsCollapsed(const SidebarTreeNode* row) const;
     bool branchExpandedForPresentation(const SidebarTreeNode& row) const;
     void updateCategoryPresentation();
     QString selectChannelForAccount(const QString& channelId, const QString& accountId);
@@ -333,6 +334,8 @@ private:
     QHash<QString, QString> _selectedTeams;
 	bool							renderingSidebar;
     bool applyingConversationSearch = false;
+    QString projectedChannelId_;
+    QString projectedAccountId_;
     // Category headers are both click targets and vertical reorder handles.
     bool categoryPress = false;
     QPoint categoryPressPosition;

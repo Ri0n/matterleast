@@ -1024,7 +1024,7 @@ void MainWindow::refreshChannelUnreadFilter()
             && row->data(SidebarItem::ConversationSearchExcludedRole).toBool();
         const auto* category = row->parentNode();
         const bool collapsedGate = !textFilterActive && tree->categoryShowsUnread(category)
-            && category->data(SidebarItem::CategoryCollapsedRole).toBool();
+            && tree->categoryIsCollapsed(category);
         const bool visible = matchesText && matchesUnread && !excluded
             && (!collapsedGate || (channel && sidebar.isChannelUnread(*channel)));
         tree->setNodeHidden(row, !visible);

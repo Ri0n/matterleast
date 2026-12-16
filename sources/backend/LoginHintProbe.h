@@ -22,9 +22,16 @@ public:
             return value.toBool() || value.toString().compare(QLatin1String("true"), Qt::CaseInsensitive) == 0;
         };
         const bool email = flag("EnableSignInWithEmail");
-        const bool username = flag("EnableSignInWithUsername") || flag("EnableSignInWithLDAP");
-        if (email && !username) return QCoreApplication::translate("LoginHintProbe", "Email");
-        if (username && !email) return QCoreApplication::translate("LoginHintProbe", "Username");
+        const bool username = flag("EnableSignInWithUsername");
+        const bool ldap = flag("EnableSignInWithLDAP");
+        if (ldap && !email && !username) {
+            const QString label = config.value(QStringLiteral("LdapLoginFieldName")).toString().simplified();
+            return label.isEmpty() ? QCoreApplication::translate("LoginHintProbe", "LDAP login") : label.left(80);
+        }
+        if (email && !username && !ldap && config.contains(QStringLiteral("EnableSignInWithUsername")))
+            return QCoreApplication::translate("LoginHintProbe", "Email");
+        if (username && !email && !ldap && config.contains(QStringLiteral("EnableSignInWithEmail")))
+            return QCoreApplication::translate("LoginHintProbe", "Username");
         return genericHint();
     }
     void cancel()

@@ -158,11 +158,13 @@ ChannelTree::ChannelTree (QWidget* parent)
     });
     connect(this, &SidebarTreeView::itemCollapsed, this, [this](SidebarTreeNode* item) {
         if (!renderingSidebar) {
-            setCategoryCollapsed(item, true);
-            if (categoryShowsUnread(item))
+            if (categoryShowsUnread(item)) {
+                setCategoryCollapsed(item, !SidebarChannelSources::branchCollapsed(_accountManager, *item));
                 updateCategoryPresentation();
-            else
+            } else {
+                setCategoryCollapsed(item, true);
                 projectOpenConversation();
+            }
         }
     });
 
@@ -669,6 +671,11 @@ bool ChannelTree::categoryShowsUnread(const SidebarTreeNode* row) const
         && MLOptions::instance()->value<bool>(SHOW_UNREAD_IN_COLLAPSED, false);
 }
 
+bool ChannelTree::categoryIsCollapsed(const SidebarTreeNode* row) const
+{
+    return row && SidebarChannelSources::branchCollapsed(_accountManager, *row);
+}
+
 bool ChannelTree::branchExpandedForPresentation(const SidebarTreeNode& row) const
 {
     return categoryShowsUnread(&row) || !SidebarChannelSources::branchCollapsed(_accountManager, row);
@@ -690,6 +697,9 @@ void ChannelTree::projectOpenConversation()
 {
     if (auto* page = getCurrentPage())
         selectChannelForAccount(page->getChannel().id, page->account()->id());
+    else if (!projectedChannelId_.isEmpty() && !projectedAccountId_.isEmpty()
+             && currentItem() && currentItem()->data(ItemKindRole).toInt() != VirtualDestinationItemKind)
+        selectChannelForAccount(projectedChannelId_, projectedAccountId_);
 }
 
 void ChannelTree::setConversationSearchTerm(const QString& term)
@@ -1054,6 +1064,8 @@ void ChannelTree::activateChannelItem(SidebarTreeNode* item)
 
     const int kind = item->data(ItemKindRole).toInt();
     if (kind == VirtualDestinationItemKind) {
+        projectedChannelId_.clear();
+        projectedAccountId_.clear();
         activateVirtualDestination(item);
         return;
     }
@@ -1168,6 +1180,8 @@ QString ChannelTree::selectChannelForAccount(const QString& channelID, const QSt
         deferredChanges.openChannel(key);
         return {};
     }
+    projectedChannelId_ = channelID;
+    projectedAccountId_ = key.first;
     Backend* owner = backendForAccount(key.first);
     auto it = sidebarModel()->channelRows().constFind(key);
     SidebarTreeNode* item = nullptr;

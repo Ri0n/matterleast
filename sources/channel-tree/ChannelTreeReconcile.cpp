@@ -231,7 +231,14 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
         }
     }
 
-    if (restored && (previousKind == CategoryItemKind || previousKind == ChannelItemKind) && getCurrentPage()) {
+    if (restored && restored->data(ItemKindRole).toInt() == ChannelItemKind) {
+        for (auto* ancestor = restored->parentNode(); ancestor && indexFromItem(ancestor).isValid()
+            && indexFromItem(ancestor) != rootIndex(); ancestor = ancestor->parentNode()) {
+            if (!isNodeExpanded(ancestor))
+                restored = ancestor;
+        }
+    }
+    if (restored && previousKind == CategoryItemKind && getCurrentPage()) {
         projectOpenConversation();
         return;
     }

@@ -367,6 +367,7 @@ public:
 
 signals:
     void loginHintChanged();
+    void reactionDetailsReady(const QString& key, const QString& name, const QStringList& readers, bool initial);
     void scopedSearchInputRequested();
     void accountsChanged();
     void activeViewChanged();

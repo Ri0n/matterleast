@@ -670,6 +670,48 @@ ApplicationWindow {
         }
     }
     Dialog {
+        id: reactionDetails
+        popupType: Popup.Item
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 32, 360)
+        height: Math.min(parent.height - 32, 400)
+        modal: true
+        title: qsTr("Reactions")
+        standardButtons: Dialog.Close
+        property string postKey: ""
+        property string reactionName: ""
+        property var readers: []
+        property BackLayer backLayer: BackLayer { surface: reactionDetails }
+        contentItem: ListView {
+            clip: true
+            model: reactionDetails.readers
+            delegate: Label {
+                required property string modelData
+                width: ListView.view.width
+                padding: 8
+                text: modelData
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
+        }
+        Connections {
+            target: window.controller
+            function onReactionDetailsReady(key, name, readers, initial) {
+                if (initial) {
+                    reactionDetails.postKey = key
+                    reactionDetails.reactionName = name
+                    reactionDetails.readers = readers
+                    reactionDetails.open()
+                } else if (reactionDetails.opened && reactionDetails.postKey === key && reactionDetails.reactionName === name) {
+                    reactionDetails.readers = readers
+                }
+            }
+            function onChannelChanged() { reactionDetails.close() }
+            function onAccountChanged() { reactionDetails.close() }
+        }
+    }
+    Dialog {
         id: selectionDelete
         popupType: Popup.Item
         parent: Overlay.overlay
@@ -1815,6 +1857,7 @@ ApplicationWindow {
                 }
                 Label {
                     text: window.controller.loginHint
+                    textFormat: Text.PlainText
                     font.pixelSize: 16
                 }
                 TextField {
@@ -1906,9 +1949,14 @@ ApplicationWindow {
                 target: null
                 xAxis.enabled: true
                 yAxis.enabled: false
+                property real lastTranslation: 0
+                onActiveChanged: if (active) lastTranslation = activeTranslation.x
+                onActiveTranslationChanged: if (active) lastTranslation = activeTranslation.x
                 onGrabChanged: function(transition, point) {
-                    if (transition === PointerDevice.UngrabExclusive && Math.abs(activeTranslation.x) >= 70)
-                        window.controller.setQueueMode(activeTranslation.x < 0 ? 1 : 0)
+                    if (transition === PointerDevice.UngrabExclusive && Math.abs(lastTranslation) >= 70)
+                        window.controller.setQueueMode(lastTranslation < 0 ? 1 : 0)
+                    if (transition === PointerDevice.UngrabExclusive || transition === PointerDevice.CancelGrabExclusive)
+                        lastTranslation = 0
                 }
             }
             function cancelSidebarDrag() {
@@ -2044,6 +2092,7 @@ ApplicationWindow {
                 maximumFlickVelocity: MobileTheme.maximumFlickVelocity
                 flickDeceleration: MobileTheme.flickDeceleration
                 flickableDirection: Flickable.VerticalFlick
+                synchronousDrag: true
                 visible: window.controller.queueMode === 0
                 Layout.fillWidth: true
                 Layout.fillHeight: true

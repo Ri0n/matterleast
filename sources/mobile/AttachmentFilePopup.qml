@@ -27,7 +27,7 @@ Popup {
         feedback = ""
         open()
     }
-    onClosed: { saveDialog.close(); file = ({}); service = null }
+    onClosed: { saveDialog.close(); textViewer.close(); file = ({}); service = null }
     function saveAs() {
         saveDialog.originalId = transfer.fileId
         saveDialog.originalSource = String(transfer.source)
@@ -106,6 +106,8 @@ Popup {
         }
         Dialog {
             id: textViewer
+            popupType: Popup.Item
+            property BackLayer backLayer: BackLayer { surface: textViewer }
             parent: Overlay.overlay
             anchors.centerIn: parent
             width: Math.min(parent.width - 16, 800)
