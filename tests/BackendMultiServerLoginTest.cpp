@@ -2595,10 +2595,12 @@ private slots:
         AccountManager sessions;
         QVERIFY(sessions.load(layout.toJson()));
         QVERIFY(!sessions.beginAccountEdit(QStringLiteral("missing")));
-        auto* item = sessions.beginAccountEdit(id);
-        QCOMPARE(item, sessions.account(id));
+        auto* item = sessions.account(id);
         QVERIFY(item);
-        QCOMPARE(item->state(), AccountConnectionState::AuthenticationRequired);
+        QSignalSpy stateChanges(item, &Account::stateChanged);
+        QCOMPARE(sessions.beginAccountEdit(id), item);
+        QCOMPARE(item->state(), AccountConnectionState::Disconnected);
+        QCOMPARE(stateChanges.count(), 0);
         QVERIFY(!item->loginInProgress());
         QVERIFY(!item->backend());
         sessions.saveAccountAlias(id, QStringLiteral("Renamed"));
@@ -2607,10 +2609,13 @@ private slots:
         QCOMPARE(item->record()->loginName, QStringLiteral("saved-login"));
         QVERIFY(!sessions.activeBackend());
         QCOMPARE(sessions.allAccounts().size(), 1);
+        QCOMPARE(item->state(), AccountConnectionState::Disconnected);
+        QCOMPARE(stateChanges.count(), 0);
 
         FakeMattermostServer replacement(QByteArrayLiteral("wrong-user"));
         QVERIFY(replacement.listen(QHostAddress::LocalHost));
-        const auto login = credentials(replacement, QStringLiteral("new-token"));
+        auto login = credentials(replacement, QStringLiteral("new-token"));
+        login.username = QStringLiteral("new-login");
         const auto viewId = sessions.activeViewId();
         auto* storage = item->storage();
         bool completed = false, accepted = false;
@@ -2620,6 +2625,12 @@ private slots:
         QVERIFY(!accepted);
         QCOMPARE(item->record()->serverBaseUrl, QStringLiteral("https://account.example.test/"));
         QVERIFY(!storage->getUserById(QStringLiteral("wrong-user")));
+        QCOMPARE(item->record()->loginName, QStringLiteral("saved-login"));
+        QCOMPARE(item->state(), AccountConnectionState::AuthenticationRequired);
+        const int changesAfterFailure = stateChanges.count();
+        QCOMPARE(sessions.beginAccountEdit(id), item);
+        QCOMPARE(item->state(), AccountConnectionState::AuthenticationRequired);
+        QCOMPARE(stateChanges.count(), changesAfterFailure);
         replacement.id = QByteArrayLiteral("remote-user");
         completed = false;
         item->login(login, QStringLiteral("Renamed"), done, Account::TokenPersistence::AlreadyStored);
@@ -2627,9 +2638,15 @@ private slots:
         QVERIFY(!accepted); // Normal reauthentication must still reject a different endpoint.
         completed = false;
         item->login(login, QStringLiteral("Renamed"), done, Account::TokenPersistence::AlreadyStored, true);
+        QCOMPARE(item->state(), AccountConnectionState::Connecting);
+        const int changesDuringLogin = stateChanges.count();
+        QCOMPARE(sessions.beginAccountEdit(id), item);
+        QVERIFY(item->loginInProgress());
+        QCOMPARE(stateChanges.count(), changesDuringLogin);
         QTRY_VERIFY(completed);
         QVERIFY(accepted);
         QCOMPARE(item->record()->serverBaseUrl, replacement.origin());
+        QCOMPARE(item->record()->loginName, QStringLiteral("new-login"));
         QCOMPARE(item->record()->serverUserId, QStringLiteral("remote-user"));
         QCOMPARE(item->id(), id);
         QCOMPARE(sessions.activeViewId(), viewId);

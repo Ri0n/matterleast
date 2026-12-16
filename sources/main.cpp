@@ -459,9 +459,6 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
                                             const QString& suggestedServer,
                                             const QString& suggestedLogin)
 {
-    // User-triggered login wins over any outstanding legacy keyring lookup,
-    // HTTP identity check or asynchronous migration attempt.
-    runtime.startup().cancelMigration();
     if (!mainWindow && runtime.accounts().hasRetiringSessions())
         return;
     if (loginDialog) {
@@ -471,6 +468,9 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
     }
 
     if (recoveryAccountId.isEmpty()) {
+        // User-triggered new-server login wins over legacy migration. Merely
+        // opening settings for a saved account does not cancel restoration.
+        runtime.startup().cancelMigration();
         // First/additional server: the dialog only collects credentials. No
         // network operation or artificial Backend belongs to the modal form.
         // Once accepted it disappears and the Servers tree shows progress.
@@ -498,8 +498,7 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
         record.serverBaseUrl.isEmpty() ? suggestedServer : record.serverBaseUrl,
         record.loginName.isEmpty() ? suggestedLogin : record.loginName, item);
     loginDialog = dialog;
-    dialog->configureExistingAccount(record.name, record.serverUserId,
-                                     item->backend() != nullptr);
+    dialog->configureExistingAccount(record.name, record.serverUserId);
     if (!mainWindow)
         trayWindow.setWindow(dialog);
 

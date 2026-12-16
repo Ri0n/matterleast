@@ -229,10 +229,21 @@ private slots:
         QSignalSpy settings(&page, &ServersSidebarPage::serverSettingsRequested);
         QSignalSpy connectRequested(&page, &ServersSidebarPage::retryRequested);
         QSignalSpy openRequested(&page, &ServersSidebarPage::viewOpenRequested);
+        auto* account = manager.account(server.data(WorkspaceTreeModel::AccountIdRole).toString());
+        QVERIFY(account);
+        QSignalSpy stateChanged(account, &Account::stateChanged);
+        QObject::connect(&page, &ServersSidebarPage::serverSettingsRequested, &manager,
+                         [&manager, account](const QString& id) {
+            QCOMPARE(manager.beginAccountEdit(id), account);
+        });
         QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier,
                           QPoint(row.right() - 15, row.center().y()));
         QCOMPARE(settings.count(), 1);
         QCOMPARE(openRequested.count(), 0);
+        QCOMPARE(account->state(), AccountConnectionState::Disconnected);
+        QCOMPARE(stateChanged.count(), 0);
+        QCOMPARE(server.data(WorkspaceTreeModel::ConnectionStateRole).toInt(),
+                 int(AccountConnectionState::Disconnected));
         QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier,
                           QPoint(row.right() - 45, row.center().y()));
         QCOMPARE(connectRequested.count(), 1);

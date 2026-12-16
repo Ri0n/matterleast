@@ -76,8 +76,8 @@ public:
     Account* createAccount();
     void discardUnconfiguredAccount(Account* account);
 
-    // Explicit editing supersedes a saved-session restore, without creating
-    // a network session until the user actually submits credentials.
+    // Opening the editor is observational: preserve connection state and
+    // any pending restoration until the user explicitly signs in.
     Account* beginAccountEdit(const QString& accountId);
     void saveAccountAlias(const QString& accountId, const QString& displayName);
     // Credential form closes before authentication; progress stays in the tree.
@@ -93,7 +93,6 @@ public:
     // accounts in its other views. Unavailable sessions retry automatically
     // by their own Account; confirmed auth failures require user action.
     void restoreActiveProfile();
-    void cancelPendingRestore(const QString& id, AccountConnectionState status);
     // A platform connectivity/route change is a hint, not proof of reachability.
     // Broadcast on the account manager's thread; each Account handles it.
     void onNetworkChanged();

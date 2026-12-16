@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QStandardPaths>
@@ -271,10 +272,21 @@ private slots:
         const QString oldDomain = settings->value<QString>(QStringLiteral("domain"));
         const QString oldUser = settings->value<QString>(QStringLiteral("username"));
         AccountManager manager;
-        auto* account = manager.createAccount();
-        LoginDialog editor(nullptr, QStringLiteral("https://work.example.org/"),
-                           QStringLiteral("alice@example.org"), account);
-        editor.configureExistingAccount(QStringLiteral("Work"), QStringLiteral("user-id"), false);
+        LoginHttpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QString endpoint = QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort());
+        WorkspaceLayout layout;
+        const QString id = layout.upsertAuthenticatedAccount(endpoint,
+            QStringLiteral("user-id"), QStringLiteral("alice@example.org"), QStringLiteral("Work"));
+        QVERIFY(manager.load(layout.toJson()));
+        auto* account = manager.beginAccountEdit(id);
+        QVERIFY(account);
+        QSignalSpy changes(account, &Account::stateChanged);
+        LoginDialog editor(nullptr, endpoint, QStringLiteral("alice@example.org"), account);
+        editor.setAttribute(Qt::WA_DeleteOnClose, false);
+        editor.configureExistingAccount(QStringLiteral("Work"), QStringLiteral("user-id"));
+        editor.show();
+        QCoreApplication::processEvents();
         auto* domain = editor.findChild<QLineEdit*>(QStringLiteral("domain_lineEdit"));
         auto* user = editor.findChild<QLineEdit*>(QStringLiteral("username_lineEdit"));
         auto* password = editor.findChild<QLineEdit*>(QStringLiteral("password_lineEdit"));
@@ -284,16 +296,39 @@ private slots:
         QVERIFY(user);
         QVERIFY(password);
         QVERIFY(tokenMode);
-        QCOMPARE(domain->text(), QStringLiteral("https://work.example.org/"));
+        QCOMPARE(domain->text(), endpoint);
         QCOMPARE(user->text(), QStringLiteral("alice@example.org"));
         QVERIFY(!domain->isReadOnly());
-        QVERIFY(user->isReadOnly());
+        QVERIFY(!user->isReadOnly());
+        QVERIFY(domain->isVisible() && user->isVisible() && password->isVisible());
+        QVERIFY(domain->isEnabled() && user->isEnabled() && password->isEnabled());
+        QVERIFY(password->text().isEmpty());
         QVERIFY(!tokenMode->isChecked());
         tokenMode->setChecked(true);
         QCOMPARE(password->placeholderText(), QStringLiteral("Personal access token"));
         QVERIFY(password->echoMode() == QLineEdit::Password);
         QCOMPARE(settings->value<QString>(QStringLiteral("domain")), oldDomain);
         QCOMPARE(settings->value<QString>(QStringLiteral("username")), oldUser);
+        auto* alias = editor.findChild<QLineEdit*>(QStringLiteral("serverDisplayName"));
+        auto* save = editor.findChild<QPushButton*>(QStringLiteral("login_pushButton"));
+        QVERIFY(alias && alias->isVisible() && alias->isEnabled());
+        QVERIFY(save);
+        QSignalSpy accepted(&editor, &QDialog::accepted);
+        // The identifier can be changed, but only verified credentials may
+        // change the saved login. An alias-only save needs no credentials.
+        user->setText(QStringLiteral("alice"));
+        save->click();
+        QCOMPARE(accepted.count(), 0);
+        QCOMPARE(account->record()->loginName, QStringLiteral("alice@example.org"));
+        user->setText(QStringLiteral("alice@example.org"));
+        alias->setText(QStringLiteral("New name"));
+        save->click();
+        QCOMPARE(accepted.count(), 1);
+        QVERIFY(!editor.submittedNewCredentials());
+        manager.saveAccountAlias(id, editor.displayName());
+        QCOMPARE(account->record()->name, QStringLiteral("New name"));
+        QCOMPARE(account->state(), AccountConnectionState::Disconnected);
+        QCOMPARE(changes.count(), 0);
         QVERIFY(!account->backend());
         QVERIFY(!account->loginInProgress());
     }

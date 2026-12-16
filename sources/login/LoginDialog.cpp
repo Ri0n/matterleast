@@ -53,6 +53,8 @@ LoginDialog::LoginDialog(QWidget* parent, const QString& server,
                 setError(tr("Sign-in cancelled."));
                 ui->loginInProgressLabel->hide();
             }
+            if (!_signingIn && _editingExisting)
+                updateCredentialFields();
         });
         connect(this, &QDialog::rejected, this, &LoginDialog::cancelLogin);
     }
@@ -103,9 +105,8 @@ LoginDialog::LoginDialog(QWidget* parent, const QString& server,
     ui->domain_lineEdit->setFocus();
     connect(_tokenMode, &QCheckBox::toggled, this, [this](bool enabled) {
         ui->password_label->setText(enabled ? tr("Token") : tr("Password"));
-        ui->password_lineEdit->setPlaceholderText(
-            enabled ? tr("Personal access token") : tr("Password"));
         ui->password_lineEdit->clear();
+        updateCredentialFields();
     });
 
     ui->icon->setPixmap(IconUtils::applicationIcon().pixmap(QSize(48, 48)));
@@ -113,29 +114,37 @@ LoginDialog::LoginDialog(QWidget* parent, const QString& server,
 }
 
 void LoginDialog::configureExistingAccount(const QString& name,
-                                           const QString& userId,
-                                           bool connected)
+                                           const QString& userId)
 {
     _editingExisting = true;
-    _editingConnected = connected;
     _displayName->setText(name);
-    _originalServer = ui->domain_lineEdit->text();
-    ui->domain_lineEdit->setReadOnly(connected);
-    ui->username_lineEdit->setReadOnly(true);
+    _originalServer = ui->domain_lineEdit->text().trimmed();
+    _originalLogin = ui->username_lineEdit->text().trimmed();
     ui->titleLabel->setText(tr("Edit server"));
     ui->login_pushButton->setText(tr("Save"));
     if (!userId.isEmpty()) {
         _serverUserInfo->setText(tr("Server user ID: %1").arg(userId));
         _serverUserInfo->show();
     }
-    if (connected) {
-        // Cannot adopt another Backend for the same authenticated identity
-        // while the live connection and its Widgets are still in use.
-        ui->password_lineEdit->setEnabled(false);
-        _tokenMode->setEnabled(false);
-        ui->password_lineEdit->setPlaceholderText(
-            tr("Disconnect to change server URL or credentials"));
-    }
+    updateCredentialFields();
+}
+
+void LoginDialog::updateCredentialFields()
+{
+    if (_signingIn)
+        return;
+    // A background restore may finish while the editor is open. Never
+    // replace a live session through the credential form.
+    const bool connected = _editingExisting && _account && _account->backend();
+    ui->domain_lineEdit->setReadOnly(connected);
+    ui->username_lineEdit->setReadOnly(connected);
+    ui->password_lineEdit->setEnabled(!connected);
+    _tokenMode->setEnabled(!connected);
+    ui->password_lineEdit->setPlaceholderText(connected
+        ? tr("Disconnect to change server URL or credentials")
+        : _tokenMode->isChecked() ? tr("Personal access token") : tr("Password"));
+    ui->password_lineEdit->setToolTip(_editingExisting && !connected
+        ? tr("Leave empty to keep saved credentials.") : QString());
 }
 
 QString LoginDialog::displayName() const
@@ -166,15 +175,28 @@ void LoginDialog::on_login_pushButton_clicked()
     credentials.domain = ui->domain_lineEdit->text().trimmed();
     credentials.username = ui->username_lineEdit->text().trimmed();
     const bool serverChanged = _editingExisting && credentials.domain != _originalServer;
-    if (serverChanged && ui->password_lineEdit->text().isEmpty()) {
-        setError(tr("Enter your password or access token to verify the new server URL."));
-        return;
-    }
-    if (_editingExisting && (_editingConnected
-                             || ui->password_lineEdit->text().isEmpty())) {
+    const bool loginChanged = _editingExisting && credentials.username != _originalLogin;
+    const bool hasSecret = !ui->password_lineEdit->text().isEmpty();
+    if (_editingExisting && !serverChanged && !loginChanged && !hasSecret) {
         // Alias-only edit: no authentication, token mutation or Backend.
         _credentialsSubmitted = false;
         accept();
+        return;
+    }
+    if (_editingExisting && !_account) {
+        setError(tr("This account is no longer available."));
+        return;
+    }
+    if (_account && _account->backend()) {
+        setError(tr("Disconnect to change server URL or credentials"));
+        return;
+    }
+    if (_account && _account->loginInProgress()) {
+        setError(tr("A connection attempt is already in progress. Please wait or disconnect first."));
+        return;
+    }
+    if ((serverChanged || loginChanged) && !hasSecret) {
+        setError(tr("Enter your password or access token to verify the changed login settings."));
         return;
     }
     if (_tokenMode->isChecked())
@@ -260,6 +282,7 @@ void LoginDialog::setError (const QString& errorStr)
     ui->password_lineEdit->setEnabled(true);
     ui->login_pushButton->setEnabled(true);
     _tokenMode->setEnabled(true);
+    updateCredentialFields();
     ui->login_pushButton->setText(_editingExisting ? tr("Save") : tr("Sign in"));
 
     ui->error_label->setToolTip({});

@@ -664,11 +664,7 @@ Account* AccountManager::beginAccountEdit(const QString& accountId)
     auto* item = account(accountId);
     if (!item || !item->record() || _retirements.contains(accountId))
         return nullptr;
-    if (!item->backend()) {
-        qCInfo(accountRestoreLog) << "ACCOUNT_EDIT_OFFLINE" << accountId;
-        cancelPendingRestore(accountId, AccountConnectionState::AuthenticationRequired);
-    }
-    return account(accountId);
+    return item;
 }
 
 void AccountManager::saveAccountAlias(const QString& accountId, const QString& displayName)
@@ -805,15 +801,6 @@ void AccountManager::rebuildModel()
                         item && item->backend() ? item->backend()->serverVersion() : QString()});
     }
     _listModel.setEntries(entries, _selectedId);
-}
-
-void AccountManager::cancelPendingRestore(
-    const QString& id, AccountConnectionState status)
-{
-    if (Account* item = account(id)) {
-        item->cancelRetry();
-        item->cancelPending(status);
-    }
 }
 
 bool AccountManager::disconnectAccount(const QString& id)
