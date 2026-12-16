@@ -18,6 +18,7 @@
 #include <QQmlProperty>
 #include <QFile>
 #include <QQuickWindow>
+#include <QTest>
 #include "mobile/MobileVideoFrameSource.h"
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -232,6 +233,175 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
             return 1;
         }
         selectionWindow.hide();
+    }
+    // A real touch beginning on a message belongs to the vertical
+    // Flickable once its direction is established; later sideways drift
+    // must not acquire a message swipe or navigate to a thread.
+    {
+        QQuickWindow swipeWindow;
+        swipeWindow.resize(400, 440);
+        QQmlComponent component(&engine);
+        component.setData(R"QML(
+            import QtQuick
+            import MatterLeast.Mobile
+            Item {
+                id: fixture
+                width: 400
+                height: 440
+                property int threads: 0
+                property int rightActions: 0
+                property alias scrollY: flick.contentY
+                function resetScroll() {
+                    flick.cancelFlick()
+                    flick.contentY = 300
+                }
+                Flickable {
+                    id: flick
+                    anchors.fill: parent
+                    contentWidth: width
+                    contentHeight: 1500
+                    contentY: 300
+                    clip: true
+                    synchronousDrag: true
+                    flickableDirection: Flickable.VerticalFlick
+                    boundsBehavior: Flickable.StopAtBounds
+                    MessageBubble {
+                        objectName: "swipeTestBubble"
+                        width: flick.width
+                        height: implicitHeight
+                        y: 410
+                        outgoing: false
+                        postId: "swipe-root"
+                        message: "Long enough text to start the gesture on the message surface.\nOne more line.\nA third line."
+                        rightSwipeAction: "select"
+                        rightSwipeScope: "test"
+                        threadAvailable: true
+                        verticalScrollActive: flick.draggingVertically
+                        onThreadRequested: ++fixture.threads
+                        onRightSwipeRequested: ++fixture.rightActions
+                    }
+                }
+            }
+        )QML", QUrl());
+        std::unique_ptr<QObject> object(component.create());
+        auto* fixture = qobject_cast<QQuickItem*>(object.get());
+        if (!fixture) {
+            qWarning() << component.errors();
+            return 1;
+        }
+        fixture->setParentItem(swipeWindow.contentItem());
+        swipeWindow.show();
+        QCoreApplication::processEvents();
+        auto* surface = fixture->findChild<QQuickItem*>(QStringLiteral("messageBubbleSurface"));
+        auto* row = fixture->findChild<QQuickItem*>(QStringLiteral("swipeTestBubble"));
+        auto* handler = fixture->findChild<QObject*>(QStringLiteral("messageRightSwipe"));
+        if (!surface || !row || !handler || surface->width() < 180)
+            return 1;
+        auto* touch = QTest::createTouchDevice();
+        auto sequence = QTest::touchEvent(&swipeWindow, touch, false);
+        const auto start = [&] {
+            return surface->mapToScene(QPointF(surface->width() / 2, surface->height() / 2)).toPoint();
+        };
+        const auto press = [&](QPoint pos) {
+            sequence.press(0, pos).commit();
+            QTest::qWait(20);
+        };
+        const auto move = [&](QPoint pos) {
+            sequence.move(0, pos).commit();
+            QTest::qWait(20);
+        };
+        const auto release = [&](QPoint pos) {
+            sequence.release(0, pos).commit();
+            QTest::qWait(20);
+        };
+        const auto swiping = [&] {
+            return handler->property("active").toBool()
+                || !qFuzzyIsNull(row->property("rightSwipeOffset").toReal());
+        };
+        const auto reset = [&] {
+            QMetaObject::invokeMethod(fixture, "resetScroll");
+            QTest::qWait(20);
+        };
+        // Move upwards first, then drift sideways far past the 72 px
+        // commit threshold, then continue vertically without lifting.
+        const QPoint origin = start();
+        press(origin);
+        move(origin + QPoint(-4, -30));
+        move(origin + QPoint(-100, -48));
+        if (swiping()) {
+            qWarning("Message swipe smoke: scrolling was stolen by a sideways drift");
+            return 1;
+        }
+        const auto intermediateY = fixture->property("scrollY").toReal();
+        move(origin + QPoint(-106, -96));
+        if (swiping() || fixture->property("scrollY").toReal() <= intermediateY + 10) {
+            qWarning("Message swipe smoke: vertical scrolling did not continue");
+            return 1;
+        }
+        release(origin + QPoint(-106, -96));
+        if (fixture->property("threads").toInt() || fixture->property("rightActions").toInt())
+            return 1;
+
+        reset();
+        const QPoint diagonal = start();
+        press(diagonal);
+        move(diagonal + QPoint(-48, -36));
+        move(diagonal + QPoint(-100, -46));
+        if (swiping()) {
+            qWarning("Message swipe smoke: diagonal gesture was treated as horizontal");
+            return 1;
+        }
+        release(diagonal + QPoint(-100, -46));
+        if (fixture->property("threads").toInt() || fixture->property("rightActions").toInt())
+            return 1;
+
+        // A deliberate left swipe must still work after the rejected
+        // gestures, and a right swipe must keep its previous action.
+        for (const int direction : {-1, 1}) {
+            reset();
+            const QPoint swipeOrigin = start();
+            press(swipeOrigin);
+            move(swipeOrigin + QPoint(direction * 40, 2));
+            move(swipeOrigin + QPoint(direction * 100, 3));
+            if (!swiping() || qAbs(row->property("rightSwipeOffset").toReal()) < 72
+                || qAbs(fixture->property("scrollY").toReal() - 300) > 2) {
+                qWarning("Message swipe smoke: deliberate horizontal gesture was lost");
+                return 1;
+            }
+            release(swipeOrigin + QPoint(direction * 100, 3));
+            if (swiping() || fixture->property("threads").toInt() != 1
+                || fixture->property("rightActions").toInt() != (direction > 0 ? 1 : 0)) {
+                qWarning("Message swipe smoke: deliberate horizontal gesture did not commit once");
+                return 1;
+            }
+        }
+
+        reset();
+        const QPoint shortSwipe = start();
+        press(shortSwipe);
+        move(shortSwipe + QPoint(-42, 0));
+        release(shortSwipe + QPoint(-42, 0));
+        if (swiping() || fixture->property("threads").toInt() != 1
+            || fixture->property("rightActions").toInt() != 1) {
+            qWarning("Message swipe smoke: short swipe committed or failed to reset");
+            return 1;
+        }
+        // A thread-only bubble must not claim a drag in the unsupported
+        // right direction, even though the horizontal distance is large.
+        reset();
+        row->setProperty("rightSwipeAction", QString());
+        const QPoint unsupported = start();
+        press(unsupported);
+        move(unsupported + QPoint(40, 0));
+        move(unsupported + QPoint(100, 2));
+        if (swiping()) {
+            qWarning("Message swipe smoke: unsupported direction acquired the grab");
+            return 1;
+        }
+        release(unsupported + QPoint(100, 2));
+        if (fixture->property("threads").toInt() != 1 || fixture->property("rightActions").toInt() != 1)
+            return 1;
+        swipeWindow.hide();
     }
     // Exercise the same adapter that renders live bubbles, including
     // safe image fallback and rejection of unsafe URL schemes.
