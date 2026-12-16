@@ -42,6 +42,8 @@ bool Form::enabled(const QString& key) const
         return false;
     if (dependency.isEmpty())
         return true;
+    if (descriptor.contains("enabledValues"))
+        return descriptor.value("enabledValues").toList().contains(values_.value(dependency));
     if (descriptor.contains("enabledValue"))
         return values_.value(dependency) == descriptor.value("enabledValue");
     return values_.value(dependency).toBool();
@@ -119,7 +121,19 @@ int Form::maximum(const QString& key) const
 
 QVariantList Form::choices(const QString& key) const
 {
-    return field(key).value("choices").toList();
+    const auto descriptor = field(key);
+    auto result = descriptor.value("choices").toList();
+    const auto forcedTitle = descriptor.value("forcedDefaultTitle").toString();
+    if (!forcedTitle.isEmpty() && values_.value(descriptor.value("enabledKey").toString()).toString() != QLatin1String("default")) {
+        for (auto& choice : result) {
+            auto item = choice.toMap();
+            if (item.value("value").toString().isEmpty()) {
+                item.insert("title", forcedTitle);
+                choice = item;
+            }
+        }
+    }
+    return result;
 }
 
 bool Form::updateChoices(const QVariantMap& choices, const QVariantMap& changes)
