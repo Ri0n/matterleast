@@ -1075,10 +1075,13 @@ ListModel {
                 app.exit(1);
                 return;
             }
-            // Use a credential-free catalog, with the second profile active.
-            // Exercise the real shared tree and startup selection, not mocks.
+            // Use a synthetic catalog without saved secrets, with the second
+            // profile active. The inactive first account has a verified identity
+            // for the offline server editor regression.
             Mattermost::WorkspaceLayout layout;
-            layout.accounts = {{QStringLiteral("a"), QStringLiteral("Server A")},
+            layout.accounts = {{QStringLiteral("a"), QStringLiteral("Server A"),
+                                QStringLiteral("http://127.0.0.1:1/"),
+                                QStringLiteral("smoke-account-a"), QStringLiteral("smoke-login")},
                                {QStringLiteral("b"), QStringLiteral("Server B")}};
             layout.profiles = {{QStringLiteral("pa"), QStringLiteral("Profile A"), {QStringLiteral("a")}},
                                {QStringLiteral("pb"), QStringLiteral("Profile B"), {QStringLiteral("b")}},
@@ -3425,6 +3428,87 @@ ListModel {
                 qWarning("Back smoke: root Back must not close the window");
                 app.exit(1);
                 return;
+            }
+            // The real Android account editor can edit an inactive, configured
+            // account without selecting it or creating a pending login.
+            {
+                auto* owner = runtime.accounts().account(QStringLiteral("a"));
+                auto* dialog = window->findChild<QObject*>(QStringLiteral("serverSettings"));
+                const auto field = [&](const char* name) {
+                    return dialog ? dialog->findChild<QQuickItem*>(QString::fromLatin1(name)) : nullptr;
+                };
+                auto* alias = field("serverEditAlias");
+                auto* url = field("serverEditUrl");
+                auto* login = field("serverEditLogin");
+                auto* secretField = field("serverEditSecret");
+                auto* mode = field("serverEditTokenMode");
+                auto* userId = field("serverEditUserId");
+                auto* save = field("serverEditSave");
+                const auto open = [&] {
+                    return QMetaObject::invokeMethod(dialog, "edit", Q_ARG(QVariant, QVariant(QStringLiteral("a"))))
+                        && waitFor([&] { return dialog->property("opened").toBool(); });
+                };
+                const auto state = owner ? owner->state() : Mattermost::AccountConnectionState::SetupRequired;
+                const auto before = runtime.accounts().layout().toJson();
+                if (!owner || !dialog || !alias || !url || !login || !secretField || !mode || !userId || !save
+                    || !open() || owner->backend() || owner->loginInProgress() || owner->state() != state
+                    || !controller.accountId().isEmpty() || runtime.accounts().layout().toJson() != before
+                    || !alias->isEnabled() || !url->isEnabled() || url->property("readOnly").toBool()
+                    || !login->isEnabled() || login->property("readOnly").toBool()
+                    || !secretField->isEnabled() || !mode->isEnabled()
+                    || url->property("text").toString() != owner->record()->serverBaseUrl
+                    || login->property("text").toString() != owner->record()->loginName
+                    || !userId->isVisible() || !userId->property("readOnly").toBool()
+                    || userId->property("text").toString() != owner->record()->serverUserId
+                    || !secretField->property("text").toString().isEmpty()
+                    || !login->setProperty("text", QStringLiteral("smoke-renamed-login"))
+                    || !QMetaObject::invokeMethod(save, "clicked")
+                    || !dialog->property("opened").toBool() || dialog->property("error").toString().isEmpty()
+                    || owner->state() != state || runtime.accounts().layout().toJson() != before
+                    || !secretField->setProperty("text", QStringLiteral("synthetic-password"))
+                    || !mode->setProperty("checked", true)
+                    || !secretField->property("text").toString().isEmpty()
+                    || !pressBack()
+                    || !waitFor([&] { return !dialog->property("visible").toBool(); })
+                    || owner->state() != state || runtime.accounts().layout().toJson() != before
+                    || !open() || login->property("text").toString() != owner->record()->loginName
+                    || !alias->setProperty("text", QStringLiteral("Renamed A"))
+                    || !QMetaObject::invokeMethod(save, "clicked")
+                    || !waitFor([&] { return !dialog->property("visible").toBool(); })
+                    || owner->record()->name != QStringLiteral("Renamed A")
+                    || owner->backend() || owner->loginInProgress() || owner->state() != state
+                    || !controller.accountId().isEmpty()
+                    || !open() || !alias->setProperty("text", QStringLiteral("Server A"))
+                    || !QMetaObject::invokeMethod(save, "clicked")
+                    || !waitFor([&] { return !dialog->property("visible").toBool(); })
+                    || runtime.accounts().layout().toJson() != before) {
+                    qWarning("Server editor smoke: offline fields, validation, cancel or alias save failed");
+                    app.exit(1);
+                    return;
+                }
+                // A credential save must target the edited row even while
+                // no chat account is selected. Keep the local HTTP request
+                // pending so Back exercises cancellation of this attempt.
+                QTcpServer pendingLogin;
+                if (!pendingLogin.listen(QHostAddress::LocalHost)
+                    || !open()
+                    || !url->setProperty("text", QStringLiteral("http://127.0.0.1:%1/").arg(pendingLogin.serverPort()))
+                    || !login->setProperty("text", QStringLiteral("changed-login"))
+                    || !mode->setProperty("checked", true)
+                    || !secretField->setProperty("text", QStringLiteral("synthetic-token"))
+                    || !QMetaObject::invokeMethod(save, "clicked")
+                    || !controller.serverEditBusy() || !owner->loginInProgress()
+                    || !url->property("readOnly").toBool() || save->isEnabled()
+                    || !controller.accountId().isEmpty()
+                    || !pressBack()
+                    || !waitFor([&] { return !dialog->property("visible").toBool(); })
+                    || controller.serverEditBusy() || owner->loginInProgress() || owner->backend()
+                    || runtime.accounts().layout().toJson() != before
+                    || !secretField->property("text").toString().isEmpty()) {
+                    qWarning("Server editor smoke: credential submission or cancellation targeted the wrong account");
+                    app.exit(1);
+                    return;
+                }
             }
             // Profile editing is a staged, full-screen Servers action.
             auto* layoutButton = window->findChild<QQuickItem*>(QStringLiteral("serversEditLayout"));
