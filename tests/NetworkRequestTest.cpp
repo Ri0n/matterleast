@@ -61,13 +61,13 @@ private slots:
         QVERIFY(!directAllowed(image, disabled, false));
         QVERIFY(directAllowed(image, disabled, true));
         QVERIFY(!directAllowed(url(QStringLiteral("http://image.example.test/picture.png")), disabled, true));
-        session.setToken(QStringLiteral("synthetic-session-token"));
         session.setHost(QStringLiteral("https://chat.example.test/prefix/"));
+        session.setToken(QStringLiteral("synthetic-session-token"));
         const auto proxy = proxyRequest(session, image);
         QCOMPARE(proxy.url().path(), QStringLiteral("/prefix/api/v4/image"));
         QCOMPARE(QUrlQuery(proxy.url()).queryItemValue(QStringLiteral("url"), QUrl::FullyDecoded),
                  image.toString(QUrl::FullyEncoded));
-        QVERIFY(proxy.rawHeader("Cookie").contains("synthetic-session-token"));
+        QCOMPARE(proxy.rawHeader("Cookie"), QByteArray("MMAUTHTOKEN=synthetic-session-token"));
         QCOMPARE(proxy.attribute(QNetworkRequest::RedirectPolicyAttribute).toInt(),
                  int(QNetworkRequest::ManualRedirectPolicy));
         const auto direct = directRequest(image);
