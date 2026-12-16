@@ -415,6 +415,8 @@ add_executable(sidebar-item-delegate-test
     SidebarItemDelegateTest.cpp
     "${CMAKE_SOURCE_DIR}/resource.qrc"
     "${CMAKE_SOURCE_DIR}/sources/channel-tree/ChannelItemDelegate.cpp"
+    "${CMAKE_SOURCE_DIR}/sources/options/MLOptions.cpp"
+    "${CMAKE_SOURCE_DIR}/sources/options/MLOptions.h"
     "${CMAKE_SOURCE_DIR}/sources/ui/IconUtils.cpp"
     "${CMAKE_SOURCE_DIR}/sources/ui/TrayBadgePainter.cpp"
 )
