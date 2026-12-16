@@ -59,13 +59,11 @@ symbol packages. Native DEB/RPM runtime packages exclude the public plugin SDK;
 separate `matterleast-dev` / `matterleast-devel` assets contain only the SDK.
 Ordinary package CI audits the manifests without building a second package-based
 smoke plugin. Full package jobs also compile the external smoke plugin against
-an extracted SDK package, not a build-tree export. The `Installed plugin SDK
-smoke test` workflow runs before release/nightly publication: it downloads the
-Ubuntu 24.04 DEB artifact and builds the existing external plugin in a clean
-Ubuntu container with only CMake, a compiler and the installed SDK (Qt is pulled
-in by package dependencies). It is also manually dispatchable with the workflow
-run ID of an existing Ubuntu 24.04 DEB artifact; select the matching source ref
-for its smoke fixture. No MatterLeast runtime or core build is needed.
+an extracted SDK package, not a build-tree export. The separate `Installed
+plugin SDK smoke test` workflow is manual-only: use it to diagnose dependency
+installation in a clean Ubuntu container with an existing Ubuntu 24.04 DEB
+artifact and the matching source ref. It is not a release or nightly gate;
+package jobs already audit the SDK payload and compile the external plugin.
 Native DEB release/nightly builds additionally enable the optional
 `matterleast-calls-gstreamer` component on Ubuntu 24.04, 26.04, 26.10
 (stable only) and Debian 13. Ubuntu 22.04 retains its normal packages:
