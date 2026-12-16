@@ -178,7 +178,7 @@ void MainWindow::refreshProfileHeader()
         const auto rect = label->contentsRect();
         return QRect(rect.left() + label->margin(), rect.center().y() - size.height() / 2,
                      size.width(), size.height());
-    });
+    }, true);
 }
 
 void MainWindow::reportStatusResult(bool success, const QString& reason)

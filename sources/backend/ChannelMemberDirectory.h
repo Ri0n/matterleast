@@ -65,6 +65,7 @@ public:
     void refreshAddPermission();
     ChannelMemberRoleState roleState(const QString& userId) const;
     void setMemberRole(const QString& userId, bool admin);
+    bool canRemoveMember(const QString& userId) const;
     bool removalPending(const QString& userId) const { return pendingRemovals.contains(userId); }
     void removeMember(const QString& userId);
 

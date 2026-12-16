@@ -18,6 +18,7 @@
  */
 
 #include <QDesktopServices>
+#include "chat-area/post/MessageContentWidget.h"
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -139,12 +140,13 @@ AttachedBinaryFile::AttachedBinaryFile(AttachmentService& attachments, const Bac
     connect(&attachments, &AttachmentService::accountDataCleared, this, detectExistingDownload);
     updateSession();
 
-    const auto transfer = [this, &attachments, fileId, fileName, fileSize, cancelButton,
+    const auto transfer = [this, &attachments, fileId, fileName, fileSize, mime = file.mimeType, cancelButton,
                            detectExistingDownload, updateSession](bool openAfter) {
         if (_downloadReply) return;
         detectExistingDownload();
         if (!downloadedPath.isEmpty()) {
-            if (openAfter && !QDesktopServices::openUrl(QUrl::fromLocalFile(downloadedPath)))
+            if (openAfter && !MessageContentWidget::openPlainTextFile(downloadedPath, mime, this)
+                && !QDesktopServices::openUrl(QUrl::fromLocalFile(downloadedPath)))
                 QMessageBox::warning(this, tr("Open failed"), downloadedPath);
             return;
         }
@@ -166,7 +168,7 @@ AttachedBinaryFile::AttachedBinaryFile(AttachmentService& attachments, const Bac
                             .arg(QLocale::system().formattedDataSize(received))
                             .arg(QLocale::system().formattedDataSize(total)));
             },
-            [self, openAfter, cancelButton, detectExistingDownload, updateSession](
+            [self, openAfter, mime, cancelButton, detectExistingDownload, updateSession](
                 const QString& path, const QString& error) {
                 if (self) {
                     self->_downloadReply.clear();
@@ -182,6 +184,7 @@ AttachedBinaryFile::AttachedBinaryFile(AttachmentService& attachments, const Bac
                 }
                 // The explicit Open request survives eviction of its message row.
                 if (error.isEmpty() && openAfter && !path.isEmpty()
+                    && !MessageContentWidget::openPlainTextFile(path, mime, self.data())
                     && !QDesktopServices::openUrl(QUrl::fromLocalFile(path)) && self) {
                     QMessageBox::warning(self, self->tr("Open failed"), path);
                 }

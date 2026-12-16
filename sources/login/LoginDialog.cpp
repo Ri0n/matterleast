@@ -27,6 +27,7 @@
 #include "ui_LoginDialog.h"
 
 #include "backend/Account.h"
+#include "backend/LoginHintProbe.h"
 #include "ui/IconUtils.h"
 
 namespace Mattermost {
@@ -59,6 +60,20 @@ LoginDialog::LoginDialog(QWidget* parent, const QString& server,
     ui->domain_lineEdit->setText(server.isEmpty()
         ? QStringLiteral("https://") : server);
     ui->username_lineEdit->setText(login);
+    auto* hintProbe = new LoginHintProbe(this);
+    const auto applyHint = [this](const QString& hint) {
+        ui->username_label->setText(hint);
+        ui->username_lineEdit->setPlaceholderText(hint);
+    };
+    const auto probe = [this, hintProbe, applyHint] {
+        hintProbe->request(ui->domain_lineEdit->text(), applyHint);
+    };
+    connect(ui->domain_lineEdit, &QLineEdit::textChanged, this, [hintProbe, applyHint] {
+        hintProbe->cancel();
+        applyHint(LoginHintProbe::genericHint());
+    });
+    connect(ui->domain_lineEdit, &QLineEdit::editingFinished, this, probe);
+    probe();
     // Add and Edit share the same credential form. The optional friendly
     // alias does not affect the server/user authentication identity.
     auto* aliasLabel = new QLabel(tr("Display name"), this);

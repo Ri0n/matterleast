@@ -78,7 +78,15 @@ Popup {
             Button {
                 text: qsTr("Open")
                 enabled: String(transfer.source).length > 0 && !transfer.loading && !transfer.saving
-                onClicked: if (!transfer.openExternal()) popup.feedback = qsTr("No application could open this attachment.")
+                onClicked: {
+                    const preview = transfer.textPreview(String(popup.file.mimeType || popup.file.mime_type || ""))
+                    if (preview.text !== undefined) {
+                        textViewer.body = preview.text
+                        textViewer.open()
+                    } else if (!transfer.openExternal()) {
+                        popup.feedback = qsTr("No application could open this attachment.")
+                    }
+                }
             }
         }
         RowLayout {
@@ -94,6 +102,27 @@ Popup {
                 Layout.fillWidth: true
                 text: transfer.saving ? qsTr("Saving…") : qsTr("Save as…")
                 onClicked: popup.saveAs()
+            }
+        }
+        Dialog {
+            id: textViewer
+            parent: Overlay.overlay
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 16, 800)
+            height: Math.min(parent.height - 24, 600)
+            title: String(popup.file.name || "")
+            property string body: ""
+            modal: true
+            standardButtons: Dialog.Close
+            onClosed: body = ""
+            contentItem: ScrollView {
+                TextArea {
+                    text: textViewer.body
+                    readOnly: true
+                    textFormat: TextEdit.PlainText
+                    font.family: "monospace"
+                    wrapMode: TextEdit.NoWrap
+                }
             }
         }
         FileDialog {

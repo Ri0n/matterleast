@@ -70,6 +70,8 @@
 #include "ui/IconUtils.h"
 #include "channel-tree/SidebarDragScrollPolicy.h"
 #include "log.h"
+#include "Settings.h"
+#include "options/MLOptions.h"
 
 namespace Mattermost {
 
@@ -151,11 +153,16 @@ ChannelTree::ChannelTree (QWidget* parent)
     connect(this, &SidebarTreeView::itemExpanded, this, [this](SidebarTreeNode* item) {
         if (!renderingSidebar) {
             setCategoryCollapsed(item, false);
+            projectOpenConversation();
         }
     });
     connect(this, &SidebarTreeView::itemCollapsed, this, [this](SidebarTreeNode* item) {
         if (!renderingSidebar) {
             setCategoryCollapsed(item, true);
+            if (categoryShowsUnread(item))
+                updateCategoryPresentation();
+            else
+                projectOpenConversation();
         }
     });
 
@@ -167,7 +174,7 @@ ChannelTree::ChannelTree (QWidget* parent)
     });
     _sources.bindActivity(*sidebarModel());
     connect(&_sources, &SidebarChannelSources::directConversationsChanged,
-            this, &ChannelTree::refreshMergedConversations);
+            this, [this] { if (!applyingConversationSearch) refreshMergedConversations(); });
     connect(&_sources, &SidebarChannelSources::categoriesChanged,
             this, &ChannelTree::onSidebarCategoriesChanged);
     // Type changes are semantic model events; repaint the desktop icon only
@@ -241,11 +248,19 @@ ChannelTree::ChannelTree (QWidget* parent)
     setExpandsOnDoubleClick(false);
     connect(_channelDelegate, &ChannelItemDelegate::categoryToggleRequested,
             this, [this](const QModelIndex& index) {
-        if (!renderingSidebar && !sidebarDragActive)
+        if (renderingSidebar || sidebarDragActive) return;
+        auto* row = itemFromIndex(index);
+        if (categoryShowsUnread(row)) {
+            setCategoryCollapsed(row, !SidebarChannelSources::branchCollapsed(_accountManager, *row));
+            updateCategoryPresentation();
+        } else {
             setExpanded(index, !isExpanded(index));
+        }
     });
     connect(_channelDelegate, &ChannelItemDelegate::categoryMenuRequested,
             this, &ChannelTree::showCategoryMenu);
+    connect(MLOptions::instance()->optionObject<bool>(SHOW_UNREAD_IN_COLLAPSED, false),
+            &MLOptionObject::changed, this, [this] { updateCategoryPresentation(); });
     setMouseTracking(true);
     setDragEnabled(true);
     setAcceptDrops(true);
@@ -273,14 +288,14 @@ bool ChannelTree::setVisibleAccountRoots(const QStringList& accountIds,
         auto* root = sidebarModel()->rootNode();
         for (int i = 0; root && i < root->childCount(); ++i) {
             auto* row = root->childNode(i);
-            setNodeExpanded(row, !SidebarChannelSources::branchCollapsed(_accountManager, *row));
+            setNodeExpanded(row, branchExpandedForPresentation(*row));
         }
         for (auto* team : sidebarModel()->teamRows()) {
             setNodeExpanded(team, !SidebarChannelSources::branchCollapsed(_accountManager, *team));
             for (int i = 0; i < team->childCount(); ++i) {
                 auto* row = team->childNode(i);
                 if (row->data(ItemKindRole).toInt() == CategoryItemKind)
-                    setNodeExpanded(row, !SidebarChannelSources::branchCollapsed(_accountManager, *row));
+                    setNodeExpanded(row, branchExpandedForPresentation(*row));
             }
         }
         return true;
@@ -307,7 +322,7 @@ bool ChannelTree::setVisibleAccountRoots(const QStringList& accountIds,
         QFont bold;
         bold.setBold(true);
         row->setData(Qt::FontRole, bold);
-        setNodeExpanded(row, !SidebarChannelSources::branchCollapsed(_accountManager, *row));
+        setNodeExpanded(row, branchExpandedForPresentation(*row));
     }
     for (auto* team : roots.teams)
         setNodeHidden(team, !teamRootVisible(team->data(ItemAccountIdRole).toString(),
@@ -648,8 +663,38 @@ ChannelTree::SidebarContext ChannelTree::sidebarContext(const QString& accountId
     return {};
 }
 
+bool ChannelTree::categoryShowsUnread(const SidebarTreeNode* row) const
+{
+    return row && row->data(ItemKindRole).toInt() == CategoryItemKind
+        && MLOptions::instance()->value<bool>(SHOW_UNREAD_IN_COLLAPSED, false);
+}
+
+bool ChannelTree::branchExpandedForPresentation(const SidebarTreeNode& row) const
+{
+    return categoryShowsUnread(&row) || !SidebarChannelSources::branchCollapsed(_accountManager, row);
+}
+
+void ChannelTree::updateCategoryPresentation()
+{
+    const QScopedValueRollback<bool> guard(renderingSidebar, true);
+    for (auto* row : allItems()) {
+        if (row->data(ItemKindRole).toInt() == CategoryItemKind)
+            setNodeExpanded(row, branchExpandedForPresentation(*row));
+    }
+    emit categoryPresentationChanged();
+    projectOpenConversation();
+    viewport()->update();
+}
+
+void ChannelTree::projectOpenConversation()
+{
+    if (auto* page = getCurrentPage())
+        selectChannelForAccount(page->getChannel().id, page->account()->id());
+}
+
 void ChannelTree::setConversationSearchTerm(const QString& term)
 {
+    const QScopedValueRollback<bool> batching(applyingConversationSearch, true);
     for (const QString& id : sidebarAccountIds()) {
         if (!accountVisible(id))
             continue;
@@ -1190,10 +1235,22 @@ QString ChannelTree::selectChannelForAccount(const QString& channelID, const QSt
 
     // Reflect semantic navigation without triggering another activation.
     // A missing or filtered-out row is a valid state for an open conversation.
-    for (auto* ancestor = item; ancestor; ancestor = ancestor->parentNode()) {
-        if (isNodeHidden(ancestor)) { item = nullptr; break; }
-    }
     const QString teamId = item ? item->data(ItemTeamIdRole).toString() : QString();
+    // Never let QTreeView::setCurrentIndex expand a collapsed ancestor.
+    for (auto* ancestor = item; ancestor; ancestor = ancestor->parentNode()) {
+        if (indexFromItem(ancestor) == rootIndex() || !indexFromItem(ancestor).isValid())
+            break;
+        if (isNodeHidden(ancestor)) {
+            item = nullptr;
+            continue;
+        }
+        if (ancestor->data(ItemKindRole).toInt() == CategoryItemKind
+            && SidebarChannelSources::branchCollapsed(_accountManager, *ancestor)
+            && (!categoryShowsUnread(ancestor) || !item))
+            item = ancestor;
+        else if (ancestor != item && !isNodeExpanded(ancestor))
+            item = ancestor;
+    }
     const QScopedValueRollback<bool> projecting(renderingSidebar, true);
     setCurrentItem(item, 0, item ? QItemSelectionModel::ClearAndSelect : QItemSelectionModel::Clear);
     return teamId;
@@ -1423,7 +1480,7 @@ void ChannelTree::showCategoryMenu(const QString& accountId, const QString& team
             // Updating server categories may reconcile the tree synchronously.
             if (auto* current = categoryRow()) {
                 const QScopedValueRollback<bool> guard(renderingSidebar, true);
-                setNodeExpanded(current, wasCollapsed);
+                setNodeExpanded(current, branchExpandedForPresentation(*current));
             }
         } else {
             SidebarCategory changed = *liveCategory;
@@ -1500,6 +1557,7 @@ void ChannelTree::setCategoryCollapsed(SidebarTreeNode* item, bool collapsed)
     if (!model)
         return;
     model->setCategoryCollapsed(teamId, categoryId, collapsed);
+    emit categoryPresentationChanged();
 }
 
 bool ChannelTree::moveChannel(SidebarTreeNode* item,

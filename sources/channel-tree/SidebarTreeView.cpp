@@ -25,7 +25,7 @@ bool SidebarTreeView::isNodeHidden(const SidebarTreeNode* node) const
 void SidebarTreeView::setNodeHidden(const SidebarTreeNode* node, bool hidden)
 {
     const auto index = indexFromItem(node);
-    if (index.isValid())
+    if (index.isValid() && isRowHidden(index.row(), index.parent()) != hidden)
         setRowHidden(index.row(), index.parent(), hidden);
 }
 

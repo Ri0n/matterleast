@@ -836,6 +836,10 @@ void AppNavigationService::openPostInChannel(BackendChannel& channel,
         return;
     }
     if (BackendPost* cached = channel.postIdToPost.value(postId, nullptr)) {
+        if (cached->root_id.isEmpty() && cached->reply_count > 0) {
+            presentPost(channel.id, postId, postId, {}, false, false, inTab);
+            return;
+        }
         if (!cached->root_id.isEmpty()) {
             const QString channelId = channel.id;
             const QString rootId = cached->root_id;
@@ -909,14 +913,15 @@ void AppNavigationService::openPostInChannel(BackendChannel& channel,
                     guard->storage.getChannelById(channelId)) {
                 if (BackendPost* target =
                         currentChannel->postIdToPost.value(postId, nullptr)) {
-                    rootId = target->root_id;
+                    rootId = target->root_id.isEmpty() && target->reply_count > 0
+                        ? target->id : target->root_id;
                 }
             }
 
             guard->presentPost(channelId, postId, rootId,
-                               context.postIds,
-                               context.reachedOldest,
-                               context.reachedNewest,
+                               rootId.isEmpty() ? context.postIds : QStringList(),
+                               rootId.isEmpty() && context.reachedOldest,
+                               rootId.isEmpty() && context.reachedNewest,
                                inTab);
         },
         true, contextFetchPerSide);

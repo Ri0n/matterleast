@@ -1,4 +1,5 @@
 #pragma once
+#include <memory>
 
 #include <QHash>
 #include <QPersistentModelIndex>
@@ -59,6 +60,7 @@ private:
     QPoint emojiHoverPosition_;
     mutable QRect emojiHoverRect_;
     mutable HoverEmojiPlayback emojiPlayback_;
+    mutable QHash<QPersistentModelIndex, std::shared_ptr<HoverEmojiPlayback>> emojiAutoPlayback_;
     QHash<QPersistentModelIndex, DragGeometry> dragGeometry_;
     QPersistentModelIndex hoverIndex_;
     bool addHovered_ = false;

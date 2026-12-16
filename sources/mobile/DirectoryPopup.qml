@@ -211,7 +211,7 @@ DirectoryPopupBase {
                                 font.pixelSize: 12
                             }
                             DirectoryInlineAction {
-                                visible: popup.directory.mode === 2
+                                visible: popup.directory.mode === 2 && !!item.rowData.canRemove
                                 enabled: !item.rowData.removalPending
                                 text: qsTr("Remove")
                                 symbol: "trash"

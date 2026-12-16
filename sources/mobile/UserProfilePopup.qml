@@ -291,6 +291,7 @@ Popup {
                         anchors.margins: 8
                         spacing: 8
                         EmojiGlyph {
+                            customStatus: true
                             visible: !!popup.profile.emoji
                             presentation: visible ? popup.controller.emojiPresentation(String(popup.profile.emoji),
                                 popup.controller.emojiRevision) : ({})

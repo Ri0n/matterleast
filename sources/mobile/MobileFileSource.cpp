@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "MobileFileSource.h"
+#include "backend/PlainTextAttachment.h"
 #include "chat-area/post/attachments/AttachmentSavePaths.h"
 #include "backend/AttachmentDownloadIndex.h"
 #ifdef Q_OS_ANDROID
@@ -207,6 +208,13 @@ QUrl MobileFileSource::suggestedSaveUrl() const
     const auto path = QDir(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation))
         .filePath(AttachmentSavePaths::safeName(_name));
     return QUrl::fromLocalFile(path);
+}
+
+QVariantMap MobileFileSource::textPreview(const QString& mime) const
+{
+    if (!_source.isLocalFile()) return {};
+    const auto text = plainTextAttachment(_source.toLocalFile(), mime);
+    return text ? QVariantMap{{"text", *text}} : QVariantMap{};
 }
 
 bool MobileFileSource::openExternal()

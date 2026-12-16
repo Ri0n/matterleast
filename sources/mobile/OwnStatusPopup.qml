@@ -362,7 +362,8 @@ Popup {
                             Layout.preferredHeight: 48
                             Accessible.name: qsTr("Choose emoji")
                             contentItem: EmojiGlyph {
-                                presentation: popup.controller.emojiPresentation(popup.statusEmoji || "slightly_smiling_face", popup.controller.emojiRevision)
+                                customStatus: true
+                            presentation: popup.controller.emojiPresentation(popup.statusEmoji || "slightly_smiling_face", popup.controller.emojiRevision)
                             }
                             onClicked: popup.choosingEmoji = true
                         }

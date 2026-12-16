@@ -217,6 +217,8 @@ void ChatArea::setupComposerUi()
     ui->attachButton->setToolTip(tr("Add"));
     ui->attachButton->setAccessibleName(tr("Add"));
     configureActionButton(*ui->attachButton);
+    ui->attachButton->setProperty(ThemeIconToolbarProperty, true);
+    ui->composerLayout->setContentsMargins(5, 0, 0, 0);
 
     // Keep the composer surface compact: the paperclip is the single entry
     // point for things added to a message. QPushButton::setMenu() opens the

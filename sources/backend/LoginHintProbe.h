@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <QCoreApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QPointer>
+#include <QTimer>
+#include <functional>
+
+namespace Mattermost {
+class LoginHintProbe final : public QObject
+{
+public:
+    explicit LoginHintProbe(QObject* parent = nullptr) : QObject(parent) {}
+    static QString genericHint() { return QCoreApplication::translate("LoginHintProbe", "Username or email"); }
+    static QString hint(const QJsonObject& config)
+    {
+        const auto flag = [&config](const char* key) {
+            const auto value = config.value(QLatin1String(key));
+            return value.toBool() || value.toString().compare(QLatin1String("true"), Qt::CaseInsensitive) == 0;
+        };
+        const bool email = flag("EnableSignInWithEmail");
+        const bool username = flag("EnableSignInWithUsername") || flag("EnableSignInWithLDAP");
+        if (email && !username) return QCoreApplication::translate("LoginHintProbe", "Email");
+        if (username && !email) return QCoreApplication::translate("LoginHintProbe", "Username");
+        return genericHint();
+    }
+    void cancel()
+    {
+        ++generation_;
+        if (reply_) reply_->abort();
+    }
+    void request(const QString& server, std::function<void(const QString&)> done)
+    {
+        cancel();
+        done(genericHint());
+        auto url = QUrl(server.trimmed());
+        if (!url.isValid() || url.host().isEmpty() || !url.userInfo().isEmpty()
+            || (url.scheme() != QLatin1String("https") && url.scheme() != QLatin1String("http")))
+            return;
+        auto path = url.path();
+        while (path.endsWith(QLatin1Char('/'))) path.chop(1);
+        url.setPath(path + QStringLiteral("/api/v4/config/client"));
+        url.setQuery(QStringLiteral("format=old"));
+        url.setFragment(QString());
+        QNetworkRequest request(url);
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
+        request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+        request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+        request.setRawHeader("Accept", "application/json");
+        const auto generation = generation_;
+        auto* reply = manager_.get(request);
+        reply_ = reply;
+        reply->setReadBufferSize(128 * 1024 + 1);
+        connect(reply, &QNetworkReply::readyRead, this, [reply] {
+            if (reply->bytesAvailable() > 128 * 1024) reply->abort();
+        });
+        QTimer::singleShot(5000, reply, [reply] { if (reply->isRunning()) reply->abort(); });
+        connect(reply, &QNetworkReply::finished, this, [this, reply, generation, done = std::move(done)] {
+            if (generation == generation_ && reply->error() == QNetworkReply::NoError
+                && reply->bytesAvailable() <= 128 * 1024) {
+                done(hint(QJsonDocument::fromJson(reply->readAll()).object()));
+            }
+            reply->deleteLater();
+        });
+    }
+private:
+    QNetworkAccessManager manager_;
+    QPointer<QNetworkReply> reply_;
+    quint64 generation_ = 0;
+};
+} // namespace Mattermost

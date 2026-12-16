@@ -11,6 +11,7 @@
 #include <QStyle>
 #include <QStyleOptionViewItem>
 #include <QtMath>
+#include <QTimer>
 
 #include "ChannelIcons.h"
 #include "SidebarItem.h"
@@ -92,6 +93,12 @@ ChannelItemDelegate::ChannelItemDelegate(QObject* parent)
     view_->viewport()->setMouseTracking(true);
     view_->installEventFilter(this);
     connect(view_->verticalScrollBar(), &QScrollBar::valueChanged, this, &ChannelItemDelegate::resetEmojiHover);
+    connect(MLOptions::instance()->optionObject<int>(EMOJI_ANIMATION_MODE, EMOJI_ANIMATION_MODE_DEFAULT),
+            &MLOptionObject::changed, this, [this] {
+        emojiAutoPlayback_.clear();
+        resetEmojiHover();
+        if (view_) view_->viewport()->update();
+    });
     connect(view_->horizontalScrollBar(), &QScrollBar::valueChanged, this, &ChannelItemDelegate::resetEmojiHover);
     if (auto* model = view_->model()) {
         connect(model, &QAbstractItemModel::modelAboutToBeReset, this, &ChannelItemDelegate::resetEmojiHover);
@@ -100,6 +107,12 @@ ChannelItemDelegate::ChannelItemDelegate(QObject* parent)
         connect(model, &QAbstractItemModel::layoutAboutToBeChanged, this, &ChannelItemDelegate::resetEmojiHover);
         connect(model, &QAbstractItemModel::dataChanged, this,
                 [this](const QModelIndex& first, const QModelIndex& last, const QVector<int>&) {
+            for (auto it = emojiAutoPlayback_.begin(); it != emojiAutoPlayback_.end();) {
+                const auto& key = it.key();
+                if (!key.isValid() || (key.parent() == first.parent() && first.row() <= key.row() && key.row() <= last.row()))
+                    it = emojiAutoPlayback_.erase(it);
+                else ++it;
+            }
             if (emojiHoverIndex_.isValid() && first.parent() == emojiHoverIndex_.parent()
                 && first.row() <= emojiHoverIndex_.row() && last.row() >= emojiHoverIndex_.row())
                 resetEmojiHover();
@@ -507,10 +520,26 @@ void ChannelItemDelegate::paint(QPainter* painter,
                               textRect.center().y() - emojiSize / 2,
                               emojiSize, emojiSize);
         QPixmap frame;
-        if (view_ && index == emojiHoverIndex_ && view_->isVisible()) {
+        const auto source = index.data(SidebarItem::CustomStatusImageSourceRole).toString();
+        if (view_ && view_->isVisible() && !source.isEmpty()
+            && MLOptions::instance()->value<int>(EMOJI_ANIMATION_MODE, EMOJI_ANIMATION_MODE_DEFAULT) == 2) {
+            const QPersistentModelIndex key(index);
+            auto& playback = emojiAutoPlayback_[key];
+            if (!playback) playback = std::make_shared<HoverEmojiPlayback>();
+            auto* self = const_cast<ChannelItemDelegate*>(this);
+            playback->start(source, emojiRect.size(), self, [self, key] {
+                if (!self->view_ || !key.isValid() || !self->view_->isVisible()
+                    || !self->view_->visualRect(key).intersects(self->view_->viewport()->rect())) {
+                    QTimer::singleShot(0, self, [self, key] { self->emojiAutoPlayback_.remove(key); });
+                    return;
+                }
+                self->view_->viewport()->update(self->view_->visualRect(key));
+            });
+            frame = playback->frame();
+            if (!playback->active()) emojiAutoPlayback_.remove(key);
+        } else if (view_ && index == emojiHoverIndex_ && view_->isVisible()) {
             emojiHoverRect_ = emojiRect;
             if (emojiRect.contains(emojiHoverPosition_)) {
-                const auto source = index.data(SidebarItem::CustomStatusImageSourceRole).toString();
                 if (!source.isEmpty()) {
                     auto* self = const_cast<ChannelItemDelegate*>(this);
                     emojiPlayback_.start(source, emojiRect.size(), self, [self] {

@@ -72,6 +72,7 @@ Item {
     property var emojiController: null
     property bool reactionInteractive: false
     signal reactionActivated(string name)
+    signal reactionDetailsRequested(string name)
     signal addReactionRequested()
     signal mediaActivated(int index)
     property bool threadAvailable: false
@@ -142,7 +143,27 @@ Item {
     property bool unreadBoundary: false
     readonly property real boundaryHeight: unreadBoundary ? boundary.implicitHeight + 8 : 0
     implicitHeight: Math.max(bubble.implicitHeight, avatarSize) + 6 + boundaryHeight
-    clip: rightSwipeOffset > 0
+    clip: rightSwipeOffset !== 0
+    Rectangle {
+        visible: root.rightSwipeOffset < 0
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        width: 44
+        height: 44
+        radius: 22
+        color: root.rightSwipeOffset <= -root.rightSwipeThreshold ? MobileTheme.accent : MobileTheme.surface
+        ToolButton {
+            anchors.fill: parent
+            enabled: false
+            icon.source: "qrc:/sidebar-icons/message-balloon.svg"
+            icon.width: 22
+            icon.height: 22
+            icon.color: MobileTheme.primaryText
+            Accessible.name: qsTr("Open thread")
+            background: Item {}
+        }
+    }
+
 
     Rectangle {
         anchors.fill: parent
@@ -272,7 +293,7 @@ Item {
         DragHandler {
             id: rightSwipe
             objectName: "messageRightSwipe"
-            enabled: !root.selectionMode && root.rightSwipeAction.length > 0
+            enabled: !root.selectionMode && (root.rightSwipeAction.length > 0 || root.threadAvailable)
             target: null
             xAxis.enabled: true
             yAxis.enabled: false
@@ -284,13 +305,20 @@ Item {
                     && capturedScope === root.rightSwipeScope && capturedAction === root.rightSwipeAction
             }
             function updateOffset() {
-                if (current()) root.rightSwipeOffset = Math.min(104, Math.max(0, activeTranslation.x))
+                if (current()) {
+                    const x = activeTranslation.x
+                    root.rightSwipeOffset = x < 0 && root.threadAvailable ? Math.max(-104, x)
+                        : root.rightSwipeAction.length > 0 ? Math.min(104, Math.max(0, x)) : 0
+                }
             }
             function finish(commit) {
                 const triggered = commit && current() && root.rightSwipeOffset >= root.rightSwipeThreshold
+                const openThread = commit && current() && root.threadAvailable
+                    && root.rightSwipeOffset <= -root.rightSwipeThreshold
                 capturedPost = ""
                 root.rightSwipeOffset = 0
-                if (triggered) root.rightSwipeRequested()
+                if (openThread) root.threadRequested()
+                else if (triggered) root.rightSwipeRequested()
             }
             onActiveChanged: if (active) {
                 capturedPost = root.postId
@@ -852,6 +880,16 @@ Item {
                             enabled: root.reactionInteractive
                             Accessible.name: String(modelData.name) + " · " + String(modelData.count)
                             onClicked: root.reactionActivated(String(modelData.name))
+                            onPressAndHold: {
+                                root.consumeActionTap()
+                                root.reactionDetailsRequested(String(modelData.name))
+                                reactionNames.open()
+                            }
+                            ToolTip {
+                                id: reactionNames
+                                text: (chip.modelData.readers || []).join("\n")
+                                timeout: 5000
+                            }
                             background: Rectangle {
                                 radius: footerRow.chipRadius
                                 color: chip.modelData.mine ? MobileTheme.accent : MobileTheme.surface

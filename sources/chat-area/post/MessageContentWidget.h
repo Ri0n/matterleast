@@ -40,6 +40,7 @@ public:
     };
 
     explicit MessageContentWidget(QWidget* parent = nullptr);
+    static bool openPlainTextFile(const QString& path, const QString& mime, QWidget* parent);
 
     void setEmojiRegistry(EmojiRegistry* registry);
     void setExternalImageService(AttachmentService* service);

@@ -63,6 +63,13 @@ static constexpr const char* SPELLCHECK_CUSTOM_WORDS = "composer/spellCustomWord
 static constexpr const char* CHANNEL_ROOT_NOTIFICATION_MODE =
     "notifications/channelRootMode";
 static constexpr int CHANNEL_ROOT_NOTIFICATION_MODE_DEFAULT = 1;
+static constexpr const char* NOTIFY_CHANNEL_MENTIONS = "notifications/channelMentions";
+static constexpr const char* NOTIFY_CHANNEL_FAVORITES = "notifications/channelFavorites";
+static constexpr const char* NOTIFY_ALL_CHANNELS = "notifications/allChannels";
+static constexpr const char* NOTIFY_FOLLOWED_THREADS = "notifications/followedThreads";
+static constexpr const char* SHOW_UNREAD_IN_COLLAPSED = "sidebar/showUnreadInCollapsed";
+static constexpr const char* EMOJI_ANIMATION_MODE = "appearance/emojiAnimationMode";
+static constexpr int EMOJI_ANIMATION_MODE_DEFAULT = 1;
 
 // Thread headers may show elapsed time or the same local clock time as channels.
 // Existing installations keep the current relative-time presentation.

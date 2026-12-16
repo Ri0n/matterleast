@@ -322,6 +322,7 @@ protected:
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
+    virtual int wheelStepMultiplier() const { return 1; }
 
 private:
     using ViewAnchor = LongListCore::ViewAnchor;

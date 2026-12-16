@@ -413,7 +413,7 @@ void CustomStatusEditorDialog::updateEmojiAction()
         HoverEmoji::bind(button, source, still.size(), [this, still](const QPixmap& frame) {
             const auto image = frame.isNull() ? still : HoverEmojiPlayback::centered(frame, still.size());
             m_emojiAction->setIcon(statusEmojiActionIcon(image, m_text->palette()));
-        });
+        }, {}, true);
     }
     m_emojiAction->setToolTip(m_selectedEmoji.isEmpty()
         ? tr("Choose an emoji")

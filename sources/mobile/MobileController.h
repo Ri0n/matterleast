@@ -50,11 +50,15 @@ public:
     using TeamKey = QPair<QString, QString>;
     const TeamKey& selectedTeam() const { return _selectedTeam; }
     void selectTeam(const TeamKey& team);
+    void refreshCollapsedFilter(bool searchActive);
 protected:
     bool filterAcceptsRow(int row, const QModelIndex& parent) const override;
 private:
     TeamKey _selectedTeam;
+    bool _searchActive = false;
 };
+
+class LoginHintProbe;
 
 class MobileController final : public QObject
 {
@@ -94,6 +98,7 @@ class MobileController final : public QObject
     Q_PROPERTY(bool threadFollowing READ threadFollowing NOTIFY threadFollowChanged)
     Q_PROPERTY(bool canToggleThreadFollowing READ canToggleThreadFollowing NOTIFY threadFollowChanged)
     Q_PROPERTY(QString server READ server NOTIFY accountChanged)
+    Q_PROPERTY(QString loginHint READ loginHint NOTIFY loginHintChanged)
     Q_PROPERTY(QString loginName READ loginName NOTIFY accountChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(QString statusDetails READ statusDetails NOTIFY statusChanged)
@@ -209,6 +214,9 @@ public:
     Q_INVOKABLE void toggleThreadFollowing();
     QString server() const;
     QString loginName() const;
+    QString loginHint() const;
+    Q_INVOKABLE void requestLoginHint(const QString& server);
+    Q_INVOKABLE void clearLoginHint();
     QString status() const { return _status; }
     QString statusDetails() const { return _statusDetails; }
     QString conversationNotice() const { return _conversationNotice; }
@@ -285,6 +293,7 @@ public:
     Q_INVOKABLE void saveServerAlias(const QString& accountId, const QString& alias);
     void openChannel(const QString& id);
     Q_INVOKABLE void openThread(const QString& rootId);
+    Q_INVOKABLE void requestReactionDetails(const QString& key, const QString& name);
     Q_INVOKABLE void openCollection(int mode);
     Q_INVOKABLE void openHashtagSearch(const QString& link);
     Q_INVOKABLE void openPinnedPosts();
@@ -357,6 +366,7 @@ public:
     QString typingText() const;
 
 signals:
+    void loginHintChanged();
     void scopedSearchInputRequested();
     void accountsChanged();
     void activeViewChanged();
@@ -409,6 +419,8 @@ signals:
     void forwardUsersFound(const QString& context, const QString& term, const QVariantList& rows);
 
 private:
+    LoginHintProbe* _loginHintProbe = nullptr;
+    QString _loginHint;
     void setStatus(const QString& status, bool busy = false, const QString& details = {});
     void clearNotification();
     void bindAccount(Account* account);

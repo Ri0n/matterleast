@@ -206,7 +206,7 @@ QVariantMap MobileDirectoryModel::payload(int index) const
             {"emoji", UserCustomStatus::name(*user)}, {"statusText", UserCustomStatus::text(*user)},
             {"role", label}, {"admin", role.admin}, {"editable", role.editable},
             {"pending", role.pending}, {"channelRoleAction", role.contextAction},
-            {"removalPending", _members->removalPending(user->id)}};
+            {"canRemove", _members->canRemoveMember(user->id)}, {"removalPending", _members->removalPending(user->id)}};
     }
     return {};
 }

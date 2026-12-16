@@ -1802,14 +1802,19 @@ ApplicationWindow {
                     width: loginForm.width - 2 * loginForm.padding
                     height: 52
                     font.pixelSize: 17
-                    Component.onCompleted: text = window.controller.server
+                    Component.onCompleted: {
+                        text = window.controller.server
+                        window.controller.requestLoginHint(text)
+                    }
+                    onTextEdited: window.controller.clearLoginHint()
+                    onEditingFinished: window.controller.requestLoginHint(text)
                     placeholderText: "https://"
                     inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
                                       | Qt.ImhNoPredictiveText
                     enabled: !window.controller.busy
                 }
                 Label {
-                    text: qsTr("Username or email")
+                    text: window.controller.loginHint
                     font.pixelSize: 16
                 }
                 TextField {
@@ -1895,6 +1900,17 @@ ApplicationWindow {
         id: channelPage
         ColumnLayout {
             readonly property bool sidebarDragActive: !!tree.dragSource.account
+            DragHandler {
+                objectName: "sidebarTabSwipe"
+                enabled: !parent.sidebarDragActive
+                target: null
+                xAxis.enabled: true
+                yAxis.enabled: false
+                onGrabChanged: function(transition, point) {
+                    if (transition === PointerDevice.UngrabExclusive && Math.abs(activeTranslation.x) >= 70)
+                        window.controller.setQueueMode(activeTranslation.x < 0 ? 1 : 0)
+                }
+            }
             function cancelSidebarDrag() {
                 if (!sidebarDragActive)
                     return false
@@ -2353,10 +2369,12 @@ ApplicationWindow {
                         if (categoryPopup.visible)
                             return
                         if (section) {
-                            const next = !expanded
+                            const partial = kind === 2 && MobileAppearance.showUnreadInCollapsed
+                                && !channelSearchField.text.trim().length
+                            const next = partial ? !!categoryCollapsed : !expanded
                             if (!channelSearchField.text.trim().length)
                                 window.controller.setCategoryCollapsed(tree.index(row, 0), !next)
-                            if (next)
+                            if (next || partial)
                                 tree.expand(row)
                             else
                                 tree.collapse(row)
@@ -2449,7 +2467,7 @@ ApplicationWindow {
                                     height: 20
                                     source: Qt.resolvedUrl("icons/chevron-right.svg")
                                     sourceSize: Qt.size(60, 60)
-                                    rotation: entry.expanded ? 90 : 0
+                                    rotation: entry.expanded && !(entry.kind === 2 && entry.categoryCollapsed && MobileAppearance.showUnreadInCollapsed) ? 90 : 0
                                     Behavior on rotation { NumberAnimation { duration: 120 } }
                                 }
                             }
@@ -2562,6 +2580,7 @@ ApplicationWindow {
                             return
                         const shouldExpand = channelSearchField.text.trim().length > 0
                                              || !categoryCollapsed
+                                             || (kind === 2 && MobileAppearance.showUnreadInCollapsed)
                         if (shouldExpand !== expanded) {
                             if (shouldExpand)
                                 tree.expand(row)
@@ -2577,6 +2596,10 @@ ApplicationWindow {
                     onHasChildrenChanged: scheduleBranchSynchronization()
                     onRowChanged: scheduleBranchSynchronization()
                     onCategoryCollapsedChanged: scheduleBranchSynchronization()
+                    Connections {
+                        target: MobileAppearance
+                        function onRevisionChanged() { entry.scheduleBranchSynchronization() }
+                    }
                     Component.onCompleted: scheduleBranchSynchronization()
                     TableView.onPooled: pooled = true
                     TableView.onReused: {
@@ -2757,6 +2780,7 @@ ApplicationWindow {
                         emojiController: window.controller
                         reactionInteractive: window.controller.canSend && !!rowData.reactionAvailable
                         onReactionActivated: function(name) { window.controller.toggleReaction(rowKey, name) }
+                        onReactionDetailsRequested: function(name) { window.controller.requestReactionDetails(rowKey, name) }
                         onAddReactionRequested: postActions.openFor(rowKey, "react")
                         onMediaActivated: function(index) { gallery.showMedia(window.controller.attachmentService, media, index) }
                         onAudioActivated: function(file) { gallery.showMedia(window.controller.attachmentService, [file], 0) }

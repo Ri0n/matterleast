@@ -48,6 +48,7 @@
 #include "chat-area/post/PostForwardPolicy.h"
 #include "chat-area/post/PostStructuredProjection.h"
 #include "Settings.h"
+#include "backend/LoginHintProbe.h"
 #include "options/MLOptions.h"
 #include "backend/types/BackendPost.h"
 #include "backend/types/BackendPoll.h"
@@ -195,6 +196,10 @@ MobileController::MobileController(AccountManager& manager)
         });
     _sidebarProxy.setSourceModel(&_sidebarModel);
     _sidebarProxy.setFilterRole(SidebarItem::ConversationSearchExcludedRole);
+    connect(MLOptions::instance()->optionObject<bool>(SHOW_UNREAD_IN_COLLAPSED, false),
+            &MLOptionObject::changed, this, [this] {
+        _sidebarProxy.refreshCollapsedFilter(!_conversationSearch.isEmpty());
+    });
     _sidebar.bindActivity(_sidebarModel);
     const auto catalogChanged = [this](const QString& accountId) {
         if (_visibleAccountIds.contains(accountId))
@@ -705,6 +710,25 @@ QString MobileController::server() const
 {
     return _account && _account->record() ? _account->record()->serverBaseUrl : QString();
 }
+QString MobileController::loginHint() const
+{
+    return _loginHint.isEmpty() ? LoginHintProbe::genericHint() : _loginHint;
+}
+void MobileController::clearLoginHint()
+{
+    if (_loginHintProbe) _loginHintProbe->cancel();
+    _loginHint.clear();
+    emit loginHintChanged();
+}
+void MobileController::requestLoginHint(const QString& server)
+{
+    if (!_loginHintProbe) _loginHintProbe = new LoginHintProbe(this);
+    _loginHintProbe->request(server, [this](const QString& hint) {
+        _loginHint = hint;
+        emit loginHintChanged();
+    });
+}
+
 QString MobileController::loginName() const
 {
     return _account && _account->record() ? _account->record()->loginName : QString();
@@ -1228,12 +1252,32 @@ void MobileSidebarProxy::selectTeam(const TeamKey& team)
 #endif
 }
 
+void MobileSidebarProxy::refreshCollapsedFilter(bool searchActive)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+    beginFilterChange();
+#endif
+    _searchActive = searchActive;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+    endFilterChange(Direction::Rows);
+#else
+    invalidateFilter();
+#endif
+}
+
 bool MobileSidebarProxy::filterAcceptsRow(int row, const QModelIndex& parent) const
 {
     const auto index = sourceModel()->index(row, 0, parent);
     if (index.data(SidebarItem::ConversationSearchExcludedRole).toBool())
         return false;
     const int kind = index.data(SidebarItem::KindRole).toInt();
+    if (kind == SidebarItem::Channel && !_searchActive
+        && parent.data(SidebarItem::KindRole).toInt() == SidebarItem::Category
+        && parent.data(SidebarItem::CategoryCollapsedRole).toBool()
+        && MLOptions::instance()->value<bool>(SHOW_UNREAD_IN_COLLAPSED, false)
+        && !index.data(SidebarItem::UnreadRole).toBool()
+        && !index.data(SidebarItem::MentionedRole).toBool())
+        return false;
     if (kind == SidebarItem::Team)
         return TeamKey{index.data(SidebarItem::AccountIdRole).toString(),
                        index.data(SidebarItem::TeamIdRole).toString()} == _selectedTeam;
@@ -1573,6 +1617,7 @@ void MobileController::setConversationSearch(const QString& term)
     if (_conversationSearch == normalized)
         return;
     _conversationSearch = normalized;
+    _sidebarProxy.refreshCollapsedFilter(!normalized.isEmpty());
     for (const auto& id : _visibleAccountIds)
         if (auto* owner = _sidebar.account(id))
             owner->conversations().setConversationSearchTerm(normalized);
@@ -1923,6 +1968,7 @@ void MobileController::setCategoryCollapsed(const QModelIndex& index, bool colla
     if (!row)
         return;
     SidebarChannelSources::saveBranchCollapsed(&_manager, *row, collapsed);
+    _sidebarProxy.refreshCollapsedFilter(!_conversationSearch.isEmpty());
     if (row->data(SidebarItem::KindRole).toInt() != SidebarItem::Category)
         return;
     const auto id = row->data(SidebarItem::AccountIdRole).toString();
@@ -2174,6 +2220,26 @@ void MobileController::openChannel(const QString& id)
 {
     cancelPendingNavigation();
     openConversation(id, {});
+}
+
+void MobileController::requestReactionDetails(const QString& key, const QString& name)
+{
+    const auto* post = actionablePost(key);
+    auto* session = _account ? _account->backend() : nullptr;
+    if (!post || !session)
+        return;
+    const auto found = post->reactions.find(name);
+    if (found == post->reactions.end())
+        return;
+    QStringList users;
+    for (const auto& id : found->second)
+        users.append(id);
+    const QPointer<MobileController> guard(this);
+    const auto context = postActionContext();
+    UserProfileService::instance(*session).ensureUsers(users, [guard, context] {
+        if (guard && guard->postActionContext() == context)
+            guard->_timeline.contentChanged();
+    });
 }
 
 void MobileController::openThread(const QString& rootId)

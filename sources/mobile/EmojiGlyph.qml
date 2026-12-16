@@ -6,6 +6,7 @@ Item {
     property var presentation: ({})
     readonly property string glyph: String(presentation.glyph || "")
     property int glyphExtent: 24
+    property bool customStatus: false
     property bool rasterizeUnicode: false
     readonly property string imageSource: String(presentation.image || "")
         || (rasterizeUnicode ? String(presentation.raster || "") : "")
@@ -15,7 +16,7 @@ Item {
     // Effective visibility includes clipping by a scrolled list/grid, not
     // just the Item's visible flag. Bind only for actual animated assets.
     readonly property bool animationVisible: {
-        if (!animated || !visible || Qt.application.state === Qt.ApplicationSuspended
+        if (MobileAppearance.emojiAnimationMode < (customStatus ? 2 : 1) || !animated || !visible || Qt.application.state === Qt.ApplicationSuspended
                 || Qt.application.state === Qt.ApplicationHidden)
             return false
         var l = 0, t = 0, r = width, b = height
@@ -59,7 +60,7 @@ Item {
     Loader {
         id: animationLoader
         anchors.fill: image
-        active: root.animated
+        active: root.animated && MobileAppearance.emojiAnimationMode >= (root.customStatus ? 2 : 1)
         sourceComponent: MobileAnimatedEmoji {
             objectName: "animatedEmojiFrame"
             source: root.animationSource

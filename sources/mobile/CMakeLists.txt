@@ -64,7 +64,24 @@ qt_add_resources(matterleast-mobile "mobile_builtin_emoji"
 target_link_libraries(matterleast-mobile PRIVATE
     matterleast-graphics matterleast-voice matterleast-qite Qt6::Gui Qt6::Svg Qt6::Qml Qt6::Quick Qt6::Multimedia)
 target_compile_definitions(matterleast-mobile PRIVATE MATTERLEAST_VOICE_RECORDING)
+# Android stores compare monotonically increasing integer version codes, not versionName.
+# Reserve three decimal digits each for minor and patch.
+if(PROJECT_VERSION_MINOR GREATER 999 OR PROJECT_VERSION_PATCH GREATER 999)
+    message(FATAL_ERROR "Android version components must be below 1000")
+endif()
+math(EXPR _android_version_code "${PROJECT_VERSION_MAJOR} * 1000000 + ${PROJECT_VERSION_MINOR} * 1000")
+if(NOT "${PROJECT_VERSION_PATCH}" STREQUAL "")
+    math(EXPR _android_version_code "${_android_version_code} + ${PROJECT_VERSION_PATCH}")
+endif()
+# 0.0.0 is the non-published CI build.
+if(_android_version_code EQUAL 0)
+    set(_android_version_code 1)
+endif()
+if(_android_version_code GREATER 2100000000)
+    message(FATAL_ERROR "Android versionCode exceeds the store limit")
+endif()
 set_target_properties(matterleast-mobile PROPERTIES
+    QT_ANDROID_VERSION_CODE "${_android_version_code}"
     AUTOUIC OFF
     QT_ANDROID_MIN_SDK_VERSION 28
     QT_ANDROID_APP_NAME "MatterLeast"

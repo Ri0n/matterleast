@@ -47,7 +47,7 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         group = tr(heading);
     };
     const auto add = [&](const char* key, const char* title, const char* type,
-                         const QVariant& fallback, const QVariantMap& extras) {
+                         const QVariant& fallback, const QVariantMap& extras = {}) {
         QVariantMap field{{"key", QString::fromLatin1(key)}, {"title", tr(title)},
             {"type", QString::fromLatin1(type)}, {"default", fallback}, {"page", page},
             {"pageTitle", pageTitle}, {"group", group}};
@@ -137,6 +137,8 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
                 QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Nightly")}, {"value", QStringLiteral("nightly")}}}},
              {"description", QCoreApplication::translate("ApplicationSettings", "Nightly builds receive newer, less-tested updates. Your explicit channel selection is preserved across updates.")}});
     }
+    section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Categories"));
+    add(SHOW_UNREAD_IN_COLLAPSED, QT_TRANSLATE_NOOP("ApplicationSettings", "Show unread chats in collapsed categories"), "boolean", false);
     if (features.desktop) {
         section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Unread mode"));
         add(UNREAD_MODE_IGNORE_WHILE_FILTERING, QT_TRANSLATE_NOOP("ApplicationSettings", "Ignore while filtering"), "boolean",
@@ -152,13 +154,12 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
     }
 
     section("notifications", QT_TRANSLATE_NOOP("ApplicationSettings", "Notifications"), QT_TRANSLATE_NOOP("ApplicationSettings", "Channel message notifications"));
-    add(CHANNEL_ROOT_NOTIFICATION_MODE, QT_TRANSLATE_NOOP("ApplicationSettings", "Notify about messages in channels"), "choice",
-        CHANNEL_ROOT_NOTIFICATION_MODE_DEFAULT,
-        {{"objectName", "channelRootNotificationMode"}, {"choices", QVariantList{
-            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Only when I'm explicitly mentioned")}, {"value", 0}},
-            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "When I'm mentioned or for all messages in favorite channels")}, {"value", 1}},
-            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "For all messages in unmuted channels")}, {"value", 2}}}},
-         {"description", QCoreApplication::translate("ApplicationSettings", "Applies to new top-level messages. Muted channels remain silent. Direct/group messages and thread replies use their existing rules.")}});
+    const int legacyMode = MLOptions::instance()->value<int>(CHANNEL_ROOT_NOTIFICATION_MODE,
+                                                            CHANNEL_ROOT_NOTIFICATION_MODE_DEFAULT);
+    add(NOTIFY_CHANNEL_MENTIONS, QT_TRANSLATE_NOOP("ApplicationSettings", "Mentions in channels"), "boolean", true);
+    add(NOTIFY_CHANNEL_FAVORITES, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in favorite channels"), "boolean", legacyMode != 0);
+    add(NOTIFY_ALL_CHANNELS, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in unmuted channels"), "boolean", legacyMode == 2);
+    add(NOTIFY_FOLLOWED_THREADS, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in followed threads"), "boolean", true);
     if (features.desktop) {
         section("sounds", QT_TRANSLATE_NOOP("ApplicationSettings", "Sounds"),
             QT_TRANSLATE_NOOP("ApplicationSettings", "Theme"));
@@ -210,6 +211,11 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         1, 86400, QT_TRANSLATE_NOOP("ApplicationSettings", " s"), {{"objectName", "fallbackActivitySeconds"}, {"description", QCoreApplication::translate("ApplicationSettings", "Only activity and membership counters are refreshed, without downloading message history.")}});
 
     section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), "");
+    add(EMOJI_ANIMATION_MODE, QT_TRANSLATE_NOOP("ApplicationSettings", "Animate emoji"), "choice",
+        EMOJI_ANIMATION_MODE_DEFAULT, {{"choices", QVariantList{
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "None"))}, {"value", 0}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Except custom status"))}, {"value", 1}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "All"))}, {"value", 2}}}}});
     add(INTERFACE_LANGUAGE, QT_TRANSLATE_NOOP("ApplicationSettings", "Language (after restart)"), "choice",
         QString::fromLatin1(INTERFACE_LANGUAGE_DEFAULT),
         {{"objectName", "interfaceLanguage"},

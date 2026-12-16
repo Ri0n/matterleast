@@ -149,11 +149,13 @@ void ChannelMemberDirectory::refreshAddPermission()
     const auto generation = ++permissionGeneration;
     canAdd_ = false;
     emit addPermissionChanged();
+    emit rolesChanged({});
     QPointer<ChannelMemberDirectory> guard(this);
     backend.canAddChannelMembers(channel, [guard, generation](bool allowed) {
         if (!guard || !guard->active_ || generation != guard->permissionGeneration) return;
         guard->canAdd_ = allowed;
         emit guard->addPermissionChanged();
+        emit guard->rolesChanged({});
     });
 }
 
@@ -216,10 +218,21 @@ void ChannelMemberDirectory::setMemberRole(const QString& userId, bool admin)
         });
 }
 
+bool ChannelMemberDirectory::canRemoveMember(const QString& userId) const
+{
+    if (!active_ || !canAdd_ || userId.isEmpty() || userId == backend.getLoginUser().id)
+        return false;
+    const auto state = roleState(userId);
+    // The member-management right does not imply permission to remove an administrator.
+    if (state.kind == ChannelMemberRoleState::Kind::Unknown
+        || state.kind == ChannelMemberRoleState::Kind::SystemAdmin)
+        return false;
+    return !state.admin || (roleReady_ && canEditRoles);
+}
+
 void ChannelMemberDirectory::removeMember(const QString& userId)
 {
-    if (!active_ || userId.isEmpty() || pendingRemovals.contains(userId)
-        || !channel.members.contains(userId)) return;
+    if (!canRemoveMember(userId) || pendingRemovals.contains(userId)) return;
     pendingRemovals.insert(userId);
     emit removalChanged(userId);
     const QPointer<ChannelMemberDirectory> guard(this);

@@ -16,6 +16,8 @@ class MobileAppearance final : public QObject
     QML_ELEMENT
     QML_SINGLETON
 public:
+    Q_PROPERTY(int emojiAnimationMode READ emojiAnimationMode NOTIFY revisionChanged)
+    Q_PROPERTY(bool showUnreadInCollapsed READ showUnreadInCollapsed NOTIFY revisionChanged)
     Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
     explicit MobileAppearance(QObject* parent = nullptr) : QObject(parent)
     {
@@ -24,7 +26,14 @@ public:
             ++revision_;
             emit revisionChanged();
         });
+        const auto changed = [this] { ++revision_; emit revisionChanged(); };
+        connect(MLOptions::instance()->optionObject<int>(EMOJI_ANIMATION_MODE, EMOJI_ANIMATION_MODE_DEFAULT),
+                &MLOptionObject::changed, this, changed);
+        connect(MLOptions::instance()->optionObject<bool>(SHOW_UNREAD_IN_COLLAPSED, false),
+                &MLOptionObject::changed, this, changed);
     }
+    int emojiAnimationMode() const { return MLOptions::instance()->value<int>(EMOJI_ANIMATION_MODE, EMOJI_ANIMATION_MODE_DEFAULT); }
+    bool showUnreadInCollapsed() const { return MLOptions::instance()->value<bool>(SHOW_UNREAD_IN_COLLAPSED, false); }
     int revision() const { return revision_; }
     Q_INVOKABLE QColor receiptColor(const QColor& preferred, const QColor& background) const
     {

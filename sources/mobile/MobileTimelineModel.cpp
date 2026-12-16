@@ -550,7 +550,7 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
     QVariantMap quote;
     QVariantList previews;
     QString forwarded;
-    if (!post->isDeleted && !post->hidden) {
+    if (!post->isDeleted) {
         const auto replyId = post->props.toObject().value(QString::fromLatin1(PostProps::ReplyToPostId)).toString();
         if (!replyId.isEmpty() && replyId != post->id) {
             const auto fallback = QuotedReplyFormat::parseFallback(text, replyId);
@@ -602,12 +602,18 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
         text = textWithPermalinkPreview(text, post->embeds);
     }
     QVariantList reactions;
-    if (!post->isDeleted && !post->hidden) {
+    if (!post->isDeleted) {
         for (const auto& reaction : post->reactions) {
             if (reaction.second.isEmpty())
                 continue;
+            QStringList readers;
+            for (const auto& userId : reaction.second) {
+                const auto* user = storage ? storage->getUserById(userId) : nullptr;
+                readers.append(user ? user->getDisplayName() : tr("Unknown user"));
+            }
             reactions.append(QVariantMap{{QStringLiteral("name"), reaction.first},
                 {QStringLiteral("count"), int(reaction.second.size())},
+                {QStringLiteral("readers"), readers},
                 {QStringLiteral("mine"), !loginUserId.isEmpty() && reaction.second.contains(loginUserId)}});
         }
     }
@@ -624,16 +630,16 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
             {QStringLiteral("quote"), quote}, {QStringLiteral("previews"), previews},
             {QStringLiteral("forwarded"), forwarded},
             {QStringLiteral("reactions"), reactions},
-            {QStringLiteral("reactionAvailable"), !post->isDeleted && !post->hidden},
-            {QStringLiteral("structured"), post->isDeleted || post->hidden || post->poll
+            {QStringLiteral("reactionAvailable"), !post->isDeleted},
+            {QStringLiteral("structured"), post->isDeleted || post->poll
                 || (post->type == QLatin1String("custom_calls") && !post->message.isEmpty())
                 ? QVariantList{} : structuredPostCards(post->props.toObject())},
-            {QStringLiteral("call"), !post->isDeleted && !post->hidden && post->type == QLatin1String("custom_calls")
+            {QStringLiteral("call"), !post->isDeleted && post->type == QLatin1String("custom_calls")
                 ? QVariantMap{{QStringLiteral("ended"), post->props.toObject().value(QStringLiteral("end_at")).toVariant().toLongLong() > 0}}
                 : QVariantMap{}},
-            {QStringLiteral("poll"), !post->isDeleted && !post->hidden && post->poll
+            {QStringLiteral("poll"), !post->isDeleted && post->poll
                 ? pollCard(*post->poll) : QVariantMap{}},
-            {QStringLiteral("threadAvailable"), !post->isDeleted && !post->hidden && post->root_id.isEmpty()},
+            {QStringLiteral("threadAvailable"), !post->isDeleted && post->root_id.isEmpty()},
             {QStringLiteral("replyCount"), int(std::clamp<int64_t>(post->reply_count, 0, 2147483647))},
             {QStringLiteral("author"), post->getDisplayAuthorName()},
             {QStringLiteral("authorId"), post->user_id},

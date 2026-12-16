@@ -22,9 +22,15 @@ inline ChannelRootNotificationMode channelRootNotificationModeFromSetting(int va
 
 // Replies in Following are explicitly subscribed to, independently of
 // channel-root Favorites preferences. Mentions remain universally eligible.
-inline bool shouldNotifyThreadReply(bool mentioned, bool followed)
+inline bool shouldNotifyThreadReply(bool mentioned, bool followed, bool notifyFollowed = true)
 {
-    return mentioned || followed;
+    return mentioned || (followed && notifyFollowed);
+}
+
+inline bool shouldNotifyRootPost(bool directConversation, bool mentioned, bool favorite,
+                                 bool notifyMentions, bool notifyFavorites, bool notifyAll)
+{
+    return directConversation || (mentioned && notifyMentions) || (favorite && notifyFavorites) || notifyAll;
 }
 
 inline bool shouldSuppressVisibleNotification(bool focused, bool visible)

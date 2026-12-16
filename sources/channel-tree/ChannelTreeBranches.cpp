@@ -50,7 +50,7 @@ void ChannelTree::drawBranches(QPainter* painter, const QRect& rect,
         option.palette.setColor(QPalette::Text, foreground);
         option.palette.setColor(QPalette::ButtonText, foreground);
     }
-    style()->drawPrimitive(isExpanded(index)
+    style()->drawPrimitive(isExpanded(index) && !index.data(SidebarItem::CategoryCollapsedRole).toBool()
                                ? QStyle::PE_IndicatorArrowDown
                                : QStyle::PE_IndicatorArrowRight,
                            &option, painter, this);

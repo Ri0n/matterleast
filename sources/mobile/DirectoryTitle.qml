@@ -38,7 +38,8 @@ Item {
         width: Math.min(implicitWidth, Math.max(0, root.width - x))
         visible: root.hasEmoji && width >= glyphExtent
         glyphExtent: 18
-        presentation: root.statusEmoji
+        customStatus: true
+                            presentation: root.statusEmoji
     }
     Label {
         id: statusLabel

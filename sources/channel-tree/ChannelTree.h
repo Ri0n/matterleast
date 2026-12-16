@@ -144,6 +144,10 @@ public:
 
 	void openChannel (QString channelID);
     void openChannelForAccount(QString channelID, const QString& accountId);
+    void projectOpenConversation();
+    bool categoryShowsUnread(const SidebarTreeNode* row) const;
+    bool branchExpandedForPresentation(const SidebarTreeNode& row) const;
+    void updateCategoryPresentation();
     QString selectChannelForAccount(const QString& channelId, const QString& accountId);
     // Stored conversations can be opened without a corresponding sidebar row.
 	void openStoredChannel(QString channelID);
@@ -191,6 +195,7 @@ public:
 
 
 signals:
+    void categoryPresentationChanged();
     void teamSelectionChanged();
     void channelActivated();
     // A View-level sidebar has no ChatArea stack of its own. Delegate
@@ -327,6 +332,7 @@ private:
     QStringList                         _visibleAccountRootIds;
     QHash<QString, QString> _selectedTeams;
 	bool							renderingSidebar;
+    bool applyingConversationSearch = false;
     // Category headers are both click targets and vertical reorder handles.
     bool categoryPress = false;
     QPoint categoryPressPosition;

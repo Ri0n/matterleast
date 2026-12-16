@@ -67,6 +67,8 @@
 #include "graphics/ExternalImageDecode.h"
 #include "chat-area/QuotedPostPreview.h"
 #include "chat-area/QuotedReplyFormat.h"
+#include <QCursor>
+#include "backend/PlainTextAttachment.h"
 #include "Settings.h"
 #include "backend/emoji/EmojiMessagePolicy.h"
 #include "backend/emoji/EmojiRegistry.h"
@@ -210,6 +212,12 @@ public:
         auto* editor = itc->textEdit();
         editor->installEventFilter(this);
         editor->viewport()->installEventFilter(this);
+        editor->viewport()->setMouseTracking(true);
+        connect(MLOptions::instance()->optionObject<int>(EMOJI_ANIMATION_MODE, EMOJI_ANIMATION_MODE_DEFAULT),
+                &MLOptionObject::changed, this, [this, editor] {
+            releaseSubscriptions();
+            editor->viewport()->update();
+        });
         // Let the next document paint resolve the exact inline position after
         // reflow. In particular, elementRect() computes baseline alignment.
         connect(itc, &InteractiveText::viewportChanged, this, &AnimatedEmojiController::removeFrameWidgets);
@@ -345,6 +353,14 @@ protected:
     {
         if (event->type() == QEvent::Hide)
             releaseSubscriptions();
+        if ((event->type() == QEvent::MouseMove || event->type() == QEvent::Leave)
+            && MLOptions::instance()->value<int>(EMOJI_ANIMATION_MODE, EMOJI_ANIMATION_MODE_DEFAULT) == 0) {
+            for (auto& item : entries_) {
+                if (!visible(item.second))
+                    release(item.second);
+            }
+            itc->textEdit()->viewport()->update();
+        }
         return InteractiveTextElementController::eventFilter(object, event);
     }
 
@@ -400,11 +416,16 @@ private:
 
     bool visible(const Entry& entry) const
     {
+        const auto* editor = itc ? itc->textEdit() : nullptr;
+        if (!editor)
+            return false;
+        if (MLOptions::instance()->value<int>(EMOJI_ANIMATION_MODE, EMOJI_ANIMATION_MODE_DEFAULT) == 0
+            && !frameRect(entry).contains(editor->viewport()->mapFromGlobal(QCursor::pos())))
+            return false;
         // The viewport's visible region excludes its opaque children.
         if (entry.frameWidget)
             return !entry.frameWidget->visibleRegion().isEmpty();
-        const auto* editor = itc ? itc->textEdit() : nullptr;
-        return editor && editor->viewport()->isVisible()
+        return editor->viewport()->isVisible()
             && editor->viewport()->visibleRegion().intersects(frameRect(entry).toAlignedRect());
     }
 
@@ -1449,6 +1470,25 @@ QTextDocumentFragment fragmentForRange(QTextDocument& document, int start, int e
 #endif
 
 } // namespace
+
+bool MessageContentWidget::openPlainTextFile(const QString& path, const QString& mime, QWidget* parent)
+{
+    const auto text = plainTextAttachment(path, mime);
+    if (!text)
+        return false;
+    auto* dialog = new QDialog(parent ? parent->window() : nullptr);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(QFileInfo(path).fileName());
+    auto* layout = new QVBoxLayout(dialog);
+    auto* view = new CodeBlockEdit(*text, QString(), dialog->font(), {}, dialog, true);
+    layout->addWidget(view, 1);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    dialog->resize(800, 500);
+    dialog->show();
+    return true;
+}
 
 MessageContentWidget::MessageContentWidget(QWidget* parent)
     : QWidget(parent)

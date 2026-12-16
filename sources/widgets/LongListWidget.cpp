@@ -1069,7 +1069,7 @@ void LongListWidget::wheelEvent(QWheelEvent* event)
     int delta = pixelDelta.y();
     if (delta == 0) {
         const QPoint angleDelta = event->angleDelta();
-        delta = angleDelta.y() / 120 * std::max(24, defaultHeight / 2);
+        delta = qRound(angleDelta.y() / 120.0 * std::max(24, defaultHeight / 2) * wheelStepMultiplier());
     }
 
     if (delta != 0) {

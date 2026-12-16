@@ -262,12 +262,16 @@ void AccountNotifications::notify(Account& owner, Backend& source, BackendChanne
                 CHANNEL_ROOT_NOTIFICATION_MODE_DEFAULT));
         if (!shouldNotifyRootPost(
                 directConversation, post.currentUserMentioned,
-                sidebar.isChannelFavorite(channel), mode)) {
+                sidebar.isChannelFavorite(channel),
+                MLOptions::instance()->value<bool>(NOTIFY_CHANNEL_MENTIONS, true),
+                MLOptions::instance()->value<bool>(NOTIFY_CHANNEL_FAVORITES, mode != ChannelRootNotificationMode::MentionsOnly),
+                MLOptions::instance()->value<bool>(NOTIFY_ALL_CHANNELS, mode == ChannelRootNotificationMode::AllUnmuted))) {
             return;
         }
     } else {
         if (!shouldNotifyThreadReply(post.currentUserMentioned,
-                threadState && threadState->isThread() && !threadState->synthetic)) {
+                threadState && threadState->isThread() && !threadState->synthetic,
+                MLOptions::instance()->value<bool>(NOTIFY_FOLLOWED_THREADS, true))) {
             return;
         }
     }

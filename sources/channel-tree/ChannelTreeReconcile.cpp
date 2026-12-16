@@ -157,7 +157,7 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
     for (int i = 0; i < teamItem.childCount(); ++i) {
         auto* row = teamItem.childNode(i);
         if (row->data(ItemKindRole).toInt() == CategoryItemKind)
-            setNodeExpanded(row, !SidebarChannelSources::branchCollapsed(_accountManager, *row));
+            setNodeExpanded(row, branchExpandedForPresentation(*row));
     }
 
     setNodeExpanded(&teamItem, !SidebarChannelSources::branchCollapsed(_accountManager, teamItem));
@@ -231,6 +231,10 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
         }
     }
 
+    if (restored && (previousKind == CategoryItemKind || previousKind == ChannelItemKind) && getCurrentPage()) {
+        projectOpenConversation();
+        return;
+    }
     const bool select = restored && (previouslySelected || !previouslyCurrent);
     if (restored != currentItem() || (restored && isNodeSelected(restored) != select)) {
         const auto command = select ? QItemSelectionModel::ClearAndSelect

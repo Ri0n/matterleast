@@ -161,6 +161,22 @@ private slots:
         QVERIFY(!reactions.at(1).toMap().value("mine").toBool());
     }
 
+    void hiddenThreadReplyRetainsReactions()
+    {
+        Storage storage;
+        BackendPost reply(QJsonObject{{"id", "reply"}, {"channel_id", "channel"},
+            {"user_id", "author"}, {"root_id", "root"}, {"message", "hello"}}, storage);
+        reply.hidden = true;
+        reply.addReaction(QStringLiteral("me"), QStringLiteral("+1"));
+        const auto payload = MobileTimelineModel::postPayload(reply, QStringLiteral("me"), &storage);
+        QVERIFY(payload.value("reactionAvailable").toBool());
+        QVERIFY(!payload.value("threadAvailable").toBool());
+        const auto reactions = payload.value("reactions").toList();
+        QCOMPARE(reactions.size(), 1);
+        QVERIFY(reactions.first().toMap().value("mine").toBool());
+        QCOMPARE(reactions.first().toMap().value("readers").toStringList().size(), 1);
+    }
+
     void structuredPreviewsRespectAuthorizedMetadata()
     {
         Storage storage;

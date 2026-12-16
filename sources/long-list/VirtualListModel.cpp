@@ -237,9 +237,9 @@ void VirtualListModel::setViewport(qreal offset, qreal height, qreal width)
         return;
     const int nextHeight = qMax(0, qRound(height));
     const int nextWidth = qMax(0, qRound(width));
-    const auto anchor = _geometry.captureAnchor(_offset, atTail());
     const bool resized = nextHeight != _height || nextWidth != _width;
     if (resized) {
+        const auto anchor = _geometry.captureAnchor(_offset, atTail());
         if (nextWidth != _width) {
             _residentMeasurements.clear();
             _pendingMeasurements.clear();

@@ -884,10 +884,14 @@ void MainWindow::setupChannelTabs()
 	ui->gridLayout_2->setRowStretch(1, 0);
 	ui->gridLayout_2->setColumnStretch(0, 1);
 
-	connect(sidebarFilterEdit, &QLineEdit::textChanged,
-            ui->channelList, &ChannelTree::setConversationSearchTerm);
-	connect(sidebarFilterEdit, &QLineEdit::textChanged,
-	        this, &MainWindow::refreshSidebarViews);
+	auto* filterDelay = new QTimer(this);
+    filterDelay->setSingleShot(true);
+    filterDelay->setInterval(100);
+    connect(sidebarFilterEdit, &QLineEdit::textChanged, filterDelay, [filterDelay] { filterDelay->start(); });
+    connect(filterDelay, &QTimer::timeout, this, [this] {
+        ui->channelList->setConversationSearchTerm(sidebarFilterEdit->text());
+        refreshSidebarViews();
+    });
 	connect(unreadFilterButton, &QToolButton::toggled, this, [this] {
 		refreshUnreadFilterIcon();
 		refreshChannelUnreadFilter();
@@ -896,6 +900,7 @@ void MainWindow::setupChannelTabs()
     auto* ignoreFilteringOption = MLOptions::instance()->optionObject<bool>(
         UNREAD_MODE_IGNORE_WHILE_FILTERING,
         UNREAD_MODE_IGNORE_WHILE_FILTERING_DEFAULT);
+    connect(ui->channelList, &ChannelTree::categoryPresentationChanged, this, &MainWindow::refreshChannelUnreadFilter);
     connect(ignoreFilteringOption, &MLOptionObject::changed, this,
             [this](const QVariant&) { refreshChannelUnreadFilter(); });
 
@@ -1017,7 +1022,11 @@ void MainWindow::refreshChannelUnreadFilter()
             && (sidebar.isChannelUnread(*channel) || retained));
         const bool excluded = directMessages && textFilterActive
             && row->data(SidebarItem::ConversationSearchExcludedRole).toBool();
-        const bool visible = matchesText && matchesUnread && !excluded;
+        const auto* category = row->parentNode();
+        const bool collapsedGate = !textFilterActive && tree->categoryShowsUnread(category)
+            && category->data(SidebarItem::CategoryCollapsedRole).toBool();
+        const bool visible = matchesText && matchesUnread && !excluded
+            && (!collapsedGate || (channel && sidebar.isChannelUnread(*channel)));
         tree->setNodeHidden(row, !visible);
         return visible;
     };

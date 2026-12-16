@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include "Settings.h"
+#include "options/MLOptions.h"
 
 #include <QCursor>
 #include <QEvent>
@@ -96,15 +98,14 @@ public:
     }
 
     static void bind(QWidget* target, const QString& source, const QSize& size,
-                     Present present, Hit hit = {})
+                     Present present, Hit hit = {}, bool customStatus = false)
     {
         clear(target);
         if (source.isEmpty() || size.isEmpty())
             return;
         auto* binding = new HoverEmoji(target, source, size,
-                                       std::move(present), std::move(hit));
-        if (target->underMouse())
-            binding->synchronize(target->mapFromGlobal(QCursor::pos()));
+                                       std::move(present), std::move(hit), customStatus);
+        binding->synchronize(target->mapFromGlobal(QCursor::pos()));
     }
 
     static void setLabel(QLabel* label, const QPixmap& still, const QString& source)
@@ -116,18 +117,20 @@ public:
         }, [label, size = still.size()] {
             return QStyle::alignedRect(label->layoutDirection(), label->alignment(),
                                        size, label->contentsRect());
-        });
+        }, true);
     }
 
 private:
     HoverEmoji(QWidget* target, const QString& source, const QSize& size,
-               Present present, Hit hit)
+               Present present, Hit hit, bool customStatus)
         : QObject(target), target_(target), source_(source), size_(size),
-          present_(std::move(present)), hit_(std::move(hit))
+          present_(std::move(present)), hit_(std::move(hit)), customStatus_(customStatus)
     {
         setObjectName(QStringLiteral("_mlHoverEmoji"));
         target_->installEventFilter(this);
         target_->setMouseTracking(true);
+        connect(MLOptions::instance()->optionObject<int>(EMOJI_ANIMATION_MODE, EMOJI_ANIMATION_MODE_DEFAULT),
+            &MLOptionObject::changed, this, [this] { synchronize(target_->mapFromGlobal(QCursor::pos())); });
     }
 
     QRect hitRect() const { return hit_ ? hit_() : target_->contentsRect(); }
@@ -140,10 +143,17 @@ private:
             present_(QPixmap());
     }
 
+    bool shouldPlay(const QPoint& pos) const
+    {
+        if (!target_->isVisible())
+            return false;
+        const int mode = MLOptions::instance()->value<int>(EMOJI_ANIMATION_MODE, EMOJI_ANIMATION_MODE_DEFAULT);
+        return (mode >= (customStatus_ ? 2 : 1) && target_->visibleRegion().intersects(hitRect()))
+            || (target_->underMouse() && hitRect().contains(pos) && target_->visibleRegion().contains(pos));
+    }
     void synchronize(const QPoint& pos)
     {
-        if (!target_->isVisible() || !hitRect().contains(pos)
-            || !target_->visibleRegion().contains(pos)) {
+        if (!shouldPlay(pos)) {
             stop();
             return;
         }
@@ -151,8 +161,7 @@ private:
         playback_.start(source_, size_, this, [this] {
             // A scroll area may clip its children without hiding them.
             const auto pos = target_->mapFromGlobal(QCursor::pos());
-            if (!target_->isVisible() || !hitRect().contains(pos)
-                || !target_->visibleRegion().contains(pos)) {
+            if (!shouldPlay(pos)) {
                 stop();
                 return;
             }
@@ -167,11 +176,11 @@ private:
         if (watched != target_)
             return false;
         switch (event->type()) {
+        case QEvent::Show:
         case QEvent::Enter:
         case QEvent::Move:
         case QEvent::Resize:
-            if (target_->underMouse())
-                synchronize(target_->mapFromGlobal(QCursor::pos()));
+            synchronize(target_->mapFromGlobal(QCursor::pos()));
             break;
         case QEvent::MouseMove: {
             auto* mouse = static_cast<QMouseEvent*>(event);
@@ -183,6 +192,8 @@ private:
             break;
         }
         case QEvent::Leave:
+            if (MLOptions::instance()->value<int>(EMOJI_ANIMATION_MODE, EMOJI_ANIMATION_MODE_DEFAULT) < (customStatus_ ? 2 : 1)) stop();
+            break;
         case QEvent::Hide:
         case QEvent::WindowDeactivate:
             stop();
@@ -198,6 +209,7 @@ private:
     QSize size_;
     Present present_;
     Hit hit_;
+    bool customStatus_ = false;
     HoverEmojiPlayback playback_;
 };
 

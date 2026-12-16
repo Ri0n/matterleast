@@ -121,6 +121,12 @@ private slots:
         QVERIFY(shouldNotifyThreadReply(true, true));
         QVERIFY(shouldNotifyThreadReply(false, true));
         QVERIFY(!shouldNotifyThreadReply(false, false));
+        QVERIFY(!shouldNotifyThreadReply(false, true, false));
+        QVERIFY(shouldNotifyThreadReply(true, true, false));
+        QVERIFY(shouldNotifyRootPost(true, false, false, false, false, false));
+        QVERIFY(!shouldNotifyRootPost(false, true, false, false, true, false));
+        QVERIFY(shouldNotifyRootPost(false, false, true, false, true, false));
+        QVERIFY(shouldNotifyRootPost(false, false, false, false, false, true));
     }
 
     void onlySuppressExactVisibleFocusedDestination()

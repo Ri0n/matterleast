@@ -207,7 +207,7 @@ public:
         channelRoleEditor_->setEnabled(contextAction && !pending);
     }
 
-    void setRemovalPending(bool pending) { remove_->setEnabled(user_ && !pending); }
+    void setRemovalState(bool allowed, bool pending) { remove_->setVisible(allowed); remove_->setEnabled(user_ && allowed && !pending); }
 
 protected:
     void changeEvent(QEvent* event) override
@@ -415,7 +415,8 @@ void ViewChannelMembersListDialog::refreshMemberRoleRow(QWidget* widget)
     const auto state = directory.roleState(widget->property("memberUserId").toString());
     static_cast<ChannelMemberRow*>(widget)->setRole(roleLabel(state.kind),
         state.editable, state.admin, state.pending, state.contextAction);
-    static_cast<ChannelMemberRow*>(widget)->setRemovalPending(directory.removalPending(widget->property("memberUserId").toString()));
+    const auto id = widget->property("memberUserId").toString();
+    static_cast<ChannelMemberRow*>(widget)->setRemovalState(directory.canRemoveMember(id), directory.removalPending(id));
 }
 
 void ViewChannelMembersListDialog::refreshMemberRoleRows(const QString& userId)

@@ -49,6 +49,7 @@ public:
     Q_INVOKABLE bool saveDefault();
     Q_INVOKABLE bool saveAs(const QUrl& destination);
     Q_INVOKABLE bool openExternal();
+    Q_INVOKABLE QVariantMap textPreview(const QString& mime) const;
 signals:
     void serviceChanged();
     void fileChanged();

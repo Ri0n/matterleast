@@ -27,6 +27,7 @@ Flickable {
     clip: true
     contentWidth: width
     contentHeight: Math.max(height, listModel.extent)
+    synchronousDrag: true
     boundsBehavior: Flickable.StopAtBounds
     flickableDirection: Flickable.VerticalFlick
     function syncViewport() {
@@ -43,9 +44,14 @@ Flickable {
             userScrollStarted()
         }
     }
-    onMovementEnded: viewportActivity()
+    onMovementEnded: { viewportSync.stop(); syncViewport() }
     onVisibleChanged: viewportActivity()
-    onContentYChanged: syncViewport()
+    Timer {
+        id: viewportSync
+        interval: 16
+        onTriggered: viewport.syncViewport()
+    }
+    onContentYChanged: if (!viewportSync.running) viewportSync.start()
     onHeightChanged: syncViewport()
     onWidthChanged: syncViewport()
     Component.onCompleted: {
