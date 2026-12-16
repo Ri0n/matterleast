@@ -25,14 +25,14 @@ New IDs are generated independently of the display name. Light/dark
 classification is explicit and determines the light/dark mappings.
 
 Desktop exposes three radio buttons (Light, Dark, Auto) and two always-visible
-palette override rows. Each checkbox is derived from its mapping: unchecked
-means an empty scheme ID, checked means the selected palette ID. The combo
-box is disabled when unchecked and the last selection is retained only in the
-open settings session. No separate checkbox options are persisted. Auto follows
-the OS; a forced mode selects its corresponding palette regardless of the OS.
-An empty override in a
-forced mode uses Qt's native hint where supported; older Qt falls back to
-the matching built-in palette when the requested mode differs from the OS.
+palette mapping selectors. An empty mapping is displayed as Native in Auto
+and Built-in (automatic) in a forced mode. Auto follows the OS and can use its
+unmodified native palette. Forced modes always use the matching custom or
+built-in palette, independently of Qt version and native platform support.
+The inactive mapping is disabled, not erased; returning to Auto restores
+both saved mappings. The app observes the OS color-scheme hint without
+overriding it. An invalid or missing forced mapping falls back to the matching
+built-in, including when a built-in override has been reclassified.
 A one-time migration from the old global palette preserves manual selection
 by moving it into the corresponding mapping and selecting its mode; the
 other mapping and Android's existing global selector remain unchanged.
@@ -55,7 +55,7 @@ import generates a fresh ID and cannot overwrite another scheme.
 The editor's Save stages the catalog and both palette choice lists in
 the parent settings form. Other pending settings remain intact. Existing
 selector widgets refresh without rebuilding the form. Invalidated selections
-fall back to an empty (native) override. The normal preview/persistence path updates
+fall back to the empty automatic mapping. The normal preview/persistence path updates
 application palette, wallpaper and existing bubbles; Cancel in the parent
 restores the initial catalog, choices and selections. No restart required.
 Styled reaction chips observe their immediate parent's palette changes as
