@@ -33,10 +33,6 @@ on:
         required: false
         type: string
         default: ''
-      include_android_extra_ca:
-        description: Include the separate additional CA APK in stable releases
-        type: boolean
-        default: false
       include_ubuntu_2610:
         description: Include the additional non-LTS Ubuntu release package
         required: false
@@ -57,17 +53,12 @@ env:
 
 jobs:
   android:
-    name: Signed Android ARM64 APK (${{ matrix.extra_ca && 'extra CA' || 'standard' }})
-    strategy:
-      fail-fast: false
-      matrix:
-        extra_ca: ${{ fromJSON(inputs.include_android_extra_ca && '[false,true]' || '[false]') }}
+    name: Signed Android ARM64 APK
     uses: ./.github/workflows/android-debug.yml
     secrets: inherit
     with:
       version: ${{ inputs.version }}
       package_release: true
-      extra_ca: ${{ matrix.extra_ca }}
 
   debian:
     name: Ubuntu ${{ matrix.ubuntu-version }} — DEB — Qt ${{ matrix.qt-version || '6 (distribution)' }}
