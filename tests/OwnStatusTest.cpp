@@ -117,6 +117,70 @@ private slots:
         QCOMPARE(scheduler.subscriptionCount(), before);
     }
 
+    void autoplayStatusEmojiResubscribesWhenParentRowScrollsBack()
+    {
+        if (!QImageReader::supportedImageFormats().contains("gif"))
+            QSKIP("Qt GIF plugin unavailable");
+        auto* option = MLOptions::instance()->optionObject<int>(EMOJI_ANIMATION_MODE, EMOJI_ANIMATION_MODE_DEFAULT);
+        const auto old = option->value();
+        const auto restore = qScopeGuard([&] { option->setValue(old); });
+        option->setValue(2);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto source = directory.filePath(QStringLiteral("animated.gif"));
+        QVERIFY(AnimatedEmojiFixture::write(source));
+        QImageReader reader(source);
+        const auto still = QPixmap::fromImage(reader.read());
+        QVERIFY(!still.isNull());
+
+        // Just as in the long list, scrolling changes row geometry, not
+        // that of the child label. Both rows share the same source/size.
+        QWidget viewport;
+        viewport.resize(200, 100);
+        QWidget rowA(&viewport), rowB(&viewport);
+        rowA.setGeometry(0, 0, 200, 40);
+        rowB.setGeometry(0, 40, 200, 40);
+        QLabel first(&rowA), second(&rowB);
+        first.setGeometry(8, 8, 24, 24);
+        second.setGeometry(8, 8, 24, 24);
+        first.setAlignment(Qt::AlignCenter);
+        second.setAlignment(Qt::AlignCenter);
+        const auto initialGeometry = first.geometry();
+        auto& scheduler = ITEAnimationScheduler::instance();
+        const int before = scheduler.subscriptionCount();
+        const int sourcesBefore = scheduler.activeAnimationCount();
+        HoverEmoji::setLabel(&first, still, source);
+        HoverEmoji::setLabel(&second, still, source);
+        viewport.show();
+        // Keep the pointer away from both status icons: this is autoplay,
+        // not a synthetic hover restart.
+        QTest::mouseMove(&viewport, QPoint(150, 90));
+        QTRY_COMPARE(scheduler.subscriptionCount(), before + 2);
+        QCOMPARE(scheduler.activeAnimationCount(), sourcesBefore + 1);
+
+        rowA.move(0, -40);
+        rowB.move(0, 0);
+        QVERIFY(first.isVisible());
+        QVERIFY(first.visibleRegion().isEmpty());
+        QVERIFY(!second.visibleRegion().isEmpty());
+        QTRY_COMPARE(scheduler.subscriptionCount(), before + 1);
+        QCOMPARE(scheduler.activeAnimationCount(), sourcesBefore + 1);
+
+        rowA.move(0, 0);
+        rowB.move(0, 40);
+        QCOMPARE(first.geometry(), initialGeometry);
+        QVERIFY(!first.visibleRegion().isEmpty());
+        // No hover, direct move, or show event on the label is needed.
+        QTRY_COMPARE(scheduler.subscriptionCount(), before + 2);
+        QCOMPARE(scheduler.activeAnimationCount(), sourcesBefore + 1);
+        const auto frame = first.grab().toImage();
+        QTRY_VERIFY(first.grab().toImage() != frame);
+
+        viewport.hide();
+        QTRY_COMPARE(scheduler.subscriptionCount(), before);
+        QCOMPARE(scheduler.activeAnimationCount(), sourcesBefore);
+    }
+
     void emojiOnlyAndEmptyStatusContent()
     {
         QVERIFY(hasCustomStatusContent(QStringLiteral("coffee"), QString()));

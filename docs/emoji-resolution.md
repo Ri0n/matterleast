@@ -324,7 +324,10 @@ status (default), or autoplay including custom status. Quick uses the same
 preference with visibility/clipping checks. Desktop pointer hover can still
 animate in every mode. A hover subscription follows delivered pointer events,
 not global cursor polling, and is released on leave unless autoplay is enabled.
-Hiding or clipping a presentation releases its subscription. Status rasters
+Hiding or clipping a presentation releases its subscription. Moving an
+ancestor row can expose a clipped label without a show or move event on the
+label itself; the next exposed paint rechecks eligibility and restarts
+autoplay without an offscreen subscription or polling timer. Status rasters
 retain their registry-resolved local source separately from their first-frame
 pixmap. Static images never subscribe; the sidebar delegate uses the common
 scheduler for visible eligible status rows. The model never stores frames.

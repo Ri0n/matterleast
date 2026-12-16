@@ -156,9 +156,12 @@ private:
         if (!target_->isVisible())
             return false;
         const int mode = MLOptions::instance()->value<int>(EMOJI_ANIMATION_MODE, EMOJI_ANIMATION_MODE_DEFAULT);
+        const bool autoplay = mode >= (customStatus_ ? 2 : 1);
+        if (!autoplay && !hovered_)
+            return false;
         const auto visible = target_->visibleRegion();
         const auto hit = hitRect();
-        return (mode >= (customStatus_ ? 2 : 1) && visible.intersects(hit))
+        return (autoplay && visible.intersects(hit))
             || (hovered_ && hit.contains(hoverPosition_) && visible.contains(hoverPosition_));
     }
 
@@ -203,6 +206,14 @@ private:
         case QEvent::Resize:
             refreshPointerPosition();
             synchronize();
+            break;
+        case QEvent::Paint:
+            // A scroll can move a containing row without moving or showing
+            // the label itself. Once the frame callback has unsubscribed a
+            // clipped label, its next exposed paint is the restart trigger.
+            // Active frames already check clipping in their callback.
+            if (!playback_.active())
+                synchronize();
             break;
         case QEvent::MouseMove: {
             auto* mouse = static_cast<QMouseEvent*>(event);
