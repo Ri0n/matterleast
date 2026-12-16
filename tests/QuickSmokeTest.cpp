@@ -19,6 +19,7 @@
 #include <QFile>
 #include <QQuickWindow>
 #include <QTest>
+#include <QSignalSpy>
 #include "mobile/MobileVideoFrameSource.h"
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -2639,7 +2640,7 @@ ListModel {
             // its visibility input; exercise the actual QML focus binding.
             auto* composer = editor();
             auto* chatItem = qobject_cast<QQuickItem*>(chatPage);
-            auto* timelineViewport = chatPage->findChild<QQuickItem*>(QStringLiteral("mobileTimelineViewport"));
+            auto* timelineViewport = findVisual(chatItem, QStringLiteral("mobileTimelineViewport"));
             if (!timelineViewport || timelineViewport->property("maximumFlickVelocity").toReal() != 10000
                 || timelineViewport->property("flickDeceleration").toReal() != 1000) {
                 qWarning("Timeline smoke: unexpected touch scroll policy");
@@ -2747,6 +2748,94 @@ ListModel {
                 qWarning("Composer smoke: keyboard dismissal did not restore viewport");
                 app.exit(1);
                 return;
+            }
+            // A channel-to-thread round trip keeps the actual bounded
+            // presentation, not just a bookmark or a set of cached bodies.
+            {
+                auto* parentModel = qobject_cast<Mattermost::MobileTimelineModel*>(controller.channelTimeline());
+                auto* threadModel = qobject_cast<Mattermost::MobileTimelineModel*>(controller.threadTimeline());
+                const QPointer<Mattermost::AbstractPostSource> parentSource(parentModel ? parentModel->source() : nullptr);
+                if (!parentSource || !threadModel || threadModel->source()) {
+                    qWarning("Thread return smoke: missing parent model or unexpected retained thread");
+                    app.exit(1);
+                    return;
+                }
+                const auto addLiveRoot = [&](int n) {
+                    const auto id = QStringLiteral("retained-timeline-%1").arg(n);
+                    auto* post = queueChannel->addPost(QJsonObject{{"id", id}, {"channel_id", "smoke-one"},
+                        {"user_id", "smoke-user"}, {"message", QStringLiteral("A synthetic message.\n").repeated(7)},
+                        {"create_at", 3000 + n * 100}});
+                    if (post) emit queueChannel->onNewPost(*post);
+                    return post != nullptr;
+                };
+                for (int n = 0; n < 9; ++n) {
+                    if (!addLiveRoot(n)) {
+                        app.exit(1);
+                        return;
+                    }
+                }
+                if (!waitFor([&] { return parentModel->extent() > timelineViewport->height() + 200
+                        && parentModel->rowCount() >= 5; })
+                    || !timelineViewport->setProperty("contentY", parentModel->extent() - timelineViewport->height() - 120)
+                    || !waitFor([&] { return !parentModel->atTail() && parentModel->viewportOffset() > 0; })) {
+                    qWarning("Thread return smoke: could not establish a scrolled channel viewport");
+                    app.exit(1);
+                    return;
+                }
+                const QString retainedRoot = QStringLiteral("retained-timeline-7");
+                const std::function<QQuickItem*(QQuickItem*)> findRoot =
+                    [&](QQuickItem* item) -> QQuickItem* {
+                        if (!item) return nullptr;
+                        if (item->property("rowKey").toString() == retainedRoot) return item;
+                        for (auto* child : item->childItems())
+                            if (auto* found = findRoot(child)) return found;
+                        return nullptr;
+                    };
+                if (!waitFor([&] { return findRoot(timelineViewport) != nullptr; })) {
+                    qWarning("Thread return smoke: root delegate unavailable");
+                    app.exit(1);
+                    return;
+                }
+                // Allow queued height hints to commit before capturing the
+                // scroll anchor; no physical gesture is in progress.
+                QTest::qWait(80);
+                const QPointer<QQuickItem> originalViewport(timelineViewport);
+                const QPointer<QQuickItem> originalBubble(findRoot(timelineViewport));
+                const auto originalOffset = parentModel->viewportOffset();
+                QSignalSpy resets(parentModel, &QAbstractItemModel::modelReset);
+                controller.openThread(retainedRoot);
+                const QPointer<Mattermost::AbstractPostSource> threadSource(threadModel->source());
+                if (!threadSource || controller.timeline() != threadModel || !originalViewport
+                    || !originalBubble || originalViewport->isVisible()
+                    || originalViewport->property("observeReads").toBool()
+                    || parentModel->source() != parentSource.data()
+                    || resets.count() != 0
+                    || !waitFor([&] { return findVisual(chatItem, QStringLiteral("mobileTimelineViewport"))
+                        && findVisual(chatItem, QStringLiteral("mobileTimelineViewport")) != originalViewport.data(); })) {
+                    qWarning("Thread return smoke: parent was rebuilt or stayed active");
+                    app.exit(1);
+                    return;
+                }
+                // A channel update while the thread is visible is still
+                // applied to the retained source; it must not acknowledge it.
+                if (!addLiveRoot(9)
+                    || parentSource->indexOfPost(QStringLiteral("retained-timeline-9")) < 0) {
+                    qWarning("Thread return smoke: retained channel missed a live root");
+                    app.exit(1);
+                    return;
+                }
+                controller.back();
+                if (!waitFor([&] { return controller.rootId().isEmpty() && originalViewport
+                        && originalViewport->isVisible() && originalBubble
+                        && findRoot(originalViewport) == originalBubble.data()
+                        && qAbs(parentModel->viewportOffset() - originalOffset) <= 2; })
+                    || controller.timeline() != parentModel || parentModel->source() != parentSource.data()
+                    || resets.count() != 0 || threadSource || threadModel->rowCount() != 0
+                    || loader->property("item").value<QObject*>() != chatPage || editor() != composer) {
+                    qWarning("Thread return smoke: viewport, delegate, offset or composer was not preserved");
+                    app.exit(1);
+                    return;
+                }
             }
             const auto firstContext = controller.composerDraft().value("context").toString();
             if (controller.personalConversation()) {
