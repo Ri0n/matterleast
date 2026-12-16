@@ -247,6 +247,7 @@ void MobileTimelineModel::beginViewportRestore(const NavigationTabsModel::Viewpo
         cancelSeek();
         _lockedAnchor.reset();
         _restoreAnchor = anchor;
+        emit edgeChanged();
     }
 }
 
@@ -262,6 +263,8 @@ void MobileTimelineModel::cancelViewportRestore()
     if (_restoreAnchor) {
         _restoreAnchor.reset();
         emit edgeChanged();
+        // A cancelled unresolved bookmark may have deferred the first range.
+        scheduleRefresh();
     }
 }
 
@@ -781,6 +784,13 @@ void MobileTimelineModel::refresh()
     }
     if (_geometry.size() != _source->itemCount()) {
         remapGeometry();
+        return;
+    }
+    if (_restoreAnchor && _source->indexOfPost(_restoreAnchor->postId) < 0) {
+        // A cold bookmark is being resolved by the controller. The default
+        // offset is still the tail, not the requested history. Do not create
+        // delegates or dispatch viewport demand against that unrelated range.
+        // rangeAvailable resumes placement; explicit navigation cancels it.
         return;
     }
     QElapsedTimer elapsed;
