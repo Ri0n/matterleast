@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Split debug symbols from a finished Debian package into a matching
-# matterleast-dbgsym package. Requires binutils, dpkg-deb and file.
+# package-specific dbgsym package. Requires binutils, dpkg-deb and file.
 set -euo pipefail
 
 if [[ $# != 2 ]]; then
@@ -19,7 +19,10 @@ dpkg-deb --raw-extract "$runtime_deb" "$runtime"
 version=$(dpkg-deb -f "$runtime_deb" Version)
 arch=$(dpkg-deb -f "$runtime_deb" Architecture)
 package=$(dpkg-deb -f "$runtime_deb" Package)
-test "$package" = matterleast
+case "$package" in
+  matterleast|matterleast-calls-gstreamer) ;;
+  *) echo "Unsupported package: $package" >&2; exit 1 ;;
+esac
 
 count=0
 while IFS= read -r -d '' binary; do
@@ -29,17 +32,25 @@ while IFS= read -r -d '' binary; do
   # Limit symbol extraction to MatterLeast's own executable and its plugins;
   # dependencies from the distribution have separate distro debug packages.
   relative=${binary#"$runtime"}
-  case "$relative" in
-    /usr/bin/matterleast|/usr/bin/plugins/*.so|/usr/lib/matterleast/plugins/*.so) ;;
+  case "$package:$relative" in
+    matterleast:/usr/bin/matterleast|matterleast:/usr/bin/plugins/*.so|matterleast:/usr/lib/matterleast/plugins/*.so|matterleast:/usr/lib/*/matterleast/plugins/*.so) ;;
+    matterleast-calls-gstreamer:/usr/lib/*/matterleast/plugins/calls-gstreamer.so) ;;
     *) continue ;;
   esac
 
   target="$debug/usr/lib/debug$relative.debug"
   mkdir -p "$(dirname "$target")"
+  readelf -SW "$binary" | grep -E '[[:space:]]\.debug_info[[:space:]]' >/dev/null
   objcopy --only-keep-debug "$binary" "$target"
   strip --strip-debug "$binary"
   objcopy --add-gnu-debuglink="$target" "$binary"
   test -s "$target"
+  readelf -SW "$target" | grep -E '[[:space:]]\.debug_info[[:space:]]' >/dev/null
+  readelf -SW "$binary" | grep -E '[[:space:]]\.gnu_debuglink[[:space:]]' >/dev/null
+  if readelf -SW "$binary" | grep -E '[[:space:]]\.debug_info[[:space:]]' >/dev/null; then
+    echo "Debug information remains in $relative" >&2
+    exit 1
+  fi
   count=$((count + 1))
 done < <(find "$runtime" -type f -print0)
 
@@ -49,15 +60,15 @@ if (( count < 1 )); then
 fi
 
 cat >"$debug/DEBIAN/control" <<EOF
-Package: matterleast-dbgsym
+Package: ${package}-dbgsym
 Version: $version
 Architecture: $arch
 Maintainer: Sergei Ilinykh <rion4ik@gmail.com>
 Section: debug
 Priority: optional
-Depends: matterleast (= $version)
-Description: Debug symbols for MatterLeast
- Separate debug information for MatterLeast's native executables and plugins.
+Depends: $package (= $version)
+Description: Debug symbols for $package
+ Separate debug information for the matching MatterLeast package.
 EOF
 
 # We modified the executable bytes after CPack generated its checksums.
