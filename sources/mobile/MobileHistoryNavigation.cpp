@@ -196,7 +196,7 @@ bool MobileController::presentHistoryLocation(const Location& location)
             if (location.viewportAnchor)
                 restoreViewportBookmark(*location.viewportAnchor);
             else
-                _timeline.jumpToEnd();
+                activeTimeline().jumpToEnd();
         }
         return channelId() == location.channelId && _rootId == location.rootId;
     }
