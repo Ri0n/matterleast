@@ -64,7 +64,40 @@
     </spacer>
    </item>
    <item>
-    <layout class="QGridLayout" name="gridLayout">
+    <layout class="QFormLayout" name="credentialForm">
+     <property name="fieldGrowthPolicy">
+      <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
+     </property>
+     <property name="rowWrapPolicy">
+      <enum>QFormLayout::WrapLongRows</enum>
+     </property>
+     <property name="labelAlignment">
+      <set>Qt::AlignLeft|Qt::AlignVCenter</set>
+     </property>
+     <item row="1" column="0">
+      <widget class="QLabel" name="serverDisplayNameLabel">
+       <property name="text">
+        <string>Display name</string>
+       </property>
+       <property name="buddy">
+        <cstring>serverDisplayName</cstring>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="1">
+      <widget class="QLineEdit" name="serverDisplayName">
+       <property name="placeholderText">
+        <string>Optional server name</string>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="0" colspan="2">
+      <widget class="QCheckBox" name="personalAccessTokenCheck">
+       <property name="text">
+        <string>Use personal access token</string>
+       </property>
+      </widget>
+     </item>
      <item row="3" column="1">
       <widget class="QLineEdit" name="username_lineEdit">
        <property name="maxLength">
@@ -140,6 +173,23 @@
        </property>
       </widget>
      </item>
+     <item row="5" column="0">
+      <widget class="QLabel" name="serverUserIdLabel">
+       <property name="text">
+        <string>Server user ID</string>
+       </property>
+       <property name="buddy">
+        <cstring>serverUserIdInfo</cstring>
+       </property>
+      </widget>
+     </item>
+     <item row="5" column="1">
+      <widget class="QLineEdit" name="serverUserIdInfo">
+       <property name="readOnly">
+        <bool>true</bool>
+       </property>
+      </widget>
+     </item>
     </layout>
    </item>
    <item>
@@ -207,8 +257,12 @@
  </widget>
  <tabstops>
   <tabstop>domain_lineEdit</tabstop>
+  <tabstop>serverDisplayName</tabstop>
+  <tabstop>personalAccessTokenCheck</tabstop>
   <tabstop>username_lineEdit</tabstop>
   <tabstop>password_lineEdit</tabstop>
+  <tabstop>serverUserIdInfo</tabstop>
+  <tabstop>cancel_pushButton</tabstop>
   <tabstop>login_pushButton</tabstop>
  </tabstops>
  <resources>

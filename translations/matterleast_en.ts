@@ -2305,6 +2305,26 @@
         <source>Sign in</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <location filename="../sources/login/LoginDialog.ui"/>
+        <source>Display name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/login/LoginDialog.ui"/>
+        <source>Optional server name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/login/LoginDialog.ui"/>
+        <source>Use personal access token</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/login/LoginDialog.ui"/>
+        <source>Server user ID</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>Main</name>
@@ -4671,21 +4691,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/login/LoginDialog.cpp" line="64"/>
-        <source>Display name</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sources/login/LoginDialog.cpp" line="67"/>
-        <source>Optional server name</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sources/login/LoginDialog.cpp" line="77"/>
-        <source>Use personal access token</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../sources/login/LoginDialog.cpp" line="89"/>
         <source>Token</source>
         <translation type="unfinished"></translation>
@@ -4710,11 +4715,6 @@
         <location filename="../sources/login/LoginDialog.cpp" line="110"/>
         <location filename="../sources/login/LoginDialog.cpp" line="247"/>
         <source>Save</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sources/login/LoginDialog.cpp" line="112"/>
-        <source>Server user ID: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -4760,6 +4760,26 @@
     <message>
         <location filename="../sources/login/LoginDialog.cpp" line="247"/>
         <source>Sign in</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/login/LoginDialog.cpp"/>
+        <source>Leave empty to keep saved credentials.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/login/LoginDialog.cpp"/>
+        <source>This account is no longer available.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/login/LoginDialog.cpp"/>
+        <source>A connection attempt is already in progress. Please wait or disconnect first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/login/LoginDialog.cpp"/>
+        <source>Enter your password or access token to verify the changed login settings.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -11291,6 +11311,29 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="356"/>
         <source>Save</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>LoginHintProbe</name>
+    <message>
+        <location filename="../sources/backend/LoginHintProbe.h"/>
+        <source>Username or email</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/LoginHintProbe.h"/>
+        <source>LDAP login</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/LoginHintProbe.h"/>
+        <source>Email</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/LoginHintProbe.h"/>
+        <source>Username</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

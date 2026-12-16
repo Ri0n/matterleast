@@ -1,5 +1,6 @@
 #include <QtTest>
 
+#include <QApplication>
 #include <QJsonDocument>
 #include <QCheckBox>
 #include <QJsonObject>
@@ -276,15 +277,16 @@ private slots:
         QVERIFY(server.listen(QHostAddress::LocalHost));
         const QString endpoint = QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort());
         WorkspaceLayout layout;
+        const QString userId = QStringLiteral("abcdefghijklmnopqrstuvwxyz");
         const QString id = layout.upsertAuthenticatedAccount(endpoint,
-            QStringLiteral("user-id"), QStringLiteral("alice@example.org"), QStringLiteral("Work"));
+            userId, QStringLiteral("alice@example.org"), QStringLiteral("Work"));
         QVERIFY(manager.load(layout.toJson()));
         auto* account = manager.beginAccountEdit(id);
         QVERIFY(account);
         QSignalSpy changes(account, &Account::stateChanged);
         LoginDialog editor(nullptr, endpoint, QStringLiteral("alice@example.org"), account);
         editor.setAttribute(Qt::WA_DeleteOnClose, false);
-        editor.configureExistingAccount(QStringLiteral("Work"), QStringLiteral("user-id"));
+        editor.configureExistingAccount(QStringLiteral("Work"), userId);
         editor.show();
         QCoreApplication::processEvents();
         auto* domain = editor.findChild<QLineEdit*>(QStringLiteral("domain_lineEdit"));
@@ -313,6 +315,27 @@ private slots:
         auto* save = editor.findChild<QPushButton*>(QStringLiteral("login_pushButton"));
         QVERIFY(alias && alias->isVisible() && alias->isEnabled());
         QVERIFY(save);
+        auto* idEdit = editor.findChild<QLineEdit*>(QStringLiteral("serverUserIdInfo"));
+        QVERIFY(idEdit && idEdit->isVisible() && idEdit->isReadOnly());
+        QCOMPARE(idEdit->text(), userId);
+        QVERIFY(idEdit->height() >= idEdit->sizeHint().height());
+        QVERIFY(idEdit->width() >= idEdit->fontMetrics().horizontalAdvance(userId) + 14);
+        QVERIFY(editor.rect().contains(idEdit->geometry()));
+        // Send real window mouse events, then type through the focused
+        // field. Merely checking readOnly/enabled misses overlapping widgets
+        // and focus failures on the actual form.
+        for (auto* edit : {domain, alias, user, password}) {
+            const QString original = edit->text();
+            const auto point = edit->mapTo(&editor, edit->rect().center());
+            QCOMPARE(editor.childAt(point), static_cast<QWidget*>(edit));
+            QVERIFY(edit->height() >= edit->minimumSizeHint().height());
+            QTest::mouseClick(editor.windowHandle(), Qt::LeftButton, Qt::NoModifier, point);
+            QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(edit));
+            edit->selectAll();
+            QTest::keyClicks(edit, "edited");
+            QCOMPARE(edit->text(), QStringLiteral("edited"));
+            edit->setText(original);
+        }
         QSignalSpy accepted(&editor, &QDialog::accepted);
         // The identifier can be changed, but only verified credentials may
         // change the saved login. An alias-only save needs no credentials.

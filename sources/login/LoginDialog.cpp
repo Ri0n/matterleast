@@ -17,9 +17,8 @@
  * along with Mattermost-QT. if not, see https://www.gnu.org/licenses/.
  */
 
-#include <iostream>
 #include <QCheckBox>
-#include <QGridLayout>
+#include <QLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -77,33 +76,23 @@ LoginDialog::LoginDialog(QWidget* parent, const QString& server,
     });
     connect(ui->domain_lineEdit, &QLineEdit::editingFinished, this, probe);
     probe();
-    // Add and Edit share the same credential form. The optional friendly
-    // alias does not affect the server/user authentication identity.
-    auto* aliasLabel = new QLabel(tr("Display name"), this);
-    _displayName = new QLineEdit(this);
-    _displayName->setObjectName(QStringLiteral("serverDisplayName"));
-    _displayName->setPlaceholderText(tr("Optional server name"));
-    ui->gridLayout->addWidget(aliasLabel, 1, 0);
-    ui->gridLayout->addWidget(_displayName, 1, 1);
-    _serverUserInfo = new QLabel(this);
-    _serverUserInfo->setObjectName(QStringLiteral("serverUserIdInfo"));
-    _serverUserInfo->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    _serverUserInfo->setWordWrap(true);
-    _serverUserInfo->hide();
-    ui->gridLayout->addWidget(_serverUserInfo, 5, 0, 1, 2);
-
-    _tokenMode = new QCheckBox(tr("Use personal access token"), this);
-    _tokenMode->setObjectName(QStringLiteral("personalAccessTokenCheck"));
-    ui->gridLayout->addWidget(_tokenMode, 2, 1);
-    // Runtime-created fields otherwise follow the dialog buttons.
-    setTabOrder(ui->domain_lineEdit, _displayName);
-    setTabOrder(_displayName, _tokenMode);
-    setTabOrder(_tokenMode, ui->username_lineEdit);
-    setTabOrder(ui->username_lineEdit, ui->password_lineEdit);
-    setTabOrder(ui->password_lineEdit, ui->cancel_pushButton);
-    setTabOrder(ui->cancel_pushButton, ui->login_pushButton);
+    ui->serverUserIdLabel->hide();
+    ui->serverUserIdInfo->hide();
+    // A palette-aware frame keeps every editor identifiable even in styles
+    // that draw the native line-edit panel only while focused.
+    for (auto* edit : {ui->domain_lineEdit, ui->serverDisplayName,
+                       ui->username_lineEdit, ui->password_lineEdit,
+                       ui->serverUserIdInfo}) {
+        edit->setFocusPolicy(Qt::StrongFocus);
+        edit->setFrame(true);
+        edit->setStyleSheet(QStringLiteral(
+            "QLineEdit { background: palette(base); color: palette(text);"
+            " border: 1px solid palette(mid); border-radius: 4px; padding: 4px 6px; }"
+            " QLineEdit:focus { border-color: palette(highlight); }"
+            " QLineEdit:read-only { background: palette(window); }"));
+    }
     ui->domain_lineEdit->setFocus();
-    connect(_tokenMode, &QCheckBox::toggled, this, [this](bool enabled) {
+    connect(ui->personalAccessTokenCheck, &QCheckBox::toggled, this, [this](bool enabled) {
         ui->password_label->setText(enabled ? tr("Token") : tr("Password"));
         ui->password_lineEdit->clear();
         updateCredentialFields();
@@ -117,16 +106,29 @@ void LoginDialog::configureExistingAccount(const QString& name,
                                            const QString& userId)
 {
     _editingExisting = true;
-    _displayName->setText(name);
+    ui->serverDisplayName->setText(name);
     _originalServer = ui->domain_lineEdit->text().trimmed();
     _originalLogin = ui->username_lineEdit->text().trimmed();
-    ui->titleLabel->setText(tr("Edit server"));
+    const auto title = tr("Edit server");
+    ui->titleLabel->setText(title);
+    setWindowTitle(title);
     ui->login_pushButton->setText(tr("Save"));
     if (!userId.isEmpty()) {
-        _serverUserInfo->setText(tr("Server user ID: %1").arg(userId));
-        _serverUserInfo->show();
+        ui->serverUserIdInfo->setText(userId);
+        ui->serverUserIdInfo->setCursorPosition(0);
+        // Mattermost IDs normally contain 26 characters. Fit them without
+        // forcing an arbitrarily wide dialog for an unexpected long value.
+        const auto metrics = ui->serverUserIdInfo->fontMetrics();
+        ui->serverUserIdInfo->setMinimumWidth(
+            qMin(metrics.horizontalAdvance(userId), metrics.horizontalAdvance(QString(32, QLatin1Char('M')))) + 20);
+        ui->serverUserIdLabel->show();
+        ui->serverUserIdInfo->show();
     }
     updateCredentialFields();
+    // Fit all visible rows, including the newly revealed ID, at the current
+    // font/style rather than relying on the add-server form's initial size.
+    layout()->activate();
+    resize(size().expandedTo(sizeHint()));
 }
 
 void LoginDialog::updateCredentialFields()
@@ -138,18 +140,21 @@ void LoginDialog::updateCredentialFields()
     const bool connected = _editingExisting && _account && _account->backend();
     ui->domain_lineEdit->setReadOnly(connected);
     ui->username_lineEdit->setReadOnly(connected);
+    ui->serverDisplayName->setEnabled(true);
+    ui->serverDisplayName->setReadOnly(false);
+    ui->password_lineEdit->setReadOnly(false);
     ui->password_lineEdit->setEnabled(!connected);
-    _tokenMode->setEnabled(!connected);
+    ui->personalAccessTokenCheck->setEnabled(!connected);
     ui->password_lineEdit->setPlaceholderText(connected
         ? tr("Disconnect to change server URL or credentials")
-        : _tokenMode->isChecked() ? tr("Personal access token") : tr("Password"));
+        : ui->personalAccessTokenCheck->isChecked() ? tr("Personal access token") : tr("Password"));
     ui->password_lineEdit->setToolTip(_editingExisting && !connected
         ? tr("Leave empty to keep saved credentials.") : QString());
 }
 
 QString LoginDialog::displayName() const
 {
-    return _displayName ? _displayName->text().trimmed() : QString();
+    return ui->serverDisplayName->text().trimmed();
 }
 
 LoginDialog::~LoginDialog()
@@ -199,7 +204,7 @@ void LoginDialog::on_login_pushButton_clicked()
         setError(tr("Enter your password or access token to verify the changed login settings."));
         return;
     }
-    if (_tokenMode->isChecked())
+    if (ui->personalAccessTokenCheck->isChecked())
         credentials.token = ui->password_lineEdit->text();
     else
         credentials.password = ui->password_lineEdit->text();
@@ -249,10 +254,11 @@ void LoginDialog::on_login_pushButton_clicked()
 void LoginDialog::showLoginProgress()
 {
     ui->domain_lineEdit->setEnabled(false);
+    ui->serverDisplayName->setEnabled(false);
     ui->username_lineEdit->setEnabled(false);
     ui->password_lineEdit->setEnabled(false);
     ui->login_pushButton->setEnabled(false);
-    _tokenMode->setEnabled(false);
+    ui->personalAccessTokenCheck->setEnabled(false);
     ui->error_label->clear();
     ui->error_label->setToolTip({});
     ui->loginInProgressLabel->show();
@@ -278,10 +284,11 @@ void LoginDialog::onHttpError(uint32_t errorNumber,
 void LoginDialog::setError (const QString& errorStr)
 {
     ui->domain_lineEdit->setEnabled(true);
+    ui->serverDisplayName->setEnabled(true);
     ui->username_lineEdit->setEnabled(true);
     ui->password_lineEdit->setEnabled(true);
     ui->login_pushButton->setEnabled(true);
-    _tokenMode->setEnabled(true);
+    ui->personalAccessTokenCheck->setEnabled(true);
     updateCredentialFields();
     ui->login_pushButton->setText(_editingExisting ? tr("Save") : tr("Sign in"));
 

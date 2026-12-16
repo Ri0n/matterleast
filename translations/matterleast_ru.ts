@@ -2370,6 +2370,26 @@
         <source>Sign in</source>
         <translation>Войти</translation>
     </message>
+    <message>
+        <location filename="../sources/login/LoginDialog.ui"/>
+        <source>Display name</source>
+        <translation>Отображаемое имя</translation>
+    </message>
+    <message>
+        <location filename="../sources/login/LoginDialog.ui"/>
+        <source>Optional server name</source>
+        <translation>Необязательное название сервера</translation>
+    </message>
+    <message>
+        <location filename="../sources/login/LoginDialog.ui"/>
+        <source>Use personal access token</source>
+        <translation>Использовать персональный токен доступа</translation>
+    </message>
+    <message>
+        <location filename="../sources/login/LoginDialog.ui"/>
+        <source>Server user ID</source>
+        <translation>ID пользователя на сервере</translation>
+    </message>
 </context>
 <context>
     <name>Main</name>
@@ -4750,21 +4770,6 @@
         <translation>Вход отменён.</translation>
     </message>
     <message>
-        <location filename="../sources/login/LoginDialog.cpp" line="64"/>
-        <source>Display name</source>
-        <translation>Отображаемое имя</translation>
-    </message>
-    <message>
-        <location filename="../sources/login/LoginDialog.cpp" line="67"/>
-        <source>Optional server name</source>
-        <translation>Необязательное название сервера</translation>
-    </message>
-    <message>
-        <location filename="../sources/login/LoginDialog.cpp" line="77"/>
-        <source>Use personal access token</source>
-        <translation>Использовать персональный токен доступа</translation>
-    </message>
-    <message>
         <location filename="../sources/login/LoginDialog.cpp" line="89"/>
         <source>Token</source>
         <translation>Токен</translation>
@@ -4790,11 +4795,6 @@
         <location filename="../sources/login/LoginDialog.cpp" line="247"/>
         <source>Save</source>
         <translation>Сохранить</translation>
-    </message>
-    <message>
-        <location filename="../sources/login/LoginDialog.cpp" line="112"/>
-        <source>Server user ID: %1</source>
-        <translation>Идентификатор пользователя на сервере: %1</translation>
     </message>
     <message>
         <location filename="../sources/login/LoginDialog.cpp" line="121"/>
@@ -4840,6 +4840,26 @@
         <location filename="../sources/login/LoginDialog.cpp" line="247"/>
         <source>Sign in</source>
         <translation>Войти</translation>
+    </message>
+    <message>
+        <location filename="../sources/login/LoginDialog.cpp"/>
+        <source>Leave empty to keep saved credentials.</source>
+        <translation>Оставьте поле пустым, чтобы сохранить текущие учётные данные.</translation>
+    </message>
+    <message>
+        <location filename="../sources/login/LoginDialog.cpp"/>
+        <source>This account is no longer available.</source>
+        <translation>Эта учётная запись больше недоступна.</translation>
+    </message>
+    <message>
+        <location filename="../sources/login/LoginDialog.cpp"/>
+        <source>A connection attempt is already in progress. Please wait or disconnect first.</source>
+        <translation>Уже выполняется подключение. Дождитесь его завершения или отключитесь.</translation>
+    </message>
+    <message>
+        <location filename="../sources/login/LoginDialog.cpp"/>
+        <source>Enter your password or access token to verify the changed login settings.</source>
+        <translation>Введите пароль или токен для проверки изменённых параметров входа.</translation>
     </message>
 </context>
 <context>
@@ -11406,6 +11426,29 @@ Failed to change plugin state.</source>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="356"/>
         <source>Save</source>
         <translation>Сохранить</translation>
+    </message>
+</context>
+<context>
+    <name>LoginHintProbe</name>
+    <message>
+        <location filename="../sources/backend/LoginHintProbe.h"/>
+        <source>Username or email</source>
+        <translation>Имя пользователя или почта</translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/LoginHintProbe.h"/>
+        <source>LDAP login</source>
+        <translation>Логин LDAP</translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/LoginHintProbe.h"/>
+        <source>Email</source>
+        <translation>Электронная почта</translation>
+    </message>
+    <message>
+        <location filename="../sources/backend/LoginHintProbe.h"/>
+        <source>Username</source>
+        <translation>Имя пользователя</translation>
     </message>
 </context>
 </TS>

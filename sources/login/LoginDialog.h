@@ -22,9 +22,6 @@
 #include <QDialog>
 #include <QPointer>
 
-class QCheckBox;
-class QLineEdit;
-class QLabel;
 #include "backend/types/BackendLoginData.h"
 
 namespace Ui {
@@ -62,9 +59,6 @@ private:
     QPointer<Account> _account;
     BackendLoginData _submittedCredentials;
 	Ui::LoginDialog*	ui;
-    QCheckBox* _tokenMode = nullptr;
-    QLineEdit* _displayName = nullptr;
-    QLabel* _serverUserInfo = nullptr;
     QString _originalServer;
     QString _originalLogin;
     bool _editingExisting = false;
