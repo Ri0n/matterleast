@@ -138,7 +138,13 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ```
 
-For deployments using private certificate authorities, embed additional public
+All builds include the Russian Trusted CA bundle by default. This extends
+Matterleast's application-wide Qt TLS trust (not the operating system trust
+store); the added CAs can authenticate any hostname for which they issue a
+valid certificate. To build without this additional trust, configure with
+`-DMATTERLEAST_BUNDLE_RU_CA=OFF`.
+
+For deployments using other private certificate authorities, embed additional public
 CA certificates (PEM or DER) at build time:
 
 ```bash
