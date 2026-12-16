@@ -2,6 +2,9 @@
 
 #include <QJsonObject>
 #include <QDesktopServices>
+#include <QDialog>
+#include <QPlainTextEdit>
+#include <QScopeGuard>
 #include <QUrl>
 #include <QPushButton>
 #include <QFile>
@@ -68,15 +71,27 @@ private slots:
         openedUrl = url;
     }
 
+    void savedAttachmentsOpenWithoutAnotherDownload_data()
+    {
+        QTest::addColumn<QString>("suffix");
+        QTest::addColumn<QByteArray>("payload");
+        QTest::addColumn<bool>("preview");
+        QTest::newRow("plain-text") << QStringLiteral("txt") << QByteArray("batch saved attachment") << true;
+        QTest::newRow("binary") << QStringLiteral("bin") << QByteArray("binary\0data", 11) << false;
+        QTest::newRow("binary-with-text-extension") << QStringLiteral("txt") << QByteArray("binary\0data", 11) << false;
+    }
+
     void savedAttachmentsOpenWithoutAnotherDownload()
     {
+        QFETCH(QString, suffix);
+        QFETCH(QByteArray, payload);
+        QFETCH(bool, preview);
         AccountManager accountManager;
         Account& account = AccountTestSession::createAccount(accountManager, QStringLiteral("attachment-widget-test"));
         auto session = AccountTestSession::create(account);
         QTemporaryDir folder;
         QVERIFY(folder.isValid());
-        const QByteArray payload("batch saved attachment");
-        const QString saved = folder.filePath(QStringLiteral("custom-name.txt"));
+        const QString saved = folder.filePath(QStringLiteral("custom-name.") + suffix);
         QFile output(saved);
         QVERIFY(output.open(QIODevice::WriteOnly));
         QCOMPARE(output.write(payload), payload.size());
@@ -85,8 +100,9 @@ private slots:
         const QString fileId = QStringLiteral("batch-file-id");
         QJsonObject json {
             {QStringLiteral("id"), fileId},
-            {QStringLiteral("name"), QStringLiteral("original-name.txt")},
-            {QStringLiteral("mime_type"), QStringLiteral("text/plain")},
+            {QStringLiteral("name"), QStringLiteral("original-name.") + suffix},
+            {QStringLiteral("mime_type"), suffix == QLatin1String("txt")
+                ? QStringLiteral("text/plain") : QStringLiteral("application/octet-stream")},
             {QStringLiteral("size"), payload.size()}
         };
         const BackendFile file(json);
@@ -102,7 +118,19 @@ private slots:
         session.reset();
         QVERIFY(!service.online());
 
+        openedUrl.clear();
         QDesktopServices::setUrlHandler("file", this, "captureLocalOpen");
+        const auto unregister = qScopeGuard([] { QDesktopServices::unsetUrlHandler("file"); });
+        const auto findViewer = []() -> QDialog* {
+            for (auto* window : QApplication::topLevelWidgets()) {
+                if (window->isVisible() && window->objectName() == QStringLiteral("plainTextAttachmentViewer"))
+                    return qobject_cast<QDialog*>(window);
+            }
+            return nullptr;
+        };
+        const auto closeViewer = qScopeGuard([&] {
+            if (auto* viewer = findViewer()) viewer->close();
+        });
         const auto openButton = [](QWidget& widget) -> QAbstractButton* {
             for (auto* button : widget.findChildren<QAbstractButton*>()) {
                 if (button->toolTip() == QStringLiteral("Open file"))
@@ -114,12 +142,25 @@ private slots:
         auto* regularOpen = openButton(regular);
         QVERIFY(compactOpen);
         QVERIFY(regularOpen);
-        compactOpen->click();
-        QCOMPARE(openedUrl, QUrl::fromLocalFile(QFileInfo(saved).absoluteFilePath()));
-        openedUrl.clear();
-        regularOpen->click();
-        QCOMPARE(openedUrl, QUrl::fromLocalFile(QFileInfo(saved).absoluteFilePath()));
-        QDesktopServices::unsetUrlHandler("file");
+        for (auto* button : {compactOpen, regularOpen}) {
+            openedUrl.clear();
+            button->click();
+            if (preview) {
+                QTRY_VERIFY(findViewer());
+                auto* viewer = findViewer();
+                const auto* edit = viewer->findChild<QPlainTextEdit*>(QStringLiteral("messageCodeBlock"));
+                QVERIFY(edit);
+                QVERIFY(edit->isReadOnly());
+                QCOMPARE(edit->toPlainText(), QString::fromUtf8(payload));
+                QCOMPARE(viewer->windowTitle(), QFileInfo(saved).fileName());
+                QVERIFY(openedUrl.isEmpty());
+                viewer->close();
+                QTRY_VERIFY(!findViewer());
+            } else {
+                QCOMPARE(openedUrl, QUrl::fromLocalFile(QFileInfo(saved).absoluteFilePath()));
+                QVERIFY(!findViewer());
+            }
+        }
 
         // Removing a saved file must not leave a stale path in the registry.
         QVERIFY(QFile::remove(saved));

@@ -29,10 +29,12 @@ protected:
 private:
     void beginDownload(const QString& destination, bool openAfter);
     void refreshName();
+    void openLocalFile(const QString& path);
 
     AttachmentService& _attachments;
     QString _fileId;
     QString _fileName;
+    QString _mimeType;
     qint64 _fileSize = 0;
     QTemporaryFile _temporaryFile;
     QPointer<QNetworkReply> _downloadReply;

@@ -1478,6 +1478,7 @@ bool MessageContentWidget::openPlainTextFile(const QString& path, const QString&
         return false;
     auto* dialog = new QDialog(parent ? parent->window() : nullptr);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setObjectName(QStringLiteral("plainTextAttachmentViewer"));
     dialog->setWindowTitle(QFileInfo(path).fileName());
     auto* layout = new QVBoxLayout(dialog);
     auto* view = new CodeBlockEdit(*text, QString(), dialog->font(), {}, dialog, true);

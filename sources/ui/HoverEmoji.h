@@ -20,7 +20,7 @@
 namespace Mattermost {
 
 // No decoder or timer belongs to a widget or row. The original source is
-// retained separately from its static raster; only hover subscribes to Qite.
+// retained separately from its static raster; active presentation subscribes to Qite.
 class HoverEmojiPlayback
 {
 public:
@@ -105,7 +105,9 @@ public:
             return;
         auto* binding = new HoverEmoji(target, source, size,
                                        std::move(present), std::move(hit), customStatus);
-        binding->synchronize(target->mapFromGlobal(QCursor::pos()));
+        binding->hovered_ = target->underMouse();
+        binding->refreshPointerPosition();
+        binding->synchronize();
     }
 
     static void setLabel(QLabel* label, const QPixmap& still, const QString& source)
@@ -130,7 +132,7 @@ private:
         target_->installEventFilter(this);
         target_->setMouseTracking(true);
         connect(MLOptions::instance()->optionObject<int>(EMOJI_ANIMATION_MODE, EMOJI_ANIMATION_MODE_DEFAULT),
-            &MLOptionObject::changed, this, [this] { synchronize(target_->mapFromGlobal(QCursor::pos())); });
+            &MLOptionObject::changed, this, [this] { synchronize(); });
     }
 
     QRect hitRect() const { return hit_ ? hit_() : target_->contentsRect(); }
@@ -143,25 +145,35 @@ private:
             present_(QPixmap());
     }
 
-    bool shouldPlay(const QPoint& pos) const
+    void refreshPointerPosition()
+    {
+        if (hovered_)
+            hoverPosition_ = target_->mapFromGlobal(QCursor::pos());
+    }
+
+    bool shouldPlay() const
     {
         if (!target_->isVisible())
             return false;
         const int mode = MLOptions::instance()->value<int>(EMOJI_ANIMATION_MODE, EMOJI_ANIMATION_MODE_DEFAULT);
-        return (mode >= (customStatus_ ? 2 : 1) && target_->visibleRegion().intersects(hitRect()))
-            || (target_->underMouse() && hitRect().contains(pos) && target_->visibleRegion().contains(pos));
+        const auto visible = target_->visibleRegion();
+        const auto hit = hitRect();
+        return (mode >= (customStatus_ ? 2 : 1) && visible.intersects(hit))
+            || (hovered_ && hit.contains(hoverPosition_) && visible.contains(hoverPosition_));
     }
-    void synchronize(const QPoint& pos)
+
+    void synchronize()
     {
-        if (!shouldPlay(pos)) {
+        if (!shouldPlay()) {
             stop();
             return;
         }
         const bool wasActive = playback_.active();
         playback_.start(source_, size_, this, [this] {
-            // A scroll area may clip its children without hiding them.
-            const auto pos = target_->mapFromGlobal(QCursor::pos());
-            if (!shouldPlay(pos)) {
+            // Use the pointer-event position instead of polling the global
+            // cursor: delivered positions also work on platforms without a
+            // reliable global cursor, and clipping is checked independently.
+            if (!shouldPlay()) {
                 stop();
                 return;
             }
@@ -177,25 +189,39 @@ private:
             return false;
         switch (event->type()) {
         case QEvent::Show:
+        case QEvent::WindowActivate:
+            hovered_ = target_->underMouse();
+            refreshPointerPosition();
+            synchronize();
+            break;
         case QEvent::Enter:
+            hovered_ = true;
+            refreshPointerPosition();
+            synchronize();
+            break;
         case QEvent::Move:
         case QEvent::Resize:
-            synchronize(target_->mapFromGlobal(QCursor::pos()));
+            refreshPointerPosition();
+            synchronize();
             break;
         case QEvent::MouseMove: {
             auto* mouse = static_cast<QMouseEvent*>(event);
+            hovered_ = true;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-            synchronize(mouse->position().toPoint());
+            hoverPosition_ = mouse->position().toPoint();
 #else
-            synchronize(mouse->pos());
+            hoverPosition_ = mouse->pos();
 #endif
+            synchronize();
             break;
         }
         case QEvent::Leave:
-            if (MLOptions::instance()->value<int>(EMOJI_ANIMATION_MODE, EMOJI_ANIMATION_MODE_DEFAULT) < (customStatus_ ? 2 : 1)) stop();
+        case QEvent::WindowDeactivate:
+            hovered_ = false;
+            synchronize();
             break;
         case QEvent::Hide:
-        case QEvent::WindowDeactivate:
+            hovered_ = false;
             stop();
             break;
         default:
@@ -210,6 +236,8 @@ private:
     Present present_;
     Hit hit_;
     bool customStatus_ = false;
+    bool hovered_ = false;
+    QPoint hoverPosition_;
     HoverEmojiPlayback playback_;
 };
 

@@ -5,6 +5,12 @@ AttachmentService::downloadManagedFile. The default is the system Downloads
 folder plus Matterleast; explicit paths are preserved. Save as and batch export
 remain explicit user-owned destinations. No process-temporary Open store.
 
+For plaintext attachments, desktop compact rows and regular cards use the
+same read-only code-block viewer, whether opening a saved file offline or
+after download. The mobile preview has the same bounded text classification:
+up to 1 MiB of valid UTF-8 without NUL bytes; other files use the existing
+external-open path. Viewing does not change the original file or its index.
+
 The download index is a separate SQLite database under AppDataLocation, not
 part of the evictable post or HTTP cache. It records the verified canonical
 server/user scope (hashed), remote file ID, name, local path, size, modification

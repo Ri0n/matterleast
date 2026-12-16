@@ -313,17 +313,18 @@ coverage checks distinct rendered frame colors, stable message height/text
 and release of scheduler subscriptions on hide. The actual Android device
 still needs visual verification.
 
-Desktop reaction/picker animation remains a separate outstanding task. Desktop regression coverage includes simultaneous opaque frames,
+Desktop regression coverage includes simultaneous opaque frames,
 transparent frame compositing, selection, wrapping and clipping. Playback
 keeps the document's size and content stable across successive frames.
 
-## Desktop hover playback
+## Animation preference and desktop hover playback
 
-Status rasters retain the original registry-resolved local image path separately
-from the first-frame pixmap. Hover on the author/profile/status editor/picker,
-reaction controls, own status header, or the sidebar emoji rectangle subscribes to the existing Qite animation
-scheduler. Static images do not subscribe, and the original source is inspected
-only on hover. The per-view sidebar delegate owns at most one hover subscription;
-scroll, row/model changes, leaving and hiding cancel it. The model never stores
-animation frames. Widgets restore their static presentation on leave or hide.
-Android retains its visibility-driven playback policy.
+The shared appearance setting selects no autoplay, autoplay except custom
+status (default), or autoplay including custom status. Quick uses the same
+preference with visibility/clipping checks. Desktop pointer hover can still
+animate in every mode. A hover subscription follows delivered pointer events,
+not global cursor polling, and is released on leave unless autoplay is enabled.
+Hiding or clipping a presentation releases its subscription. Status rasters
+retain their registry-resolved local source separately from their first-frame
+pixmap. Static images never subscribe; the sidebar delegate uses the common
+scheduler for visible eligible status rows. The model never stores frames.

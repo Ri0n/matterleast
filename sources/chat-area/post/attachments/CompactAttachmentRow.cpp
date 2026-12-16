@@ -31,6 +31,7 @@
 #include "backend/Backend.h"
 #include "backend/types/BackendFile.h"
 #include "config/Config.h"
+#include "chat-area/post/MessageContentWidget.h"
 #include "options/MLOptions.h"
 
 namespace Mattermost {
@@ -41,6 +42,7 @@ CompactAttachmentRow::CompactAttachmentRow(
     , _attachments(attachments)
     , _fileId(file.id)
     , _fileName(file.name)
+    , _mimeType(file.mimeType)
     , _fileSize(static_cast<qint64>(file.size))
 {
     setObjectName(QStringLiteral("compactAttachmentRow"));
@@ -141,7 +143,7 @@ CompactAttachmentRow::CompactAttachmentRow(
         const QString localPath = _attachments
             .localFilePath(_fileId, _fileSize);
         if (!localPath.isEmpty()) {
-            QDesktopServices::openUrl(QUrl::fromLocalFile(localPath));
+            openLocalFile(localPath);
             return;
         }
 
@@ -213,6 +215,13 @@ void CompactAttachmentRow::refreshName()
         _nameLabel->fontMetrics().elidedText(_fileName, Qt::ElideMiddle, available));
 }
 
+void CompactAttachmentRow::openLocalFile(const QString& path)
+{
+    if (!MessageContentWidget::openPlainTextFile(path, _mimeType, this)
+        && !QDesktopServices::openUrl(QUrl::fromLocalFile(path)))
+        QMessageBox::warning(this, tr("Open file"), path);
+}
+
 void CompactAttachmentRow::beginDownload(const QString& destination, bool openAfter)
 {
     if (_downloadReply) {
@@ -247,7 +256,7 @@ void CompactAttachmentRow::beginDownload(const QString& destination, bool openAf
                 return;
             }
             if (openAfter) {
-                QDesktopServices::openUrl(QUrl::fromLocalFile(destination));
+                self->openLocalFile(destination);
             } else {
                 self->_attachments.rememberLocalFile(
                     self->_fileId, destination);

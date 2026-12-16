@@ -3,6 +3,7 @@
 #include <QHash>
 #include <QAction>
 #include <QScrollArea>
+#include <QScopeGuard>
 #include <QFormLayout>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -45,8 +46,21 @@ class OwnStatusTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void hoverStatusEmojiSharesSchedulerAndReleasesOnHide_data()
+    {
+        QTest::addColumn<int>("mode");
+        QTest::newRow("none") << 0;
+        QTest::newRow("except-status") << 1;
+        QTest::newRow("all") << 2;
+    }
+
     void hoverStatusEmojiSharesSchedulerAndReleasesOnHide()
     {
+        QFETCH(int, mode);
+        auto* option = MLOptions::instance()->optionObject<int>(EMOJI_ANIMATION_MODE, EMOJI_ANIMATION_MODE_DEFAULT);
+        const auto old = option->value();
+        const auto restore = qScopeGuard([&] { option->setValue(old); });
+        option->setValue(mode);
         if (!QImageReader::supportedImageFormats().contains("gif"))
             QSKIP("Qt GIF plugin unavailable");
         QTemporaryDir directory;
@@ -71,11 +85,13 @@ private slots:
         QCoreApplication::processEvents();
         QMouseEvent move(QEvent::MouseMove, QPointF(16, 16), QPointF(16, 16),
                          Qt::NoButton, Qt::NoButton, Qt::NoModifier);
-        QCoreApplication::sendEvent(&label, &move);
-        QCOMPARE(scheduler.subscriptionCount(), before + 1);
         QEvent leave(QEvent::Leave);
         QCoreApplication::sendEvent(&label, &leave);
-        QCOMPARE(scheduler.subscriptionCount(), before);
+        QCOMPARE(scheduler.subscriptionCount(), before + (mode == 2 ? 1 : 0));
+        QCoreApplication::sendEvent(&label, &move);
+        QCOMPARE(scheduler.subscriptionCount(), before + 1);
+        QCoreApplication::sendEvent(&label, &leave);
+        QCOMPARE(scheduler.subscriptionCount(), before + (mode == 2 ? 1 : 0));
         QCoreApplication::sendEvent(&label, &move);
         QCOMPARE(scheduler.subscriptionCount(), before + 1);
         label.hide();
@@ -91,6 +107,11 @@ private slots:
         QCOMPARE(scheduler.subscriptionCount(), before);
         HoverEmoji::setLabel(&label, still, source);
         QCoreApplication::sendEvent(&label, &move);
+        QCOMPARE(scheduler.subscriptionCount(), before + 1);
+        QCoreApplication::sendEvent(&label, &leave);
+        option->setValue(0);
+        QCOMPARE(scheduler.subscriptionCount(), before);
+        option->setValue(2);
         QCOMPARE(scheduler.subscriptionCount(), before + 1);
         HoverEmoji::clear(&label);
         QCOMPARE(scheduler.subscriptionCount(), before);
