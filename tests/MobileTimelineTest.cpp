@@ -502,6 +502,50 @@ private slots:
         QCOMPARE(observations.size(), 2);
     }
 
+    void unresolvedBookmarkDoesNotMaterializeOrRequestTheTail()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        auto* source = new Source(storage, 1000);
+        model.setSource(source);
+        model.setViewport(0, 410, 360);
+        // The target has no mapped source index yet. An unrelated cached
+        // suffix arriving first must not turn into a burst of delegates or
+        // viewport requests before the semantic lookup finishes.
+        model.beginViewportRestore({QStringLiteral("1000"), false, 0});
+        QVERIFY(!model.tryRestoreViewport());
+        source->finish(990, 999, true);
+        QTest::qWait(20);
+        QCOMPARE(model.rowCount(), 0);
+        QCOMPARE(source->requests, 0);
+        QVERIFY(model.restoringViewport());
+
+        // The target is now mapped: ordinary source availability and
+        // placement resume demand, with no special second rendering path.
+        source->append();
+        QTRY_VERIFY(source->requests > 0);
+        QTRY_VERIFY(model.rowCount() > 0);
+        const auto containsTarget = [&] {
+            for (int i = 0; i < model.rowCount(); ++i)
+                if (model.index(i, 0).data(MobileTimelineModel::KeyRole).toString() == QStringLiteral("1000"))
+                    return true;
+            return false;
+        };
+        QTRY_VERIFY(containsTarget());
+
+        // A failed/abandoned lookup must not leave a blank list forever.
+        source = new Source(storage, 1000);
+        model.setSource(source);
+        model.beginViewportRestore({QStringLiteral("unmapped-target"), false, 0});
+        source->finish(990, 999, true);
+        QTest::qWait(20);
+        QCOMPARE(model.rowCount(), 0);
+        QCOMPARE(source->requests, 0);
+        model.cancelViewportRestore();
+        QTRY_VERIFY(model.rowCount() > 0);
+        QVERIFY(!model.restoringViewport());
+    }
+
     void semanticViewportBookmarkSuppressesIncidentalReads()
     {
         Storage storage;
