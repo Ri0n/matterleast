@@ -397,6 +397,24 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
         || !combined.contains(QStringLiteral("Local")) || !combined.contains(QStringLiteral("After"))
         || inlineProjection.value("remaining").toList() != QVariantList{1, 2, 3})
         return 1;
+    const auto externalProjection = markdown.project(QStringLiteral(
+        "Before\n![Remote](https://image.example.test/picture.png)\nAfter\n"
+        "`![Literal](https://image.example.test/code.png)`\n![Local](file:///private.png)"),
+        {}, app.font(), QColor(Qt::white), QColor(Qt::cyan));
+    int externalCount = 0;
+    for (const auto& value : externalProjection.value("parts").toList()) {
+        const auto part = value.toMap();
+        if (part.contains(QStringLiteral("externalUrl"))) {
+            if (part.value("externalUrl").toString() != QStringLiteral("https://image.example.test/picture.png")
+                || part.value("mediaIndex").toInt() != -1 || part.value("label").toString() != QStringLiteral("Remote"))
+                return 1;
+            ++externalCount;
+        } else if (part.value("html").toString().contains(QStringLiteral("<img"), Qt::CaseInsensitive)) {
+            return 1;
+        }
+    }
+    if (externalCount != 1 || !externalProjection.value("remaining").toList().isEmpty())
+        return 1;
     const QJsonObject structuredProps{{"attachments", QJsonArray{QJsonObject{
         {"title", "Review"}, {"text", "A structured message"},
         {"actions", QJsonArray{QJsonObject{{"id", "approve"}, {"name", "Approve"}, {"type", "button"}},

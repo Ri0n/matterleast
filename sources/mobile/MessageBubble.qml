@@ -447,7 +447,7 @@ Item {
                     id: part
                     required property var modelData
                     width: content.width
-                    sourceComponent: modelData.mediaIndex >= 0 ? inlineTile : richPart
+                    sourceComponent: modelData.mediaIndex >= 0 ? inlineTile : modelData.externalUrl ? externalTile : richPart
                     Component {
                         id: richPart
                         AnimatedRichText {
@@ -456,6 +456,31 @@ Item {
                             font: body.font
                             color: MobileTheme.primaryText
                             onLinkActivated: function(link) { root.activateLink(link) }
+                        }
+                    }
+                    Component {
+                        id: externalTile
+                        Column {
+                            width: part.width
+                            MobileAttachmentImage {
+                                id: externalImage
+                                width: parent.width
+                                height: ready ? Math.min(480, width * imageSize.height / Math.max(1, imageSize.width)) : 0
+                                visible: ready
+                                service: root.attachmentService
+                                externalUrl: root.imagePreviewsVisible ? String(part.modelData.externalUrl) : ""
+                                TapHandler {
+                                    enabled: !root.selectionMode
+                                    onTapped: root.activateLink(String(part.modelData.externalUrl))
+                                }
+                            }
+                            Button {
+                                width: parent.width
+                                visible: !externalImage.ready
+                                text: String(part.modelData.label || qsTr("Image"))
+                                enabled: !root.selectionMode
+                                onClicked: root.activateLink(String(part.modelData.externalUrl))
+                            }
                         }
                     }
                     Component {

@@ -2,6 +2,8 @@
 
 #include <QNetworkCookie>
 #include <QSslConfiguration>
+#include <QUrlQuery>
+#include "backend/ExternalImagePolicy.h"
 
 #include "backend/NetworkRequest.h"
 #include "backend/NetworkSessionContext.h"
@@ -41,6 +43,42 @@ private slots:
             static_cast<int>(QNetworkRequest::NoLessSafeRedirectPolicy));
         QCOMPARE(request.sslConfiguration().protocol(),
                  QSsl::TlsV1_2OrLater);
+    }
+
+    void externalImageTransportRespectsServerModeAndCredentialBoundary()
+    {
+        using namespace ExternalImagePolicy;
+        const auto image = url(QStringLiteral("https://image.example.test/picture.png?first=a%2Bb&second=2"));
+        QVERIFY(!image.isEmpty());
+        QVERIFY(url(QStringLiteral("file:///private.png")).isEmpty());
+        QVERIFY(url(QStringLiteral("data:image/png;base64,AAAA")).isEmpty());
+        QVERIFY(url(QStringLiteral("https://user@image.example.test/picture.png")).isEmpty());
+        QVERIFY(url(QStringLiteral("https://chat.example.test/api/v4/files/unknown")).isEmpty());
+        const auto enabled = proxyMode(QJsonValue(QStringLiteral("true")));
+        const auto disabled = proxyMode(QJsonValue(QStringLiteral("false")));
+        QVERIFY(!directAllowed(image, enabled, true));
+        QVERIFY(!directAllowed(image, ProxyMode::Unknown, true));
+        QVERIFY(!directAllowed(image, disabled, false));
+        QVERIFY(directAllowed(image, disabled, true));
+        QVERIFY(!directAllowed(url(QStringLiteral("http://image.example.test/picture.png")), disabled, true));
+        session.setToken(QStringLiteral("synthetic-session-token"));
+        session.setHost(QStringLiteral("https://chat.example.test/prefix/"));
+        const auto proxy = proxyRequest(session, image);
+        QCOMPARE(proxy.url().path(), QStringLiteral("/prefix/api/v4/image"));
+        QCOMPARE(QUrlQuery(proxy.url()).queryItemValue(QStringLiteral("url"), QUrl::FullyDecoded),
+                 image.toString(QUrl::FullyEncoded));
+        QVERIFY(proxy.rawHeader("Cookie").contains("synthetic-session-token"));
+        QCOMPARE(proxy.attribute(QNetworkRequest::RedirectPolicyAttribute).toInt(),
+                 int(QNetworkRequest::ManualRedirectPolicy));
+        const auto direct = directRequest(image);
+        QCOMPARE(direct.url(), image);
+        QVERIFY(!direct.hasRawHeader("Cookie"));
+        QVERIFY(!direct.hasRawHeader("Authorization"));
+        QVERIFY(!direct.hasRawHeader("Referer"));
+        QCOMPARE(direct.attribute(QNetworkRequest::RedirectPolicyAttribute).toInt(),
+                 int(QNetworkRequest::SameOriginRedirectPolicy));
+        QCOMPARE(direct.attribute(QNetworkRequest::CookieLoadControlAttribute).toInt(),
+                 int(QNetworkRequest::Manual));
     }
 
     void callsPluginRequestUsesServerRootNotApiV4()

@@ -438,6 +438,7 @@ PostWidget::PostWidget(Account& account,
 
 	messageContent = new MessageContentWidget(this);
     messageContent->setEmojiRegistry(&emojiRegistry());
+    messageContent->setExternalImageService(&attachmentService());
 	const int messageIndex = ui->verticalLayout->indexOf(ui->message);
 	ui->verticalLayout->removeWidget(ui->message);
 	ui->message->hide();

@@ -16,6 +16,7 @@ class MobileAttachmentImage : public QQuickPaintedItem
     Q_PROPERTY(QString fileId READ fileId WRITE setFileId NOTIFY fileIdChanged)
     // Only trusted local draft paths supplied by the controller, not message URLs.
     Q_PROPERTY(QUrl localFile READ localFile WRITE setLocalFile NOTIFY localFileChanged)
+    Q_PROPERTY(QUrl externalUrl READ externalUrl WRITE setExternalUrl NOTIFY externalUrlChanged)
     Q_PROPERTY(bool fullSize READ fullSize WRITE setFullSize NOTIFY fullSizeChanged)
     Q_PROPERTY(bool allowOriginal READ allowOriginal WRITE setAllowOriginal NOTIFY allowOriginalChanged)
     Q_PROPERTY(bool ready READ ready NOTIFY statusChanged)
@@ -31,6 +32,8 @@ public:
     void setFileId(const QString&);
     QUrl localFile() const { return _localFile; }
     void setLocalFile(const QUrl&);
+    QUrl externalUrl() const { return _externalUrl; }
+    void setExternalUrl(const QUrl&);
     bool fullSize() const { return _fullSize; }
     void setFullSize(bool);
     bool allowOriginal() const { return _allowOriginal; }
@@ -47,12 +50,13 @@ signals:
     void serviceChanged();
     void fileIdChanged();
     void localFileChanged();
+    void externalUrlChanged();
     void fullSizeChanged();
     void allowOriginalChanged();
     void statusChanged();
     void viewChanged();
 private:
-    enum Stage { Original, Preview, Thumbnail, Local };
+    enum Stage { Original, Preview, Thumbnail, Local, External };
     void reset();
     void scheduleLoad();
     void request(Stage, quint64);
@@ -60,6 +64,7 @@ private:
     QPointer<AttachmentService> _service;
     QString _fileId;
     QUrl _localFile;
+    QUrl _externalUrl;
     QImage _image;
     qreal _viewScale = 1;
     QPointF _viewOffset;

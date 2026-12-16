@@ -5,6 +5,7 @@
 #include <QByteArray>
 #include <QImage>
 #include <QSet>
+#include <QPointer>
 #include <QString>
 #include <QtGlobal>
 #include <QWidget>
@@ -19,6 +20,7 @@ class QVBoxLayout;
 namespace Mattermost {
 
 class EmojiRegistry;
+class AttachmentService;
 
 class MessageContentWidget : public QWidget
 {
@@ -40,6 +42,7 @@ public:
     explicit MessageContentWidget(QWidget* parent = nullptr);
 
     void setEmojiRegistry(EmojiRegistry* registry);
+    void setExternalImageService(AttachmentService* service);
     void setInlineAttachmentContext(const QSet<QString>& imageFileIds,
                                     InlineImageLoader imageLoader,
                                     bool showPreviews = true);
@@ -74,6 +77,8 @@ private:
                             const QUrl& resourceUrl,
                             const QString& fileId,
                             bool thumbnailFallback = false);
+    void requestExternalImage(QTextBrowser* browser, const QUrl& source);
+    void publishInlineImage(QTextBrowser* browser, const QUrl& source, QImage image);
     void scheduleDimensionsChanged();
 
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
@@ -91,6 +96,8 @@ private:
     QSet<QString> _inlineImageCandidates;
     bool _showInlineImagePreviews = true;
     QSet<QString> _inlineAttachmentFileIds;
+    QPointer<AttachmentService> _externalImageService;
+    bool _hasExternalImages = false;
     EmojiRegistry* _emojiRegistry = nullptr;
     QMetaObject::Connection _emojiAddedConnection;
 };

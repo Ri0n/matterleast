@@ -11,6 +11,7 @@
 #include "chat-area/post/UserMentionLinkifier.h"
 #include "backend/Account.h"
 #include "backend/Backend.h"
+#include "backend/ExternalImagePolicy.h"
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
 #include <QTextBlock>
@@ -39,7 +40,7 @@ QVariantMap projectImages(const QString& message, int mediaCount,
     const QColor& textColor, const QColor& linkColor,
     const QVariantMap* groupMentionIds = nullptr, const QString& teamName = {},
     bool enlargeEmojiOnly = false, EmojiRegistry* registry = nullptr,
-    Account* mentionAccount = nullptr)
+    Account* mentionAccount = nullptr, bool projectExternalImages = false)
 {
     QTextDocument document;
     document.setDefaultFont(font);
@@ -72,10 +73,10 @@ QVariantMap projectImages(const QString& message, int mediaCount,
     }
 
     // Inspect the parsed document, never regex-match Markdown code examples.
-    // Only image objects produced by the registry shortcode replacement may
-    // stay inline. Ordinary Markdown images become authorized attachment
-    // delegates or alt text, even when their URL names an existing emoji file.
-    struct Image { int position; int length; QString label; int mediaIndex; QTextImageFormat emoji; };
+    // Only registry emoji stay as rich-text image objects. Authorized
+    // attachments and external HTTP(S) images use separate typed delegates;
+    // arbitrary file/resource URLs never reach the Quick image loader.
+    struct Image { int position; int length; QString label; int mediaIndex; QTextImageFormat emoji; QUrl external; };
     QVector<Image> images;
     QVariantMap animations;
     for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
@@ -122,16 +123,19 @@ QVariantMap projectImages(const QString& message, int mediaCount,
                 }
                 // A missing or corrupt trusted image remains its original
                 // shortcode, never an anonymous attachment placeholder.
-                images.append({fragment.position(), fragment.length(), format.toolTip(), -1, emoji});
+                images.append({fragment.position(), fragment.length(), format.toolTip(), -1, emoji, {}});
                 continue;
             }
             const auto alt = format.stringProperty(QTextFormat::ImageAltText);
+            const auto index = resolve(format.name());
+            const QUrl external = index < 0 && projectExternalImages
+                ? ExternalImagePolicy::url(format.name()) : QUrl();
             images.append({fragment.position(), fragment.length(),
-                           alt.isEmpty() ? QObject::tr("[Image]") : alt, resolve(format.name()), {}});
+                           alt.isEmpty() ? QObject::tr("[Image]") : alt, index, {}, external});
         }
     }
     for (auto it = images.crbegin(); it != images.crend(); ++it) {
-        if (it->mediaIndex >= 0)
+        if (it->mediaIndex >= 0 || !it->external.isEmpty())
             continue;
         QTextCursor cursor(&document);
         cursor.setPosition(it->position);
@@ -143,7 +147,9 @@ QVariantMap projectImages(const QString& message, int mediaCount,
     }
 
     QVector<QPair<int, int>> links;
-    QVector<QPair<int, int>> inlineImages;
+    struct InlineImage { int position; int mediaIndex; QUrl external; QString label; };
+    QVector<InlineImage> inlineImages;
+    bool hasExternal = false;
     QSet<int> inlineIndices;
     for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
         for (auto it = block.begin(); !it.atEnd(); ++it) {
@@ -155,11 +161,17 @@ QVariantMap projectImages(const QString& message, int mediaCount,
                 links.append({fragment.position(), fragment.length()});
             if (format.isImageFormat()
                 && !format.hasProperty(MessageFormatter::RegistryEmojiSourceProperty)) {
-                const int index = resolve(format.toImageFormat().name());
-                if (index >= 0) {
+                const auto image = format.toImageFormat();
+                const int index = resolve(image.name());
+                const QUrl external = index < 0 && projectExternalImages
+                    ? ExternalImagePolicy::url(image.name()) : QUrl();
+                if (index >= 0 || !external.isEmpty()) {
+                    const auto alt = image.stringProperty(QTextFormat::ImageAltText);
                     for (int offset = 0; offset < fragment.length(); ++offset)
-                        inlineImages.append({fragment.position() + offset, index});
-                    inlineIndices.insert(index);
+                        inlineImages.append({fragment.position() + offset, index, external,
+                                             alt.isEmpty() ? QObject::tr("[Image]") : alt});
+                    if (index >= 0) inlineIndices.insert(index);
+                    else hasExternal = true;
                 }
             }
         }
@@ -187,8 +199,8 @@ QVariantMap projectImages(const QString& message, int mediaCount,
     // emoji are already sanitized and remain inline in text fragments.
     for (auto it = inlineImages.crbegin(); it != inlineImages.crend(); ++it) {
         QTextCursor cursor(&document);
-        cursor.setPosition(it->first);
-        cursor.setPosition(it->first + 1, QTextCursor::KeepAnchor);
+        cursor.setPosition(it->position);
+        cursor.setPosition(it->position + 1, QTextCursor::KeepAnchor);
         cursor.insertText(QString(QChar(0x200b)), QTextCharFormat());
     }
     QVariantList parts;
@@ -204,12 +216,17 @@ QVariantMap projectImages(const QString& message, int mediaCount,
     };
     int start = 0;
     for (const auto& image : inlineImages) {
-        addText(start, image.first);
-        parts.append(QVariantMap{{"mediaIndex", image.second}});
-        start = image.first + 1;
+        addText(start, image.position);
+        if (image.external.isEmpty())
+            parts.append(QVariantMap{{"mediaIndex", image.mediaIndex}});
+        else
+            parts.append(QVariantMap{{"mediaIndex", -1},
+                                     {"externalUrl", image.external.toString(QUrl::FullyEncoded)},
+                                     {"label", image.label}});
+        start = image.position + 1;
     }
     addText(start, document.characterCount() - 1);
-    return {{"html", QString()}, {"parts", parts}, {"remaining", remaining}, {"naturalWidth", 0},
+    return {{"html", QString()}, {"parts", parts}, {"remaining", remaining}, {"naturalWidth", hasExternal ? 320 : 0},
             {"animations", animations}, {"userMentions", userMentions}};
 }
 
@@ -245,7 +262,7 @@ QVariantMap MobileMarkdown::project(const QString& message, const QVariantList& 
     return projectImages(message, int(media.size()), [&allowed](const QString& source) {
         return allowed.value(MessageFormatter::attachmentFileIdForImageSource(source), -1);
     }, font, textColor, linkColor, &groupMentionIds, teamName, true,
-        qobject_cast<EmojiRegistry*>(emojiRegistry), qobject_cast<Account*>(mentionAccount));
+        qobject_cast<EmojiRegistry*>(emojiRegistry), qobject_cast<Account*>(mentionAccount), true);
 }
 
 QVariantMap MobileMarkdown::projectDraft(const QString& message, const QVariantList& imageFlags,

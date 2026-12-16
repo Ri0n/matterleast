@@ -97,6 +97,9 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
     section("attachments", QT_TRANSLATE_NOOP("ApplicationSettings", "Attachments"), QT_TRANSLATE_NOOP("ApplicationSettings", "Image thumbnails"));
     add(DOWNLOAD_IMAGE_PREVIEWS, QT_TRANSLATE_NOOP("ApplicationSettings", "Show media previews"), "boolean",
         DOWNLOAD_IMAGE_PREVIEWS_DEFAULT, {{"objectName", "automaticImagePreviews"}});
+    add(DOWNLOAD_EXTERNAL_IMAGES, QT_TRANSLATE_NOOP("ApplicationSettings", "Load external images directly"), "boolean",
+        DOWNLOAD_EXTERNAL_IMAGES_DEFAULT, {{"objectName", "directExternalImagePreviews"},
+        {"description", QCoreApplication::translate("ApplicationSettings", "When the server image proxy is disabled, allow HTTPS image previews from external sites. Those sites can see your IP address.")}});
     section("composer", QT_TRANSLATE_NOOP("ApplicationSettings", "Composer"), QT_TRANSLATE_NOOP("ApplicationSettings", "Forwarding"));
     add(FORWARD_WITH_PERMALINK, QT_TRANSLATE_NOOP("ApplicationSettings", "Forward with permalink"), "boolean", FORWARD_WITH_PERMALINK_DEFAULT,
         {{"objectName", "forwardWithPermalink"}, {"description", QCoreApplication::translate("ApplicationSettings", "Enabled: native Mattermost forwarding with a message preview. Disabled: send a standalone copy with its original author recorded. Posts with file attachments currently require permalink forwarding.")}});

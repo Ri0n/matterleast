@@ -237,3 +237,22 @@ and pending/failed/theme transitions without changing row height.
 The GFM autolink parser may leave a long percent-encoded URL unlinked or partially anchor it. Keep the existing post-parse bare HTTP(S) fallback. For a valid encoded URL with conflicting native anchor coverage/target, make one lazy diagnostic parse of the same Markdown with the MD4C permissive-autolink flags disabled (explicit CommonMark links remain enabled). Repair only when raw rendered text is identical and the entire candidate is not an explicit link/code span. Preserve displayed text, explicit destinations, balanced parentheses, and unlinked sentence punctuation. Do not normalize encoded URL bytes or disable native autolinks globally. Test the full address and print the untruncated synthetic mismatch on failure. A focused Fedora PR workflow builds the existing message-formatter-test, avoiding an additional full package matrix; full release packaging remains required. Fedora retest pending.
 
 Attachment list rows are transparent geometry slots: the child preview/card owns rendering and input, while the enclosing post owns hover presentation. Bubble measures single-image previews and justified grids against the independent reading-width limit instead of forcing all attachments to full width or reusing stale viewport hints. Non-image cards and players retain full reading width. The header and prose still establish their own natural width. Tests cover portrait decoding, shrinking/regrowing and transparent row painting.
+
+### External Markdown images
+
+HTTP(S) Markdown images in live posts are separate from authorized file IDs and
+registry-generated emoji. The shared account AttachmentService obtains the server's
+advertised HasImageProxy configuration from the existing client-config response.
+If enabled (or unknown), only the server's image proxy is tried; redirected or rejected
+proxy requests never fall back to a third-party origin. If explicitly disabled,
+HTTPS direct previews require the separate opt-in under Attachments; the existing
+Show media previews option suppresses both modes. Direct loading uses a separate
+cookie-less manager, with no account credentials, no cross-origin redirects and no TLS
+exceptions. Remote sites can observe direct requests. Other schemes and disallowed
+file references are not treated as external images. Requests are coalesced per account,
+limited to 12 pending downloads, 10 MiB per response and 20 seconds, with a 16 MiB
+session-local memory cache. Both frontends decode bounded raster images off the GUI
+thread, independently of attachment ID metadata. Failed or disabled previews remain
+explicit links; no model reset or persistent external-image cache is introduced.
+Android uses a typed delegate instead of placing untrusted sources in rich-text HTML.
+Physical and server acceptance pending for both modes.

@@ -6,6 +6,8 @@
 #include <QGuiApplication>
 #include <QPalette>
 #include <QImage>
+#include <QBuffer>
+#include "graphics/ExternalImageDecode.h"
 #include <QTextBlock>
 #include <QTextDocument>
 #include <QTextFragment>
@@ -520,6 +522,18 @@ private slots:
 #else
         QSKIP("Qt Markdown renderer is enabled starting with Qt 6.10");
 #endif
+    }
+
+    void externalPreviewRasterIsBounded()
+    {
+        QImage source(128, 64, QImage::Format_RGB32);
+        source.fill(Qt::blue);
+        QByteArray bytes;
+        QBuffer buffer(&bytes);
+        QVERIFY(buffer.open(QIODevice::WriteOnly));
+        QVERIFY(source.save(&buffer, "PNG"));
+        QCOMPARE(ExternalImageDecode::raster(bytes, 64).size(), QSize(64, 32));
+        QVERIFY(ExternalImageDecode::raster(QByteArrayLiteral("not an image"), 64).isNull());
     }
 
     void largeMarkdownImageGetsOwnParagraph()

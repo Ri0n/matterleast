@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "MobileAttachmentImage.h"
+#include "backend/ExternalImagePolicy.h"
+#include "graphics/ExternalImageDecode.h"
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QFile>
@@ -49,6 +51,9 @@ void MobileAttachmentImage::setService(QObject* value)
             if (!ready()) scheduleLoad();
         });
         connect(next, &AttachmentService::accountDataCleared, this, [this] { reset(); });
+        connect(next, &AttachmentService::externalImagePolicyChanged, this, [this] {
+            if (!_externalUrl.isEmpty()) reset();
+        });
         connect(next, &QObject::destroyed, this, [this] { _service.clear(); reset(); emit serviceChanged(); });
     }
     reset();
@@ -68,6 +73,15 @@ void MobileAttachmentImage::setLocalFile(const QUrl& value)
     _localFile = next;
     reset();
     emit localFileChanged();
+}
+
+void MobileAttachmentImage::setExternalUrl(const QUrl& value)
+{
+    const auto next = ExternalImagePolicy::url(value.toString(QUrl::FullyEncoded));
+    if (_externalUrl == next) return;
+    _externalUrl = next;
+    reset();
+    emit externalUrlChanged();
 }
 
 void MobileAttachmentImage::setFullSize(bool value)
@@ -100,6 +114,14 @@ void MobileAttachmentImage::scheduleLoad()
     QTimer::singleShot(0, this, [this] {
         _scheduled = false;
         if (ready() || _loading) return;
+        if (!_externalUrl.isEmpty()) {
+            if (_service && _service->online()) {
+                _loading = true;
+                emit statusChanged();
+                request(External, ++_generation);
+            }
+            return;
+        }
         const auto path = !_localFile.isEmpty() ? _localFile.toLocalFile()
             : _service && !_fileId.isEmpty() ? _service->localFilePath(_fileId) : QString();
         if (!path.isEmpty()) {
@@ -133,7 +155,8 @@ void MobileAttachmentImage::request(Stage stage, quint64 generation)
         if (!guard || generation != guard->_generation) return;
         if (bytes.isEmpty()) { guard->decoded(stage, generation, {}); return; }
         QThreadPool::globalInstance()->start([guard, stage, generation, maxEdge, bytes] {
-            QImage image = decodeRaster(bytes, maxEdge);
+            QImage image = stage == External ? ExternalImageDecode::raster(bytes, maxEdge)
+                                               : decodeRaster(bytes, maxEdge);
             if (auto* app = QCoreApplication::instance())
                 QMetaObject::invokeMethod(app, [guard, stage, generation, image = std::move(image)]() mutable {
                     if (guard) guard->decoded(stage, generation, std::move(image));
@@ -144,13 +167,14 @@ void MobileAttachmentImage::request(Stage stage, quint64 generation)
     case Original: _service->retrieveFile(_fileId, std::move(received)); break;
     case Preview: _service->retrievePreview(_fileId, std::move(received)); break;
     case Thumbnail: _service->retrieveThumbnail(_fileId, std::move(received)); break;
+    case External: _service->retrieveExternalImage(_externalUrl, std::move(received)); break;
     case Local: break;
     }
 }
 void MobileAttachmentImage::decoded(Stage stage, quint64 generation, QImage image)
 {
     if (generation != _generation || (!_service && _localFile.isEmpty())) return;
-    if (image.isNull() && stage != Local && stage != Thumbnail && _service && _service->online()) {
+    if (image.isNull() && stage != Local && stage != External && stage != Thumbnail && _service && _service->online()) {
         request(stage == Original ? Preview : Thumbnail, generation);
         return;
     }

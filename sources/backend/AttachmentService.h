@@ -5,6 +5,8 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QHash>
+#include <QCache>
+#include <QUrl>
 #include <QStringList>
 #include <QJsonObject>
 #include <QObject>
@@ -73,6 +75,7 @@ public:
     void updateMediaMetadata(const QString& fileId, const QVariantMap& changes);
     void retrievePreview(const QString& fileId, Callback callback);
     void retrieveThumbnail(const QString& fileId, Callback callback);
+    void retrieveExternalImage(const QUrl& source, Callback callback);
 
 signals:
     void sessionChanged();
@@ -80,6 +83,7 @@ signals:
     // Emitted only after a valid user-owned destination has been recorded.
     void localFileSaved(const QString& fileId);
     void mediaMetadataChanged(const QString& fileId, const QVariantMap& fields);
+    void externalImagePolicyChanged();
 
 private:
     struct ManagedTransfer;
@@ -88,14 +92,18 @@ private:
                                ProgressCallback progress, CompletionCallback completed,
                                qint64 expectedSize, const QSharedPointer<QCryptographicHash>& hash);
     void cancelRequests();
+    void cancelExternalImages();
+    void refreshExternalImagePolicy();
     void retrieve(const QString& requestPath, Callback callback);
     void retrieveChecked(const QString& requestPath, DownloadCallback callback);
 
     QPointer<Backend> backend;
     QMetaObject::Connection sessionEndingConnection;
+    QMetaObject::Connection imageProxyModeConnection;
     quint64 sessionGeneration = 0;
     quint64 accountGeneration = 0;
     QNetworkAccessManager downloadManager;
+    QNetworkAccessManager externalImageManager;
     struct LocalFile {
         QString path;
         qint64 size = 0;
@@ -112,6 +120,10 @@ private:
     };
     QHash<QString, PendingMetadataRead> pendingMetadataReads;
     QHash<QString, QVector<Callback>> pendingCallbacks;
+    QHash<QString, QVector<Callback>> pendingExternalImages;
+    QList<QPointer<QNetworkReply>> externalImageReplies;
+    quint64 externalImageGeneration = 0;
+    QCache<QString, QByteArray> externalImageCache{16 * 1024};
 };
 
 } // namespace Mattermost

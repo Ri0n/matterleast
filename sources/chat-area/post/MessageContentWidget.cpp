@@ -62,6 +62,9 @@
 #include <QVector>
 
 #include "MessageFormatter.h"
+#include "backend/AttachmentService.h"
+#include "backend/ExternalImagePolicy.h"
+#include "graphics/ExternalImageDecode.h"
 #include "chat-area/QuotedPostPreview.h"
 #include "chat-area/QuotedReplyFormat.h"
 #include "Settings.h"
@@ -98,16 +101,17 @@ class InlineImageDecodeTask final : public QRunnable
 public:
     using Callback = std::function<void(QImage)>;
 
-    InlineImageDecodeTask(QByteArray data, Callback callback)
+    InlineImageDecodeTask(QByteArray data, Callback callback, bool external)
         : data(std::move(data))
         , callback(std::move(callback))
+        , external(external)
     {
         setAutoDelete(true);
     }
 
     void run() override
     {
-        QImage image = QImage::fromData(data);
+        QImage image = external ? ExternalImageDecode::raster(data, 4096) : QImage::fromData(data);
         QObject* dispatcher = QCoreApplication::instance();
         if (!dispatcher) {
             return;
@@ -126,13 +130,14 @@ public:
 private:
     QByteArray data;
     Callback callback;
+    bool external;
 };
 
 void decodeInlineImageAsync(const QByteArray& data,
-                            InlineImageDecodeTask::Callback callback)
+                            InlineImageDecodeTask::Callback callback, bool external = false)
 {
     QThreadPool::globalInstance()->start(
-        new InlineImageDecodeTask(data, std::move(callback)));
+        new InlineImageDecodeTask(data, std::move(callback), external));
 }
 
 QImage fittedInlineImage(QImage image, const QTextBrowser& browser)
@@ -1461,6 +1466,11 @@ MessageContentWidget::MessageContentWidget(QWidget* parent)
             [this](const QVariant& value) {
         applyChatFont(value.toString());
     });
+    auto* previews = MLOptions::instance()->optionObject<bool>(DOWNLOAD_IMAGE_PREVIEWS,
+                                                            DOWNLOAD_IMAGE_PREVIEWS_DEFAULT);
+    connect(previews, &MLOptionObject::changed, this, [this] {
+        if (_hasExternalImages) setMessage(_sourceMessage);
+    });
     auto* codeFontOption = MLOptions::instance()->optionObject<QString>(
         CODE_FONT_FAMILY, QString());
     connect(codeFontOption, &MLOptionObject::changed, this, [this] {
@@ -1499,6 +1509,19 @@ void MessageContentWidget::setEmojiRegistry(EmojiRegistry* registry)
                 setMessage(_sourceMessage);
             }
         });
+}
+
+void MessageContentWidget::setExternalImageService(AttachmentService* service)
+{
+    if (_externalImageService == service) return;
+    if (_externalImageService) disconnect(_externalImageService.data(), nullptr, this, nullptr);
+    _externalImageService = service;
+    if (service) {
+        connect(service, &AttachmentService::externalImagePolicyChanged, this, [this] {
+            if (_hasExternalImages) setMessage(_sourceMessage);
+        });
+    }
+    if (_hasExternalImages) setMessage(_sourceMessage);
 }
 
 void MessageContentWidget::setInlineAttachmentContext(
@@ -1586,6 +1609,7 @@ void MessageContentWidget::setMessage(const QString& message)
     _sourceMessage = message;
     _jumboEmojiMessage = isEmojiOnlyMessage(message, _emojiRegistry);
     _inlineAttachmentFileIds.clear();
+    _hasExternalImages = false;
     clearContent();
 
     if (message.isEmpty()) {
@@ -1790,14 +1814,54 @@ void MessageContentWidget::addRichText(const QString& html)
     contentLayout->addWidget(richText);
 }
 
+namespace {
+void replaceExternalImageWithLink(QTextBrowser* browser, const QUrl& source)
+{
+    QTextDocument* document = browser->document();
+    struct Image { int position, length; QString label; };
+    QVector<Image> images;
+    for (QTextBlock block = document->begin(); block.isValid(); block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto fragment = it.fragment();
+            if (!fragment.isValid() || !fragment.charFormat().isImageFormat()) continue;
+            const auto format = fragment.charFormat().toImageFormat();
+            if (format.hasProperty(MessageFormatter::RegistryEmojiSourceProperty)
+                || QUrl(format.name()) != source) continue;
+            QString label;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+            label = format.stringProperty(QTextFormat::ImageAltText);
+#endif
+            images.append({fragment.position(), fragment.length(),
+                label.isEmpty() ? QObject::tr("[Image]") : label});
+        }
+    }
+    for (auto it = images.crbegin(); it != images.crend(); ++it) {
+        QTextCursor cursor(document);
+        cursor.setPosition(it->position);
+        cursor.setPosition(it->position + it->length, QTextCursor::KeepAnchor);
+        QTextCharFormat format;
+        format.setAnchor(true);
+        format.setAnchorHref(source.toString(QUrl::FullyEncoded));
+        format.setForeground(browser->palette().color(QPalette::Link));
+        format.setFontUnderline(true);
+        cursor.insertText(it->label, format);
+    }
+    if (auto* quote = qobject_cast<QuotedPostPreview*>(browser->parentWidget()))
+        quote->invalidateTextLayout();
+}
+} // namespace
+
 void MessageContentWidget::resolveInlineImages(QTextBrowser* browser)
 {
-    if (!browser || _inlineImageCandidates.isEmpty()) {
+    if (!browser) {
         return;
     }
 
     QSet<QString> requestedResources;
+    QSet<QUrl> externalImages;
     QVector<QPair<int, int>> hiddenImages;
+    const bool previews = MLOptions::instance()->optionObject<bool>(DOWNLOAD_IMAGE_PREVIEWS,
+        DOWNLOAD_IMAGE_PREVIEWS_DEFAULT)->value().toBool();
     QTextDocument* document = browser->document();
     for (QTextBlock block = document->begin(); block.isValid(); block = block.next()) {
         for (QTextBlock::iterator it = block.begin(); !it.atEnd(); ++it) {
@@ -1806,10 +1870,16 @@ void MessageContentWidget::resolveInlineImages(QTextBrowser* browser)
                 continue;
             }
 
-            const QString source =
-                fragment.charFormat().toImageFormat().name();
+            const auto imageFormat = fragment.charFormat().toImageFormat();
+            if (imageFormat.hasProperty(MessageFormatter::RegistryEmojiSourceProperty)) continue;
+            const QString source = imageFormat.name();
             const QString fileId = MessageFormatter::attachmentFileIdForImageSource(source);
             if (fileId.isEmpty() || !_inlineImageCandidates.contains(fileId)) {
+                const auto external = ExternalImagePolicy::url(source);
+                if (!external.isEmpty()) {
+                    _hasExternalImages = true;
+                    externalImages.insert(QUrl(source));
+                }
                 continue;
             }
 
@@ -1830,6 +1900,12 @@ void MessageContentWidget::resolveInlineImages(QTextBrowser* browser)
         cursor.setPosition(it->first);
         cursor.setPosition(it->first + it->second, QTextCursor::KeepAnchor);
         cursor.insertText(tr("[Image]"), QTextCharFormat());
+    }
+    for (const auto& source : externalImages) {
+        if (_externalImageService && previews)
+            requestExternalImage(browser, source);
+        else
+            replaceExternalImageWithLink(browser, source);
     }
 }
 
@@ -1869,22 +1945,44 @@ void MessageContentWidget::requestInlineImage(QTextBrowser* browser,
                     return;
                 }
 
-                image = fittedInlineImage(std::move(image), *target);
-                if (auto* quote = qobject_cast<QuotedPostPreview*>(target->parentWidget())) {
-                    QTextDocument* document = target->document();
-                    document->addResource(QTextDocument::ImageResource, resourceUrl, image);
-                    document->markContentsDirty(0, document->characterCount());
-                    target->viewport()->update();
-                    quote->invalidateTextLayout();
-                } else {
-                    static_cast<WrappedRichText*>(target.data())->setImageResource(
-                        resourceUrl, image);
-                }
-                self->scheduleDimensionsChanged();
+                self->publishInlineImage(target, resourceUrl, std::move(image));
             });
     };
 
     _inlineImageLoader(fileId, thumbnailFallback, received);
+}
+
+void MessageContentWidget::publishInlineImage(QTextBrowser* browser, const QUrl& source, QImage image)
+{
+    image = fittedInlineImage(std::move(image), *browser);
+    if (auto* quote = qobject_cast<QuotedPostPreview*>(browser->parentWidget())) {
+        QTextDocument* document = browser->document();
+        document->addResource(QTextDocument::ImageResource, source, image);
+        document->markContentsDirty(0, document->characterCount());
+        browser->viewport()->update();
+        quote->invalidateTextLayout();
+    } else {
+        static_cast<WrappedRichText*>(browser)->setImageResource(source, image);
+    }
+    scheduleDimensionsChanged();
+}
+
+void MessageContentWidget::requestExternalImage(QTextBrowser* browser, const QUrl& source)
+{
+    const QPointer<MessageContentWidget> self(this);
+    const QPointer<QTextBrowser> target(browser);
+    _externalImageService->retrieveExternalImage(source, [self, target, source](const QByteArray& bytes) {
+        if (!self || !target) return;
+        decodeInlineImageAsync(bytes, [self, target, source](QImage image) {
+            if (!self || !target) return;
+            if (image.isNull()) {
+                replaceExternalImageWithLink(target, source);
+                self->scheduleDimensionsChanged();
+                return;
+            }
+            self->publishInlineImage(target, source, std::move(image));
+        }, true);
+    });
 }
 
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)

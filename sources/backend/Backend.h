@@ -44,6 +44,7 @@
 #include "backend/LoginResponsePolicy.h"
 #include "backend/HTTPConnector.h"
 #include "backend/NetworkSessionContext.h"
+#include "backend/ExternalImagePolicy.h"
 #include "backend/WebSocketConnector.h"
 #include "backend/WebSocketEventHandler.h"
 #include "backend/Storage.h"
@@ -370,6 +371,7 @@ public:
     const QString& serverDomain() const { return loginData.domain; }
     QString callsConnectionId() const { return webSocketConnector.connectionId(); }
     QString serverVersion() const { return webSocketConnector.serverVersion(); }
+    ExternalImagePolicy::ProxyMode imageProxyMode() const { return _imageProxyMode; }
 
     // Authenticated Calls plugin HTTP requests use the existing backend
     // session, cookies, transport, and logout cancellation. No credentials
@@ -472,6 +474,7 @@ signals:
     void callPostEnded(const QString& channelId, const QString& postId);
     void onWebSocketConnectionStateChanged(WebSocketConnector::ConnectionState state);
     void serverVersionChanged();
+    void imageProxyModeChanged();
     void scheduledPostsAvailabilityChanged();
     void scheduledPostsChanged();
     void scheduledSummaryChanged();
@@ -510,6 +513,7 @@ private:
     void retrieveNewTeamChannels(BackendTeam& team);
 private:
     NetworkSessionContext            _networkSession;
+    ExternalImagePolicy::ProxyMode _imageProxyMode = ExternalImagePolicy::ProxyMode::Unknown;
     // Account owns the persistent store; this lease covers deferred teardown.
     const std::shared_ptr<Storage>   _storage;
     const QString                    _expectedIdentity;

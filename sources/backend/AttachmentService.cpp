@@ -24,6 +24,7 @@
 #include "HttpResponseCallback.h"
 #include "NetworkRequest.h"
 #include "NetworkSessionCookieJar.h"
+#include "ExternalImagePolicy.h"
 
 namespace Mattermost {
 
@@ -33,6 +34,10 @@ AttachmentService::AttachmentService(QObject* parent)
     // The streaming manager is separate: QSaveFile receives chunks without
     // holding an entire attachment in RAM. Cookies belong to the session.
     downloadManager.setCookieJar(new NetworkSessionCookieJar(&downloadManager));
+    externalImageManager.setCookieJar(new NetworkSessionCookieJar(&externalImageManager));
+    auto* option = MLOptions::instance()->optionObject<bool>(DOWNLOAD_EXTERNAL_IMAGES,
+                                                          DOWNLOAD_EXTERNAL_IMAGES_DEFAULT);
+    connect(option, &MLOptionObject::changed, this, [this] { refreshExternalImagePolicy(); });
 }
 
 AttachmentService::~AttachmentService()
@@ -44,13 +49,18 @@ void AttachmentService::setBackend(Backend* session)
 {
     if (backend == session) return;
     disconnect(sessionEndingConnection);
+    disconnect(imageProxyModeConnection);
     backend.clear();
     cancelRequests();
     backend = session;
-    if (session)
+    if (session) {
         sessionEndingConnection = connect(session, &Backend::sessionEnding, this,
             [this, session] { detachBackend(*session); });
+        imageProxyModeConnection = connect(session, &Backend::imageProxyModeChanged,
+            this, &AttachmentService::refreshExternalImagePolicy);
+    }
     emit sessionChanged();
+    emit externalImagePolicyChanged();
 }
 
 void AttachmentService::detachBackend(Backend& session)
@@ -75,6 +85,7 @@ void AttachmentService::cancelRequests()
 {
     ++sessionGeneration;
     pendingCallbacks.clear();
+    cancelExternalImages();
 
     // A streaming response must not commit a partial file or dispatch the
     // completion of a retired session to a surviving presentation.
@@ -90,6 +101,28 @@ void AttachmentService::cancelRequests()
     }
     managedTransfers.clear();
     downloadManager.clearAccessCache();
+}
+
+void AttachmentService::cancelExternalImages()
+{
+    ++externalImageGeneration;
+    pendingExternalImages.clear();
+    externalImageCache.clear();
+    const auto replies = std::move(externalImageReplies);
+    externalImageReplies.clear();
+    for (const auto& reply : replies) {
+        if (!reply) continue;
+        QObject::disconnect(reply.data(), nullptr, this, nullptr);
+        reply->abort();
+        reply->deleteLater();
+    }
+    externalImageManager.clearAccessCache();
+}
+
+void AttachmentService::refreshExternalImagePolicy()
+{
+    cancelExternalImages();
+    emit externalImagePolicyChanged();
 }
 
 void AttachmentService::setCacheScope(PostCacheService& cache, const QString& server,
@@ -295,6 +328,87 @@ void AttachmentService::retrieveThumbnail(const QString& fileId, Callback callba
 
     retrieve(QStringLiteral("files/") + fileId + QStringLiteral("/thumbnail"),
              std::move(callback));
+}
+
+void AttachmentService::retrieveExternalImage(const QUrl& source, Callback callback)
+{
+    const auto url = ExternalImagePolicy::url(source.toString(QUrl::FullyEncoded));
+    const auto mode = backend ? backend->imageProxyMode() : ExternalImagePolicy::ProxyMode::Unknown;
+    const bool optIn = MLOptions::instance()->optionObject<bool>(
+        DOWNLOAD_EXTERNAL_IMAGES, DOWNLOAD_EXTERNAL_IMAGES_DEFAULT)->value().toBool();
+    const bool direct = ExternalImagePolicy::directAllowed(url, mode, optIn);
+    if (!backend || url.isEmpty() || (mode == ExternalImagePolicy::ProxyMode::Disabled && !direct)) {
+        QTimer::singleShot(0, this, [callback = std::move(callback)] { if (callback) callback({}); });
+        return;
+    }
+
+    const QString key = url.toString(QUrl::FullyEncoded);
+    if (const auto* cached = externalImageCache.object(key)) {
+        const auto data = *cached;
+        QTimer::singleShot(0, this, [this, generation = externalImageGeneration, callback = std::move(callback), data] {
+            if (generation == externalImageGeneration && callback) callback(data);
+        });
+        return;
+    }
+    auto pending = pendingExternalImages.find(key);
+    if (pending != pendingExternalImages.end()) {
+        pending->push_back(std::move(callback));
+        return;
+    }
+    // Bound concurrent downloads independently of the number of visible posts.
+    if (pendingExternalImages.size() >= 12) {
+        QTimer::singleShot(0, this, [callback = std::move(callback)] { if (callback) callback({}); });
+        return;
+    }
+    pendingExternalImages.insert(key, QVector<Callback>{std::move(callback)});
+
+    QNetworkRequest request;
+    if (direct) {
+        // A separate cookie-less manager and no account headers. Do not permit
+        // HTTPS downgrade or redirects to other origins.
+        request = ExternalImagePolicy::directRequest(url);
+    } else {
+        // Even a server redirect must not send authenticated headers to a
+        // message-supplied destination.
+        request = ExternalImagePolicy::proxyRequest(backend->networkSession(), url);
+    }
+    request.setPriority(QNetworkRequest::LowPriority);
+    request.setRawHeader("Accept", "image/*");
+    request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+    request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+    QNetworkReply* reply = (direct ? externalImageManager : downloadManager).get(request);
+    externalImageReplies.append(QPointer<QNetworkReply>(reply));
+    constexpr qint64 maxBytes = 10 * 1024 * 1024;
+    reply->setReadBufferSize(64 * 1024);
+    const auto bytes = QSharedPointer<QByteArray>::create();
+    const auto consume = [reply, bytes] {
+        if (reply->bytesAvailable() > maxBytes - bytes->size())
+            return false;
+        bytes->append(reply->readAll());
+        return true;
+    };
+    connect(reply, &QNetworkReply::readyRead, this, [reply, consume] {
+        if (!consume()) reply->abort();
+    });
+    QTimer::singleShot(20000, reply, [reply] { if (!reply->isFinished()) reply->abort(); });
+    const quint64 generation = externalImageGeneration;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, bytes, consume, generation, key] {
+        externalImageReplies.removeAll(QPointer<QNetworkReply>(reply));
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto mime = reply->header(QNetworkRequest::ContentTypeHeader).toString();
+        const bool ok = reply->error() == QNetworkReply::NoError && status >= 200 && status < 300
+            && mime.startsWith(QLatin1String("image/"), Qt::CaseInsensitive)
+            && !mime.startsWith(QLatin1String("image/svg"), Qt::CaseInsensitive) && consume();
+        reply->deleteLater();
+        if (generation != externalImageGeneration) return;
+        if (!ok) bytes->clear();
+        if (!bytes->isEmpty())
+            externalImageCache.insert(key, new QByteArray(*bytes), qMax(1, int((bytes->size() + 1023) / 1024)));
+        const auto callbacks = pendingExternalImages.take(key);
+        // Callbacks are scoped to their frontend lifetime.
+        for (const auto& current : callbacks)
+            if (current) current(*bytes);
+    });
 }
 
 void AttachmentService::retrieve(const QString& requestPath, Callback callback)
