@@ -109,6 +109,7 @@ Item {
     // A single directional gesture, enabled only by the owning presentation.
     property string rightSwipeAction: ""
     property string rightSwipeScope: ""
+    property bool verticalScrollActive: false
     property real rightSwipeOffset: 0
     readonly property real rightSwipeThreshold: 72
     signal rightSwipeRequested()
@@ -290,13 +291,13 @@ Item {
         topRightRadius: root.avatarOnRight ? 0 : radius
         color: root.outgoing ? MobileTheme.outgoingBubble : MobileTheme.incomingBubble
         transform: Translate { x: root.rightSwipeOffset }
-        DragHandler {
+        HorizontalSwipeHandler {
             id: rightSwipe
             objectName: "messageRightSwipe"
             enabled: !root.selectionMode && (root.rightSwipeAction.length > 0 || root.threadAvailable)
-            target: null
-            xAxis.enabled: true
-            yAxis.enabled: false
+            allowLeft: root.threadAvailable
+            allowRight: root.rightSwipeAction.length > 0
+            verticalScrollActive: root.verticalScrollActive
             property string capturedPost: ""
             property string capturedScope: ""
             property string capturedAction: ""
@@ -327,10 +328,7 @@ Item {
                 updateOffset()
             }
             onActiveTranslationChanged: if (active) updateOffset()
-            onGrabChanged: function(transition, point) {
-                if (transition === PointerDevice.UngrabExclusive) finish(true)
-                else if (transition === PointerDevice.CancelGrabExclusive) finish(false)
-            }
+            onSwipeFinished: function(committed) { finish(committed) }
         }
         TapHandler {
             enabled: !root.selectionMode
