@@ -2726,154 +2726,177 @@ ApplicationWindow {
             }
             spacing: 0
             Item {
+                id: timelineArea
+                property var channelViewport: null
+                property var threadViewport: null
+                readonly property var history: window.controller.rootId.length > 0
+                    ? threadViewport : channelViewport
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 ChatBackground { anchors.fill: parent }
-                QuickLongList {
-                    id: history
-                    objectName: "mobileTimelineViewport"
-                    anchors.fill: parent
-                    listModel: window.controller.timeline
-                    FontMetrics {
-                        id: chatMetrics
-                        font: MobileTheme.chatFont
+                Repeater {
+                    model: 2
+                    onItemAdded: function(index, item) {
+                        if (index === 0) timelineArea.channelViewport = item
+                        else timelineArea.threadViewport = item
                     }
-                    // A conservative first-pass estimate of a multiline bubble
-                    // including author, actions, and padding. Actual delegate
-                    // measurements replace this value as they become available.
-                    Binding {
-                        target: history.listModel
-                        property: "estimatedItemHeight"
-                        value: Math.max(128, Math.ceil(5 * chatMetrics.lineSpacing + 40))
-                    }
-                    readonly property bool observeReads: window.chatVisible && window.active && window.controller.canSend
-                                  && !window.detailPageVisible && Qt.application.state === Qt.ApplicationActive
-                                  && window.activeBackPopup === null
-                    onObserveReadsChanged: {
-                        if (observeReads) readTimer.restart()
-                        else readTimer.stop()
-                    }
-                    onViewportActivity: if (observeReads) readTimer.restart()
-                    function prefetchEarlier() {
-                        if (initialized && !listModel.thumbDragging && listModel.canLoadEarlier
-                                && (logicalOffset <= 0.5 || (moving && nearBeginning)))
-                            listModel.loadEarlier()
-                    }
-                    // Start before a fling reaches the currently known top,
-                    // but do not retry a failed request on every scroll frame.
-                    // Defer until any synchronous geometry commit is finished.
-                    onNearBeginningChanged: if (nearBeginning && moving)
-                        Qt.callLater(prefetchEarlier)
-                    onAtYBeginningChanged: if (atYBeginning)
-                        Qt.callLater(prefetchEarlier)
-                    onThumbDragFinished: if (atYBeginning)
-                        Qt.callLater(prefetchEarlier)
-                    onUserScrollStarted: {
-                        window.controller.cancelViewportRestore()
-                        if (nearBeginning && moving)
+                    QuickLongList {
+                        id: viewport
+                        required property int index
+                        readonly property bool threadView: index === 1
+                        readonly property bool activeView: listModel === window.controller.timeline
+                        objectName: activeView ? "mobileTimelineViewport" : "mobileParkedTimelineViewport"
+                        anchors.fill: parent
+                        listModel: threadView ? window.controller.threadTimeline : window.controller.channelTimeline
+                        visible: activeView
+                        enabled: activeView
+                        viewportActive: activeView
+                        FontMetrics {
+                            id: chatMetrics
+                            font: MobileTheme.chatFont
+                        }
+                        // A conservative first-pass estimate of a multiline bubble
+                        // including author, actions, and padding. Actual delegate
+                        // measurements replace this value as they become available.
+                        Binding {
+                            target: viewport.listModel
+                            property: "estimatedItemHeight"
+                            value: Math.max(128, Math.ceil(5 * chatMetrics.lineSpacing + 40))
+                        }
+                        readonly property bool observeReads: activeView && visible && window.chatVisible && window.active && window.controller.canSend
+                                      && !window.detailPageVisible && Qt.application.state === Qt.ApplicationActive
+                                      && window.activeBackPopup === null
+                        onObserveReadsChanged: {
+                            if (observeReads) readTimer.restart()
+                            else readTimer.stop()
+                        }
+                        onViewportActivity: if (observeReads) readTimer.restart()
+                        function prefetchEarlier() {
+                            if (activeView && initialized && !listModel.thumbDragging && listModel.canLoadEarlier
+                                    && (logicalOffset <= 0.5 || (moving && nearBeginning)))
+                                listModel.loadEarlier()
+                        }
+                        // Start before a fling reaches the currently known top,
+                        // but do not retry a failed request on every scroll frame.
+                        // Defer until any synchronous geometry commit is finished.
+                        onNearBeginningChanged: if (nearBeginning && moving)
                             Qt.callLater(prefetchEarlier)
-                    }
-                    Timer {
-                        id: readTimer
-                        interval: 120
-                        onTriggered: history.listModel.observeVisibleEdges(history.observeReads
-                            && history.visible && !history.moving && !history.listModel.thumbDragging)
-                    }
-                    rowDelegate: MessageBubble {
-                        id: messageBubble
-                        required property string rowKey
-                        required property real rowTop
-                        required property var rowData
-                        required property string rowRevision
-                        width: history.width
-                        verticalScrollActive: history.draggingVertically
-                        y: rowTop
-                        postId: rowKey
-                        channelId: String(rowData.channel || "")
-                        outgoing: rowData.outgoing
-                        unreadBoundary: !!rowData.unreadBoundary
-                        message: rowData.message
-                        media: rowData.media || []
-                        attachments: rowData.attachments || []
-                        quote: rowData.quote || ({})
-                        previews: rowData.previews || []
-                        structured: rowData.structured || []
-                        poll: rowData.poll || ({})
-                        ktalk: rowData.ktalk || ({})
-                        onKtalkMeetingRequested: function(link) { window.controller.openKTalkMeeting(link) }
-                        callAction: window.mobileCalls && rowData.call && rowData.call.ended !== undefined
-                            && window.controller.canSend && !window.mobileCalls.active && !window.mobileCalls.pending
-                            ? window.mobileCalls.cardAction(window.controller.accountId,
-                                window.controller.channelId, rowKey, rowData.call.ended) : ""
-                        onCallActionRequested: function(action) {
-                            if (window.mobileCalls)
-                                window.mobileCalls.activateCard(window.controller.accountId,
-                                    window.controller.channelId, window.controller.channelTitle, rowKey, action)
+                        onAtYBeginningChanged: if (atYBeginning)
+                            Qt.callLater(prefetchEarlier)
+                        onThumbDragFinished: if (atYBeginning)
+                            Qt.callLater(prefetchEarlier)
+                        onUserScrollStarted: {
+                            if (!activeView)
+                                return
+                            window.controller.cancelViewportRestore()
+                            if (nearBeginning && moving)
+                                Qt.callLater(prefetchEarlier)
                         }
-                        onPollRequested: pollPopup.showPoll(rowKey)
-                        structuredInteractive: window.controller.canSend && !rowData.delivery
-                            && !window.controller.postActionPending(rowKey, window.controller.postActionRevision)
-                        onStructuredActionRequested: function(action) {
-                            window.controller.invokeStructuredAction(rowKey, action)
+                        Timer {
+                            id: readTimer
+                            interval: 120
+                            onTriggered: viewport.listModel.observeVisibleEdges(viewport.observeReads
+                                && viewport.visible && !viewport.moving && !viewport.listModel.thumbDragging)
                         }
-                        forwarded: rowData.forwarded || ""
-                        onReferenceActivated: function(id) { window.controller.openPostReference(rowKey, id) }
-                        onHashtagActivated: function(link) { window.controller.openHashtagSearch(link) }
-                        attachmentService: window.controller.attachmentService
-                        audioSession: inlineAudioSession
-                        onFileActivated: function(file) {
-                            filePopup.showFile(window.controller.attachmentService, file)
+                        rowDelegate: MessageBubble {
+                            id: messageBubble
+                            required property string rowKey
+                            required property real rowTop
+                            required property var rowData
+                            required property string rowRevision
+                            width: viewport.width
+                            verticalScrollActive: viewport.draggingVertically
+                            y: rowTop
+                            postId: rowKey
+                            channelId: String(rowData.channel || "")
+                            outgoing: rowData.outgoing
+                            unreadBoundary: !!rowData.unreadBoundary
+                            message: rowData.message
+                            media: rowData.media || []
+                            attachments: rowData.attachments || []
+                            quote: rowData.quote || ({})
+                            previews: rowData.previews || []
+                            structured: rowData.structured || []
+                            poll: rowData.poll || ({})
+                            ktalk: rowData.ktalk || ({})
+                            onKtalkMeetingRequested: function(link) { window.controller.openKTalkMeeting(link) }
+                            callAction: window.mobileCalls && rowData.call && rowData.call.ended !== undefined
+                                && window.controller.canSend && !window.mobileCalls.active && !window.mobileCalls.pending
+                                ? window.mobileCalls.cardAction(window.controller.accountId,
+                                    window.controller.channelId, rowKey, rowData.call.ended) : ""
+                            onCallActionRequested: function(action) {
+                                if (window.mobileCalls)
+                                    window.mobileCalls.activateCard(window.controller.accountId,
+                                        window.controller.channelId, window.controller.channelTitle, rowKey, action)
+                            }
+                            onPollRequested: pollPopup.showPoll(rowKey)
+                            structuredInteractive: window.controller.canSend && !rowData.delivery
+                                && !window.controller.postActionPending(rowKey, window.controller.postActionRevision)
+                            onStructuredActionRequested: function(action) {
+                                window.controller.invokeStructuredAction(rowKey, action)
+                            }
+                            forwarded: rowData.forwarded || ""
+                            onReferenceActivated: function(id) { window.controller.openPostReference(rowKey, id) }
+                            onHashtagActivated: function(link) { window.controller.openHashtagSearch(link) }
+                            attachmentService: window.controller.attachmentService
+                            audioSession: inlineAudioSession
+                            onFileActivated: function(file) {
+                                filePopup.showFile(window.controller.attachmentService, file)
+                            }
+                            reactions: rowData.reactions || []
+                            emojiController: window.controller
+                            reactionInteractive: window.controller.canSend && !!rowData.reactionAvailable
+                            onReactionActivated: function(name) { window.controller.toggleReaction(rowKey, name) }
+                            onReactionDetailsRequested: function(name) { window.controller.requestReactionDetails(rowKey, name) }
+                            onAddReactionRequested: postActions.openFor(rowKey, "react")
+                            onMediaActivated: function(index) { gallery.showMedia(window.controller.attachmentService, media, index) }
+                            onAudioActivated: function(file) { gallery.showMedia(window.controller.attachmentService, [file], 0) }
+                            threadAvailable: !viewport.threadView && rowData.threadAvailable
+                            replyCount: rowData.replyCount || 0
+                            onThreadRequested: window.controller.openThread(rowKey)
+                            selectionEnabled: !!rowData.reactionAvailable && !rowData.delivery
+                            selectionMode: viewport.activeView && window.postSelectionMode
+                            selected: viewport.activeView && window.controller.selectedPostIds.indexOf(rowKey) >= 0
+                            onActivated: postActions.openFor(rowKey)
+                            onActionsRequested: postActions.openFor(rowKey)
+                            onSelectionRequested: window.controller.setPostsSelected([rowKey], !selected)
+                            rightSwipeAction: viewport.activeView && !window.postSelectionMode && window.controller.personalConversation && window.controller.canSend
+                                && !!rowData.outgoing && !rowData.delivery ? "delete" : ""
+                            rightSwipeScope: window.controller.accountId + "/" + window.controller.channelId + "/" + (viewport.threadView ? window.controller.rootId : "")
+                            onRightSwipeRequested: postActions.openFor(rowKey, "delete")
+                            author: rowData.author
+                            profileInteractive: !!rowData.authorId
+                            onProfileRequested: profilePopup.showProfile(window.controller.accountId, rowData.authorId)
+                            avatarSource: window.controller.avatarSource(rowData.authorId, rowData.avatarDigest,
+                                                                         window.controller.avatarRevision)
+                            timestamp: rowData.timestamp
+                            fullTimestamp: rowData.fullTimestamp || ""
+                            edited: !!rowData.edited
+                            priority: String(rowData.priority || "")
+                            receipt: Number(rowData.receipt || 0)
+                            receiptReaders: rowData.receiptReaders || []
+                            delivery: rowData.delivery
+                            uploadLabels: rowData.uploadLabels || ({})
+                            uploadProgress: rowData.uploadProgress || ({})
+                            failed: rowData.failed
+                            onRetryRequested: window.controller.retryPost(rowKey)
+                            function reportHeight() {
+                                // The model already coalesces revision-fenced hints
+                                // in one deferred transaction. Queue them directly
+                                // so range planning knows that measurements await commit.
+                                // Hidden layouts can temporarily collapse visible
+                                // child items. Keep the last real measurement.
+                                if (messageBubble && viewport.activeView && visible && rowRevision.length)
+                                    viewport.listModel.queueMeasurement(rowKey, rowRevision, implicitHeight, width)
+                            }
+                            onVisibleChanged: if (visible) Qt.callLater(reportHeight)
+                            onImplicitHeightChanged: reportHeight()
+                            onWidthChanged: reportHeight()
+                            onRowKeyChanged: reportHeight()
+                            onRowDataChanged: reportHeight()
+                            onRowRevisionChanged: reportHeight()
+                            Component.onCompleted: reportHeight()
                         }
-                        reactions: rowData.reactions || []
-                        emojiController: window.controller
-                        reactionInteractive: window.controller.canSend && !!rowData.reactionAvailable
-                        onReactionActivated: function(name) { window.controller.toggleReaction(rowKey, name) }
-                        onReactionDetailsRequested: function(name) { window.controller.requestReactionDetails(rowKey, name) }
-                        onAddReactionRequested: postActions.openFor(rowKey, "react")
-                        onMediaActivated: function(index) { gallery.showMedia(window.controller.attachmentService, media, index) }
-                        onAudioActivated: function(file) { gallery.showMedia(window.controller.attachmentService, [file], 0) }
-                        threadAvailable: window.controller.rootId.length === 0 && rowData.threadAvailable
-                        replyCount: rowData.replyCount || 0
-                        onThreadRequested: window.controller.openThread(rowKey)
-                        selectionEnabled: !!rowData.reactionAvailable && !rowData.delivery
-                        selectionMode: window.postSelectionMode
-                        selected: window.controller.selectedPostIds.indexOf(rowKey) >= 0
-                        onActivated: postActions.openFor(rowKey)
-                        onActionsRequested: postActions.openFor(rowKey)
-                        onSelectionRequested: window.controller.setPostsSelected([rowKey], !selected)
-                        rightSwipeAction: !window.postSelectionMode && window.controller.personalConversation && window.controller.canSend
-                            && !!rowData.outgoing && !rowData.delivery ? "delete" : ""
-                        rightSwipeScope: window.controller.accountId + "/" + window.controller.channelId + "/" + window.controller.rootId
-                        onRightSwipeRequested: postActions.openFor(rowKey, "delete")
-                        author: rowData.author
-                        profileInteractive: !!rowData.authorId
-                        onProfileRequested: profilePopup.showProfile(window.controller.accountId, rowData.authorId)
-                        avatarSource: window.controller.avatarSource(rowData.authorId, rowData.avatarDigest,
-                                                                     window.controller.avatarRevision)
-                        timestamp: rowData.timestamp
-                        fullTimestamp: rowData.fullTimestamp || ""
-                        edited: !!rowData.edited
-                        priority: String(rowData.priority || "")
-                        receipt: Number(rowData.receipt || 0)
-                        receiptReaders: rowData.receiptReaders || []
-                        delivery: rowData.delivery
-                        uploadLabels: rowData.uploadLabels || ({})
-                        uploadProgress: rowData.uploadProgress || ({})
-                        failed: rowData.failed
-                        onRetryRequested: window.controller.retryPost(rowKey)
-                        function reportHeight() {
-                            // The model already coalesces revision-fenced hints
-                            // in one deferred transaction. Queue them directly
-                            // so range planning knows that measurements await commit.
-                            if (messageBubble && rowRevision.length)
-                                history.listModel.queueMeasurement(rowKey, rowRevision, implicitHeight, width)
-                        }
-                        onImplicitHeightChanged: reportHeight()
-                        onWidthChanged: reportHeight()
-                        onRowKeyChanged: reportHeight()
-                        onRowDataChanged: reportHeight()
-                        onRowRevisionChanged: reportHeight()
-                        Component.onCompleted: reportHeight()
                     }
                 }
                 // The gutter is the only area that captures a vertical
@@ -2886,22 +2909,22 @@ ApplicationWindow {
                     anchors.bottom: parent.bottom
                     width: 38
                     z: 3
-                    visible: window.postSelectionMode
+                    visible: timelineArea.history !== null && window.postSelectionMode
                     preventStealing: true
                     property bool selecting: true
                     property real lastPosition: 0
                     property real fingerY: 0
                     function sweep(y) {
                         fingerY = y
-                        const position = history.logicalOffset + Math.max(0, Math.min(history.height - 1, y))
-                        const keys = history.listModel.residentPostKeysBetween(lastPosition, position)
+                        const position = timelineArea.history.logicalOffset + Math.max(0, Math.min(timelineArea.history.height - 1, y))
+                        const keys = timelineArea.history.listModel.residentPostKeysBetween(lastPosition, position)
                         lastPosition = position
                         window.controller.setPostsSelected(keys, selecting)
                     }
                     onPressed: function(mouse) {
-                        history.cancelFlick()
-                        lastPosition = history.logicalOffset + mouse.y
-                        const keys = history.listModel.residentPostKeysBetween(lastPosition, lastPosition)
+                        timelineArea.history.cancelFlick()
+                        lastPosition = timelineArea.history.logicalOffset + mouse.y
+                        const keys = timelineArea.history.listModel.residentPostKeysBetween(lastPosition, lastPosition)
                         if (!keys.length) {
                             mouse.accepted = false
                             return
@@ -2916,13 +2939,13 @@ ApplicationWindow {
                         interval: 40
                         repeat: true
                         running: selectionRail.pressed && selectionRail.visible
-                            && (selectionRail.fingerY < 32 || selectionRail.fingerY > history.height - 32)
+                            && (selectionRail.fingerY < 32 || selectionRail.fingerY > timelineArea.history.height - 32)
                         onTriggered: {
                             const delta = selectionRail.fingerY < 32 ? -16 : 16
-                            const maxOffset = Math.max(0, history.listModel.extent - history.height)
-                            const offset = Math.max(0, Math.min(maxOffset, history.logicalOffset + delta))
-                            if (offset !== history.logicalOffset) {
-                                history.contentY = offset - history.coordinateShift
+                            const maxOffset = Math.max(0, timelineArea.history.listModel.extent - timelineArea.history.height)
+                            const offset = Math.max(0, Math.min(maxOffset, timelineArea.history.logicalOffset + delta))
+                            if (offset !== timelineArea.history.logicalOffset) {
+                                timelineArea.history.contentY = offset - timelineArea.history.coordinateShift
                                 selectionRail.sweep(selectionRail.fingerY)
                             }
                         }
@@ -2937,7 +2960,7 @@ ApplicationWindow {
                     height: 32
                     radius: 16
                     color: MobileTheme.headerBackground
-                    opacity: history.listModel.atTail && window.controller.typingText.length > 0 ? 1 : 0
+                    opacity: timelineArea.history && timelineArea.history.listModel.atTail && window.controller.typingText.length > 0 ? 1 : 0
                     visible: opacity > 0
                     Behavior on opacity { NumberAnimation { duration: 160 } }
                     Label {
@@ -2959,7 +2982,7 @@ ApplicationWindow {
                     width: 48
                     height: 48
                     z: 2
-                    visible: !history.listModel.atTail || history.listModel.unreadCount > 0
+                    visible: !!timelineArea.history && (!timelineArea.history.listModel.atTail || timelineArea.history.listModel.unreadCount > 0)
                     icon.source: Qt.resolvedUrl("icons/down.svg")
                     icon.width: 24
                     icon.height: 24
@@ -2973,7 +2996,7 @@ ApplicationWindow {
                     }
                     onClicked: {
                         window.controller.cancelViewportRestore()
-                        history.listModel.jumpToUnreadOrEnd()
+                        timelineArea.history.listModel.jumpToUnreadOrEnd()
                     }
                     Rectangle {
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -2982,12 +3005,12 @@ ApplicationWindow {
                         height: 20
                         width: Math.max(height, badgeText.implicitWidth + 12)
                         radius: height / 2
-                        visible: history.listModel.unreadCount > 0
+                        visible: !!timelineArea.history && timelineArea.history.listModel.unreadCount > 0
                         color: MobileTheme.accent
                         Text {
                             id: badgeText
                             anchors.centerIn: parent
-                            text: history.listModel.unreadCount > 999 ? "999+" : String(history.listModel.unreadCount)
+                            text: !timelineArea.history ? "" : timelineArea.history.listModel.unreadCount > 999 ? "999+" : String(timelineArea.history.listModel.unreadCount)
                             font.pixelSize: 12
                             font.bold: true
                             color: MobileTheme.accentText
@@ -3927,6 +3950,8 @@ ApplicationWindow {
                             initialized = false
                             completionDismissed = false
                             completionState = ({})
+                            if (loadedDestination !== state.context)
+                                conversation.previewVisible = false
                             loadedDestination = state.context
                             ++classicRevision
                             classicLast = null
