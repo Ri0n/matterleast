@@ -16,6 +16,7 @@
 #include <QFontComboBox>
 #include <QUuid>
 #include <QSlider>
+#include <QTabWidget>
 #include "settings-form/SettingsForm.h"
 #include "graphics/AppearancePalette.h"
 #include "options/AppearanceCatalog.h"
@@ -53,6 +54,55 @@ private slots:
         QCoreApplication::setApplicationName(QStringLiteral("ApplicationFontTest-")
             + QUuid::createUuid().toString(QUuid::WithoutBraces));
         systemFont = QApplication::font();
+    }
+
+    void applicationSettingsPageOrderAndAppearanceTabs()
+    {
+        const QStringList expected{QStringLiteral("appearance"), QStringLiteral("notifications"),
+            QStringLiteral("composer"), QStringLiteral("attachments"), QStringLiteral("sidebar")};
+        for (bool desktop : {true, false}) {
+            ApplicationSettingsFeatures features;
+            features.desktop = desktop;
+            features.androidDownloads = !desktop;
+            std::unique_ptr<SettingsForm::Form> form(createApplicationSettings(nullptr, features));
+            QStringList ids;
+            for (const auto& page : form->pages())
+                ids.append(page.toMap().value("id").toString());
+            QCOMPARE(ids.mid(0, expected.size()), expected);
+            QVariantMap animation, smileys;
+            for (const auto& entry : form->fields()) {
+                const auto field = entry.toMap();
+                if (field.value("key").toString() == QLatin1String(EMOJI_ANIMATION_MODE))
+                    animation = field;
+                if (field.value("key").toString() == QLatin1String(EMOJI_RENDER_CLASSIC))
+                    smileys = field;
+            }
+            QVERIFY(!animation.isEmpty() && !smileys.isEmpty());
+            QCOMPARE(animation.value("group").toString(), QStringLiteral("Emoji"));
+            QCOMPARE(smileys.value("group"), animation.value("group"));
+            if (!desktop) {
+                QVERIFY(animation.value("tab").toString().isEmpty());
+                continue;
+            }
+            std::unique_ptr<QWidget> editor(SettingsForm::renderWidgets(*form, QStringLiteral("appearance")));
+            auto* tabs = qobject_cast<QTabWidget*>(editor.get());
+            QVERIFY(tabs);
+            QCOMPARE(tabs->count(), 3);
+            QCOMPARE(tabs->currentIndex(), 0);
+            QCOMPARE(tabs->tabText(0), QStringLiteral("General"));
+            QCOMPARE(tabs->tabText(1), QStringLiteral("Fonts"));
+            QCOMPARE(tabs->tabText(2), QStringLiteral("Themes"));
+            auto* emoji = tabs->widget(0)->findChild<QGroupBox*>();
+            QVERIFY(emoji);
+            QCOMPARE(emoji->title(), QStringLiteral("Emoji"));
+            QVERIFY(emoji->findChild<QCheckBox*>(QStringLiteral("renderClassicSmileys")));
+            QVERIFY(emoji->findChild<QComboBox*>(QString::fromLatin1(EMOJI_ANIMATION_MODE)));
+            QVERIFY(tabs->widget(0)->findChild<QComboBox*>(QStringLiteral("interfaceLanguage")));
+            QVERIFY(tabs->widget(1)->findChild<QFontComboBox*>(QStringLiteral("chatFontFamily")));
+            QVERIFY(tabs->widget(1)->findChild<QFontComboBox*>(QStringLiteral("codeFontFamily")));
+            QVERIFY(tabs->widget(2)->findChild<QWidget*>(QStringLiteral("appearanceMode")));
+            QVERIFY(tabs->widget(2)->findChild<QComboBox*>(QStringLiteral("chatTheme")));
+        }
     }
 
     void customSchemesRefreshExistingComboBoxes()
@@ -204,6 +254,9 @@ private slots:
         const auto darkKey = QString::fromLatin1(APPEARANCE_SYSTEM_DARK_SCHEME);
         const auto schemeKey = QString::fromLatin1(APPEARANCE_DESKTOP_MODE);
         std::unique_ptr<QWidget> editor(SettingsForm::renderWidgets(*form, QStringLiteral("appearance")));
+        auto* tabs = qobject_cast<QTabWidget*>(editor.get());
+        QVERIFY(tabs);
+        tabs->setCurrentIndex(2);
         auto* lightCombo = editor->findChild<QComboBox*>(QStringLiteral("systemLightScheme"));
         auto* darkCombo = editor->findChild<QComboBox*>(QStringLiteral("systemDarkScheme"));
         QVERIFY(lightCombo && darkCombo);

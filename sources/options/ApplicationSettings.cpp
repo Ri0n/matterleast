@@ -40,17 +40,24 @@ QString tr(const char* text) { return QCoreApplication::translate("ApplicationSe
 QVariantList descriptors(const ApplicationSettingsFeatures& features)
 {
     QVariantList result;
-    QString page, pageTitle, group;
-    const auto section = [&](const char* id, const char* title, const char* heading) {
+    QString page, pageTitle, group, tab, tabTitle;
+    const auto section = [&](const char* id, const char* title, const char* heading,
+                             const char* tabId = "", const char* tabLabel = "") {
         page = QString::fromLatin1(id);
         pageTitle = tr(title);
         group = tr(heading);
+        tab = features.desktop ? QString::fromLatin1(tabId) : QString();
+        tabTitle = tab.isEmpty() ? QString() : tr(tabLabel);
     };
     const auto add = [&](const char* key, const char* title, const char* type,
                          const QVariant& fallback, const QVariantMap& extras = {}) {
         QVariantMap field{{"key", QString::fromLatin1(key)}, {"title", tr(title)},
             {"type", QString::fromLatin1(type)}, {"default", fallback}, {"page", page},
             {"pageTitle", pageTitle}, {"group", group}};
+        if (!tab.isEmpty()) {
+            field.insert("tab", tab);
+            field.insert("tabTitle", tabTitle);
+        }
         for (auto it = extras.cbegin(); it != extras.cend(); ++it)
             field.insert(it.key(), it.value());
         result.append(field);
@@ -64,158 +71,8 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         add(key, title, "integer", fallback, properties);
     };
 
-    if (features.desktop) {
-        section("attachments", QT_TRANSLATE_NOOP("ApplicationSettings", "Attachments"), QT_TRANSLATE_NOOP("ApplicationSettings", "Downloads"));
-        add(DOWNLOAD_LOCATION, QT_TRANSLATE_NOOP("ApplicationSettings", "Download files to"), "string",
-            defaultDownloadLocation(),
-            {{"browse", "directory"}, {"objectName", "downloadLocationValue"}});
-        add(DOWNLOAD_ASK, QT_TRANSLATE_NOOP("ApplicationSettings", "Always ask for save location before starting a download"), "boolean",
-            DOWNLOAD_ASK_DEFAULT, {{"objectName", "askLocationCheckBox"}});
-        integer(DOWNLOAD_MAX_MB, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum managed download storage"),
-            DOWNLOAD_MAX_MB_DEFAULT, 16, 102400, QT_TRANSLATE_NOOP("ApplicationSettings", " MB"),
-            {{"description", QCoreApplication::translate("ApplicationSettings", "Applies across accounts. Files are never deleted automatically; free space or use Save as when the limit is reached.")}});
-        section("attachments", QT_TRANSLATE_NOOP("ApplicationSettings", "Attachments"), QT_TRANSLATE_NOOP("ApplicationSettings", "Image thumbnails"));
-        integer(DOWNLOAD_IMAGE_MAX_WIDTH, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum width"), DOWNLOAD_IMAGE_MAX_WIDTH_DEFAULT,
-            10, 1000, QT_TRANSLATE_NOOP("ApplicationSettings", " px"));
-        integer(DOWNLOAD_IMAGE_MAX_HEIGHT, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum height"), DOWNLOAD_IMAGE_MAX_HEIGHT_DEFAULT,
-            10, 1000, QT_TRANSLATE_NOOP("ApplicationSettings", " px"));
-        section("composer", QT_TRANSLATE_NOOP("ApplicationSettings", "Composer"), QT_TRANSLATE_NOOP("ApplicationSettings", "Keyboard"));
-        add(COMPOSER_SEND_WITH_CTRL_ENTER, QT_TRANSLATE_NOOP("ApplicationSettings", "Send messages with Ctrl+Enter instead of Enter"), "boolean",
-            COMPOSER_SEND_WITH_CTRL_ENTER_DEFAULT,
-            {{"description", QCoreApplication::translate("ApplicationSettings", "When enabled, Enter inserts a new line and Ctrl+Enter sends the message. Shift+Enter always inserts a new line.")}});
-    }
-
-    if (features.androidDownloads) {
-        section("attachments", QT_TRANSLATE_NOOP("ApplicationSettings", "Attachments"), QT_TRANSLATE_NOOP("ApplicationSettings", "Downloads"));
-        add(DOWNLOAD_ASK, QT_TRANSLATE_NOOP("ApplicationSettings", "Always ask for save location before starting a download"), "boolean",
-            DOWNLOAD_ASK_DEFAULT, {{"objectName", "askLocationCheckBox"}});
-        integer(DOWNLOAD_MAX_MB, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum managed download storage"),
-            DOWNLOAD_MAX_MB_DEFAULT, 16, 102400, QT_TRANSLATE_NOOP("ApplicationSettings", " MB"),
-            {{"description", QCoreApplication::translate("ApplicationSettings", "Applies across accounts. Files are never deleted automatically; free space or use Save as when the limit is reached.")}});
-    }
-    section("attachments", QT_TRANSLATE_NOOP("ApplicationSettings", "Attachments"), QT_TRANSLATE_NOOP("ApplicationSettings", "Image thumbnails"));
-    add(DOWNLOAD_IMAGE_PREVIEWS, QT_TRANSLATE_NOOP("ApplicationSettings", "Show media previews"), "boolean",
-        DOWNLOAD_IMAGE_PREVIEWS_DEFAULT, {{"objectName", "automaticImagePreviews"}});
-    add(DOWNLOAD_EXTERNAL_IMAGES, QT_TRANSLATE_NOOP("ApplicationSettings", "Load external images directly"), "boolean",
-        DOWNLOAD_EXTERNAL_IMAGES_DEFAULT, {{"objectName", "directExternalImagePreviews"},
-        {"description", QCoreApplication::translate("ApplicationSettings", "When the server image proxy is disabled, allow HTTPS image previews from external sites. Those sites can see your IP address.")}});
-    section("composer", QT_TRANSLATE_NOOP("ApplicationSettings", "Composer"), QT_TRANSLATE_NOOP("ApplicationSettings", "Forwarding"));
-    add(FORWARD_WITH_PERMALINK, QT_TRANSLATE_NOOP("ApplicationSettings", "Forward with permalink"), "boolean", FORWARD_WITH_PERMALINK_DEFAULT,
-        {{"objectName", "forwardWithPermalink"}, {"description", QCoreApplication::translate("ApplicationSettings", "Enabled: native Mattermost forwarding with a message preview. Disabled: send a standalone copy with its original author recorded. Posts with file attachments currently require permalink forwarding.")}});
-    section("composer", QT_TRANSLATE_NOOP("ApplicationSettings", "Composer"), QT_TRANSLATE_NOOP("ApplicationSettings", "Emoji"));
-    add(EMOJI_CONVERT_CLASSIC, QT_TRANSLATE_NOOP("ApplicationSettings", "Convert text smileys while typing"),
-        "boolean", EMOJI_CONVERT_CLASSIC_DEFAULT, {{"objectName", "convertClassicSmileys"}});
-    QVariantList tones;
-    for (int tone = 0; tone < EmojiSkinTone::COUNT; ++tone)
-        tones.append(QVariantMap{{"title", EmojiSkinTone::descriptionString[tone]}, {"value", tone}});
-    add(EMOJI_DEFAULT_SKIN_TONE, QT_TRANSLATE_NOOP("ApplicationSettings", "Default skin tone"), "choice", EMOJI_DEFAULT_SKIN_TONE_DEFAULT,
-        {{"choices", tones}});
-
-    add(EMOJI_DEFAULT_GENDER, QT_TRANSLATE_NOOP("ApplicationSettings", "Default gender"), "choice",
-        EMOJI_DEFAULT_GENDER_DEFAULT,
-        {{"choices", QVariantList{
-            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "No preference")}, {"value", int(EmojiGender::none)}},
-            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Male")}, {"value", int(EmojiGender::male)}},
-            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Female")}, {"value", int(EmojiGender::female)}}}}});
-    if (features.ai) {
-        section("ai", QT_TRANSLATE_NOOP("ApplicationSettings", "AI"), QT_TRANSLATE_NOOP("ApplicationSettings", "Agent"));
-        add(AI_AGENT_ENABLED, QT_TRANSLATE_NOOP("ApplicationSettings", "Enable AI agent integration"), "boolean", AI_AGENT_ENABLED_DEFAULT,
-            {{"objectName", "aiAgentEnabled"}, {"description", QCoreApplication::translate("ApplicationSettings", "Disabled by default. The ACP agent is launched only from an AI thread. MatterLeast passes a thread-scoped MCP server automatically.")}});
-        add(AI_AGENT_COMMAND, QT_TRANSLATE_NOOP("ApplicationSettings", "ACP agent executable"), "string", QStringLiteral("hermes"),
-            {{"objectName", "aiAgentCommand"}, {"browse", "file"}, {"enabledKey", QString::fromLatin1(AI_AGENT_ENABLED)}});
-        add(AI_AGENT_ARGUMENTS, QT_TRANSLATE_NOOP("ApplicationSettings", "Arguments"), "string", QStringLiteral("acp"),
-            {{"objectName", "aiAgentArguments"}, {"enabledKey", QString::fromLatin1(AI_AGENT_ENABLED)},
-             {"description", QCoreApplication::translate("ApplicationSettings", "Example: hermes + acp. Agent credentials, providers and models are configured in the agent itself; MatterLeast does not read or store API keys.")}});
-    }
-    if (!features.updateChannelDefault.isEmpty()) {
-        section("updates", QT_TRANSLATE_NOOP("ApplicationSettings", "Updates"), QT_TRANSLATE_NOOP("ApplicationSettings", "Update checks"));
-        add("updates/automatic", QT_TRANSLATE_NOOP("ApplicationSettings", "Check for updates automatically"), "boolean", true,
-            {{"objectName", "updatesAutomatic"}});
-        add("updates/channel", QT_TRANSLATE_NOOP("ApplicationSettings", "Update channel"), "choice", features.updateChannelDefault,
-            {{"objectName", "updatesChannel"}, {"choices", QVariantList{
-                QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Stable")}, {"value", QStringLiteral("stable")}},
-                QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Nightly")}, {"value", QStringLiteral("nightly")}}}},
-             {"description", QCoreApplication::translate("ApplicationSettings", "Nightly builds receive newer, less-tested updates. Your explicit channel selection is preserved across updates.")}});
-    }
-    section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Categories"));
-    add(SHOW_UNREAD_IN_COLLAPSED, QT_TRANSLATE_NOOP("ApplicationSettings", "Show unread chats in collapsed categories"), "boolean", false);
-    if (features.desktop) {
-        section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Unread mode"));
-        add(UNREAD_MODE_IGNORE_WHILE_FILTERING, QT_TRANSLATE_NOOP("ApplicationSettings", "Ignore while filtering"), "boolean",
-            UNREAD_MODE_IGNORE_WHILE_FILTERING_DEFAULT,
-            {{"description", QCoreApplication::translate("ApplicationSettings", "While text is entered in the channel filter, show matching read channels too. Clearing the text restores Unread mode.")}});
-        section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Thread sidebar"));
-        add(THREAD_SIDEBAR_FOLLOWS_CHANNEL, QT_TRANSLATE_NOOP("ApplicationSettings", "Keep the thread pane in the current conversation"), "boolean",
-            THREAD_SIDEBAR_FOLLOWS_CHANNEL_DEFAULT,
-            {{"objectName", "threadSidebarFollowsChannel"}, {"description", QCoreApplication::translate("ApplicationSettings", "Switching channels or direct/group messages closes an unrelated thread pane. Opening a thread also switches to its parent conversation unless the active tab is pinned. Middle-click opens only a separate tab.")}});
-        add(THREAD_SIDEBAR_RESIZE_WINDOW, QT_TRANSLATE_NOOP("ApplicationSettings", "Resize window when opening and closing threads"), "boolean",
-            THREAD_SIDEBAR_RESIZE_WINDOW_DEFAULT,
-            {{"objectName", "threadSidebarResizeWindow"}, {"description", QCoreApplication::translate("ApplicationSettings", "Keep a comfortable reading width for the channel and docked thread. Turn off to split the available space without resizing the main window.")}});
-    }
-
-    section("notifications", QT_TRANSLATE_NOOP("ApplicationSettings", "Notifications"), QT_TRANSLATE_NOOP("ApplicationSettings", "Channel message notifications"));
-    const int legacyMode = MLOptions::instance()->value<int>(CHANNEL_ROOT_NOTIFICATION_MODE,
-                                                            CHANNEL_ROOT_NOTIFICATION_MODE_DEFAULT);
-    add(NOTIFY_CHANNEL_MENTIONS, QT_TRANSLATE_NOOP("ApplicationSettings", "Mentions in channels"), "boolean", true);
-    add(NOTIFY_CHANNEL_FAVORITES, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in favorite channels"), "boolean", legacyMode != 0);
-    add(NOTIFY_ALL_CHANNELS, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in unmuted channels"), "boolean", legacyMode == 2);
-    add(NOTIFY_FOLLOWED_THREADS, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in followed threads"), "boolean", true);
-    if (features.desktop) {
-        section("sounds", QT_TRANSLATE_NOOP("ApplicationSettings", "Sounds"),
-            QT_TRANSLATE_NOOP("ApplicationSettings", "Theme"));
-        add("sounds/theme", QT_TRANSLATE_NOOP("ApplicationSettings", "Sound theme"), "choice",
-            QStringLiteral("quiet"), {{"choices", QVariantList{
-                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Quiet chimes"))}, {"value", QStringLiteral("quiet")}},
-                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Minimal tones"))}, {"value", QStringLiteral("minimal")}},
-                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "System sounds"))}, {"value", QStringLiteral("system")}},
-                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Silent"))}, {"value", QStringLiteral("silent")}}}},
-                {"description", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Message sounds follow system notifications. Custom sounds require native notification sound support; otherwise the system retains control. The incoming call ringtone is separate."))}});
-        integer("sounds/volume", QT_TRANSLATE_NOOP("ApplicationSettings", "Volume"), 45, 0, 100,
-                QT_TRANSLATE_NOOP("ApplicationSettings", " %"),
-                {{"step", 5}, {"description", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Controls local and custom WAV sounds, not the system theme volume."))}});
-        section("sounds", QT_TRANSLATE_NOOP("ApplicationSettings", "Sounds"),
-            QT_TRANSLATE_NOOP("ApplicationSettings", "Events"));
-        const struct { SoundEvent event; const char* title; } events[] = {
-            {SoundEvent::Message, QT_TRANSLATE_NOOP("ApplicationSettings", "Incoming message")},
-            {SoundEvent::Favorite, QT_TRANSLATE_NOOP("ApplicationSettings", "Favorite conversation")},
-            {SoundEvent::Mention, QT_TRANSLATE_NOOP("ApplicationSettings", "Mention")},
-            {SoundEvent::PersonalMention, QT_TRANSLATE_NOOP("ApplicationSettings", "Personal mention")},
-            {SoundEvent::KTalk, QT_TRANSLATE_NOOP("ApplicationSettings", "KTalk meeting")},
-            {SoundEvent::IncomingCall, QT_TRANSLATE_NOOP("ApplicationSettings", "Incoming call")},
-            {SoundEvent::Sent, QT_TRANSLATE_NOOP("ApplicationSettings", "Message sent")},
-            {SoundEvent::Missed, QT_TRANSLATE_NOOP("ApplicationSettings", "Missed call")},
-            {SoundEvent::Declined, QT_TRANSLATE_NOOP("ApplicationSettings", "Call declined")}
-        };
-        for (const auto& event : events) {
-            const auto modeKey = soundModeKey(event.event).toLatin1();
-            const auto fileKey = soundFileKey(event.event).toLatin1();
-            QVariantList choices;
-            if (event.event == SoundEvent::PersonalMention)
-                choices.append(QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Same as mention"))}, {"value", QStringLiteral("inherit")}});
-            choices.append(QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Theme default"))}, {"value", QStringLiteral("theme")}});
-            choices.append(QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Off"))}, {"value", QStringLiteral("off")}});
-            choices.append(QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Custom WAV"))}, {"value", QStringLiteral("custom")}});
-            add(modeKey.constData(), event.title, "choice", defaultSoundMode(event.event),
-                {{"choices", choices}, {"actionTitle", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Preview"))}});
-            add(fileKey.constData(), QT_TRANSLATE_NOOP("ApplicationSettings", "Sound file"), "string", QString(),
-                {{"browse", QStringLiteral("file")}, {"fileFilter", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "WAV audio (*.wav)"))},
-                 {"enabledKey", QString::fromLatin1(modeKey)}, {"enabledValue", QStringLiteral("custom")}, {"hideWhenDisabled", true},
-                 {"description", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "16-bit PCM WAV, mono or stereo, at most 30 seconds and 8 MB."))}});
-        }
-    }
-
-    section("connection", QT_TRANSLATE_NOOP("ApplicationSettings", "Connection"), QT_TRANSLATE_NOOP("ApplicationSettings", "HTTP fallback"));
-    integer(REALTIME_FALLBACK_POST_SECONDS, QT_TRANSLATE_NOOP("ApplicationSettings", "Open conversations"), REALTIME_FALLBACK_POST_SECONDS_DEFAULT,
-        1, 86400, QT_TRANSLATE_NOOP("ApplicationSettings", " s"), {{"objectName", "fallbackPostSeconds"}, {"description", QCoreApplication::translate("ApplicationSettings", "Polling stops automatically when WebSocket delivery is restored.")}});
-    integer(REALTIME_FALLBACK_ACTIVITY_SECONDS, QT_TRANSLATE_NOOP("ApplicationSettings", "Other channel unread counts"), REALTIME_FALLBACK_ACTIVITY_SECONDS_DEFAULT,
-        1, 86400, QT_TRANSLATE_NOOP("ApplicationSettings", " s"), {{"objectName", "fallbackActivitySeconds"}, {"description", QCoreApplication::translate("ApplicationSettings", "Only activity and membership counters are refreshed, without downloading message history.")}});
-
-    section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), "");
-    add(EMOJI_ANIMATION_MODE, QT_TRANSLATE_NOOP("ApplicationSettings", "Animate emoji"), "choice",
-        EMOJI_ANIMATION_MODE_DEFAULT, {{"choices", QVariantList{
-            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "None"))}, {"value", 0}},
-            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Except custom status"))}, {"value", 1}},
-            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "All"))}, {"value", 2}}}}});
+    section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), "",
+        "general", QT_TRANSLATE_NOOP("ApplicationSettings", "General"));
     add(INTERFACE_LANGUAGE, QT_TRANSLATE_NOOP("ApplicationSettings", "Language (after restart)"), "choice",
         QString::fromLatin1(INTERFACE_LANGUAGE_DEFAULT),
         {{"objectName", "interfaceLanguage"},
@@ -224,7 +81,33 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
              QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "System language")}, {"value", QStringLiteral("system")}},
              QVariantMap{{"title", QStringLiteral("English")}, {"value", QStringLiteral("en")}},
              QVariantMap{{"title", QStringLiteral("Русский")}, {"value", QStringLiteral("ru")}}}}});
+    add(THREAD_RELATIVE_TIMESTAMPS, QT_TRANSLATE_NOOP("ApplicationSettings", "Time in threads"), "choice", THREAD_RELATIVE_TIMESTAMPS_DEFAULT,
+        {{"objectName", "threadTimestampFormat"}, {"choices", QVariantList{
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Relative (e.g. 5 minutes ago)")}, {"value", true}},
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Clock time (same as channels)")}, {"value", false}}}}});
+    section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Emoji"),
+        "general", QT_TRANSLATE_NOOP("ApplicationSettings", "General"));
+    add(EMOJI_ANIMATION_MODE, QT_TRANSLATE_NOOP("ApplicationSettings", "Animate emoji"), "choice",
+        EMOJI_ANIMATION_MODE_DEFAULT, {{"choices", QVariantList{
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "None"))}, {"value", 0}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Except custom status"))}, {"value", 1}},
+            QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "All"))}, {"value", 2}}}}});
+    add(EMOJI_RENDER_CLASSIC, QT_TRANSLATE_NOOP("ApplicationSettings", "Render text smileys as emoji in messages"),
+        "boolean", EMOJI_RENDER_CLASSIC_DEFAULT, {{"objectName", "renderClassicSmileys"}});
 
+    section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), features.desktop ? "" : QT_TRANSLATE_NOOP("ApplicationSettings", "Fonts"),
+        "fonts", QT_TRANSLATE_NOOP("ApplicationSettings", "Fonts"));
+    add(CHAT_FONT, QT_TRANSLATE_NOOP("ApplicationSettings", "Chat"), "font", QString(),
+        {{"objectName", "chat"}, {"preview", true}});
+    if (features.desktop) {
+        add(INTERFACE_FONT, QT_TRANSLATE_NOOP("ApplicationSettings", "Interface"), "font", QString(),
+            {{"objectName", "interface"}, {"preview", true}});
+        add(CODE_FONT_FAMILY, QT_TRANSLATE_NOOP("ApplicationSettings", "Code blocks"), "fontFamily", QString(),
+            {{"objectName", "codeFontFamily"}, {"preview", true}, {"monospaced", true}});
+    }
+
+    section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), features.desktop ? "" : QT_TRANSLATE_NOOP("ApplicationSettings", "Themes"),
+        "themes", QT_TRANSLATE_NOOP("ApplicationSettings", "Themes"));
     const auto schemeLists = applicationSchemeChoices(AppearanceCatalog::current(), features.desktop);
     if (features.desktop) {
         add(APPEARANCE_DESKTOP_MODE, QT_TRANSLATE_NOOP("ApplicationSettings", "Color scheme"), "choice",
@@ -276,22 +159,158 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
     }
     add(CHAT_BUBBLE_ALLOW_TRAILING, QT_TRANSLATE_NOOP("ApplicationSettings", "Allow own messages on the opposite side"),
         "boolean", CHAT_BUBBLE_ALLOW_TRAILING_DEFAULT, bubbleAlignment);
-    add(THREAD_RELATIVE_TIMESTAMPS, QT_TRANSLATE_NOOP("ApplicationSettings", "Time in threads"), "choice", THREAD_RELATIVE_TIMESTAMPS_DEFAULT,
-        {{"objectName", "threadTimestampFormat"}, {"choices", QVariantList{
-            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Relative (e.g. 5 minutes ago)")}, {"value", true}},
-            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Clock time (same as channels)")}, {"value", false}}}}});
-    section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Fonts"));
-    add(CHAT_FONT, QT_TRANSLATE_NOOP("ApplicationSettings", "Chat"), "font", QString(),
-        {{"objectName", "chat"}, {"preview", true}});
+
+    section("notifications", QT_TRANSLATE_NOOP("ApplicationSettings", "Notifications"), QT_TRANSLATE_NOOP("ApplicationSettings", "Channel message notifications"));
+    const int legacyMode = MLOptions::instance()->value<int>(CHANNEL_ROOT_NOTIFICATION_MODE,
+                                                            CHANNEL_ROOT_NOTIFICATION_MODE_DEFAULT);
+    add(NOTIFY_CHANNEL_MENTIONS, QT_TRANSLATE_NOOP("ApplicationSettings", "Mentions in channels"), "boolean", true);
+    add(NOTIFY_CHANNEL_FAVORITES, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in favorite channels"), "boolean", legacyMode != 0);
+    add(NOTIFY_ALL_CHANNELS, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in unmuted channels"), "boolean", legacyMode == 2);
+    add(NOTIFY_FOLLOWED_THREADS, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in followed threads"), "boolean", true);
+
     if (features.desktop) {
-        add(INTERFACE_FONT, QT_TRANSLATE_NOOP("ApplicationSettings", "Interface"), "font", QString(),
-            {{"objectName", "interface"}, {"preview", true}});
-        add(CODE_FONT_FAMILY, QT_TRANSLATE_NOOP("ApplicationSettings", "Code blocks"), "fontFamily", QString(),
-            {{"objectName", "codeFontFamily"}, {"preview", true}, {"monospaced", true}});
+        section("composer", QT_TRANSLATE_NOOP("ApplicationSettings", "Composer"), QT_TRANSLATE_NOOP("ApplicationSettings", "Keyboard"));
+        add(COMPOSER_SEND_WITH_CTRL_ENTER, QT_TRANSLATE_NOOP("ApplicationSettings", "Send messages with Ctrl+Enter instead of Enter"), "boolean",
+            COMPOSER_SEND_WITH_CTRL_ENTER_DEFAULT,
+            {{"description", QCoreApplication::translate("ApplicationSettings", "When enabled, Enter inserts a new line and Ctrl+Enter sends the message. Shift+Enter always inserts a new line.")}});
     }
-    section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Emoji"));
-    add(EMOJI_RENDER_CLASSIC, QT_TRANSLATE_NOOP("ApplicationSettings", "Render text smileys as emoji in messages"),
-        "boolean", EMOJI_RENDER_CLASSIC_DEFAULT, {{"objectName", "renderClassicSmileys"}});
+
+    section("composer", QT_TRANSLATE_NOOP("ApplicationSettings", "Composer"), QT_TRANSLATE_NOOP("ApplicationSettings", "Forwarding"));
+    add(FORWARD_WITH_PERMALINK, QT_TRANSLATE_NOOP("ApplicationSettings", "Forward with permalink"), "boolean", FORWARD_WITH_PERMALINK_DEFAULT,
+        {{"objectName", "forwardWithPermalink"}, {"description", QCoreApplication::translate("ApplicationSettings", "Enabled: native Mattermost forwarding with a message preview. Disabled: send a standalone copy with its original author recorded. Posts with file attachments currently require permalink forwarding.")}});
+    section("composer", QT_TRANSLATE_NOOP("ApplicationSettings", "Composer"), QT_TRANSLATE_NOOP("ApplicationSettings", "Emoji"));
+    add(EMOJI_CONVERT_CLASSIC, QT_TRANSLATE_NOOP("ApplicationSettings", "Convert text smileys while typing"),
+        "boolean", EMOJI_CONVERT_CLASSIC_DEFAULT, {{"objectName", "convertClassicSmileys"}});
+    QVariantList tones;
+    for (int tone = 0; tone < EmojiSkinTone::COUNT; ++tone)
+        tones.append(QVariantMap{{"title", EmojiSkinTone::descriptionString[tone]}, {"value", tone}});
+    add(EMOJI_DEFAULT_SKIN_TONE, QT_TRANSLATE_NOOP("ApplicationSettings", "Default skin tone"), "choice", EMOJI_DEFAULT_SKIN_TONE_DEFAULT,
+        {{"choices", tones}});
+
+    add(EMOJI_DEFAULT_GENDER, QT_TRANSLATE_NOOP("ApplicationSettings", "Default gender"), "choice",
+        EMOJI_DEFAULT_GENDER_DEFAULT,
+        {{"choices", QVariantList{
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "No preference")}, {"value", int(EmojiGender::none)}},
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Male")}, {"value", int(EmojiGender::male)}},
+            QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Female")}, {"value", int(EmojiGender::female)}}}}});
+
+    if (features.desktop) {
+        section("attachments", QT_TRANSLATE_NOOP("ApplicationSettings", "Attachments"), QT_TRANSLATE_NOOP("ApplicationSettings", "Downloads"));
+        add(DOWNLOAD_LOCATION, QT_TRANSLATE_NOOP("ApplicationSettings", "Download files to"), "string",
+            defaultDownloadLocation(),
+            {{"browse", "directory"}, {"objectName", "downloadLocationValue"}});
+        add(DOWNLOAD_ASK, QT_TRANSLATE_NOOP("ApplicationSettings", "Always ask for save location before starting a download"), "boolean",
+            DOWNLOAD_ASK_DEFAULT, {{"objectName", "askLocationCheckBox"}});
+        integer(DOWNLOAD_MAX_MB, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum managed download storage"),
+            DOWNLOAD_MAX_MB_DEFAULT, 16, 102400, QT_TRANSLATE_NOOP("ApplicationSettings", " MB"),
+            {{"description", QCoreApplication::translate("ApplicationSettings", "Applies across accounts. Files are never deleted automatically; free space or use Save as when the limit is reached.")}});
+        section("attachments", QT_TRANSLATE_NOOP("ApplicationSettings", "Attachments"), QT_TRANSLATE_NOOP("ApplicationSettings", "Image thumbnails"));
+        integer(DOWNLOAD_IMAGE_MAX_WIDTH, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum width"), DOWNLOAD_IMAGE_MAX_WIDTH_DEFAULT,
+            10, 1000, QT_TRANSLATE_NOOP("ApplicationSettings", " px"));
+        integer(DOWNLOAD_IMAGE_MAX_HEIGHT, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum height"), DOWNLOAD_IMAGE_MAX_HEIGHT_DEFAULT,
+            10, 1000, QT_TRANSLATE_NOOP("ApplicationSettings", " px"));
+    }
+    if (features.androidDownloads) {
+        section("attachments", QT_TRANSLATE_NOOP("ApplicationSettings", "Attachments"), QT_TRANSLATE_NOOP("ApplicationSettings", "Downloads"));
+        add(DOWNLOAD_ASK, QT_TRANSLATE_NOOP("ApplicationSettings", "Always ask for save location before starting a download"), "boolean",
+            DOWNLOAD_ASK_DEFAULT, {{"objectName", "askLocationCheckBox"}});
+        integer(DOWNLOAD_MAX_MB, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum managed download storage"),
+            DOWNLOAD_MAX_MB_DEFAULT, 16, 102400, QT_TRANSLATE_NOOP("ApplicationSettings", " MB"),
+            {{"description", QCoreApplication::translate("ApplicationSettings", "Applies across accounts. Files are never deleted automatically; free space or use Save as when the limit is reached.")}});
+    }
+    section("attachments", QT_TRANSLATE_NOOP("ApplicationSettings", "Attachments"), QT_TRANSLATE_NOOP("ApplicationSettings", "Image thumbnails"));
+    add(DOWNLOAD_IMAGE_PREVIEWS, QT_TRANSLATE_NOOP("ApplicationSettings", "Show media previews"), "boolean",
+        DOWNLOAD_IMAGE_PREVIEWS_DEFAULT, {{"objectName", "automaticImagePreviews"}});
+    add(DOWNLOAD_EXTERNAL_IMAGES, QT_TRANSLATE_NOOP("ApplicationSettings", "Load external images directly"), "boolean",
+        DOWNLOAD_EXTERNAL_IMAGES_DEFAULT, {{"objectName", "directExternalImagePreviews"},
+        {"description", QCoreApplication::translate("ApplicationSettings", "When the server image proxy is disabled, allow HTTPS image previews from external sites. Those sites can see your IP address.")}});
+
+    section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Categories"));
+    add(SHOW_UNREAD_IN_COLLAPSED, QT_TRANSLATE_NOOP("ApplicationSettings", "Show unread chats in collapsed categories"), "boolean", false);
+    if (features.desktop) {
+        section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Unread mode"));
+        add(UNREAD_MODE_IGNORE_WHILE_FILTERING, QT_TRANSLATE_NOOP("ApplicationSettings", "Ignore while filtering"), "boolean",
+            UNREAD_MODE_IGNORE_WHILE_FILTERING_DEFAULT,
+            {{"description", QCoreApplication::translate("ApplicationSettings", "While text is entered in the channel filter, show matching read channels too. Clearing the text restores Unread mode.")}});
+        section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Thread sidebar"));
+        add(THREAD_SIDEBAR_FOLLOWS_CHANNEL, QT_TRANSLATE_NOOP("ApplicationSettings", "Keep the thread pane in the current conversation"), "boolean",
+            THREAD_SIDEBAR_FOLLOWS_CHANNEL_DEFAULT,
+            {{"objectName", "threadSidebarFollowsChannel"}, {"description", QCoreApplication::translate("ApplicationSettings", "Switching channels or direct/group messages closes an unrelated thread pane. Opening a thread also switches to its parent conversation unless the active tab is pinned. Middle-click opens only a separate tab.")}});
+        add(THREAD_SIDEBAR_RESIZE_WINDOW, QT_TRANSLATE_NOOP("ApplicationSettings", "Resize window when opening and closing threads"), "boolean",
+            THREAD_SIDEBAR_RESIZE_WINDOW_DEFAULT,
+            {{"objectName", "threadSidebarResizeWindow"}, {"description", QCoreApplication::translate("ApplicationSettings", "Keep a comfortable reading width for the channel and docked thread. Turn off to split the available space without resizing the main window.")}});
+    }
+
+    if (features.desktop) {
+        section("sounds", QT_TRANSLATE_NOOP("ApplicationSettings", "Sounds"),
+            QT_TRANSLATE_NOOP("ApplicationSettings", "Theme"));
+        add("sounds/theme", QT_TRANSLATE_NOOP("ApplicationSettings", "Sound theme"), "choice",
+            QStringLiteral("quiet"), {{"choices", QVariantList{
+                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Quiet chimes"))}, {"value", QStringLiteral("quiet")}},
+                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Minimal tones"))}, {"value", QStringLiteral("minimal")}},
+                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "System sounds"))}, {"value", QStringLiteral("system")}},
+                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Silent"))}, {"value", QStringLiteral("silent")}}}},
+                {"description", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Message sounds follow system notifications. Custom sounds require native notification sound support; otherwise the system retains control. The incoming call ringtone is separate."))}});
+        integer("sounds/volume", QT_TRANSLATE_NOOP("ApplicationSettings", "Volume"), 45, 0, 100,
+                QT_TRANSLATE_NOOP("ApplicationSettings", " %"),
+                {{"step", 5}, {"description", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Controls local and custom WAV sounds, not the system theme volume."))}});
+        section("sounds", QT_TRANSLATE_NOOP("ApplicationSettings", "Sounds"),
+            QT_TRANSLATE_NOOP("ApplicationSettings", "Events"));
+        const struct { SoundEvent event; const char* title; } events[] = {
+            {SoundEvent::Message, QT_TRANSLATE_NOOP("ApplicationSettings", "Incoming message")},
+            {SoundEvent::Favorite, QT_TRANSLATE_NOOP("ApplicationSettings", "Favorite conversation")},
+            {SoundEvent::Mention, QT_TRANSLATE_NOOP("ApplicationSettings", "Mention")},
+            {SoundEvent::PersonalMention, QT_TRANSLATE_NOOP("ApplicationSettings", "Personal mention")},
+            {SoundEvent::KTalk, QT_TRANSLATE_NOOP("ApplicationSettings", "KTalk meeting")},
+            {SoundEvent::IncomingCall, QT_TRANSLATE_NOOP("ApplicationSettings", "Incoming call")},
+            {SoundEvent::Sent, QT_TRANSLATE_NOOP("ApplicationSettings", "Message sent")},
+            {SoundEvent::Missed, QT_TRANSLATE_NOOP("ApplicationSettings", "Missed call")},
+            {SoundEvent::Declined, QT_TRANSLATE_NOOP("ApplicationSettings", "Call declined")}
+        };
+        for (const auto& event : events) {
+            const auto modeKey = soundModeKey(event.event).toLatin1();
+            const auto fileKey = soundFileKey(event.event).toLatin1();
+            QVariantList choices;
+            if (event.event == SoundEvent::PersonalMention)
+                choices.append(QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Same as mention"))}, {"value", QStringLiteral("inherit")}});
+            choices.append(QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Theme default"))}, {"value", QStringLiteral("theme")}});
+            choices.append(QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Off"))}, {"value", QStringLiteral("off")}});
+            choices.append(QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Custom WAV"))}, {"value", QStringLiteral("custom")}});
+            add(modeKey.constData(), event.title, "choice", defaultSoundMode(event.event),
+                {{"choices", choices}, {"actionTitle", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Preview"))}});
+            add(fileKey.constData(), QT_TRANSLATE_NOOP("ApplicationSettings", "Sound file"), "string", QString(),
+                {{"browse", QStringLiteral("file")}, {"fileFilter", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "WAV audio (*.wav)"))},
+                 {"enabledKey", QString::fromLatin1(modeKey)}, {"enabledValue", QStringLiteral("custom")}, {"hideWhenDisabled", true},
+                 {"description", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "16-bit PCM WAV, mono or stereo, at most 30 seconds and 8 MB."))}});
+        }
+    }
+
+    section("connection", QT_TRANSLATE_NOOP("ApplicationSettings", "Connection"), QT_TRANSLATE_NOOP("ApplicationSettings", "HTTP fallback"));
+    integer(REALTIME_FALLBACK_POST_SECONDS, QT_TRANSLATE_NOOP("ApplicationSettings", "Open conversations"), REALTIME_FALLBACK_POST_SECONDS_DEFAULT,
+        1, 86400, QT_TRANSLATE_NOOP("ApplicationSettings", " s"), {{"objectName", "fallbackPostSeconds"}, {"description", QCoreApplication::translate("ApplicationSettings", "Polling stops automatically when WebSocket delivery is restored.")}});
+    integer(REALTIME_FALLBACK_ACTIVITY_SECONDS, QT_TRANSLATE_NOOP("ApplicationSettings", "Other channel unread counts"), REALTIME_FALLBACK_ACTIVITY_SECONDS_DEFAULT,
+        1, 86400, QT_TRANSLATE_NOOP("ApplicationSettings", " s"), {{"objectName", "fallbackActivitySeconds"}, {"description", QCoreApplication::translate("ApplicationSettings", "Only activity and membership counters are refreshed, without downloading message history.")}});
+
+    if (features.ai) {
+        section("ai", QT_TRANSLATE_NOOP("ApplicationSettings", "AI"), QT_TRANSLATE_NOOP("ApplicationSettings", "Agent"));
+        add(AI_AGENT_ENABLED, QT_TRANSLATE_NOOP("ApplicationSettings", "Enable AI agent integration"), "boolean", AI_AGENT_ENABLED_DEFAULT,
+            {{"objectName", "aiAgentEnabled"}, {"description", QCoreApplication::translate("ApplicationSettings", "Disabled by default. The ACP agent is launched only from an AI thread. MatterLeast passes a thread-scoped MCP server automatically.")}});
+        add(AI_AGENT_COMMAND, QT_TRANSLATE_NOOP("ApplicationSettings", "ACP agent executable"), "string", QStringLiteral("hermes"),
+            {{"objectName", "aiAgentCommand"}, {"browse", "file"}, {"enabledKey", QString::fromLatin1(AI_AGENT_ENABLED)}});
+        add(AI_AGENT_ARGUMENTS, QT_TRANSLATE_NOOP("ApplicationSettings", "Arguments"), "string", QStringLiteral("acp"),
+            {{"objectName", "aiAgentArguments"}, {"enabledKey", QString::fromLatin1(AI_AGENT_ENABLED)},
+             {"description", QCoreApplication::translate("ApplicationSettings", "Example: hermes + acp. Agent credentials, providers and models are configured in the agent itself; MatterLeast does not read or store API keys.")}});
+    }
+    if (!features.updateChannelDefault.isEmpty()) {
+        section("updates", QT_TRANSLATE_NOOP("ApplicationSettings", "Updates"), QT_TRANSLATE_NOOP("ApplicationSettings", "Update checks"));
+        add("updates/automatic", QT_TRANSLATE_NOOP("ApplicationSettings", "Check for updates automatically"), "boolean", true,
+            {{"objectName", "updatesAutomatic"}});
+        add("updates/channel", QT_TRANSLATE_NOOP("ApplicationSettings", "Update channel"), "choice", features.updateChannelDefault,
+            {{"objectName", "updatesChannel"}, {"choices", QVariantList{
+                QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Stable")}, {"value", QStringLiteral("stable")}},
+                QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Nightly")}, {"value", QStringLiteral("nightly")}}}},
+             {"description", QCoreApplication::translate("ApplicationSettings", "Nightly builds receive newer, less-tested updates. Your explicit channel selection is preserved across updates.")}});
+    }
     section("cache", QT_TRANSLATE_NOOP("ApplicationSettings", "Cache"), QT_TRANSLATE_NOOP("ApplicationSettings", "Attachment files"));
     integer(CACHE_SIZE_MB, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum disk cache"), CACHE_SIZE_MB_DEFAULT, 16, 102400, QT_TRANSLATE_NOOP("ApplicationSettings", " MB"));
     section("cache", QT_TRANSLATE_NOOP("ApplicationSettings", "Cache"), QT_TRANSLATE_NOOP("ApplicationSettings", "Post cache on disk"));

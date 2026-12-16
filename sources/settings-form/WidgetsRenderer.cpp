@@ -28,6 +28,8 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QToolTip>
+#include <QTabWidget>
+#include <QStringList>
 
 namespace SettingsForm {
 namespace {
@@ -119,18 +121,11 @@ protected:
 
 }
 
-QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent, FieldAction action)
+static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* parent, const FieldAction& action)
 {
     auto* panel = new SettingsPage(parent);
     auto* sections = new QVBoxLayout(panel);
     sections->setContentsMargins(0, 0, 0, 0);
-    // Keep descriptor order, including the ungrouped beginning of Appearance.
-    QVariantList fields;
-    for (const auto& entry : form.fields()) {
-        if (!entry.toMap().value("hidden").toBool()
-            && entry.toMap().value("page").toString() == page)
-            fields.append(entry);
-    }
     // A font-only section has its own label column and uses all available
     // editor space. Long labels in unrelated groups must not squeeze fonts.
     QSet<QString> nonFontGroups;
@@ -516,6 +511,40 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent, FieldAc
     panel->alignColumns();
     QObject::connect(&form, &Form::valuesChanged, panel, [panel] { panel->alignColumns(); });
     return panel;
+}
+
+QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent, FieldAction action)
+{
+    QVariantList fields;
+    QStringList tabOrder;
+    QHash<QString, QVariantList> tabFields;
+    QHash<QString, QString> tabTitles;
+    for (const auto& entry : form.fields()) {
+        const auto field = entry.toMap();
+        if (field.value("hidden").toBool() || field.value("page").toString() != page)
+            continue;
+        fields.append(entry);
+        const auto tab = field.value("tab").toString();
+        if (!tabFields.contains(tab)) {
+            tabOrder.append(tab);
+            tabTitles.insert(tab, field.value("tabTitle", tab.isEmpty()
+                ? field.value("pageTitle", page) : QVariant(tab)).toString());
+        }
+        tabFields[tab].append(entry);
+    }
+    if (tabOrder.isEmpty() || (tabOrder.size() == 1 && tabOrder.first().isEmpty()))
+        return renderFields(form, fields, parent, action);
+
+    // Render each tab independently: unrelated labels cannot squeeze its editors.
+    auto* tabs = new QTabWidget(parent);
+    tabs->setObjectName(QStringLiteral("settingsPageTabs"));
+    for (const auto& tab : tabOrder) {
+        auto* content = renderFields(form, tabFields.value(tab), tabs, action);
+        content->setProperty("settingsTab", tab);
+        content->layout()->setContentsMargins(12, 12, 12, 12);
+        tabs->addTab(content, tabTitles.value(tab));
+    }
+    return tabs;
 }
 
 } // namespace SettingsForm

@@ -4,6 +4,14 @@
 <context>
     <name>ApplicationSettings</name>
     <message>
+        <source>General</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Themes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="69"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="78"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="90"/>

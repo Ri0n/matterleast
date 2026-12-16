@@ -4,6 +4,14 @@
 <context>
     <name>ApplicationSettings</name>
     <message>
+        <source>General</source>
+        <translation>Общее</translation>
+    </message>
+    <message>
+        <source>Themes</source>
+        <translation>Темы</translation>
+    </message>
+    <message>
         <source>Built-in (automatic)</source>
         <translation>Встроенная (авто)</translation>
     </message>
