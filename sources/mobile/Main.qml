@@ -2520,6 +2520,8 @@ ApplicationWindow {
                     required property var muted
                     required property var userId
                     required property var presence
+                    required property var customStatusName
+                    required property var customStatusText
                     required property var categoryType
                     required property var channelType
                     readonly property bool section: kind === 1 || kind === 2 || kind === 6 || kind === 7
@@ -2690,20 +2692,40 @@ ApplicationWindow {
                                          : entry.presence === "dnd" ? "#dc6b70" : "#8497a3"
                                 }
                             }
-                            Label {
-                                objectName: "sidebarEntryLabel"
+                            Item {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
-                                font.pixelSize: entry.kind === 2 ? 15 : 16
                                 Layout.alignment: Qt.AlignVCenter
-                                verticalAlignment: Text.AlignVCenter
-                                text: String(entry.display || "") + (entry.destination === 3 && Number(entry.draftCount) > 0
-                                    ? " (" + String(entry.draftCount) + ")" : "")
-                                elide: Text.ElideRight
-                                font.bold: entry.section || !!entry.unread || !!entry.mentioned
-                                    || (entry.destination === 3 && Number(entry.draftCount) > 0)
-                                color: MobileTheme.sidebarTextColor(!enabled || !!entry.muted,
-                                    entry.kind !== 3 || !!entry.unread || !!entry.mentioned)
+                                implicitHeight: Math.max(sidebarName.implicitHeight,
+                                    sidebarStatus.visible ? sidebarStatus.height : 0)
+                                Label {
+                                    id: sidebarName
+                                    objectName: "sidebarEntryLabel"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Math.min(implicitWidth, Math.max(0, parent.width
+                                        - (sidebarStatus.visible ? sidebarStatus.width + 4 : 0)))
+                                    font.pixelSize: entry.kind === 2 ? 15 : 16
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: String(entry.display || "") + (entry.destination === 3 && Number(entry.draftCount) > 0
+                                        ? " (" + String(entry.draftCount) + ")" : "")
+                                    elide: Text.ElideRight
+                                    font.bold: entry.section || !!entry.unread || !!entry.mentioned
+                                        || (entry.destination === 3 && Number(entry.draftCount) > 0)
+                                    color: MobileTheme.sidebarTextColor(!enabled || !!entry.muted,
+                                        entry.kind !== 3 || !!entry.unread || !!entry.mentioned)
+                                }
+                                CustomStatusEmoji {
+                                    id: sidebarStatus
+                                    objectName: "sidebarCustomStatus"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    x: sidebarName.width + 4
+                                    controller: window.controller
+                                    accountId: String(entry.accountId || "")
+                                    emojiName: !entry.section && entry.userId && !entry.pooled
+                                        ? String(entry.customStatusName || "") : ""
+                                    statusText: String(entry.customStatusText || "")
+                                    fits: parent.width >= width + 4 + Math.min(24, sidebarName.implicitWidth)
+                                }
                             }
                             Rectangle {
                                 visible: !!entry.mentioned
@@ -2983,6 +3005,9 @@ ApplicationWindow {
                             rightSwipeScope: window.controller.accountId + "/" + window.controller.channelId + "/" + (viewport.threadView ? window.controller.rootId : "")
                             onRightSwipeRequested: postActions.openFor(rowKey, "delete")
                             author: rowData.author
+                            authorAccountId: window.controller.accountId
+                            authorStatusName: String(rowData.authorStatusName || "")
+                            authorStatusText: String(rowData.authorStatusText || "")
                             profileInteractive: !!rowData.authorId
                             onProfileRequested: profilePopup.showProfile(window.controller.accountId, rowData.authorId)
                             avatarSource: window.controller.avatarSource(rowData.authorId, rowData.avatarDigest,

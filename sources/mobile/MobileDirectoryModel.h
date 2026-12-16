@@ -3,7 +3,7 @@
 #pragma once
 
 #include "long-list/VirtualListModel.h"
-#include "DirectoryStatusWatch.h"
+#include "ProjectedUserStatusWatch.h"
 #include <QPointer>
 
 namespace Mattermost {
@@ -65,7 +65,7 @@ private:
     void countChanged(int count);
     void finished(int first, int last);
     QVariantMap payload(int index) const;
-    DirectoryStatusWatch _statusWatch;
+    ProjectedUserStatusWatch _statusWatch;
     Mode _mode = None;
     QPointer<Account> _owner;
     QPointer<BackendTeam> _team;

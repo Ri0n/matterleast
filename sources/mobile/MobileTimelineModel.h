@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Sergei Ilinykh
 // SPDX-License-Identifier: MIT
 #pragma once
+#include "ProjectedUserStatusWatch.h"
 
 #include <QAbstractListModel>
 #include <QPointer>
@@ -88,6 +89,7 @@ private:
     bool relativeThreadTimestamps() const;
     void updateTimestamps(QVector<Row>& rows);
     QTimer _timestampRefresh;
+    ProjectedUserStatusWatch _statusWatch;
     QPointer<AbstractPostSource> _source;
     QPointer<PostRepository> _repository;
     QString _loginUserId;

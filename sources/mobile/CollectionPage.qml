@@ -160,6 +160,9 @@ Item {
                     outgoing: !!result.rowData.outgoing
                     message: String(result.rowData.message || "")
                     author: String(result.rowData.author || "")
+                    authorAccountId: page.controller.accountId
+                    authorStatusName: String(result.rowData.authorStatusName || "")
+                    authorStatusText: String(result.rowData.authorStatusText || "")
                     showAuthor: true
                     timestamp: String(result.rowData.timestamp || "")
                     fullTimestamp: String(result.rowData.fullTimestamp || "")

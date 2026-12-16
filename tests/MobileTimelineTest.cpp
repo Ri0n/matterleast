@@ -274,6 +274,43 @@ private slots:
         QCOMPARE(files.first().toMap().value("id").toString(), QStringLiteral("other"));
     }
 
+    void authorCustomStatusUpdatesResidentPayload()
+    {
+        Storage storage;
+        auto* author = storage.addUser({{"id", "other"}, {"username", "user-a"}});
+        QVERIFY(author);
+        author->props.customStatus.emoji = QStringLiteral(":coffee:");
+        author->props.customStatus.text = QStringLiteral("Status A");
+        author->props.customStatus.expiresAt = QStringLiteral("0001-01-01T00:00:00Z");
+        MobileTimelineModel model;
+        model.setSource(new Source(storage, 2), nullptr, {}, &storage);
+        model.setViewport(0, 640, 360);
+        QTRY_COMPARE(model.rowCount(), 2);
+        const auto payload = [&](int row) {
+            return model.data(model.index(row), VirtualListModel::PayloadRole).toMap();
+        };
+        QCOMPARE(payload(0).value("authorStatusName").toString(), QStringLiteral("coffee"));
+        QCOMPARE(payload(1).value("authorStatusText").toString(), QStringLiteral("Status A"));
+        const auto key = model.data(model.index(0), VirtualListModel::KeyRole);
+        QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
+        QSignalSpy inserted(&model, &QAbstractItemModel::rowsInserted);
+        QSignalSpy removed(&model, &QAbstractItemModel::rowsRemoved);
+
+        author->props.customStatus.emoji = QStringLiteral("wave");
+        author->props.customStatus.text = QStringLiteral("Status B");
+        emit author->onCustomStatusChanged();
+        QTRY_COMPARE(payload(0).value("authorStatusName").toString(), QStringLiteral("wave"));
+        QTRY_COMPARE(payload(1).value("authorStatusText").toString(), QStringLiteral("Status B"));
+        author->props.customStatus.expiresAt = QStringLiteral("2000-01-01T00:00:00Z");
+        emit author->onCustomStatusChanged();
+        QTRY_VERIFY(payload(0).value("authorStatusName").toString().isEmpty());
+        QVERIFY(payload(1).value("authorStatusText").toString().isEmpty());
+        QCOMPARE(model.data(model.index(0), VirtualListModel::KeyRole), key);
+        QCOMPARE(reset.count(), 0);
+        QCOMPARE(inserted.count(), 0);
+        QCOMPARE(removed.count(), 0);
+    }
+
     void selectionSweepUsesMeasuredResidentIdentity()
     {
         Storage storage;

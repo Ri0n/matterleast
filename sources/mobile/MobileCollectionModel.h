@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include "ProjectedUserStatusWatch.h"
 #include <QAbstractListModel>
 #include <QPointer>
 #include <QPair>
@@ -95,6 +96,7 @@ private:
     void refreshPinnedRows();
     QVariantMap postRow(const BackendPost& post) const;
     void replaceRows(const QVector<QVariantMap>& rows);
+    void refreshAuthorStatuses();
     QString origin(const QString& channel, const QString& root) const;
     enum { RowRole = Qt::UserRole + 1 };
     Mode _mode = None;
@@ -110,6 +112,7 @@ private:
     quint64 _scheduledGeneration = 0;
     bool _scheduledOpen = false, _scheduledBusy = false, _scheduledDirty = false;
     QVector<QVariantMap> _rows;
+    ProjectedUserStatusWatch _statusWatch;
     // View-only ordered stack of keys and revisions, never persisted.
     QVector<QPair<QString, qint64>> _pendingDraftRemovals;
     QString _terms;

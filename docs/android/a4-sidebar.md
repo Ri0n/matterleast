@@ -87,3 +87,5 @@ Existing SidebarManualOrderTest, SidebarChannelMovePolicyTest, SidebarDragScroll
 - Quick sidebar mode strip: derive segment widths, outer corners and internal divider count/positions from the button repeater count. Channels and Activity have one centered divider; the controller's queue mode and counter ownership remain unchanged. The existing Quick smoke checks divider geometry; CI and physical-device acceptance pending.
 
 - Named searches (#511) are account-owned local virtual rows inside Favorites, not server channel memberships. Both frontends use the shared projection and stable IDs. See [virtual destinations](../sidebar-virtual-destinations.md). Android activation retains the saved account/team query; no drag or server category mutation.
+
+- Quick DM custom-status rendering uses the existing semantic status name/text roles and each row’s account-qualified emoji registry. Asynchronous emoji availability invalidates matching badges only; the row name, ordering and avatar/presence roles are unchanged. Quick smoke exercises an inactive account in a merged view; device visual acceptance pending.

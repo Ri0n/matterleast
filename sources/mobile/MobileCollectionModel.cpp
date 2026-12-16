@@ -16,6 +16,7 @@
 #include <QJsonArray>
 #include "backend/Storage.h"
 #include "backend/types/BackendPost.h"
+#include "backend/types/UserCustomStatus.h"
 #include "backend/types/BackendChannel.h"
 #include <QDateTime>
 #include <QTimer>
@@ -228,6 +229,7 @@ bool MobileCollectionModel::canLoad() const
 
 void MobileCollectionModel::clear()
 {
+    _statusWatch.reset();
     const bool wasSearch = _mode == Search;
     _pendingDraftRemovals.clear();
     closeScheduled();
@@ -402,6 +404,7 @@ void MobileCollectionModel::refresh()
         return;
     }
     _failed = false;
+    _statusWatch.reset();
     beginResetModel();
     _rows.clear();
     endResetModel();
@@ -530,12 +533,14 @@ void MobileCollectionModel::appendPosts(const QVector<QJsonObject>& raw)
             _rows.insert(index, std::move(row));
             endInsertRows();
         }
+        refreshAuthorStatuses();
         return;
     }
     const int first = int(_rows.size());
     beginInsertRows({}, first, first + int(rows.size()) - 1);
     _rows += rows;
     endInsertRows();
+    refreshAuthorStatuses();
 }
 
 void MobileCollectionModel::refreshDrafts()
@@ -610,6 +615,30 @@ void MobileCollectionModel::replaceRows(const QVector<QVariantMap>& rows)
             }
         }
     }
+    refreshAuthorStatuses();
+}
+
+void MobileCollectionModel::refreshAuthorStatuses()
+{
+    QSet<const BackendUser*> authors;
+    if (_account) {
+        for (int i = 0; i < _rows.size(); ++i) {
+            auto& row = _rows[i];
+            const auto id = row.value(QStringLiteral("authorId")).toString();
+            if (id.isEmpty()) continue;
+            const auto* author = _account->storage()->getUserById(id);
+            if (author) authors.insert(author);
+            const auto name = author ? UserCustomStatus::name(*author) : QString();
+            const auto text = author ? UserCustomStatus::text(*author) : QString();
+            if (row.value(QStringLiteral("authorStatusName")).toString() == name
+                && row.value(QStringLiteral("authorStatusText")).toString() == text)
+                continue;
+            row.insert(QStringLiteral("authorStatusName"), name);
+            row.insert(QStringLiteral("authorStatusText"), text);
+            emit dataChanged(index(i), index(i), {RowRole});
+        }
+    }
+    _statusWatch.update(authors, [this] { refreshAuthorStatuses(); }, false);
 }
 
 bool MobileCollectionModel::removePinned(const QString& key)

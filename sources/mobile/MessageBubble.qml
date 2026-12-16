@@ -13,6 +13,9 @@ Item {
         !== (Qt.application.layoutDirection === Qt.RightToLeft)
     required property string message
     property string author: ""
+    property string authorAccountId: ""
+    property string authorStatusName: ""
+    property string authorStatusText: ""
     property var media: []
     property string postId: ""
     property string channelId: ""
@@ -276,7 +279,8 @@ Item {
         y: 3 + root.boundaryHeight
         width: Math.min(maximumWidth,
                         Math.max(88, Number(root.markdownProjection.naturalWidth || 0) + 2 * inset,
-                                 (root.showAuthor ? Math.ceil(senderMetrics.advanceWidth) : 0)
+                                 (root.showAuthor ? Math.ceil(senderMetrics.advanceWidth)
+                                        + (authorStatus.available ? authorStatus.width + 4 : 0) : 0)
                                      + (root.edited ? editIndicator.width + (root.showAuthor ? 4 : 0) : 0)
                                      + (root.hasPriority ? priorityLabel.width + (root.showAuthor || root.edited ? 4 : 0) : 0)
                                      + 2 * inset,
@@ -378,22 +382,36 @@ Item {
             width: Math.max(0, bubble.width - 2 * bubble.inset)
             spacing: 4
             Row {
+                id: authorHeader
                 width: parent.width
+                readonly property real otherWidth: (root.edited ? editIndicator.width + spacing : 0)
+                    + (root.hasPriority ? priorityLabel.width + spacing : 0)
                 visible: root.showAuthor || root.edited || root.hasPriority
                 layoutDirection: root.showAuthor ? Qt.LeftToRight : Qt.RightToLeft
                 spacing: 4
                 Text {
                     id: senderName
+                    objectName: "messageAuthorName"
                     visible: root.showAuthor
-                    width: Math.min(implicitWidth, Math.max(0, parent.width
-                        - (root.edited ? editIndicator.width + parent.spacing : 0)
-                        - (root.hasPriority ? priorityLabel.width + parent.spacing : 0)))
+                    width: Math.min(implicitWidth, Math.max(0, authorHeader.width - authorHeader.otherWidth
+                        - (authorStatus.visible ? authorStatus.width + authorHeader.spacing : 0)))
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.author
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     font.bold: true
                     color: MobileTheme.senderText
+                }
+                CustomStatusEmoji {
+                    id: authorStatus
+                    objectName: "messageAuthorStatus"
+                    anchors.verticalCenter: parent.verticalCenter
+                    controller: root.emojiController
+                    accountId: root.authorAccountId
+                    emojiName: root.showAuthor ? root.authorStatusName : ""
+                    statusText: root.authorStatusText
+                    fits: root.showAuthor && authorHeader.width - authorHeader.otherWidth
+                        >= width + authorHeader.spacing + Math.min(24, senderName.implicitWidth)
                 }
                 ToolButton {
                     id: editIndicator

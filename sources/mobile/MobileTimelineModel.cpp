@@ -21,6 +21,7 @@
 #include "backend/PendingPostService.h"
 #include "backend/ReadReceiptService.h"
 #include "backend/types/BackendPost.h"
+#include "backend/types/UserCustomStatus.h"
 #include "backend/types/BackendPoll.h"
 #include "chat-area/OutboxPostSource.h"
 #include "chat-area/ThreadPostSource.h"
@@ -75,6 +76,7 @@ bool MobileTimelineModel::relativeThreadTimestamps() const
 
 MobileTimelineModel::~MobileTimelineModel()
 {
+    _statusWatch.reset();
     _leases.clear();
     // Tear down callbacks while the geometry and model are still alive.
     if (_source) {
@@ -97,6 +99,7 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
     _sourceOpenTimer.invalidate();
     if (source && lcMobileTimeline().isDebugEnabled()) _sourceOpenTimer.start();
     _timestampRefresh.stop();
+    _statusWatch.reset();
     _leases.clear();
     if (_source) {
         disconnect(_source, nullptr, this, nullptr);
@@ -523,6 +526,8 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
                                              const Storage* storage)
 {
     const auto* post = &body;
+    const auto* author = post->author ? post->author
+        : storage ? storage->getUserById(post->user_id) : nullptr;
     QString text = post->isDeleted ? tr("Message deleted") : post->message;
     QVariantList media;
     QVariantList attachments;
@@ -646,6 +651,8 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
             {QStringLiteral("replyCount"), int(std::clamp<int64_t>(post->reply_count, 0, 2147483647))},
             {QStringLiteral("author"), post->getDisplayAuthorName()},
             {QStringLiteral("authorId"), post->user_id},
+            {QStringLiteral("authorStatusName"), author ? UserCustomStatus::name(*author) : QString()},
+            {QStringLiteral("authorStatusText"), author ? UserCustomStatus::text(*author) : QString()},
             {QStringLiteral("avatarDigest"), post->author ? post->author->avatar.contentDigest() : QString()},
             {QStringLiteral("outgoing"), post->isOwnPost()},
             {QStringLiteral("timestamp"), PostTimestampPresentation::absoluteTime(static_cast<qint64>(post->create_at))},
@@ -778,6 +785,7 @@ void MobileTimelineModel::refresh()
 {
     _timestampRefresh.stop();
     if (!_source || !_height || !_width) {
+        _statusWatch.reset();
         _leases.clear();
         reconcile({});
         return;
@@ -798,6 +806,7 @@ void MobileTimelineModel::refresh()
     captureUnreadEntryBoundary();
     const auto desired = desiredRange();
     QVector<Row> next;
+    QSet<const BackendUser*> authors;
     bool availabilityChanged = false;
     if (desired.isValid()) {
         for (int i : materializationIndices(desired)) {
@@ -810,8 +819,14 @@ void MobileTimelineModel::refresh()
                 continue;
             const QString id = _source->postIdAt(i);
             auto payload = payloadAt(i);
-            if (!id.isEmpty() && !payload.isEmpty())
+            if (!id.isEmpty() && !payload.isEmpty()) {
+                if (const auto* body = _source->postAt(i)) {
+                    const auto* author = body->author ? body->author
+                        : _storage ? _storage->getUserById(body->user_id) : nullptr;
+                    if (author) authors.insert(author);
+                }
                 next.append({id, _geometry.prefixHeight(i), std::move(payload)});
+            }
         }
     }
     const qint64 payloadMs = elapsed.isValid() ? elapsed.elapsed() : 0;
@@ -835,6 +850,7 @@ void MobileTimelineModel::refresh()
         else
             ++it;
     }
+    _statusWatch.update(authors, [this] { scheduleRefresh(); }, false);
     updateTimestamps(next);
     const qint64 preparedMs = elapsed.isValid() ? elapsed.elapsed() : 0;
     reconcile(next);

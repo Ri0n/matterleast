@@ -414,6 +414,7 @@ signals:
     void teamJoinFinished(const QString& request, bool success, const QString& error);
     void sidebarCategoryActionFinished(const QString& request, bool success, const QString& error);
     void emojisChanged();
+    void accountEmojiChanged(const QString& account, const QString& name);
     void mentionsChanged();
     void mentionProfileChanged(const QString& username);
     void mentionProfileRequested(const QString& account, const QString& user);

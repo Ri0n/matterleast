@@ -201,6 +201,8 @@ MobileController::MobileController(AccountManager& manager)
         _sidebarProxy.refreshCollapsedFilter(!_conversationSearch.isEmpty());
     });
     _sidebar.bindActivity(_sidebarModel);
+    connect(&_sidebar, &SidebarChannelSources::customEmojiAdded,
+            this, &MobileController::accountEmojiChanged, Qt::QueuedConnection);
     const auto catalogChanged = [this](const QString& accountId) {
         if (_visibleAccountIds.contains(accountId))
             scheduleChannels();
