@@ -170,41 +170,35 @@ normal package version (not the CI placeholder 0.0.0). It publishes a signed
 matterleast-VERSION-android-arm64.apk, checks the APK package ID, versionName,
 ABI, signature and alignment, and skips the unrelated optional Firebase smoke
 and host Quick smoke jobs (ordinary Android CI still covers them). Stable
-releases require both APK variants as part of the full release asset set (27 assets including source); nightly requires 21, including
+releases require one standard APK as part of the full release asset set (26 assets including source); nightly requires 21, including
 the APK with the same buildId in its filename. Nightly cleanup manages APKs
 with their build. The signing secrets must be inherited through both reusable
 workflow levels. No private Firebase resources are included.
 
-To add missing APK variants to an existing stable release, create
+To add a missing standard APK to an existing stable release, create
 release-android/vMAJOR.MINOR[.PATCH] on current master after its CI passes.
 The Android release backfill workflow resolves the existing immutable tag,
-detects missing standard/extra-CA assets, builds only those variants from
-the tagged SHA, and uploads them without changing other assets, tag or update
-pointer. It verifies each uploaded SHA-256 and size, refuses to replace existing
-assets, and does nothing if both APKs are present. GitHub immutable releases
-cannot accept backfill assets. Extra-CA backfill requires a source tag that
-already supports embedding the CA bundle. A CI APK with versionName 0.0.0 must
-never be relabeled as a stable APK. The branch is an explicit one-time
-publication request; re-run a failed workflow if necessary. After a partial
-upload, resolve the missing assets again before retrying publication.
+builds only the missing standard APK from the tagged SHA, and uploads it
+without changing other assets, tag or update pointer. It verifies the uploaded
+SHA-256 and size, refuses to replace existing assets, and does nothing if the
+standard APK is present. GitHub immutable releases cannot accept backfill
+assets. Older tags retain their original CA configuration; existing extra-CA
+assets are left intact. A CI APK with versionName 0.0.0 must never be relabeled
+as a stable APK. The branch is an explicit one-time publication request;
+re-run a failed workflow if necessary.
 
 Manual `Packages` dispatch with the nightly channel and no explicit install ID generates a UTC/commit-based nightly identity once in the Windows job. Both configuration and staged runtime verification consume that same output. The publishing `Nightly release` workflow remains responsible for its buildId and must pass it explicitly; a missing publisher identity is still rejected. Stable package identity and the strict CMake policy are unchanged. Fedora 44 exposes Qt metatype probes on incomplete QObject pointer types in combined MOC translation units; declare `Q_MOC_INCLUDE` on the actual signal-owning header, before another MOC can complete that type, rather than suppressing GCC diagnostics. Regression verification: existing Windows identity tests extended; full Windows/Fedora package rerun pending.
 
 Windows release packaging now runs post-author-grouping-test directly with the same native QtTest environment and first-run log capture as Windows commit CI, excluding only that already-run test from the subsequent CTest invocation. The two December 10 package failures had no assertion output under CTest's offscreen setup; the specific failed assertion is not known. Do not treat a successful rerun as proof of its root cause. Preserve the behavioral tests and the first invocation's exit code.
 
-### Operator APK with additional CA certificates
+### Bundled CA certificates
 
-Android APK manual dispatch accepts extra_ca=true, Release, an explicit numeric
-version and an optional source_ref (for example source_ref=v3.0, version=3.0).
-Set the repository Actions secret MATTERLEAST_EXTRA_CA_PEM to a PEM certificate
-bundle (public CA certificates only, never a private key). This is a separate
-opt-in artifact matterleast-VERSION-android-arm64-extra-ca.apk, signed with the
-existing project key and retaining its package ID. Stable Release explicitly
-enables both APK variants through Packages; regular CI, manual Packages and
-nightly retain the standard APK only. Separate concurrency groups prevent
-parallel variants from cancelling each other. The extra-CA APK does not alter
-the system trust store. The extra trust is
-application-wide for Qt TLS; native Android WebView trust is separate. Keep
-hostname and TLS verification enabled. No certificates are committed to the
-repository. Standard builds receive an empty MATTERLEAST_EXTRA_CA_CERTIFICATES.
-Missing/invalid bundle or incompatible Debug/Firebase selection fails explicitly.
+All builds include the checked-in public Russian Trusted CA bundle by default.
+No separate Android variant or MATTERLEAST_EXTRA_CA_PEM secret is needed.
+The same CMake default applies to desktop packages, Android (including Firebase),
+and nightly builds. Use MATTERLEAST_BUNDLE_RU_CA=OFF to omit the bundle in a
+custom build. Additional operator CAs remain supported through
+MATTERLEAST_EXTRA_CA_CERTIFICATES. These anchors extend application-wide Qt TLS
+trust without changing the OS trust store or disabling hostname, expiry or
+certificate-chain checks. Android WebView and independent TLS stacks are
+unchanged.
