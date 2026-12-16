@@ -446,6 +446,42 @@ private slots:
         QVERIFY(layoutSettled());
     }
 
+    void soundVolumeUsesSliderWithLivePercentage()
+    {
+        ApplicationSettingsFeatures features;
+        features.desktop = true;
+        std::unique_ptr<SettingsForm::Form> form(createApplicationSettings(nullptr, features));
+        const auto key = QStringLiteral("sounds/volume");
+        const auto original = form->values().value(key);
+        QVERIFY(form->setValue(key, 45));
+        std::unique_ptr<QWidget> page(SettingsForm::renderWidgets(*form, QStringLiteral("sounds")));
+        auto* slider = page->findChild<QSlider*>(QStringLiteral("soundVolumeSlider"));
+        auto* value = page->findChild<QLabel*>(QStringLiteral("soundVolumeValue"));
+        auto* theme = page->findChild<QComboBox*>(QStringLiteral("sounds/theme"));
+        QVERIFY(slider && value && theme);
+        QCOMPARE(slider->orientation(), Qt::Horizontal);
+        QCOMPARE(slider->minimum(), 0);
+        QCOMPARE(slider->maximum(), 100);
+        QCOMPARE(slider->singleStep(), 5);
+        QCOMPARE(slider->value(), 45);
+        QCOMPARE(value->text(), QStringLiteral("45 %"));
+        page->resize(700, 600);
+        page->show();
+        QTRY_VERIFY(slider->width() > 100);
+        QTRY_COMPARE(slider->mapTo(page.get(), QPoint()).x(), theme->mapTo(page.get(), QPoint()).x());
+        const auto trackWidth = slider->width();
+        slider->setValue(100);
+        QCOMPARE(form->values().value(key).toInt(), 100);
+        QCOMPARE(value->text(), QStringLiteral("100 %"));
+        QVERIFY(form->setValue(key, 0));
+        QCOMPARE(slider->value(), 0);
+        QCOMPARE(value->text(), QStringLiteral("0 %"));
+        QCoreApplication::processEvents();
+        QCOMPARE(slider->width(), trackWidth);
+        QVERIFY(form->discard());
+        QCOMPARE(slider->value(), original.toInt());
+    }
+
     void cacheSectionsShareEditorGeometry()
     {
         ApplicationSettingsFeatures features;

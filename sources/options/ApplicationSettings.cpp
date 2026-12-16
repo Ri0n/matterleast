@@ -253,7 +253,8 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
                 {"description", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Message sounds follow system notifications. Custom sounds require native notification sound support; otherwise the system retains control. The incoming call ringtone is separate."))}});
         integer("sounds/volume", QT_TRANSLATE_NOOP("ApplicationSettings", "Volume"), 45, 0, 100,
                 QT_TRANSLATE_NOOP("ApplicationSettings", " %"),
-                {{"step", 5}, {"description", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Controls local and custom WAV sounds, not the system theme volume."))}});
+                {{"step", 5}, {"presentation", "slider"}, {"objectName", "soundVolume"},
+                 {"description", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Controls local and custom WAV sounds, not the system theme volume."))}});
         section("sounds", QT_TRANSLATE_NOOP("ApplicationSettings", "Sounds"),
             QT_TRANSLATE_NOOP("ApplicationSettings", "Events"));
         const struct { SoundEvent event; const char* title; } events[] = {

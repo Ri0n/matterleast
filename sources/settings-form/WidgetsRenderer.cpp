@@ -164,6 +164,7 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
         }
         QWidget* control = nullptr;
         QCheckBox* choiceCheck = nullptr;
+        QWidget* focusTarget = nullptr;
         const auto presentation = descriptor.value("presentation").toString();
         if (type == QLatin1String("boolean")) {
             auto* edit = new QCheckBox(title, panel);
@@ -177,6 +178,42 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
             });
             sync();
             control = edit;
+        } else if (type == QLatin1String("integer") && presentation == QLatin1String("slider")) {
+            auto* cell = new QWidget(panel);
+            auto* line = new QHBoxLayout(cell);
+            line->setContentsMargins(0, 0, 0, 0);
+            auto* edit = new QSlider(Qt::Horizontal, cell);
+            auto* value = new QLabel(cell);
+            const auto name = descriptor.value("objectName", key).toString();
+            const auto suffix = descriptor.value("suffix").toString();
+            edit->setObjectName(name + QStringLiteral("Slider"));
+            edit->setAccessibleName(title);
+            edit->setMinimum(descriptor.value("minimum").toInt());
+            edit->setSingleStep(qMax(1, descriptor.value("step", 1).toInt()));
+            value->setObjectName(name + QStringLiteral("Value"));
+            value->setTextFormat(Qt::PlainText);
+            value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            line->addWidget(edit, 1);
+            line->addWidget(value);
+            const auto sync = [&form, key, edit, value, suffix] {
+                const QSignalBlocker blocker(edit);
+                edit->setMaximum(form.maximum(key));
+                edit->setValue(form.values().value(key).toInt());
+                // Reserve space for the endpoints so that the handle's
+                // track does not shift as the displayed number changes.
+                const auto metrics = value->fontMetrics();
+                const int width = qMax(metrics.horizontalAdvance(QString::number(edit->minimum()) + suffix),
+                                       metrics.horizontalAdvance(QString::number(edit->maximum()) + suffix));
+                value->setMinimumWidth(width);
+                value->setText(QString::number(edit->value()) + suffix);
+            };
+            QObject::connect(&form, &Form::valuesChanged, cell, sync);
+            QObject::connect(edit, &QSlider::valueChanged, cell, [&form, key, sync](int number) {
+                if (!form.setValue(key, number)) sync();
+            });
+            sync();
+            focusTarget = edit;
+            control = cell;
         } else if (type == QLatin1String("integer")) {
             auto* edit = new QSpinBox(panel);
             edit->setMinimum(descriptor.value("minimum").toInt());
@@ -409,7 +446,7 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
         const bool boolean = type == QLatin1String("boolean");
         QLabel* label = boolean || choiceCheck ? nullptr : plainLabel(title, panel);
         if (label) {
-            label->setBuddy(control);
+            label->setBuddy(focusTarget ? focusTarget : control);
             if (!localColumns)
                 panel->titles.append(label);
         }
@@ -470,6 +507,7 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
         // wide fields share the page's cap; standalone numbers stay compact.
         const bool fontEditor = type == QLatin1String("font") || type == QLatin1String("fontFamily");
         const bool wide = type == QLatin1String("string")
+            || (type == QLatin1String("integer") && presentation == QLatin1String("slider"))
             || (type == QLatin1String("choice") && presentation != QLatin1String("radio"));
         if (fontEditor)
             controlCell->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);

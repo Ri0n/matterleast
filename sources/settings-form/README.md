@@ -8,7 +8,8 @@ Copy the MIT license notice from LICENSES/MIT.txt when redistributing this modul
 - Required: key, title, type, default. Optional: page, pageTitle, group,
   description, objectName, tab, tabTitle (optional native Widgets subtabs,
   ordered by first occurrence; Quick keeps fields in descriptor order).
-- Types: boolean, integer (minimum, maximum, step, suffix, maximumKey),
+- Types: boolean, integer (minimum, maximum, step, suffix, maximumKey; optional
+  Widgets presentation: slider with a live value label),
   choice (choices containing title/value), string (browse: file/directory),
   font (QFont serialized string), fontFamily (family string, optional monospaced).
 - enabledKey references a boolean field. A preview field invokes the host commit
