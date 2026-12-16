@@ -2,6 +2,7 @@
 #include "WaylandIdleSource.h"
 
 #include <QCoreApplication>
+#include <QDebug>
 #include <QEvent>
 #include <QGuiApplication>
 
@@ -60,12 +61,28 @@ void DesktopActivitySource::setMonitor(UserActivityMonitor* monitor)
         || (platform == QLatin1String("xcb")
             && (sessionType.compare(QLatin1String("wayland"), Qt::CaseInsensitive) == 0
                 || (sessionType.isEmpty() && !qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY"))));
+    qInfo().noquote() << "MatterLeast presence: Qt platform" << platform
+                      << "session" << sessionType;
     if (wayland) {
         _monitor->setIdleTimeProvider(makeWaylandIdleProvider());
         return;
     }
 #endif
-    _monitor->setIdleTimeProvider(&DesktopActivitySource::systemIdleTimeMs);
+    _monitor->setIdleTimeProvider([reportedNative = false, reportedFallback = false]() mutable {
+        const auto idle = DesktopActivitySource::systemIdleTimeMs();
+        if (idle >= 0 && !reportedNative) {
+#ifdef Q_OS_WIN
+            qInfo("MatterLeast presence: using GetLastInputInfo");
+#elif defined(MATTERLEAST_HAVE_XSS)
+            qInfo("MatterLeast presence: using XScreenSaver");
+#endif
+            reportedNative = true;
+        } else if (idle < 0 && !reportedFallback) {
+            qInfo("MatterLeast presence: global idle unavailable; using local Qt input only");
+            reportedFallback = true;
+        }
+        return idle;
+    });
 }
 
 bool DesktopActivitySource::eventFilter(QObject* watched, QEvent* event)

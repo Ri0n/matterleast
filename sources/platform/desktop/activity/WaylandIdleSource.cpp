@@ -5,6 +5,7 @@
 
 #include "WaylandIdleEvidence.h"
 #include <QElapsedTimer>
+#include <QDebug>
 #include <memory>
 #include <limits>
 #include <algorithm>
@@ -269,25 +270,43 @@ public:
     {
         const auto now = _clock.elapsed();
 #ifdef MATTERLEAST_HAVE_WAYLAND_IDLE
-        const auto idle = _wayland.sample(now);
-        if (idle >= 0)
-            return idle;
+        const auto waylandIdle = _wayland.sample(now);
+        if (waylandIdle >= 0) {
+            if (!_reportedWayland) {
+                qInfo("MatterLeast presence: using Wayland ext-idle-notify-v1");
+                _reportedWayland = true;
+            }
+            return waylandIdle;
+        }
 #endif
 #ifdef MATTERLEAST_HAVE_MUTTER_IDLE
-        return _mutter.sample(now);
-#else
+        const auto mutterIdle = _mutter.sample(now);
+        if (mutterIdle >= 0) {
+            if (!_reportedMutter) {
+                qInfo("MatterLeast presence: using Mutter IdleMonitor D-Bus");
+                _reportedMutter = true;
+            }
+            return mutterIdle;
+        }
+#endif
+        if (!_reportedFallback) {
+            qInfo("MatterLeast presence: global idle unavailable or not yet known; using local Qt input only");
+            _reportedFallback = true;
+        }
         Q_UNUSED(now);
         return -1;
-#endif
     }
 
 private:
     QElapsedTimer _clock;
+    bool _reportedFallback = false;
 #ifdef MATTERLEAST_HAVE_WAYLAND_IDLE
     WaylandIdleSource _wayland;
+    bool _reportedWayland = false;
 #endif
 #ifdef MATTERLEAST_HAVE_MUTTER_IDLE
     MutterIdleSource _mutter;
+    bool _reportedMutter = false;
 #endif
 };
 

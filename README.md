@@ -116,14 +116,16 @@ Qt 6 is preferred by default. Select Qt 5 with `-DQT_6=OFF`.
 For Qt 6 (including media support, the SQLite driver and the system crypto/keychain libraries):
 
 ```bash
-sudo apt install build-essential cmake git pkg-config qt6-base-dev qt6-tools-dev qt6-svg-dev qt6-websockets-dev qt6-multimedia-dev libqt6sql6-sqlite qtkeychain-qt6-dev libqca-qt6-dev libqca-qt6-plugins libxss-dev libhunspell-dev
+sudo apt install build-essential cmake git pkg-config qt6-base-dev qt6-tools-dev qt6-svg-dev qt6-websockets-dev qt6-multimedia-dev libqt6sql6-sqlite qtkeychain-qt6-dev libqca-qt6-dev libqca-qt6-plugins libxss-dev libwayland-dev libhunspell-dev
 ```
 
 For Qt 5:
 
 ```bash
-sudo apt install build-essential cmake git pkg-config qtbase5-dev qttools5-dev libqt5svg5-dev libqt5websockets5-dev qtmultimedia5-dev libqt5sql5-sqlite qtkeychain-qt5-dev libqca-qt5-2-dev libqca-qt5-2-plugins libxss-dev libhunspell-dev
+sudo apt install build-essential cmake git pkg-config qtbase5-dev qttools5-dev libqt5svg5-dev libqt5websockets5-dev qtmultimedia5-dev libqt5sql5-sqlite qtkeychain-qt5-dev libqca-qt5-2-dev libqca-qt5-2-plugins libxss-dev libwayland-dev libhunspell-dev
 ```
+
+For desktop-wide activity detection on Linux, keep `libxss-dev` (native X11) and `libwayland-dev` (Wayland client and scanner) installed when configuring CMake. Without these optional dependencies, automatic presence can be limited to input inside MatterLeast; CMake emits a warning. Qt D-Bus enables the Mutter idle-monitor fallback. On Fedora, the corresponding development packages are `libXScrnSaver-devel` and `wayland-devel`.
 
 Enable multimedia with `-DBUILD_MULTIMEDIA=ON`. For the optional Linux Calls module, see its [build and packaging instructions](plugins/calls-gstreamer/README.md). It requires GStreamer 1.24 or newer and is not part of the default build.
 

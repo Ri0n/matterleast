@@ -14,6 +14,8 @@ Automatic activity is independent of the active conversation, View and manual st
 
 The optional desktop-only Wayland build dependency is libwayland-client plus wayland-scanner; Qt DBus enables the Mutter fallback. CI and official Linux packages install the development dependency, including PPA and AppImage builds. No dependency is introduced into headless or Android targets.
 
+CMake warns when the optional XScreenSaver or Wayland protocol dependencies are missing. Runtime diagnostics report the Qt platform/session on Linux and each observed native idle source or local Qt-input fallback at most once per attached provider. Wayland can initially report local fallback while waiting for compositor evidence; a subsequent native-source message confirms that global idle readings became available. These diagnostics do not change the provider selection, retry behavior or presence policy.
+
 ## Verification
 
 The existing presence policy test exercises initial unknown state, an initially idle seat, compositor activity without application input, idle threshold, resumption and watch replacement. It does not emulate a compositor or DBus server. Physical acceptance: keep MatterLeast connected on one monitor, work in another application on the other monitor for several minutes, then stop all input long enough for the server's Away interval, resume, and repeat with a manually selected status. Test both native Wayland and XWayland, KWin/wlroots and GNOME where available. Confirm that minimizing MatterLeast does not stop global observations.
