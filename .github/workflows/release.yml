@@ -85,7 +85,6 @@ jobs:
     with:
       version: ${{ needs.version.outputs.version }}
       include_ubuntu_2610: true
-      include_android_extra_ca: true
 
   release:
     name: Publish GitHub release
@@ -154,7 +153,6 @@ jobs:
             "matterleast-${VERSION}-windows-x64-installer.exe"
             "matterleast-${VERSION}-windows-x64-portable.zip"
             "matterleast-${VERSION}-android-arm64.apk"
-            "matterleast-${VERSION}-android-arm64-extra-ca.apk"
             "matterleast-${VERSION}-source.tar.gz"
           )
           for asset in "${expected[@]}"; do
