@@ -153,6 +153,7 @@ Item {
                 }
                 MessageBubble {
                     width: result.width
+                    verticalScrollActive: results.draggingVertically
                     height: implicitHeight
                     postId: String(result.rowData.key || "")
                     channelId: String(result.rowData.channel || "")
