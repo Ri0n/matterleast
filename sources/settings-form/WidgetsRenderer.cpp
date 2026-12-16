@@ -258,6 +258,15 @@ QWidget* renderWidgets(Form& form, const QString& page, QWidget* parent, FieldAc
             QObject::connect(&form, &Form::fieldsChanged, edit, populate);
             const auto sync = [&form, key, edit, check] {
                 const QSignalBlocker blocker(edit);
+                // A mode-dependent default label changes without changing the stored value.
+                if (form.field(key).contains("forcedDefaultTitle")) {
+                    for (const auto& choice : form.choices(key)) {
+                        const auto item = choice.toMap();
+                        const int index = edit->findData(item.value("value"));
+                        if (index >= 0 && edit->itemText(index) != item.value("title").toString())
+                            edit->setItemText(index, item.value("title").toString());
+                    }
+                }
                 const auto value = form.values().value(key);
                 if (check) {
                     const QSignalBlocker checkBlock(check);
