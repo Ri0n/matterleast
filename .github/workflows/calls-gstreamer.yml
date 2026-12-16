@@ -231,6 +231,11 @@ jobs:
           MATTERLEAST_CALLS_TEST_FAKE_AUDIO=1 \
           MATTERLEAST_CALLS_PLUGIN_PATH="$plugin_dir/calls-gstreamer.so" \
             build/tests/plugins/calls-gstreamer-test
+          symbols=(package/matterleast-calls-gstreamer-dbgsym_*_amd64.deb)
+          test "${#symbols[@]}" -eq 1
+          sudo apt-get install -y --no-install-recommends "./${symbols[0]}"
+          test -s "/usr/lib/debug$plugin_dir/calls-gstreamer.so.debug"
+          dpkg -V matterleast-calls-gstreamer
       - uses: actions/upload-artifact@v4
         with:
           name: matterleast-calls-gstreamer-ubuntu2404
