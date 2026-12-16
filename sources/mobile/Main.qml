@@ -670,6 +670,166 @@ ApplicationWindow {
         }
     }
     Dialog {
+        id: serverSettings
+        objectName: "serverSettings"
+        popupType: Popup.Item
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 32, 400)
+        height: Math.min(parent.height - 32, implicitHeight)
+        title: qsTr("Server settings")
+        modal: true
+        property BackLayer backLayer: BackLayer { surface: serverSettings; dismiss: function() { serverSettings.reject() } }
+        property string error: ""
+        readonly property bool saving: window.controller.serverEditBusy
+        readonly property bool credentialsEditable: window.controller.serverCredentialsEditable
+        function edit(id) {
+            const details = window.controller.beginServerEdit(id)
+            if (!details || !Object.keys(details).length)
+                return
+            error = ""
+            aliasField.text = String(details.alias || "")
+            editServerField.text = String(details.server || "")
+            editLoginField.text = String(details.login || "")
+            editUserId.text = String(details.userId || "")
+            editTokenMode.checked = false
+            editSecretField.clear()
+            editSecretField.passwordVisible = false
+            window.controller.requestLoginHint(editServerField.text)
+            open()
+        }
+        function save() {
+            error = ""
+            window.controller.saveServerEdit(aliasField.text, editServerField.text,
+                                             editLoginField.text, editSecretField.text, editTokenMode.checked)
+        }
+        onAboutToHide: {
+            window.controller.cancelServerEdit()
+            window.controller.clearLoginHint()
+            editSecretField.clear()
+        }
+        Connections {
+            target: window.controller
+            function onServerEditFinished(success, error) {
+                if (!serverSettings.visible)
+                    return
+                if (success)
+                    serverSettings.accept()
+                else
+                    serverSettings.error = error
+            }
+        }
+        contentItem: MobileScrollView {
+            id: editScroll
+            contentWidth: availableWidth
+            contentHeight: editForm.implicitHeight
+            implicitHeight: editForm.implicitHeight
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            clip: true
+            Column {
+                id: editForm
+                width: editScroll.availableWidth
+                spacing: 10
+                Label { text: qsTr("Display name") }
+                TextField {
+                    id: aliasField
+                    objectName: "serverEditAlias"
+                    width: parent.width
+                    height: 48
+                    enabled: !serverSettings.saving
+                    selectByMouse: true
+                }
+                Label { text: qsTr("Server URL") }
+                TextField {
+                    id: editServerField
+                    objectName: "serverEditUrl"
+                    width: parent.width
+                    height: 48
+                    readOnly: !serverSettings.credentialsEditable
+                    inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                    onTextEdited: window.controller.clearLoginHint()
+                    onEditingFinished: if (serverSettings.visible && serverSettings.credentialsEditable)
+                        window.controller.requestLoginHint(text)
+                }
+                Label {
+                    text: window.controller.loginHint
+                    textFormat: Text.PlainText
+                }
+                TextField {
+                    id: editLoginField
+                    objectName: "serverEditLogin"
+                    width: parent.width
+                    height: 48
+                    readOnly: !serverSettings.credentialsEditable
+                    inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                    selectByMouse: true
+                }
+                CheckBox {
+                    id: editTokenMode
+                    objectName: "serverEditTokenMode"
+                    width: parent.width
+                    text: qsTr("Use personal access token")
+                    enabled: serverSettings.credentialsEditable
+                    onCheckedChanged: if (editSecretField) editSecretField.clear()
+                }
+                Label { text: editTokenMode.checked ? qsTr("Personal access token") : qsTr("Password") }
+                PasswordField {
+                    id: editSecretField
+                    objectName: "serverEditSecret"
+                    width: parent.width
+                    height: 48
+                    personalAccessToken: editTokenMode.checked
+                    enabled: serverSettings.credentialsEditable
+                }
+                Label {
+                    width: parent.width
+                    text: serverSettings.credentialsEditable ? qsTr("Leave empty to keep saved credentials.")
+                        : qsTr("Disconnect to change server URL or credentials")
+                    color: MobileTheme.secondaryText
+                    wrapMode: Text.WordWrap
+                }
+                Label {
+                    visible: editUserId.visible
+                    text: qsTr("Server user ID")
+                }
+                TextField {
+                    id: editUserId
+                    objectName: "serverEditUserId"
+                    width: parent.width
+                    height: 48
+                    visible: text.length > 0
+                    readOnly: true
+                    selectByMouse: true
+                }
+                BusyIndicator {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    running: serverSettings.saving
+                    visible: running
+                }
+                Label {
+                    width: parent.width
+                    visible: serverSettings.error.length > 0
+                    text: serverSettings.error
+                    wrapMode: Text.WordWrap
+                    textFormat: Text.PlainText
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: qsTr("Cancel")
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                objectName: "serverEditSave"
+                text: qsTr("Save")
+                enabled: !serverSettings.saving
+                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
+                onClicked: serverSettings.save()
+            }
+        }
+    }
+    Dialog {
         id: reactionDetails
         popupType: Popup.Item
         parent: Overlay.overlay
@@ -1767,49 +1927,7 @@ ApplicationWindow {
                 }
                 ScrollBar.vertical: ScrollBar {}
             }
-            Dialog {
-                id: serverSettings
-                popupType: Popup.Item
-                objectName: "serverSettings"
-                property BackLayer backLayer: BackLayer { surface: serverSettings; dismiss: function() { serverSettings.reject() } }
-                parent: Overlay.overlay
-                anchors.centerIn: parent
-                width: Math.min(parent.width - 32, 400)
-                title: qsTr("Server settings")
-                modal: true
-                standardButtons: Dialog.Save | Dialog.Cancel
-                property string accountId: ""
-                property var details: ({})
-                function edit(id) {
-                    accountId = id
-                    details = window.controller.serverDetails(id)
-                    aliasField.text = String(details.alias || "")
-                    open()
-                }
-                contentItem: Column {
-                    spacing: 12
-                    Label { text: qsTr("Display name") }
-                    TextField {
-                        id: aliasField
-                        width: parent.width
-                        height: 48
-                        selectByMouse: true
-                    }
-                    Label {
-                        width: parent.width
-                        text: String(serverSettings.details.server || "")
-                        wrapMode: Text.Wrap
-                        color: MobileTheme.secondaryText
-                    }
-                    Label {
-                        width: parent.width
-                        text: String(serverSettings.details.login || "")
-                        wrapMode: Text.Wrap
-                        color: MobileTheme.secondaryText
-                    }
-                }
-                onAccepted: window.controller.saveServerAlias(accountId, aliasField.text)
-            }
+
         }
     }
     Component {
