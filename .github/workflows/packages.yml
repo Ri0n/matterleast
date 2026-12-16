@@ -238,7 +238,11 @@ jobs:
             bash scripts/check-calls-deb.sh "$deb" "${calls[0]}" build
             calls_output="${output%.deb}-calls-gstreamer.deb"
             mv "${calls[0]}" "$calls_output"
+            calls_symbols="${calls_output%.deb}-dbgsym.deb"
+            bash scripts/package-deb-debug.sh "$calls_output" "$calls_symbols"
+            bash scripts/check-calls-deb.sh "$deb" "$calls_output" build
             echo "calls=$calls_output" >> "$GITHUB_OUTPUT"
+            echo "calls_symbols=$calls_symbols" >> "$GITHUB_OUTPUT"
           else
             test "${#calls[@]}" -eq 0
           fi
@@ -260,6 +264,7 @@ jobs:
             ${{ steps.package.outputs.symbols }}
             ${{ steps.package.outputs.sdk }}
             ${{ steps.package.outputs.calls }}
+            ${{ steps.package.outputs.calls_symbols }}
           if-no-files-found: error
           compression-level: 0
 
@@ -357,7 +362,11 @@ jobs:
           bash scripts/check-calls-deb.sh "$deb" "${calls[0]}" build
           calls_output="${output%.deb}-calls-gstreamer.deb"
           mv "${calls[0]}" "$calls_output"
+          calls_symbols="${calls_output%.deb}-dbgsym.deb"
+          bash scripts/package-deb-debug.sh "$calls_output" "$calls_symbols"
+          bash scripts/check-calls-deb.sh "$deb" "$calls_output" build
           echo "calls=$calls_output" >> "$GITHUB_OUTPUT"
+          echo "calls_symbols=$calls_symbols" >> "$GITHUB_OUTPUT"
           symbols="package/matterleast-${version}-debian-13-amd64-dbgsym.deb"
           mv "$deb" "$output"
           sdk_output="${output%.deb}-dev.deb"
@@ -376,6 +385,7 @@ jobs:
             ${{ steps.package.outputs.symbols }}
             ${{ steps.package.outputs.sdk }}
             ${{ steps.package.outputs.calls }}
+            ${{ steps.package.outputs.calls_symbols }}
           if-no-files-found: error
           compression-level: 0
 
