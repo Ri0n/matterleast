@@ -49,7 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$GITHUB_EVENT_NAME" in
-            pull_request) TAG=v3.1 ;;
+            pull_request) TAG=v3.2 ;;
             workflow_run) [[ "$RELEASE_BRANCH" == release/v* ]]; TAG="${RELEASE_BRANCH#release/}" ;;
           esac
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ && "$REVISION" =~ ^[1-9][0-9]*$ ]]
@@ -107,6 +107,9 @@ jobs:
           test "$VERSION_CODENAME" = "$SERIES"
           bash packaging/ppa/prepare-source.sh "$TAG" "$COMMIT" "$SERIES" "$REVISION" ppa-source
       - name: Build Debian binary and smoke test installed packages
+        env:
+          SERIES: ${{ matrix.series }}
+          TAG: ${{ needs.resolve.outputs.tag }}
         run: |
           set -euo pipefail
           apt=(apt-get)
@@ -123,7 +126,31 @@ jobs:
           (cd deb-build/source && bash scripts/check-linux-package-layout.sh deb "../../$runtime" "$(realpath --relative-to=. "../../$build_dir")")
           "${apt[@]}" install -y "./$runtime" "./$sdk" xvfb xauth
           test -x /usr/bin/matterleast
-          test -s "/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)/matterleast/plugins/seasonal-snow.so"
+          plugin_dir="/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)/matterleast/plugins"
+          test -s "$plugin_dir/seasonal-snow.so"
+          test ! -e "$plugin_dir/calls-gstreamer.so"
+          shopt -s nullglob
+          calls=(deb-build/matterleast-calls-gstreamer_*.deb)
+          version=$(jq -er .version ppa-source/manifest.json)
+          # Calls must stay separate from the runtime/SDK and be available on
+          # the exact same Debian revision, with complete loader dependencies.
+          if [[ "$(jq -r .calls ppa-source/manifest.json)" == true ]]; then
+            test "${#calls[@]}" = 1
+            test "$(dpkg-deb -f "${calls[0]}" Version)" = "$version"
+            dpkg-deb -f "${calls[0]}" Depends | grep -F "matterleast (= $version)"
+            "${apt[@]}" install -y "./${calls[0]}"
+            test -s "$plugin_dir/calls-gstreamer.so"
+            test "$(dpkg-query -S "$plugin_dir/calls-gstreamer.so" | cut -d: -f1)" = matterleast-calls-gstreamer
+            ldd "$plugin_dir/calls-gstreamer.so" | tee calls-loader.txt
+            ! grep -F 'not found' calls-loader.txt
+          else
+            test "${#calls[@]}" = 0
+          fi
+          if [[ "$SERIES" == jammy ]]; then
+            test "$(jq -r .calls ppa-source/manifest.json)" = false
+          elif dpkg --compare-versions "${TAG#v}" ge 3.1; then
+            test "$(jq -r .calls ppa-source/manifest.json)" = true
+          fi
           if [[ -f deb-build/source/cmake/MatterLeastTranslations.cmake ]]; then
             test -s /usr/share/locale/ru/LC_MESSAGES/matterleast.qm
           fi

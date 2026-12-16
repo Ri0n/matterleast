@@ -59,7 +59,45 @@ qite_orig="matterleast_${version}.orig-qite.tar.gz"
 git -C "$work/qite-checkout" archive --format=tar --prefix=qite/ "$qite" | gzip -n > "$work/$qite_orig"
 test ! -e "$src/qite"
 tar -xzf "$work/$qite_orig" -C "$src"
+# Screen sharing in newer releases uses PsiMedia's pinned capture sources.
+# Bundle the same pristine component in every series, including Jammy, so
+# the orig files of an upstream version never depend on its target series.
+orig_files=("$work/$orig" "$work/$qite_orig")
+licenses=(COPYING COPYING.LESSER qite/LICENSE)
+calls_cmake="$src/plugins/calls-gstreamer/CMakeLists.txt"
+capture_configure=''
+screen_capture=''
+if [[ -f "$calls_cmake" ]] && grep -q 'FetchContent_Declare(matterleast_screen_capture' "$calls_cmake"; then
+  grep -qE '^[[:space:]]*GIT_REPOSITORY https://github\.com/psi-im/psimedia\.git[[:space:]]*$' "$calls_cmake"
+  screen_capture=$(sed -n 's/^[[:space:]]*GIT_TAG \([0-9a-f]\{40\}\)[[:space:]]*$/\1/p' "$calls_cmake")
+  [[ "$screen_capture" =~ ^[0-9a-f]{40}$ ]]
+  git init --quiet "$work/psimedia-checkout"
+  git -C "$work/psimedia-checkout" fetch --quiet --depth 1 https://github.com/psi-im/psimedia.git "$screen_capture"
+  test "$(git -C "$work/psimedia-checkout" rev-parse FETCH_HEAD)" = "$screen_capture"
+  psimedia_orig="matterleast_${version}.orig-psimedia.tar.gz"
+  git -C "$work/psimedia-checkout" archive --format=tar --prefix=psimedia/ "$screen_capture" | gzip -n > "$work/$psimedia_orig"
+  test ! -e "$src/psimedia"
+  tar -xzf "$work/$psimedia_orig" -C "$src"
+  orig_files+=("$work/$psimedia_orig")
+  licenses+=(psimedia/COPYING)
+fi
 cp -a "$recipe" "$src/debian"
+# Calls requires system GStreamer >= 1.24; Jammy has 1.20. Repackaging
+# older releases without the optional target still produces two packages.
+calls=OFF
+calls_available=false
+if [[ "$series" != jammy && -f "$calls_cmake" ]] && grep -q 'option(MATTERLEAST_BUILD_CALLS_GSTREAMER' "$src/CMakeLists.txt"; then
+  calls=ON
+  calls_available=true
+  qt_build+=', libgstreamer1.0-dev (>= 1.24), libgstreamer-plugins-base1.0-dev (>= 1.24), libgstreamer-plugins-bad1.0-dev (>= 1.24), libx11-dev, libxrandr-dev'
+  sed -i 's/@CALLS_SUGGESTS@/Suggests: matterleast-calls-gstreamer/' "$src/debian/control"
+  if [[ -n "$screen_capture" ]]; then
+    capture_configure='-DFETCHCONTENT_SOURCE_DIR_MATTERLEAST_SCREEN_CAPTURE=$(CURDIR)/psimedia'
+  fi
+else
+  sed -i -e '/^@CALLS_SUGGESTS@$/d' -e '/^Package: matterleast-calls-gstreamer$/,$d' "$src/debian/control"
+  rm "$src/debian/matterleast-calls-gstreamer.install"
+fi
 # The recipe is current, but the immutable published source may predate
 # translation support. Match the source capability, not the recipe revision.
 if [[ -f "$src/cmake/MatterLeastTranslations.cmake" ]]; then
@@ -68,9 +106,10 @@ else
   sed -i '\|^usr/share/locale/\*/LC_MESSAGES/matterleast\.qm$|d' "$src/debian/matterleast.install"
 fi
 sed -i -e "s/@QT_BUILD@/$qt_build/" -e "s/@QT_RUNTIME@/$qt_runtime/" -e "s/@QT_RECOMMENDS@/$qt_recommends/" -e "s/@QT_SDK@/$sdk/" "$src/debian/control"
-sed -i -e "s/@QT6@/$qt6/" -e "s/@QT_MAJOR@/$major/" "$src/debian/rules"
+sed -i -e "s/@QT6@/$qt6/" -e "s/@QT_MAJOR@/$major/" -e "s/@CALLS@/$calls/" \
+  -e "s|@CAPTURE_CONFIGURE@|$capture_configure|" "$src/debian/rules"
 chmod +x "$src/debian/rules"
-for license in COPYING COPYING.LESSER qite/LICENSE; do
+for license in "${licenses[@]}"; do
   printf '\n---- %s ----\n' "$license" >> "$src/debian/copyright"
   cat "$src/$license" >> "$src/debian/copyright"
 done
@@ -78,16 +117,19 @@ date=$(date -Ru -d "$(jq -er .published_at "$work/release.json")")
 cat > "$src/debian/changelog" <<EOF
 matterleast ($debversion) $series; urgency=medium
 
-  * Package published MatterLeast $tag and its pinned Qite source.
+  * Package published MatterLeast $tag and its pinned source components.
 
  -- MatterLeast maintainers <rion4ik@gmail.com>  $date
 EOF
 (cd "$src" && dpkg-buildpackage -S -sa -us -uc -d)
-cp "$work/$orig" "$work/$qite_orig" "$work/matterleast_${debversion}.dsc" \
+cp "${orig_files[@]}" "$work/matterleast_${debversion}.dsc" \
    "$work/matterleast_${debversion}.debian.tar.xz" "$work/matterleast_${debversion}_source.changes" \
    "$work/matterleast_${debversion}_source.buildinfo" "$out/"
 dpkg-source -x "$out/matterleast_${debversion}.dsc" "$work/extracted"
 test -f "$work/extracted/qite/libqite/qite.cpp"
+if [[ -n "$screen_capture" ]]; then
+  test -f "$work/extracted/psimedia/gstprovider/gstscreencapturecontext.cpp"
+fi
 test "$(dpkg-parsechangelog -l "$work/extracted/debian/changelog" -S Version)" = "$debversion"
-jq -n --arg tag "$tag" --arg commit "$actual" --arg series "$series" --arg version "$debversion" --arg qite "$qite" --arg changes "matterleast_${debversion}_source.changes" '{tag:$tag,commit:$commit,series:$series,version:$version,qite:$qite,changes:$changes}' > "$out/manifest.json"
+jq -n --arg tag "$tag" --arg commit "$actual" --arg series "$series" --arg version "$debversion" --arg qite "$qite" --arg screen_capture "$screen_capture" --argjson calls "$calls_available" --arg changes "matterleast_${debversion}_source.changes" '{tag:$tag,commit:$commit,series:$series,version:$version,qite:$qite,screen_capture:$screen_capture,calls:$calls,changes:$changes}' > "$out/manifest.json"
 (cd "$out" && sha256sum *.tar.* *.dsc *.changes *.buildinfo manifest.json > SHA256SUMS.txt)

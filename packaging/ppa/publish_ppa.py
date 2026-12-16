@@ -16,6 +16,7 @@ URL = API + "/~rion4ik/+archive/ubuntu/matterleast"
 SERIES = {"jammy": "22.04", "noble": "24.04", "resolute": "26.04", "stonking": "26.10"}
 ARCHES = {"amd64", "arm64"}
 PACKAGES = {"matterleast", "matterleast-dev"}
+CALLS_PACKAGE = "matterleast-calls-gstreamer"
 ACTIVE = {"Pending", "Published"}
 BUILDING = {"Needs building", "Currently building", "Uploading build", "Gathering build output"}
 
@@ -55,7 +56,19 @@ def active_source(records, minimum):
     return best
 
 
-def ready(source, builds, binaries):
+def required_packages(series, version):
+    # Calls exists in the released v3.1 sources and requires GStreamer 1.24+.
+    return PACKAGES | ({CALLS_PACKAGE} if series != "jammy" and compare(version, "ge", "3.1~") else set())
+
+
+def published_packages(source, binaries, arch):
+    return {b["binary_package_name"] for b in binaries
+            if b["status"] == "Published"
+            and b["source_package_version"] == source["source_package_version"]
+            and b["distro_arch_series_link"].rsplit("/", 1)[-1] == arch}
+
+
+def ready(series, source, builds, binaries):
     for build in builds:
         state = build["buildstate"]
         if state not in BUILDING and state != "Successfully built":
@@ -64,14 +77,8 @@ def ready(source, builds, binaries):
         return False
     if any(b["buildstate"] != "Successfully built" for b in builds):
         return False
-    for arch in ARCHES:
-        names = {b["binary_package_name"] for b in binaries
-                 if b["status"] == "Published"
-                 and b["source_package_version"] == source["source_package_version"]
-                 and b["distro_arch_series_link"].rsplit("/", 1)[-1] == arch}
-        if not PACKAGES <= names:
-            return False
-    return True
+    expected = required_packages(series, source["source_package_version"])
+    return all(expected <= published_packages(source, binaries, arch) for arch in ARCHES)
 
 
 def inspect(series, minimum):
@@ -82,9 +89,14 @@ def inspect(series, minimum):
     builds = list(collection(source["self_link"], **{"ws.op": "getBuilds"}))
     binaries = list(collection(source["self_link"], **{"ws.op": "getPublishedBinaries"}))
     states = ", ".join(f"{b['arch_tag']}: {b['buildstate']}" for b in builds) or "no builds yet"
-    published = ready(source, builds, binaries)
+    published = ready(series, source, builds, binaries)
+    expected = required_packages(series, source["source_package_version"])
+    missing = [f"{arch}: {', '.join(sorted(expected - published_packages(source, binaries, arch)))}"
+               for arch in sorted(ARCHES) if expected - published_packages(source, binaries, arch)]
     print(f"{series}: {source['source_package_version']}, {source['status']}; {states}; "
           f"{'all binaries published' if published else 'publication pending'}", flush=True)
+    if missing:
+        print(f"{series}: missing published binaries: {'; '.join(missing)}", flush=True)
     return published
 
 
@@ -100,6 +112,8 @@ def read_manifest(directory):
     for key in ("commit", "qite"):
         if not re.fullmatch(r"[0-9a-f]{40}", data[key]):
             raise ValueError("Invalid source commit")
+    if data.get("screen_capture") and not re.fullmatch(r"[0-9a-f]{40}", data["screen_capture"]):
+        raise ValueError("Invalid screen capture commit")
     return data
 
 

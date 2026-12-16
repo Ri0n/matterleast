@@ -4,7 +4,8 @@ Source: https://github.com/Ri0n/matterleast
 
 This source package retains the upstream copyright and licensing notices
 in the original MatterLeast archive and the separately bundled Qite
-component. See the upstream COPYING, COPYING.LESSER, LICENSES directory,
-per-file notices and qite/LICENSE. This is not a completed per-file
+component, plus the pinned PsiMedia component when screen capture is present.
+See the upstream COPYING, COPYING.LESSER, LICENSES directory,
+per-file notices, qite/LICENSE and psimedia/COPYING (when bundled). This is not a completed per-file
 Debian archive copyright audit.
 

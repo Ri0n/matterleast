@@ -9,14 +9,24 @@ The release assets and the existing CPack pipelines are unchanged.
 The source package retains the verified GitHub release archive byte for
 byte (GitHub asset SHA-256) and includes a separate pristine orig-qite
 component from the exact Qite commit pinned in the released CMake file.
+Releases with screen capture also bundle a pristine orig-psimedia component
+from the exact capture commit in the released Calls CMake file, identical
+across all Ubuntu series. Both dependencies are supplied to CMake offline.
 The Debian build uses native Qt, system QCA2, QtKeychain and Hunspell.
 CMake is offline; Qt5 is used on Jammy, Qt6 elsewhere. QCA3 can be enabled
 later with explicit build/runtime dependencies and matching library PPA
 coverage for each Ubuntu series. Currently installing the library PPA
 is not necessary. Debhelper splits the runtime and plugin SDK, and
 handles automatic debug symbols according to Launchpad archive settings.
-The preliminary CI builds and installs both packages, checks the native
-plugin path, loader dependencies, external SDK build and GUI startup.
+For releases with Calls (v3.1 onward), Noble, Resolute and Stonking also
+build the optional `matterleast-calls-gstreamer` package for each supported
+architecture; Jammy lacks GStreamer 1.24 and stays without it. Calls depends
+on the exact matching Debian revision of the client and the system GStreamer
+libraries and registry plugins. The client only suggests Calls, so upgrading
+without the plugin never installs Calls automatically.
+The preliminary CI builds the actual v3.2 release sources, installs the
+resulting packages, verifies the separate Calls payload and loader
+dependencies, the native plugin path, external SDK build and GUI startup.
 
 ## Configure and publish
 
@@ -41,7 +51,8 @@ repackaging; never overwrite a published version or release asset.
 Signing jobs submit once, skip versions already accepted by Launchpad,
 and do not wait for binaries. The independent read-only monitor runs every
 15 minutes and checks the latest release's source/build/binary status in
-each series. Both runtime and SDK must be Published for both architectures.
+each series. Runtime, SDK, and Calls (where supported) must be Published
+for both architectures. The monitor identifies missing binaries explicitly.
 Pending is not failure; actual build failures are errors. The monitor
 does not retry missing uploads or recompile packages. Inspect Launchpad
 acceptance/rejection before manually retrying an interrupted or missing
@@ -54,7 +65,20 @@ Once publication is verified:
 sudo add-apt-repository ppa:rion4ik/matterleast
 sudo apt update
 sudo apt install matterleast
+# Optional on Ubuntu 24.04 and newer:
+sudo apt install matterleast-calls-gstreamer
 ```
+
+To add Calls to the already published 3.2 release, after merging the
+packaging change dispatch a new Debian revision rather than replacing the
+tag or its release assets:
+
+```sh
+gh workflow run ppa-source.yml -R Ri0n/matterleast --ref master -f tag=v3.2 -f revision=2 -f publish=true
+```
+
+Use a higher revision if revision 2 has already been accepted.
+
 
 On amd64v3 Ubuntu systems, if APT cannot see the PPA's baseline amd64
 packages, set `Architectures: amd64` in its deb822 stanza only.

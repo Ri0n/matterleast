@@ -15,6 +15,11 @@ Ubuntu 22.04 ships GStreamer 1.20 and remains supported without Calls.
 Select the matching runtime and Calls DEBs for your distribution and
 version. The release asset suffix is `-amd64-calls-gstreamer.deb`;
 the internal Debian package name remains `matterleast-calls-gstreamer`.
+The [Ubuntu PPA](../../packaging/ppa/README.md) builds the same optional
+package for amd64 and arm64 on Ubuntu 24.04 and newer:
+```shell
+sudo apt install matterleast-calls-gstreamer
+```
 Wayland screen sharing additionally needs a working ScreenCast portal
 backend and the GStreamer PipeWire source (recommended by the Calls DEB).
 
