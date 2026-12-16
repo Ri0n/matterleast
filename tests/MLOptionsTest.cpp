@@ -164,8 +164,14 @@ private slots:
         QCOMPARE(desktopEffectiveScheme(QStringLiteral("light"), light, dark, true), light);
         QCOMPARE(desktopEffectiveScheme(QStringLiteral("dark"), light, dark, false), dark);
         QCOMPARE(desktopEffectiveScheme(QStringLiteral("dark"), light, QStringLiteral("default"), false),
-                 QStringLiteral("default"));
-        QCOMPARE(desktopEffectiveScheme(QStringLiteral("light"), dark, light, false), QStringLiteral("default"));
+                 QStringLiteral("dark"));
+        QCOMPARE(desktopEffectiveScheme(QStringLiteral("light"), dark, light, false), QStringLiteral("light"));
+        for (const bool nativeDark : {false, true}) {
+            QCOMPARE(desktopEffectiveScheme(QStringLiteral("default"), {}, {}, nativeDark), QStringLiteral("default"));
+            QCOMPARE(desktopEffectiveScheme(QStringLiteral("light"), {}, {}, nativeDark), QStringLiteral("light"));
+            QCOMPARE(desktopEffectiveScheme(QStringLiteral("dark"), {}, {}, nativeDark), QStringLiteral("dark"));
+            QCOMPARE(desktopEffectiveScheme(QStringLiteral("dark"), light, QStringLiteral("missing"), nativeDark), QStringLiteral("dark"));
+        }
     }
 
     void boolOption()
