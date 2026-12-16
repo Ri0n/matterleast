@@ -106,7 +106,7 @@ struct AppearancePalette {
                 {QColor("#F0EDF6"), QColor("#FCFAFF"), QColor("#DDD0EF"), 0.10}
             };
         }
-        if (scheme == QLatin1String("light")) {
+        if (scheme == QLatin1String("light") || scheme == QLatin1String("builtin-light")) {
             return {
                 QColor("#f0f5f1"), QColor("#ffffff"), QColor("#dcece3"), QColor("#203b31"),
                 QColor("#20352e"), QColor("#536c61"), QColor("#6a8176"),
