@@ -1943,20 +1943,17 @@ ApplicationWindow {
         id: channelPage
         ColumnLayout {
             readonly property bool sidebarDragActive: !!tree.dragSource.account
-            DragHandler {
+            HorizontalSwipeHandler {
                 objectName: "sidebarTabSwipe"
                 enabled: !parent.sidebarDragActive
-                target: null
-                xAxis.enabled: true
-                yAxis.enabled: false
+                verticalScrollActive: tree.visible ? tree.draggingVertically : activityPage.verticalScrollActive
                 property real lastTranslation: 0
                 onActiveChanged: if (active) lastTranslation = activeTranslation.x
                 onActiveTranslationChanged: if (active) lastTranslation = activeTranslation.x
-                onGrabChanged: function(transition, point) {
-                    if (transition === PointerDevice.UngrabExclusive && Math.abs(lastTranslation) >= 70)
+                onSwipeFinished: function(committed) {
+                    if (committed && Math.abs(lastTranslation) >= 70)
                         window.controller.setQueueMode(lastTranslation < 0 ? 1 : 0)
-                    if (transition === PointerDevice.UngrabExclusive || transition === PointerDevice.CancelGrabExclusive)
-                        lastTranslation = 0
+                    lastTranslation = 0
                 }
             }
             function cancelSidebarDrag() {
@@ -2680,6 +2677,7 @@ ApplicationWindow {
                 }
             }
             QueuePage {
+                id: activityPage
                 objectName: "mobileQueuePage"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -2788,6 +2786,7 @@ ApplicationWindow {
                         required property var rowData
                         required property string rowRevision
                         width: history.width
+                        verticalScrollActive: history.draggingVertically
                         y: rowTop
                         postId: rowKey
                         channelId: String(rowData.channel || "")
