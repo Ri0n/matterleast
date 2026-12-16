@@ -71,3 +71,7 @@ and deletion release the leases. Copy uses timeline order. Delete requires
 confirmation and a wholly own-post selection, and revalidates every operation.
 No bulk forward in this slice. No change to timeline geometry ownership or
 read acknowledgement policy. Host smoke and device verification are required.
+
+### Swipe arbitration with vertical scrolling
+
+Message and sidebar-tab swipes share a horizontal DragHandler that observes the native centroid while its grab is passive. Start a swipe only beyond twice the platform drag distance (at least 24 logical pixels) and with horizontal displacement at least 1.5 times the vertical displacement. A vertical/ambiguous initial drag is rejected for the touch sequence, so later sideways drift cannot turn a native Flickable scroll into a message or tab gesture. A native Flickable already dragging vertically also blocks acquisition, including when a delegate is materialized mid-scroll. Disabled swipe directions cannot acquire the exclusive grab. The existing release/commit thresholds and exact post/scope checks remain unchanged. Test real touch paths through a Flickable, including vertical-then-horizontal drift, diagonal movement, both deliberate swipe directions, short gestures and an unavailable direction. Physical Android timing and host Quick CI remain to be verified; shared engine and transport ownership are unchanged.
