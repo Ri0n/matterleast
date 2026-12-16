@@ -101,6 +101,8 @@ class MobileController final : public QObject
     Q_PROPERTY(bool canToggleThreadFollowing READ canToggleThreadFollowing NOTIFY threadFollowChanged)
     Q_PROPERTY(QString server READ server NOTIFY accountChanged)
     Q_PROPERTY(QString loginHint READ loginHint NOTIFY loginHintChanged)
+    Q_PROPERTY(bool serverEditBusy READ serverEditBusy NOTIFY serverEditChanged)
+    Q_PROPERTY(bool serverCredentialsEditable READ serverCredentialsEditable NOTIFY serverEditChanged)
     Q_PROPERTY(QString loginName READ loginName NOTIFY accountChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(QString statusDetails READ statusDetails NOTIFY statusChanged)
@@ -294,7 +296,12 @@ public:
     Q_INVOKABLE QString saveWorkspaceEdit();
     Q_INVOKABLE void cancelWorkspaceEdit();
     Q_INVOKABLE QVariantMap serverDetails(const QString& accountId) const;
-    Q_INVOKABLE void saveServerAlias(const QString& accountId, const QString& alias);
+    Q_INVOKABLE QVariantMap beginServerEdit(const QString& accountId);
+    Q_INVOKABLE void saveServerEdit(const QString& alias, const QString& server,
+                                    const QString& login, const QString& secret, bool tokenMode);
+    Q_INVOKABLE void cancelServerEdit();
+    bool serverEditBusy() const { return _serverEditBusy; }
+    bool serverCredentialsEditable() const;
     void openChannel(const QString& id);
     Q_INVOKABLE void openThread(const QString& rootId);
     Q_INVOKABLE void requestReactionDetails(const QString& key, const QString& name);
@@ -371,6 +378,8 @@ public:
 
 signals:
     void loginHintChanged();
+    void serverEditChanged();
+    void serverEditFinished(bool success, const QString& error);
     void reactionDetailsReady(const QString& key, const QString& name, const QStringList& readers, bool initial);
     void scopedSearchInputRequested();
     void accountsChanged();
@@ -495,6 +504,11 @@ private:
     void startVoiceGranted(const QString& context);
     AccountManager& _manager;
     std::optional<WorkspaceLayout> _workspaceEdit;
+    QPointer<Account> _serverEditAccount;
+    QMetaObject::Connection _serverEditStateConnection;
+    quint64 _serverEditGeneration = 0;
+    bool _serverEditBusy = false;
+    bool _serverEditOwnsAttempt = false;
     SidebarTreeModel _sidebarModel;
     MobileSidebarProxy _sidebarProxy;
     SidebarChannelSources _sidebar;
