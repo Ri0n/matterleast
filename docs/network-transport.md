@@ -288,7 +288,13 @@ Capture login failure summary and bounded diagnostic details before the Account 
 
 ## Bundled trust anchors for private deployments
 
-Set the CMake cache string `MATTERLEAST_EXTRA_CA_CERTIFICATES` to a semicolon-separated
+By default, all Matterleast builds embed `certificates/matterleast-ruca-bundle.pem`
+(the Russian Trusted Root CA and two Russian Trusted Sub CA certificates).
+These certificates extend the Qt application trust store for any hostname, not
+only Russian domains. They do not modify the operating system trust store.
+Set `MATTERLEAST_BUNDLE_RU_CA=OFF` to omit this bundle.
+
+To add other public CAs, set the CMake cache string `MATTERLEAST_EXTRA_CA_CERTIFICATES` to a semicolon-separated
 list of public certificate files (PEM, including bundles, or DER). Paths are
 absolute or relative to the source root. The build stages numbered copies into
 Qt resources; configure fails on missing or empty inputs and changes to those
@@ -299,10 +305,10 @@ The shared runtime installs these anchors before starting plugins or accounts;
 the Android cold-call verifier does so separately in its own Qt process.
 Existing default and enumerated system CAs are preserved and duplicates removed
 from the additions. Explicit CA configuration disables Qt's lazy root loading,
-so a custom build takes a snapshot of Qt's enumerated system CA list at startup.
+so builds with bundled certificates take a snapshot of Qt's enumerated system CA list at startup.
 Malformed resources are logged and the default trust configuration remains
-unchanged (no partial installation). An empty build option leaves Qt's normal
-trust behavior untouched. Hostname, expiry and certificate-chain verification
+unchanged (no partial installation). Disabling the bundled CA and leaving the extra CA list empty leaves Qt's
+normal trust behavior untouched. Hostname, expiry and certificate-chain verification
 are not bypassed. Added anchors are trusted process-wide, not just for one
 account or domain.
 
