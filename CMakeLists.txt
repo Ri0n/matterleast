@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 
 set(MATTERLEAST_VERSION "" CACHE STRING "MatterLeast version override (for example 1.0 or v1.0)")
 set(MATTERLEAST_DEBIAN_EXTRA_DEPENDS "" CACHE STRING "Additional Debian runtime dependencies")
+option(MATTERLEAST_BUNDLE_RU_CA "Bundle Russian Trusted CA certificates" ON)
 set(MATTERLEAST_EXTRA_CA_CERTIFICATES "" CACHE STRING "Additional trusted CA certificate files (PEM or DER; semicolon-separated)")
 set(version "")
 
@@ -549,7 +550,11 @@ foreach(subsystem IN ITEMS application config crypto chat-area notifications plu
 endforeach()
 
 include(cmake/MatterLeastExtraCa.cmake)
-matterleast_embed_extra_ca(matterleast-core ${MATTERLEAST_EXTRA_CA_CERTIFICATES})
+set(_matterleast_ca_files ${MATTERLEAST_EXTRA_CA_CERTIFICATES})
+if(MATTERLEAST_BUNDLE_RU_CA)
+    list(PREPEND _matterleast_ca_files "${CMAKE_CURRENT_SOURCE_DIR}/certificates/matterleast-ruca-bundle.pem")
+endif()
+matterleast_embed_extra_ca(matterleast-core ${_matterleast_ca_files})
 if(BUILD_TESTING AND NOT ANDROID)
     add_subdirectory(tests/extra-ca)
 endif()
