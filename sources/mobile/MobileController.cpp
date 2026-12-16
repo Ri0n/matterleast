@@ -282,6 +282,7 @@ MobileController::MobileController(AccountManager& manager)
 
 MobileController::~MobileController()
 {
+    cancelServerEdit();
     closeChannel();
     closeCollection();
     _queueSources.setAccounts({});
@@ -404,11 +405,125 @@ QVariantMap MobileController::serverDetails(const QString& accountId) const
             {QStringLiteral("login"), record->loginName}};
 }
 
-void MobileController::saveServerAlias(const QString& accountId, const QString& alias)
+QVariantMap MobileController::beginServerEdit(const QString& accountId)
 {
-    if (_manager.layout().account(accountId) && !alias.trimmed().isEmpty())
-        _manager.saveAccountAlias(accountId, alias.trimmed());
+    cancelServerEdit();
+    _serverEditAccount = _manager.beginAccountEdit(accountId);
+    if (!_serverEditAccount)
+        return {};
+    _serverEditStateConnection = connect(_serverEditAccount.data(), &Account::stateChanged, this,
+        [this] {
+            // Account::login calls its completion after publishing the new state.
+            // An external cancellation does not invoke that completion.
+            if (_serverEditBusy && !_serverEditAccount->loginInProgress()) {
+                _serverEditOwnsAttempt = false;
+                const auto generation = _serverEditGeneration;
+                QTimer::singleShot(0, this, [this, generation] {
+                    if (generation != _serverEditGeneration || !_serverEditBusy)
+                        return;
+                    _serverEditBusy = false;
+                    emit serverEditChanged();
+                    emit serverEditFinished(false, tr("Sign-in cancelled."));
+                });
+            }
+            emit serverEditChanged();
+        });
+    auto details = serverDetails(accountId);
+    details.insert(QStringLiteral("userId"), _serverEditAccount->record()->serverUserId);
+    emit serverEditChanged();
+    return details;
 }
+
+bool MobileController::serverCredentialsEditable() const
+{
+    return _serverEditAccount && _serverEditAccount->record() && !_serverEditBusy
+        && !_serverEditAccount->backend() && !_serverEditAccount->loginInProgress();
+}
+
+void MobileController::saveServerEdit(const QString& alias, const QString& server,
+                                      const QString& login, const QString& secret, bool tokenMode)
+{
+    if (_serverEditBusy)
+        return;
+    auto* owner = _serverEditAccount.data();
+    if (!owner || _manager.beginAccountEdit(owner->id()) != owner) {
+        emit serverEditFinished(false, tr("This account is no longer available."));
+        return;
+    }
+    const auto record = *owner->record();
+    const auto name = alias.trimmed().isEmpty() ? record.name : alias.trimmed();
+    BackendLoginData credentials;
+    credentials.domain = server.trimmed();
+    credentials.username = login.trimmed();
+    const bool serverChanged = credentials.domain != record.serverBaseUrl;
+    const bool loginChanged = credentials.username != record.loginName;
+    if (!serverChanged && !loginChanged && secret.isEmpty()) {
+        // An alias-only change never starts authentication or replaces credentials.
+        if (name != record.name)
+            _manager.saveAccountAlias(owner->id(), name);
+        emit serverEditFinished(true, {});
+        return;
+    }
+    if (owner->backend()) {
+        emit serverEditFinished(false, tr("Disconnect to change server URL or credentials"));
+        return;
+    }
+    if (owner->loginInProgress()) {
+        emit serverEditFinished(false, tr("A connection attempt is already in progress. Please wait or disconnect first."));
+        return;
+    }
+    if (secret.isEmpty()) {
+        emit serverEditFinished(false, tr("Enter your password or access token to verify the changed login settings."));
+        return;
+    }
+    if (tokenMode)
+        credentials.token = secret.trimmed();
+    else
+        credentials.password = secret;
+    switch (Account::validateCredentials(credentials)) {
+    case Account::CredentialError::InvalidServer:
+        emit serverEditFinished(false, tr("Enter a valid http:// or https:// server URL."));
+        return;
+    case Account::CredentialError::MissingCredentials:
+        emit serverEditFinished(false, tr("Enter your username and password or access token."));
+        return;
+    case Account::CredentialError::None:
+        break;
+    }
+
+    const auto generation = ++_serverEditGeneration;
+    _serverEditBusy = true;
+    _serverEditOwnsAttempt = true;
+    emit serverEditChanged();
+    const QPointer<MobileController> guard(this);
+    const QPointer<Account> attempt(owner);
+    owner->login(credentials, name, [guard, attempt, generation](bool accepted, const QString& duplicate) {
+        if (!guard || !attempt || generation != guard->_serverEditGeneration)
+            return;
+        guard->_serverEditBusy = false;
+        guard->_serverEditOwnsAttempt = false;
+        emit guard->serverEditChanged();
+        const auto failure = attempt->lastLoginFailure();
+        emit guard->serverEditFinished(accepted, accepted ? QString()
+            : !duplicate.isEmpty() ? tr("These credentials belong to another configured account.")
+            : failure.summary.isEmpty() ? tr("Login failed.") : failure.summary);
+    }, Account::TokenPersistence::BestEffort, serverChanged);
+}
+
+void MobileController::cancelServerEdit()
+{
+    ++_serverEditGeneration;
+    disconnect(_serverEditStateConnection);
+    const auto owner = _serverEditAccount;
+    const bool cancelAttempt = _serverEditOwnsAttempt;
+    _serverEditAccount.clear();
+    _serverEditOwnsAttempt = false;
+    _serverEditBusy = false;
+    if (cancelAttempt && owner)
+        owner->cancelLogin();
+    emit serverEditChanged();
+}
+
 bool MobileController::hasAccounts() const { return !_manager.empty(); }
 QString MobileController::accountId() const { return _account ? _account->id() : QString(); }
 QString MobileController::channelId() const { return _channel ? _channel->id : QString(); }
