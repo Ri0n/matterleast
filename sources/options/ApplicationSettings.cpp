@@ -15,8 +15,7 @@ namespace Mattermost {
 
 QVariantMap applicationSchemeChoices(const AppearanceCatalog& catalog, bool desktop)
 {
-    // Empty mapping means native; the Widgets checkbox represents this
-    // choice without showing a redundant Native item in the combo box.
+    // Empty mapping is native in Auto and the matching built-in in forced modes.
     const auto native = QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Native")},
                                     {"value", QStringLiteral("")}};
     QVariantMap result;
@@ -226,15 +225,18 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
                 QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Light"))}, {"value", QStringLiteral("light")}},
                 QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Dark"))}, {"value", QStringLiteral("dark")}},
                 QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Auto"))}, {"value", QStringLiteral("default")}}}}});
-        const auto addSystemScheme = [&](const char* key, const char* title, const char* objectName) {
+        const auto addSystemScheme = [&](const char* key, const char* title, const char* objectName, bool dark) {
             add(key, title, "choice", QStringLiteral(""),
                  {{"objectName", QString::fromLatin1(objectName)}, {"preview", true},
-                  {"presentation", "optionalChoice"}, {"choices", schemeLists.value(key)}});
+                  {"enabledKey", QString::fromLatin1(APPEARANCE_DESKTOP_MODE)},
+                  {"enabledValues", QVariantList{QStringLiteral("default"), dark ? QStringLiteral("dark") : QStringLiteral("light")}},
+                  {"forcedDefaultTitle", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Built-in (automatic)"))},
+                  {"choices", schemeLists.value(key)}});
         };
         addSystemScheme(APPEARANCE_SYSTEM_LIGHT_SCHEME,
-            QT_TRANSLATE_NOOP("ApplicationSettings", "Light color scheme"), "systemLightScheme");
+            QT_TRANSLATE_NOOP("ApplicationSettings", "Light color scheme"), "systemLightScheme", false);
         addSystemScheme(APPEARANCE_SYSTEM_DARK_SCHEME,
-            QT_TRANSLATE_NOOP("ApplicationSettings", "Dark color scheme"), "systemDarkScheme");
+            QT_TRANSLATE_NOOP("ApplicationSettings", "Dark color scheme"), "systemDarkScheme", true);
         add(APPEARANCE_CUSTOM_SCHEMES, "", "string", QString(),
             {{"hidden", true}, {"preview", true}});
     } else {
