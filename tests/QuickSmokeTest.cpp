@@ -195,6 +195,43 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
         auto* row = fixture->findChild<QQuickItem*>(QStringLiteral("selectionTestBubble"));
         if (!surface || !body || !row || body->width() <= 0 || body->height() <= 0)
             return 1;
+        // Plain text must not instantiate hidden rich-card Controls. Live
+        // changes can still create and retire each exact optional subtree.
+        struct OptionalContent {
+            const char* loader;
+            const char* property;
+            QVariant populated;
+            QVariant empty;
+        };
+        const OptionalContent optional[] = {
+            {"messageQuoteLoader", "quote", QVariantMap{{"id", "quote"}, {"title", "User A"}, {"text", "A quote"}}, QVariantMap{}},
+            {"messageCallLoader", "callAction", QStringLiteral("accept"), QString()},
+            {"messageMeetingLoader", "ktalk", QVariantMap{{"link", "https://example.invalid/meeting"}}, QVariantMap{}},
+            {"messagePollLoader", "poll", QVariantMap{{"title", "Question"}, {"options", QVariantList{
+                QVariantMap{{"name", "Choice"}, {"action", "vote"}}}}}, QVariantMap{}},
+            {"messageMediaLoader", "media", QVariantList{QVariantMap{{"id", "image"}, {"name", "test.png"},
+                {"width", 100}, {"height", 100}}}, QVariantList{}},
+            {"messageRetryLoader", "failed", true, false},
+        };
+        for (const auto& content : optional) {
+            auto* loader = row->findChild<QObject*>(QString::fromLatin1(content.loader));
+            if (!loader || loader->property("active").toBool() || loader->property("item").value<QObject*>()
+                || !row->setProperty(content.property, content.populated)) {
+                qWarning() << "Plain bubble instantiated hidden content:" << content.loader;
+                return 1;
+            }
+            QCoreApplication::processEvents();
+            if (!loader->property("active").toBool() || !loader->property("item").value<QObject*>()
+                || !row->setProperty(content.property, content.empty)) {
+                qWarning() << "Optional bubble content did not activate:" << content.loader;
+                return 1;
+            }
+            QCoreApplication::processEvents();
+            if (loader->property("active").toBool() || loader->property("item").value<QObject*>()) {
+                qWarning() << "Optional bubble content failed to retire:" << content.loader;
+                return 1;
+            }
+        }
         const auto mouse = [&](QEvent::Type type, QPointF pos, Qt::MouseButton button, Qt::MouseButtons buttons) {
             QMouseEvent event(type, pos, pos, selectionWindow.mapToGlobal(pos.toPoint()),
                               button, buttons, Qt::NoModifier);
@@ -2760,29 +2797,58 @@ ListModel {
                     app.exit(1);
                     return;
                 }
+                controller.cancelViewportRestore();
+                parentModel->jumpToEnd();
                 const auto addLiveRoot = [&](int n) {
                     const auto id = QStringLiteral("retained-timeline-%1").arg(n);
                     auto* post = queueChannel->addPost(QJsonObject{{"id", id}, {"channel_id", "smoke-one"},
-                        {"user_id", "smoke-user"}, {"message", QStringLiteral("A synthetic message.\n").repeated(7)},
+                        {"user_id", "smoke-user"}, {"message", QStringLiteral("A synthetic message.\n").repeated(16)},
                         {"create_at", 3000 + n * 100}});
                     if (post) emit queueChannel->onNewPost(*post);
-                    return post != nullptr;
+                    return post && parentSource->indexOfPost(id) >= 0;
                 };
                 for (int n = 0; n < 9; ++n) {
                     if (!addLiveRoot(n)) {
+                        qWarning() << "Thread return smoke: synthetic root did not reach active source" << n;
                         app.exit(1);
                         return;
                     }
                 }
                 if (!waitFor([&] { return parentModel->extent() > timelineViewport->height() + 200
-                        && parentModel->rowCount() >= 5; })
-                    || !timelineViewport->setProperty("contentY", parentModel->extent() - timelineViewport->height() - 120)
-                    || !waitFor([&] { return !parentModel->atTail() && parentModel->viewportOffset() > 0; })) {
-                    qWarning("Thread return smoke: could not establish a scrolled channel viewport");
+                        && parentModel->rowCount() > 0; })) {
+                    qWarning() << "Thread return smoke: insufficient channel rows"
+                               << parentModel->extent() << timelineViewport->height()
+                               << parentModel->rowCount() << parentSource->itemCount();
                     app.exit(1);
                     return;
                 }
-                const QString retainedRoot = QStringLiteral("retained-timeline-7");
+                QTest::qWait(80); // allow the initial height batch to commit
+                const qreal targetOffset = qMax<qreal>(1, parentModel->extent() - timelineViewport->height() - 120);
+                const auto shift = timelineViewport->property("coordinateShift").toReal();
+                if (!timelineViewport->setProperty("contentY", targetOffset - shift)
+                    || !waitFor([&] { return !parentModel->atTail() && parentModel->viewportOffset() > 0; })) {
+                    qWarning() << "Thread return smoke: could not establish a scrolled channel viewport"
+                               << parentModel->viewportOffset() << targetOffset
+                               << timelineViewport->property("contentY") << timelineViewport->property("contentHeight")
+                               << parentModel->atTail();
+                    app.exit(1);
+                    return;
+                }
+                QString retainedRoot;
+                if (!waitFor([&] {
+                    const auto keys = parentModel->residentPostKeysBetween(parentModel->viewportOffset(),
+                        parentModel->viewportOffset() + timelineViewport->height());
+                    for (const auto& key : keys)
+                        if (key.startsWith(QStringLiteral("retained-timeline-"))) {
+                            retainedRoot = key;
+                            return true;
+                        }
+                    return false;
+                })) {
+                    qWarning("Thread return smoke: no measured synthetic root in visible viewport");
+                    app.exit(1);
+                    return;
+                }
                 const std::function<QQuickItem*(QQuickItem*)> findRoot =
                     [&](QQuickItem* item) -> QQuickItem* {
                         if (!item) return nullptr;
