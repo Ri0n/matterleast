@@ -66,7 +66,9 @@ class MobileController final : public QObject
     Q_PROPERTY(QAbstractItemModel* workspace READ workspace CONSTANT)
     Q_PROPERTY(QString activeViewId READ activeViewId NOTIFY activeViewChanged)
     Q_PROPERTY(bool hasAccounts READ hasAccounts NOTIFY accountsChanged)
-    Q_PROPERTY(QAbstractItemModel* timeline READ timeline CONSTANT)
+    Q_PROPERTY(QAbstractItemModel* timeline READ timeline NOTIFY channelChanged)
+    Q_PROPERTY(QAbstractItemModel* channelTimeline READ channelTimeline CONSTANT)
+    Q_PROPERTY(QAbstractItemModel* threadTimeline READ threadTimeline CONSTANT)
     Q_PROPERTY(QAbstractItemModel* sidebar READ sidebar CONSTANT)
     Q_PROPERTY(QAbstractItemModel* collection READ collection CONSTANT)
     Q_PROPERTY(QAbstractItemModel* directory READ directory CONSTANT)
@@ -147,7 +149,9 @@ public:
     Q_INVOKABLE void activateNotification(const QString& token);
     Q_INVOKABLE void cancelViewportRestore();
     bool hasAccounts() const;
-    QAbstractItemModel* timeline() { return &_timeline; }
+    QAbstractItemModel* timeline() { return &activeTimeline(); }
+    QAbstractItemModel* channelTimeline() { return &_channelTimeline; }
+    QAbstractItemModel* threadTimeline() { return &_threadTimeline; }
     QAbstractItemModel* sidebar() { return &_sidebarProxy; }
     QString sidebarTeamTitle() const;
     QString sidebarTeamIdentity() const;
@@ -451,7 +455,10 @@ private:
     void scheduleQueueRefresh();
     void refreshQueue();
     void cancelPendingNavigation();
-    void closeChannel(bool flush = true);
+    void closeChannel(bool flush = true, bool retainParent = false);
+    MobileTimelineModel& activeTimeline() { return _rootId.isEmpty() ? _channelTimeline : _threadTimeline; }
+    const MobileTimelineModel& activeTimeline() const { return _rootId.isEmpty() ? _channelTimeline : _threadTimeline; }
+    void refreshTimelineContent();
     void scheduleChannels();
     void refreshChannels();
     void refreshUnreadEdge();
@@ -494,7 +501,10 @@ private:
     QStringList _visibleAccountIds;
     SidebarTreeNode* _sharedConversations = nullptr;
     QString _conversationSearch;
-    MobileTimelineModel _timeline;
+    // Only the current channel and its current thread can coexist. The
+    // controller owns both view-source chains, not the account or history.
+    MobileTimelineModel _channelTimeline;
+    MobileTimelineModel _threadTimeline;
     MobileCollectionModel _collection;
     MobileDirectoryModel _directory;
     MobileUserPicker _userPicker;
