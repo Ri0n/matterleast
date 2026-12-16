@@ -1,6 +1,6 @@
 name: Android release backfill
 
-# The branch requests only missing APK variants for an existing stable tag.
+# The branch requests only a missing standard APK for an existing stable tag.
 on:
   create:
 
@@ -20,7 +20,7 @@ jobs:
       tag: ${{ steps.source.outputs.tag }}
       version: ${{ steps.source.outputs.version }}
       sha: ${{ steps.source.outputs.sha }}
-      variants: ${{ steps.source.outputs.variants }}
+      missing: ${{ steps.source.outputs.missing }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -39,33 +39,26 @@ jobs:
           version="${tag#v}"
           release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")
           jq -e '.draft == false and .prerelease == false' <<< "$release" >/dev/null
-          variants=$(jq -c --arg base "matterleast-$version-android-arm64" '
-            [.assets[].name] as $names |
-            [false, true] | map(. as $extra |
-              select(($names | index($base + (if $extra then "-extra-ca" else "" end) + ".apk")) == null))
+          missing=$(jq -c --arg name "matterleast-$version-android-arm64.apk" '
+            ([.assets[].name] | index($name)) == null
           ' <<< "$release")
-          if [[ "$variants" != '[]' ]]; then
+          if [[ "$missing" == true ]]; then
             jq -e '.immutable != true' <<< "$release" >/dev/null || {
               echo "::error::Published release is immutable; cannot attach missing APKs."
               exit 1
             }
           fi
-          printf 'tag=%s\nversion=%s\nsha=%s\nvariants=%s\n' "$tag" "$version" "$sha" "$variants" >> "$GITHUB_OUTPUT"
+          printf 'tag=%s\nversion=%s\nsha=%s\nmissing=%s\n' "$tag" "$version" "$sha" "$missing" >> "$GITHUB_OUTPUT"
 
   android:
     needs: resolve
-    if: needs.resolve.outputs.variants != '[]'
-    strategy:
-      fail-fast: false
-      matrix:
-        extra_ca: ${{ fromJSON(needs.resolve.outputs.variants) }}
+    if: needs.resolve.outputs.missing == 'true'
     uses: ./.github/workflows/android-debug.yml
     secrets: inherit
     with:
       version: ${{ needs.resolve.outputs.version }}
       source_ref: ${{ needs.resolve.outputs.sha }}
       package_release: true
-      extra_ca: ${{ matrix.extra_ca }}
 
   publish:
     needs: [resolve, android]
@@ -79,40 +72,28 @@ jobs:
           fetch-depth: 0
       - uses: actions/download-artifact@v7
         with:
-          pattern: matterleast-android-arm64-release*
+          name: matterleast-android-arm64-release
           path: apk
-          merge-multiple: true
       - name: Attach only the missing verified APK
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.resolve.outputs.tag }}
           VERSION: ${{ needs.resolve.outputs.version }}
           SOURCE_SHA: ${{ needs.resolve.outputs.sha }}
-          VARIANTS: ${{ needs.resolve.outputs.variants }}
         run: |
           set -euo pipefail
           git fetch --tags origin
           test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$SOURCE_SHA"
-          mapfile -t variants < <(jq -r '.[]' <<< "$VARIANTS")
-          files=()
+          name="matterleast-$VERSION-android-arm64.apk"
+          file="apk/$name"
+          test -s "$file"
+          test "$(find apk -type f | wc -l)" -eq 1
           release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")
           jq -e '.draft == false and .prerelease == false and .immutable != true' <<< "$release" >/dev/null
-          for extra in "${variants[@]}"; do
-            suffix=""
-            if [[ "$extra" == true ]]; then suffix="-extra-ca"; fi
-            name="matterleast-$VERSION-android-arm64$suffix.apk"
-            test -s "apk/$name"
-            jq -e --arg name "$name" '([.assets[].name] | index($name)) == null' <<< "$release" >/dev/null
-            files+=("apk/$name")
-          done
-          test "${#files[@]}" -gt 0
-          test "$(find apk -type f | wc -l)" -eq "${#files[@]}"
-          gh release upload "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY"
+          jq -e --arg name "$name" '([.assets[].name] | index($name)) == null' <<< "$release" >/dev/null
+          gh release upload "$TAG" "$file" --repo "$GITHUB_REPOSITORY"
           release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")
-          for file in "${files[@]}"; do
-            name="${file##*/}"
-            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
-            size="$(stat -c %s "$file")"
-            jq -e --arg name "$name" --arg digest "$digest" --argjson size "$size" \
-              '[.assets[] | select(.name == $name and .digest == $digest and .size == $size)] | length == 1' <<< "$release"
-          done
+          digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+          size="$(stat -c %s "$file")"
+          jq -e --arg name "$name" --arg digest "$digest" --argjson size "$size" \
+            '[.assets[] | select(.name == $name and .digest == $digest and .size == $size)] | length == 1' <<< "$release"
