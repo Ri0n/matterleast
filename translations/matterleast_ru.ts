@@ -570,7 +570,7 @@
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="20"/>
         <source>Native</source>
-        <translation>Нативная</translation>
+        <translation>Системная</translation>
     </message>
     <message>
         <source>Light</source>
