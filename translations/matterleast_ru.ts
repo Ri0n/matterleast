@@ -4,6 +4,10 @@
 <context>
     <name>ApplicationSettings</name>
     <message>
+        <source>Built-in (automatic)</source>
+        <translation>Встроенная (авто)</translation>
+    </message>
+    <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="69"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="78"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="90"/>
