@@ -16,11 +16,16 @@ inline bool isNamedScheme(const QString& scheme)
 
 inline bool isManualScheme(const QString& scheme)
 {
-    return AppearanceCatalog::current().contains(scheme);
+    return scheme == QLatin1String("builtin-light") || scheme == QLatin1String("builtin-dark")
+        || AppearanceCatalog::current().contains(scheme);
 }
 
 inline bool isDarkScheme(const QString& scheme)
 {
+    if (scheme == QLatin1String("builtin-light"))
+        return false;
+    if (scheme == QLatin1String("builtin-dark"))
+        return true;
     return AppearanceCatalog::current().dark(scheme);
 }
 
@@ -61,8 +66,15 @@ inline QString desktopEffectiveScheme(const QString& mode, const QString& light,
 {
     const bool darkMode = desktopModeDark(mode, systemDark);
     const auto& selected = darkMode ? dark : light;
-    return isManualScheme(selected) && isDarkScheme(selected) == darkMode
-        ? selected : QStringLiteral("default");
+    if (AppearanceCatalog::current().contains(selected) && isDarkScheme(selected) == darkMode)
+        return selected;
+    if (mode != QLatin1String("light") && mode != QLatin1String("dark"))
+        return QStringLiteral("default");
+    // A forced mode cannot rely on the platform to supply an alternate native palette.
+    // Use the matching built-in, bypassing a reclassified override if necessary.
+    const auto fallback = darkMode ? QStringLiteral("dark") : QStringLiteral("light");
+    return isDarkScheme(fallback) == darkMode ? fallback
+        : (darkMode ? QStringLiteral("builtin-dark") : QStringLiteral("builtin-light"));
 }
 
 // The requested mode stays unchanged when the OS appearance changes.
