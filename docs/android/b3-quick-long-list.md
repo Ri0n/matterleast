@@ -75,3 +75,26 @@ read acknowledgement policy. Host smoke and device verification are required.
 ### Swipe arbitration with vertical scrolling
 
 Message and sidebar-tab swipes share a horizontal DragHandler that observes the native centroid while its grab is passive. Start a swipe only beyond twice the platform drag distance (at least 24 logical pixels) and with horizontal displacement at least 1.5 times the vertical displacement. A vertical/ambiguous initial drag is rejected for the touch sequence, so later sideways drift cannot turn a native Flickable scroll into a message or tab gesture. A native Flickable already dragging vertically also blocks acquisition, including when a delegate is materialized mid-scroll. Disabled swipe directions cannot acquire the exclusive grab. The existing release/commit thresholds and exact post/scope checks remain unchanged. Test real touch paths through a Flickable, including vertical-then-horizontal drift, diagonal movement, both deliberate swipe directions, short gestures and an unavailable direction. Physical Android timing and host Quick CI remain to be verified; shared engine and transport ownership are unchanged.
+
+
+### Retained channel on thread navigation
+
+Opening a thread from an active channel no longer tears down that channel's
+source, resident leases, measured geometry or Quick delegates. The controller
+owns one channel model and one thread model; the same viewport/delegate type is
+used for each, with the composer still shared and bound to the exact destination.
+Only the channel matching the current account, channel object and view can be
+retained. Its hidden viewport stops native scrolling, read observation, typing,
+and viewport/height synchronization; source updates continue through the normal
+live source and keyed reconciliation so changes are present on return. Hidden
+layouts are not allowed to replace visible height measurements. When reactivated,
+the viewport applies the model's current offset rather than seeking a cold
+bookmark. Direct thread entry from Activity still returns to that Activity
+origin. Leaving the channel/view/account, logout or membership retirement
+releases both source chains; leaving a thread releases its thread source.
+No unbounded page cache or extra backend/cache owner is introduced.
+
+Regression coverage in the host Quick smoke exercises a scrolled channel,
+thread navigation, live channel insertion while hidden, intact parent source and
+delegate identity, retained offset, inactive read observation, retired thread
+source and the shared composer. CI and physical device profiling are pending.
