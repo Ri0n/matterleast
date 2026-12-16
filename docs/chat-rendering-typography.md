@@ -245,8 +245,9 @@ registry-generated emoji. The shared account AttachmentService obtains the serve
 advertised HasImageProxy configuration from the existing client-config response.
 If enabled (or unknown), only the server's image proxy is tried; redirected or rejected
 proxy requests never fall back to a third-party origin. If explicitly disabled,
-HTTPS direct previews require the separate opt-in under Attachments; the existing
-Show media previews option suppresses both modes. Direct loading uses a separate
+HTTPS direct previews are enabled by default, matching Mattermost, and can be
+turned off using the separate Attachments setting. The existing Show media
+previews option suppresses both modes. Direct loading uses a separate
 cookie-less manager, with no account credentials, no cross-origin redirects and no TLS
 exceptions. Remote sites can observe direct requests. Other schemes and disallowed
 file references are not treated as external images. Requests are coalesced per account,
@@ -255,4 +256,5 @@ session-local memory cache. Both frontends decode bounded raster images off the 
 thread, independently of attachment ID metadata. Failed or disabled previews remain
 explicit links; no model reset or persistent external-image cache is introduced.
 Android uses a typed delegate instead of placing untrusted sources in rich-text HTML.
-Physical and server acceptance pending for both modes.
+Desktop direct previews verified with the setting enabled; proxy mode and Android
+physical-device acceptance pending.
