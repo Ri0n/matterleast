@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Experimental osxcross deployment. Never execute target Mach-O code on Linux."""
+"""Deploy macOS bundles with osxcross. Never execute target Mach-O code on Linux."""
 import argparse
 import os
 import plistlib

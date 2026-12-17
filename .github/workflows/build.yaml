@@ -16,12 +16,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  macos_arm64:
+    name: macOS ARM64 DMG / osxcross
+    uses: ./.github/workflows/macos-cross.yml
+
   macos:
-    name: macOS desktop
+    name: macOS Intel tests and DMG
+    needs: macos_arm64
     uses: ./.github/workflows/macos.yml
     with:
-      architecture: arm64
+      architecture: x86_64
       package: true
+      audit_cross_arm64: true
 
   headless-models:
     name: Headless models / Qt ${{ matrix.qt }}

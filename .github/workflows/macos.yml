@@ -1,22 +1,8 @@
 name: macOS desktop
 
 on:
-  # Ordinary CI covers ARM64. A packaging change must also prove the Intel
-  # DMG before it can break the next release/nightly.
-  pull_request:
-    paths:
-      - '.github/workflows/macos.yml'
-      - 'scripts/package-macos.sh'
-      - 'scripts/check-macos-bundle.py'
-      - 'scripts/macos_macho.py'
-      - 'cmake/MatterLeastQcaSelection.cmake'
-      - 'sources/crypto/CryptoInitializer.cpp'
-      - 'sources/application/BundledCaCertificates.cpp'
-      - 'tests/extra-ca/BundledCaTest.cpp'
-      - 'dependencies.lock.json'
-      - 'resources/MatterLeast.Info.plist.in'
-      - 'resources/matterleast.icns'
-      - 'plugins/seasonal-snow/CMakeLists.txt'
+  # With regular CI this workflow is called once, on Intel. A manual
+  # dispatch can still run the complete native ARM test suite.
   workflow_dispatch:
     inputs:
       version:
@@ -41,6 +27,10 @@ on:
         type: string
         required: true
       package:
+        type: boolean
+        default: false
+      audit_cross_arm64:
+        description: Mount and audit the ARM64 artifact from this workflow run on Intel
         type: boolean
         default: false
 
@@ -118,6 +108,20 @@ jobs:
         uses: ./.github/actions/prepare-version
         with:
           version: ${{ inputs.version }}
+      - name: Download cross-built ARM disk image
+        if: inputs.audit_cross_arm64
+        uses: actions/download-artifact@v7
+        with:
+          name: matterleast-macos-arm64
+          path: cross-package
+      - name: Audit cross-built ARM disk image using Apple tooling
+        if: inputs.audit_cross_arm64
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          bash scripts/audit-macos-dmg.sh "cross-package/matterleast-${VERSION}-macos-arm64.dmg" arm64
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
@@ -294,7 +298,7 @@ jobs:
           ARCH: ${{ inputs.architecture || 'x86_64' }}
         run: python3 scripts/check-macos-bundle.py "macos-stage/MatterLeast.app" "$ARCH"
       - name: Create and verify disk image
-        if: inputs.package || (github.event_name == 'pull_request' && !inputs.architecture)
+        if: inputs.package
         env:
           ARCH: ${{ inputs.architecture || 'x86_64' }}
           VERSION: ${{ steps.version.outputs.version }}
@@ -331,7 +335,7 @@ jobs:
           test "$(readlink "$mount_dir/Applications")" = /Applications
           codesign --verify --deep --strict --verbose=2 "$mount_dir/MatterLeast.app"
       - name: Upload disk image
-        if: inputs.package || (github.event_name == 'pull_request' && !inputs.architecture)
+        if: inputs.package
         uses: actions/upload-artifact@v7
         with:
           name: matterleast-macos-${{ inputs.architecture || 'x86_64' }}

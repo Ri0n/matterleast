@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Audit and smoke-test the deployed bundle on a native, disposable Mac runner."""
+import argparse
 import json
 import os
 import re
 import plistlib
 import signal
 import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
@@ -170,5 +170,13 @@ def smoke(app, relative_exe):
 
 
 if __name__ == "__main__":
-    bundle = Path(sys.argv[1]).resolve()
-    smoke(bundle, audit(bundle, sys.argv[2]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("bundle", type=Path)
+    parser.add_argument("arch", choices=["arm64", "x86_64"])
+    parser.add_argument("--audit-only", action="store_true",
+                        help="Verify the bundle without executing target code")
+    args = parser.parse_args()
+    bundle = args.bundle.resolve()
+    relative_exe = audit(bundle, args.arch)
+    if not args.audit_only:
+        smoke(bundle, relative_exe)

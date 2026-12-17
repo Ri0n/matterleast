@@ -25,7 +25,9 @@ Commit/PR CI is primarily a compatibility gate, with these build/test targets:
 - Debian 13 with distribution Qt 6.8.2 (also verifies one DEB and
   matching debug-symbol package).
 - Windows 2025 with Qt 6.12.0.
-- macOS 15 (Apple Silicon) with Qt 6.12.1; bundle deployment and launch smoke test.
+- macOS 15 (Intel) with Qt 6.12.1; native tests, launch smoke test and Intel DMG.
+- Ubuntu-hosted osxcross with matching Qt 6.12.1; ARM64 DMG build and static
+  audit using the same Intel macOS runner.
 
 Keep full multiplatform release packaging out of commit CI. The Debian 13
 test-package job is the narrow exception because it catches package metadata
@@ -119,34 +121,37 @@ the existing request-count limits remain unchanged.
 
 ### macOS application bundles
 
-The reusable macOS workflow uses native Apple Silicon and Intel macOS 15
-runners with pinned Qt 6.12.1, targeting macOS 14.4.
-Commit CI exercises Apple Silicon and uploads a DMG for testing. Pull requests
-that change the macOS-specific packaging files additionally exercise an Intel
-DMG. Packages builds both architectures
-separately to avoid mixing native dependencies with a universal build.
-The macOS workflow can also be dispatched independently for a downloadable DMG.
+Both macOS DMGs target macOS 14.4 with pinned Qt 6.12.1. In commit CI
+and Packages (including nightly and stable release), the ARM64 DMG is built
+in a Linux osxcross container, followed by one native Intel macOS 15 job.
+That job mounts and audits the finished ARM64 image with Apple tools, then
+builds the x86_64 app, runs all native unit/integration tests and packages its
+own DMG. Both artifacts retain their standard names; there is no universal
+bundle and no routine Apple Silicon runner allocation.
 
-An isolated `experiment/osxcross-macos` branch workflow evaluates building the
-ARM64 desktop DMG on Linux. The target Qt distribution and host Qt tools have
-the same locked version; the released QCA SDK supplies the shared OpenSSL
-runtime, and osxcross targets the same macOS minimum. Linux host moc needs an
-explicit target-framework search path: its macOS-only fallback for CMake's
-framework -I arguments is not compiled into the Linux executable. The cross deployment
-walks Mach-O load commands, stages Qt frameworks and runtime plugins, thins
-binaries, rewrites rpaths and signs the relocated bundle with rcodesign.
-The pinned rcodesign verifier reports an empty CMS blob for an ad-hoc
-signature. Only its exact known report is accepted; a disposable signed
-binary copy is mutated and must fail with a code digest mismatch. The
-native Apple signature audit remains mandatory.
-Zapp creates the HFS+/UDIF image without a loop device or a privileged
-container. A separate Intel macOS job mounts the resulting DMG and uses Apple
-tools to verify the bundle. It does not run ARM code. Native ARM startup,
-TLS and unit/integration tests remain a distinct requirement: a successful
-cross-build and Intel audit are not evidence of their execution.
-This experiment does not change the native CI, nightly or release workflow.
+The cross workflow `.github/workflows/macos-cross.yml` uses matching target
+Qt and Linux host Qt tools, imports the released ARM QCA SDK and shared
+OpenSSL runtime, and saves a separate ccache before packaging. Linux host moc
+needs an explicit target-framework search path: its macOS-only fallback for
+CMake's framework -I arguments is not compiled into the Linux executable.
+The cross deployment walks Mach-O load commands, stages Qt frameworks and
+runtime plugins, thins binaries, rewrites rpaths and signs the relocated
+bundle with rcodesign. The pinned rcodesign verifier reports an empty CMS
+blob for an ad-hoc signature. Only its exact known report is accepted; a
+disposable signed binary copy is mutated and must fail with a code digest
+mismatch. The native Apple signature audit remains mandatory.
+Zapp creates the HFS+/UDIF image without a loop device or privileged container.
 
-The macOS job uses the same pinned, SHA-256-verified upstream universal ccache
+The native Intel audit cannot execute ARM64 code. To verify the *actual cross-built*
+ARM64 application at runtime, dispatch the cross workflow with
+`verify_arm_runtime` enabled: it allocates an Apple Silicon runner only for
+mounting the image and running the relocated app smoke test. For a full native
+ARM64 compilation and unit/integration suite, dispatch the existing
+`.github/workflows/macos.yml` workflow with architecture arm64. These checks
+are intentionally manual until Apple Silicon runners are reliably available;
+cross-build and Intel audit are not evidence of ARM64 execution.
+
+The native macOS job uses the same pinned, SHA-256-verified upstream universal ccache
 binary as Psi's macOS profile. Do not install ccache via Homebrew: missing Intel
 bottles can trigger source builds of LLVM, Rust and OpenSSL on a hosted runner.
 Use existing Ninja when available, disable Homebrew auto-update and install-upgrade,
@@ -180,13 +185,14 @@ signatures require a separate post-deployment signing design, since macdeployqt
 modifies Mach-O contents.
 
 `scripts/check-macos-bundle.py` audits bundle metadata, native Mach-O
-architectures, deployment targets, signatures and absolute dependencies, then runs a relocated copy
+architectures, deployment targets, signatures and absolute dependencies, then (unless invoked with --audit-only) runs a relocated copy
 on the native runner, confirming that QtNetwork selects the pinned OpenSSL
 runtime from the bundle (no dyld search-path overrides) and a real bundled
 seasonal plugin loads before graceful shutdown. Unpackaged tests use the SDK
 library/plugin directories; the local HTTPS/WSS CA test requires TLS 1.3 in
 the macOS job. The package job also mounts the final DMG read-only and
-checks its app signature and Applications link. Both stable and rolling nightly
+checks its app signature and Applications link. The cross DMG follows the same
+native audit through `scripts/audit-macos-dmg.sh`. Both stable and rolling nightly
 assets are required by publication and participate in existing retention.
 Existing Windows manifest identity and promotion are unchanged; macOS does not
 use a Windows update manifest. Users replace the bundle manually. Keychain
