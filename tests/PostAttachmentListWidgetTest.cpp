@@ -5,6 +5,7 @@
 #include <QLabel>
 #include <QFontMetrics>
 #include <QPainter>
+#include <QPixmap>
 #include <QAbstractItemDelegate>
 #include <QStyleOptionViewItem>
 
@@ -36,14 +37,17 @@ private slots:
         QWidget card;
         Ui::AttachedBinaryFile ui;
         ui.setupUi(&card);
+        QPixmap icon(64, 64);
+        icon.fill(Qt::red);
+        ui.fileIcon->setPixmap(icon);
 
         ui.metadataLabel->setTextFormat(Qt::PlainText);
         ui.metadataLabel->setText(
-            QStringLiteral("File: tl_tools_installer.sh\n"
+            QStringLiteral("File: example-script.sh\n"
                            "Type: application/x-shellscript\n"
                            "Size: 158.32 kB"));
         ui.downloadedLabel->setText(
-            QStringLiteral("/home/silinykh/Downloads/tl_tools_installer.sh"));
+            QStringLiteral("/downloads/example-script.sh"));
         card.show();
         settleEvents();
 
@@ -63,6 +67,44 @@ private slots:
                  "Attachment card must propagate height-for-width to the list");
         QVERIFY(card.layout()->heightForWidth(250)
                 > card.layout()->heightForWidth(700));
+    }
+
+    void fileIconUsesLogicalSizeAndDoesNotConsumeSpareWidth_data()
+    {
+        QTest::addColumn<qreal>("dpr");
+        QTest::addColumn<QSize>("logicalSize");
+        QTest::newRow("native-small") << qreal(1) << QSize(32, 32);
+        QTest::newRow("fractional-dpi") << qreal(1.5) << QSize(48, 48);
+        QTest::newRow("high-dpi") << qreal(2) << QSize(64, 64);
+        QTest::newRow("high-dpi-native-small") << qreal(2) << QSize(32, 32);
+    }
+
+    void fileIconUsesLogicalSizeAndDoesNotConsumeSpareWidth()
+    {
+        QFETCH(qreal, dpr);
+        QFETCH(QSize, logicalSize);
+        QWidget card;
+        Ui::AttachedBinaryFile ui;
+        ui.setupUi(&card);
+        ui.verticalLayout->setContentsMargins(0, 0, 0, 0);
+        QPixmap pixmap((QSizeF(logicalSize) * dpr).toSize());
+        pixmap.fill(Qt::red);
+        pixmap.setDevicePixelRatio(dpr);
+        ui.fileIcon->setPixmap(pixmap);
+        ui.metadataLabel->setText(QStringLiteral("File: Attachment A"));
+        ui.downloadedLabel->setText(QStringLiteral("/downloads/attachment-a.bin"));
+        card.show();
+
+        // The icon label must follow the logical (not backing-store) size
+        // and the text column must begin immediately after it at any width.
+        for (const auto width : {360, 700}) {
+            card.resize(width, 200);
+            settleEvents();
+            QCOMPARE(ui.fileIcon->size(), logicalSize);
+            QCOMPARE(ui.metadataLabel->geometry().left(),
+                     ui.fileIcon->geometry().right() + 1 + ui.horizontalLayout->spacing());
+            QVERIFY(ui.metadataLabel->width() > 0);
+        }
     }
 
     void attachmentSlotsNeverPaintHoverOrSelection()

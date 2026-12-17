@@ -11,6 +11,11 @@ after download. The mobile preview has the same bounded text classification:
 up to 1 MiB of valid UTF-8 without NUL bytes; other files use the existing
 external-open path. Viewing does not change the original file or its index.
 
+The desktop binary card lets its fixed-policy icon label derive its size
+from the logical pixmap extent (including device pixel ratio), not the
+backing-store pixel count. Only the metadata column stretches; the icon
+and text retain their six logical pixel layout gap across native styles.
+
 The download index is a separate SQLite database under AppDataLocation, not
 part of the evictable post or HTTP cache. It records the verified canonical
 server/user scope (hashed), remote file ID, name, local path, size, modification

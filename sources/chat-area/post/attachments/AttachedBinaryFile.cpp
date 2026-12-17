@@ -234,11 +234,11 @@ void AttachedBinaryFile::setFileMetadata(const BackendFile& file)
                  presentation.mimeTypeName.toHtmlEscaped(),
                  displaySize.toHtmlEscaped()));
 
-    if (!presentation.icon.isNull()) {
-        const QPixmap pixmap = presentation.icon.pixmap(QSize(64, 64));
-        ui->fileIcon->setPixmap(pixmap);
-        ui->fileIcon->setFixedSize(pixmap.size());
-    }
+    const QPixmap pixmap = presentation.icon.pixmap(QSize(64, 64));
+    // QLabel's fixed size policy uses its device-independent pixmap size
+    // hint. The raw pixel size would allocate extra space on HiDPI screens.
+    ui->fileIcon->setPixmap(pixmap);
+    ui->fileIcon->setVisible(!pixmap.isNull());
 }
 
 } /* namespace Mattermost */
