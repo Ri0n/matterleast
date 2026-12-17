@@ -526,7 +526,7 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
                                              const Storage* storage)
 {
     const auto* post = &body;
-    const auto* author = post->author ? post->author
+    const auto* author = post->author ? post->author.data()
         : storage ? storage->getUserById(post->user_id) : nullptr;
     QString text = post->isDeleted ? tr("Message deleted") : post->message;
     QVariantList media;
@@ -821,7 +821,7 @@ void MobileTimelineModel::refresh()
             auto payload = payloadAt(i);
             if (!id.isEmpty() && !payload.isEmpty()) {
                 if (const auto* body = _source->postAt(i)) {
-                    const auto* author = body->author ? body->author
+                    const auto* author = body->author ? body->author.data()
                         : _storage ? _storage->getUserById(body->user_id) : nullptr;
                     if (author) authors.insert(author);
                 }
