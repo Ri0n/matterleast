@@ -57,6 +57,7 @@ void MainWindow::setProfileBackend(Backend* source)
         ui->statusLabel->setFont(_defaultProfileStatusFont);
         ui->statusLabel->setContentsMargins(0, 0, 0, 0);
         ui->statusLabel->clear();
+        ui->statusLabel->setToolTip(QString());
         return;
     }
     avatar->setEnabled(true);
@@ -108,6 +109,9 @@ void MainWindow::refreshProfileHeader()
 
     HoverEmoji::clear(ui->statusLabel);
     const auto& custom = user->props.customStatus;
+    // A narrow sidebar may clip the rich-text label; retain the full status.
+    ui->statusLabel->setToolTip(custom.text.isEmpty() ? QString()
+        : QStringLiteral("<qt>%1</qt>").arg(custom.text.toHtmlEscaped()));
     const bool emojiOnly = isEmojiOnlyCustomStatus(custom.emoji, custom.text);
     ui->statusLabel->setFont(emojiOnly
         ? EmojiPresentation::fontForMode(_defaultProfileStatusFont,

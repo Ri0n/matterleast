@@ -9,10 +9,12 @@
 #include <QTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLabel>
 #include <QStandardPaths>
 #include <QStackedWidget>
 #include <QSplitter>
 #include <QSystemTrayIcon>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -2891,30 +2893,65 @@ private slots:
         QByteArray saved;
         int savedWidth = 0;
         {
+            AccountManager accounts;
+            Backend profile;
+            auto* user = AccountTestSession::seedLoginUser(profile,
+                {{"id", "profile-a"}, {"username", "user-a"}});
+            QVERIFY(user);
+            user->props.customStatus.text = QString(100, QLatin1Char('X'));
             MainWindow window(nullptr, tray);
+            window.installServersSidebar(accounts);
+            window.showChannelsSidebar();
+            window.setProfileBackend(&profile);
             window.resize(1100, 720);
             window.show();
             auto* sidebar = window.findChild<QSplitter*>(QStringLiteral("sidebarSplitter"));
             QVERIFY(sidebar);
             QTRY_VERIFY(sidebar->width() > 800);
             QTRY_VERIFY(qAbs(sidebar->sizes().at(0) - 400) <= 35);
-            // Native style/font metrics and sidebar controls constrain the
-            // legal splitter range. Exercise persistence at a different
-            // reachable width, not an assumed platform-independent minimum.
+            // Long profile text and the inactive Activity page must not
+            // impose their natural text width on the Channels splitter.
             int minimum = 0, maximum = 0;
             sidebar->getRange(1, &minimum, &maximum);
             const int initialWidth = sidebar->sizes().at(0);
-            const int narrower = qBound(minimum, initialWidth - 60, maximum);
-            const int wider = qBound(minimum, initialWidth + 60, maximum);
-            const int target = initialWidth - narrower >= 60 ? narrower : wider;
+            const int target = minimum + 5;
             const auto geometry = [&] {
                 return QStringLiteral("sidebar range %1..%2, initial %3, requested %4, actual %5")
                     .arg(minimum).arg(maximum).arg(initialWidth).arg(target)
                     .arg(sidebar->sizes().at(0));
             };
-            QVERIFY2(qAbs(target - initialWidth) >= 60, qPrintable(geometry()));
+            QVERIFY2(minimum <= 225 && target < maximum, qPrintable(geometry()));
             sidebar->setSizes({target, sidebar->sizes().at(0) + sidebar->sizes().at(1) - target});
-            QTRY_VERIFY2(qAbs(sidebar->sizes().at(0) - target) <= 35, qPrintable(geometry()));
+            QTRY_VERIFY2(qAbs(sidebar->sizes().at(0) - target) <= 5, qPrintable(geometry()));
+
+            auto* status = window.findChild<QLabel*>(QStringLiteral("statusLabel"));
+            auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("sidebarTabs"));
+            auto* activity = window.findChild<QWidget*>(QStringLiteral("unreadSidebarPage"));
+            QVERIFY(status && tabs && activity);
+            QVERIFY(status->isVisible());
+            QVERIFY(status->toolTip().contains(user->props.customStatus.text));
+            const QList<QWidget*> filters{
+                activity->findChild<QWidget*>(QStringLiteral("markActivityReadButton")),
+                activity->findChild<QWidget*>(QStringLiteral("unreadFollowingFilter")),
+                activity->findChild<QWidget*>(QStringLiteral("unreadChannelsFilter")),
+                activity->findChild<QWidget*>(QStringLiteral("unreadMutedFilter"))};
+            for (const auto* filter : filters) QVERIFY(filter);
+            tabs->setCurrentWidget(activity);
+            // At the narrow width, wrapping must keep every whole control
+            // inside its row instead of clipping the rightmost checkbox.
+            const auto filtersFit = [&] {
+                for (int i = 0; i < filters.size(); ++i) {
+                    const auto* filter = filters.at(i);
+                    if (!filter->isVisible() || !filter->parentWidget()->rect().contains(filter->geometry()))
+                        return false;
+                    for (int j = 0; j < i; ++j)
+                        if (filter->geometry().intersects(filters.at(j)->geometry())) return false;
+                }
+                return true;
+            };
+            QTRY_VERIFY(filtersFit());
+            QTRY_VERIFY2(qAbs(sidebar->sizes().at(0) - target) <= 5, qPrintable(geometry()));
+            window.showChannelsSidebar();
             savedWidth = sidebar->sizes().at(0);
             QVERIFY2(qAbs(savedWidth - initialWidth) >= 25, qPrintable(geometry()));
             window.saveState();

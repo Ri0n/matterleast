@@ -91,6 +91,7 @@
 #include "post-collection/PostCollectionView.h"
 #include "ui/IconUtils.h"
 #include "ui/ThemeIconWidgets.h"
+#include "ui/FlowLayout.h"
 #include "ui/EmojiPresentation.h"
 #include "reactions/ReactionUsageTracker.h"
 #include "ui/TeamSelectorLabel.h"
@@ -672,9 +673,9 @@ void MainWindow::setupChannelTabs()
     unreadLayout->setContentsMargins(0, 0, 0, 0);
     unreadLayout->setSpacing(0);
     auto* unreadFilterRow = new QWidget(_unreadPage);
-    auto* unreadFilterLayout = new QHBoxLayout(unreadFilterRow);
+    // The Activity filters must not set the minimum width of every sidebar tab.
+    auto* unreadFilterLayout = new FlowLayout(unreadFilterRow, 0, 4);
     unreadFilterLayout->setContentsMargins(4, 2, 3, 2);
-    unreadFilterLayout->setSpacing(4);
     _unreadFollowingCheck = new QCheckBox(tr("Following"), unreadFilterRow);
     _unreadFollowingCheck->setObjectName(QStringLiteral("unreadFollowingFilter"));
     _unreadFollowingCheck->setToolTip(
@@ -699,7 +700,6 @@ void MainWindow::setupChannelTabs()
     unreadFilterLayout->addWidget(_unreadFollowingCheck);
     unreadFilterLayout->addWidget(_unreadChannelsCheck);
     unreadFilterLayout->addWidget(_unreadMutedCheck);
-    unreadFilterLayout->addStretch();
     unreadLayout->addWidget(unreadFilterRow);
 
     auto* unreadPreferences = MLOptions::instance();

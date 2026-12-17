@@ -37,7 +37,7 @@
      <widget class="QFrame" name="lefttop_frame">
       <property name="minimumSize">
        <size>
-        <width>223</width>
+        <width>0</width>
         <height>68</height>
        </size>
       </property>
@@ -49,7 +49,7 @@
       </property>
       <property name="baseSize">
        <size>
-        <width>223</width>
+        <width>0</width>
         <height>68</height>
        </size>
       </property>
@@ -62,7 +62,7 @@
       <property name="lineWidth">
        <number>0</number>
       </property>
-      <layout class="QHBoxLayout" name="horizontalLayout">
+      <layout class="QHBoxLayout" name="horizontalLayout" stretch="0,1,0,0,0">
        <property name="spacing">
         <number>2</number>
        </property>
@@ -110,9 +110,15 @@
          </property>
          <item>
           <widget class="QLabel" name="usernameLabel">
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Ignored" vsizetype="Preferred">
+             <horstretch>0</horstretch>
+             <verstretch>0</verstretch>
+            </sizepolicy>
+           </property>
            <property name="minimumSize">
             <size>
-             <width>200</width>
+             <width>0</width>
              <height>20</height>
             </size>
            </property>
@@ -120,6 +126,18 @@
          </item>
          <item>
           <widget class="Mattermost::PresenceStatusLabel" name="statusLabel">
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Ignored" vsizetype="Preferred">
+             <horstretch>0</horstretch>
+             <verstretch>0</verstretch>
+            </sizepolicy>
+           </property>
+           <property name="minimumSize">
+            <size>
+             <width>36</width>
+             <height>0</height>
+            </size>
+           </property>
            <property name="text">
             <string/>
            </property>
