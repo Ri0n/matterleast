@@ -27,6 +27,8 @@
 #include <QEvent>
 #include <QFile>
 #include <QTemporaryDir>
+#include <QWebSocket>
+#include <QWebSocketServer>
 #include "options/MLOptions.h"
 
 using namespace Mattermost;
@@ -665,6 +667,27 @@ private slots:
     {
         FakeMattermostServer server(QByteArrayLiteral("gap-user"));
         QVERIFY(server.listen(QHostAddress::LocalHost));
+        // Exercise explicit catalog recovery while the realtime stream is
+        // healthy. Other tests cover the deliberate 404/unavailable fixture.
+        QWebSocketServer stream(QStringLiteral("catalog-recovery-test"), QWebSocketServer::NonSecureMode);
+        QVERIFY(stream.listen(QHostAddress::LocalHost));
+        server.webSocketUrl = QStringLiteral("ws://127.0.0.1:%1").arg(stream.serverPort());
+        connect(&stream, &QWebSocketServer::newConnection, &stream, [&stream] {
+            while (stream.hasPendingConnections()) {
+                auto* peer = stream.nextPendingConnection();
+                peer->setParent(&stream);
+                connect(peer, &QWebSocket::disconnected, peer, &QObject::deleteLater);
+                connect(peer, &QWebSocket::textMessageReceived, peer, [peer](const QString& message) {
+                    const auto request = QJsonDocument::fromJson(message.toUtf8()).object();
+                    if (request.contains(QStringLiteral("seq")))
+                        peer->sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{
+                            {QStringLiteral("seq_reply"), request.value(QStringLiteral("seq"))},
+                            {QStringLiteral("status"), QStringLiteral("OK")}
+                        }).toJson(QJsonDocument::Compact)));
+                });
+                peer->sendTextMessage(QStringLiteral(R"({"event":"hello","seq":0,"data":{"connection_id":"catalog-stream"}})"));
+            }
+        });
         QJsonObject team{{"id", "gap-team"}, {"name", "gap"}, {"display_name", "Before"}};
         QJsonObject channel{{"id", "gap-channel"}, {"team_id", "gap-team"},
                             {"type", "O"}, {"name", "gap"}, {"display_name", "Before"}};
@@ -680,6 +703,7 @@ private slots:
         auto* session = account->backend();
         QVERIFY(session);
         QTRY_VERIFY(session->accountCatalogReady());
+        QTRY_VERIFY(session->webSocketConnectionState() == WebSocketConnector::ConnectionState::Connected);
         QPointer<BackendTeam> oldTeam(account->storage()->getTeamById(QStringLiteral("gap-team")));
         QPointer<BackendChannel> oldChannel(account->storage()->getChannelById(QStringLiteral("gap-channel")));
         QVERIFY(oldTeam && oldChannel);
@@ -717,6 +741,7 @@ private slots:
         server.cachedPostMissing = true;
         session->reconcileAfterEventGap();
         QTRY_COMPARE(recovered.size(), 2);
+        QVERIFY(session->webSocketConnectionState() == WebSocketConnector::ConnectionState::Connected);
         QVERIFY(!post->isDeleted);
         lease = account->posts().leasePost(*post);
         QTRY_VERIFY(post->isDeleted);

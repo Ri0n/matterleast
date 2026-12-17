@@ -1296,7 +1296,11 @@ private slots:
         BackendChannel channel(backend.getStorage(), QJsonObject {{"id", "channel"}, {"type", "O"}});
         channel.addPost(post(0));
         ThreadPostSource source(account.posts(), channel, id(0));
+        int submitted = 0;
+        int completed = 0;
         SourceList list(source);
+        connect(&list, &LongListWidget::rangeRequested, &list, [&submitted] { ++submitted; });
+        connect(&list, &LongListWidget::rangeRequestFinished, &list, [&completed] { ++completed; });
         list.resize(480, 360);
         list.show();
         QSignalSpy failures(&source, &ThreadPostSource::rangeRequestFailed);
@@ -1328,9 +1332,17 @@ private slots:
             }
             QVERIFY(materialized);
         }
+        // A visible range can materialize while previous seek generations
+        // are still completing. Drain all submitted ranges before measuring
+        // idle network activity; keep the original total-request bound.
+        QTRY_VERIFY_WITH_TIMEOUT(!list.hasPendingRequests() && submitted == completed, 5000);
         QCOMPARE(failures.size(), 0);
         const int requests = server.requests.size();
         QTest::qWait(100);
+        if (server.requests.size() != requests)
+            qWarning() << "Unexpected requests after all range completions:" << server.requests.mid(requests);
+        QVERIFY(!list.hasPendingRequests());
+        QCOMPARE(submitted, completed);
         QCOMPARE(server.requests.size(), requests);
         QVERIFY(requests < 160);
     }

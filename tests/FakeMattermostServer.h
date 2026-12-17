@@ -234,7 +234,7 @@ public:
                     } else if (requestLine.startsWith("GET /api/v4/config/client?format=old ")) {
                         ++clientConfigRequests;
                         clientConfigCookies.append(cookie);
-                        body = QJsonDocument(QJsonObject {
+                        QJsonObject config {
                             {QStringLiteral("SiteURL"),
                              QStringLiteral("https://canonical-%1.example.test")
                                  .arg(QString::fromUtf8(id))},
@@ -243,7 +243,10 @@ public:
                             {QStringLiteral("MaxFileSize"), QString::number(maxFileSize)},
                             {QStringLiteral("EnableFileAttachments"), enableFileAttachments ? QStringLiteral("true") : QStringLiteral("false")},
                             {QStringLiteral("ScheduledPosts"), scheduledFixture ? QStringLiteral("true") : QStringLiteral("false")}
-                        }).toJson(QJsonDocument::Compact);
+                        };
+                        if (!webSocketUrl.isEmpty())
+                            config.insert(QStringLiteral("WebsocketURL"), webSocketUrl);
+                        body = QJsonDocument(config).toJson(QJsonDocument::Compact);
                     } else if (requestLine.startsWith("POST /api/v4/files ")) {
                         ++uploadRequests;
                         if (rejectUploadSize) {
@@ -678,6 +681,7 @@ public:
     QByteArray redAvatar, blueAvatar;
     int avatarCacheRequests = 0;
     QList<QByteArray> avatarCacheCookies;
+    QString webSocketUrl;
     int clientConfigRequests = 0;
     int postLookupRequests = 0;
     int channelLookupRequests = 0;
