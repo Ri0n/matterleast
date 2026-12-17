@@ -3,6 +3,7 @@
 #include <QHBoxLayout>
 #include <QPushButton>
 #include <QVBoxLayout>
+#include <QVariantAnimation>
 #include <QWidget>
 #include <QtTest>
 
@@ -331,9 +332,7 @@ private slots:
         QTest::qWait(150);
         QVERIFY(overlay.panel()->isVisible());
         overlay.setExpanded(false);
-        QTest::qWait(150);
-        QApplication::processEvents();
-        QVERIFY(!overlay.panel()->isVisible());
+        QTRY_VERIFY(!overlay.panel()->isVisible());
         QCOMPARE(log.height(), narrowViewportHeight);
         QCOMPARE(editor.mapTo(&host, QPoint()).y(), narrowEditorY);
 
@@ -351,10 +350,21 @@ private slots:
         // Some window managers deliver only the ChatArea's Leave when the
         // pointer crosses the native window edge, never QTextEdit::Leave.
         // A cached editor-hover state must not keep the overlay alive.
+        // Check the animation target synchronously: waiting only for a
+        // hidden panel could pass because of the independent boundary timer.
+        auto* animation = overlay.findChild<QVariantAnimation*>(
+            QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(animation);
+        QCOMPARE(animation->endValue().toReal(), qreal(1.0));
         QEvent leaveHost(QEvent::Leave);
         QApplication::sendEvent(&host, &leaveHost);
-        QTest::qWait(150);
-        QVERIFY(!overlay.panel()->isVisible());
+        QCOMPARE(animation->endValue().toReal(), qreal(0.0));
+        // The 110 ms animation depends on event-loop delivery, not elapsed
+        // wall time on a busy CI worker.
+        QTRY_VERIFY2(!overlay.panel()->isVisible(),
+            qPrintable(QStringLiteral("Hide animation: state=%1, time=%2/%3, target=%4")
+                .arg(int(animation->state())).arg(animation->currentTime())
+                .arg(animation->duration()).arg(animation->endValue().toReal())));
         QCOMPARE(log.height(), narrowViewportHeight);
         QCOMPARE(editor.mapTo(&host, QPoint()).y(), narrowEditorY);
     }
