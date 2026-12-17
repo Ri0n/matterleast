@@ -50,6 +50,23 @@ def audit(app, arch):
     return exe.relative_to(app)
 
 
+def sample_shutdown(process, work):
+    """Collect a native thread snapshot before killing a stuck process."""
+    trace = work / "shutdown-sample.txt"
+    try:
+        result = subprocess.run(
+            ["/usr/bin/sample", str(process.pid), "3", "10", "-file", str(trace)],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            timeout=15, check=False,
+        )
+        if result.stdout:
+            print(result.stdout)
+        if trace.is_file():
+            print(trace.read_text(errors="replace")[:100_000])
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print(f"Could not sample stuck application: {error}")
+
+
 def smoke(app, relative_exe):
     with tempfile.TemporaryDirectory(prefix="matterleast macOS smoke ") as tmp:
         work = Path(tmp)
@@ -74,24 +91,36 @@ def smoke(app, relative_exe):
             )
             try:
                 deadline = time.monotonic() + 30
+                plugin_loaded = False
                 while time.monotonic() < deadline:
                     if process.poll() is not None:
                         raise RuntimeError(f"App exited during startup: {process.returncode}")
                     contents = log.read_text(errors="replace")
-                    if ("Loaded MatterLeast plugin" in contents
-                            and "io.github.Ri0n.MatterLeast.SeasonalSnow" in contents
-                            and str(copy / "Contents/PlugIns/matterleast") in contents):
+                    plugin_loaded = ("Loaded MatterLeast plugin" in contents
+                                     and "io.github.Ri0n.MatterLeast.SeasonalSnow" in contents
+                                     and str(copy / "Contents/PlugIns/matterleast") in contents)
+                    if plugin_loaded and "MatterLeast startup: main event loop running" in contents:
                         break
                     time.sleep(0.25)
                 else:
-                    raise RuntimeError("Bundled seasonal plugin did not load")
+                    if not plugin_loaded:
+                        raise RuntimeError("Bundled seasonal plugin did not load")
+                    raise RuntimeError("Application did not reach the main event loop")
                 # Keep the real application alive through its initial UI event loop.
                 time.sleep(3)
                 if process.poll() is not None:
                     raise RuntimeError(f"App exited after startup: {process.returncode}")
+                print(f"Sending SIGTERM to application PID {process.pid}", flush=True)
                 process.send_signal(signal.SIGTERM)
-                if process.wait(timeout=15) != 0:
-                    raise RuntimeError(f"App failed to shut down: {process.returncode}")
+                try:
+                    result = process.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    print("Application did not exit after SIGTERM; sampling threads", flush=True)
+                    if process.poll() is None:
+                        sample_shutdown(process, work)
+                    raise
+                if result != 0:
+                    raise RuntimeError(f"App failed to shut down: {result}")
             finally:
                 if process.poll() is None:
                     process.kill()

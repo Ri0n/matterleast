@@ -332,6 +332,7 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
 
 MattermostApplication::~MattermostApplication()
 {
+    qInfo("MatterLeast shutdown: releasing desktop presentation");
     DesktopActivitySource::instance().setMonitor(nullptr);
     // A top-level login dialog can outlive its last accepted/rejected signal;
     // close it while AccountManager still owns its pending Backend.
@@ -344,6 +345,7 @@ MattermostApplication::~MattermostApplication()
                 mainWindow->releaseSessionViews(*account, *backend);
         mainWindow.reset();
     }
+    qInfo("MatterLeast shutdown: desktop presentation released");
 }
 
 void MattermostApplication::start()
@@ -600,9 +602,16 @@ public:
             }
         }
         notifier = std::make_unique<QSocketNotifier>(fds[0], QSocketNotifier::Read);
-        QObject::connect(notifier.get(), &QSocketNotifier::activated, &app, [this, &app] {
+        // Keep requests queued in the pipe until startup returns and exec()
+        // is about to run. quit()/exit() before the main loop has no effect.
+        notifier->setEnabled(false);
+        QObject::connect(notifier.get(), &QSocketNotifier::activated, &app, [this] {
             notifier->setEnabled(false);
-            app.quit();
+            qInfo("MatterLeast shutdown: Unix signal received in GUI thread");
+            // An explicit OS termination request must not be vetoed by a
+            // window that handles Close by hiding to the tray. exit() still
+            // emits aboutToQuit and returns from exec() for normal cleanup.
+            QCoreApplication::exit(0);
         });
         quitSignalFd = fds[1];
         struct sigaction action {};
@@ -615,6 +624,11 @@ public:
         termInstalled = ::sigaction(SIGTERM, &action, &oldTerm) == 0;
         if (!intInstalled || !termInstalled)
             qWarning("Cannot install all Unix quit signal handlers");
+    }
+
+    void arm()
+    {
+        if (notifier) notifier->setEnabled(true);
     }
 
     ~UnixQuitSignals()
@@ -663,6 +677,9 @@ int main( int argc, char *argv[])
     }
 #endif
     Mattermost::MattermostApplication app(argc, argv);
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, [] {
+        qInfo("MatterLeast shutdown: aboutToQuit");
+    });
 #ifdef Q_OS_WIN
     WindowsShellWindowIdentity shellIdentity(
         MatterLeastUpdate::join(install.root, L"MatterLeastLauncher.exe"));
@@ -778,5 +795,13 @@ int main( int argc, char *argv[])
     UnixQuitSignals quitSignals(app);
 #endif
     app.start();
-    return app.exec();
+#ifdef Q_OS_UNIX
+    quitSignals.arm();
+#endif
+    QTimer::singleShot(0, &app, [] {
+        qInfo("MatterLeast startup: main event loop running");
+    });
+    const int result = app.exec();
+    qInfo() << "MatterLeast shutdown: main event loop returned" << result;
+    return result;
 }
