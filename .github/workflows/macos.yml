@@ -169,7 +169,27 @@ jobs:
           mkdir -p package
           ln -s /Applications macos-stage/Applications
           dmg="package/matterleast-${VERSION}-macos-${ARCH}.dmg"
-          hdiutil create -volname MatterLeast -srcfolder macos-stage -format UDZO "$dmg"
+          # hdiutil can transiently fail to detach its temporary volume on
+          # hosted macOS runners (Resource busy). Retry only that error,
+          # discarding any incomplete output before the next attempt.
+          for attempt in 1 2 3 4; do
+            if output=$(LC_ALL=C hdiutil create -volname MatterLeast -srcfolder macos-stage -format UDZO "$dmg" 2>&1); then
+              printf '%s\n' "$output"
+              break
+            else
+              status=$?
+              printf '%s\n' "$output" >&2
+              if [[ "$output" != *"Resource busy"* || "$attempt" -eq 4 ]]; then
+                if [[ "$output" == *"Resource busy"* ]]; then
+                  hdiutil info || true
+                fi
+                exit "$status"
+              fi
+              rm -f "$dmg"
+              echo "hdiutil create: retrying after Resource busy (attempt $attempt/4)"
+              sleep "$((attempt * 5))"
+            fi
+          done
           hdiutil verify "$dmg"
           mount_dir="$(mktemp -d)"
           hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mount_dir"
