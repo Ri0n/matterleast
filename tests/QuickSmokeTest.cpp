@@ -1255,10 +1255,21 @@ ListModel {
                     return;
                 }
                 owner->emojiRegistry().addCustomEmoji(QStringLiteral("smoke_author_status"), gif);
-                if (!waitFor([&] { return headerStatus->isVisible() && headerName->width() > 0; })
-                    || qAbs(headerStatus->x() - headerName->x() - headerName->width() - 4) > 1
-                    || findVisual(headerStatus, QStringLiteral("animatedEmojiFrame"))) {
-                    qWarning("Author status smoke: inline placement or static mode failed");
+                // The late registry notification makes the Loader visible
+                // before the Row's next polish pass assigns its position.
+                if (!waitFor([&] {
+                    return headerStatus->isVisible() && headerName->width() > 0
+                        && qAbs(headerStatus->x() - headerName->x() - headerName->width() - 4) <= 1
+                        && !findVisual(headerStatus, QStringLiteral("animatedEmojiFrame"));
+                })) {
+                    qWarning() << "Author status smoke: inline placement or static mode failed"
+                               << "visible" << headerStatus->isVisible()
+                               << "available" << headerStatus->property("available")
+                               << "fits" << headerStatus->property("fits")
+                               << "presentation" << headerStatus->property("presentation")
+                               << "status x" << headerStatus->x() << "name x" << headerName->x()
+                               << "name width" << headerName->width()
+                               << "animated frame" << findVisual(headerStatus, QStringLiteral("animatedEmojiFrame"));
                     app.exit(1);
                     return;
                 }

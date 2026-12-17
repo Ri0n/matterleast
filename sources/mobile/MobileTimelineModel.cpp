@@ -526,7 +526,7 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
                                              const Storage* storage)
 {
     const auto* post = &body;
-    const auto* author = post->author ? post->author.data()
+    const auto* postAuthor = post->author ? post->author.data()
         : storage ? storage->getUserById(post->user_id) : nullptr;
     QString text = post->isDeleted ? tr("Message deleted") : post->message;
     QVariantList media;
@@ -651,8 +651,8 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
             {QStringLiteral("replyCount"), int(std::clamp<int64_t>(post->reply_count, 0, 2147483647))},
             {QStringLiteral("author"), post->getDisplayAuthorName()},
             {QStringLiteral("authorId"), post->user_id},
-            {QStringLiteral("authorStatusName"), author ? UserCustomStatus::name(*author) : QString()},
-            {QStringLiteral("authorStatusText"), author ? UserCustomStatus::text(*author) : QString()},
+            {QStringLiteral("authorStatusName"), postAuthor ? UserCustomStatus::name(*postAuthor) : QString()},
+            {QStringLiteral("authorStatusText"), postAuthor ? UserCustomStatus::text(*postAuthor) : QString()},
             {QStringLiteral("avatarDigest"), post->author ? post->author->avatar.contentDigest() : QString()},
             {QStringLiteral("outgoing"), post->isOwnPost()},
             {QStringLiteral("timestamp"), PostTimestampPresentation::absoluteTime(static_cast<qint64>(post->create_at))},
