@@ -31,6 +31,10 @@ bool installBundledCaCertificates()
         qCritical("Cannot install bundled CA certificates: Qt TLS is unavailable");
         return false;
     }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 1, 0)
+    qInfo() << "Qt TLS backend:" << QSslSocket::activeBackend()
+            << "runtime:" << QSslSocket::sslLibraryVersionString();
+#endif
 
     const QDir dir(QStringLiteral(":/matterleast/extra-ca"));
     const auto files = dir.entryList(QDir::Files);

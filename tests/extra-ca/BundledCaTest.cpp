@@ -114,6 +114,17 @@ private slots:
 #endif
         qInfo() << "TLS build:" << QSslSocket::sslLibraryBuildVersionString()
                 << "runtime:" << QSslSocket::sslLibraryVersionString();
+        const QString expectedOpenSsl = qEnvironmentVariable("MATTERLEAST_TEST_OPENSSL_VERSION");
+        if (!expectedOpenSsl.isEmpty()) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 1, 0)
+            QCOMPARE(QSslSocket::activeBackend(), QStringLiteral("openssl"));
+            QVERIFY(QSslSocket::isProtocolSupported(QSsl::TlsV1_3));
+            QVERIFY(QSslSocket::sslLibraryVersionString().startsWith(
+                QStringLiteral("OpenSSL ") + expectedOpenSsl + QLatin1Char(' ')));
+#else
+            QFAIL("The pinned macOS OpenSSL test requires Qt 6");
+#endif
+        }
         for (const auto& cert : {ca, leaf}) {
             qInfo() << "Certificate:" << cert.subjectInfo(QSslCertificate::CommonName)
                     << "issuer:" << cert.issuerInfo(QSslCertificate::CommonName)
@@ -125,6 +136,8 @@ private slots:
         QVERIFY(!previous.caCertificates().contains(ca));
 
         auto serverConfig = previous;
+        if (!expectedOpenSsl.isEmpty())
+            serverConfig.setProtocol(QSsl::TlsV1_3);
         serverConfig.setLocalCertificate(leaf);
         serverConfig.setPrivateKey(key);
         serverConfig.setPeerVerifyMode(QSslSocket::VerifyNone);

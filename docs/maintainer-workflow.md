@@ -133,17 +133,20 @@ bottles can trigger source builds of LLVM, Rust and OpenSSL on a hosted runner.
 Use existing Ninja when available, disable Homebrew auto-update and install-upgrade,
 and use the architecture-specific Actions cache for ccache objects. Save compilation
 results before tests and deployment so failures in later steps do not force a complete
-rebuild. OpenSSL is installed from the independent, architecture-specific QCA dependency
-release, pinned in dependencies.lock.json and checked against the published SHA-256
-checksum, source digest, version and deployment target. No Homebrew OpenSSL is used.
-A lightweight Linux preflight waits for any new dependency release before allocating
-a macOS runner.
+rebuild. A Linux preflight checks the pinned QCA release tag/commit and
+architecture-specific SDK SHA-256 digests before allocating a macOS runner.
+The macOS job imports the exact QCA SDK from that release with
+`MATTERLEAST_QCA_SDK_ROOT`, and rejects disagreement between the SDK and Qt
+versions. The independent locked shared OpenSSL dependency archive supplies the
+CLI for test fixture generation; no Homebrew OpenSSL is used.
 
 The desktop target installs a `MatterLeast.app` bundle; the bundled native
 plugin belongs under `Contents/PlugIns/matterleast`, separate from Qt's plugin
-categories. QtKeychain and QCA use the existing locked fallback configuration
-and QCA statically links the pinned OpenSSL bundle. The shared translation and CA resources
-are embedded as on Windows. The application icon is rendered from the existing
+categories. QtKeychain uses the existing locked fallback configuration; the
+prebuilt QCA core and `qca-ossl` provider use the same `libssl.3.dylib` and
+`libcrypto.3.dylib` in `Contents/Frameworks` as QtNetwork. Only
+`Contents/PlugIns/crypto/libqca-ossl.dylib` is needed; Cyrus SASL is omitted.
+The shared translation and CA resources are embedded as on Windows. The application icon is rendered from the existing
 `img/MatterLeast.svg` into an ICNS resource.
 
 `scripts/package-macos.sh` stages the Runtime component and uses the matching
@@ -159,8 +162,11 @@ modifies Mach-O contents.
 
 `scripts/check-macos-bundle.py` audits bundle metadata, native Mach-O
 architectures, deployment targets, signatures and absolute dependencies, then runs a relocated copy
-on the native runner, confirming a real bundled seasonal plugin loads before
-graceful shutdown. The package job also mounts the final DMG read-only and
+on the native runner, confirming that QtNetwork selects the pinned OpenSSL
+runtime from the bundle (no dyld search-path overrides) and a real bundled
+seasonal plugin loads before graceful shutdown. Unpackaged tests use the SDK
+library/plugin directories; the local HTTPS/WSS CA test requires TLS 1.3 in
+the macOS job. The package job also mounts the final DMG read-only and
 checks its app signature and Applications link. Both stable and rolling nightly
 assets are required by publication and participate in existing retention.
 Existing Windows manifest identity and promotion are unchanged; macOS does not

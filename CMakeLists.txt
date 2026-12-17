@@ -753,6 +753,28 @@ endif()
 
 if(APPLE)
     install(TARGETS "${APPID}" BUNDLE DESTINATION "." COMPONENT Runtime)
+    if(MATTERLEAST_QCA_PROVIDER STREQUAL "prebuilt-qca3")
+        # Stage QCA under its Mach-O install name before macdeployqt resolves
+        # the consumers. The SDK ZIP may contain symlinks or dereferenced aliases.
+        set_property(TARGET "${APPID}" APPEND PROPERTY INSTALL_RPATH "@executable_path/../Frameworks")
+        install(PROGRAMS
+            "${MATTERLEAST_QCA_SDK_ROOT}/lib/libqca3-qt6.${_qca_sdk_version}.dylib"
+            DESTINATION "${PRODUCT_NAME}.app/Contents/Frameworks"
+            RENAME "libqca3-qt6.3.dylib" COMPONENT Runtime)
+        # QtNetwork discovers these versioned libraries in Contents/Frameworks.
+        # The QCA provider links the same files; do not ship the unused SASL module.
+        install(PROGRAMS
+            "${MATTERLEAST_QCA_SDK_ROOT}/lib/libcrypto.3.dylib"
+            "${MATTERLEAST_QCA_SDK_ROOT}/lib/libssl.3.dylib"
+            DESTINATION "${PRODUCT_NAME}.app/Contents/Frameworks" COMPONENT Runtime)
+        install(PROGRAMS "${MATTERLEAST_QCA_SDK_ROOT}/lib/qca3-qt6/crypto/libqca-ossl.dylib"
+            DESTINATION "${PRODUCT_NAME}.app/Contents/PlugIns/crypto" COMPONENT Runtime)
+        install(FILES
+            "${MATTERLEAST_QCA_SDK_ROOT}/share/licenses/qca3/openssl/OpenSSL-LICENSE.txt"
+            "${MATTERLEAST_QCA_SDK_ROOT}/share/licenses/qca3/QCA-COPYING.txt"
+            "${MATTERLEAST_QCA_SDK_ROOT}/share/licenses/qca3/QCA-Source.txt"
+            DESTINATION "${PRODUCT_NAME}.app/Contents/Resources/licenses" COMPONENT Runtime)
+    endif()
 elseif(NOT ANDROID)
 	include(GNUInstallDirs)
 	install(TARGETS "${APPID}"

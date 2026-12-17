@@ -19,7 +19,7 @@ class DependencyLockContract(unittest.TestCase):
         cls.lock = json.loads((ROOT / "dependencies.lock.json").read_text(encoding="utf-8"))
 
     def test_locked_dependencies_have_verified_version_shape(self):
-        self.assertEqual(set(self.lock), {"qca", "qtkeychain", "android_openssl", "macos_openssl"})
+        self.assertEqual(set(self.lock), {"qca", "qtkeychain", "android_openssl", "macos_openssl", "macos_qca_sdk"})
         for name in ("qca", "qtkeychain"):
             entry = self.lock[name]
             with self.subTest(name=name):
@@ -56,6 +56,19 @@ class DependencyLockContract(unittest.TestCase):
         self.assertIn("scripts/macos_macho.py", workflow)
         self.assertNotIn("brew install openssl", workflow)
         self.assertNotIn(entry["version"], workflow)
+
+    def test_macos_qca_sdk_archives_are_pinned(self):
+        sdk = self.lock["macos_qca_sdk"]
+        self.assertEqual(set(sdk), {"qt_version", "sha256"})
+        self.assertRegex(sdk["qt_version"], SEMVER)
+        self.assertEqual(set(sdk["sha256"]), {"arm64", "x86_64"})
+        for digest in sdk["sha256"].values():
+            self.assertRegex(digest, r"[0-9a-f]{64}\Z")
+        workflow = (ROOT / ".github/workflows/macos.yml").read_text(encoding="utf-8")
+        self.assertIn('["macos_qca_sdk"]', workflow)
+        self.assertIn("qca3-qt6-macos-$ARCH.zip", workflow)
+        self.assertIn("MATTERLEAST_QCA_SDK_ROOT", workflow)
+        self.assertNotIn("OPENSSL_USE_STATIC_LIBS=TRUE", workflow)
 
     def test_cmake_uses_lock_instead_of_different_hardcoded_revision(self):
         cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")

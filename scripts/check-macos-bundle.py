@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Audit and smoke-test the deployed bundle on a native, disposable Mac runner."""
+import json
 import os
+import re
 import plistlib
 import signal
 import subprocess
@@ -27,9 +29,27 @@ def audit(app, arch):
     exe = contents / "MacOS" / info["CFBundleExecutable"]
     if output("lipo", "-archs", str(exe)).split() != [arch]:
         raise RuntimeError("Application has the wrong architecture")
-    for plugin in ("platforms/libqcocoa.dylib", "sqldrivers/libqsqlite.dylib"):
+    for plugin in ("platforms/libqcocoa.dylib", "sqldrivers/libqsqlite.dylib",
+                   "tls/libqopensslbackend.dylib", "crypto/libqca-ossl.dylib"):
         if not (contents / "PlugIns" / plugin).is_file():
-            raise RuntimeError(f"Missing bundled Qt plugin: {plugin}")
+            raise RuntimeError(f"Missing bundled plugin: {plugin}")
+    if not (contents / "Frameworks" / "libqca3-qt6.3.dylib").is_file():
+        raise RuntimeError("Missing bundled QCA core")
+    # A single copy of each OpenSSL 3 runtime is shared by Qt and QCA.
+    expected_ssl = {contents / "Frameworks" / name
+                    for name in ("libcrypto.3.dylib", "libssl.3.dylib")}
+    actual_ssl = {path for path in contents.rglob("*.dylib")
+                  if re.fullmatch(r"lib(?:ssl|crypto)(?:\..+)?\.dylib", path.name)}
+    if actual_ssl != expected_ssl:
+        raise RuntimeError(f"Unexpected OpenSSL runtime files: {actual_ssl}")
+    qca_plugins = set((contents / "PlugIns" / "crypto").glob("*.dylib"))
+    qca_plugin = contents / "PlugIns" / "crypto" / "libqca-ossl.dylib"
+    if qca_plugins != {qca_plugin}:
+        raise RuntimeError(f"Unexpected QCA plugins: {qca_plugins}")
+    qca_deps = output("otool", "-arch", arch, "-L", str(qca_plugin))
+    for name in ("libssl.3.dylib", "libcrypto.3.dylib"):
+        if f"/{name} (compatibility version" not in qca_deps:
+            raise RuntimeError(f"QCA provider is not linked to shared {name}")
     subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
     # A relocated app cannot rely on the build runner's Homebrew or Qt paths.
     # Check the selected slice of every Mach-O, including optional plugins.
@@ -71,6 +91,8 @@ def sample_shutdown(process, work):
 
 
 def smoke(app, relative_exe):
+    lock = json.loads((Path(__file__).resolve().parents[1] / "dependencies.lock.json").read_text())
+    version = lock["macos_openssl"]["version"]
     with tempfile.TemporaryDirectory(prefix="matterleast macOS smoke ") as tmp:
         work = Path(tmp)
         # Run a copy from another location, without Qt's build environment.
@@ -85,6 +107,8 @@ def smoke(app, relative_exe):
             "TMPDIR": os.environ.get("TMPDIR", "/tmp"),
             "QT_QPA_PLATFORM": "cocoa",
             "QT_FORCE_STDERR_LOGGING": "1",
+            # Diagnostic only: does not alter dyld's search paths.
+            "DYLD_PRINT_LIBRARIES": "1",
         }
         log = work / "startup.log"
         with log.open("wb") as stream:
@@ -109,6 +133,20 @@ def smoke(app, relative_exe):
                     if not plugin_loaded:
                         raise RuntimeError("Bundled seasonal plugin did not load")
                     raise RuntimeError("Application did not reach the main event loop")
+                if f'Qt TLS backend: "openssl" runtime: "OpenSSL {version} ' not in contents:
+                    raise RuntimeError("QtNetwork did not select the locked OpenSSL backend")
+                expected = {(copy / "Contents" / "Frameworks" / name).resolve()
+                            for name in ("libssl.3.dylib", "libcrypto.3.dylib")}
+                loaded = set()
+                for line in contents.splitlines():
+                    if not line.startswith("dyld[") or not line.endswith(
+                            ("/libssl.3.dylib", "/libcrypto.3.dylib")):
+                        continue
+                    path = line.split("> ", 1)[-1] if "> " in line else line.split(": ", 1)[-1]
+                    loaded.add(Path(path.strip()).resolve())
+                if loaded != expected:
+                    raise RuntimeError(f"Expected one bundled pair of OpenSSL images, got {loaded}")
+                print(f"QtNetwork loaded shared OpenSSL {version} from the relocated application", flush=True)
                 # Keep the real application alive through its initial UI event loop.
                 time.sleep(3)
                 if process.poll() is not None:

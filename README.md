@@ -190,8 +190,10 @@ ctest --test-dir build --output-on-failure
 Install the native Qt 6 desktop SDK (including WebSockets and Multimedia),
 Xcode command-line tools, CMake, Ninja and OpenSSL 3. Configure with
 `-DMATTERLEAST_USE_KEYCHAIN=ON -DMATTERLEAST_BUNDLED_QCA=ON -DBUILD_MULTIMEDIA=ON`.
-The desktop target builds `MatterLeast.app`; the macOS workflow also deploys
-the Qt dependencies and creates a DMG. See the [maintainer workflow](docs/maintainer-workflow.md#macos-application-bundles)
+The desktop target builds `MatterLeast.app`; CI instead imports the pinned,
+prebuilt QCA SDK for the exact Qt version with `MATTERLEAST_QCA_SDK_ROOT`.
+The workflow deploys Qt and QCA with a single shared OpenSSL runtime for both
+QCA and QtNetwork, enables TLS 1.3, and creates a DMG. See the [maintainer workflow](docs/maintainer-workflow.md#macos-application-bundles)
 for packaging and signing details.
 
 ### Windows
@@ -252,7 +254,7 @@ locked QCA 3**, downloaded only if no compatible system package exists. See `dep
 The shared AES-256-GCM envelope is compatible across QCA 2 and QCA 3.
 
 Windows and AppImage jobs explicitly request reproducible bundled QCA 3.
-**Bundled QCA 3 is fully static**: both the QCA core and `qca-ossl` are
+**Source-bundled QCA 3 is fully static**: both the QCA core and selected provider are
 static libraries linked into the application, with the provider registered by
 `Q_IMPORT_PLUGIN(qca_ossl)`. No QCA DLL, shared library or plugin file needs
 to be deployed. Native DEB and RPM jobs instead use QCA 2 development files

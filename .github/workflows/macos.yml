@@ -9,6 +9,10 @@ on:
       - 'scripts/package-macos.sh'
       - 'scripts/check-macos-bundle.py'
       - 'scripts/macos_macho.py'
+      - 'cmake/MatterLeastQcaSelection.cmake'
+      - 'sources/crypto/CryptoInitializer.cpp'
+      - 'sources/application/BundledCaCertificates.cpp'
+      - 'tests/extra-ca/BundledCaTest.cpp'
       - 'dependencies.lock.json'
       - 'resources/MatterLeast.Info.plist.in'
       - 'resources/matterleast.icns'
@@ -44,50 +48,61 @@ permissions:
   contents: read
 
 jobs:
-  openssl_ready:
-    name: Check published macOS OpenSSL bundle
+  sdk_ready:
+    name: Verify published QCA and OpenSSL SDKs
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    outputs:
+      qca_tag: ${{ steps.lock.outputs.qca_tag }}
+      qca_commit: ${{ steps.lock.outputs.qca_commit }}
+      qca_sha256: ${{ steps.lock.outputs.qca_sha256 }}
+      qt_version: ${{ steps.lock.outputs.qt_version }}
+      openssl_version: ${{ steps.lock.outputs.openssl_version }}
+      openssl_revision: ${{ steps.lock.outputs.openssl_revision }}
+      openssl_sha256: ${{ steps.lock.outputs.openssl_sha256 }}
+      deployment_target: ${{ steps.lock.outputs.deployment_target }}
     steps:
       - uses: actions/checkout@v7
-      - name: Wait for pinned QCA dependency release
+      - name: Read and verify locked SDK releases
+        id: lock
         shell: bash
         env:
           ARCH: ${{ inputs.architecture || 'x86_64' }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          read -r version revision < <(python3 -c '
-          import json
-          entry = json.load(open("dependencies.lock.json"))["macos_openssl"]
-          print(entry["version"], entry["revision"])
-          ')
+          case "$ARCH" in arm64|x86_64) ;; *) exit 1 ;; esac
+          read -r qca_tag qca_commit qca_sha256 qt_version version revision target source_sha256 < <(python3 -c '
+          import json, sys
+          lock = json.load(open("dependencies.lock.json"))
+          qca, sdk, openssl = lock["qca"], lock["macos_qca_sdk"], lock["macos_openssl"]
+          print(qca["tag"], qca["commit"], sdk["sha256"][sys.argv[1]], sdk["qt_version"],
+                openssl["version"], openssl["revision"], openssl["deployment_target"], openssl["sha256"])
+          ' "$ARCH")
+          asset="qca3-qt6-macos-$ARCH.zip"
+          gh api "repos/psi-im/qca/git/ref/tags/$qca_tag" | jq -e --arg sha "$qca_commit" \
+            '.object.type == "commit" and .object.sha == $sha' >/dev/null
+          gh api "repos/psi-im/qca/releases/tags/$qca_tag" | jq -e --arg asset "$asset" --arg digest "sha256:$qca_sha256" \
+            '(.draft | not) and any(.assets[]; .name == $asset and .state == "uploaded" and .size > 0 and .digest == $digest)' >/dev/null
           tag="deps-openssl-$version-$revision"
           asset="openssl-$version-$revision-macos-$ARCH.tar.gz"
-          # A new lock may be committed while QCA is publishing the two
-          # dependency archives. Wait on Linux, not on a scarce macOS runner.
-          for attempt in $(seq 1 36); do
-            if release=$(gh api "repos/psi-im/qca/releases/tags/$tag" 2>error.log); then
-              if jq -e --arg asset "$asset" '
-                [.assets[] | select(.state == "uploaded" and .size > 0) | .name]
-                | index($asset) != null and index($asset + ".sha256") != null
-              ' <<< "$release" >/dev/null; then
-                echo "Published dependency ready: $asset"
-                exit 0
-              fi
-            elif ! grep -q '(HTTP 404)' error.log; then
-              cat error.log >&2
-              exit 1
-            fi
-            echo "Waiting for QCA dependency $asset ($attempt/36)"
-            [[ "$attempt" == 36 ]] || sleep 30
-          done
-          echo "::error::QCA dependency release is not ready: $tag / $asset"
-          exit 1
+          gh api "repos/psi-im/qca/releases/tags/$tag" | jq -e --arg asset "$asset" '
+            [.assets[] | select(.state == "uploaded" and .size > 0) | .name]
+            | index($asset) != null and index($asset + ".sha256") != null
+          ' >/dev/null
+          {
+            echo "qca_tag=$qca_tag"
+            echo "qca_commit=$qca_commit"
+            echo "qca_sha256=$qca_sha256"
+            echo "qt_version=$qt_version"
+            echo "openssl_version=$version"
+            echo "openssl_revision=$revision"
+            echo "openssl_sha256=$source_sha256"
+            echo "deployment_target=$target"
+          } >> "$GITHUB_OUTPUT"
 
   build:
-    needs: openssl_ready
-    name: macOS ${{ inputs.architecture || 'x86_64' }} / Qt 6.12.1
+    needs: sdk_ready
+    name: macOS ${{ inputs.architecture || 'x86_64' }} / Qt ${{ needs.sdk_ready.outputs.qt_version }}
     runs-on: ${{ (inputs.architecture || 'x86_64') == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 75
     env:
@@ -106,7 +121,7 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.12.1'
+          version: ${{ needs.sdk_ready.outputs.qt_version }}
           host: mac
           target: desktop
           modules: 'qtwebsockets qtmultimedia'
@@ -142,19 +157,64 @@ jobs:
           test "$(uname -m)" = "$ARCH"
           command -v cmake
           command -v ninja >/dev/null || brew install ninja
-      - name: Install pinned static OpenSSL bundle
+      - name: Install pinned prebuilt QCA SDK
         env:
           ARCH: ${{ inputs.architecture || 'x86_64' }}
           GH_TOKEN: ${{ github.token }}
+          QCA_TAG: ${{ needs.sdk_ready.outputs.qca_tag }}
+          QCA_COMMIT: ${{ needs.sdk_ready.outputs.qca_commit }}
+          QCA_SHA256: ${{ needs.sdk_ready.outputs.qca_sha256 }}
+          QT_VERSION: ${{ needs.sdk_ready.outputs.qt_version }}
+          TARGET: ${{ needs.sdk_ready.outputs.deployment_target }}
         run: |
           set -euo pipefail
-          read -r version revision target source_sha256 < <(python3 -c '
-          import json
-          entry = json.load(open("dependencies.lock.json"))["macos_openssl"]
-          print(entry["version"], entry["revision"], entry["deployment_target"], entry["sha256"])
-          ')
-          tag="deps-openssl-$version-$revision"
-          asset="openssl-$version-$revision-macos-$ARCH.tar.gz"
+          root="$RUNNER_TEMP/matterleast-qca-sdk"
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          asset="qca3-qt6-macos-$ARCH.zip"
+          gh release download "$QCA_TAG" --repo psi-im/qca -p "$asset" -D "$work"
+          (cd "$work"; printf '%s  %s\n' "$QCA_SHA256" "$asset" | shasum -a 256 -c -)
+          mkdir -p "$root"
+          ditto -x -k "$work/$asset" "$root"
+          test "$(cat "$root/QT-SDK-VERSION.txt")" = "$QT_VERSION"
+          versioned="libqca3-qt6.${QCA_TAG#v}.dylib"
+          test -s "$root/lib/$versioned"
+          # Actions ZIPs do not preserve symlinks consistently. Restore the
+          # standard install-name aliases only if the archive omitted them.
+          for alias in libqca3-qt6.3.dylib libqca3-qt6.dylib; do
+            if [[ ! -e "$root/lib/$alias" ]]; then
+              ln -s "$versioned" "$root/lib/$alias"
+            fi
+            cmp "$root/lib/$versioned" "$root/lib/$alias"
+          done
+          provider="$root/lib/qca3-qt6/crypto/libqca-ossl.dylib"
+          rm -f "$root/lib/qca3-qt6/crypto/libqca-cyrus-sasl.dylib"
+          test -s "$root/lib/cmake/Qca3-qt6/Qca3-qt6Config.cmake"
+          test -s "$root/share/licenses/qca3/openssl/OpenSSL-LICENSE.txt"
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/psi-im/qca/contents/COPYING?ref=$QCA_COMMIT" > "$root/share/licenses/qca3/QCA-COPYING.txt"
+          test -s "$root/share/licenses/qca3/QCA-COPYING.txt"
+          printf 'QCA source: https://github.com/psi-im/qca/tree/%s\n' "$QCA_COMMIT" \
+            > "$root/share/licenses/qca3/QCA-Source.txt"
+          for binary in "$root/lib/$versioned" "$provider" "$root/lib/libcrypto.3.dylib" "$root/lib/libssl.3.dylib"; do
+            test -s "$binary"
+            python3 scripts/macos_macho.py "$ARCH" "$TARGET" "$binary"
+            otool -L "$binary"
+            codesign --verify --strict "$binary"
+          done
+          echo "QCA_SDK_ROOT=$root" >> "$GITHUB_ENV"
+          echo "MACOSX_DEPLOYMENT_TARGET=$TARGET" >> "$GITHUB_ENV"
+      - name: Install pinned OpenSSL CLI for TLS fixture generation
+        env:
+          ARCH: ${{ inputs.architecture || 'x86_64' }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.sdk_ready.outputs.openssl_version }}
+          REVISION: ${{ needs.sdk_ready.outputs.openssl_revision }}
+          SOURCE_SHA256: ${{ needs.sdk_ready.outputs.openssl_sha256 }}
+        run: |
+          set -euo pipefail
+          tag="deps-openssl-$VERSION-$REVISION"
+          asset="openssl-$VERSION-$REVISION-macos-$ARCH.tar.gz"
           root="$RUNNER_TEMP/matterleast-openssl"
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
@@ -162,27 +222,24 @@ jobs:
           (cd "$work"; shasum -a 256 -c "$asset.sha256")
           mkdir -p "$root"
           tar -xzf "$work/$asset" -C "$root"
-          grep -Fx "openssl=$version" "$root/openssl-bundle.txt"
+          grep -Fx "openssl=$VERSION" "$root/openssl-bundle.txt"
           grep -Fx "arch=$ARCH" "$root/openssl-bundle.txt"
-          grep -Fx "macos-deployment-target=$target" "$root/openssl-bundle.txt"
-          grep -Fx "source-sha256=$source_sha256" "$root/openssl-bundle.txt"
-          test -s "$root/licenses/OpenSSL-LICENSE.txt"
-          python3 scripts/macos_macho.py "$ARCH" "$target" \
-            "$root/lib/libcrypto.a" "$root/lib/libssl.a" "$root/bin/openssl"
+          grep -Fx "macos-deployment-target=$MACOSX_DEPLOYMENT_TARGET" "$root/openssl-bundle.txt"
+          grep -Fx "source-sha256=$SOURCE_SHA256" "$root/openssl-bundle.txt"
+          grep -Fx "linkage=shared" "$root/openssl-bundle.txt"
+          python3 scripts/macos_macho.py "$ARCH" "$MACOSX_DEPLOYMENT_TARGET" \
+            "$root/lib/libcrypto.3.dylib" "$root/lib/libssl.3.dylib" "$root/bin/openssl"
+          "$root/bin/openssl" version | grep -F "OpenSSL $VERSION "
           "$root/bin/openssl" list -providers -provider default -provider legacy
-          {
-            echo "OPENSSL_ROOT_DIR=$root"
-            echo "MACOSX_DEPLOYMENT_TARGET=$target"
-          } >> "$GITHUB_ENV"
           echo "$root/bin" >> "$GITHUB_PATH"
       - name: Restore compilation cache
         uses: actions/cache/restore@v5
         id: ccache
         with:
           path: .ccache
-          key: macos-${{ inputs.architecture || 'x86_64' }}-qt6.12.1-ccache4.14.4-${{ github.sha }}
+          key: macos-${{ inputs.architecture || 'x86_64' }}-qt${{ needs.sdk_ready.outputs.qt_version }}-ccache4.14.4-${{ github.sha }}
           restore-keys: |
-            macos-${{ inputs.architecture || 'x86_64' }}-qt6.12.1-ccache4.14.4-
+            macos-${{ inputs.architecture || 'x86_64' }}-qt${{ needs.sdk_ready.outputs.qt_version }}-ccache4.14.4-
       - name: Configure
         env:
           ARCH: ${{ inputs.architecture || 'x86_64' }}
@@ -194,12 +251,8 @@ jobs:
             -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DQT_6=ON -DBUILD_TESTING=ON -DBUILD_MULTIMEDIA=ON \
-            -DMATTERLEAST_USE_KEYCHAIN=ON -DMATTERLEAST_BUNDLED_QCA=ON \
-            -DOPENSSL_ROOT_DIR="$OPENSSL_ROOT_DIR" \
-            -DOPENSSL_USE_STATIC_LIBS=TRUE \
-            -DOPENSSL_CRYPTO_LIBRARY="$OPENSSL_ROOT_DIR/lib/libcrypto.a" \
-            -DOPENSSL_SSL_LIBRARY="$OPENSSL_ROOT_DIR/lib/libssl.a" \
-            -DOPENSSL_INCLUDE_DIR="$OPENSSL_ROOT_DIR/include" \
+            -DMATTERLEAST_USE_KEYCHAIN=ON -DMATTERLEAST_BUNDLED_QCA=OFF \
+            "-DMATTERLEAST_QCA_SDK_ROOT=$QCA_SDK_ROOT" \
             -DMATTERLEAST_ENABLE_UPDATE_CHECKS=OFF
       - name: Build
         id: build
@@ -219,7 +272,12 @@ jobs:
       - name: Unit and integration tests
         env:
           QT_QPA_PLATFORM: offscreen
+          MATTERLEAST_TEST_OPENSSL_VERSION: ${{ needs.sdk_ready.outputs.openssl_version }}
         run: |
+          # Unpackaged test executables have no application Frameworks directory.
+          # Use the SDK runtime for tests only; the installed app is tested with a clean environment.
+          export DYLD_LIBRARY_PATH="$QCA_SDK_ROOT/lib"
+          export QCA_PLUGIN_PATH="$QCA_SDK_ROOT/lib/qca3-qt6"
           # Always log the native TLS and checkpoint probes, without running any test twice.
           status=0
           diagnostics='^(bundled-ca-test|sidebar-hidden-membership-unread-test)$'

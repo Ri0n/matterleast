@@ -23,6 +23,8 @@ class SystemQcaSelectionTest(unittest.TestCase):
             "project(qca_selection LANGUAGES NONE)\n"
             "set(QT_VERSION_MAJOR 6)\n"
             "set(MATTERLEAST_QCA_LOCK_MIN_VERSION 3.0.10)\n"
+            "set(MATTERLEAST_QCA_LOCK_TAG v3.5.2)\n"
+            "if(TEST_MACOS_SDK)\n  set(APPLE TRUE)\n  set(Qt6Core_VERSION 6.12.1)\nendif()\n"
             f'include("{selection}")\n'
             'file(WRITE "${CMAKE_BINARY_DIR}/selection.txt" '
             '"${MATTERLEAST_QCA_PROVIDER}|${MATTERLEAST_QCA_TARGET}")\n'
@@ -41,15 +43,22 @@ class SystemQcaSelectionTest(unittest.TestCase):
             "else()\n"
             "  set(PACKAGE_VERSION_COMPATIBLE TRUE)\n"
             "endif()\n"
+            "if(PACKAGE_VERSION VERSION_EQUAL PACKAGE_FIND_VERSION)\n"
+            "  set(PACKAGE_VERSION_EXACT TRUE)\n"
+            "endif()\n"
         )
 
-    def selected(self, *extra):
-        build = self.root / ("build-" + "-".join(x.replace("=", "_") for x in extra))
+    def configure(self, *extra):
+        build = self.root / ("build-" + str(len(list(self.root.glob("build-*")))))
         cmd = [
             "cmake", "-S", str(self.source), "-B", str(build),
             "-DCMAKE_PREFIX_PATH=" + str(self.prefix), *extra
         ]
         run = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        return run, build
+
+    def selected(self, *extra):
+        run, build = self.configure(*extra)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         return (build / "selection.txt").read_text()
 
@@ -75,6 +84,23 @@ class SystemQcaSelectionTest(unittest.TestCase):
         self.package("Qca3-qt6", "3.0.12", "Qca3::Qca")
         self.package("Qca-qt6", "2.3.10", "qca-qt6")
         self.assertEqual(self.selected("-DMATTERLEAST_BUNDLED_QCA=ON"), "|")
+
+    def test_prebuilt_sdk_is_exact_and_does_not_fall_back(self):
+        self.package("Qca3-qt6", "3.5.2", "Qca3::Qca")
+        self.package("Qca-qt6", "2.3.10", "qca-qt6")
+        sdk = self.root / "sdk"
+        sdk.mkdir()
+        (sdk / "QT-SDK-VERSION.txt").write_text("6.12.1\n")
+        args = ("-DTEST_MACOS_SDK=ON", f"-DMATTERLEAST_QCA_SDK_ROOT={sdk}")
+        # A suitable system package is not a substitute for a missing SDK.
+        run, _ = self.configure(*args)
+        self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
+        shutil.copytree(self.prefix / "lib", sdk / "lib")
+        self.assertEqual(self.selected(*args), "prebuilt-qca3|Qca3::Qca")
+        (sdk / "QT-SDK-VERSION.txt").write_text("6.11.2\n")
+        run, _ = self.configure(*args)
+        self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("does not match selected Qt", run.stdout + run.stderr)
 
 
 if __name__ == "__main__":

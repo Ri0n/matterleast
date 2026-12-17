@@ -33,6 +33,9 @@ void initializeCrypto()
             const QDir appDir(QCoreApplication::applicationDirPath());
             const QString suffix = QStringLiteral("qca3-qt%1").arg(QT_VERSION_MAJOR);
             const QStringList candidatePaths {
+#ifdef Q_OS_MACOS
+                appDir.filePath(QStringLiteral("../PlugIns")),
+#endif
                 appDir.filePath(QStringLiteral("lib/") + suffix),
                 appDir.filePath(QStringLiteral("../lib/") + suffix),
             };

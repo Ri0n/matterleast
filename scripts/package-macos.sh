@@ -38,13 +38,16 @@ for plugin in "$qt_plugins"/sqldrivers/*; do
     fi
 done
 
-# The static dependency is distributed as part of the application.
-if [[ -n "${OPENSSL_ROOT_DIR:-}" && -f "$OPENSSL_ROOT_DIR/licenses/OpenSSL-LICENSE.txt" ]]; then
-    mkdir -p "$app/Contents/Resources/licenses"
-    install -m 644 "$OPENSSL_ROOT_DIR/licenses/OpenSSL-LICENSE.txt" "$app/Contents/Resources/licenses/"
-fi
+# The Runtime component includes the selected QCA provider and the exact two
+# OpenSSL runtime libraries alongside QCA's core.
+qca_provider="$app/Contents/PlugIns/crypto/libqca-ossl.dylib"
+test -s "$qca_provider"
+test -s "$app/Contents/Frameworks/libqca3-qt6.3.dylib"
+test -s "$app/Contents/Frameworks/libssl.3.dylib"
+test -s "$app/Contents/Frameworks/libcrypto.3.dylib"
+test -s "$app/Contents/Resources/licenses/OpenSSL-LICENSE.txt"
 
 # Qt deploys and signs nested frameworks and plugins before the outer bundle.
-# Explicitly include the native MatterLeast module in the dependency scan.
-macdeployqt "$app" "-executable=${snow[0]}" -codesign=- -verbose=2
+# Explicitly include both loadable modules in the dependency scan.
+macdeployqt "$app" "-executable=${snow[0]}" "-executable=$qca_provider" -codesign=- -verbose=2
 codesign --verify --deep --strict --verbose=2 "$app"
