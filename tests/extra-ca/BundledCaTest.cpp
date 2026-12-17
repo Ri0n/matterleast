@@ -10,6 +10,7 @@
 #include <QSslCertificate>
 #include <QSslConfiguration>
 #include <QSslKey>
+#include <QSslError>
 #include <QSslSocket>
 #include <QTcpServer>
 #include <QWebSocket>
@@ -42,6 +43,13 @@ protected:
             socket->write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK");
             socket->disconnectFromHost();
         });
+        connect(socket, &QSslSocket::errorOccurred, socket, [socket](QAbstractSocket::SocketError error) {
+            qInfo() << "HTTPS server socket error:" << error << socket->errorString();
+        });
+        connect(socket, &QSslSocket::sslErrors, socket, [](const QList<QSslError>& errors) {
+            for (const auto& error : errors)
+                qInfo() << "HTTPS server TLS error:" << error.error() << error.errorString();
+        });
         socket->startServerEncryption();
     }
 };
@@ -59,6 +67,16 @@ private slots:
         QVERIFY(!ca.isNull());
         QVERIFY(!leaf.isNull());
         QVERIFY(!key.isNull());
+        qInfo() << "TLS backend:" << QSslSocket::activeBackend()
+                << "available:" << QSslSocket::availableBackends()
+                << "build:" << QSslSocket::sslLibraryBuildVersionString()
+                << "runtime:" << QSslSocket::sslLibraryVersionString();
+        for (const auto& cert : {ca, leaf}) {
+            qInfo() << "Certificate:" << cert.subjectInfo(QSslCertificate::CommonName)
+                    << "issuer:" << cert.issuerInfo(QSslCertificate::CommonName)
+                    << "valid:" << cert.effectiveDate() << cert.expiryDate()
+                    << "SAN:" << cert.subjectAlternativeNames();
+        }
         const auto previous = QSslConfiguration::defaultConfiguration();
         const auto system = QSslConfiguration::systemCaCertificates();
         QVERIFY(!previous.caCertificates().contains(ca));
@@ -72,6 +90,13 @@ private slots:
         QVERIFY(https.listen(QHostAddress::LocalHost));
         QWebSocketServer wss(QStringLiteral("local TLS fixture"), QWebSocketServer::SecureMode);
         wss.setSslConfiguration(serverConfig);
+        connect(&wss, &QWebSocketServer::sslErrors, this, [](const QList<QSslError>& errors) {
+            for (const auto& error : errors)
+                qInfo() << "WSS server TLS error:" << error.error() << error.errorString();
+        });
+        connect(&wss, &QWebSocketServer::serverError, this, [&wss](QWebSocketProtocol::CloseCode error) {
+            qInfo() << "WSS server error:" << error << wss.errorString();
+        });
         QVERIFY(wss.listen(QHostAddress::LocalHost));
 
         const auto checkHttps = [&](const QString& host, bool expected) {
@@ -83,7 +108,17 @@ private slots:
             url.setPort(https.serverPort());
             url.setPath(QStringLiteral("/"));
             auto* reply = manager.get(QNetworkRequest(url));
+            qInfo() << "HTTPS attempt:" << host << "expected:" << expected
+                    << "CA present:" << reply->sslConfiguration().caCertificates().contains(ca);
+            connect(reply, &QNetworkReply::sslErrors, this, [](const QList<QSslError>& errors) {
+                for (const auto& error : errors)
+                    qInfo() << "HTTPS client TLS error:" << error.error() << error.errorString();
+            });
+            connect(reply, &QNetworkReply::errorOccurred, this, [reply](QNetworkReply::NetworkError error) {
+                qInfo() << "HTTPS client error:" << error << reply->errorString();
+            });
             QTRY_VERIFY(reply->isFinished());
+            qInfo() << "HTTPS result:" << reply->error() << reply->errorString();
             QCOMPARE(reply->error() == QNetworkReply::NoError, expected);
             if (expected)
                 QCOMPARE(reply->readAll(), QByteArray("OK"));
@@ -100,6 +135,15 @@ private slots:
             url.setHost(host);
             url.setPort(wss.serverPort());
             url.setPath(QStringLiteral("/"));
+            qInfo() << "WSS attempt:" << host << "expected:" << expected
+                    << "CA present:" << client.sslConfiguration().caCertificates().contains(ca);
+            connect(&client, &QWebSocket::sslErrors, this, [](const QList<QSslError>& errors) {
+                for (const auto& error : errors)
+                    qInfo() << "WSS client TLS error:" << error.error() << error.errorString();
+            });
+            connect(&client, &QWebSocket::errorOccurred, this, [&client](QAbstractSocket::SocketError error) {
+                qInfo() << "WSS client error:" << error << client.errorString();
+            });
             client.open(url);
             if (expected) {
                 QTRY_COMPARE(connected.size(), 1);
