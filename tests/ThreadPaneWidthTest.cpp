@@ -53,6 +53,39 @@ private slots:
         QCOMPARE(splitter.sizes().at(0), 100);
     }
 
+    void preserveChannelWidth_data()
+    {
+        QTest::addColumn<int>("available");
+        QTest::addColumn<int>("channelWidth");
+        QTest::addColumn<int>("expectedLeft");
+        QTest::newRow("same-width") << 1200 << 600 << 600;
+        QTest::newRow("wider-window") << 1400 << 600 << 600;
+        QTest::newRow("limited-growth") << 950 << 600 << 600;
+        QTest::newRow("minimum-dock") << 800 << 600 << 520;
+        QTest::newRow("narrow-channel") << 400 << 200 << 120;
+    }
+
+    void preserveChannelWidth()
+    {
+        QFETCH(int, available);
+        QFETCH(int, channelWidth);
+        QFETCH(int, expectedLeft);
+        QSplitter splitter(Qt::Horizontal);
+        QWidget first;
+        QWidget second;
+        second.setMinimumWidth(280);
+        splitter.addWidget(&first);
+        splitter.addWidget(&second);
+        splitter.setHandleWidth(4);
+        splitter.resize(available + 4, 400);
+        splitter.show();
+        QCoreApplication::processEvents();
+        const auto desired = preservedChannelPaneSizes(available, channelWidth, second.minimumWidth());
+        QCOMPARE(desired, (QList<int>{expectedLeft, available - expectedLeft}));
+        splitter.setSizes(desired);
+        QCOMPARE(splitter.sizes(), desired);
+    }
+
     void constrainedWidgetMinimumIsBestEffort()
     {
         QSplitter splitter(Qt::Horizontal);

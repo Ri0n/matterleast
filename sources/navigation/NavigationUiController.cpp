@@ -2059,6 +2059,8 @@ void NavigationUiController::attachThread(ChatArea* area)
     const auto previousSizes = contentSplitter->sizes();
     const bool wasExpanded = !threadStack->isHidden()
         && previousSizes.size() == 2 && previousSizes.at(1) > 0;
+    const int channelWidth = previousSizes.value(0);
+    const bool resizeWindow = !wasExpanded && channelWidth > 0 && canResizeForThreadPane();
 
     const int releasedTabIndex = releaseThreadFromTabSurface(area);
     if (releasedTabIndex >= 0) {
@@ -2094,8 +2096,8 @@ void NavigationUiController::attachThread(ChatArea* area)
 
     // Grow before exposing the second pane, then divide the actual space
     // that the window manager and splitter granted us.
-    if (!wasExpanded)
-        resizeForThreadPane(true);
+    if (resizeWindow)
+        resizeForThreadPane(true, channelWidth);
     threadStack->show();
     area->show();
     syncSplitterEdgeGutters();
@@ -2104,7 +2106,9 @@ void NavigationUiController::attachThread(ChatArea* area)
     } else {
         const int available = contentSplitter->contentsRect().width()
             - contentSplitter->handleWidth();
-        contentSplitter->setSizes(threadPaneSizes(available, comfortableChatPaneWidth()));
+        contentSplitter->setSizes(resizeWindow
+            ? preservedChannelPaneSizes(available, channelWidth, threadStack->minimumWidth())
+            : threadPaneSizes(available, comfortableChatPaneWidth()));
     }
     updateThreadButton(area);
     recordArea(area);
@@ -2167,19 +2171,19 @@ int NavigationUiController::comfortableChatPaneWidth() const
         PostWidget::comfortableTimelineWidth(font, contentSplitter.data(), columns) + paneChrome);
 }
 
-void NavigationUiController::resizeForThreadPane(bool opening)
+bool NavigationUiController::canResizeForThreadPane() const
 {
-    if (!MLOptions::instance()->value<bool>(THREAD_SIDEBAR_RESIZE_WINDOW,
-                                            THREAD_SIDEBAR_RESIZE_WINDOW_DEFAULT))
-        return;
-    if (!contentSplitter || !window.isVisible() || window.isMinimized()
-        || window.isMaximized() || window.isFullScreen() || shuttingDown)
-        return;
-    // Switching Views can transiently remove and reattach the same dock.
-    // Do not shrink during that intermediate teardown.
-    if (!opening && (restoringSession || applyingViewSession))
-        return;
+    // Restoration (including a deferred View dock) already has an established
+    // window geometry. Reopening it must not repeatedly grow the window.
+    return MLOptions::instance()->value<bool>(THREAD_SIDEBAR_RESIZE_WINDOW,
+                                             THREAD_SIDEBAR_RESIZE_WINDOW_DEFAULT)
+        && contentSplitter && window.isVisible() && !window.isMinimized()
+        && !window.isMaximized() && !window.isFullScreen() && !shuttingDown
+        && !restoringSession && !applyingViewSession && window.screen();
+}
 
+void NavigationUiController::resizeForThreadPane(bool opening, int channelWidth)
+{
     const auto* screen = window.screen();
     if (!screen)
         return;
@@ -2187,7 +2191,7 @@ void NavigationUiController::resizeForThreadPane(bool opening)
     const int frameExtra = std::max(0, window.frameGeometry().width() - window.width());
     const int maxClient = std::min(window.maximumWidth(), std::max(0, available.width() - frameExtra));
     const int requested = threadWindowWidth(window.width(), contentSplitter->width(),
-        comfortableChatPaneWidth(), contentSplitter->handleWidth(), maxClient, opening);
+        channelWidth, contentSplitter->handleWidth(), threadStack->minimumWidth(), maxClient, opening);
     // Do not request a shrink below the top-level layout's minimum; in
     // particular, don't compute the screen position from an impossible width.
     const int minimum = std::max(window.minimumWidth(), window.minimumSizeHint().width());
@@ -2214,8 +2218,14 @@ void NavigationUiController::hideThreadPane()
 {
     if (!threadStack || threadStack->isHidden())
         return;
+    // Capture the real channel width before hiding the dock redistributes
+    // its space. A manually collapsed dock has no pane width to remove.
+    const auto sizes = contentSplitter ? contentSplitter->sizes() : QList<int>();
+    const bool resizeWindow = sizes.value(0) > 0 && sizes.value(1) > 0
+        && canResizeForThreadPane();
     threadStack->hide();
-    resizeForThreadPane(false);
+    if (resizeWindow)
+        resizeForThreadPane(false, sizes.value(0));
 }
 
 void NavigationUiController::syncSplitterEdgeGutters()

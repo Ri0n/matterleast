@@ -164,7 +164,8 @@ private:
     bool headerPaletteRefreshPending_ = false;
     void syncSplitterEdgeGutters();
     int comfortableChatPaneWidth() const;
-    void resizeForThreadPane(bool opening);
+    bool canResizeForThreadPane() const;
+    void resizeForThreadPane(bool opening, int channelWidth);
     void hideThreadPane();
 
     ChatArea* findThreadForEntry(const NavigationTabsModel::Entry& entry) const;

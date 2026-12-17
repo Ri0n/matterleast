@@ -2919,7 +2919,8 @@ private slots:
                 QString details = QStringLiteral("sidebar range %1..%2, initial %3, requested %4, actual %5")
                     .arg(minimum).arg(maximum).arg(initialWidth).arg(target)
                     .arg(sidebar->sizes().at(0));
-                for (const auto* name : {"lefttop_frame", "sidebarTabs", "teamToolbar",
+                for (const auto* name : {"lefttop_frame", "usericon_label", "usernameLabel", "statusLabel",
+                                         "searchButton", "toolButton", "sidebarTabs", "teamToolbar",
                                          "teamButtonScrollArea", "serversSidebarPage", "unreadSidebarPage"}) {
                     if (auto* child = sidebar->findChild<QWidget*>(QString::fromLatin1(name)))
                         details += QStringLiteral("; %1 min=%2 hint=%3")
@@ -2938,6 +2939,11 @@ private slots:
             QVERIFY(status && tabs && activity);
             QVERIFY(status->isVisible());
             QVERIFY(status->toolTip().contains(user->props.customStatus.text));
+            for (const auto* name : {"usericon_label", "searchButton", "toolButton"}) {
+                const auto* child = window.findChild<QWidget*>(QString::fromLatin1(name));
+                QVERIFY(child && child->isVisible());
+                QVERIFY(child->parentWidget()->rect().contains(child->geometry()));
+            }
             const QList<QWidget*> filters{
                 activity->findChild<QWidget*>(QStringLiteral("markActivityReadButton")),
                 activity->findChild<QWidget*>(QStringLiteral("unreadFollowingFilter")),

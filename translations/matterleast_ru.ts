@@ -276,9 +276,9 @@
         <translation>Изменять размер окна при открытии и закрытии обсуждений</translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="241"/>
-        <source>Keep a comfortable reading width for the channel and docked thread. Turn off to split the available space without resizing the main window.</source>
-        <translation>Сохранять комфортную для чтения ширину канала и обсуждения. Выключите, чтоб разделять доступную шириную на части вместо изменения размера главного окна.</translation>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="261"/>
+        <source>Keep the channel width when opening or closing a docked thread, as far as the screen allows. Turn off to split the available space without resizing the main window.</source>
+        <translation>По возможности сохранять ширину канала при открытии и закрытии обсуждения в боковой панели. Отключите, чтобы разделять доступное пространство без изменения размера главного окна.</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="163"/>

@@ -272,8 +272,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="241"/>
-        <source>Keep a comfortable reading width for the channel and docked thread. Turn off to split the available space without resizing the main window.</source>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="261"/>
+        <source>Keep the channel width when opening or closing a docked thread, as far as the screen allows. Turn off to split the available space without resizing the main window.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

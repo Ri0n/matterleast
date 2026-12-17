@@ -1470,6 +1470,8 @@ private slots:
         const int before = window.width();
         const QRect geometryBefore = window.geometry();
         const int sidebarBefore = sidebar->sizes().value(0);
+        const int channelBefore = splitter->sizes().value(0);
+        QVERIFY(channelBefore > 0);
         QPointer<ChatArea> old = new ChatArea(&account, *channel, rootId(401), nullptr);
         controller.presentThread(old);
         QVERIFY(old);
@@ -1486,7 +1488,13 @@ private slots:
         }
         QCOMPARE(sidebar->sizes().value(0), sidebarBefore);
         const int total = splitter->sizes().value(0) + splitter->sizes().value(1);
-        splitter->setSizes({total - 280, 280});
+        if (resizeWindow) {
+            // Normal growth preserves the channel; on a small display the
+            // thread minimum takes precedence over impossible geometry.
+            QVERIFY(qAbs(splitter->sizes().value(0) - qMin(channelBefore, total - 280)) <= 1);
+        }
+        const int manualRight = qMin(total - 1, qMax(280, total / 2 + 40));
+        splitter->setSizes({total - manualRight, manualRight});
         const auto manualSizes = splitter->sizes();
         const int openedWidth = window.width();
         auto* replacement = new ChatArea(&account, *channel, rootId(402), nullptr);
@@ -1511,8 +1519,15 @@ private slots:
         // Qt 5 may update splitter geometry on the next layout event.
         QTRY_COMPARE(splitter->sizes().value(1), 0);
         QVERIFY(window.width() <= openedWidth);
-        if (!resizeWindow)
+        if (!resizeWindow) {
             QCOMPARE(window.geometry(), geometryBefore);
+        } else {
+            const int requested = openedWidth - manualSizes.at(1) - splitter->handleWidth();
+            const int minimum = qMax(window.minimumWidth(), window.minimumSizeHint().width());
+            QVERIFY(qAbs(window.width() - qMin(openedWidth, qMax(requested, minimum))) <= 1);
+            if (requested >= minimum)
+                QVERIFY(qAbs(splitter->sizes().value(0) - manualSizes.at(0)) <= 1);
+        }
         QCOMPARE(sidebar->sizes().value(0), sidebarBefore);
     }
 

@@ -308,34 +308,35 @@ implementation to exercise the actual import path.
 Semantic route resolution in `AppNavigationService` uses an optional frontend binding: the existing-destination activator is scoped to a weak QObject owner, and external links are emitted as data. Desktop `MainWindow` binds those signals to its existing presentation controller and browser adapter. The resolver does not include Widgets or launch a browser itself.
 
 ### Comfortable width of the right-hand pane
-Dock opening uses the configured chat font and Bubble reading-width in
-characters (currently shared by Modern), plus avatar, margins, scrollbar
-and body-width constraints, to derive a comfortable pane width W. The
-window grows only if its central content cannot fit two W-wide panes and
-the splitter handle. Preserve sidebar width via its existing zero stretch
-factor; cap growth by the current screen's available geometry excluding
+With automatic window resizing enabled, opening a dock in a normal window
+uses the actual current channel pane width W, not the configured font or
+Bubble reading-width. Grow the window to fit two W-wide panes (subject to
+the dock minimum width) and the splitter handle, preserving the channel
+sidebar width via its zero stretch
+factor. Cap growth by the current screen's available geometry excluding
 native window frames. Keep the frame's horizontal position where possible,
-shifting it only to fit the screen. The actual post-resize pane space
-determines the split: give the dock W if both panes fit; otherwise split
-equally, subject to widget minima. Maximized/fullscreen/minimized windows
-are not resized. Wayland or another window manager may refuse positioning
-or resizing; geometry requests are best effort.
+shifting it only to fit the screen. If growth is limited, keep the channel
+as close to W as possible while respecting the dock minimum width. Wayland
+or another window manager may refuse geometry requests; resizing is best
+effort.
 
-Closing the dock shrinks a normal window to one comfortable pane if it
-is wider; never enlarge on close. Transient View restoration teardown
-does not shrink the window. Replacing an already expanded dock preserves
-manual splitter geometry; manual dragging remains unrestricted. The old
-fixed 300px threshold and saved inner-splitter widths are no longer used.
-Detached and tabbed threads keep their existing presentation behavior.
+Closing the dock shrinks a normal window to the actual width of the
+remaining channel pane, even after manual splitter movement. Never enlarge
+on close or shrink below the top-level layout minimum. A manually collapsed
+dock does not trigger resizing. Replacing an already expanded dock preserves
+manual splitter geometry. Session and View restoration (including deferred
+docks) do not request geometry changes, preventing repeated window growth
+on restore. Detached and tabbed threads keep their existing behavior.
 
 `Sidebar → Thread sidebar → Resize window when opening and closing threads`
-(`navigation/threadSidebarResizeWindow`, enabled by default) controls only
-automatic main-window geometry changes. When disabled, opening and closing a
-dock do not request a window move or resize; the same comfortable-width split
-uses the current available space, falling back to equal panes subject to widget
-minima. The option is read at each open/close transition, requires no restart
-and does not immediately resize an already open window. Manual splitter sizing,
-tabbed and detached threads, and contextual thread selection remain independent.
+(`navigation/threadSidebarResizeWindow`, enabled by default) controls
+automatic main-window geometry changes. With it disabled, or when the
+window cannot be resized (e.g. maximized/fullscreen/minimized or restoring),
+dock opening uses the configured chat font and Bubble reading-width
+(currently shared by Modern) to derive the comfortable pane width. The
+dock gets that width when both panes fit, otherwise the current space is
+split equally subject to widget minima. The option is read at each
+open/close transition and does not immediately resize an already open window.
 
 - The explicit Open thread affordance (including the reply summary) toggles only an already visible matching dock, with account/channel/root identity checked. Other semantic navigation (permalinks, history, queues, double click, and explicit tab opening) keeps its existing activation semantics. Closing reuses normal dock retirement and records the remaining central page; the existing contextual navigation test exercises repeat, reopen and switch (#507).
 
