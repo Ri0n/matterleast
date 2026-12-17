@@ -130,6 +130,7 @@ jobs:
             debian-13-amd64.deb debian-13-amd64-dbgsym.deb debian-13-amd64-dev.deb debian-13-amd64-calls-gstreamer.deb debian-13-amd64-calls-gstreamer-dbgsym.deb
             fedora-44-x86_64.rpm fedora-44-x86_64-devel.rpm linux-x86_64.AppImage
             windows-x64-installer.exe windows-x64-portable.zip android-arm64.apk
+            macos-arm64.dmg macos-x86_64.dmg
           )
           mkdir -p publish-assets
           for suffix in "${expected[@]}"; do

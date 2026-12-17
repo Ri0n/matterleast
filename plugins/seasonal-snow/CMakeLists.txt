@@ -10,7 +10,13 @@ target_link_libraries(matterleast-seasonal-snow PRIVATE
 
 # Keep the build-tree plugin next to the executable for developer runs.
 # Installed Linux packages use the distro libdir, discovered relative to bin.
-if(CMAKE_CONFIGURATION_TYPES)
+if(APPLE)
+    if(CMAKE_CONFIGURATION_TYPES)
+        set(_snow_output_dir "${CMAKE_BINARY_DIR}/$<CONFIG>/${MATTERLEAST_NATIVE_PLUGIN_INSTALL_DIR}")
+    else()
+        set(_snow_output_dir "${CMAKE_BINARY_DIR}/${MATTERLEAST_NATIVE_PLUGIN_INSTALL_DIR}")
+    endif()
+elseif(CMAKE_CONFIGURATION_TYPES)
     # Visual Studio and multi-config Ninja place the app under <build>/<config>.
     set(_snow_output_dir "${CMAKE_BINARY_DIR}/$<CONFIG>/plugins")
 else()

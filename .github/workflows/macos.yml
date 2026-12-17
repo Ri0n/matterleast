@@ -1,0 +1,123 @@
+name: macOS desktop
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Optional MatterLeast version override
+        type: string
+        default: ""
+      architecture:
+        description: Native architecture
+        type: choice
+        options: [arm64, x86_64]
+        default: arm64
+      package:
+        description: Produce a downloadable DMG
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        default: ""
+      architecture:
+        type: string
+        required: true
+      package:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: macOS ${{ inputs.architecture }} / Qt 6.12.0
+    runs-on: ${{ inputs.architecture == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prepare version
+        id: version
+        uses: ./.github/actions/prepare-version
+        with:
+          version: ${{ inputs.version }}
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.0'
+          host: mac
+          target: desktop
+          modules: 'qtwebsockets qtmultimedia'
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
+          cache: true
+      - name: Install native build dependencies
+        env:
+          ARCH: ${{ inputs.architecture }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$ARCH"
+          brew install openssl@3 ninja
+      - name: Cache compilation
+        uses: hendrikmuhs/ccache-action@v1.2.24
+        with:
+          key: macos-${{ inputs.architecture }}-qt6.12.0
+          max-size: 2G
+      - name: Configure
+        env:
+          ARCH: ${{ inputs.architecture }}
+        run: |
+          set -euo pipefail
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4 \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DQT_6=ON -DBUILD_TESTING=ON -DBUILD_MULTIMEDIA=ON \
+            -DMATTERLEAST_USE_KEYCHAIN=ON -DMATTERLEAST_BUNDLED_QCA=ON \
+            -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" \
+            -DOPENSSL_USE_STATIC_LIBS=TRUE \
+            -DMATTERLEAST_ENABLE_UPDATE_CHECKS=OFF
+      - name: Build
+        run: cmake --build build --parallel 3
+      - name: Unit and integration tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build --output-on-failure
+      - name: Stage, deploy and verify application
+        env:
+          ARCH: ${{ inputs.architecture }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: bash scripts/package-macos.sh build "$ARCH" "$VERSION"
+      - name: Verify deployed app launch
+        env:
+          ARCH: ${{ inputs.architecture }}
+        run: python3 scripts/check-macos-bundle.py "macos-stage/MatterLeast.app" "$ARCH"
+      - name: Create and verify disk image
+        if: inputs.package
+        env:
+          ARCH: ${{ inputs.architecture }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p package
+          ln -s /Applications macos-stage/Applications
+          dmg="package/matterleast-${VERSION}-macos-${ARCH}.dmg"
+          hdiutil create -volname MatterLeast -srcfolder macos-stage -format UDZO "$dmg"
+          hdiutil verify "$dmg"
+          mount_dir="$(mktemp -d)"
+          hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mount_dir"
+          trap 'hdiutil detach "$mount_dir"; rmdir "$mount_dir"' EXIT
+          test "$(readlink "$mount_dir/Applications")" = /Applications
+          codesign --verify --deep --strict --verbose=2 "$mount_dir/MatterLeast.app"
+      - name: Upload disk image
+        if: inputs.package
+        uses: actions/upload-artifact@v7
+        with:
+          name: matterleast-macos-${{ inputs.architecture }}
+          path: package/*.dmg
+          if-no-files-found: error

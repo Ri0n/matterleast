@@ -156,6 +156,8 @@ jobs:
             "matterleast-${VERSION}-linux-x86_64.AppImage"
             "matterleast-${VERSION}-windows-x64-installer.exe"
             "matterleast-${VERSION}-windows-x64-portable.zip"
+            "matterleast-${VERSION}-macos-arm64.dmg"
+            "matterleast-${VERSION}-macos-x86_64.dmg"
             "matterleast-${VERSION}-android-arm64.apk"
             "matterleast-${VERSION}-source.tar.gz"
           )

@@ -24,7 +24,8 @@ Commit/PR CI is primarily a compatibility gate, with these build/test targets:
 - Ubuntu 24.04 with distribution Qt 6.4.2.
 - Debian 13 with distribution Qt 6.8.2 (also verifies one DEB and
   matching debug-symbol package).
-- Windows 2025 with Qt 6.11.2.
+- Windows 2025 with Qt 6.12.0.
+- macOS 15 (Apple Silicon) with Qt 6.12.0; bundle deployment and launch smoke test.
 
 Keep full multiplatform release packaging out of commit CI. The Debian 13
 test-package job is the narrow exception because it catches package metadata
@@ -44,7 +45,7 @@ changes. Failed publications retain their branch for diagnosis; manual/tag-drive
 releases and Android backfill requests are unaffected. Create a maintenance
 branch from the immutable tag if backports are ever needed.
 
-The packaging workflow owns release artifacts for Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04, Fedora 44, a portable Linux AppImage and Windows. Ubuntu 24.04 is packaged only with Qt 6. The release workflow must verify the complete expected artifact set before publishing a GitHub release.
+The packaging workflow owns release artifacts for Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04, Fedora 44, a portable Linux AppImage, Windows and macOS DMGs (ARM64 and x86-64). Ubuntu 24.04 is packaged only with Qt 6. The release workflow must verify the complete expected artifact set before publishing a GitHub release.
 
 Stable releases additionally build Ubuntu 26.10 (amd64, distribution Qt 6), including runtime, debug symbols and plugin SDK DEBs. Release explicitly enables `include_ubuntu_2610` in the reusable Packages workflow. Nightly, regular CI and manual Packages runs retain the existing targets. The non-LTS target uses the official `ubuntu:26.10` container on an Ubuntu 26.04 hosted runner and verifies the container OS version before building. It shares the existing Ubuntu DEB compilation, unit tests, dependency checks, package-layout and SDK audits. Publication requires all five 26.10 assets (runtime, symbols, SDK, Calls and Calls symbols); no separate packaging implementation.
 
@@ -116,6 +117,43 @@ across event-loop polls, rather than calling qWait inside a QtTest retry predica
 Its idle watchdog allows ten seconds on loaded CI workers; viewport checks and
 the existing request-count limits remain unchanged.
 
+### macOS application bundles
+
+The reusable macOS workflow uses native Apple Silicon and Intel macOS 15
+runners with the same pinned Qt 6.12.0 as Windows, targeting macOS 14.4.
+Commit CI exercises Apple Silicon. Packages builds both architectures
+separately to avoid mixing native Homebrew libraries with a universal build.
+The macOS workflow can also be dispatched independently for a downloadable DMG.
+
+The desktop target installs a `MatterLeast.app` bundle; the bundled native
+plugin belongs under `Contents/PlugIns/matterleast`, separate from Qt's plugin
+categories. QtKeychain and QCA use the existing locked fallback configuration
+and QCA links OpenSSL from the runner. The shared translation and CA resources
+are embedded as on Windows. The application icon is rendered from the existing
+`img/MatterLeast.svg` into an ICNS resource.
+
+`scripts/package-macos.sh` stages the Runtime component and uses the matching
+Qt SDK's macdeployqt to relocate frameworks and plugins and sign the result
+ad hoc. Unused database drivers are excluded without permanently modifying the
+Qt SDK. No Apple signing key, Apple account, notarization or system policy
+modification is needed or performed. This signature checks bundle integrity;
+it does not establish a trusted developer identity for Gatekeeper. Do not
+advertise the bundle as notarized or as accepted by corporate execution policy.
+Full Developer ID distribution and any corporate RSA detached plugin
+signatures require a separate post-deployment signing design, since macdeployqt
+modifies Mach-O contents.
+
+`scripts/check-macos-bundle.py` audits bundle metadata, native Mach-O
+architectures, signatures and absolute dependencies, then runs a relocated copy
+on the native runner, confirming a real bundled seasonal plugin loads before
+graceful shutdown. The package job also mounts the final DMG read-only and
+checks its app signature and Applications link. Both stable and rolling nightly
+assets are required by publication and participate in existing retention.
+Existing Windows manifest identity and promotion are unchanged; macOS does not
+use a Windows update manifest. Users replace the bundle manually. Keychain
+access after an ad-hoc-signed update and microphone access require real Mac
+verification; the launch smoke is not a substitute for either.
+
 ## Windows widget theme compatibility
 
 Qt 6 selects the `windowsvista` widget style on Windows 10. That style
@@ -168,7 +206,7 @@ normal package version (not the CI placeholder 0.0.0). It publishes a signed
 matterleast-VERSION-android-arm64.apk, checks the APK package ID, versionName,
 ABI, signature and alignment, and skips the unrelated optional Firebase smoke
 and host Quick smoke jobs (ordinary Android CI still covers them). Stable
-releases require one standard APK as part of the full release asset set (26 assets including source); nightly requires 21, including
+releases require one standard APK as part of the full release asset set; nightly requires
 the APK with the same buildId in its filename. Nightly cleanup manages APKs
 with their build. The signing secrets must be inherited through both reusable
 workflow levels. No private Firebase resources are included.

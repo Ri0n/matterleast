@@ -57,6 +57,17 @@ class PruningTests(unittest.TestCase):
         plan = PRUNE.plan_cleanup(data, pointer(), [], NOW)
         self.assertEqual(plan["asset_ids"], [100, 101, 300, 301])
 
+    def test_prunes_macos_images_with_their_build(self):
+        data = release()
+        for offset, arch in enumerate(("arm64", "x86_64")):
+            data["assets"] += [
+                {"id": 500 + offset * 10 + i,
+                 "name": f"matterleast-1.9-{build}-macos-{arch}.dmg"}
+                for i, build in enumerate(IDS)
+            ]
+        plan = PRUNE.plan_cleanup(data, pointer(), [], NOW)
+        self.assertEqual(plan["asset_ids"], [100, 101, 500, 501, 510, 511])
+
     def test_prunes_calls_debs_with_their_build(self):
         data = release()
         for offset, suffix in enumerate(("ubuntu-24.04", "ubuntu-26.04", "debian-13")):

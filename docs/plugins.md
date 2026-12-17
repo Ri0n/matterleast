@@ -97,7 +97,7 @@ Plugins use `Q_PLUGIN_METADATA` and currently require these fields in the metada
 
 Native plugins are discovered in:
 
-1. **Windows/macOS bundles:** `<application directory>/plugins`
+1. **Windows:** `<application directory>/plugins`. **macOS app bundles:** `Contents/PlugIns/matterleast` (unbundled developer/test executables retain the adjacent directory).
 2. **Installed Linux:** `<install libdir>/matterleast/plugins` (Debian/Ubuntu: `/usr/lib/<multiarch-triplet>/matterleast/plugins`; Fedora: `/usr/lib64/matterleast/plugins`)
 3. **Uninstalled Linux developer builds only:** `<build executable directory>/plugins`
 4. the platform `QStandardPaths::AppDataLocation/plugins` directory

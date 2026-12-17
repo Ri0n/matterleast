@@ -442,6 +442,14 @@ QStringList PluginManager::pluginSearchPaths() const
 #endif
     paths.push_back(QDir::cleanPath(applicationDir.filePath(
         QString::fromLatin1(MATTERLEAST_SYSTEM_PLUGIN_RELATIVE_DIR))));
+#elif defined(Q_OS_MACOS)
+    // App bundles put code in Contents/PlugIns, not next to Contents/MacOS.
+    const QString bundlePlugins = QDir::cleanPath(
+        applicationDir.filePath(QStringLiteral("../PlugIns/matterleast")));
+    if (applicationDir.dirName() == QStringLiteral("MacOS"))
+        paths.push_back(bundlePlugins);
+    else
+        paths.push_back(applicationDir.filePath(QStringLiteral("plugins")));
 #else
     paths.push_back(applicationDir.filePath(QStringLiteral("plugins")));
 #endif

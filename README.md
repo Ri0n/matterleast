@@ -24,7 +24,7 @@ This repository is a maintained fork of [turok-m-a/mattermost-qt](https://github
 
 ## Download and install
 
-- **[Stable releases](https://github.com/Ri0n/matterleast/releases/latest)** — Windows x64 installer and portable ZIP, Linux AppImage (x86-64), native Ubuntu/Debian DEBs and Fedora RPMs, and Android ARM64 APKs.
+- **[Stable releases](https://github.com/Ri0n/matterleast/releases/latest)** — Windows x64 installer and portable ZIP, macOS DMG (Apple Silicon and Intel), Linux AppImage (x86-64), native Ubuntu/Debian DEBs and Fedora RPMs, and Android ARM64 APKs.
 - **[Nightly builds](https://github.com/Ri0n/matterleast/releases/tag/updates-nightly)** — rolling development builds for testing the latest changes.
 - **Ubuntu PPA:** [ppa:rion4ik/matterleast](https://launchpad.net/~rion4ik/+archive/ubuntu/matterleast), for Ubuntu 22.04, 24.04, 26.04 and 26.10 (amd64 and arm64; see the archive for published versions).
 
@@ -39,6 +39,16 @@ sudo apt install matterleast
 Subsequent versions can be installed through the normal system package update mechanism. See the [PPA documentation](packaging/ppa/README.md) for availability and architecture-specific notes.
 
 On Android, use the standard APK unless your deployment requires the separate additional-CA build. Corporate deployments can also build their own APK with an explicit set of trusted CA certificates.
+
+### macOS installation
+
+Download the DMG for your Mac: `arm64` for Apple Silicon or `x86_64` for Intel.
+Open it and drag MatterLeast into Applications. The public builds use ad-hoc
+code signing and are **not notarized** by Apple. macOS may decline to launch
+them under its normal Gatekeeper policy. Verify the download is from the
+official project release; see [Apple's guidance on opening apps safely](https://support.apple.com/en-us/102445)
+and respect any managed-device policy. Updates are installed by replacing the
+application with a new DMG's bundle; Windows self-update is not included.
 
 ## Why MatterLeast?
 
@@ -85,6 +95,7 @@ Regular [CI](https://github.com/Ri0n/matterleast/actions/workflows/build.yaml) c
 | Ubuntu 24.04 | 6.4.2 |
 | Debian 13 | 6.8.2 |
 | Windows 2025 (MSVC) | 6.12.0 |
+| macOS 15 (Apple Silicon) | 6.12.0 |
 | Headless models and runtime | Qt 5 / Qt 6 |
 | Android ARM64 and Quick frontend smoke tests | 6.12.0 |
 
@@ -99,9 +110,10 @@ The [Packages workflow](https://github.com/Ri0n/matterleast/actions/workflows/pa
 | RPM | Fedora 44 |
 | AppImage | Ubuntu 24.04 baseline, bundled Qt 6.11.2 |
 | NSIS installer and portable ZIP | Windows x64, Qt 6.12.0 |
+| DMG | macOS 14.4+, ARM64 and x86-64, Qt 6.12.0 |
 | Signed APK | Android ARM64, Qt 6.12.0 |
 
-Native DEB and RPM packages use the distribution's Qt. Debug-symbol and plugin SDK packages are available separately where provided by the packaging workflow. Stable Android releases also include the additional-CA variant.
+Native DEB and RPM packages use the distribution's Qt. Debug-symbol and plugin SDK packages are available separately where provided by the packaging workflow.
 
 Unit tests are run in CI. Compiler warnings can be promoted to errors with `-DWARNINGS_AS_ERRORS=ON`.
 
@@ -172,6 +184,15 @@ cmake -S . -B build -DBUILD_TESTING=ON
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
+
+### macOS
+
+Install the native Qt 6 desktop SDK (including WebSockets and Multimedia),
+Xcode command-line tools, CMake, Ninja and OpenSSL 3. Configure with
+`-DMATTERLEAST_USE_KEYCHAIN=ON -DMATTERLEAST_BUNDLED_QCA=ON -DBUILD_MULTIMEDIA=ON`.
+The desktop target builds `MatterLeast.app`; the macOS workflow also deploys
+the Qt dependencies and creates a DMG. See the [maintainer workflow](docs/maintainer-workflow.md#macos-application-bundles)
+for packaging and signing details.
 
 ### Windows
 

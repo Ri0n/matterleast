@@ -62,8 +62,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     file(RELATIVE_PATH MATTERLEAST_NATIVE_PLUGIN_FROM_BINDIR
         "${CMAKE_INSTALL_FULL_BINDIR}"
         "${CMAKE_INSTALL_FULL_LIBDIR}/matterleast/plugins")
+elseif(APPLE)
+    # Keep native extensions separate from the Qt plugin categories.
+    set(MATTERLEAST_NATIVE_PLUGIN_INSTALL_DIR
+        "MatterLeast.app/Contents/PlugIns/matterleast")
 else()
-    # Preserve the established Windows/macOS application-local plugin layout.
+    # Preserve the established Windows application-local plugin layout.
     set(MATTERLEAST_NATIVE_PLUGIN_INSTALL_DIR
         "${CMAKE_INSTALL_BINDIR}/plugins")
 endif()
@@ -653,6 +657,21 @@ if(NOT ANDROID)
             COMPONENT Runtime)
   endif()
   add_executable(${APPID} sources/main.cpp resource.qrc)
+  if(APPLE)
+    set(_mac_icon "${CMAKE_CURRENT_SOURCE_DIR}/resources/matterleast.icns")
+    set_source_files_properties("${_mac_icon}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    target_sources(${APPID} PRIVATE "${_mac_icon}")
+    set_target_properties(${APPID} PROPERTIES
+      MACOSX_BUNDLE TRUE
+      OUTPUT_NAME "${PRODUCT_NAME}"
+      MACOSX_BUNDLE_GUI_IDENTIFIER "${DESKTOP_ID}"
+      MACOSX_BUNDLE_BUNDLE_NAME "${PRODUCT_NAME}"
+      MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+      MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+      MACOSX_BUNDLE_ICON_FILE "matterleast.icns"
+      MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/resources/MatterLeast.Info.plist.in")
+  endif()
+
   target_link_libraries(${APPID} PRIVATE matterleast-widgets)
   matterleast_configure_translations(${APPID})
   if(TARGET matterleast-linux-network)
@@ -732,7 +751,9 @@ if(TARGET Qt${QT_VERSION_MAJOR}::DBus)
 	target_compile_definitions(${APPID} PRIVATE MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS)
 endif()
 
-if(NOT ANDROID)
+if(APPLE)
+    install(TARGETS "${APPID}" BUNDLE DESTINATION "." COMPONENT Runtime)
+elseif(NOT ANDROID)
 	include(GNUInstallDirs)
 	install(TARGETS "${APPID}"
 		RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
@@ -763,7 +784,7 @@ if(WIN32)
     COMPONENT Runtime)
 endif()
 
-if(UNIX)
+if(UNIX AND NOT APPLE)
 	install(FILES "img/MatterLeast.svg"
 		DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable/apps"
 		RENAME "${DESKTOP_ID}.svg"
