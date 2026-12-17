@@ -159,6 +159,9 @@ QString LoginDialog::displayName() const
 
 LoginDialog::~LoginDialog()
 {
+    // QDialog hides the window in its destructor, which can emit
+    // editingFinished after the generated UI wrapper has been deleted.
+    disconnect(ui->domain_lineEdit, nullptr, this, nullptr);
     cancelLogin();
     delete ui;
 }
