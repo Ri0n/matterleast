@@ -1,0 +1,137 @@
+name: Experimental macOS ARM cross-build
+
+# Isolate the experiment from normal PR, master, nightly and release builds.
+on:
+  push:
+    branches: [experiment/osxcross-macos]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: osxcross-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cross-build:
+    name: Build and package ARM DMG on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-version
+      - name: Download locked ARM QCA / OpenSSL SDK
+        id: sdk
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          read -r tag commit digest qt < <(python3 -c '
+          import json
+          lock = json.load(open("dependencies.lock.json"))
+          print(lock["qca"]["tag"], lock["qca"]["commit"],
+                lock["macos_qca_sdk"]["sha256"]["arm64"], lock["macos_qca_sdk"]["qt_version"])
+          ')
+          gh api "repos/psi-im/qca/git/ref/tags/$tag" | jq -e --arg sha "$commit" \
+            '.object.type == "commit" and .object.sha == $sha' >/dev/null
+          asset="qca3-qt6-macos-arm64.zip"
+          root="$PWD/.osxcross-qca"
+          downloads="$(mktemp -d)"
+          trap 'rm -rf "$downloads"' EXIT
+          gh release download "$tag" --repo psi-im/qca -p "$asset" -D "$downloads"
+          (cd "$downloads"; printf '%s  %s\n' "$digest" "$asset" | sha256sum -c -)
+          mkdir "$root"
+          unzip -q "$downloads/$asset" -d "$root"
+          test "$(cat "$root/QT-SDK-VERSION.txt")" = "$qt"
+          versioned="libqca3-qt6.$(echo "$tag" | sed 's/^v//').dylib"
+          test -s "$root/lib/$versioned"
+          for alias in libqca3-qt6.3.dylib libqca3-qt6.dylib; do
+            if [[ ! -e "$root/lib/$alias" ]]; then
+              ln -s "$versioned" "$root/lib/$alias"
+            fi
+            cmp "$root/lib/$versioned" "$root/lib/$alias"
+          done
+          rm -f "$root/lib/qca3-qt6/crypto/libqca-cyrus-sasl.dylib"
+          test -s "$root/lib/cmake/Qca3-qt6/Qca3-qt6Config.cmake"
+          test -s "$root/share/licenses/qca3/openssl/OpenSSL-LICENSE.txt"
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/psi-im/qca/contents/COPYING?ref=$commit" > "$root/share/licenses/qca3/QCA-COPYING.txt"
+          test -s "$root/share/licenses/qca3/QCA-COPYING.txt"
+          printf 'QCA source: https://github.com/psi-im/qca/tree/%s\n' "$commit" \
+            > "$root/share/licenses/qca3/QCA-Source.txt"
+          echo "qt_version=$qt" >> "$GITHUB_OUTPUT"
+      - name: Build Qt and osxcross toolchain image
+        run: |
+          docker build --progress=plain \
+            --build-arg QT_VERSION="${{ steps.sdk.outputs.qt_version }}" \
+            -t matterleast-osxcross:local .github/osxcross
+      - name: Restore cross-compilation cache
+        uses: actions/cache/restore@v5
+        id: ccache
+        with:
+          path: .ccache-osxcross
+          key: osxcross-arm64-qt${{ steps.sdk.outputs.qt_version }}-${{ hashFiles('.github/osxcross/Dockerfile', '.github/osxcross/toolchain.cmake') }}-${{ github.sha }}
+          restore-keys: |
+            osxcross-arm64-qt${{ steps.sdk.outputs.qt_version }}-${{ hashFiles('.github/osxcross/Dockerfile', '.github/osxcross/toolchain.cmake') }}-
+      - name: Cross-compile MatterLeast
+        id: build
+        run: |
+          mkdir -p .ccache-osxcross
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e CCACHE_DIR=/src/.ccache-osxcross -e CCACHE_MAXSIZE=2G \
+            -v "$PWD:/src" -w /src matterleast-osxcross:local \
+            bash .github/osxcross/build.sh
+      - uses: actions/cache/save@v5
+        if: ${{ always() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.ccache.outputs.cache-hit != 'true' }}
+        with:
+          path: .ccache-osxcross
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+      - name: Deploy, ad-hoc sign, audit and write disk image
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD:/src" -w /src matterleast-osxcross:local \
+            bash .github/osxcross/package.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: matterleast-macos-arm64-cross-experimental
+          path: package/*.dmg
+          if-no-files-found: error
+
+  # Intel can mount an ARM image and verify its Mach-O signatures, but cannot
+  # launch ARM code. This job audits the actual output, never modifies it,
+  # and requires neither an ARM runner nor a second build.
+  audit-dmg:
+    name: Mount and audit ARM DMG on Intel (no compile)
+    needs: cross-build
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: matterleast-macos-arm64-cross-experimental
+          path: package
+      - name: Native disk image and signature audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          images=(package/*.dmg)
+          test "${#images[@]}" = 1
+          dmg="${images[0]}"
+          hdiutil verify "$dmg"
+          mount_dir="$(mktemp -d)"
+          hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mount_dir"
+          trap 'hdiutil detach "$mount_dir"; rmdir "$mount_dir"' EXIT
+          test "$(readlink "$mount_dir/Applications")" = /Applications
+          python3 - "$mount_dir/MatterLeast.app" <<'PY'
+          import sys
+          from pathlib import Path
+          from runpy import run_path
+          sys.path.insert(0, "scripts")
+          run_path("scripts/check-macos-bundle.py")["audit"](Path(sys.argv[1]), "arm64")
+          PY

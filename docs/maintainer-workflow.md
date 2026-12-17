@@ -127,6 +127,19 @@ DMG. Packages builds both architectures
 separately to avoid mixing native dependencies with a universal build.
 The macOS workflow can also be dispatched independently for a downloadable DMG.
 
+An isolated `experiment/osxcross-macos` branch workflow evaluates building the
+ARM64 desktop DMG on Linux. The target Qt distribution and host Qt tools have
+the same locked version; the released QCA SDK supplies the shared OpenSSL
+runtime, and osxcross targets the same macOS minimum. The cross deployment
+walks Mach-O load commands, stages Qt frameworks and runtime plugins, thins
+binaries, rewrites rpaths and signs the relocated bundle with rcodesign.
+Zapp creates the HFS+/UDIF image without a loop device or a privileged
+container. A separate Intel macOS job mounts the resulting DMG and uses Apple
+tools to verify the bundle. It does not run ARM code. Native ARM startup,
+TLS and unit/integration tests remain a distinct requirement: a successful
+cross-build and Intel audit are not evidence of their execution.
+This experiment does not change the native CI, nightly or release workflow.
+
 The macOS job uses the same pinned, SHA-256-verified upstream universal ccache
 binary as Psi's macOS profile. Do not install ccache via Homebrew: missing Intel
 bottles can trigger source builds of LLVM, Rust and OpenSSL on a hosted runner.
