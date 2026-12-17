@@ -130,7 +130,9 @@ The macOS workflow can also be dispatched independently for a downloadable DMG.
 An isolated `experiment/osxcross-macos` branch workflow evaluates building the
 ARM64 desktop DMG on Linux. The target Qt distribution and host Qt tools have
 the same locked version; the released QCA SDK supplies the shared OpenSSL
-runtime, and osxcross targets the same macOS minimum. The cross deployment
+runtime, and osxcross targets the same macOS minimum. Linux host moc needs an
+explicit target-framework search path: its macOS-only fallback for CMake's
+framework -I arguments is not compiled into the Linux executable. The cross deployment
 walks Mach-O load commands, stages Qt frameworks and runtime plugins, thins
 binaries, rewrites rpaths and signs the relocated bundle with rcodesign.
 Zapp creates the HFS+/UDIF image without a loop device or a privileged

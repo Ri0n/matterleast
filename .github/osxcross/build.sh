@@ -20,6 +20,8 @@ python3 scripts/macos_macho.py "$arch" "$target" \
     "$qca/lib/libqca3-qt6.3.dylib" "$qca/lib/qca3-qt6/crypto/libqca-ossl.dylib" \
     "$qca/lib/libcrypto.3.dylib" "$qca/lib/libssl.3.dylib"
 export MACOSX_DEPLOYMENT_TARGET="$target"
+# Linux moc does not apply the macOS-only CMake framework include heuristic.
+# Pass explicit framework search paths, using the target SDK's headers.
 cmake -S . -B build-osxcross -G Ninja \
     "-DCMAKE_TOOLCHAIN_FILE=$PWD/.github/osxcross/toolchain.cmake" \
     "-DML_OSXCROSS_ARCH=$arch" \
@@ -30,7 +32,8 @@ cmake -S . -B build-osxcross -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH=/opt/qt-target/current \
     -DQt6_DIR=/opt/qt-target/current/lib/cmake/Qt6 \
-    -DQT_HOST_PATH=/opt/qt-host/current -DQT_FORCE_FIND_TOOLS=ON \
+    -DQT_HOST_PATH=/opt/qt-host/current \
+    "-DCMAKE_AUTOMOC_MOC_OPTIONS=-F/opt/qt-target/current/lib;-I/opt/qt-target/current/include" \
     -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
     -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache \
     -DCMAKE_EXE_LINKER_FLAGS=-Wl,-headerpad_max_install_names \
