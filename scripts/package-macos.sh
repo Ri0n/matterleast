@@ -38,6 +38,12 @@ for plugin in "$qt_plugins"/sqldrivers/*; do
     fi
 done
 
+# The static dependency is distributed as part of the application.
+if [[ -n "${OPENSSL_ROOT_DIR:-}" && -f "$OPENSSL_ROOT_DIR/licenses/OpenSSL-LICENSE.txt" ]]; then
+    mkdir -p "$app/Contents/Resources/licenses"
+    install -m 644 "$OPENSSL_ROOT_DIR/licenses/OpenSSL-LICENSE.txt" "$app/Contents/Resources/licenses/"
+fi
+
 # Qt deploys and signs nested frameworks and plugins before the outer bundle.
 # Explicitly include the native MatterLeast module in the dependency scan.
 macdeployqt "$app" "-executable=${snow[0]}" -codesign=- -verbose=2

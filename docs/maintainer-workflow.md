@@ -25,7 +25,7 @@ Commit/PR CI is primarily a compatibility gate, with these build/test targets:
 - Debian 13 with distribution Qt 6.8.2 (also verifies one DEB and
   matching debug-symbol package).
 - Windows 2025 with Qt 6.12.0.
-- macOS 15 (Apple Silicon) with Qt 6.12.0; bundle deployment and launch smoke test.
+- macOS 15 (Apple Silicon) with Qt 6.12.1; bundle deployment and launch smoke test.
 
 Keep full multiplatform release packaging out of commit CI. The Debian 13
 test-package job is the narrow exception because it catches package metadata
@@ -120,25 +120,29 @@ the existing request-count limits remain unchanged.
 ### macOS application bundles
 
 The reusable macOS workflow uses native Apple Silicon and Intel macOS 15
-runners with the same pinned Qt 6.12.0 as Windows, targeting macOS 14.4.
+runners with pinned Qt 6.12.1, targeting macOS 14.4.
 Commit CI exercises Apple Silicon and uploads a DMG for testing. Pull requests
 that change the macOS-specific packaging files additionally exercise an Intel
 DMG. Packages builds both architectures
-separately to avoid mixing native Homebrew libraries with a universal build.
+separately to avoid mixing native dependencies with a universal build.
 The macOS workflow can also be dispatched independently for a downloadable DMG.
 
 The macOS job uses the same pinned, SHA-256-verified upstream universal ccache
 binary as Psi's macOS profile. Do not install ccache via Homebrew: missing Intel
 bottles can trigger source builds of LLVM, Rust and OpenSSL on a hosted runner.
-Use existing Ninja/OpenSSL packages when available, disable Homebrew auto-update
-and install-upgrade, and use the architecture-specific Actions cache for ccache
-objects. Save compilation results before tests and deployment so failures in later
-steps do not force a complete rebuild.
+Use existing Ninja when available, disable Homebrew auto-update and install-upgrade,
+and use the architecture-specific Actions cache for ccache objects. Save compilation
+results before tests and deployment so failures in later steps do not force a complete
+rebuild. OpenSSL is installed from the independent, architecture-specific QCA dependency
+release, pinned in dependencies.lock.json and checked against the published SHA-256
+checksum, source digest, version and deployment target. No Homebrew OpenSSL is used.
+A lightweight Linux preflight waits for any new dependency release before allocating
+a macOS runner.
 
 The desktop target installs a `MatterLeast.app` bundle; the bundled native
 plugin belongs under `Contents/PlugIns/matterleast`, separate from Qt's plugin
 categories. QtKeychain and QCA use the existing locked fallback configuration
-and QCA links OpenSSL from the runner. The shared translation and CA resources
+and QCA statically links the pinned OpenSSL bundle. The shared translation and CA resources
 are embedded as on Windows. The application icon is rendered from the existing
 `img/MatterLeast.svg` into an ICNS resource.
 
@@ -154,7 +158,7 @@ signatures require a separate post-deployment signing design, since macdeployqt
 modifies Mach-O contents.
 
 `scripts/check-macos-bundle.py` audits bundle metadata, native Mach-O
-architectures, signatures and absolute dependencies, then runs a relocated copy
+architectures, deployment targets, signatures and absolute dependencies, then runs a relocated copy
 on the native runner, confirming a real bundled seasonal plugin loads before
 graceful shutdown. The package job also mounts the final DMG read-only and
 checks its app signature and Applications link. Both stable and rolling nightly

@@ -19,7 +19,7 @@ class DependencyLockContract(unittest.TestCase):
         cls.lock = json.loads((ROOT / "dependencies.lock.json").read_text(encoding="utf-8"))
 
     def test_locked_dependencies_have_verified_version_shape(self):
-        self.assertEqual(set(self.lock), {"qca", "qtkeychain", "android_openssl"})
+        self.assertEqual(set(self.lock), {"qca", "qtkeychain", "android_openssl", "macos_openssl"})
         for name in ("qca", "qtkeychain"):
             entry = self.lock[name]
             with self.subTest(name=name):
@@ -42,6 +42,21 @@ class DependencyLockContract(unittest.TestCase):
         self.assertIn('["android_openssl"]["commit"]', workflow)
         self.assertNotIn(entry["commit"], workflow)
 
+    def test_macos_openssl_bundle_is_pinned(self):
+        entry = self.lock["macos_openssl"]
+        self.assertEqual(set(entry), {"version", "revision", "sha256", "deployment_target"})
+        self.assertRegex(entry["version"], SEMVER)
+        self.assertRegex(entry["revision"], r"r[0-9]+\Z")
+        self.assertRegex(entry["sha256"], r"[0-9a-f]{64}\Z")
+        self.assertRegex(entry["deployment_target"], r"[0-9]+\.[0-9]+\Z")
+        workflow = (ROOT / ".github/workflows/macos.yml").read_text(encoding="utf-8")
+        self.assertIn('["macos_openssl"]', workflow)
+        self.assertIn("--repo psi-im/qca", workflow)
+        self.assertIn("shasum -a 256 -c", workflow)
+        self.assertIn("scripts/macos_macho.py", workflow)
+        self.assertNotIn("brew install openssl", workflow)
+        self.assertNotIn(entry["version"], workflow)
+
     def test_cmake_uses_lock_instead_of_different_hardcoded_revision(self):
         cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
         self.assertIn("include(cmake/MatterLeastDependencyLock.cmake)", cmake)
@@ -56,7 +71,8 @@ class DependencyLockContract(unittest.TestCase):
         self.assertIn("\u0024{MATTERLEAST_QCA_LOCK_MIN_VERSION} CONFIG QUIET", selection)
         self.assertIn("Qca-qt\u0024{QT_VERSION_MAJOR}", selection)
         for name, entry in self.lock.items():
-            self.assertNotIn(entry["commit"], cmake, name)
+            if "commit" in entry:
+                self.assertNotIn(entry["commit"], cmake, name)
 
     def test_bundled_qca_is_fully_static(self):
         cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")

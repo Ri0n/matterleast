@@ -9,6 +9,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from macos_macho import verify
+
 
 def output(*command):
     return subprocess.check_output(command, text=True)
@@ -38,6 +40,7 @@ def audit(app, arch):
             continue
         if arch not in output("lipo", "-archs", str(path)).split():
             raise RuntimeError(f"Missing native architecture in {path}")
+        verify(path, arch, info["LSMinimumSystemVersion"])
         deps = output("otool", "-arch", arch, "-L", str(path))
         for line in deps.splitlines():
             if not line.startswith(("\t", " ")):

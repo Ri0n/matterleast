@@ -95,7 +95,7 @@ Regular [CI](https://github.com/Ri0n/matterleast/actions/workflows/build.yaml) c
 | Ubuntu 24.04 | 6.4.2 |
 | Debian 13 | 6.8.2 |
 | Windows 2025 (MSVC) | 6.12.0 |
-| macOS 15 (Apple Silicon) | 6.12.0 |
+| macOS 15 (Apple Silicon) | 6.12.1 |
 | Headless models and runtime | Qt 5 / Qt 6 |
 | Android ARM64 and Quick frontend smoke tests | 6.12.0 |
 
@@ -110,7 +110,7 @@ The [Packages workflow](https://github.com/Ri0n/matterleast/actions/workflows/pa
 | RPM | Fedora 44 |
 | AppImage | Ubuntu 24.04 baseline, bundled Qt 6.11.2 |
 | NSIS installer and portable ZIP | Windows x64, Qt 6.12.0 |
-| DMG | macOS 14.4+, ARM64 and x86-64, Qt 6.12.0 |
+| DMG | macOS 14.4+, ARM64 and x86-64, Qt 6.12.1 |
 | Signed APK | Android ARM64, Qt 6.12.0 |
 
 Native DEB and RPM packages use the distribution's Qt. Debug-symbol and plugin SDK packages are available separately where provided by the packaging workflow.
