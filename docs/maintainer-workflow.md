@@ -127,6 +127,14 @@ DMG. Packages builds both architectures
 separately to avoid mixing native Homebrew libraries with a universal build.
 The macOS workflow can also be dispatched independently for a downloadable DMG.
 
+The macOS job uses the same pinned, SHA-256-verified upstream universal ccache
+binary as Psi's macOS profile. Do not install ccache via Homebrew: missing Intel
+bottles can trigger source builds of LLVM, Rust and OpenSSL on a hosted runner.
+Use existing Ninja/OpenSSL packages when available, disable Homebrew auto-update
+and install-upgrade, and use the architecture-specific Actions cache for ccache
+objects. Save compilation results before tests and deployment so failures in later
+steps do not force a complete rebuild.
+
 The desktop target installs a `MatterLeast.app` bundle; the bundled native
 plugin belongs under `Contents/PlugIns/matterleast`, separate from Qt's plugin
 categories. QtKeychain and QCA use the existing locked fallback configuration

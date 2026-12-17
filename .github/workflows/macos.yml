@@ -46,6 +46,9 @@ jobs:
     name: macOS ${{ inputs.architecture || 'x86_64' }} / Qt 6.12.0
     runs-on: ${{ (inputs.architecture || 'x86_64') == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 75
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 2G
     defaults:
       run:
         shell: bash
@@ -65,18 +68,48 @@ jobs:
           modules: 'qtwebsockets qtmultimedia'
           aqtsource: git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
           cache: true
+      - name: Install prebuilt ccache
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The Intel runner may lack Homebrew bottles. Installing ccache via
+          # brew can rebuild LLVM, Rust and OpenSSL before compiling MatterLeast.
+          version=4.14.4
+          archive="$RUNNER_TEMP/ccache-$version-darwin.tar.gz"
+          curl --fail --location --retry 3 --max-time 180 \
+            "https://github.com/ccache/ccache/releases/download/v$version/ccache-$version-darwin.tar.gz" \
+            -o "$archive"
+          printf '%s  %s\n' de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72 "$archive" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/ccache-dist" "$RUNNER_TEMP/ccache-bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/ccache-dist"
+          binary=$(find "$RUNNER_TEMP/ccache-dist" -type f -name ccache -print -quit)
+          test -n "$binary"
+          install -m 755 "$binary" "$RUNNER_TEMP/ccache-bin/ccache"
+          lipo "$RUNNER_TEMP/ccache-bin/ccache" -verify_arch "$(uname -m)"
+          "$RUNNER_TEMP/ccache-bin/ccache" --version
+          echo "$RUNNER_TEMP/ccache-bin" >> "$GITHUB_PATH"
       - name: Install native build dependencies
         env:
           ARCH: ${{ inputs.architecture || 'x86_64' }}
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_UPGRADE: '1'
         run: |
           set -euo pipefail
           test "$(uname -m)" = "$ARCH"
-          brew install openssl@3 ninja
-      - name: Cache compilation
-        uses: hendrikmuhs/ccache-action@v1.2.24
+          command -v cmake
+          command -v ninja >/dev/null || brew install ninja
+          brew list openssl@3 >/dev/null 2>&1 || brew install openssl@3
+          openssl_root="$(brew --prefix openssl@3)"
+          test -f "$openssl_root/lib/libcrypto.a"
+          echo "OPENSSL_ROOT_DIR=$openssl_root" >> "$GITHUB_ENV"
+      - name: Restore compilation cache
+        uses: actions/cache/restore@v5
+        id: ccache
         with:
-          key: macos-${{ inputs.architecture || 'x86_64' }}-qt6.12.0
-          max-size: 2G
+          path: .ccache
+          key: macos-${{ inputs.architecture || 'x86_64' }}-qt6.12.0-ccache4.14.4-${{ github.sha }}
+          restore-keys: |
+            macos-${{ inputs.architecture || 'x86_64' }}-qt6.12.0-ccache4.14.4-
       - name: Configure
         env:
           ARCH: ${{ inputs.architecture || 'x86_64' }}
@@ -89,11 +122,24 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DQT_6=ON -DBUILD_TESTING=ON -DBUILD_MULTIMEDIA=ON \
             -DMATTERLEAST_USE_KEYCHAIN=ON -DMATTERLEAST_BUNDLED_QCA=ON \
-            -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" \
+            -DOPENSSL_ROOT_DIR="$OPENSSL_ROOT_DIR" \
             -DOPENSSL_USE_STATIC_LIBS=TRUE \
             -DMATTERLEAST_ENABLE_UPDATE_CHECKS=OFF
       - name: Build
-        run: cmake --build build --parallel 3
+        id: build
+        run: |
+          ccache --zero-stats
+          cmake --build build --parallel 3
+      - name: Cache statistics
+        if: ${{ always() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
+        run: ccache --show-stats
+      # Keep compiled objects even if a subsequent test or DMG audit fails.
+      - name: Save compilation cache
+        uses: actions/cache/save@v5
+        if: ${{ always() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.ccache.outputs.cache-hit != 'true' }}
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
       - name: Unit and integration tests
         env:
           QT_QPA_PLATFORM: offscreen
