@@ -143,7 +143,13 @@ jobs:
       - name: Unit and integration tests
         env:
           QT_QPA_PLATFORM: offscreen
-        run: ctest --test-dir build --output-on-failure
+        run: |
+          # Always log the native TLS and checkpoint probes, without running any test twice.
+          status=0
+          diagnostics='^(bundled-ca-test|sidebar-hidden-membership-unread-test)$'
+          ctest --test-dir build -V -R "$diagnostics" || status=$?
+          ctest --test-dir build --output-on-failure -E "$diagnostics" || status=$?
+          exit "$status"
       - name: Stage, deploy and verify application
         env:
           ARCH: ${{ inputs.architecture || 'x86_64' }}
