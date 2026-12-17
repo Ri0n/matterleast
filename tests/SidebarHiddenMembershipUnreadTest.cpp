@@ -7,6 +7,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTimer>
+#include <QPointer>
 #include <QUrl>
 
 
@@ -74,6 +75,18 @@ public:
     QJsonArray batchIds;
     QByteArray batchResponse = R"({"last_viewed_at_times":{"channel":3000}})";
 
+    QPointer<QTcpSocket> checkpointSocket;
+    QByteArray checkpointResponse;
+
+    void releaseCheckpoint()
+    {
+        if (!checkpointSocket)
+            return;
+        checkpointSocket->write(checkpointResponse);
+        checkpointSocket->disconnectFromHost();
+        checkpointSocket.clear();
+    }
+
     ReadCheckpointHttpServer()
     {
         connect(this, &QTcpServer::newConnection, this, [this] {
@@ -115,7 +128,12 @@ public:
                         "Connection: close\r\nContent-Length: ")
                         + QByteArray::number(body.size())
                         + "\r\n\r\n" + body;
-                    QTimer::singleShot(checkpoint ? 120 : 0, socket,
+                    if (checkpoint) {
+                        checkpointSocket = socket;
+                        checkpointResponse = response;
+                        return;
+                    }
+                    QTimer::singleShot(0, socket,
                         [socket, response] {
                         socket->write(response);
                         socket->disconnectFromHost();
@@ -218,11 +236,15 @@ private slots:
             {"mention_count_root", 0}
         });
         QCOMPARE(rewinds.count(), 0);
+        QVERIFY(!checkpointFinished);
+        QCOMPARE(server.viewRequests, 1);
+        QVERIFY(server.checkpointSocket);
+        server.releaseCheckpoint();
 
         QTRY_VERIFY(checkpointFinished);
         QVERIFY(checkpointSucceeded);
         QTRY_COMPARE(server.viewRequests, 2);
-        QCOMPARE(sidebar.channelLastViewedTime(channel->id), uint64_t(2000));
+        QTRY_COMPARE(sidebar.channelLastViewedTime(channel->id), uint64_t(2000));
     }
 
     void bulkReadReconcilesOnlyAcknowledgedAccountAndPreservesNewerActivity()
