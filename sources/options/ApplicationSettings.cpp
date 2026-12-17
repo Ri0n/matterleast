@@ -150,6 +150,22 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
             {{"objectName", "bubbleColumns"}, {"preview", true},
              {"enabledKey", QString::fromLatin1(CHAT_THEME)}, {"enabledValue", QStringLiteral("bubble")},
              {"hideWhenDisabled", true}});
+        add(CHAT_BUBBLE_WALLPAPER_MODE, QT_TRANSLATE_NOOP("ApplicationSettings", "Chat background"), "choice",
+            QString::fromLatin1(CHAT_BUBBLE_WALLPAPER_MODE_DEFAULT),
+            {{"objectName", "bubbleWallpaperMode"}, {"preview", true},
+             {"enabledKey", QString::fromLatin1(CHAT_THEME)}, {"enabledValue", QStringLiteral("bubble")},
+             {"hideWhenDisabled", true}, {"choices", QVariantList{
+                QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Default pattern")}, {"value", QStringLiteral("pattern")}},
+                QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Solid color")}, {"value", QStringLiteral("solid")}},
+                QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Custom image")}, {"value", QStringLiteral("image")}}}}});
+        add(CHAT_BUBBLE_WALLPAPER_FILE, QT_TRANSLATE_NOOP("ApplicationSettings", "Background image"), "string",
+            QString(), {{"objectName", "bubbleWallpaperFile"}, {"preview", true},
+             {"browse", "file"}, {"readOnly", true},
+             {"placeholder", QCoreApplication::translate("ApplicationSettings", "Choose an image")},
+             {"fileFilter", QCoreApplication::translate("ApplicationSettings", "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)")},
+             {"description", QCoreApplication::translate("ApplicationSettings", "The image fills the chat area without stretching. If the file is unavailable or cannot be loaded, the default pattern is used.")},
+             {"enabledKey", QString::fromLatin1(CHAT_BUBBLE_WALLPAPER_MODE)}, {"enabledValue", QStringLiteral("image")},
+             {"hideWhenDisabled", true}});
     }
     QVariantMap bubbleAlignment{{"objectName", "bubbleAllowTrailing"}, {"preview", true}};
     if (features.desktop) {

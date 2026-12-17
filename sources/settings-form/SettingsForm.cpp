@@ -36,17 +36,29 @@ QVariantList Form::pages() const
 
 bool Form::enabled(const QString& key) const
 {
-    const auto descriptor = field(key);
-    const auto dependency = descriptor.value("enabledKey").toString();
-    if (descriptor.isEmpty())
-        return false;
-    if (dependency.isEmpty())
-        return true;
-    if (descriptor.contains("enabledValues"))
-        return descriptor.value("enabledValues").toList().contains(values_.value(dependency));
-    if (descriptor.contains("enabledValue"))
-        return values_.value(dependency) == descriptor.value("enabledValue");
-    return values_.value(dependency).toBool();
+    // A dependent field is unavailable when its parent is itself disabled.
+    // Walk the chain so hidden theme-specific children cannot be edited.
+    QSet<QString> seen;
+    QString current = key;
+    while (!current.isEmpty()) {
+        if (seen.contains(current))
+            return false;
+        seen.insert(current);
+        const auto descriptor = field(current);
+        if (descriptor.isEmpty())
+            return false;
+        const auto dependency = descriptor.value("enabledKey").toString();
+        if (dependency.isEmpty())
+            return true;
+        const auto value = values_.value(dependency);
+        const bool matches = descriptor.contains("enabledValues")
+            ? descriptor.value("enabledValues").toList().contains(value)
+            : descriptor.contains("enabledValue") ? value == descriptor.value("enabledValue") : value.toBool();
+        if (!matches)
+            return false;
+        current = dependency;
+    }
+    return false;
 }
 
 QVariantMap Form::field(const QString& key) const

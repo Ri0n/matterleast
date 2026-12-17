@@ -90,6 +90,7 @@ private:
     bool bubbleTheme_ = false;
     QColor chatBackground_;
     QPixmap chatWallpaper_;
+    bool customWallpaper_ = false;
     QPointer<QWidget> activeHoverPost_;
     bool hoverSessionHasPost_ = false;
     bool hoverIdleExpired_ = false;

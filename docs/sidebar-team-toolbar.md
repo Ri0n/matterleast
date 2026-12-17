@@ -13,6 +13,7 @@ Team names are always shown on clickable buttons. The active team has a
 rounded inset/pressed background. Delicate gray dotted separators sit between
 names, which are shortened only when exceptionally long (full name in tooltip).
 A scroll area with ‹/› controls handles more teams than fit the width.
+Its minimum viewport budget is independent of native scrollbar metrics.
 The right-hand symbolic plus opens a menu for direct/group conversations,
 public-channel browsing (including channel creation), and joining another
 team. Each action reuses the existing discovery dialog or controller.

@@ -186,6 +186,9 @@ QWidget* TeamSelectorLabel::createTeamToolbar(QWidget* parent, QWidget* leadingC
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    // The strip already has its own overflow arrows. Do not inherit the
+    // platform scroll area's generic scrollbar-based minimum width.
+    scroll->setMinimumWidth(36);
     scroll->setFixedHeight(30);
     scroll->viewport()->setAutoFillBackground(false);
     scroll->viewport()->installEventFilter(this);

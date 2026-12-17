@@ -754,6 +754,66 @@ private slots:
         QTRY_COMPARE(botWidget.findChildren<QWidget*>(cardName).size(), 1);
     }
 
+    void bubbleWallpaperChangesLiveAndFallsBack()
+    {
+        auto* options = MLOptions::instance();
+        const auto theme = QString::fromLatin1(CHAT_THEME);
+        const auto mode = QString::fromLatin1(CHAT_BUBBLE_WALLPAPER_MODE);
+        const auto path = QString::fromLatin1(CHAT_BUBBLE_WALLPAPER_FILE);
+        const auto savedTheme = options->value<QString>(theme, QString::fromLatin1(CHAT_THEME_DEFAULT));
+        const auto savedMode = options->value<QString>(mode, QString::fromLatin1(CHAT_BUBBLE_WALLPAPER_MODE_DEFAULT));
+        const auto savedPath = options->value<QString>(path);
+        const auto restore = qScopeGuard([&] {
+            options->setValue(theme, savedTheme);
+            options->setValue(mode, savedMode);
+            options->setValue(path, savedPath);
+        });
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        const auto file = folder.filePath(QStringLiteral("test-wallpaper.png"));
+        // A landscape image with distinct margins: center-cropping into a
+        // portrait viewport must show only the central color, not side stripes.
+        const QColor middle("#f13da4");
+        QImage wallpaper(300, 100, QImage::Format_RGB32);
+        wallpaper.fill(Qt::green);
+        for (int y = 0; y < wallpaper.height(); ++y)
+            for (int x = 100; x < 200; ++x)
+                wallpaper.setPixelColor(x, y, middle);
+        QVERIFY(wallpaper.save(file));
+        options->setValue(theme, QStringLiteral("bubble"));
+        options->setValue(mode, QStringLiteral("pattern"));
+        class WallpaperProbe : public PostListWidget {
+        protected:
+            QWidget* createItemWidget(int) override { return nullptr; }
+        } list;
+        list.resize(180, 320);
+        list.show();
+        QCoreApplication::processEvents();
+        const auto capture = [&] { return list.viewport()->grab().toImage(); };
+        const QImage pattern = capture();
+        QVERIFY(!pattern.isNull());
+        options->setValue(path, file);
+        options->setValue(mode, QStringLiteral("image"));
+        const auto custom = capture();
+        QCOMPARE(custom.pixelColor(custom.rect().center()), middle);
+        QCOMPARE(custom.pixelColor(custom.width() / 8, custom.height() / 2), middle);
+        options->setValue(mode, QStringLiteral("solid"));
+        const auto solid = capture();
+        QVERIFY(solid != pattern);
+        QVERIFY(solid != custom);
+        options->setValue(mode, QStringLiteral("pattern"));
+        QCOMPARE(capture(), pattern);
+        options->setValue(mode, QStringLiteral("image"));
+        QCOMPARE(capture(), custom);
+        options->setValue(path, folder.filePath(QStringLiteral("missing.png")));
+        QCOMPARE(capture(), pattern);
+        options->setValue(path, file);
+        options->setValue(theme, QStringLiteral("modern"));
+        QCOMPARE(capture(), solid);
+        options->setValue(theme, QStringLiteral("bubble"));
+        QCOMPARE(capture(), custom);
+    }
+
     void bubblePendingUsesSameReceiptSlot()
     {
         auto* option = MLOptions::instance()->optionObject<QString>(

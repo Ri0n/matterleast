@@ -2916,9 +2916,17 @@ private slots:
             const int initialWidth = sidebar->sizes().at(0);
             const int target = minimum + 5;
             const auto geometry = [&] {
-                return QStringLiteral("sidebar range %1..%2, initial %3, requested %4, actual %5")
+                QString details = QStringLiteral("sidebar range %1..%2, initial %3, requested %4, actual %5")
                     .arg(minimum).arg(maximum).arg(initialWidth).arg(target)
                     .arg(sidebar->sizes().at(0));
+                for (const auto* name : {"lefttop_frame", "sidebarTabs", "teamToolbar",
+                                         "teamButtonScrollArea", "serversSidebarPage", "unreadSidebarPage"}) {
+                    if (auto* child = sidebar->findChild<QWidget*>(QString::fromLatin1(name)))
+                        details += QStringLiteral("; %1 min=%2 hint=%3")
+                            .arg(QString::fromLatin1(name)).arg(child->minimumWidth())
+                            .arg(child->minimumSizeHint().width());
+                }
+                return details;
             };
             QVERIFY2(minimum <= 225 && target < maximum, qPrintable(geometry()));
             sidebar->setSizes({target, sidebar->sizes().at(0) + sidebar->sizes().at(1) - target});

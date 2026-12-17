@@ -466,6 +466,46 @@
         <translation> симв.</translation>
     </message>
     <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="153"/>
+        <source>Chat background</source>
+        <translation>Фон чата</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="158"/>
+        <source>Default pattern</source>
+        <translation>Стандартный узор</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="159"/>
+        <source>Solid color</source>
+        <translation>Однотонный фон</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="160"/>
+        <source>Custom image</source>
+        <translation>Своё изображение</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="161"/>
+        <source>Background image</source>
+        <translation>Фоновое изображение</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="164"/>
+        <source>Choose an image</source>
+        <translation>Выберите изображение</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="165"/>
+        <source>Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)</source>
+        <translation>Изображения (*.png *.jpg *.jpeg *.webp *.bmp *.gif)</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="166"/>
+        <source>The image fills the chat area without stretching. If the file is unavailable or cannot be loaded, the default pattern is used.</source>
+        <translation>Изображение заполняет область чата без искажения пропорций. Если файл недоступен или не удаётся загрузить изображение, используется стандартный узор.</translation>
+    </message>
+    <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="160"/>
         <source>Allow own messages on the opposite side</source>
         <translation>Свои сообщения могут быть с другой стороны</translation>

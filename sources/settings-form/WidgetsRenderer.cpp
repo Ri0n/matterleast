@@ -406,6 +406,9 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
             control = editors;
         } else if (type == QLatin1String("string")) {
             auto* edit = new QLineEdit(panel);
+            edit->setReadOnly(descriptor.value("readOnly").toBool());
+            edit->setPlaceholderText(descriptor.value("placeholder").toString());
+            focusTarget = edit;
             const auto sync = [&form, key, edit] {
                 const QSignalBlocker blocker(edit);
                 if (edit->text() != form.values().value(key).toString())

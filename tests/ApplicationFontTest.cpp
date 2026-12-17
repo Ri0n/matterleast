@@ -2,6 +2,9 @@
 #include <QLabel>
 #include <QGroupBox>
 #include <QComboBox>
+#include <QLineEdit>
+#include <QScopeGuard>
+#include <QTemporaryDir>
 #include <QToolButton>
 #include <QCheckBox>
 #include <QRadioButton>
@@ -103,6 +106,69 @@ private slots:
             QVERIFY(tabs->widget(2)->findChild<QWidget*>(QStringLiteral("appearanceMode")));
             QVERIFY(tabs->widget(2)->findChild<QComboBox*>(QStringLiteral("chatTheme")));
         }
+    }
+
+    void bubbleWallpaperSettingsPreviewAndDiscard()
+    {
+        auto* options = MLOptions::instance();
+        const auto theme = QString::fromLatin1(CHAT_THEME);
+        const auto mode = QString::fromLatin1(CHAT_BUBBLE_WALLPAPER_MODE);
+        const auto image = QString::fromLatin1(CHAT_BUBBLE_WALLPAPER_FILE);
+        const auto oldTheme = options->value<QString>(theme, QString::fromLatin1(CHAT_THEME_DEFAULT));
+        const auto oldMode = options->value<QString>(mode, QString::fromLatin1(CHAT_BUBBLE_WALLPAPER_MODE_DEFAULT));
+        const auto oldImage = options->value<QString>(image);
+        const auto restore = qScopeGuard([&] {
+            options->setValue(theme, oldTheme);
+            options->setValue(mode, oldMode);
+            options->setValue(image, oldImage);
+        });
+        options->setValue(theme, QStringLiteral("modern"));
+        options->setValue(mode, QStringLiteral("pattern"));
+        options->setValue(image, QString());
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("wallpaper.png"));
+        ApplicationSettingsFeatures features;
+        features.desktop = true;
+        std::unique_ptr<SettingsForm::Form> form(createApplicationSettings(nullptr, features));
+        std::unique_ptr<QWidget> editor(SettingsForm::renderWidgets(*form, QStringLiteral("appearance")));
+        auto* tabs = qobject_cast<QTabWidget*>(editor.get());
+        QVERIFY(tabs);
+        tabs->setCurrentIndex(2);
+        auto* modeCombo = tabs->widget(2)->findChild<QComboBox*>(QStringLiteral("bubbleWallpaperMode"));
+        auto* imageEdit = tabs->widget(2)->findChild<QLineEdit*>(QStringLiteral("bubbleWallpaperFile"));
+        QVERIFY(modeCombo && imageEdit);
+        QVERIFY(imageEdit->isReadOnly());
+        QVERIFY(!form->enabled(mode));
+        QVERIFY(!modeCombo->isVisibleTo(editor.get()));
+        QVERIFY(!imageEdit->isVisibleTo(editor.get()));
+        QVERIFY(form->setValue(theme, QStringLiteral("bubble")));
+        QVERIFY(modeCombo->isVisibleTo(editor.get()));
+        QVERIFY(!imageEdit->isVisibleTo(editor.get()));
+        modeCombo->setCurrentIndex(modeCombo->findData(QStringLiteral("image")));
+        QVERIFY(imageEdit->isVisibleTo(editor.get()));
+        QVERIFY(form->setValue(image, path));
+        QCOMPARE(imageEdit->text(), path);
+        QCOMPARE(options->value<QString>(image), path);
+        QCOMPARE(options->value<QString>(mode), QStringLiteral("image"));
+        QVERIFY(form->setValue(theme, QStringLiteral("modern")));
+        QVERIFY(!imageEdit->isVisibleTo(editor.get()));
+        QVERIFY(!form->setValue(image, QStringLiteral("/invalid")));
+        QVERIFY(form->setValue(theme, QStringLiteral("bubble")));
+        QVERIFY(imageEdit->isVisibleTo(editor.get()));
+        modeCombo->setCurrentIndex(modeCombo->findData(QStringLiteral("solid")));
+        QVERIFY(!imageEdit->isVisibleTo(editor.get()));
+        QCOMPARE(options->value<QString>(mode), QStringLiteral("solid"));
+        modeCombo->setCurrentIndex(modeCombo->findData(QStringLiteral("pattern")));
+        QCOMPARE(options->value<QString>(mode), QStringLiteral("pattern"));
+        QCOMPARE(options->value<QString>(image), path);
+        QVERIFY(form->discard());
+        QCOMPARE(options->value<QString>(theme), QStringLiteral("modern"));
+        QCOMPARE(options->value<QString>(mode), QStringLiteral("pattern"));
+        QVERIFY(options->value<QString>(image).isEmpty());
+        std::unique_ptr<SettingsForm::Form> mobile(createApplicationSettings(nullptr, {}));
+        QVERIFY(!mobile->values().contains(mode));
+        QVERIFY(!mobile->values().contains(image));
     }
 
     void customSchemesRefreshExistingComboBoxes()

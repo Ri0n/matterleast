@@ -37,8 +37,6 @@
 #include "ui/ChatWallpaper.h"
 #include "options/MLOptions.h"
 #include <QPainter>
-#include <QPixmapCache>
-#include <QSvgRenderer>
 #include "chat-area/ChatArea.h"
 #include "choose-emoji-dialog/ChooseEmojiDialog.h"
 #include "post/PostWidget.h"
@@ -68,6 +66,11 @@ PostListWidget::PostListWidget(QWidget* parent)
     viewport()->installEventFilter(this);
     auto* theme = MLOptions::instance()->optionObject<QString>(CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
     connect(theme, &MLOptionObject::changed, this, [this] { refreshChatWallpaper(); });
+    auto* wallpaperMode = MLOptions::instance()->optionObject<QString>(
+        CHAT_BUBBLE_WALLPAPER_MODE, QString::fromLatin1(CHAT_BUBBLE_WALLPAPER_MODE_DEFAULT));
+    auto* wallpaperFile = MLOptions::instance()->optionObject<QString>(CHAT_BUBBLE_WALLPAPER_FILE);
+    connect(wallpaperMode, &MLOptionObject::changed, this, [this] { refreshChatWallpaper(); });
+    connect(wallpaperFile, &MLOptionObject::changed, this, [this] { refreshChatWallpaper(); });
     for (const auto* key : {APPEARANCE_DESKTOP_MODE, APPEARANCE_SYSTEM_LIGHT_SCHEME,
                             APPEARANCE_SYSTEM_DARK_SCHEME}) {
         auto* scheme = MLOptions::instance()->optionObject<QString>(key, QStringLiteral("default"));
@@ -261,6 +264,7 @@ void PostListWidget::changeEvent(QEvent* event)
 void PostListWidget::refreshChatWallpaper()
 {
     chatWallpaper_ = {};
+    customWallpaper_ = false;
     // Do not disable LongList hover tracking: the action toolbar needs it.
     // Disable only the paint overlay, for every row of the Bubble theme.
     bubbleTheme_ = MLOptions::instance()->value<QString>(
@@ -270,9 +274,17 @@ void PostListWidget::refreshChatWallpaper()
     const auto colors = AppearancePalette::forScheme(scheme);
     chatBackground_ = manual ? colors.chat.background : QColor();
     if (bubbleTheme_) {
-        const QColor tint = manual ? colors.text : palette().color(QPalette::Text);
-        const int opacity = manual ? qRound(colors.chat.patternOpacity * 255) : 46;
-        chatWallpaper_ = chatWallpaperTile(tint, opacity);
+        const auto mode = MLOptions::instance()->value<QString>(
+            CHAT_BUBBLE_WALLPAPER_MODE, QString::fromLatin1(CHAT_BUBBLE_WALLPAPER_MODE_DEFAULT));
+        if (mode == QLatin1String("image")) {
+            chatWallpaper_ = customChatWallpaper(MLOptions::instance()->value<QString>(CHAT_BUBBLE_WALLPAPER_FILE));
+            customWallpaper_ = !chatWallpaper_.isNull();
+        }
+        if (mode != QLatin1String("solid") && !customWallpaper_) {
+            const QColor tint = manual ? colors.text : palette().color(QPalette::Text);
+            const int opacity = manual ? qRound(colors.chat.patternOpacity * 255) : 46;
+            chatWallpaper_ = chatWallpaperTile(tint, opacity);
+        }
     }
     viewport()->update();
 }
@@ -283,7 +295,9 @@ void PostListWidget::paintEvent(QPaintEvent* event)
         QPainter painter(viewport());
         if (chatBackground_.isValid())
             painter.fillRect(viewport()->rect(), chatBackground_);
-        if (!chatWallpaper_.isNull())
+        if (customWallpaper_)
+            paintCustomChatWallpaper(painter, viewport()->rect(), chatWallpaper_);
+        else if (!chatWallpaper_.isNull())
             painter.drawTiledPixmap(viewport()->rect(), chatWallpaper_);
     }
     LongListWidget::paintEvent(event);

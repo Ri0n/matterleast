@@ -10,9 +10,9 @@ Copy the MIT license notice from LICENSES/MIT.txt when redistributing this modul
   ordered by first occurrence; Quick keeps fields in descriptor order).
 - Types: boolean, integer (minimum, maximum, step, suffix, maximumKey; optional
   Widgets presentation: slider with a live value label),
-  choice (choices containing title/value), string (browse: file/directory),
+  choice (choices containing title/value), string (browse: file/directory; optional Widgets readOnly and placeholder),
   font (QFont serialized string), fontFamily (family string, optional monospaced).
-- enabledKey references a boolean field. A preview field invokes the host commit
+- enabledKey references a field (boolean by default, or enabledValue/enabledValues); chained dependencies must all be enabled. A preview field invokes the host commit
   callback as it changes. Other edits remain staged until apply(); discard()
   restores previewed values to the session snapshot and drops staged values.
   Call discard before closing or reloading an unaccepted session. In immediate

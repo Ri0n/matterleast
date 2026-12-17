@@ -65,6 +65,23 @@ A new scheme becomes available in the selector but does not automatically
 replace the active scheme. Quick can resolve and display stored custom
 schemes; the editor itself is desktop-only.
 
+## Desktop Bubble background
+
+The desktop Themes tab sets the background independently of the color scheme:
+standard tinted pattern (default), solid scheme color, or a locally selected
+raster image. The choice and path are global local appearance preferences,
+not account state; switching mode retains the last selected path. The settings
+preview and Cancel use the ordinary MLOptions transaction. Modern ignores
+these values; the scheme editor continues to preview the scheme's own pattern.
+
+A custom image is center-cropped to cover the viewport without distortion,
+never stretched or tiled. The source is not copied or uploaded. A missing,
+invalid or oversized file falls back to the standard pattern. Decoding occurs
+only on wallpaper refresh, not during painting; the shared Qt pixmap cache
+stores the bounded raster by file identity and modification metadata. The
+input limit is 64 MiB / 32 megapixels, and the loaded raster is at most 1536
+pixels per edge. Animated formats use a static frame. Android is unchanged.
+
 ## Verification
 
 Regression cases in MLOptionsTest and ApplicationFontTest cover complete
