@@ -135,6 +135,10 @@ explicit target-framework search path: its macOS-only fallback for CMake's
 framework -I arguments is not compiled into the Linux executable. The cross deployment
 walks Mach-O load commands, stages Qt frameworks and runtime plugins, thins
 binaries, rewrites rpaths and signs the relocated bundle with rcodesign.
+The pinned rcodesign verifier reports an empty CMS blob for an ad-hoc
+signature. Only its exact known report is accepted; a disposable signed
+binary copy is mutated and must fail with a code digest mismatch. The
+native Apple signature audit remains mandatory.
 Zapp creates the HFS+/UDIF image without a loop device or a privileged
 container. A separate Intel macOS job mounts the resulting DMG and uses Apple
 tools to verify the bundle. It does not run ARM code. Native ARM startup,

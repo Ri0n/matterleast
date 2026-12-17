@@ -6,7 +6,9 @@ import plistlib
 import re
 import shutil
 import stat
+import struct
 import subprocess
+import tempfile
 from pathlib import Path
 
 from macos_macho import verify
@@ -81,6 +83,50 @@ def thin(path, arch):
 def copy_binary(source, destination):
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source.resolve(strict=True), destination)
+
+
+def signature_report_valid(result):
+    if result.returncode == 0:
+        return True
+    # rcodesign 0.29.0 emits an empty CMS blob for ad-hoc signatures, then
+    # reports the absent CMS signature as a verification problem. Its CLI
+    # prints actual verification problems to stdout, and this warning and
+    # generic exit diagnostic to stderr. Accept only this exact combination.
+    return (result.returncode == 1 and result.stdout.strip() in (
+                "no cryptographic signature present",
+                "CMS error: missing further values (at position 0)") and
+            result.stderr.strip().splitlines() == [
+                "(the verify command is known to be buggy and gives misleading results; "
+                "we highly recommend using Apple's tooling until this message is removed)",
+                "Error: problems reported during verification"])
+
+
+def verify_signature(path):
+    result = subprocess.run(["rcodesign", "verify", str(path)], text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    print(result.stdout, result.stderr, sep="", end="", flush=True)
+    return signature_report_valid(result)
+
+
+def check_tamper_rejected(binary):
+    # Regression check on a disposable copy only: modifying a signed byte
+    # must produce a digest mismatch, not the accepted empty-CMS diagnostic.
+    with tempfile.TemporaryDirectory(prefix="matterleast-signature-test-") as tmp:
+        copy = Path(tmp) / binary.name
+        data = bytearray(binary.read_bytes())
+        if data[:4] != b"\xcf\xfa\xed\xfe":
+            raise RuntimeError("Expected a thin little-endian Mach-O64")
+        end_of_commands = 32 + struct.unpack_from("<I", data, 20)[0]
+        if end_of_commands >= len(data):
+            raise RuntimeError("Invalid Mach-O load command size")
+        data[end_of_commands] ^= 1
+        copy.write_bytes(data)
+        result = subprocess.run(["rcodesign", "verify", str(copy)], text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        print(result.stdout, result.stderr, sep="", end="", flush=True)
+        if signature_report_valid(result) or "code digest mismatch" not in result.stdout:
+            raise RuntimeError("Signed-byte mutation did not produce a code digest mismatch")
+        print("Tampered signature correctly rejected", flush=True)
 
 
 class Deployment:
@@ -261,21 +307,12 @@ class Deployment:
             if signed:
                 if ("LC_CODE_SIGNATURE", "") not in load:
                     raise RuntimeError(f"Missing code signature: {path}")
-                result = subprocess.run(["rcodesign", "verify", str(path)], text=True,
-                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                print(result.stdout, result.stderr, sep="", end="")
-                # Known rcodesign 0.29.0 ad-hoc empty CMS reporting quirk.
-                # Any additional diagnostic (such as a bad page digest) fails.
-                if result.returncode and not (
-                    result.returncode == 1 and result.stdout.strip() in (
-                        "no cryptographic signature present",
-                        "CMS error: missing further values (at position 0)") and
-                    not result.stderr.strip()
-                ):
+                if not verify_signature(path):
                     raise RuntimeError(f"Mach-O signature verification failed: {path}")
         if signed:
             if not (self.contents / "_CodeSignature" / "CodeResources").is_file():
                 raise RuntimeError("Missing app bundle resource seal")
+            check_tamper_rejected(exe)
 
 
 def main():
