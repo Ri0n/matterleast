@@ -25,7 +25,7 @@ Rows follow the same visual identity as the sidebar:
 
 Member counts are loaded in batches through `POST /channels/stats/member_count`. The ordinary team public-channel endpoint does not return a total count, so the directory may display a lower bound (for example `100+ channels`) until a short final page proves the end.
 
-The dialog also owns **Create channel…**. `CreateChannelDialog` collects display name, URL name, purpose and public/private type; `Backend::createChannel()` materializes the returned team channel and normal navigation opens it.
+The dialog also owns **Create channel…**. `CreateChannelDialog` collects display name, URL name, purpose and public/private type; `Backend::createChannel()` materializes the returned team channel and normal navigation opens it. Both frontends refresh the affected account/team's server-owned category snapshot on the confirmed membership signal; the category-change notification reconciles the sidebar. Do not add speculative category membership in the creation UI.
 
 ## Conversation picker
 

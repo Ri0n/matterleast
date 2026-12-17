@@ -50,6 +50,9 @@
 #include "mobile/MobileImageLayout.h"
 #include "graphics/AppearancePalette.h"
 #include <QTextDocument>
+#include <QTextBlock>
+#include <QTextFragment>
+#include <QFontInfo>
 #include <QTextCursor>
 #include <QTextCharFormat>
 #include "ui/EmojiRaster.h"
@@ -465,7 +468,13 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
     const auto emojiFormat = [&](const QString& source) {
         QTextDocument document;
         document.setHtml(source);
-        return document.find(fire).charFormat();
+        for (auto block = document.begin(); block.isValid(); block = block.next()) {
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                if (it.fragment().charFormat().isImageFormat())
+                    return it.fragment().charFormat().toImageFormat();
+            }
+        }
+        return QTextImageFormat{};
     };
     const auto jumbo = projectedEmoji(fire, pointFont);
     const auto jumboShortcode = projectedEmoji(QStringLiteral(":fire:"), pointFont);
@@ -474,15 +483,36 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
     QFont pixelFont = pointFont;
     pixelFont.setPixelSize(16);
     const auto pixelJumbo = projectedEmoji(fire, pixelFont);
-    if (emojiFormat(jumbo.value("html").toString()).fontPointSize() != 48
-        || emojiFormat(jumboShortcode.value("html").toString()).fontPointSize() != 48
-        || emojiFormat(mixed.value("html").toString()).fontPointSize() >= 48
-        || emojiFormat(code.value("html").toString()).fontPointSize() >= 48
-        || emojiFormat(markdown.render(fire, pointFont, QColor(Qt::white), QColor(Qt::cyan))).fontPointSize() >= 48
-        || emojiFormat(markdown.projectDraft(fire, {}, pointFont, QColor(Qt::white), QColor(Qt::cyan))
-            .value("html").toString()).fontPointSize() >= 48
-        || emojiFormat(pixelJumbo.value("html").toString()).font().pixelSize() != 64) {
-        qWarning("Emoji smoke: jumbo formatting, shortcode, font units or non-jumbo contexts");
+    const auto jumboImage = emojiFormat(jumbo.value("html").toString());
+    const auto inlineImage = emojiFormat(mixed.value("html").toString());
+    const auto compact = [&](const QString& source) {
+        const auto image = emojiFormat(source);
+        return image.name() == jumboImage.name() && image.height() > 0
+            && image.height() < jumboImage.height() && image.width() == image.height();
+    };
+    const QImage raster(QUrl(jumboImage.name()).toLocalFile());
+    if (jumboImage.height() != 4 * QFontInfo(pointFont).pixelSize()
+        || jumboImage.width() != jumboImage.height()
+        || emojiFormat(jumboShortcode.value("html").toString()).name() != jumboImage.name()
+        || emojiFormat(jumboShortcode.value("html").toString()).height() != jumboImage.height()
+        || raster.size() != QSize(128, 128)
+        || !compact(mixed.value("html").toString())
+        || !compact(code.value("html").toString())
+        || !compact(markdown.render(fire, pointFont, QColor(Qt::white), QColor(Qt::cyan)))
+        || !compact(markdown.projectDraft(fire, {}, pointFont, QColor(Qt::white), QColor(Qt::cyan))
+            .value("html").toString())
+        || emojiFormat(pixelJumbo.value("html").toString()).height() != 64
+        || inlineImage.height() > 2 * QFontInfo(pointFont).pixelSize()) {
+        qWarning("Emoji smoke: explicit jumbo/inline image dimensions, cached glyph or font units");
+        return 1;
+    }
+    const QString channelLabel = markdown.displayLabel(fire + QStringLiteral(" Channel & A"), pixelFont);
+    if (!channelLabel.contains(QStringLiteral("<img"))
+        || !channelLabel.contains(QStringLiteral("width=\"21\""))
+        || !channelLabel.contains(QStringLiteral("Channel &amp; A"))
+        || markdown.displayLabel(QStringLiteral("<b>Channel</b>"), pixelFont)
+            != QStringLiteral("&lt;b&gt;Channel&lt;/b&gt;")) {
+        qWarning("Emoji smoke: sidebar label dimensions or escaping");
         return 1;
     }
     // Same shortcode on two servers must resolve to their own image. The
@@ -1213,6 +1243,21 @@ ListModel {
                 }) || !html().contains(QStringLiteral("mattermost-user:///fixture.user"))
                     || item->property("message").toString() != mention) {
                     qWarning("Mention smoke: display name or canonical target was lost");
+                    app.exit(1);
+                    return;
+                }
+
+                const QString inlineUnicode = QStringLiteral("Example ") + fire;
+                item->setProperty("message", inlineUnicode);
+                if (!waitFor([&] { return html().contains(QStringLiteral("<img")); })) {
+                    qWarning("Unicode emoji smoke: no inline image in the live bubble");
+                    app.exit(1);
+                    return;
+                }
+                QTest::qWait(40); // allow the rich-text image load and polish
+                if (body->height() <= 0 || body->height() > 3 * QFontInfo(body->property("font").value<QFont>()).pixelSize()
+                    || item->property("message").toString() != inlineUnicode) {
+                    qWarning() << "Unicode emoji smoke: oversized inline message" << body->height();
                     app.exit(1);
                     return;
                 }
@@ -2320,8 +2365,9 @@ ListModel {
             if (!searchTeam) { app.exit(1); return; }
             const auto firstId = QStringLiteral("live-filter-first");
             const auto secondId = QStringLiteral("live-filter-second");
+            const auto firstLabel = fire + QStringLiteral(" First project");
             if (!storage.addChannel(*searchTeam, QJsonObject{{"id", firstId}, {"type", "O"},
-                    {"team_id", searchTeamId}, {"name", "first"}, {"display_name", "First project"}})
+                    {"team_id", searchTeamId}, {"name", "first"}, {"display_name", firstLabel}})
                 || !storage.addChannel(*searchTeam, QJsonObject{{"id", secondId}, {"type", "P"},
                     {"team_id", searchTeamId}, {"name", "second"}, {"display_name", "Second project"}})) {
                 app.exit(1);
@@ -2376,7 +2422,24 @@ ListModel {
                 app.exit(1);
                 return;
             }
-            if (!waitFor([&] { return containsRow(firstId) && !containsRow(secondId); })
+            const auto findEmojiChannel = [&](auto&& self, QQuickItem* visual) -> QQuickItem* {
+                if (!visual) return nullptr;
+                if (visual->objectName() == QStringLiteral("sidebarEntryLabel")
+                    && visual->property("plainName").toString() == firstLabel)
+                    return visual;
+                for (auto* child : visual->childItems())
+                    if (auto* found = self(self, child)) return found;
+                return nullptr;
+            };
+            if (!waitFor([&] {
+                auto* currentPage = loader->property("item").value<QObject*>();
+                auto* currentTree = currentPage
+                    ? currentPage->findChild<QQuickItem*>(QStringLiteral("mobileChannelTree")) : nullptr;
+                auto* label = findEmojiChannel(findEmojiChannel, currentTree);
+                return containsRow(firstId) && !containsRow(secondId) && label
+                    && label->isVisible() && label->width() > 0 && label->height() > 0
+                    && label->height() <= 32 && label->property("text").toString().contains(QStringLiteral("<img"));
+            })
                 || !filter->setProperty("text", QStringLiteral(" SECOND "))
                 || !waitFor([&] { return !containsRow(firstId) && containsRow(secondId); })
                 || !filter->setProperty("text", QStringLiteral("nonexistent-filter-xyz"))

@@ -2696,18 +2696,26 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
                                 Layout.alignment: Qt.AlignVCenter
-                                implicitHeight: Math.max(sidebarName.implicitHeight,
+                                // Do not allow a pathological fallback glyph to
+                                // displace the other contents of the fixed-height row.
+                                implicitHeight: Math.max(24,
                                     sidebarStatus.visible ? sidebarStatus.height : 0)
                                 Label {
                                     id: sidebarName
                                     objectName: "sidebarEntryLabel"
                                     anchors.verticalCenter: parent.verticalCenter
+                                    height: parent.height
+                                    clip: true
                                     width: Math.min(implicitWidth, Math.max(0, parent.width
                                         - (sidebarStatus.visible ? sidebarStatus.width + 4 : 0)))
                                     font.pixelSize: entry.kind === 2 ? 15 : 16
                                     verticalAlignment: Text.AlignVCenter
-                                    text: String(entry.display || "") + (entry.destination === 3 && Number(entry.draftCount) > 0
-                                        ? " (" + String(entry.draftCount) + ")" : "")
+                                    readonly property string plainName: String(entry.display || "")
+                                        + (entry.destination === 3 && Number(entry.draftCount) > 0
+                                            ? " (" + String(entry.draftCount) + ")" : "")
+                                    text: MobileMarkdown.displayLabel(plainName, font)
+                                    textFormat: Text.StyledText
+                                    Accessible.name: plainName
                                     elide: Text.ElideRight
                                     font.bold: entry.section || !!entry.unread || !!entry.mentioned
                                         || (entry.destination === 3 && Number(entry.draftCount) > 0)

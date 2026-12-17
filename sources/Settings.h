@@ -41,6 +41,9 @@ static constexpr int DOWNLOAD_IMAGE_MAX_HEIGHT_DEFAULT = 400;
 static constexpr const char* COMPOSER_SEND_WITH_CTRL_ENTER =
     "composer/sendWithCtrlEnter";
 static constexpr bool COMPOSER_SEND_WITH_CTRL_ENTER_DEFAULT = false;
+static constexpr const char* COMPOSER_MINIMUM_HEIGHT = "composer/minimumHeight";
+static constexpr int COMPOSER_MINIMUM_HEIGHT_DEFAULT = 0;
+static constexpr int COMPOSER_MAXIMUM_HEIGHT = 300;
 
 // Default to Mattermost's native permalink preview forwarding. The alternate
 // mode sends a standalone Markdown copy with source attribution in post props.

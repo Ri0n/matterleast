@@ -20,6 +20,7 @@ class MobileMarkdown final : public QObject
     QML_SINGLETON
 public:
     using QObject::QObject;
+    Q_INVOKABLE QString displayLabel(const QString& text, const QFont& font) const;
     Q_INVOKABLE QString render(const QString& message, const QFont& font,
                                const QColor& textColor, const QColor& linkColor,
                                const QVariantMap& groupMentionIds = {}, QObject* emojiRegistry = nullptr,

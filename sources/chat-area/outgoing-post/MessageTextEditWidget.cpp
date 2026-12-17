@@ -54,7 +54,6 @@
 namespace Mattermost {
 namespace {
 
-constexpr int ComposerMaximumHeight = 300;
 constexpr int ClassicSmileyNameProperty = QTextFormat::UserProperty + 271;
 using ComposerMarkdown::MarkdownLinkMatch;
 using ComposerMarkdown::markdownLinkAt;
@@ -217,6 +216,8 @@ MessageTextEditWidget::MessageTextEditWidget(QWidget* parent)
     connect(spellEnabled, &MLOptionObject::changed, this,
             [spellHighlighter](const QVariant&) { spellHighlighter->rehighlight(); });
 
+    connect(MLOptions::instance()->optionObject<int>(COMPOSER_MINIMUM_HEIGHT, COMPOSER_MINIMUM_HEIGHT_DEFAULT),
+            &MLOptionObject::changed, this, [this] { updateHeightToContents(); });
     connect(this, &QTextEdit::textChanged, this, [this] {
         updateHeightToContents();
         QTimer::singleShot(0, this, &MessageTextEditWidget::updateHeightToContents);
@@ -848,9 +849,12 @@ void MessageTextEditWidget::updateHeightToContents()
         document()->documentLayout()->documentSize().height())) + chromeHeight;
     const int explicitLineHeight = std::max(1, document()->blockCount()) * lineHeight
         + documentMargins + chromeHeight;
+    const int preferredMinimum = MLOptions::instance()->value<int>(COMPOSER_MINIMUM_HEIGHT,
+        COMPOSER_MINIMUM_HEIGHT_DEFAULT);
+    const int minimumHeight = std::max(oneLineHeight, std::clamp(preferredMinimum, 0, COMPOSER_MAXIMUM_HEIGHT));
     const int wantedHeight = std::clamp(
-        std::max({oneLineHeight, laidOutHeight, explicitLineHeight}),
-        oneLineHeight, ComposerMaximumHeight);
+        std::max(laidOutHeight, explicitLineHeight), minimumHeight,
+        std::max(minimumHeight, COMPOSER_MAXIMUM_HEIGHT));
 
     if (height() != wantedHeight) {
         setFixedHeight(wantedHeight);

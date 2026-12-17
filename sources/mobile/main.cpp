@@ -12,8 +12,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QImage>
-#include <QFontMetricsF>
-#include "ui/EmojiFont.h"
+#include "MobileUnicodeEmoji.h"
 #include <QThread>
 #include "backend/AccountManager.h"
 #include "backend/Backend.h"
@@ -223,19 +222,7 @@ public:
             return {};
         const int edge = qBound(24, requestedSize.isValid()
             ? qMax(requestedSize.width(), requestedSize.height()) : 72, 128);
-        QImage image(edge, edge, QImage::Format_ARGB32_Premultiplied);
-        image.fill(Qt::transparent);
-        QPainter painter(&image);
-        painter.setRenderHint(QPainter::TextAntialiasing);
-        auto font = Mattermost::EmojiFont::applySystemEmojiFamily(QGuiApplication::font());
-        font.setPixelSize(qMax(1, qRound(edge * 0.72)));
-        const auto advance = QFontMetricsF(font).horizontalAdvance(glyph);
-        if (advance > edge * 0.90)
-            font.setPixelSize(qMax(1, qRound(font.pixelSize() * edge * 0.90 / advance)));
-        painter.setFont(font);
-        painter.setPen(Qt::white);
-        painter.drawText(image.rect(), Qt::AlignCenter | Qt::TextSingleLine, glyph);
-        painter.end();
+        const auto image = Mattermost::MobileUnicodeEmoji::raster(glyph, edge);
         if (size)
             *size = image.size();
         return image;

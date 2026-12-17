@@ -89,6 +89,16 @@
         <translation>Если включено, Enter вставляет новую строку, а Ctrl+Enter отправляет сообщение. Shift+Enter всегда вставляет новую строку.</translation>
     </message>
     <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="177"/>
+        <source>Minimum input field height</source>
+        <translation>Минимальная высота поля ввода</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="179"/>
+        <source>0 uses the automatic single-line height. The input field still grows with its contents.</source>
+        <translation>0 — автоматическая высота одной строки. Поле ввода по-прежнему увеличивается по мере ввода текста.</translation>
+    </message>
+    <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="222"/>
         <source>Show media previews</source>
         <translation>Показывать предпросмотр медиа</translation>

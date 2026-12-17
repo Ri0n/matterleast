@@ -173,6 +173,10 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         add(COMPOSER_SEND_WITH_CTRL_ENTER, QT_TRANSLATE_NOOP("ApplicationSettings", "Send messages with Ctrl+Enter instead of Enter"), "boolean",
             COMPOSER_SEND_WITH_CTRL_ENTER_DEFAULT,
             {{"description", QCoreApplication::translate("ApplicationSettings", "When enabled, Enter inserts a new line and Ctrl+Enter sends the message. Shift+Enter always inserts a new line.")}});
+        section("composer", QT_TRANSLATE_NOOP("ApplicationSettings", "Composer"), "");
+        integer(COMPOSER_MINIMUM_HEIGHT, QT_TRANSLATE_NOOP("ApplicationSettings", "Minimum input field height"),
+            COMPOSER_MINIMUM_HEIGHT_DEFAULT, 0, COMPOSER_MAXIMUM_HEIGHT, QT_TRANSLATE_NOOP("ApplicationSettings", " px"),
+            {{"description", QCoreApplication::translate("ApplicationSettings", "0 uses the automatic single-line height. The input field still grows with its contents.")}});
     }
 
     section("composer", QT_TRANSLATE_NOOP("ApplicationSettings", "Composer"), QT_TRANSLATE_NOOP("ApplicationSettings", "Forwarding"));

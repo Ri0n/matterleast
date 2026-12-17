@@ -85,6 +85,16 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="177"/>
+        <source>Minimum input field height</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="179"/>
+        <source>0 uses the automatic single-line height. The input field still grows with its contents.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="222"/>
         <source>Show media previews</source>
         <translation type="unfinished"></translation>

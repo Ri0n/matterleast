@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Sergei Ilinykh
 // SPDX-License-Identifier: MIT
 #include "MobileMarkdown.h"
+#include "MobileUnicodeEmoji.h"
 
 #include <QDesktopServices>
 #include <QAbstractTextDocumentLayout>
@@ -15,6 +16,7 @@
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
 #include <QTextBlock>
+#include <QTextBoundaryFinder>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTextFragment>
@@ -35,6 +37,51 @@ namespace Mattermost {
 
 namespace {
 
+// Walk full grapheme clusters (including variation selectors, ZWJ sequences,
+// flags and skin tones) using the existing generated emoji catalog.
+template<typename Callback>
+void visitEmoji(const QString& text, Callback callback)
+{
+    QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, text);
+    finder.toStart();
+    int start = 0;
+    for (auto end = finder.toNextBoundary(); end >= 0; end = finder.toNextBoundary()) {
+        if (end > start && (end - start > 1 || text.at(start).unicode() >= 128)) {
+            const QString glyph = text.mid(start, end - start);
+            const QString url = MobileUnicodeEmoji::url(glyph);
+            if (!url.isEmpty()) callback(start, int(end), glyph, url);
+        }
+        start = int(end);
+    }
+}
+
+void rasterizeUnicode(QTextDocument& document, const QFont& font, bool jumbo)
+{
+    struct Replacement { int start; int end; QString glyph; QString url; };
+    QVector<Replacement> replacements;
+    for (auto block = document.begin(); block.isValid(); block = block.next()) {
+        visitEmoji(block.text(), [&](int start, int end, const QString& glyph, const QString& url) {
+            replacements.append({block.position() + start, block.position() + end, glyph, url});
+        });
+    }
+    for (auto it = replacements.crbegin(); it != replacements.crend(); ++it) {
+        QTextCursor cursor(&document);
+        cursor.setPosition(it->start);
+        cursor.setPosition(it->end, QTextCursor::KeepAnchor);
+        const auto format = cursor.charFormat();
+        const int size = MobileUnicodeEmoji::extent(format.font().resolve(font), jumbo);
+        QTextImageFormat image;
+        image.merge(format); // preserve anchors and surrounding formatting
+        image.setObjectType(QTextFormat::ImageObject);
+        image.setName(it->url);
+        image.setProperty(QTextFormat::ImageAltText, it->glyph);
+        image.setWidth(size);
+        image.setHeight(size);
+        image.setVerticalAlignment(QTextCharFormat::AlignMiddle);
+        cursor.insertImage(image);
+    }
+}
+
 QVariantMap projectImages(const QString& message, int mediaCount,
     const std::function<int(const QString&)>& resolve, const QFont& font,
     const QColor& textColor, const QColor& linkColor,
@@ -47,8 +94,6 @@ QVariantMap projectImages(const QString& message, int mediaCount,
     MessageFormatter::buildMarkdownDocument(document, message, registry, textColor);
     const auto mode = enlargeEmojiOnly && isEmojiOnlyMessage(message, registry)
         ? EmojiPresentation::Mode::Jumbo : EmojiPresentation::Mode::Inline;
-    if (mode == EmojiPresentation::Mode::Jumbo)
-        EmojiPresentation::applyUnicode(document, mode);
     if (groupMentionIds) {
         QPalette palette;
         palette.setColor(QPalette::Text, textColor);
@@ -146,6 +191,10 @@ QVariantMap projectImages(const QString& message, int mediaCount,
             cursor.insertText(it->label, QTextCharFormat());
     }
 
+    // Registry images have already been classified. These new local images
+    // are generated solely from parsed Unicode text, never arbitrary URLs.
+    rasterizeUnicode(document, font, mode == EmojiPresentation::Mode::Jumbo);
+
     QVector<QPair<int, int>> links;
     struct InlineImage { int position; int mediaIndex; QUrl external; QString label; };
     QVector<InlineImage> inlineImages;
@@ -231,6 +280,20 @@ QVariantMap projectImages(const QString& message, int mediaCount,
 }
 
 } // namespace
+
+QString MobileMarkdown::displayLabel(const QString& text, const QFont& font) const
+{
+    QString styled;
+    int previous = 0;
+    const int size = MobileUnicodeEmoji::extent(font);
+    visitEmoji(text, [&](int start, int end, const QString&, const QString& url) {
+        styled += text.mid(previous, start - previous).toHtmlEscaped();
+        styled += QStringLiteral("<img src=\"%1\" width=\"%2\" height=\"%2\" align=\"middle\">")
+            .arg(url.toHtmlEscaped()).arg(size);
+        previous = end;
+    });
+    return styled + text.mid(previous).toHtmlEscaped();
+}
 
 QString MobileMarkdown::render(const QString& message, const QFont& font,
                                const QColor& textColor, const QColor& linkColor,

@@ -221,7 +221,12 @@ MobileController::MobileController(AccountManager& manager)
     connect(&_sidebar, &SidebarChannelSources::channelMutedChanged, this,
         [this](const QString&, const QString&, bool) { scheduleQueueRefresh(); });
     connect(&_sidebar, &SidebarChannelSources::teamMembershipChanged, this,
-        [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
+        [this, catalogChanged](const QString& id, const QString& team) {
+            // The stored channel alone does not update the server-owned category
+            // membership. Refresh the same scoped snapshot as the desktop.
+            _sidebar.refreshTeam(id, team);
+            catalogChanged(id);
+        });
     connect(&_sidebar, &SidebarChannelSources::teamLeft, this,
         [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
     connect(&_sidebar, &SidebarChannelSources::directConversationsChanged, this, catalogChanged);

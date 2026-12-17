@@ -25,7 +25,7 @@ qt_add_qml_module(matterleast-mobile
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
     SOURCES
-        ../settings-form/FontCodec.h MobileMarkdown.h MobileMarkdown.cpp
+        ../settings-form/FontCodec.h MobileMarkdown.h MobileMarkdown.cpp MobileUnicodeEmoji.h
         MobileImageLayout.h MobileImageLayout.cpp MobileAppearance.h
         MobileAttachmentImage.h MobileAttachmentImage.cpp
         MobileAnimatedEmoji.h MobileAnimatedEmoji.cpp
