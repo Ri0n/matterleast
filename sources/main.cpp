@@ -607,7 +607,8 @@ public:
         quitSignalFd = fds[1];
         struct sigaction action {};
         action.sa_handler = requestQuitFromSignal;
-        ::sigemptyset(&action.sa_mask);
+        // Darwin exposes sigemptyset as a function-like macro.
+        sigemptyset(&action.sa_mask);
         // A repeated signal may terminate a stuck shutdown normally.
         action.sa_flags = SA_RESETHAND;
         intInstalled = ::sigaction(SIGINT, &action, &oldInt) == 0;
