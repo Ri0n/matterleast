@@ -21,6 +21,7 @@ jobs:
     uses: ./.github/workflows/macos.yml
     with:
       architecture: arm64
+      package: true
 
   headless-models:
     name: Headless models / Qt ${{ matrix.qt }}

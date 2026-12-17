@@ -1,6 +1,16 @@
 name: macOS desktop
 
 on:
+  # Ordinary CI covers ARM64. A packaging change must also prove the Intel
+  # DMG before it can break the next release/nightly.
+  pull_request:
+    paths:
+      - '.github/workflows/macos.yml'
+      - 'scripts/package-macos.sh'
+      - 'scripts/check-macos-bundle.py'
+      - 'resources/MatterLeast.Info.plist.in'
+      - 'resources/matterleast.icns'
+      - 'plugins/seasonal-snow/CMakeLists.txt'
   workflow_dispatch:
     inputs:
       version:
@@ -33,8 +43,8 @@ permissions:
 
 jobs:
   build:
-    name: macOS ${{ inputs.architecture }} / Qt 6.12.0
-    runs-on: ${{ inputs.architecture == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
+    name: macOS ${{ inputs.architecture || 'x86_64' }} / Qt 6.12.0
+    runs-on: ${{ (inputs.architecture || 'x86_64') == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 75
     defaults:
       run:
@@ -57,7 +67,7 @@ jobs:
           cache: true
       - name: Install native build dependencies
         env:
-          ARCH: ${{ inputs.architecture }}
+          ARCH: ${{ inputs.architecture || 'x86_64' }}
         run: |
           set -euo pipefail
           test "$(uname -m)" = "$ARCH"
@@ -65,11 +75,11 @@ jobs:
       - name: Cache compilation
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
-          key: macos-${{ inputs.architecture }}-qt6.12.0
+          key: macos-${{ inputs.architecture || 'x86_64' }}-qt6.12.0
           max-size: 2G
       - name: Configure
         env:
-          ARCH: ${{ inputs.architecture }}
+          ARCH: ${{ inputs.architecture || 'x86_64' }}
         run: |
           set -euo pipefail
           cmake -S . -B build -G Ninja \
@@ -90,17 +100,17 @@ jobs:
         run: ctest --test-dir build --output-on-failure
       - name: Stage, deploy and verify application
         env:
-          ARCH: ${{ inputs.architecture }}
+          ARCH: ${{ inputs.architecture || 'x86_64' }}
           VERSION: ${{ steps.version.outputs.version }}
         run: bash scripts/package-macos.sh build "$ARCH" "$VERSION"
       - name: Verify deployed app launch
         env:
-          ARCH: ${{ inputs.architecture }}
+          ARCH: ${{ inputs.architecture || 'x86_64' }}
         run: python3 scripts/check-macos-bundle.py "macos-stage/MatterLeast.app" "$ARCH"
       - name: Create and verify disk image
-        if: inputs.package
+        if: inputs.package || (github.event_name == 'pull_request' && !inputs.architecture)
         env:
-          ARCH: ${{ inputs.architecture }}
+          ARCH: ${{ inputs.architecture || 'x86_64' }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
@@ -115,9 +125,9 @@ jobs:
           test "$(readlink "$mount_dir/Applications")" = /Applications
           codesign --verify --deep --strict --verbose=2 "$mount_dir/MatterLeast.app"
       - name: Upload disk image
-        if: inputs.package
+        if: inputs.package || (github.event_name == 'pull_request' && !inputs.architecture)
         uses: actions/upload-artifact@v7
         with:
-          name: matterleast-macos-${{ inputs.architecture }}
+          name: matterleast-macos-${{ inputs.architecture || 'x86_64' }}
           path: package/*.dmg
           if-no-files-found: error

@@ -121,7 +121,9 @@ the existing request-count limits remain unchanged.
 
 The reusable macOS workflow uses native Apple Silicon and Intel macOS 15
 runners with the same pinned Qt 6.12.0 as Windows, targeting macOS 14.4.
-Commit CI exercises Apple Silicon. Packages builds both architectures
+Commit CI exercises Apple Silicon and uploads a DMG for testing. Pull requests
+that change the macOS-specific packaging files additionally exercise an Intel
+DMG. Packages builds both architectures
 separately to avoid mixing native Homebrew libraries with a universal build.
 The macOS workflow can also be dispatched independently for a downloadable DMG.
 
