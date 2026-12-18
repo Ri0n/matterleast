@@ -131,7 +131,7 @@ private slots:
         QCOMPARE(settings.favorites, D::PopupAndSound);
         QCOMPARE(settings.allChannels, D::Off);
         QCOMPARE(settings.followed, D::PopupOnly);
-        QCOMPARE(settings.pinned, D::PopupAndSound);
+        QCOMPARE(settings.threadTabs, D::PopupAndSound);
         QCOMPARE(threadReplyDelivery(true, false, false, settings), D::PopupAndSound);
         QCOMPARE(threadReplyDelivery(false, false, true, settings), D::PopupOnly);
         QCOMPARE(threadReplyDelivery(false, true, false, settings), D::PopupAndSound);
@@ -149,7 +149,7 @@ private slots:
         QCOMPARE(rootPostDelivery(false, false, true, settings), D::PopupAndSound);
 
         values.insert(NOTIFY_DELIVERY_FOLLOWED, int(D::PopupOnly));
-        values.insert(NOTIFY_DELIVERY_PINNED, int(D::PopupAndSound));
+        values.insert(NOTIFY_DELIVERY_THREAD_TABS, int(D::PopupAndSound));
         values.insert(NOTIFY_DELIVERY_THREAD_MENTIONS, int(D::PopupOnly));
         values.insert(NOTIFY_DELIVERY_ALL, int(D::PopupAndSound));
         values.insert(NOTIFY_DELIVERY_FAVORITES, int(D::PopupOnly));
@@ -167,7 +167,7 @@ private slots:
         QCOMPARE(resolveSound(SoundEvent::Message, read,
             threadReplyDelivery(false, false, true, settings) == D::PopupAndSound).kind, SoundChoice::Silent);
 
-        values.insert(NOTIFY_DELIVERY_PINNED, int(D::Off));
+        values.insert(NOTIFY_DELIVERY_THREAD_TABS, int(D::Off));
         values.insert(NOTIFY_DELIVERY_THREAD_MENTIONS, int(D::Off));
         settings = messageNotificationDelivery(read);
         QCOMPARE(threadReplyDelivery(false, true, true, settings), D::PopupOnly);
@@ -179,7 +179,7 @@ private slots:
         QCOMPARE(messageNotificationDelivery(read).favorites, D::PopupAndSound);
         // The desktop keys never change the legacy policy used by Android.
         QCOMPARE(legacyNotificationDelivery(read).favorites, D::PopupAndSound);
-        QCOMPARE(legacyNotificationDelivery(read).pinned, D::Off);
+        QCOMPARE(legacyNotificationDelivery(read).threadTabs, D::Off);
         QCOMPARE(legacyNotificationDelivery(read).threadMentions, D::PopupAndSound);
     }
 
