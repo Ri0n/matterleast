@@ -271,7 +271,7 @@ ViewNavigationSession* AccountManager::viewSession(const QString& viewId) const
     return _viewSessions.value(viewId, nullptr);
 }
 
-bool AccountManager::hasPinnedThread(const QString& accountId, const QString& channelId,
+bool AccountManager::hasOpenThreadTab(const QString& accountId, const QString& channelId,
                                      const QString& rootId) const
 {
     if (accountId.isEmpty() || channelId.isEmpty() || rootId.isEmpty()) return false;
@@ -289,7 +289,7 @@ bool AccountManager::hasPinnedThread(const QString& accountId, const QString& ch
         if (!session) continue;
         const auto& tabs = session->tabs();
         const auto* tab = tabs.at(tabs.findDestination(channelId, rootId, accountId));
-        if (tab && tab->pinned) return true;
+        if (tab) return true;
     }
     return false;
 }
