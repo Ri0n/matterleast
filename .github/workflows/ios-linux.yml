@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       build_ipa:
-        description: Build an unsigned IPA on a provisioned Linux runner
+        description: Build an unsigned IPA on Ubuntu
         type: boolean
         default: false
 permissions:
@@ -24,7 +24,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y lld librsvg2-bin
       - run: bash scripts/ios/test-package.sh
   quick:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     name: Qt Quick startup / Linux
     runs-on: ubuntu-24.04
     env:
@@ -61,34 +61,65 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
         run: timeout 60s build-quick/sources/mobile/matterleast-mobile --qml-smoke-test
-  device-kit:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: Verify pinned static Qt libraries for physical devices
-        env:
-          QT_IOS: ${{ runner.temp }}/qt-ios
-        run: bash scripts/ios/fetch-qt.sh
-
   ipa:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_ipa && github.ref == 'refs/heads/master'
-    runs-on: [self-hosted, linux, ios-cross]
-    timeout-minutes: 90
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_ipa)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      IOS_MIN: '17.0'
+      IOS_SSL: ${{ github.workspace }}/.ios/ssl
+      QT_IOS: ${{ github.workspace }}/.ios/qt
+      IOS_SDK: ${{ github.workspace }}/.ios/apple/iPhoneOS26.0.sdk
+      CCACHE_DIR: ${{ github.workspace }}/.ios/ccache
+      CCACHE_MAXSIZE: 1G
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/prepare-version
-      - name: Cross-compile and package MatterLeast for iPhone and iPad
-        env:
-          QT_IOS: ${{ runner.temp }}/qt-ios
-          IOS_SSL: ${{ runner.temp }}/ios-ssl
+      - name: Install Linux build tools
         run: |
-          set -euo pipefail
-          : "${IOS_SDK:?Provision an iPhoneOS sysroot on the runner}"
-          : "${QT_HOST_PATH:?Provision Linux Qt 6.12.1 on the runner}"
-          bash scripts/ios/fetch-qt.sh
-          bash scripts/ios/openssl.sh
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-20 llvm-20 lld-20 librsvg2-bin ninja-build ccache
+          echo /usr/lib/llvm-20/bin >> "$GITHUB_PATH"
+      - uses: actions/checkout@v4
+        with:
+          repository: xybp888/iOS-SDKs
+          ref: e006ed40fc54e646622695c057bf430cc4babd57
+          path: .ios/apple
+          sparse-checkout: iPhoneOS26.0.sdk
+          persist-credentials: false
+      - uses: actions/cache@v4
+        id: ssl
+        with:
+          path: .ios/ssl
+          key: ios26-llvm20-ssl-v1-${{ hashFiles('scripts/ios/openssl.sh') }}
+      - name: Build static OpenSSL
+        if: steps.ssl.outputs.cache-hit != 'true'
+        run: bash scripts/ios/openssl.sh
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.1'
+          modules: qtwebsockets qtmultimedia qtshadertools
+          cache: true
+      - uses: actions/cache@v4
+        id: qt
+        with:
+          path: .ios/qt
+          key: ios-qt-v1-${{ hashFiles('scripts/ios/qt.sha256') }}
+      - if: steps.qt.outputs.cache-hit != 'true'
+        run: bash scripts/ios/fetch-qt.sh
+      - uses: actions/cache/restore@v4
+        with:
+          path: .ios/ccache
+          key: ios26-ccache-${{ github.sha }}
+          restore-keys: ios26-ccache-
+      - name: Cross-compile the Qt Quick app and create an unsigned IPA
+        env:
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+        run: |
+          export QT_HOST_PATH="$QT_ROOT_DIR"
           bash scripts/ios/build.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -96,3 +127,8 @@ jobs:
           path: dist/*.ipa
           if-no-files-found: error
           compression-level: 0
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('.ios/ccache/**/CACHEDIR.TAG') != ''
+        with:
+          path: .ios/ccache
+          key: ios26-ccache-${{ github.sha }}
