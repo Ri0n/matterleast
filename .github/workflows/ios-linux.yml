@@ -2,7 +2,18 @@ name: iOS on Linux
 on:
   push:
     branches: [feat/ios-linux]
+  pull_request:
+    paths:
+      - '.github/workflows/ios-linux.yml'
+      - 'scripts/ios/**'
+      - 'sources/mobile/ios/**'
+      - 'sources/mobile/CMakeLists.txt'
   workflow_dispatch:
+    inputs:
+      build_ipa:
+        description: Build an unsigned IPA on a provisioned Linux runner
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -12,35 +23,41 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y lld librsvg2-bin
       - run: bash scripts/ios/test-package.sh
-  qt:
+  quick:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    name: Qt Quick startup / Linux
     runs-on: ubuntu-24.04
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache-quick
+      CCACHE_MAXSIZE: 1G
+      CCACHE_COMPILERCHECK: content
+      CCACHE_BASEDIR: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@v4
-      - name: Read iOS repository metadata
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.1'
+          modules: qtwebsockets qtmultimedia
+          cache: true
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: quick-ccache-v1-${{ runner.os }}-${{ runner.arch }}-qt6.12.1-${{ hashFiles('dependencies.lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            quick-ccache-v1-${{ runner.os }}-${{ runner.arch }}-qt6.12.1-${{ hashFiles('dependencies.lock.json') }}-
+      - name: Build the actual Quick frontend for host smoke testing
         run: |
-          base=https://download.qt.io/online/qtsdkrepository/mac_x64/ios
-          base="$base/qt6_6121/qt6_6121_device"
-          curl -fsSL --retry 3 "$base/Updates.xml" > /tmp/updates
-          python3 - <<'PY' > /tmp/urls
-          import xml.etree.ElementTree as ET
-          for p in ET.parse('/tmp/updates').iter('PackageUpdate'):
-              name = p.findtext('Name')
-              if 'debug_information' not in name and 'Device.7z' in (p.findtext('DownloadableArchives') or ''):
-                  for a in p.findtext('DownloadableArchives').split(','):
-                      print(name + '/' + p.findtext('Version') + a.strip())
-          PY
-          cat /tmp/urls
-          while read -r path; do
-            case "${path##*/}" in *qtbase-*|*qtsvg-*|*qtdeclarative-*|*qtmultimedia-*|*qtwebsockets-*|*qtshadertools-*) ;; *) continue;; esac
-            echo "$path"
-            curl -fLsS --retry 2 "$base/$path" -o qt.7z
-            sha256sum qt.7z
-            7z x -y -oqt qt.7z >/dev/null
-          done < /tmp/urls
-          test -n "$(find qt -name Qt6Config.cmake)"
-          cd "$(dirname "$(find qt -name Qt6Config.cmake | head -1)")/../../.."
-          pwd
-          file lib/QtCore.framework/QtCore plugins/platforms/libqios.a
-          ls lib/cmake/Qt6{Gui,Network,Sql,Core}/*PluginConfig.cmake
-          grep 'IMPORTED_LOCATION\|add_library(Qt6::Qt\|add_library(Qt6::Core ' lib/cmake/Qt6Core/Qt6CoreTargets*.cmake | head
-          grep -rEn 'xcrun|xcodebuild' lib/cmake/Qt6*/*.cmake | head -40
+          sudo apt-get install -y --no-install-recommends extra-cmake-modules ninja-build libssl-dev ccache
+          ccache --zero-stats
+          cmake -S . -B build-quick -G Ninja \
+            -DMATTERLEAST_VERSION=0.0.0 -DMATTERLEAST_BUILD_QUICK_FRONTEND=ON \
+            -DBUILD_MULTIMEDIA=ON -DMATTERLEAST_ENABLE_AI=ON \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DMATTERLEAST_BUNDLED_QCA=ON -DMATTERLEAST_USE_KEYCHAIN=OFF -DBUILD_TESTING=OFF -DMATTERLEAST_QUICK_SMOKE_TEST=ON
+          grep -qx '#define BUILD_MULTIMEDIA 0' build-quick/generated/build-config.h
+          cmake --build build-quick --target matterleast-mobile --parallel 4
+      - name: Run the shared mobile UI on Linux
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: timeout 60s build-quick/sources/mobile/matterleast-mobile --qml-smoke-test

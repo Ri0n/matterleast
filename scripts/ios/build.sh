@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Run from the repository root in an isolated Linux workspace.
+set -euo pipefail
+: "${IOS_SDK:?Set IOS_SDK to an absolute iPhoneOS SDK path}"
+: "${QT_HOST_PATH:?Set QT_HOST_PATH to the matching Linux Qt prefix}"
+: "${QT_IOS:?Set QT_IOS to the iPhoneOS Qt prefix}"
+: "${IOS_SSL:?Set IOS_SSL to the static arm64 iOS OpenSSL installation}"
+export IOS_MIN=${IOS_MIN:-17.0}
+for root in "$IOS_SDK" "$QT_HOST_PATH" "$QT_IOS" "$IOS_SSL"; do
+    [[ "$root" == /* && -d "$root" ]] || { echo "Missing absolute prefix: $root" >&2; exit 1; }
+done
+test -f "$IOS_SDK/System/Library/Frameworks/UIKit.framework/UIKit.tbd"
+test -f "$IOS_SDK/usr/lib/libSystem.tbd"
+test -f "$IOS_SSL/include/openssl/ssl.h"
+for lib in crypto ssl; do
+    llvm-lipo "$IOS_SSL/lib/lib$lib.a" -verify_arch arm64
+done
+"$QT_HOST_PATH/libexec/moc" -v
+cmake -S . -B build-ios -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE="$PWD/scripts/ios/toolchain.cmake" \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_IOS" \
+    -DQt6_DIR="$QT_IOS/lib/cmake/Qt6" -DQT_HOST_PATH="$QT_HOST_PATH" \
+    -DOPENSSL_ROOT_DIR="$IOS_SSL" -DOPENSSL_USE_STATIC_LIBS=ON \
+    -DOPENSSL_INCLUDE_DIR="$IOS_SSL/include" \
+    -DOPENSSL_CRYPTO_LIBRARY="$IOS_SSL/lib/libcrypto.a" \
+    -DOPENSSL_SSL_LIBRARY="$IOS_SSL/lib/libssl.a" \
+    -DMATTERLEAST_USE_KEYCHAIN=ON -DMATTERLEAST_ENABLE_NATIVE_PLUGINS=OFF \
+    -DWARNINGS_AS_ERRORS=OFF
+cmake --build build-ios --target matterleast-mobile --parallel "${JOBS:-4}"
+app=build-ios/sources/mobile/MatterLeast.app
+version=$(cat build-ios/matterleast-version.txt)
+python3 scripts/ios/package.py "$app" "dist/matterleast-$version-ios-arm64-unsigned.ipa"
