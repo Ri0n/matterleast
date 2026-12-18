@@ -4,8 +4,8 @@
 
 namespace Mattermost {
 
-// Preview and local events share one optional player; native message audio
-// stays with notification delivery. An incoming ringtone takes precedence.
+// Preview and themed notification sounds share one optional player.
+// System sound themes use native notification delivery. An incoming ringtone takes precedence.
 bool soundPreviewAvailable();
 QString previewSound(const SoundChoice& choice);
 void stopSoundPreview();
