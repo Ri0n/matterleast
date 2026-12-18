@@ -19,6 +19,7 @@
 #include <QSystemTrayIcon>
 #include <QSplitter>
 #include <QScreen>
+#include <QStyle>
 #include <QTabWidget>
 #include <QScrollBar>
 #include <QScrollArea>
@@ -79,6 +80,7 @@
 #include "navigation/AppNavigationService.h"
 #include "navigation/ChannelPageHost.h"
 #include "navigation/NavigationUiController.h"
+#include "navigation/ThreadPaneLayout.h"
 #include "ui/IconUtils.h"
 #include "ui/AccountTrayBadgeMonitor.h"
 #include "options/MLOptions.h"
@@ -1423,13 +1425,19 @@ private slots:
     void replacingDockDisposesOldThreadView_data()
     {
         QTest::addColumn<bool>("resizeWindow");
-        QTest::newRow("automatic-resize") << true;
-        QTest::newRow("fixed-window") << false;
+        QTest::addColumn<int>("bubbleColumns");
+        QTest::addColumn<bool>("nearRightEdge");
+        QTest::newRow("automatic-resize") << true << 60 << false;
+        QTest::newRow("automatic-capped-bubble") << true << 20 << false;
+        QTest::newRow("automatic-right-edge") << true << 60 << true;
+        QTest::newRow("fixed-window") << false << 60 << false;
     }
 
     void replacingDockDisposesOldThreadView()
     {
         QFETCH(bool, resizeWindow);
+        QFETCH(int, bubbleColumns);
+        QFETCH(bool, nearRightEdge);
         auto* resizeOption = MLOptions::instance()->optionObject<bool>(
             THREAD_SIDEBAR_RESIZE_WINDOW, THREAD_SIDEBAR_RESIZE_WINDOW_DEFAULT);
         const auto savedResize = resizeOption->value();
@@ -1439,7 +1447,7 @@ private slots:
             CHAT_BUBBLE_COLUMNS, CHAT_BUBBLE_COLUMNS_DEFAULT);
         const auto savedColumns = columns->value();
         const auto restoreColumns = qScopeGuard([&] { columns->setValue(savedColumns); });
-        columns->setValue(60);
+        columns->setValue(bubbleColumns);
         Server server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         // Explicitly establish a blank persisted session for this isolated
@@ -1467,6 +1475,16 @@ private slots:
         window.showNormal();
         window.resize(760, 600);
         QCoreApplication::processEvents();
+        const bool positionKnown = !QApplication::platformName().startsWith(QLatin1String("wayland"));
+        const QRect originalScreen = window.screen() ? window.screen()->availableGeometry() : QRect();
+        if (nearRightEdge && positionKnown && originalScreen.isValid()
+            && window.frameGeometry().width() <= originalScreen.width()) {
+            window.move(originalScreen.right() - window.frameGeometry().width() + 1,
+                        window.pos().y());
+            QCoreApplication::processEvents();
+        }
+        const QRect frameBefore = window.frameGeometry();
+        const int frameLimit = availableThreadFrameWidth(frameBefore.left(), originalScreen, positionKnown);
         const int before = window.width();
         const QRect geometryBefore = window.geometry();
         const int sidebarBefore = sidebar->sizes().value(0);
@@ -1475,23 +1493,36 @@ private slots:
         QPointer<ChatArea> old = new ChatArea(&account, *channel, rootId(401), nullptr);
         controller.presentThread(old);
         QVERIFY(old);
-        QVERIFY(window.width() >= before);
+        if (frameLimit >= frameBefore.width())
+            QVERIFY(window.width() >= before);
         if (!resizeWindow)
             QCOMPARE(window.geometry(), geometryBefore);
         QVERIFY(splitter->sizes().value(0) > 0 && splitter->sizes().value(1) > 0);
-        // A normal window grows at most to the current screen. The fixture
-        // may start wider than an unusually small offscreen test display.
-        if (window.screen()) {
-            const int screenWidth = window.screen()->availableGeometry().width();
-            QVERIFY(window.frameGeometry().width() <= qMax(screenWidth,
-                before + qMax(0, window.frameGeometry().width() - window.width())));
+        // The original screen/frame-position limit is respected unless a
+        // real top-level widget minimum makes fitting impossible.
+        if (resizeWindow && frameLimit > 0) {
+            const int frameExtra = qMax(0, window.frameGeometry().width() - window.width());
+            const int minimum = qMax(window.minimumWidth(), window.minimumSizeHint().width());
+            QVERIFY(window.frameGeometry().width() <= qMax(frameLimit, minimum + frameExtra));
+            if (positionKnown && frameBefore.right() <= originalScreen.right()
+                && minimum + frameExtra <= frameLimit) {
+                QCOMPARE(window.frameGeometry().left(), frameBefore.left());
+                QVERIFY(window.frameGeometry().right() <= originalScreen.right());
+            }
         }
         QCOMPARE(sidebar->sizes().value(0), sidebarBefore);
         const int total = splitter->sizes().value(0) + splitter->sizes().value(1);
         if (resizeWindow) {
-            // Normal growth preserves the channel; on a small display the
-            // thread minimum takes precedence over impossible geometry.
-            QVERIFY(qAbs(splitter->sizes().value(0) - qMin(channelBefore, total - 280)) <= 1);
+            QFont font;
+            if (!font.fromString(MLOptions::instance()->value<QString>(
+                    CHAT_FONT, QApplication::font().toString())))
+                font = QApplication::font();
+            const int comfortable = qMax(280, PostWidget::comfortableTimelineWidth(
+                font, splitter, bubbleColumns) + 4
+                + window.style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, &window));
+            const auto expected = preservedChannelPaneSizes(total, channelBefore, 280, comfortable);
+            QVERIFY(qAbs(splitter->sizes().value(0) - expected.value(0)) <= 1);
+            QVERIFY(splitter->sizes().value(1) <= qMax(280, qMin(channelBefore, comfortable)) + 1);
         }
         const int manualRight = qMin(total - 1, qMax(280, total / 2 + 40));
         splitter->setSizes({total - manualRight, manualRight});
