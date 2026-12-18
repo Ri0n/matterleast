@@ -676,7 +676,7 @@ jobs:
             qt6-qtsvg-devel \
             qt6-qtsvg \
             libXScrnSaver-devel wayland-devel \
-            qt6-qtwebsockets-devel \
+            qt6-qtwebsockets-devel qt6-qtmultimedia-devel \
             qca-qt6-devel \
             qca-qt6-ossl \
             qtkeychain-qt6-devel \
@@ -706,7 +706,7 @@ jobs:
             -DQT_6=ON \
             -DMATTERLEAST_USE_KEYCHAIN=ON \
             -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON \
-            -DBUILD_TESTING=ON \
+            -DBUILD_TESTING=ON -DBUILD_MULTIMEDIA=ON \
             -DWARNINGS_AS_ERRORS=ON \
 
           version=$(tr -d '[:space:]' < build/matterleast-version.txt)
@@ -762,7 +762,14 @@ jobs:
             exit 1
           fi
 
+          if ! grep -Eq '^libQt6Multimedia\.so\.6\(' <<< "$requires"; then
+            echo "::error::RPM dependency on Qt Multimedia is missing"
+            printf '%s\n' "$requires"
+            exit 1
+          fi
+
           dnf -y install "$rpm_file" "$sdk"
+          rpm -q qt6-qtmultimedia
           rpm -q matterleast matterleast-devel
 
           output="package/matterleast-${version}-fedora-44-x86_64.rpm"
@@ -813,7 +820,7 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_WINDOWS_VERSION }}
-          modules: qtwebsockets
+          modules: qtwebsockets qtmultimedia
           aqtsource: git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
           cache: true
 
@@ -876,7 +883,7 @@ jobs:
             -DMATTERLEAST_USE_KEYCHAIN=ON `
             -DMATTERLEAST_UPDATE_DEFAULT_CHANNEL="$env:MATTERLEAST_BUILD_UPDATE_CHANNEL" `
             -DMATTERLEAST_INSTALL_ID="$env:MATTERLEAST_BUILD_INSTALL_ID" `
-            -DBUILD_TESTING=ON `
+            -DBUILD_TESTING=ON -DBUILD_MULTIMEDIA=ON `
             -DMATTERLEAST_BUNDLED_QCA=ON -DWARNINGS_AS_ERRORS=ON
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -1004,6 +1011,8 @@ jobs:
             (Join-Path $runtime "bin/Qt6Widgets.dll"),
             (Join-Path $runtime "bin/Qt6Network.dll"),
             (Join-Path $runtime "bin/Qt6WebSockets.dll"),
+            (Join-Path $runtime "bin/Qt6Multimedia.dll"),
+            (Join-Path $runtime "plugins/multimedia/ffmpegmediaplugin.dll"),
             (Join-Path $runtime "plugins/platforms/qwindows.dll")
           )
           foreach ($path in $required) {
