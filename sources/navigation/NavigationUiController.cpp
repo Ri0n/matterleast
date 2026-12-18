@@ -2112,17 +2112,18 @@ void NavigationUiController::attachThread(ChatArea* area)
     area->setProperty("threadTabbed", false);
     threadStack->setCurrentWidget(area);
 
-    // Make the pane visible before sizing so the top-level minimum includes
-    // its actual constraints. These changes are synchronous, before painting.
+    // Grow before revealing the dock and suppress intermediate painting.
+    const bool updatesEnabled = window.updatesEnabled();
+    if (!wasExpanded && updatesEnabled)
+        window.setUpdatesEnabled(false);
+    if (resizeWindow)
+        resizeForThreadPane(true, channelWidth, chrome, frameWidthLimit);
     threadStack->show();
     area->show();
     syncSplitterEdgeGutters();
-    // Refresh the handle visibility before calculating the final pane geometry.
     if (!wasExpanded)
         contentSplitter->refresh();
     traceThreadGeometry("open-visible", window, sidebarSplitter, contentSplitter);
-    if (resizeWindow)
-        resizeForThreadPane(true, channelWidth, chrome, frameWidthLimit);
     if (wasExpanded) {
         contentSplitter->setSizes(previousSizes);
     } else {
@@ -2133,6 +2134,8 @@ void NavigationUiController::attachThread(ChatArea* area)
                                         comfortableChatPaneWidth())
             : threadPaneSizes(available, comfortableChatPaneWidth()));
     }
+    if (!wasExpanded && updatesEnabled)
+        window.setUpdatesEnabled(true);
     traceThreadGeometry("open-after-split", window, sidebarSplitter, contentSplitter);
     QTimer::singleShot(0, this, [this] { traceThreadGeometry("open-deferred", window, sidebarSplitter, contentSplitter); });
     updateThreadButton(area);
@@ -2265,12 +2268,17 @@ void NavigationUiController::hideThreadPane()
     const int frameWidthLimit = resizeWindow ? threadFrameWidthLimit() : 0;
     const int chrome = resizeWindow ? std::max(0, window.width() - contentSplitter->width()) : 0;
     traceThreadGeometry("close-before", window, sidebarSplitter, contentSplitter);
+    const bool updatesEnabled = window.updatesEnabled();
+    if (updatesEnabled)
+        window.setUpdatesEnabled(false);
     threadStack->hide();
     if (contentSplitter)
         contentSplitter->refresh();
     traceThreadGeometry("close-hidden", window, sidebarSplitter, contentSplitter);
     if (resizeWindow)
         resizeForThreadPane(false, sizes.value(0), chrome, frameWidthLimit);
+    if (updatesEnabled)
+        window.setUpdatesEnabled(true);
     traceThreadGeometry("close-after", window, sidebarSplitter, contentSplitter);
     QTimer::singleShot(0, this, [this] { traceThreadGeometry("close-deferred", window, sidebarSplitter, contentSplitter); });
 }
