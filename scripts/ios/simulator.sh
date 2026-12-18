@@ -8,7 +8,7 @@ cmake -S . -B build-sim -G Ninja \
     -DCMAKE_OSX_SYSROOT="$(xcrun --sdk iphonesimulator --show-sdk-path)" \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
     -DCMAKE_FIND_ROOT_PATH="$QT_IOS;$IOS_SSL" -DMATTERLEAST_IOS_INTEGRATION=ON \
-    -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+    -DCMAKE_CXX_FLAGS_RELEASE="-O0 -DNDEBUG" \
     -DCMAKE_BUILD_TYPE=Release -DOSX_FRAMEWORK=OFF -DCMAKE_PREFIX_PATH="$QT_IOS" \
     -DQt6_DIR="$QT_IOS/lib/cmake/Qt6" -DQT_HOST_PATH="$QT_HOST_PATH" \
     -DQT_NO_SET_PLIST_LOCALIZATIONS=ON \
@@ -21,6 +21,7 @@ cmake -S . -B build-sim -G Ninja \
     -DWARNINGS_AS_ERRORS=OFF
 cmake --build build-sim --target matterleast-mobile --parallel 4
 app=build-sim/sources/mobile/MatterLeast.app
+plutil -replace CFBundleSupportedPlatforms.0 -string iPhoneSimulator "$app/Info.plist"
 codesign --force --sign - "$app"
 device=$(xcrun simctl list devices available -j | python3 -c '
 import sys, json

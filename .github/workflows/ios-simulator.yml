@@ -14,7 +14,6 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
       QT_IOS: ${{ github.workspace }}/.sim/qt
       IOS_SSL: ${{ github.workspace }}/.sim/ssl
-      CCACHE_DIR: ${{ github.workspace }}/.sim/ccache
     steps:
       - uses: actions/checkout@v7
         with:
@@ -61,20 +60,9 @@ jobs:
           version: '6.12.1'
           modules: qtwebsockets qtmultimedia qtshadertools
           cache: true
-      - run: command -v ccache || brew install ccache
-      - uses: actions/cache/restore@v4
-        with:
-          path: .sim/ccache
-          key: ios-sim-ccache-${{ github.sha }}
-          restore-keys: ios-sim-ccache-
       - run: bash scripts/ios/simulator.sh
       - uses: actions/upload-artifact@v4
         if: always() && hashFiles('simulator.png') != ''
         with:
           name: ios-simulator
           path: simulator.png
-      - uses: actions/cache/save@v4
-        if: always() && hashFiles('.sim/ccache/**/CACHEDIR.TAG') != ''
-        with:
-          path: .sim/ccache
-          key: ios-sim-ccache-${{ github.sha }}
