@@ -21,8 +21,6 @@ for lib in crypto ssl; do
 done
 "$QT_HOST_PATH/libexec/moc" -v
 unset CMAKE_PREFIX_PATH QML2_IMPORT_PATH QT_PLUGIN_PATH
-ls "$IOS_SDK/usr/include/c++/v1/vector" "$QT_IOS/lib/cmake/Qt6/Qt6Config.cmake" || true
-clang++ -target "arm64-apple-ios$IOS_MIN" -isysroot "$IOS_SDK" -v -E -x c++ /dev/null >/dev/null
 cmake -S . -B build-ios -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$PWD/scripts/ios/toolchain.cmake" \
     -DCMAKE_BUILD_TYPE=Release -DOSX_FRAMEWORK=OFF -DCMAKE_PREFIX_PATH="$QT_IOS" \

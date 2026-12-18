@@ -14,4 +14,6 @@ target_link_libraries(matterleast-mobile PRIVATE Qt6::QuickControls2)
 # selected at runtime, so keep their static registrations in the executable.
 qt_import_plugins(matterleast-mobile INCLUDE
     Qt6::QIOSIntegrationPlugin Qt6::QSQLiteDriverPlugin Qt6::QSecureTransportBackendPlugin
-    Qt6::QDarwinMicrophonePermissionPlugin Qt6::QSvgPlugin)
+    Qt6::QDarwinMicrophonePermissionPlugin Qt6::QSvgPlugin
+    Qt6::QDarwinMediaPlugin
+    EXCLUDE Qt6::QFFmpegMediaPlugin)

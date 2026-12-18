@@ -89,7 +89,7 @@ jobs:
           path: .ios/apple
           sparse-checkout: iPhoneOS26.0.sdk
           persist-credentials: false
-      - run: python3 scripts/ios/sdk.py "$IOS_SDK" write "$RUNNER_TEMP/mirror.json"
+      - run: python3 scripts/ios/sdk.py "$IOS_SDK" check c2418407fc012ced74bd0a477db84446785abc47566fc256ce4d4ffc6db5a224
       - uses: actions/cache/restore@v4
         id: ssl
         with:

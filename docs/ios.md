@@ -1,6 +1,6 @@
 # Experimental iOS device build on Linux
 
-The iOS target uses the Qt Quick frontend in `sources/mobile` with the same accounts, chat models, translations and CA bundle. The target is an arm64 iPhoneOS app for iPhone and iPad, with a default deployment target of iOS 17. The build uses static Qt, QtKeychain and the bundled QCA OpenSSL provider. Qt Network uses Secure Transport. Native desktop extensions are disabled.
+The iOS target uses the Qt Quick frontend in `sources/mobile` with the same accounts, chat models, translations and CA bundle. The target is an arm64 iPhoneOS app for iPhone and iPad, with a default deployment target of iOS 17. The build uses static Qt, QtKeychain and the bundled QCA OpenSSL provider. Qt Network uses Secure Transport. Qt Multimedia uses the native Darwin plugin without FFmpeg. Native desktop extensions are disabled.
 
 ## Verification boundaries
 
@@ -8,9 +8,22 @@ The Ubuntu jobs in `.github/workflows/ios-linux.yml` verify the checksums and st
 
 ## Building an unsigned IPA
 
-Use an isolated Linux machine authorized for the installed SDK. Apple's [developer agreement](https://developer.apple.com/support/terms/) restricts Apple SDK use to Apple-branded computers. No Apple SDK, signing identity or provisioning profile is downloaded, cached or published by this workflow.
+Use an isolated Linux machine authorized for the installed SDK. Apple's [developer agreement](https://developer.apple.com/support/terms/) restricts Apple SDK use to Apple-branded computers. The experimental Ubuntu job downloads a modified third-party SDK. It does not cache the SDK itself or publish it, and has no signing identity or provisioning profile. Check the terms for your environment before running it.
 
-Provide an iPhoneOS SDK with UIKit, libc++ headers and system library stubs. Use the original directory name beginning with `iPhoneOS`. Install a matching **Linux** Qt 6.12.1 host including Qt Quick, Linguist tools, Multimedia and WebSockets. Install CMake 3.28 or later, Ninja, Clang, LLD with the Darwin linker, LLVM tools including llvm-lipo, Git, Make, Perl, Python 3, curl, 7-Zip, file and librsvg2-bin. Ensure the LLVM bin directory is on PATH. Use absolute prefixes without spaces.
+## SDK integrity
+
+The [reference run](https://github.com/Ri0n/matterleast/actions/runs/50402196045) used Xcode 26.0.1 (17A400) on macos-15-intel, iPhoneOS 26.0 (23A339). Only paths and hashes were transferred to Ubuntu. The digest covers the sorted JSON map of relative paths to SHA-256 of file contents or symlink targets, excluding archive metadata. It is a local measurement, not an Apple-published checksum.
+
+| Source | Entries | Manifest SHA-256 |
+| --- | ---: | --- |
+| Xcode | 8920 | `ae41aa5d20583db6cee44aa894a771ed141a9ba7412678ae2ee4f6bdcebead4e` |
+| xybp888/iOS-SDKs at `e006ed40fc54e646622695c057bf430cc4babd57` | 11815 | `c2418407fc012ced74bd0a477db84446785abc47566fc256ce4d4ffc6db5a224` |
+
+8341 entries agree, 579 linker stubs differ, 2895 stubs are extra and none are missing. All headers match. Pinning the mirror digest detects further changes but cannot establish that the linked symbols are available on a device. Keep experimental artifacts out of releases. To repeat the comparison, run `python3 scripts/ios/sdk.py "$(xcrun --sdk iphoneos --show-sdk-path)" write reference.json` on the reference Mac, then `python3 scripts/ios/sdk.py "$IOS_SDK" compare reference.json` on Linux. A mismatch returns a nonzero exit status.
+
+## Local prerequisites
+
+Provide an iPhoneOS SDK with UIKit, libc++ headers and system library stubs. Use the original directory name beginning with `iPhoneOS`. Install a matching **Linux** Qt 6.12.1 host including Qt Quick, Linguist tools, Multimedia and WebSockets. Install CMake 3.28 or later, Ninja, Clang, LLD with the Darwin linker, LLVM tools including llvm-readobj, Git, Make, Perl, Python 3, curl, 7-Zip, file and librsvg2-bin. Ensure the LLVM bin directory is on PATH. Use absolute prefixes without spaces.
 
 Run from a clean checkout after exporting `IOS_SDK` and `QT_HOST_PATH`. The following installs dependencies in a new temporary directory.
 
@@ -23,7 +36,7 @@ bash scripts/ios/openssl.sh
 bash scripts/ios/build.sh
 ```
 
-For Actions, use a dedicated ephemeral runner with labels `self-hosted`, `linux`, `ios-cross` and the same environment. Once the workflow is on master, dispatch **iOS on Linux** from master and enable **Build an unsigned IPA**. Pull requests never execute the device job. The workflow uses no macOS runner.
+The experimental device job runs on ubuntu-24.04 on the development branch or by manual dispatch with **Build an unsigned IPA** enabled. Pull requests do not run the device job. The separate reference workflow requires a Mac only to remeasure the Xcode SDK.
 
 The output is `dist/matterleast-<version>-ios-arm64-unsigned.ipa`. The packager checks the device platform, minimum OS, architecture and load commands before archiving the bundle under `Payload/`. For device testing, sign the app separately with a matching identifier and provisioning profile. The archive is unsuitable for direct installation or App Store submission.
 
