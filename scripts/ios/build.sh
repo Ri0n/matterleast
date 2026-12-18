@@ -14,9 +14,15 @@ test -f "$IOS_SDK/System/Library/Frameworks/UIKit.framework/UIKit.tbd"
 test -f "$IOS_SDK/usr/lib/libSystem.tbd"
 test -f "$IOS_SSL/include/openssl/ssl.h"
 for lib in crypto ssl; do
-    llvm-lipo "$IOS_SSL/lib/lib$lib.a" -verify_arch arm64
+    # llvm-lipo 20 crashes on thin static archives. Inspect every member.
+    llvm-readobj --file-headers "$IOS_SSL/lib/lib$lib.a" | awk '
+        /^Format:/ { count++; if ($0 !~ /Mach-O (arm64|aarch64)/) { print; bad=1 } }
+        END { print count, "Mach-O members"; exit (!count || bad) }'
 done
 "$QT_HOST_PATH/libexec/moc" -v
+unset CMAKE_PREFIX_PATH QML2_IMPORT_PATH QT_PLUGIN_PATH
+ls "$IOS_SDK/usr/include/c++/v1/vector" "$QT_IOS/lib/cmake/Qt6/Qt6Config.cmake" || true
+clang++ -target "arm64-apple-ios$IOS_MIN" -isysroot "$IOS_SDK" -v -E -x c++ /dev/null >/dev/null
 cmake -S . -B build-ios -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$PWD/scripts/ios/toolchain.cmake" \
     -DCMAKE_BUILD_TYPE=Release -DOSX_FRAMEWORK=OFF -DCMAKE_PREFIX_PATH="$QT_IOS" \
