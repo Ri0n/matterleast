@@ -13,7 +13,7 @@ git -C "$src" fetch --depth=1 https://github.com/openssl/openssl.git "$sha"
 git -C "$src" checkout -q --detach "$sha"
 cd "$src"
 export CC=clang AR=llvm-ar RANLIB=llvm-ranlib
-export CFLAGS="-target arm64-apple-ios${IOS_MIN:-17.0} -isysroot $IOS_SDK -O2"
+export CFLAGS="-target arm64-apple-ios${IOS_MIN:-18.0} -isysroot $IOS_SDK -O2"
 ./Configure ios64-xcrun no-shared no-module no-tests no-apps no-docs \
     --prefix="$IOS_SSL" --libdir=lib
 make -j"${JOBS:-4}" build_libs

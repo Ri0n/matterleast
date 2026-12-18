@@ -6,7 +6,7 @@ set -euo pipefail
 : "${QT_HOST_PATH:?Set QT_HOST_PATH to the matching Linux Qt prefix}"
 : "${QT_IOS:?Set QT_IOS to the iPhoneOS Qt prefix}"
 : "${IOS_SSL:?Set IOS_SSL to the static arm64 iOS OpenSSL installation}"
-export IOS_MIN=${IOS_MIN:-17.0}
+export IOS_MIN=${IOS_MIN:-18.0}
 for root in "$IOS_SDK" "$QT_HOST_PATH" "$QT_IOS" "$IOS_SSL"; do
     [[ "$root" == /* && -d "$root" ]] || { echo "Missing absolute prefix: $root" >&2; exit 1; }
 done

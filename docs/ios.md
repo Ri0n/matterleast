@@ -1,6 +1,6 @@
 # Experimental iOS device build on Linux
 
-The iOS target uses the Qt Quick frontend in `sources/mobile` with the same accounts, chat models, translations and CA bundle. The target is an arm64 iPhoneOS app for iPhone and iPad, with a default deployment target of iOS 17. The build uses static Qt, QtKeychain and the bundled QCA OpenSSL provider. Qt Network uses Secure Transport. Qt Multimedia uses the native Darwin plugin without FFmpeg. Native desktop extensions are disabled.
+The iOS target uses the Qt Quick frontend in `sources/mobile` with the same accounts, chat models, translations and CA bundle. The target is an arm64 iPhoneOS app for iPhone and iPad, with a default deployment target of iOS 18. The build uses static Qt, QtKeychain and the bundled QCA OpenSSL provider. Qt Network uses Secure Transport. Qt Multimedia uses the native Darwin plugin without FFmpeg. Native desktop extensions are disabled.
 
 ## Verification boundaries
 

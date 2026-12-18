@@ -66,7 +66,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      IOS_MIN: '17.0'
+      IOS_MIN: '18.0'
       IOS_SSL: ${{ github.workspace }}/.ios/ssl
       QT_IOS: ${{ github.workspace }}/.ios/qt
       IOS_SDK: ${{ github.workspace }}/.ios/apple/iPhoneOS26.0.sdk
@@ -89,12 +89,13 @@ jobs:
           path: .ios/apple
           sparse-checkout: iPhoneOS26.0.sdk
           persist-credentials: false
+      # This pins the modified mirror, not the Xcode reference. See docs/ios.md.
       - run: python3 scripts/ios/sdk.py "$IOS_SDK" check c2418407fc012ced74bd0a477db84446785abc47566fc256ce4d4ffc6db5a224
       - uses: actions/cache/restore@v4
         id: ssl
         with:
           path: .ios/ssl
-          key: ios26-llvm20-ssl-v1-${{ hashFiles('scripts/ios/openssl.sh') }}
+          key: ios26-llvm20-ssl-${{ env.IOS_MIN }}-${{ hashFiles('scripts/ios/openssl.sh') }}
       - name: Build static OpenSSL
         if: steps.ssl.outputs.cache-hit != 'true'
         run: bash scripts/ios/openssl.sh
@@ -102,7 +103,7 @@ jobs:
         if: steps.ssl.outputs.cache-hit != 'true'
         with:
           path: .ios/ssl
-          key: ios26-llvm20-ssl-v1-${{ hashFiles('scripts/ios/openssl.sh') }}
+          key: ios26-llvm20-ssl-${{ env.IOS_MIN }}-${{ hashFiles('scripts/ios/openssl.sh') }}
       - uses: jurplel/install-qt-action@v4
         with:
           version: '6.12.1'
