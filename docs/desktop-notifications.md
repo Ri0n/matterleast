@@ -30,10 +30,13 @@ selects a tone, preset, volume and global/per-sound suppression.
   profile. Pinning does not modify server Following or pin any posts.
 
 Each new `notifications/delivery/*` integer is read on notification arrival:
-0 off, 1 popup only, 2 popup and sound. Missing/invalid values use the old
-notification booleans (or legacy `notifications/channelRootMode` defaults),
-with DM/GM and thread mentions initially audible, pinned threads disabled as an
-independent rule. Existing sound-theme choices, DND, own-post, muted-channel,
+0 off, 1 popup only, 2 popup and sound. Missing/invalid values preserve the old
+notification inclusion preferences (or legacy `notifications/channelRootMode`
+defaults). By default, DM/GM, mentions, favorite channels and pinned thread
+tabs get popup and sound; followed threads get popup only; other channels
+are off. A legacy disabled followed-thread option remains disabled, and the
+new pinned-thread rule is independent of Following. Explicitly saved desktop
+delivery settings are preserved. Existing sound-theme choices, DND, own-post, muted-channel,
 freshness, and exact-focus suppression remain authoritative.
 Settings apply on OK; opening and cancelling the dialog does not migrate or
 overwrite values.
