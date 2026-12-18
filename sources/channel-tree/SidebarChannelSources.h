@@ -70,6 +70,7 @@ signals:
     void draftCountChanged(const QString& accountId, int count);
     void catalogReady(const QString& accountId);
     void directConversationsChanged(const QString& accountId);
+    void conversationSearchChanged(const QString& accountId);
     void categoriesChanged(const QString& accountId, const QString& teamId);
     void channelMutedChanged(const QString& accountId, const QString& channelId, bool muted);
     void channelMentionedChanged(const QString& accountId, const QString& channelId, bool mentioned);
