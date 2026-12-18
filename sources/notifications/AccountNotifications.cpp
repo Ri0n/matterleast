@@ -2,6 +2,7 @@
 
 #include <utility>
 #include <QDateTime>
+#include <QLoggingCategory>
 #include <QPointer>
 #include <QTimer>
 #include "RootNotificationPolicy.h"
@@ -23,6 +24,8 @@
 
 namespace Mattermost {
 namespace {
+Q_LOGGING_CATEGORY(accountNotificationLog, "mattermost.notifications")
+
 bool soundAllowed(Backend& source)
 {
     const auto* user = source.getStorage().loginUser;
@@ -203,13 +206,21 @@ void AccountNotifications::stopRinging(Backend* source, const QString& callId,
 void AccountNotifications::notify(Account& owner, Backend& source, BackendChannel& channel,
                                       const BackendPost& post)
 {
+    const bool threadReply = !post.root_id.isEmpty();
+    const auto skipped = [threadReply](const char* reason) {
+        qCDebug(accountNotificationLog) << "MESSAGE_NOTIFICATION_SKIPPED"
+                                       << "reply=" << threadReply << "reason=" << reason;
+    };
+    qCDebug(accountNotificationLog) << "MESSAGE_NOTIFICATION_RECEIVED" << "reply=" << threadReply;
     if (post.type == QLatin1String("custom_calls")
         && (channel.type == BackendChannel::directChannel
             || channel.type == BackendChannel::groupChannel)
         && plugins_.callsAvailable()) {
+        skipped("call-managed");
         return;  // Calls owns the live invitation notification.
     }
     if (post.isOwnPost()) {
+        skipped("own-post");
         return;
     }
 
@@ -218,6 +229,7 @@ void AccountNotifications::notify(Account& owner, Backend& source, BackendChanne
                                     loginUser ? loginUser->username : QString())) {
         // Also keep suppressed membership events out of the explicit mention
         // path, not just the desktop notification path.
+        skipped("filtered-post-type");
         return;
     }
 
@@ -231,6 +243,7 @@ void AccountNotifications::notify(Account& owner, Backend& source, BackendChanne
     // unread/Attention reconciliation is handled independently in the backend.
     if (!isFreshDesktopPost(post.create_at,
                             static_cast<quint64>(QDateTime::currentMSecsSinceEpoch()))) {
+        skipped("not-fresh");
         return;
     }
 
@@ -241,17 +254,22 @@ void AccountNotifications::notify(Account& owner, Backend& source, BackendChanne
         ? nullptr : owner.following().findEntry(channel.id, post.root_id);
     const quint64 threadServerReadAt = threadState && threadState->isThread()
         && !threadState->synthetic ? threadState->lastViewedAt : 0;
-    if (!isUnreadDesktopPost(
-            post.create_at, !post.root_id.isEmpty(),
-            sidebar.usesRootUnreadCounts(channel),
-            sidebar.channelLastServerViewedTime(channel.id),
-            threadServerReadAt)) {
+    const bool rootOnly = sidebar.usesRootUnreadCounts(channel);
+    const quint64 channelServerReadAt = sidebar.channelLastServerViewedTime(channel.id);
+    if (!isUnreadDesktopPost(post.create_at, threadReply, rootOnly,
+                             channelServerReadAt, threadServerReadAt)) {
+        qCDebug(accountNotificationLog) << "MESSAGE_NOTIFICATION_READ_BOUNDARY"
+            << "rootOnly=" << rootOnly
+            << "channelRead=" << (channelServerReadAt != 0 && post.create_at <= channelServerReadAt)
+            << "threadRead=" << (threadServerReadAt != 0 && post.create_at <= threadServerReadAt);
+        skipped("server-read");
         return;
     }
     if (post.currentUserMentioned && post.root_id.isEmpty()) {
         sidebar.setChannelMentioned(channel.id, true);
     }
     if (sidebar.isChannelMuted(channel)) {
+        skipped("muted-channel");
         return;
     }
 
@@ -272,13 +290,22 @@ void AccountNotifications::notify(Account& owner, Backend& source, BackendChanne
         ? rootPostDelivery(directConversation, post.currentUserMentioned,
                            favorite, settings)
         : threadReplyDelivery(post.currentUserMentioned, pinned, followed, settings);
-    if (delivery == NotificationDelivery::Off) return;
+    qCDebug(accountNotificationLog) << "MESSAGE_NOTIFICATION_POLICY"
+        << "desktop=" << bool(pinnedThread_) << "reply=" << threadReply
+        << "mentioned=" << post.currentUserMentioned << "favorite=" << favorite
+        << "followed=" << followed << "pinned=" << pinned
+        << "delivery=" << int(delivery);
+    if (delivery == NotificationDelivery::Off) {
+        skipped("delivery-off");
+        return;
+    }
 
     // A parent channel, another central tab and a docked/detached thread are
     // independent reading surfaces. Suppress only when this exact destination
     // is visibly presented in its focused window, not merely because a parent
     // channel is selected somewhere in the sidebar.
     if (visible_ && visible_(source, channel.id, post.root_id)) {
+        skipped("visible-focused");
         return;
     }
 
@@ -302,6 +329,8 @@ void AccountNotifications::notify(Account& owner, Backend& source, BackendChanne
     NotificationTarget target{channel.id, post.id, post.root_id, {}, &source};
     target.soundEvent = postSoundEvent(ktalk, post.currentUserMentioned, personal, favorite);
     target.soundAllowed = delivery == NotificationDelivery::PopupAndSound && soundAllowed(source);
+    qCDebug(accountNotificationLog) << "MESSAGE_NOTIFICATION_REQUESTED"
+                                   << "soundAllowed=" << target.soundAllowed;
     emit notificationRequested(title, post.message, target, true);
 }
 
