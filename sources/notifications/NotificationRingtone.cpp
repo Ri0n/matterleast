@@ -60,7 +60,6 @@ void NotificationManager::setRinging(bool ringing)
 #ifdef MATTERLEAST_RINGTONE_MULTIMEDIA
     if (!ringtone_) {
         ringtone_ = new QSoundEffect(this);
-        ringtone_->setVolume(1.0f);
         connect(ringtone_, &QSoundEffect::statusChanged, this, [this] {
             if (ringtone_->status() == QSoundEffect::Ready && ringtoneTimer_->isActive()
                 && !systemSoundInhibited())
@@ -69,6 +68,7 @@ void NotificationManager::setRinging(bool ringing)
                 qWarning() << "MatterLeast ringtone could not load or open audio";
         });
     }
+    ringtone_->setVolume(static_cast<float>(choice.volume) / 100.0f);
     const auto url = QUrl::fromLocalFile(file);
     if (ringtone_->source() != url || ringtone_->status() == QSoundEffect::Error) {
         if (ringtone_->source() == url) ringtone_->setSource(QUrl());
