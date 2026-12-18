@@ -503,6 +503,7 @@ private slots:
         const QStringList matches = sidebar.visibleDirectConversationIds();
         QCOMPARE(matches.size(), 1);
         QCOMPARE(matches.first(), QStringLiteral("group-0"));
+        QCOMPARE(sidebar.visibleDirectConversationIds(nullptr, false), visible);
     }
 
     void mergedViewRejectsUnqualifiedActionsWithOnlyOneBackendOnline()
