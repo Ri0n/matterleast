@@ -97,6 +97,8 @@ public:
     /** Whether CRT root counters, rather than all-message counters, define parent unread state. */
     bool usesRootUnreadCounts(const QString& channelId) const;
     uint64_t activityTime(const QString& channelId) const;
+    /** Latest observed message timestamp, independent of read/view activity. */
+    uint64_t lastMessageTime(const QString& channelId) const;
     uint64_t lastViewedTime(const QString& channelId) const;
     uint64_t lastServerViewedTime(const QString& channelId) const;
     uint64_t recentTime(const QString& channelId) const;
