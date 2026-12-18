@@ -3581,11 +3581,13 @@ private slots:
         }
         QVector<Backend*> queried;
         QVector<NotificationTarget> delivered;
+        QString focusedThread;
         AccountNotifications notifications(plugins,
-            [&queried, &first](Backend& owner, const QString& channelId, const QString& root) {
+            [&queried, &first, &focusedThread](Backend& owner, const QString& channelId, const QString& root) {
                 if (channelId == "channel" && root.isEmpty())
                     queried.append(&owner);
-                return &owner == &first;
+                return &owner == &first
+                    || (!root.isEmpty() && root == focusedThread);
             });
         connect(&notifications, &AccountNotifications::notificationRequested, &notifications,
                 [&delivered](const QString&, const QString&, const NotificationTarget& target, bool attention) {
@@ -3633,10 +3635,11 @@ private slots:
         QCOMPARE(delivered.last().accountSession.data(), static_cast<QObject*>(&second));
         QCOMPARE(delivered.last().soundEvent, SoundEvent::Message);
         const auto postEvent = [&second](const QString& text, bool mentioned,
-                                        const QString& type = {}, qint64 ageMs = 0) {
+                                        const QString& type = {}, qint64 ageMs = 0,
+                                        const QString& root = {}) {
             const double at = double(QDateTime::currentMSecsSinceEpoch() - ageMs);
             BackendPost post(QJsonObject{{"id", "sound-fixture-post"}, {"channel_id", "channel"},
-                {"user_id", "sender"}, {"message", text}, {"type", type},
+                {"user_id", "sender"}, {"message", text}, {"type", type}, {"root_id", root},
                 {"create_at", at}, {"update_at", at},
                 {"_mmqt_current_user_mentioned", mentioned}}, second.getStorage());
             emit second.onNewPost(*second.getStorage().getChannelById("channel"), post);
@@ -3657,6 +3660,42 @@ private slots:
         const auto before = delivered.size();
         postEvent(QStringLiteral("@tester"), true, {}, 10 * 60 * 1000);
         QCOMPARE(delivered.size(), before);
+
+        // Desktop delivery must distinguish the active reading surface from
+        // another thread tab, even when both belong to the same account/channel.
+        auto* options = MLOptions::instance();
+        const int oldFollowed = options->value<int>(NOTIFY_DELIVERY_FOLLOWED, 1);
+        const int oldPinned = options->value<int>(NOTIFY_DELIVERY_PINNED, 2);
+        const auto restore = qScopeGuard([&] {
+            options->setValue(NOTIFY_DELIVERY_FOLLOWED, oldFollowed);
+            options->setValue(NOTIFY_DELIVERY_PINNED, oldPinned);
+        });
+        options->setValue(NOTIFY_DELIVERY_FOLLOWED, 1);
+        options->setValue(NOTIFY_DELIVERY_PINNED, 2);
+        second.getStorage().loginUser->status = QStringLiteral("online");
+        const QString thread = QStringLiteral("thread-fixture");
+        accountB.following().markPostUnread(QStringLiteral("channel"), thread,
+                                            QStringLiteral("unread-fixture"), 1000);
+        bool pinned = true;
+        notifications.enableDesktopMessageDelivery(
+            [&](const Account& owner, const QString& channelId, const QString& rootId) {
+                return pinned && &owner == &accountB && channelId == "channel" && rootId == thread;
+            });
+        focusedThread = QStringLiteral("other-thread");
+        postEvent(QStringLiteral("Reply"), false, {}, 0, thread);
+        QCOMPARE(delivered.size(), before + 1);
+        QCOMPARE(delivered.last().rootId, thread);
+        QVERIFY(delivered.last().soundAllowed);
+
+        focusedThread = thread;
+        postEvent(QStringLiteral("Visible reply"), false, {}, 0, thread);
+        QCOMPARE(delivered.size(), before + 1);
+
+        focusedThread.clear();
+        pinned = false;
+        postEvent(QStringLiteral("Followed only"), false, {}, 0, thread);
+        QCOMPARE(delivered.size(), before + 2);
+        QVERIFY(!delivered.last().soundAllowed);
     }
 
     void trayMonitorCountsAccountsOutsideCurrentQueue()
