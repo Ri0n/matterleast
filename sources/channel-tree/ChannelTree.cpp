@@ -175,8 +175,12 @@ ChannelTree::ChannelTree (QWidget* parent)
         }
     });
     _sources.bindActivity(*sidebarModel());
-    connect(&_sources, &SidebarChannelSources::directConversationsChanged,
-            this, [this] { if (!applyingConversationSearch) refreshMergedConversations(); });
+    const auto refreshMerged = [this] {
+        if (!applyingConversationSearch)
+            refreshMergedConversations();
+    };
+    connect(&_sources, &SidebarChannelSources::directConversationsChanged, this, refreshMerged);
+    connect(&_sources, &SidebarChannelSources::conversationSearchChanged, this, refreshMerged);
     connect(&_sources, &SidebarChannelSources::categoriesChanged,
             this, &ChannelTree::onSidebarCategoriesChanged);
     // Type changes are semantic model events; repaint the desktop icon only
@@ -729,6 +733,7 @@ void ChannelTree::projectOpenConversation()
 void ChannelTree::setConversationSearchTerm(const QString& term)
 {
     const QScopedValueRollback<bool> batching(applyingConversationSearch, true);
+    bool changed = false;
     for (const QString& id : sidebarAccountIds()) {
         if (!accountVisible(id))
             continue;
@@ -736,7 +741,9 @@ void ChannelTree::setConversationSearchTerm(const QString& term)
         if (!context.model || !context.storage)
             continue;
         auto& sidebar = *context.model;
-        sidebar.setConversationSearchTerm(term);
+        if (!sidebar.setConversationSearchTerm(term))
+            continue;
+        changed = true;
 
         for (auto it = sidebarModel()->teamRows().cbegin(); it != sidebarModel()->teamRows().cend(); ++it) {
             auto* team = it.value();
@@ -746,7 +753,8 @@ void ChannelTree::setConversationSearchTerm(const QString& term)
                 reconcileTeamSidebar(context.accountId, sidebar, *team, *state);
         }
     }
-    refreshMergedConversations();
+    if (changed)
+        refreshMergedConversations();
 }
 
 void ChannelTree::onSidebarCategoriesChanged(const QString& accountId, const QString& teamId)
