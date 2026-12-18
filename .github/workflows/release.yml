@@ -86,9 +86,16 @@ jobs:
       version: ${{ needs.version.outputs.version }}
       include_ubuntu_2610: true
 
+  ios:
+    name: Build unsigned iOS release
+    needs: version
+    uses: ./.github/workflows/ios-linux.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
   release:
     name: Publish GitHub release
-    needs: [version, packages]
+    needs: [version, packages, ios]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout release source
@@ -159,6 +166,7 @@ jobs:
             "matterleast-${VERSION}-macos-arm64.dmg"
             "matterleast-${VERSION}-macos-x86_64.dmg"
             "matterleast-${VERSION}-android-arm64.apk"
+            "matterleast-${VERSION}-ios-arm64-unsigned.ipa"
             "matterleast-${VERSION}-source.tar.gz"
           )
           for asset in "${expected[@]}"; do

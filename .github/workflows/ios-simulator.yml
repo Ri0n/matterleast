@@ -1,0 +1,45 @@
+name: iOS integration
+on:
+  push:
+    branches: [feat/ios-linux]
+    paths: ['.github/workflows/ios-simulator.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  device:
+    uses: ./.github/workflows/ios-linux.yml
+    with:
+      version: '0.0.99'
+  verify:
+    needs: device
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: matterleast-*
+          path: release-assets
+          merge-multiple: true
+      - run: |
+          python3 - <<'PY'
+          import plistlib, zipfile
+          with zipfile.ZipFile("release-assets/matterleast-0.0.99-ios-arm64-unsigned.ipa") as ipa:
+              assert ipa.testzip() is None
+              info = plistlib.loads(ipa.read("Payload/MatterLeast.app/Info.plist"))
+              print(info)
+              assert info["CFBundleShortVersionString"] == "0.0.99"
+              assert info["MinimumOSVersion"] == "18.0"
+          PY
+  simulator:
+    runs-on: macos-15-intel
+    steps:
+      - run: |
+          xcodebuild -version
+          xcrun simctl list devices available | head -60
+          which 7z || which 7zz || true
+          base=https://download.qt.io/online/qtsdkrepository/mac_x64/ios/qt6_6121
+          curl -fsSL "$base/" | grep -i sim || true
+          for path in $(curl -fsSL "$base/" | grep -Eo 'qt6_6121_[a-zA-Z0-9_]+' | sort -u); do
+            echo "$path"
+            curl -fsSL "$base/$path/" | grep -Ei 'sim|updates.xml' | head -15 || true
+          done

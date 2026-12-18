@@ -1,7 +1,10 @@
 name: iOS on Linux
 on:
-  push:
-    branches: [feat/ios-linux]
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
   pull_request:
     paths:
       - '.github/workflows/ios-linux.yml'
@@ -24,7 +27,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y lld librsvg2-bin
       - run: bash scripts/ios/test-package.sh
   quick:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.version == ''
     name: Qt Quick startup / Linux
     runs-on: ubuntu-24.04
     env:
@@ -62,7 +65,7 @@ jobs:
           QT_QUICK_BACKEND: software
         run: timeout 60s build-quick/sources/mobile/matterleast-mobile --qml-smoke-test
   ipa:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_ipa)
+    if: inputs.version != '' || inputs.build_ipa
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -77,6 +80,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/prepare-version
+        id: version
+        with:
+          version: ${{ inputs.version }}
       - name: Install Linux build tools
         run: |
           sudo apt-get update -qq
@@ -136,7 +142,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: matterleast-ios-arm64-unsigned
-          path: dist/*.ipa
+          path: dist/matterleast-${{ steps.version.outputs.version }}-ios-arm64-unsigned.ipa
           if-no-files-found: error
           compression-level: 0
       - uses: actions/cache/save@v4
