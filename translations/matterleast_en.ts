@@ -754,7 +754,7 @@
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="210"/>
-        <source>Replies in pinned thread tabs</source>
+        <source>Replies in standalone thread tabs</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3337,7 +3337,7 @@
     </message>
     <message>
         <location filename="../sources/notifications/AccountNotifications.cpp" line="287"/>
-        <source>%1 replied in a pinned thread</source>
+        <source>%1 replied in a thread</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
