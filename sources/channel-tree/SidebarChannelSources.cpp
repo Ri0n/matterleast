@@ -150,7 +150,7 @@ bool SidebarChannelSources::admitAccount(Account& account)
             emit directConversationsChanged(id);
         });
     connect(&sidebar, &ConversationsManager::conversationSearchChanged, context,
-        [this, id] { emit directConversationsChanged(id); });
+        [this, id] { emit conversationSearchChanged(id); });
     connect(&account.emojiRegistry(), &EmojiRegistry::customEmojiAdded, context,
         [this, id](const QString& name) { emit customEmojiAdded(id, name); });
 
