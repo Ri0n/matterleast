@@ -10,7 +10,9 @@ three compact, independently persisted source filters directly above the list.
 On desktop they are checkable icon-only toolbar buttons in one row, using the
 same hash, people and mute glyphs as the sidebar channel rows. The mute glyph
 uses Qt's common style fallback when the native style cannot supply it. The
-existing localized descriptions are exposed through tooltips.
+existing localized descriptions are exposed through tooltips. Each enabled
+source has its own persistent highlight background; mouse focus never fills
+an unchecked filter.
 
 | Filter | Default | Meaning |
 | --- | --- | --- |

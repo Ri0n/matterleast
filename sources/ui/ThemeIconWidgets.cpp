@@ -18,6 +18,7 @@
 #include <QLayoutItem>
 #include <QPainter>
 #include <QPalette>
+#include <QPen>
 #include <QSizePolicy>
 #include <QVector>
 #include <QWidget>
@@ -333,19 +334,36 @@ void ThemeIconButton::paintEvent(QPaintEvent* event)
 
     const QPalette::ColorGroup group = isEnabled() || toolbarAction
         ? QPalette::Active : QPalette::Disabled;
-    QColor color = isChecked() && isEnabled()
-        ? currentPalette.color(QPalette::Highlight)
-        : currentPalette.color(group, QPalette::ButtonText);
+    const bool checkedToolbarAction = toolbarAction && isChecked();
+    QColor color = currentPalette.color(group, QPalette::ButtonText);
+    if (checkedToolbarAction) {
+        color = currentPalette.color(QPalette::HighlightedText);
+    } else if (isChecked() && isEnabled()) {
+        color = currentPalette.color(QPalette::Highlight);
+    }
     if (toolbarAction) {
-        // A toolbar action must look enabled even without mouse hover.
-        // Use the same foreground for both states, attenuating only disabled.
+        // Checked toolbar toggles use a persistent, contrasting selection
+        // background. Mouse focus must not look like another checked toggle.
         color.setAlphaF(isEnabled() ? 1.0 : 0.35);
-        if (isEnabled() && (underMouse() || isDown() || hasFocus())) {
-            QColor hover = currentPalette.color(QPalette::Highlight);
-            hover.setAlphaF(isDown() ? 0.26 : 0.14);
+        if (checkedToolbarAction || (isEnabled() && (underMouse() || isDown()))) {
+            QColor background = currentPalette.color(QPalette::Highlight);
+            background.setAlphaF(checkedToolbarAction
+                ? (isEnabled() ? 1.0 : 0.35)
+                : (isDown() ? 0.26 : 0.14));
             painter.setPen(Qt::NoPen);
-            painter.setBrush(hover);
+            painter.setBrush(background);
             painter.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 4, 4);
+        }
+        if (isEnabled() && hasFocus()
+            && window()->testAttribute(Qt::WA_KeyboardFocusChange)) {
+            // Keep keyboard navigation visible without filling the background
+            // of the last mouse-clicked action.
+            QPen focusPen(currentPalette.color(checkedToolbarAction
+                ? QPalette::HighlightedText : QPalette::Highlight));
+            focusPen.setStyle(Qt::DotLine);
+            painter.setPen(focusPen);
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRoundedRect(rect().adjusted(2, 2, -2, -2), 3, 3);
         }
     } else if (!underMouse() && !isChecked()) {
         color.setAlphaF(color.alphaF() * RestingOpacity);
