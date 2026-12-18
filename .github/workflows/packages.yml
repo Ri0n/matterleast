@@ -464,8 +464,8 @@ jobs:
           version: ${{ env.QT_APPIMAGE_VERSION }}
           # qtsvg and qtwayland are Qt archives in the desktop package, not
           # addon modules accepted by aqt's --modules switch. The default
-          # archive set already installs them; only WebSockets is an addon here.
-          modules: qtwebsockets
+          # archive set already installs them; WebSockets and Multimedia are addons.
+          modules: qtwebsockets qtmultimedia
           aqtsource: git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
           cache: true
 
@@ -492,7 +492,7 @@ jobs:
             -DQT_6=ON \
             -DMATTERLEAST_USE_KEYCHAIN=ON \
             -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON \
-            -DBUILD_TESTING=ON \
+            -DBUILD_TESTING=ON -DBUILD_MULTIMEDIA=ON \
             -DMATTERLEAST_BUNDLED_QCA=ON -DWARNINGS_AS_ERRORS=ON \
 
           version=$(tr -d '[:space:]' < build/matterleast-version.txt)
@@ -556,7 +556,7 @@ jobs:
 
           export APPIMAGE_EXTRACT_AND_RUN=1
           export QMAKE="$(command -v qmake)"
-          export EXTRA_QT_MODULES="svg"
+          export EXTRA_QT_MODULES="svg;multimedia"
           # Qt 6.11 consolidated the Wayland QPA plugin into libqwayland.so.
           # Older linuxdeploy-plugin-qt documentation still names the pre-6.11
           # libqwayland-{egl,generic}.so plugins.
@@ -597,6 +597,8 @@ jobs:
           test -n "$(find AppDir -name 'libqwayland.so' -print -quit)"
           test -n "$(find AppDir -name 'libqsqlite.so' -print -quit)"
           test -n "$(find AppDir -name 'libqsvg.so' -print -quit)"
+          test -n "$(find AppDir -name 'libQt6Multimedia.so.6' -print -quit)"
+          test -n "$(find AppDir -name 'libffmpegmediaplugin.so' -print -quit)"
 
           image=$(find . -maxdepth 1 -type f -name '*.AppImage' -print -quit)
           test -n "$image"
