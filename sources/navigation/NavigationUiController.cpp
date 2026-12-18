@@ -2116,6 +2116,10 @@ void NavigationUiController::attachThread(ChatArea* area)
     const bool updatesEnabled = window.updatesEnabled();
     if (!wasExpanded && updatesEnabled)
         window.setUpdatesEnabled(false);
+    QWidget* preservedPane = resizeWindow ? contentSplitter->widget(0) : nullptr;
+    const int previousMaximum = preservedPane ? preservedPane->maximumWidth() : 0;
+    if (preservedPane)
+        preservedPane->setMaximumWidth(std::min(previousMaximum, channelWidth));
     if (resizeWindow)
         resizeForThreadPane(true, channelWidth, chrome, frameWidthLimit);
     threadStack->show();
@@ -2124,6 +2128,8 @@ void NavigationUiController::attachThread(ChatArea* area)
     if (!wasExpanded)
         contentSplitter->refresh();
     traceThreadGeometry("open-visible", window, sidebarSplitter, contentSplitter);
+    if (preservedPane)
+        preservedPane->setMaximumWidth(previousMaximum);
     if (wasExpanded) {
         contentSplitter->setSizes(previousSizes);
     } else {
@@ -2271,12 +2277,20 @@ void NavigationUiController::hideThreadPane()
     const bool updatesEnabled = window.updatesEnabled();
     if (updatesEnabled)
         window.setUpdatesEnabled(false);
+    QWidget* preservedPane = resizeWindow ? contentSplitter->widget(0) : nullptr;
+    const int previousMaximum = preservedPane ? preservedPane->maximumWidth() : 0;
+    if (preservedPane)
+        preservedPane->setMaximumWidth(std::min(previousMaximum, sizes.value(0)));
     threadStack->hide();
     if (contentSplitter)
         contentSplitter->refresh();
     traceThreadGeometry("close-hidden", window, sidebarSplitter, contentSplitter);
     if (resizeWindow)
         resizeForThreadPane(false, sizes.value(0), chrome, frameWidthLimit);
+    if (preservedPane) {
+        preservedPane->setMaximumWidth(previousMaximum);
+        contentSplitter->refresh();
+    }
     if (updatesEnabled)
         window.setUpdatesEnabled(true);
     traceThreadGeometry("close-after", window, sidebarSplitter, contentSplitter);
