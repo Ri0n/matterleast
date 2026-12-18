@@ -56,12 +56,14 @@ add_test(NAME notification-passive-focus-test COMMAND notification-passive-focus
 # Session-only typing activity is shared between visible channel/thread widgets.
 add_executable(notification-message-owner-test
     NotificationMessageOwnerTest.cpp
-    "${CMAKE_SOURCE_DIR}/sources/notifications/NotificationManager.cpp")
+    "${CMAKE_SOURCE_DIR}/sources/notifications/NotificationManager.cpp"
+    "${CMAKE_SOURCE_DIR}/sources/notifications/SoundThemeAudio.cpp")
 target_include_directories(notification-message-owner-test PRIVATE
     "${CMAKE_SOURCE_DIR}/sources")
-# Test the actual tray fallback path without a native notification daemon.
+# Test the actual tray fallback without a native notification daemon or
+# local audio playback. The sound policy still uses the production options.
 target_link_libraries(notification-message-owner-test PRIVATE
-    Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Widgets)
+    matterleast-settings Qt${QT_VERSION_MAJOR}::Test Qt${QT_VERSION_MAJOR}::Widgets)
 add_test(NAME notification-message-owner-test COMMAND notification-message-owner-test)
 set_tests_properties(notification-message-owner-test PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
