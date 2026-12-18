@@ -7,18 +7,27 @@
 
 namespace Mattermost {
 
+// A wide channel retains its width, but the added thread does not need
+// more than the configured reading width. The dock minimum always wins.
+inline int preferredThreadPaneWidth(int channelWidth, int comfortable, int minimumThreadWidth)
+{
+    return std::max(minimumThreadWidth, std::min(channelWidth, comfortable));
+}
+
 // All widths use logical pixels. Content width includes the splitter handle;
 // window width is the client width (the screen limit excludes native frames).
-// Opening adds a second pane as wide as the current channel, subject to the
-// screen limit. Closing keeps the width of the channel just before closing.
+// Opening adds the preferred dock width, fitting the current screen even if
+// the original window was already wider. Closing keeps the actual channel.
 inline int threadWindowWidth(int windowWidth, int contentWidth, int channelWidth,
-                             int handleWidth, int minimumThreadWidth, int maximumClientWidth, bool opening)
+                             int handleWidth, int minimumThreadWidth, int comfortable,
+                             int maximumClientWidth, bool opening)
 {
     const int chrome = std::max(0, windowWidth - contentWidth);
     const int desired = chrome + channelWidth
-        + (opening ? std::max(channelWidth, minimumThreadWidth) + handleWidth : 0);
+        + (opening ? preferredThreadPaneWidth(channelWidth, comfortable, minimumThreadWidth)
+                     + handleWidth : 0);
     if (opening)
-        return std::max(windowWidth, std::min(desired, maximumClientWidth));
+        return std::min(desired, maximumClientWidth);
     return std::min(windowWidth, desired);
 }
 
@@ -30,24 +39,30 @@ inline QList<int> threadPaneSizes(int available, int comfortable)
     return {available - right, right};
 }
 
-// Automatic resizing: prioritize keeping the channel at its previous width.
-// If growth was limited, leave at least the dock minimum, subject to the
-// available space. The splitter enforces any additional widget constraints.
-inline QList<int> preservedChannelPaneSizes(int available, int channelWidth, int minimumThreadWidth)
+// Automatic resizing: preserve the channel as closely as possible while
+// respecting the dock minimum. Extra space goes to the channel, not the dock.
+inline QList<int> preservedChannelPaneSizes(int available, int channelWidth,
+                                          int minimumThreadWidth, int comfortable)
 {
     available = std::max(0, available);
-    const int left = std::clamp(channelWidth, 0,
-                                std::max(0, available - minimumThreadWidth));
-    return {left, available - left};
+    const int preferred = preferredThreadPaneWidth(channelWidth, comfortable, minimumThreadWidth);
+    const int right = std::clamp(available - channelWidth,
+                                 std::min(minimumThreadWidth, available),
+                                 std::min(preferred, available));
+    return {available - right, right};
 }
 
-// Preserve the left edge whenever possible, shifting only to keep a growing
-// normal window within its current screen's available horizontal geometry.
-inline int fittedThreadFrameLeft(int left, int frameWidth, const QRect& available)
+// Do not reposition the window. On platforms exposing a global frame
+// position, only the space to the right of its current left edge is usable.
+// Wayland does not expose that position, so the full available screen width
+// is the best portable limit.
+inline int availableThreadFrameWidth(int frameLeft, const QRect& available, bool positionKnown)
 {
-    if (!available.isValid() || frameWidth > available.width())
-        return left;
-    return std::clamp(left, available.left(), available.right() - frameWidth + 1);
+    if (!available.isValid())
+        return 0;
+    if (!positionKnown)
+        return available.width();
+    return std::clamp(available.right() - frameLeft + 1, 0, available.width());
 }
 
 } // namespace Mattermost
