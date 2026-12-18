@@ -3799,6 +3799,36 @@ private slots:
         QVERIFY(rowFor(second->id));
     }
 
+    void activityConversationOrderIgnoresViews()
+    {
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("activity-order"));
+        auto session = AccountTestSession::create(account);
+        AccountTestSession::seedLoginUser(*session, QJsonObject {{"id", "user"}, {"username", "tester"}});
+        auto& storage = session->getStorage();
+        QVERIFY(storage.addGroupChannel(QJsonObject {
+            {"id", "older"}, {"type", "G"}, {"display_name", "Older"}, {"last_post_at", 1000}
+        }));
+        QVERIFY(storage.addGroupChannel(QJsonObject {
+            {"id", "newer"}, {"type", "G"}, {"display_name", "Newer"}, {"last_post_at", 2000}
+        }));
+        auto* older = storage.getChannelById("older");
+        QVERIFY(older);
+        account.conversations().applyServerChannelViewed(*older, 3000);
+        SidebarTreeModel queueModel;
+        SidebarQueueSources projection(nullptr, queueModel, [] {}, [](const QString&, const BackendUser&) {});
+        projection.setAccounts({{account.id(), &account}});
+        auto rows = projection.projectUnread({true, true, false}, {}, nullptr).rows;
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.at(0).entry.channelId, QStringLiteral("newer"));
+        QCOMPARE(rows.at(1).entry.channelId, QStringLiteral("older"));
+
+        older->last_post_at = 4000;
+        rows = projection.projectUnread({true, true, false}, {}, nullptr).rows;
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.at(0).entry.channelId, QStringLiteral("older"));
+    }
+
     void queueProjectionsPreserveAccountQualifiedRows()
     {
         AccountManager manager;
