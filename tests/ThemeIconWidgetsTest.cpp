@@ -8,6 +8,7 @@
 #include <QImage>
 #include <QPainter>
 #include <QPalette>
+#include <QStyle>
 #include <QToolButton>
 #include <QWidget>
 
@@ -477,26 +478,15 @@ private slots:
 
     void activityFilterIconsTrackCheckedStateAndPalette()
     {
-        for (const QString& resource : {QStringLiteral(":/icons/thread-hash"),
-                                        QStringLiteral(":/icons/members"),
-                                        QStringLiteral(":/icons/muted")}) {
-            auto& cache = SvgRasterCache::instance();
-            for (const qreal dpr : {1.0, 1.5, 2.0}) {
-                const auto glyph = cache.raster(resource, QSize(20, 20), dpr);
-                QVERIFY(!glyph.isNull());
-                const auto image = glyph.toImage();
-                int opaquePixels = 0;
-                for (int y = 0; y < image.height(); ++y)
-                    for (int x = 0; x < image.width(); ++x)
-                        if (image.pixelColor(x, y).alpha() >= 128)
-                            ++opaquePixels;
-                QVERIFY(opaquePixels > 0);
-            }
+        for (const QIcon& icon : {ChannelIcons::thread(),
+                                  ChannelIcons::conversation(BackendChannel::publicChannel),
+                                  qApp->style()->standardIcon(QStyle::SP_MediaVolumeMuted)}) {
+            QVERIFY(!icon.isNull());
 
             ThemeIconButton button;
             button.setFixedSize(28, 28);
             button.setIconSize(QSize(20, 20));
-            button.setProperty(ThemeIconResourceProperty, resource);
+            button.setIcon(icon);
             button.setProperty(ThemeIconToolbarProperty, true);
             button.setCheckable(true);
             for (const bool dark : {true, false}) {

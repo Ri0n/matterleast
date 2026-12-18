@@ -673,11 +673,11 @@ void MainWindow::setupChannelTabs()
     auto* unreadFilterLayout = new QHBoxLayout(unreadFilterRow);
     unreadFilterLayout->setContentsMargins(4, 2, 3, 2);
     unreadFilterLayout->setSpacing(4);
-    const auto makeActivityFilter = [unreadFilterRow](const QString& name, const QString& resource,
+    const auto makeActivityFilter = [unreadFilterRow](const QString& name, const QIcon& icon,
                                                      const QString& title, const QString& tooltip) {
         auto* button = new ThemeIconButton(unreadFilterRow);
         button->setObjectName(name);
-        button->setProperty(ThemeIconResourceProperty, resource);
+        button->setIcon(icon);
         button->setProperty(ThemeIconToolbarProperty, true);
         button->setFixedSize(28, 28);
         button->setIconSize(QSize(20, 20));
@@ -687,13 +687,13 @@ void MainWindow::setupChannelTabs()
         return button;
     };
     _unreadFollowingButton = makeActivityFilter(
-        QStringLiteral("unreadFollowingFilter"), QStringLiteral(":/icons/thread-hash"),
+        QStringLiteral("unreadFollowingFilter"), ChannelIcons::thread(),
         tr("Following"), tr("Direct messages, mentions and followed threads (including read conversations)"));
     _unreadChannelsButton = makeActivityFilter(
-        QStringLiteral("unreadChannelsFilter"), QStringLiteral(":/icons/members"),
+        QStringLiteral("unreadChannelsFilter"), ChannelIcons::conversation(BackendChannel::publicChannel),
         tr("Channels"), tr("Unread public and private channels"));
     _unreadMutedButton = makeActivityFilter(
-        QStringLiteral("unreadMutedFilter"), QStringLiteral(":/icons/muted"),
+        QStringLiteral("unreadMutedFilter"), unreadFilterRow->style()->standardIcon(QStyle::SP_MediaVolumeMuted),
         tr("Muted"), tr("Include muted channels"));
     auto* markActivityRead = new ThemeIconButton(unreadFilterRow);
     markActivityRead->setObjectName(QStringLiteral("markActivityReadButton"));
@@ -1509,6 +1509,11 @@ void MainWindow::changeEvent(QEvent* event)
             refreshMenuButtonIcon();
             refreshSearchButtonIcon();
             refreshUnreadFilterIcon();
+            // The mute glyph is supplied by the current Qt style, just like
+            // the sidebar row indicator. Re-resolve it on style changes.
+            if (_unreadMutedButton)
+                _unreadMutedButton->setIcon(
+                    _unreadMutedButton->style()->standardIcon(QStyle::SP_MediaVolumeMuted));
         });
     }
 	if (event->type() == QEvent::ActivationChange) {

@@ -262,7 +262,7 @@ void ThemeIconButton::syncBusyAnimation()
 void ThemeIconButton::invalidateRenderedIcon()
 {
     _renderedTint.clear();
-    _renderedResource.clear();
+    _renderedGlyphKey.clear();
     _renderedSize = {};
     _renderedPixmap = {};
     _renderedDprMilli = 0;
@@ -352,7 +352,12 @@ void ThemeIconButton::paintEvent(QPaintEvent* event)
     }
 
     const QString resource = symbolicResource();
-    if (!resource.isEmpty()) {
+    // Some toolbar glyphs are already supplied as symbolic QIcons by the
+    // channel list or the platform style. Tint those masks exactly like SVGs.
+    const QIcon suppliedIcon = toolbarAction && resource.isEmpty() ? icon() : QIcon();
+    if (!resource.isEmpty() || !suppliedIcon.isNull()) {
+        const QString glyphKey = suppliedIcon.isNull()
+            ? resource : QString::number(suppliedIcon.cacheKey());
         const bool formattingIcon = isFormattingToolbarIcon(objectName());
         const QSize targetSize = formattingIcon
             ? QSize(formattingToolbarOpticalExtent(*this),
@@ -362,10 +367,20 @@ void ThemeIconButton::paintEvent(QPaintEvent* event)
         const int currentDprMilli = qRound(currentDpr * 1000.0);
         const QString desiredTint = tintKey(color);
         if (_renderedTint != desiredTint
-            || _renderedResource != resource
+            || _renderedGlyphKey != glyphKey
             || _renderedSize != targetSize
             || _renderedDprMilli != currentDprMilli) {
-            if (formattingIcon || toolbarAction) {
+            if (!suppliedIcon.isNull()) {
+                const QSize deviceSize = targetSize * currentDpr;
+                _renderedPixmap = suppliedIcon.pixmap(deviceSize);
+                if (!_renderedPixmap.isNull()) {
+                    if (_renderedPixmap.size() != deviceSize)
+                        _renderedPixmap = _renderedPixmap.scaled(
+                            deviceSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                    _renderedPixmap.setDevicePixelRatio(currentDpr);
+                    tintPixmap(_renderedPixmap, color);
+                }
+            } else if (formattingIcon || toolbarAction) {
                 _renderedPixmap = SvgRasterCache::instance().raster(
                     resource, targetSize, currentDpr);
                 tintPixmap(_renderedPixmap, color);
@@ -374,7 +389,7 @@ void ThemeIconButton::paintEvent(QPaintEvent* event)
                     IconUtils::tintedSymbolicIcon(resource, color).pixmap(targetSize);
             }
             _renderedTint = desiredTint;
-            _renderedResource = resource;
+            _renderedGlyphKey = glyphKey;
             _renderedSize = targetSize;
             _renderedDprMilli = currentDprMilli;
         }

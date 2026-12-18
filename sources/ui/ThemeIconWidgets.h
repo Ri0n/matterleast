@@ -27,7 +27,8 @@ inline constexpr char ThemeIconToolbarProperty[] = "_mmqt_theme_icon_toolbar";
  * Borderless palette-aware action button.
  *
  * A symbolic resource supplied through ThemeIconResourceProperty is tinted from
- * the current application palette every time the theme changes. Setting
+ * the current application palette every time the theme changes. Compact toolbar
+ * buttons may also reuse a symbolic QIcon supplied via setIcon(). Setting
  * ThemeIconBusyProperty replaces the icon in-place with the shared compact
  * spinner. Composer buttons retain their historical object-name behavior, so
  * callers can opt into the generic properties without changing existing UI
@@ -49,7 +50,7 @@ private:
     void invalidateRenderedIcon();
 
     QString _renderedTint;
-    QString _renderedResource;
+    QString _renderedGlyphKey;
     QSize _renderedSize;
     QPixmap _renderedPixmap;
     int _renderedDprMilli = 0;

@@ -7,8 +7,9 @@ nor marks messages read.
 
 The second left-sidebar tab is **Activity** (formerly **Unread**). It has
 three compact, independently persisted source filters directly above the list.
-On desktop they are checkable icon-only toolbar buttons (hash, people, mute)
-in one row; the existing localized descriptions are exposed through tooltips.
+On desktop they are checkable icon-only toolbar buttons in one row, using the
+same hash, people and mute glyphs as the sidebar channel rows. The existing
+localized descriptions are exposed through tooltips.
 
 | Filter | Default | Meaning |
 | --- | --- | --- |
