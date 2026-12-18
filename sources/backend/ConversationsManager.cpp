@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -578,25 +579,28 @@ bool ConversationsManager::isDirectChannelManuallyHidden(const BackendChannel& c
     return false;
 }
 
-void ConversationsManager::setConversationSearchTerm(const QString& term)
+bool ConversationsManager::setConversationSearchTerm(const QString& term)
 {
     const QString normalized = term.trimmed();
     if (_conversationSearchTerm == normalized)
-        return;
+        return false;
     _conversationSearchTerm = normalized;
     emit conversationSearchChanged();
+    return true;
 }
 
-QStringList ConversationsManager::visibleDirectConversationIds(const BackendChannel* current) const
+QStringList ConversationsManager::visibleDirectConversationIds(const BackendChannel* current,
+                                                               bool applySearch) const
 {
     struct Candidate {
         const BackendChannel* channel;
         bool unread;
         bool pinned;
+        uint64_t recentAt;
     };
     const auto& storage = storage_;
     Q_UNUSED(current);
-    const bool searching = conversationSearchActive();
+    const bool searching = applySearch && conversationSearchActive();
 
     // Favorites can belong to any team but must survive a DM history limit.
     // Build the set once, rather than searching every team for every DM.
@@ -636,8 +640,9 @@ QStringList ConversationsManager::visibleDirectConversationIds(const BackendChan
                     user ? user->email : QString()))
                 return;
         }
-        candidates.push_back({channel, unread,
-                              unread || favorite});
+        candidates.push_back({channel, unread, unread || favorite,
+            searching ? 0 : std::max({channelRecentTime(*channel),
+                                      channel->last_post_at, channel->create_at})});
     };
 
     // Storage owns each channel once, independent of Mattermost team categories.
@@ -648,15 +653,12 @@ QStringList ConversationsManager::visibleDirectConversationIds(const BackendChan
 
     if (!searching) {
         std::stable_sort(candidates.begin(), candidates.end(),
-                         [this](const Candidate& a, const Candidate& b) {
+                         [](const Candidate& a, const Candidate& b) {
             if (a.pinned != b.pinned)
                 return a.pinned;
             if (a.unread != b.unread)
                 return a.unread;
-            return std::max({channelRecentTime(*a.channel),
-                             a.channel->last_post_at, a.channel->create_at})
-                > std::max({channelRecentTime(*b.channel),
-                            b.channel->last_post_at, b.channel->create_at});
+            return a.recentAt > b.recentAt;
         });
         int pinned = 0;
         for (const Candidate& candidate : candidates)
@@ -850,19 +852,27 @@ QStringList ConversationsManager::visibleChannelIds(const SidebarCategory& categ
             return channel->display_name.isEmpty()
                 ? channel->name : channel->display_name;
         };
-        std::sort(result.begin(), result.end(),
-                  [this, &displayName](const QString& leftId, const QString& rightId) {
-            const BackendChannel* left =
-                storage_.getChannelById(leftId);
-            const BackendChannel* right =
-                storage_.getChannelById(rightId);
-            if (!left || !right) {
-                return left != nullptr;
-            }
+        struct SearchResult {
+            QString id;
+            uint64_t lastPostAt;
+            QString name;
+        };
+        QVector<SearchResult> sorted;
+        sorted.reserve(result.size());
+        for (const auto& id : std::as_const(result)) {
+            const auto* channel = storage_.getChannelById(id);
+            if (channel)
+                sorted.push_back({id, channel->last_post_at, displayName(channel)});
+        }
+        std::sort(sorted.begin(), sorted.end(), [](const SearchResult& left,
+                                                  const SearchResult& right) {
             return conversationSearchOrderBefore(
-                left->last_post_at, displayName(left), leftId,
-                right->last_post_at, displayName(right), rightId);
+                left.lastPostAt, left.name, left.id,
+                right.lastPostAt, right.name, right.id);
         });
+        result.clear();
+        for (const auto& match : std::as_const(sorted))
+            result.push_back(match.id);
     }
     return result;
 }
