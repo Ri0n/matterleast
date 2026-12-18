@@ -207,7 +207,7 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         addDelivery(NOTIFY_DELIVERY_FAVORITES, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in favorite channels"), defaults.favorites);
         addDelivery(NOTIFY_DELIVERY_ALL, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in unmuted channels"), defaults.allChannels);
         addDelivery(NOTIFY_DELIVERY_FOLLOWED, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in followed threads"), defaults.followed);
-        addDelivery(NOTIFY_DELIVERY_PINNED, QT_TRANSLATE_NOOP("ApplicationSettings", "Replies in pinned thread tabs"), defaults.pinned);
+        addDelivery(NOTIFY_DELIVERY_THREAD_TABS, QT_TRANSLATE_NOOP("ApplicationSettings", "Replies in standalone thread tabs"), defaults.threadTabs);
     } else {
         section("notifications", QT_TRANSLATE_NOOP("ApplicationSettings", "Notifications"), QT_TRANSLATE_NOOP("ApplicationSettings", "Channel message notifications"));
         const int legacyMode = MLOptions::instance()->value<int>(CHANNEL_ROOT_NOTIFICATION_MODE,
