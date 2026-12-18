@@ -256,7 +256,7 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
     accountNotifications.setPersonalMentionDetector(containsPersonalMention);
     accountNotifications.enableDesktopMessageDelivery(
         [this](const Account& account, const QString& channelId, const QString& rootId) {
-            return runtime.accounts().hasPinnedThread(account.id(), channelId, rootId);
+            return runtime.accounts().hasOpenThreadTab(account.id(), channelId, rootId);
         });
     auto& notificationDelivery = NotificationManager::instance(*trayIcon);
     connect(&accountNotifications, &AccountNotifications::notificationRequested,
