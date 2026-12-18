@@ -89,7 +89,8 @@ jobs:
           path: .ios/apple
           sparse-checkout: iPhoneOS26.0.sdk
           persist-credentials: false
-      - uses: actions/cache@v4
+      - run: python3 scripts/ios/sdk.py "$IOS_SDK" write "$RUNNER_TEMP/mirror.json"
+      - uses: actions/cache/restore@v4
         id: ssl
         with:
           path: .ios/ssl
@@ -97,18 +98,28 @@ jobs:
       - name: Build static OpenSSL
         if: steps.ssl.outputs.cache-hit != 'true'
         run: bash scripts/ios/openssl.sh
+      - uses: actions/cache/save@v4
+        if: steps.ssl.outputs.cache-hit != 'true'
+        with:
+          path: .ios/ssl
+          key: ios26-llvm20-ssl-v1-${{ hashFiles('scripts/ios/openssl.sh') }}
       - uses: jurplel/install-qt-action@v4
         with:
           version: '6.12.1'
           modules: qtwebsockets qtmultimedia qtshadertools
           cache: true
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: qt
         with:
           path: .ios/qt
           key: ios-qt-v1-${{ hashFiles('scripts/ios/qt.sha256') }}
       - if: steps.qt.outputs.cache-hit != 'true'
         run: bash scripts/ios/fetch-qt.sh
+      - uses: actions/cache/save@v4
+        if: steps.qt.outputs.cache-hit != 'true'
+        with:
+          path: .ios/qt
+          key: ios-qt-v1-${{ hashFiles('scripts/ios/qt.sha256') }}
       - uses: actions/cache/restore@v4
         with:
           path: .ios/ccache

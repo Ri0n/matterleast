@@ -1,0 +1,54 @@
+name: Compare iPhoneOS SDK
+on:
+  push:
+    branches: [feat/ios-linux]
+    paths: ['.github/workflows/ios-reference.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Hash files from Xcode
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.0.1.app/Contents/Developer
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-build-version
+          test "$(xcrun --sdk iphoneos --show-sdk-version)" = 26.0
+          python3 scripts/ios/sdk.py "$(xcrun --sdk iphoneos --show-sdk-path)" write reference.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-hashes
+          path: reference.json
+          retention-days: 14
+  compare:
+    needs: reference
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdk-hashes
+      - uses: actions/checkout@v4
+        with:
+          repository: xybp888/iOS-SDKs
+          ref: e006ed40fc54e646622695c057bf430cc4babd57
+          path: mirror
+          sparse-checkout: iPhoneOS26.0.sdk
+          persist-credentials: false
+      - run: python3 scripts/ios/sdk.py mirror/iPhoneOS26.0.sdk compare reference.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sdk-differences
+          path: |
+            changed.txt
+            missing.txt
+            extra.txt
