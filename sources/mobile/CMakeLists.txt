@@ -10,7 +10,7 @@ qt_add_executable(matterleast-mobile main.cpp MobileController.cpp MobileControl
 matterleast_configure_translations(matterleast-mobile)
 option(MATTERLEAST_QUICK_SMOKE_TEST "Include the host-only Quick smoke test" OFF)
 if(MATTERLEAST_QUICK_SMOKE_TEST)
-    if(ANDROID)
+    if(ANDROID OR IOS)
         message(FATAL_ERROR "Quick smoke testing requires a host build")
     endif()
     find_package(Qt6 REQUIRED COMPONENTS Test)
@@ -66,6 +66,11 @@ qt_add_resources(matterleast-mobile "mobile_builtin_emoji"
 target_link_libraries(matterleast-mobile PRIVATE
     matterleast-graphics matterleast-voice matterleast-qite Qt6::Gui Qt6::Svg Qt6::Qml Qt6::Quick Qt6::Multimedia)
 target_compile_definitions(matterleast-mobile PRIVATE MATTERLEAST_VOICE_RECORDING)
+set_target_properties(matterleast-mobile PROPERTIES AUTOUIC OFF)
+if(IOS)
+    include(ios/Bundle.cmake)
+    return()
+endif()
 # Android stores compare monotonically increasing integer version codes, not versionName.
 # Reserve three decimal digits each for minor and patch.
 if(PROJECT_VERSION_MINOR GREATER 999 OR PROJECT_VERSION_PATCH GREATER 999)
@@ -84,7 +89,6 @@ if(_android_version_code GREATER 2100000000)
 endif()
 set_target_properties(matterleast-mobile PROPERTIES
     QT_ANDROID_VERSION_CODE "${_android_version_code}"
-    AUTOUIC OFF
     QT_ANDROID_MIN_SDK_VERSION 28
     QT_ANDROID_APP_NAME "MatterLeast"
     QT_ANDROID_APP_ICON "@mipmap/matterleast"

@@ -159,6 +159,11 @@ if(MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY AND MATTERLEAST_BUILD_HEADLESS_RUNTIME
     message(FATAL_ERROR "Select only one headless build configuration")
 endif()
 
+if(IOS)
+    set(MATTERLEAST_BUILD_QUICK_FRONTEND ON)
+    set(MATTERLEAST_BUNDLED_QCA ON)
+    set(BUILD_TESTING OFF)
+endif()
 option(MATTERLEAST_BUILD_QUICK_FRONTEND
     "Build the separate Qt Quick mobile frontend (also on a development host)" ${ANDROID})
 if(MATTERLEAST_BUILD_QUICK_FRONTEND AND
@@ -308,7 +313,7 @@ if(NOT DEFINED MATTERLEAST_USE_KEYCHAIN OR MATTERLEAST_USE_KEYCHAIN)
     set(_matterleast_system_keychain_target qt${QT_VERSION_MAJOR}keychain)
   endif()
 endif()
-if(NOT ANDROID AND NOT DEFINED MATTERLEAST_USE_KEYCHAIN AND NOT _matterleast_system_keychain_target)
+if(NOT ANDROID AND NOT IOS AND NOT DEFINED MATTERLEAST_USE_KEYCHAIN AND NOT _matterleast_system_keychain_target)
   message(FATAL_ERROR
     "Qt${QT_VERSION_MAJOR}Keychain >= ${MATTERLEAST_QTKEYCHAIN_LOCK_MIN_VERSION} was not found. "
     "Install the matching QtKeychain development package, set "

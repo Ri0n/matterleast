@@ -6,23 +6,20 @@ on:
 permissions:
   contents: read
 jobs:
+  packaging:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lld librsvg2-bin
+      - run: bash scripts/ios/test-package.sh
   qt:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch Qt for iOS
+      - name: Read iOS repository metadata
         run: |
-          python3 -m venv "$RUNNER_TEMP/aqt"
-          "$RUNNER_TEMP/aqt/bin/pip" install -q 'git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b'
-          export PATH="$RUNNER_TEMP/aqt/bin:$PATH"
-          aqt list-qt mac ios || true
-          aqt list-qt mac_arm64 ios || true
-          aqt list-qt mac ios --arch 6.12.1 || true
-          aqt install-qt mac ios 6.11.3 ios -m qtwebsockets qtmultimedia -O "$RUNNER_TEMP/Qt"
-      - name: Inspect iOS kit
-        run: |
-          cd "$RUNNER_TEMP/Qt/6.11.3/ios"
-          ls lib | head -40
-          find . -iname '*qios*' -o -iname '*sqlite*' -o -iname '*securetransport*'
-          grep -inE 'xcode|ios|macos|xcrun|platform' lib/cmake/Qt6/qt.toolchain.cmake
-          grep -h 'IMPORTED_LOCATION' lib/cmake/Qt6Core/Qt6CoreTargets-*.cmake
+          base=https://download.qt.io/online/qtsdkrepository/mac_x64/ios
+          curl -fsSL --retry 2 "$base/" | grep -E 'qt6_6(1|9)' | head -20
+          for v in 6121 6120 6113 6111; do
+            curl --max-time 15 -sSL "$base/qt6_$v/" | grep -E 'href=.*(qt6_|Updates.xml)' | head -5 || true
+          done
