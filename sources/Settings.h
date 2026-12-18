@@ -79,7 +79,8 @@ static constexpr const char* NOTIFY_DELIVERY_THREAD_MENTIONS = "notifications/de
 static constexpr const char* NOTIFY_DELIVERY_FAVORITES = "notifications/delivery/favorites";
 static constexpr const char* NOTIFY_DELIVERY_ALL = "notifications/delivery/allChannels";
 static constexpr const char* NOTIFY_DELIVERY_FOLLOWED = "notifications/delivery/followedThreads";
-static constexpr const char* NOTIFY_DELIVERY_PINNED = "notifications/delivery/pinnedThreads";
+// Keep the original setting key for existing development builds of this option.
+static constexpr const char* NOTIFY_DELIVERY_THREAD_TABS = "notifications/delivery/pinnedThreads";
 static constexpr const char* SHOW_UNREAD_IN_COLLAPSED = "sidebar/showUnreadInCollapsed";
 static constexpr const char* EMOJI_ANIMATION_MODE = "appearance/emojiAnimationMode";
 static constexpr int EMOJI_ANIMATION_MODE_DEFAULT = 1;
