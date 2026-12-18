@@ -33,6 +33,7 @@
 #include "application/InteractiveDialogModel.h"
 #include "backend/AccountManager.h"
 #include "backend/Account.h"
+#include "backend/SessionTokenStore.h"
 #include "AccountTestSession.h"
 #include "navigation/ViewNavigationSession.h"
 #include "navigation/NavigationUiController.h"
@@ -95,6 +96,11 @@ private slots:
         QCoreApplication::setOrganizationName(QStringLiteral("matterleast-tests"));
         QCoreApplication::setApplicationName(QStringLiteral("backend-multi-server-login-test"));
         QStandardPaths::setTestModeEnabled(true);
+    }
+
+    void init()
+    {
+        SessionTokenStore::useInMemoryBackendForTests();
     }
 
     void typingResolvesUnknownProfilesWithoutRevivingActivity()
