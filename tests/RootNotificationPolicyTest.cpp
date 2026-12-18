@@ -125,15 +125,25 @@ private slots:
             return values.value(key, fallback);
         };
         auto settings = messageNotificationDelivery(read);
+        QCOMPARE(settings.direct, D::PopupAndSound);
+        QCOMPARE(settings.channelMentions, D::PopupAndSound);
+        QCOMPARE(settings.threadMentions, D::PopupAndSound);
+        QCOMPARE(settings.favorites, D::PopupAndSound);
+        QCOMPARE(settings.allChannels, D::Off);
+        QCOMPARE(settings.followed, D::PopupOnly);
+        QCOMPARE(settings.pinned, D::PopupAndSound);
         QCOMPARE(threadReplyDelivery(true, false, false, settings), D::PopupAndSound);
-        QCOMPARE(threadReplyDelivery(false, false, true, settings), D::PopupAndSound);
-        QCOMPARE(threadReplyDelivery(false, true, false, settings), D::Off);
+        QCOMPARE(threadReplyDelivery(false, false, true, settings), D::PopupOnly);
+        QCOMPARE(threadReplyDelivery(false, true, false, settings), D::PopupAndSound);
+        QCOMPARE(threadReplyDelivery(false, true, true, settings), D::PopupAndSound);
+        QCOMPARE(legacyNotificationDelivery(read).followed, D::PopupAndSound);
 
         values.insert(NOTIFY_FOLLOWED_THREADS, false);
         values.insert(NOTIFY_CHANNEL_MENTIONS, false);
         values.insert(NOTIFY_CHANNEL_FAVORITES, true);
         settings = messageNotificationDelivery(read);
         QCOMPARE(threadReplyDelivery(false, false, true, settings), D::Off);
+        QCOMPARE(threadReplyDelivery(false, true, false, settings), D::PopupAndSound);
         QCOMPARE(threadReplyDelivery(true, false, false, settings), D::PopupAndSound);
         QCOMPARE(rootPostDelivery(false, true, false, settings), D::Off);
         QCOMPARE(rootPostDelivery(false, false, true, settings), D::PopupAndSound);
