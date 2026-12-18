@@ -3953,7 +3953,7 @@ bool MobileController::submitPostEdit(const QString& message, const QString& con
     for (const auto& path : std::as_const(_editDraft.attachmentPaths)) {
         auto& id = _editUploadIds[path];
         if (id.isEmpty()) id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        attachments.append({id, path, {}});
+        attachments.append(PendingAttachment{id, path, {}});
     }
     _schedulingContext = context;
     emit schedulingChanged();

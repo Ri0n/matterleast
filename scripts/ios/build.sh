@@ -19,9 +19,9 @@ done
 "$QT_HOST_PATH/libexec/moc" -v
 cmake -S . -B build-ios -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$PWD/scripts/ios/toolchain.cmake" \
-    -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_IOS" \
+    -DCMAKE_BUILD_TYPE=Release -DOSX_FRAMEWORK=OFF -DCMAKE_PREFIX_PATH="$QT_IOS" \
     -DQt6_DIR="$QT_IOS/lib/cmake/Qt6" -DQT_HOST_PATH="$QT_HOST_PATH" \
-    -DQT_NO_APPLE_SDK_AND_XCODE_CHECK=ON \
+    -DQT_NO_APPLE_SDK_AND_XCODE_CHECK=ON -DQT_NO_SET_PLIST_LOCALIZATIONS=ON \
     -DQt6LinguistTools_DIR="$QT_HOST_PATH/lib/cmake/Qt6LinguistTools" \
     -DOPENSSL_ROOT_DIR="$IOS_SSL" -DOPENSSL_USE_STATIC_LIBS=ON \
     -DOPENSSL_INCLUDE_DIR="$IOS_SSL/include" \

@@ -42,6 +42,7 @@ This directory is the durable engineering context for MatterLeast. It is intenti
 | DEB crash debugging / separate debug packages | [Debian debug symbols](debian-debug-symbols.md) | changing GNU debuglink, package splitting or GDB setup |
 | Desktop memory regression | [Memory regression analysis](memory-regression.md) | comparing revision builds and interpreting memory profiles |
 | Qt Linguist, catalog loading and locale packaging | [Translations](../translations/README.md) | adding languages, changing runtime locale or deployment |
+| iPhone and iPad | [iOS device build](ios.md) | Linux cross-compilation, IPA checks and device prerequisites |
 | CI, packaging or release workflow | [Maintainer workflow](maintainer-workflow.md) | changing build matrices, package targets or release artifacts |
 | Windows self-update, stable/nightly manifests and versioned launcher | [Windows auto-update](windows-auto-update.md) | changing GitHub update pointers, Windows staging or rollback |
 
