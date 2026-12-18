@@ -1,8 +1,5 @@
 name: iOS integration
 on:
-  push:
-    branches: [feat/ios-linux]
-    paths: ['.github/workflows/ios-simulator.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,7 +22,7 @@ jobs:
           path: |
             .sim/qt
             .sim/ssl
-          key: ios-sim-6.12.1-x64-v1
+          key: ios-sim-6.12.1-x64-${{ hashFiles('scripts/ios/openssl.sh', 'scripts/ios/qt.sha256') }}
       - name: Fetch simulator libraries
         if: steps.deps.outputs.cache-hit != 'true'
         run: |
@@ -38,10 +35,10 @@ jobs:
               qtbase|qtdeclarative|qtsvg) ;;
               *) dir=qt.qt6.6121.addons.$mod.ios_simulator_x86_64 ;;
             esac
-            curl -fsSL --retry 3 "$base/$dir/" > "$RUNNER_TEMP/list"
+            curl -fsSL --max-time 600 --retry 3 "$base/$dir/" > "$RUNNER_TEMP/list"
             file=$(grep -Eo "href=\"[0-9.-]+${mod}-[^\"/]+[.]7z\"" "$RUNNER_TEMP/list" | cut -d'"' -f2)
             echo "Fetching $dir/$file"
-            curl -fsSL --retry 3 "$base/$dir/$file" -o module.7z
+            curl -fsSL --max-time 600 --retry 3 "$base/$dir/$file" -o module.7z
             echo "SIMHASH $(shasum -a 256 module.7z | cut -d' ' -f1)  $dir/$file"
             7z x -y "-o$QT_IOS" module.7z >/dev/null
           done
@@ -54,10 +51,11 @@ jobs:
           path: |
             .sim/qt
             .sim/ssl
-          key: ios-sim-6.12.1-x64-v1
+          key: ios-sim-6.12.1-x64-${{ hashFiles('scripts/ios/openssl.sh', 'scripts/ios/qt.sha256') }}
       - uses: jurplel/install-qt-action@v4
         with:
           version: '6.12.1'
+          install-deps: false
           modules: qtwebsockets qtmultimedia qtshadertools
           cache: true
       - run: bash scripts/ios/simulator.sh
