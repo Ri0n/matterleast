@@ -34,9 +34,9 @@ public:
     void setPersonalMentionDetector(PersonalMentionDetector detector);
     // Enable desktop delivery options and supply account-qualified semantic
     // tab state. Android keeps legacy eligibility until its sound delivery
-    // can honor these options; a pinned post is not a pinned thread tab.
-    using PinnedThreadDetector = std::function<bool(const Account&, const QString&, const QString&)>;
-    void enableDesktopMessageDelivery(PinnedThreadDetector detector);
+    // can honor these options; standalone thread tabs need not be pinned.
+    using OpenThreadTabDetector = std::function<bool(const Account&, const QString&, const QString&)>;
+    void enableDesktopMessageDelivery(OpenThreadTabDetector detector);
     void watch(Account& owner);
     void unwatch(const Backend* source);
     void answerIncomingCall(const NotificationTarget& target, bool accept);
@@ -59,7 +59,7 @@ private:
     PluginManager& plugins_;
     Visibility visible_;
     PersonalMentionDetector personalMention_;
-    PinnedThreadDetector pinnedThread_;
+    OpenThreadTabDetector openThreadTab_;
     struct Subscription {
         QPointer<Account> owner;
         QPointer<Backend> source;
