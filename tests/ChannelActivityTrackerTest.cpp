@@ -41,6 +41,22 @@ class ChannelActivityTrackerTest : public QObject
     Q_OBJECT
 
 private slots:
+    void latestMessageTimeIgnoresViewsAndTracksLivePosts()
+    {
+        ChannelActivityTracker tracker;
+        const QString channel = QStringLiteral("channel");
+        QCOMPARE(tracker.lastMessageTime(channel), uint64_t(0));
+        setMembership(tracker, 5000);
+        synchronize(tracker, 2000);
+        QCOMPARE(tracker.lastMessageTime(channel), uint64_t(2000));
+        QCOMPARE(tracker.activityTime(channel), uint64_t(5000));
+        tracker.recordPost(channel, 3000, false, false, false);
+        QCOMPARE(tracker.lastMessageTime(channel), uint64_t(3000));
+        tracker.recordViewed(channel, 6000, 6, 6, true);
+        QCOMPARE(tracker.lastMessageTime(channel), uint64_t(3000));
+        QCOMPARE(tracker.activityTime(channel), uint64_t(6000));
+    }
+
     void deletedEventChecksOnlyRelevantUnreadMessages()
     {
         const QString me = QStringLiteral("me");
