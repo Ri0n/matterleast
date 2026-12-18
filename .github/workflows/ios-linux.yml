@@ -14,10 +14,14 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/aqt"
           "$RUNNER_TEMP/aqt/bin/pip" install -q 'git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b'
-          "$RUNNER_TEMP/aqt/bin/aqt" install-qt mac ios 6.12.1 ios -m qtwebsockets qtmultimedia -O "$RUNNER_TEMP/Qt"
+          export PATH="$RUNNER_TEMP/aqt/bin:$PATH"
+          aqt list-qt mac ios || true
+          aqt list-qt mac_arm64 ios || true
+          aqt list-qt mac ios --arch 6.12.1 || true
+          aqt install-qt mac ios 6.11.3 ios -m qtwebsockets qtmultimedia -O "$RUNNER_TEMP/Qt"
       - name: Inspect iOS kit
         run: |
-          cd "$RUNNER_TEMP/Qt/6.12.1/ios"
+          cd "$RUNNER_TEMP/Qt/6.11.3/ios"
           ls lib | head -40
           find . -iname '*qios*' -o -iname '*sqlite*' -o -iname '*securetransport*'
           grep -inE 'xcode|ios|macos|xcrun|platform' lib/cmake/Qt6/qt.toolchain.cmake
