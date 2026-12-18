@@ -1,5 +1,7 @@
 name: iOS integration
 on:
+  push:
+    branches: [feat/ios-linux]
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,7 +24,7 @@ jobs:
           path: |
             .sim/qt
             .sim/ssl
-          key: ios-sim-6.12.1-x64-${{ hashFiles('scripts/ios/openssl.sh', 'scripts/ios/qt.sha256') }}
+          key: ios-sim-6.12.1-x64-v1
       - name: Fetch simulator libraries
         if: steps.deps.outputs.cache-hit != 'true'
         run: |
@@ -51,7 +53,7 @@ jobs:
           path: |
             .sim/qt
             .sim/ssl
-          key: ios-sim-6.12.1-x64-${{ hashFiles('scripts/ios/openssl.sh', 'scripts/ios/qt.sha256') }}
+          key: ios-sim-6.12.1-x64-v1
       - uses: jurplel/install-qt-action@v4
         with:
           version: '6.12.1'

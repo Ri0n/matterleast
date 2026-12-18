@@ -19,21 +19,24 @@ cmake -S . -B build-sim -G Ninja \
     -DOPENSSL_SSL_LIBRARY="$IOS_SSL/lib/libssl.a" \
     -DMATTERLEAST_USE_KEYCHAIN=ON -DMATTERLEAST_ENABLE_NATIVE_PLUGINS=OFF \
     -DWARNINGS_AS_ERRORS=OFF
+device=$(xcrun simctl list devices available -j | python3 -c '
+import sys, json
+devices = json.load(sys.stdin)["devices"]
+print(next(d["udid"] for os, group in devices.items() if "iOS-18-" in os
+           for d in group if d["name"].startswith("iPhone")))')
+bundle=io.github.ri0n.matterleast
+xcrun simctl boot "$device"
+xcrun simctl bootstatus "$device" -b > "$RUNNER_TEMP/boot.log" &
+boot=$!
 cmake --build build-sim --target matterleast-mobile --parallel 4
 app=build-sim/sources/mobile/MatterLeast.app
 plutil -replace CFBundleSupportedPlatforms.0 -string iPhoneSimulator "$app/Info.plist"
 codesign --force --sign - "$app"
-device=$(xcrun simctl list devices available -j | python3 -c '
-import sys, json
-devices = json.load(sys.stdin)["devices"]
-print(next(d["udid"] for os, group in devices.items() if "iOS-26-" in os
-           for d in group if d["name"].startswith("iPhone")))')
-bundle=io.github.ri0n.matterleast
-xcrun simctl boot "$device"
-xcrun simctl bootstatus "$device" -b
+wait "$boot"
 xcrun simctl install "$device" "$app"
 data=$(xcrun simctl get_app_container "$device" "$bundle" data)
 rm -f "$data/Documents/integration.txt"
+export SIMCTL_CHILD_QT_QUICK_BACKEND=software SIMCTL_CHILD_QT_FORCE_STDERR_LOGGING=1
 xcrun simctl launch --console "$device" "$bundle" &
 pid=$!
 for attempt in {1..90}; do
@@ -43,8 +46,11 @@ for attempt in {1..90}; do
         xcrun simctl terminate "$device" "$bundle"
         exit 0
     fi
-    kill -0 "$pid" || break
+    kill -0 "$pid" 2>/dev/null || break
     sleep 1
 done
 xcrun simctl io "$device" screenshot simulator.png || true
+sleep 8
+xcrun simctl spawn "$device" log show --last 3m --style compact --predicate 'process == "MatterLeast" OR eventMessage CONTAINS "io.github.ri0n.matterleast"' | tail -100 || true
+find "$HOME/Library/Logs/DiagnosticReports" -name 'MatterLeast*.ips' -exec head -c 12000 {} \; || true
 exit 1
