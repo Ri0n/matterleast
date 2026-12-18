@@ -2320,9 +2320,8 @@ void NavigationUiController::syncSplitterEdgeGutters()
         && threadArea && !threadArea->property("threadDetached").toBool();
 
     if (centralArea) {
-        // Whatever occupies the central surface touches the outer/sidebar edge
-        // on the left and the thread splitter only while a docked pane is open.
-        centralArea->setSplitterEdgeGutters(true, threadDocked);
+        // Keep central content geometry independent of dock visibility.
+        centralArea->setSplitterEdgeGutters(true, false);
     }
     if (threadArea && threadDocked) {
         threadArea->setSplitterEdgeGutters(true, false);
