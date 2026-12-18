@@ -32,7 +32,7 @@ struct MessageNotificationDelivery {
     NotificationDelivery favorites;
     NotificationDelivery allChannels;
     NotificationDelivery followed;
-    NotificationDelivery pinned;
+    NotificationDelivery threadTabs;
 };
 
 inline NotificationDelivery deliveryFromLegacy(bool enabled)
@@ -71,14 +71,14 @@ MessageNotificationDelivery legacyNotificationDelivery(const Read& read)
 }
 
 // Existing inclusion preferences carry over, but desktop sound defaults
-// distinguish followed threads from explicitly pinned navigation tabs.
+// distinguish followed threads from standalone navigation tabs.
 template<class Read>
 MessageNotificationDelivery desktopNotificationDeliveryDefaults(const Read& read)
 {
     auto defaults = legacyNotificationDelivery(read);
     if (defaults.followed != NotificationDelivery::Off)
         defaults.followed = NotificationDelivery::PopupOnly;
-    defaults.pinned = NotificationDelivery::PopupAndSound;
+    defaults.threadTabs = NotificationDelivery::PopupAndSound;
     return defaults;
 }
 
@@ -98,7 +98,7 @@ MessageNotificationDelivery messageNotificationDelivery(const Read& read)
         get(NOTIFY_DELIVERY_FAVORITES, defaults.favorites),
         get(NOTIFY_DELIVERY_ALL, defaults.allChannels),
         get(NOTIFY_DELIVERY_FOLLOWED, defaults.followed),
-        get(NOTIFY_DELIVERY_PINNED, defaults.pinned)
+        get(NOTIFY_DELIVERY_THREAD_TABS, defaults.threadTabs)
     };
 }
 
@@ -113,11 +113,11 @@ inline NotificationDelivery rootPostDelivery(bool directConversation, bool menti
     return settings.allChannels;
 }
 
-inline NotificationDelivery threadReplyDelivery(bool mentioned, bool pinned, bool followed,
+inline NotificationDelivery threadReplyDelivery(bool mentioned, bool openThreadTab, bool followed,
                                                  const MessageNotificationDelivery& settings)
 {
     if (mentioned && settings.threadMentions != NotificationDelivery::Off) return settings.threadMentions;
-    if (pinned && settings.pinned != NotificationDelivery::Off) return settings.pinned;
+    if (openThreadTab && settings.threadTabs != NotificationDelivery::Off) return settings.threadTabs;
     if (followed) return settings.followed;
     return NotificationDelivery::Off;
 }
