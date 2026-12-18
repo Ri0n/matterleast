@@ -555,6 +555,11 @@ uint64_t ConversationsManager::channelActivityTime(const BackendChannel& channel
     return std::max(activityTracker.activityTime(channel.id), channel.last_post_at);
 }
 
+uint64_t ConversationsManager::channelLastMessageTime(const BackendChannel& channel) const
+{
+    return std::max(activityTracker.lastMessageTime(channel.id), channel.last_post_at);
+}
+
 uint64_t ConversationsManager::channelRecentTime(const BackendChannel& channel) const
 {
     return activityTracker.recentTime(channel.id);
