@@ -77,6 +77,7 @@ public:
     /** True when parent-channel unread state intentionally excludes CRT replies. */
     bool usesRootUnreadCounts(const BackendChannel& channel) const;
     uint64_t channelActivityTime(const BackendChannel& channel) const;
+    uint64_t channelLastMessageTime(const BackendChannel& channel) const;
     uint64_t channelRecentTime(const BackendChannel& channel) const;
     uint64_t channelUnreadMessageCount(const BackendChannel& channel,
                                       bool rootsOnly = false) const;
