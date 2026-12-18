@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: MIT
+# UILaunchScreen is declared in the plist. Linux has no storyboard compiler.
+set(QT_NO_SET_DEFAULT_IOS_LAUNCH_SCREEN ON)
 set_target_properties(matterleast-mobile PROPERTIES
     OUTPUT_NAME MatterLeast
     MACOSX_BUNDLE TRUE
@@ -11,4 +13,5 @@ target_link_libraries(matterleast-mobile PRIVATE Qt6::QuickControls2)
 # QML import scanning handles the declarative plugins. SQL and TLS are
 # selected at runtime, so keep their static registrations in the executable.
 qt_import_plugins(matterleast-mobile INCLUDE
-    Qt6::QIOSIntegrationPlugin Qt6::QSQLiteDriverPlugin Qt6::QSecureTransportBackendPlugin)
+    Qt6::QIOSIntegrationPlugin Qt6::QSQLiteDriverPlugin Qt6::QSecureTransportBackendPlugin
+    Qt6::QDarwinMicrophonePermissionPlugin Qt6::QSvgPlugin)
