@@ -6,10 +6,7 @@
 #include "NotificationManager.h"
 
 #include "TaskbarAttentionPolicy.h"
-#ifdef MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS
 #include "SoundThemeAudio.h"
-#include "SoundThemeFiles.h"
-#endif
 
 #include <algorithm>
 
@@ -167,15 +164,19 @@ NotificationManager::~NotificationManager()
 bool NotificationManager::supportsMessageSoundControl() const
 {
 #ifdef MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS
-    return freedesktopActionsSupported && freedesktopSoundSupported;
+    return soundPreviewAvailable() || (freedesktopActionsSupported && freedesktopSoundSupported);
 #else
-    return false;
+    return soundPreviewAvailable();
 #endif
 }
 
 void NotificationManager::show(const QString& title, const QString& body,
                                const NotificationTarget& target)
 {
+    if (target.callId.isEmpty() && target.soundAllowed && soundPreviewAvailable()
+        && persistedSound(target.soundEvent).kind == SoundChoice::File) {
+        playLocalSound(target.soundEvent);
+    }
 #ifdef MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS
     if (freedesktopActionsSupported && showFreedesktop(title, body, target)) {
         return;
@@ -299,18 +300,14 @@ bool NotificationManager::showFreedesktop(const QString& title, const QString& b
         hints.insert(QStringLiteral("suppress-sound"), true);
     } else {
         const auto choice = persistedSound(target.soundEvent, target.soundAllowed);
-        if (choice.kind == SoundChoice::Silent) {
+        if (choice.kind == SoundChoice::Silent
+            || (choice.kind == SoundChoice::File && soundPreviewAvailable())) {
             hints.insert(QStringLiteral("suppress-sound"), true);
         } else if (freedesktopSoundSupported && target.soundEvent != SoundEvent::Native) {
-            if (choice.kind == SoundChoice::System) {
+            if (choice.kind == SoundChoice::System)
                 hints.insert(QStringLiteral("sound-name"), QStringLiteral("message-new-instant"));
-            } else {
-                const auto file = soundFileForChoice(choice);
-                if (file.isEmpty())
-                    hints.insert(QStringLiteral("suppress-sound"), true);
-                else
-                    hints.insert(QStringLiteral("sound-file"), file);
-            }
+            else
+                hints.insert(QStringLiteral("suppress-sound"), true);
         }
     }
     const QList<QVariant> arguments {
