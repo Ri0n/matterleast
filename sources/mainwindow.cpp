@@ -26,13 +26,11 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QShowEvent>
-#include <QCheckBox>
 #include <QHBoxLayout>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QKeySequence>
 #include <QDialogButtonBox>
-#include <QHBoxLayout>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPalette>
@@ -91,7 +89,6 @@
 #include "post-collection/PostCollectionView.h"
 #include "ui/IconUtils.h"
 #include "ui/ThemeIconWidgets.h"
-#include "ui/FlowLayout.h"
 #include "ui/EmojiPresentation.h"
 #include "reactions/ReactionUsageTracker.h"
 #include "ui/TeamSelectorLabel.h"
@@ -673,20 +670,31 @@ void MainWindow::setupChannelTabs()
     unreadLayout->setContentsMargins(0, 0, 0, 0);
     unreadLayout->setSpacing(0);
     auto* unreadFilterRow = new QWidget(_unreadPage);
-    // The Activity filters must not set the minimum width of every sidebar tab.
-    auto* unreadFilterLayout = new FlowLayout(unreadFilterRow, 0, 4);
+    auto* unreadFilterLayout = new QHBoxLayout(unreadFilterRow);
     unreadFilterLayout->setContentsMargins(4, 2, 3, 2);
-    _unreadFollowingCheck = new QCheckBox(tr("Following"), unreadFilterRow);
-    _unreadFollowingCheck->setObjectName(QStringLiteral("unreadFollowingFilter"));
-    _unreadFollowingCheck->setToolTip(
-        tr("Direct messages, mentions and followed threads (including read conversations)"));
-    _unreadChannelsCheck = new QCheckBox(tr("Channels"), unreadFilterRow);
-    _unreadChannelsCheck->setObjectName(QStringLiteral("unreadChannelsFilter"));
-    _unreadChannelsCheck->setToolTip(
-        tr("Unread public and private channels"));
-    _unreadMutedCheck = new QCheckBox(tr("Muted"), unreadFilterRow);
-    _unreadMutedCheck->setObjectName(QStringLiteral("unreadMutedFilter"));
-    _unreadMutedCheck->setToolTip(tr("Include muted channels"));
+    unreadFilterLayout->setSpacing(4);
+    const auto makeActivityFilter = [unreadFilterRow](const QString& name, const QString& resource,
+                                                     const QString& title, const QString& tooltip) {
+        auto* button = new ThemeIconButton(unreadFilterRow);
+        button->setObjectName(name);
+        button->setProperty(ThemeIconResourceProperty, resource);
+        button->setProperty(ThemeIconToolbarProperty, true);
+        button->setFixedSize(28, 28);
+        button->setIconSize(QSize(20, 20));
+        button->setCheckable(true);
+        button->setAccessibleName(title);
+        button->setToolTip(title + QLatin1Char('\n') + tooltip);
+        return button;
+    };
+    _unreadFollowingButton = makeActivityFilter(
+        QStringLiteral("unreadFollowingFilter"), QStringLiteral(":/icons/thread-hash"),
+        tr("Following"), tr("Direct messages, mentions and followed threads (including read conversations)"));
+    _unreadChannelsButton = makeActivityFilter(
+        QStringLiteral("unreadChannelsFilter"), QStringLiteral(":/icons/members"),
+        tr("Channels"), tr("Unread public and private channels"));
+    _unreadMutedButton = makeActivityFilter(
+        QStringLiteral("unreadMutedFilter"), QStringLiteral(":/icons/muted"),
+        tr("Muted"), tr("Include muted channels"));
     auto* markActivityRead = new ThemeIconButton(unreadFilterRow);
     markActivityRead->setObjectName(QStringLiteral("markActivityReadButton"));
     markActivityRead->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/mark-all-read"));
@@ -697,17 +705,19 @@ void MainWindow::setupChannelTabs()
     markActivityRead->setAccessibleName(tr("Mark all as read"));
     markActivityRead->setEnabled(false);
     unreadFilterLayout->addWidget(markActivityRead);
-    unreadFilterLayout->addWidget(_unreadFollowingCheck);
-    unreadFilterLayout->addWidget(_unreadChannelsCheck);
-    unreadFilterLayout->addWidget(_unreadMutedCheck);
+    unreadFilterLayout->addSpacing(4);
+    unreadFilterLayout->addWidget(_unreadFollowingButton);
+    unreadFilterLayout->addWidget(_unreadChannelsButton);
+    unreadFilterLayout->addWidget(_unreadMutedButton);
+    unreadFilterLayout->addStretch(1);
     unreadLayout->addWidget(unreadFilterRow);
 
     auto* unreadPreferences = MLOptions::instance();
-    _unreadFollowingCheck->setChecked(unreadPreferences->value<bool>(
+    _unreadFollowingButton->setChecked(unreadPreferences->value<bool>(
         UNREAD_VIEW_FOLLOWING, UNREAD_VIEW_FOLLOWING_DEFAULT));
-    _unreadChannelsCheck->setChecked(unreadPreferences->value<bool>(
+    _unreadChannelsButton->setChecked(unreadPreferences->value<bool>(
         UNREAD_VIEW_CHANNELS, UNREAD_VIEW_CHANNELS_DEFAULT));
-    _unreadMutedCheck->setChecked(unreadPreferences->value<bool>(
+    _unreadMutedButton->setChecked(unreadPreferences->value<bool>(
         UNREAD_VIEW_MUTED, UNREAD_VIEW_MUTED_DEFAULT));
 
     recentChannels = new ChannelQuickList(_unreadPage);
@@ -736,25 +746,25 @@ void MainWindow::setupChannelTabs()
     });
     const auto applyUnreadFilters = [this] {
         recentChannels->setUnreadFilters({
-            _unreadFollowingCheck->isChecked(),
-            _unreadChannelsCheck->isChecked(),
-            _unreadMutedCheck->isChecked()
+            _unreadFollowingButton->isChecked(),
+            _unreadChannelsButton->isChecked(),
+            _unreadMutedButton->isChecked()
         });
         // Changing a source must not briefly reveal rows excluded by an
         // already-active sidebar text filter.
         applySidebarTextFilter(recentChannels);
     };
-    connect(_unreadFollowingCheck, &QCheckBox::toggled, this,
+    connect(_unreadFollowingButton, &QPushButton::toggled, this,
             [unreadPreferences, applyUnreadFilters](bool checked) {
         unreadPreferences->setValue(UNREAD_VIEW_FOLLOWING, checked);
         applyUnreadFilters();
     });
-    connect(_unreadChannelsCheck, &QCheckBox::toggled, this,
+    connect(_unreadChannelsButton, &QPushButton::toggled, this,
             [unreadPreferences, applyUnreadFilters](bool checked) {
         unreadPreferences->setValue(UNREAD_VIEW_CHANNELS, checked);
         applyUnreadFilters();
     });
-    connect(_unreadMutedCheck, &QCheckBox::toggled, this,
+    connect(_unreadMutedButton, &QPushButton::toggled, this,
             [unreadPreferences, applyUnreadFilters](bool checked) {
         unreadPreferences->setValue(UNREAD_VIEW_MUTED, checked);
         applyUnreadFilters();

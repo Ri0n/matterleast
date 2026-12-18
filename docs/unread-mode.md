@@ -3,18 +3,20 @@
 There are two independent Unread controls. Neither creates a new unread model
 nor marks messages read.
 
-## Unread tab (issue #277)
+## Activity tab (issue #277)
 
-The second left-sidebar tab replaces **Following** with **Unread**. It has
-three compact, independently persisted checkboxes directly above the list:
+The second left-sidebar tab is **Activity** (formerly **Unread**). It has
+three compact, independently persisted source filters directly above the list.
+On desktop they are checkable icon-only toolbar buttons (hash, people, mute)
+in one row; the existing localized descriptions are exposed through tooltips.
 
-| Checkbox | Default | Meaning |
+| Filter | Default | Meaning |
 | --- | --- | --- |
 | **Following** | On | Existing `FollowingModel` queue, including unread DMs/GMs, explicitly followed threads even when read, and synthetic root mentions. Its sorting, thread navigation, read/resume cursors and selection retention remain unchanged. |
 | **Channels** | On | Additional public/private channels that are joined/tracked and currently unread according to `ConversationsManager`, **including channels with outstanding personal mentions**. No new persistent Following membership or read cursor is created. DMs/GMs are not introduced by this source. |
-| **Muted** | Off | An independent source of unread muted conversations (including DMs/GMs), even with Channels unchecked. The old explicit-followed-thread exception remains unchanged. |
+| **Muted** | Off | An independent source of unread muted conversations (including DMs/GMs), even with Channels turned off. The old explicit-followed-thread exception remains unchanged. |
 
-The checkboxes are stored in `MLOptions` under
+The filters are stored in `MLOptions` under
 `sidebar/unreadView/{following,channels,muted}`, with defaults `true/true/false`.
 Changes immediately rebuild the view and clear any obsolete selection-retention
 snapshot; they do not change the Attention tab or the server's mute/read state.
@@ -49,7 +51,7 @@ replace the ordinary unread channel: it stays visible while `ConversationsManage
 still reports unread posts, even if the mention is opened or acknowledged.
 Neither tab computes its own unread state.
 The Unread tab label counts the unread entries in this deduplicated projection,
-across the visible accounts and enabled source checkboxes, before the temporary
+across the visible accounts and enabled source filters, before the temporary
 text filter. Read Following and retained read rows are excluded; zero is omitted.
 A selected Following conversation may remain momentarily after being read
 for click stability, but it belongs to the **read** group, never to the
@@ -75,7 +77,7 @@ painting and palette refresh. Do not switch icons between Channels and Unread.
 ## Channels toolbar's unread-only toggle
 
 The *Channels* tab has a separate unread-only toolbar toggle, with its own
-text-filter behavior. It does not control the new Unread tab checkboxes.
+text-filter behavior. It does not control the Activity tab source filters.
 
 **Settings → Sidebar → Unread mode → Ignore while filtering** is enabled by
 default: typing a sidebar text query suspends the unread gate on the Channels

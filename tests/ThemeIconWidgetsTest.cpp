@@ -475,6 +475,55 @@ private slots:
         }
     }
 
+    void activityFilterIconsTrackCheckedStateAndPalette()
+    {
+        for (const QString& resource : {QStringLiteral(":/icons/thread-hash"),
+                                        QStringLiteral(":/icons/members"),
+                                        QStringLiteral(":/icons/muted")}) {
+            auto& cache = SvgRasterCache::instance();
+            for (const qreal dpr : {1.0, 1.5, 2.0}) {
+                const auto glyph = cache.raster(resource, QSize(20, 20), dpr);
+                QVERIFY(!glyph.isNull());
+                const auto image = glyph.toImage();
+                int opaquePixels = 0;
+                for (int y = 0; y < image.height(); ++y)
+                    for (int x = 0; x < image.width(); ++x)
+                        if (image.pixelColor(x, y).alpha() >= 128)
+                            ++opaquePixels;
+                QVERIFY(opaquePixels > 0);
+            }
+
+            ThemeIconButton button;
+            button.setFixedSize(28, 28);
+            button.setIconSize(QSize(20, 20));
+            button.setProperty(ThemeIconResourceProperty, resource);
+            button.setProperty(ThemeIconToolbarProperty, true);
+            button.setCheckable(true);
+            for (const bool dark : {true, false}) {
+                const QColor fg = dark ? Qt::white : Qt::black;
+                const QColor bg = dark ? Qt::black : Qt::white;
+                const QColor accent(52, 120, 208);
+                QPalette p = button.palette();
+                p.setColor(QPalette::Window, bg);
+                p.setColor(QPalette::Button, bg);
+                p.setColor(QPalette::ButtonText, fg);
+                p.setColor(QPalette::Highlight, accent);
+                button.setPalette(p);
+                button.setChecked(false);
+                const auto unchecked = renderButton(button);
+                button.setChecked(true);
+                const auto checked = renderButton(button);
+                const auto luma = changedPixelLuma(unchecked, checked);
+                QVERIFY(luma.first >= 0 && luma.second >= 0);
+                QVERIFY(dark ? luma.first > luma.second + 60
+                             : luma.second > luma.first + 60);
+                button.setEnabled(false);
+                QVERIFY(renderButton(button) != checked);
+                button.setEnabled(true);
+            }
+        }
+    }
+
     void svgRasterCacheUsesFinalDeviceResolution()
     {
         const QSize logicalSize(20, 20);

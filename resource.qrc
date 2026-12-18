@@ -25,6 +25,8 @@
         <file alias="trash">img/trash.svg</file>
         <file alias="refresh">img/refresh.svg</file>
         <file alias="members">img/members.svg</file>
+        <file alias="thread-hash">img/thread-hash.svg</file>
+        <file alias="muted">img/muted.svg</file>
         <file alias="pin">img/pin.svg</file>
         <file alias="tab-pin">img/tab-pin.svg</file>
         <file alias="bell">img/bell.svg</file>

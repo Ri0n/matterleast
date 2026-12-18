@@ -32,7 +32,6 @@ QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
 
-class QCheckBox;
 class QEvent;
 class QLineEdit;
 class QSplitter;
@@ -57,6 +56,7 @@ class ViewNavigationSession;
 class Account;
 class AccountManager;
 class ServersSidebarPage;
+class ThemeIconButton;
 
 class MainWindow: public QMainWindow {
 	Q_OBJECT
@@ -174,9 +174,9 @@ private:
     ServersSidebarPage*                  serversPage = nullptr;
     QWidget*                            sidebarFilterRow = nullptr;
     QWidget*                            _unreadPage = nullptr;
-    QCheckBox*                          _unreadFollowingCheck = nullptr;
-    QCheckBox*                          _unreadChannelsCheck = nullptr;
-    QCheckBox*                          _unreadMutedCheck = nullptr;
+    ThemeIconButton*                    _unreadFollowingButton = nullptr;
+    ThemeIconButton*                    _unreadChannelsButton = nullptr;
+    ThemeIconButton*                    _unreadMutedButton = nullptr;
 	QLineEdit*							sidebarFilterEdit = nullptr;
 #if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
     SidebarUpdateBanner*                _updateBanner = nullptr;
