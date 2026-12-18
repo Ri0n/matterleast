@@ -37,12 +37,13 @@ def check_binary(path, minimum):
         raise ValueError("missing iPhoneOS build version")
 
 
-def package(app, output):
+def package(app, output, version):
     info = plistlib.loads((app / "Info.plist").read_bytes())
     if (app.name != "MatterLeast.app" or info["CFBundleExecutable"] != "MatterLeast"
             or info["CFBundleIdentifier"] != "io.github.ri0n.matterleast"
             or info["CFBundleSupportedPlatforms"] != ["iPhoneOS"]
-            or info["UIDeviceFamily"] != [1, 2] or not info["CFBundleVersion"]):
+            or info["UIDeviceFamily"] != [1, 2]
+            or info["CFBundleVersion"] != version or info["CFBundleShortVersionString"] != version):
         raise ValueError("invalid device bundle metadata")
     exe = app / "MatterLeast"
     check_binary(exe, info["MinimumOSVersion"])
@@ -68,4 +69,4 @@ def package(app, output):
 
 
 if __name__ == "__main__":
-    package(Path(sys.argv[1]), Path(sys.argv[2]))
+    package(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])

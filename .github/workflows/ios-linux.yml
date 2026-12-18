@@ -1,5 +1,7 @@
 name: iOS on Linux
 on:
+  push:
+    branches: [feat/ios-linux]
   workflow_call:
     inputs:
       version:
@@ -10,6 +12,7 @@ on:
       - '.github/workflows/ios-linux.yml'
       - 'scripts/ios/**'
       - 'sources/mobile/ios/**'
+      - 'tests/IosIntegration.cpp'
       - 'sources/mobile/CMakeLists.txt'
   workflow_dispatch:
     inputs:
@@ -65,7 +68,7 @@ jobs:
           QT_QUICK_BACKEND: software
         run: timeout 60s build-quick/sources/mobile/matterleast-mobile --qml-smoke-test
   ipa:
-    if: inputs.version != '' || inputs.build_ipa
+    if: github.event_name == 'push' || inputs.version != '' || inputs.build_ipa
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -82,7 +85,7 @@ jobs:
       - uses: ./.github/actions/prepare-version
         id: version
         with:
-          version: ${{ inputs.version }}
+          version: ${{ github.event_name == 'push' && '0.0.98' || inputs.version }}
       - name: Install Linux build tools
         run: |
           sudo apt-get update -qq

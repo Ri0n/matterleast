@@ -1,8 +1,5 @@
 name: Compare iPhoneOS SDK
 on:
-  push:
-    branches: [feat/ios-linux]
-    paths: ['.github/workflows/ios-reference.yml']
   workflow_dispatch:
 permissions:
   contents: read

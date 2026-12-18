@@ -256,6 +256,8 @@ the APK with the same buildId in its filename. Nightly cleanup manages APKs
 with their build. The signing secrets must be inherited through both reusable
 workflow levels. No private Firebase resources are included.
 
+Stable releases also call `ios-linux.yml` directly with the release version. The publisher requires `matterleast-VERSION-ios-arm64-unsigned.ipa` before tagging. This experimental iOS 18+ device archive requires separate signing and provisioning. Nightly and normal PR builds omit the IPA. See [iOS](ios.md) for the SDK comparison and manual simulator test.
+
 To add a missing standard APK to an existing stable release, create
 release-android/vMAJOR.MINOR[.PATCH] on current master after its CI passes.
 The Android release backfill workflow resolves the existing immutable tag,

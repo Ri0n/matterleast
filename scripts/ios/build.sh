@@ -36,4 +36,4 @@ cmake -S . -B build-ios -G Ninja \
 cmake --build build-ios --target matterleast-mobile --parallel "${JOBS:-4}"
 app=build-ios/sources/mobile/MatterLeast.app
 version=$(cat build-ios/matterleast-version.txt)
-python3 scripts/ios/package.py "$app" "dist/matterleast-$version-ios-arm64-unsigned.ipa"
+python3 scripts/ios/package.py "$app" "dist/matterleast-$version-ios-arm64-unsigned.ipa" "$version"

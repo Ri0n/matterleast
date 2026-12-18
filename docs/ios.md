@@ -19,7 +19,7 @@ The [reference run](https://github.com/Ri0n/matterleast/actions/runs/50402196045
 | Xcode | 8920 | `ae41aa5d20583db6cee44aa894a771ed141a9ba7412678ae2ee4f6bdcebead4e` |
 | xybp888/iOS-SDKs at `e006ed40fc54e646622695c057bf430cc4babd57` | 11815 | `c2418407fc012ced74bd0a477db84446785abc47566fc256ce4d4ffc6db5a224` |
 
-8341 entries agree, 579 linker stubs differ, 2895 stubs are extra and none are missing. All headers match. Pinning the mirror digest detects further changes but cannot establish that the linked symbols are available on a device. Keep experimental artifacts out of releases. To repeat the comparison, run `python3 scripts/ios/sdk.py "$(xcrun --sdk iphoneos --show-sdk-path)" write reference.json` on the reference Mac, then `python3 scripts/ios/sdk.py "$IOS_SDK" compare reference.json` on Linux. A mismatch returns a nonzero exit status.
+8341 entries agree, 579 linker stubs differ, 2895 stubs are extra and none are missing. All headers match. Pinning the mirror digest detects further changes but cannot establish that the linked symbols are available on a device. Release assets carry the unsigned suffix. Treat them as experimental until tested on hardware. To repeat the comparison, run `python3 scripts/ios/sdk.py "$(xcrun --sdk iphoneos --show-sdk-path)" write reference.json` on the reference Mac, then `python3 scripts/ios/sdk.py "$IOS_SDK" compare reference.json` on Linux. A mismatch returns a nonzero exit status.
 
 ## Local prerequisites
 
@@ -36,7 +36,11 @@ bash scripts/ios/openssl.sh
 bash scripts/ios/build.sh
 ```
 
-The experimental device job runs on ubuntu-24.04 on the development branch or by manual dispatch with **Build an unsigned IPA** enabled. Pull requests do not run the device job. The separate reference workflow requires a Mac only to remeasure the Xcode SDK.
+The experimental device job runs on ubuntu-24.04 for stable releases or by manual dispatch with **Build an unsigned IPA** enabled. Pull requests do not run the device job. The reference workflow runs manually on a Mac to remeasure the Xcode SDK.
+
+## Simulator integration
+
+Run **iOS integration** manually on an Intel Mac runner. This separate x86_64 build uses the iOS Simulator SDK and the simulator Qt kit. The test waits for the actual login screen and workspace initialization, opens an in-memory SQLite database, checks Qt TLS availability and verifies that switching to token mode clears the synthetic password. The job requires a fresh success marker inside the app sandbox and captures a screenshot. The test code is excluded from device builds.
 
 The output is `dist/matterleast-<version>-ios-arm64-unsigned.ipa`. The packager checks the device platform, minimum OS, architecture and load commands before archiving the bundle under `Payload/`. For device testing, sign the app separately with a matching identifier and provisioning profile. The archive is unsuitable for direct installation or App Store submission.
 

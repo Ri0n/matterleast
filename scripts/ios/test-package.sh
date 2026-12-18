@@ -23,10 +23,15 @@ for platform in ios ios-simulator; do
     lld -flavor darwin -arch arm64 -platform_version "$platform" 18.0 18.0 -no_adhoc_codesign \
         -o "$app/MatterLeast" "$tmp/test.o"
     if [[ $platform == ios ]]; then
-        python3 scripts/ios/package.py "$app" "$tmp/test.ipa"
+        if python3 scripts/ios/package.py "$app" "$tmp/mismatch.ipa" 1.1 2>"$tmp/error"; then
+            echo "Wrong release version accepted" >&2
+            exit 1
+        fi
+        grep -Fq "invalid device bundle metadata" "$tmp/error"
+        python3 scripts/ios/package.py "$app" "$tmp/test.ipa" 1.0
         unzip -Z1 "$tmp/test.ipa" | grep -Fx Payload/MatterLeast.app/MatterLeast
     else
-        if python3 scripts/ios/package.py "$app" "$tmp/bad.ipa" 2>"$tmp/error"; then
+        if python3 scripts/ios/package.py "$app" "$tmp/bad.ipa" 1.0 2>"$tmp/error"; then
             echo 'Simulator binary accepted as device code' >&2
             exit 1
         fi
