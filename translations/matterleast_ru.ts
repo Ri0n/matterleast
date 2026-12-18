@@ -830,8 +830,8 @@
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="210"/>
-        <source>Replies in pinned thread tabs</source>
-        <translation>Ответы в закреплённых вкладках обсуждений</translation>
+        <source>Replies in standalone thread tabs</source>
+        <translation>Ответы в отдельных вкладках обсуждений</translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="195"/>
@@ -3429,8 +3429,8 @@
     </message>
     <message>
         <location filename="../sources/notifications/AccountNotifications.cpp" line="287"/>
-        <source>%1 replied in a pinned thread</source>
-        <translation>%1 ответил(а) в закреплённом обсуждении</translation>
+        <source>%1 replied in a thread</source>
+        <translation>%1 ответил(а) в обсуждении</translation>
     </message>
 </context>
 <context>
