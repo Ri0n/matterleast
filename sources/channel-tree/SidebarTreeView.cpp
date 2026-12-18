@@ -49,10 +49,18 @@ SidebarTreeView::SidebarTreeView(QWidget* parent)
             if (!_flatTextFilter.isEmpty() && !parent.isValid())
                 applyFlatTextFilter(first, last);
         });
-    connect(_model, &QAbstractItemModel::rowsMoved, this, [this] {
-        if (!_flatTextFilter.isEmpty())
-            applyFlatTextFilter(0, topLevelItemCount() - 1);
-    });
+    connect(_model, &QAbstractItemModel::rowsMoved, this,
+        [this](const QModelIndex& sourceParent, int first, int last,
+               const QModelIndex& destinationParent, int destinationRow) {
+            if (_flatTextFilter.isEmpty() || destinationParent.isValid())
+                return;
+            // Hidden rows use persistent model indexes. Only the moved rows
+            // need a fresh match, not the whole list after every row move.
+            const int count = last - first + 1;
+            const int start = !sourceParent.isValid() && destinationRow > last
+                ? destinationRow - count : destinationRow;
+            applyFlatTextFilter(start, start + count - 1);
+        });
     connect(_model, &QAbstractItemModel::dataChanged, this,
         [this](const QModelIndex& first, const QModelIndex& last, const QVector<int>& roles) {
             if (!_flatTextFilter.isEmpty() && !first.parent().isValid()
