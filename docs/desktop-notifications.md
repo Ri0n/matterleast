@@ -1,7 +1,7 @@
 # Desktop notification policy
 
 MatterLeast checks desktop notification eligibility in
-`MainWindow::messageNotify()`, not in the sidebar presentation. The
+`AccountNotifications::notify()`, not in the sidebar presentation. The
 `NotificationManager` only delivers notifications already approved by that
 policy. There is one manager per application tray, not one per account
 window. Each actionable target retains the exact originating connection
@@ -9,31 +9,49 @@ through a guarded QObject pointer. A disconnected session's old notification
 cannot navigate a replacement session or a server with the same remote IDs.
 Incoming-call dismissal and answer handling use that same session identity.
 
-## Channel root messages
+## Message notification delivery (#657)
 
-Settings → **Notifications** → **Channel message notifications** controls
-ordinary new root messages in public/private channels:
+Settings → **Notifications** has a per-event Popup and Sound column. Sound
+requires Popup. The event settings control delivery, while Sounds still
+selects a tone, preset, volume and global/per-sound suppression.
 
-| Stored value | Mode | Root post not mentioning the user |
-| --- | --- | --- |
-| 0 | Mentions only | Silent |
-| 1 (default) | Mentions or Favorites | Notify if the channel belongs to the server-side Favorites category |
-| 2 | All unmuted channels | Notify |
+- Direct/group root messages use their independent rule.
+- Public/private root messages use the first enabled matching rule in this
+  order: channel mention, favorite channel, all unmuted channels.
+- Thread replies use the first enabled matching rule in this order: thread
+  mention, pinned thread tab, server-backed followed thread. Synthetic
+  root-mention markers do not count as followed threads.
+- A disabled inclusion rule does not veto an enabled broader rule. A
+  popup-only rule **does** override the sound of a broader audible rule.
+  Each incoming post produces at most one delivery request.
+- Favorites are read through `ConversationsManager::isChannelFavorite()`, not
+  materialized sidebar rows. A pinned thread is an exact account/channel/root
+  semantic navigation tab, including inactive Views of the currently connected
+  profile. Pinning does not modify server Following or pin any posts.
 
-Explicit mentions notify in every mode. Favorites membership is read through
-`ConversationsManager::isChannelFavorite()` from the full server category membership,
-not from currently materialized tree rows.
+Each new `notifications/delivery/*` integer is read on notification arrival:
+0 off, 1 popup only, 2 popup and sound. Missing/invalid values use the old
+notification booleans (or legacy `notifications/channelRootMode` defaults),
+with DM/GM and thread mentions initially audible, pinned threads disabled as an
+independent rule. Existing sound-theme choices, DND, own-post, muted-channel,
+freshness, and exact-focus suppression remain authoritative.
+Settings apply on OK; opening and cancelling the dialog does not migrate or
+overwrite values.
 
-The global suppressions in `MainWindow::messageNotify()` apply **before**
-this policy: the user's own posts and muted channels do not notify.
-Notifications for a currently active channel are also suppressed, as before.
+The desktop freedesktop adapter provides the per-message sound hint. Where
+the notification daemon or Qt fallback lacks sound control, the Sound column
+is disabled and its heading explains that the system controls sounds. The
+native notification fallback is not a guarantee of silent delivery if the
+daemon later becomes unavailable. Windows/macOS tray and Android native
+channels/FCM need their own delivery support; Android retains its existing
+notification controls and legacy admission until then.
 
 ## Reconnect replay and notification freshness
 
 Mattermost's reliable WebSocket resume may replay `posted` events after
 network recovery, including posts that are days or months old. Such events
 still reach the backend for timeline/read-state reconciliation, but they are
-**not** new desktop messages. Before displaying a popup, `MainWindow`
+**not** new desktop messages. Before displaying a popup, `AccountNotifications`
 checks the original post's server `create_at` (milliseconds since epoch):
 
 - Posts more than **five minutes** old are never shown as desktop popups.
@@ -59,32 +77,24 @@ unread/Attention synchronization. The timestamp displayed by a desktop
 notification service describes when the popup was created, not necessarily
 when the underlying Mattermost post was written.
 
-## Unchanged cases
+## Unchanged suppressions
 
-- New DM/GM root messages keep their existing notification behavior, regardless
-  of the channel-root setting.
-- Thread replies do not consult the channel-root setting or Favorites.
-  Replies notify if they mention the user **or** their thread belongs to the
-  loaded server-backed Following snapshot. Synthetic root-mention markers
-  are not treated as followed threads.
 - The global muted-channel and own-post suppressions still apply to replies.
-  Unread counters, Attention and read tracking remain separate from desktop
-  notification eligibility.
+  Unread counters, Attention and read tracking remain separate from notification
+  eligibility.
 - A notification is suppressed only if its **exact channel or thread**
   is actually visible in a focused top-level window. Merely having the parent
   channel selected, a hidden thread tab, or an unfocused MatterLeast window
   does not suppress a notification. Docked and detached visible threads
   follow the same rule.
 
-The setting is persisted as integer
-`notifications/channelRootMode` in `MLOptions` and read for each incoming root
-post, so changes made in Settings take effect after pressing **OK**, without
-restarting. Unknown persisted values fall back to mode 1.
-
 ## Tests
 
-`RootNotificationPolicyTest` covers the three-mode Cartesian matrix of
-mention/Favorites states, preservation of DM/GM notifications, and the default.
+`RootNotificationPolicyTest` covers legacy defaults, delivery precedence,
+migration fallbacks and popup-only sound selection; `AccountWorkspaceEditTest`
+covers pinned tab identity, pin/unpin and active profile scope.
+`ApplicationFontTest` covers the aligned checkbox columns, staged Save/Discard
+and disabled unsupported sound controls.
 
 ## Linux desktop identity
 
@@ -97,7 +107,7 @@ corresponding installed desktop entry; that warning alone does not establish
 that notifications were filtered by the application's policy.
 
 Routine membership join/leave churn is not a desktop notification.
-`MainWindow::messageNotify` now checks `shouldShowMainTimelinePost`, excluding
+`AccountNotifications::notify` checks `shouldShowMainTimelinePost`, excluding
 routine membership posts unless they explicitly concern the current user.
 This does not change mention policy or muted-channel suppression.
 

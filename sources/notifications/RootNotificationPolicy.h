@@ -1,5 +1,8 @@
 #pragma once
 
+#include "Settings.h"
+#include <QVariant>
+
 namespace Mattermost {
 
 // Desktop notification eligibility for NEW ROOT posts. Muted channels,
@@ -20,41 +23,96 @@ inline ChannelRootNotificationMode channelRootNotificationModeFromSetting(int va
     }
 }
 
-// Replies in Following are explicitly subscribed to, independently of
-// channel-root Favorites preferences. Mentions remain universally eligible.
-inline bool shouldNotifyThreadReply(bool mentioned, bool followed, bool notifyFollowed = true)
+enum class NotificationDelivery { Off = 0, PopupOnly = 1, PopupAndSound = 2 };
+
+struct MessageNotificationDelivery {
+    NotificationDelivery direct;
+    NotificationDelivery channelMentions;
+    NotificationDelivery threadMentions;
+    NotificationDelivery favorites;
+    NotificationDelivery allChannels;
+    NotificationDelivery followed;
+    NotificationDelivery pinned;
+};
+
+inline NotificationDelivery deliveryFromLegacy(bool enabled)
 {
-    return mentioned || (followed && notifyFollowed);
+    return enabled ? NotificationDelivery::PopupAndSound : NotificationDelivery::Off;
 }
 
-inline bool shouldNotifyRootPost(bool directConversation, bool mentioned, bool favorite,
-                                 bool notifyMentions, bool notifyFavorites, bool notifyAll)
+inline NotificationDelivery deliveryFromSetting(int value, NotificationDelivery fallback)
 {
-    return directConversation || (mentioned && notifyMentions) || (favorite && notifyFavorites) || notifyAll;
+    switch (value) {
+    case 0: return NotificationDelivery::Off;
+    case 1: return NotificationDelivery::PopupOnly;
+    case 2: return NotificationDelivery::PopupAndSound;
+    default: return fallback;
+    }
+}
+
+// The old channel mode predates the independent booleans. Read both
+// generations without writing settings just by opening the dialog.
+template<class Read>
+MessageNotificationDelivery legacyNotificationDelivery(const Read& read)
+{
+    const auto mode = channelRootNotificationModeFromSetting(read(
+        CHANNEL_ROOT_NOTIFICATION_MODE, QVariant(CHANNEL_ROOT_NOTIFICATION_MODE_DEFAULT)).toInt());
+    return {
+        NotificationDelivery::PopupAndSound,
+        deliveryFromLegacy(read(NOTIFY_CHANNEL_MENTIONS, QVariant(true)).toBool()),
+        NotificationDelivery::PopupAndSound,
+        deliveryFromLegacy(read(NOTIFY_CHANNEL_FAVORITES,
+            QVariant(mode != ChannelRootNotificationMode::MentionsOnly)).toBool()),
+        deliveryFromLegacy(read(NOTIFY_ALL_CHANNELS,
+            QVariant(mode == ChannelRootNotificationMode::AllUnmuted)).toBool()),
+        deliveryFromLegacy(read(NOTIFY_FOLLOWED_THREADS, QVariant(true)).toBool()),
+        NotificationDelivery::Off
+    };
+}
+
+template<class Read>
+MessageNotificationDelivery messageNotificationDelivery(const Read& read)
+{
+    const auto defaults = legacyNotificationDelivery(read);
+    const auto get = [&](const char* key, NotificationDelivery fallback) {
+        bool ok = false;
+        const int value = read(key, QVariant(int(fallback))).toInt(&ok);
+        return ok ? deliveryFromSetting(value, fallback) : fallback;
+    };
+    return {
+        get(NOTIFY_DELIVERY_DIRECT, defaults.direct),
+        get(NOTIFY_DELIVERY_CHANNEL_MENTIONS, defaults.channelMentions),
+        get(NOTIFY_DELIVERY_THREAD_MENTIONS, defaults.threadMentions),
+        get(NOTIFY_DELIVERY_FAVORITES, defaults.favorites),
+        get(NOTIFY_DELIVERY_ALL, defaults.allChannels),
+        get(NOTIFY_DELIVERY_FOLLOWED, defaults.followed),
+        get(NOTIFY_DELIVERY_PINNED, defaults.pinned)
+    };
+}
+
+// Inclusion rules are additive, but the most specific enabled rule selects
+// sound delivery. In particular PopupOnly overrides a broader audible rule.
+inline NotificationDelivery rootPostDelivery(bool directConversation, bool mentioned, bool favorite,
+                                             const MessageNotificationDelivery& settings)
+{
+    if (directConversation) return settings.direct;
+    if (mentioned && settings.channelMentions != NotificationDelivery::Off) return settings.channelMentions;
+    if (favorite && settings.favorites != NotificationDelivery::Off) return settings.favorites;
+    return settings.allChannels;
+}
+
+inline NotificationDelivery threadReplyDelivery(bool mentioned, bool pinned, bool followed,
+                                                 const MessageNotificationDelivery& settings)
+{
+    if (mentioned && settings.threadMentions != NotificationDelivery::Off) return settings.threadMentions;
+    if (pinned && settings.pinned != NotificationDelivery::Off) return settings.pinned;
+    if (followed) return settings.followed;
+    return NotificationDelivery::Off;
 }
 
 inline bool shouldSuppressVisibleNotification(bool focused, bool visible)
 {
     return focused && visible;
-}
-
-inline bool shouldNotifyRootPost(bool directConversation,
-                                 bool mentioned,
-                                 bool favorite,
-                                 ChannelRootNotificationMode mode)
-{
-    // Direct messages and group messages do not participate in the setting.
-    if (directConversation || mentioned) return true;
-
-    switch (mode) {
-    case ChannelRootNotificationMode::MentionsOnly:
-        return false;
-    case ChannelRootNotificationMode::MentionsOrFavorites:
-        return favorite;
-    case ChannelRootNotificationMode::AllUnmuted:
-        return true;
-    }
-    return favorite;
 }
 
 } // namespace Mattermost

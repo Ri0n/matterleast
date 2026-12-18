@@ -1218,7 +1218,8 @@ void MainWindow::createMenu()
                                  QStringLiteral(":/icons/members"));
 
     QAction* settingsAction = mainMenu->addAction(tr("Settings"), [this] {
-		auto* settingsWindow = new SettingsWindow(this);
+        auto* settingsWindow = new SettingsWindow(this,
+            notificationManager && notificationManager->supportsMessageSoundControl());
 		settingsWindow->setAttribute(Qt::WA_DeleteOnClose);
 		connect(settingsWindow, &QDialog::accepted, settingsWindow,
 		        [settingsWindow] { settingsWindow->applyNewSettings(); });

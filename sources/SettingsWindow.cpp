@@ -201,7 +201,7 @@ protected:
 
 } // namespace
 
-SettingsWindow::SettingsWindow(QWidget *parent) :
+SettingsWindow::SettingsWindow(QWidget *parent, bool messageSoundControl) :
     QDialog(parent),
     ui(new Ui::SettingsWindow)
 {
@@ -209,6 +209,7 @@ SettingsWindow::SettingsWindow(QWidget *parent) :
     ui->setupUi(this);
     ApplicationSettingsFeatures features;
     features.desktop = true;
+    features.messageNotificationSoundControl = messageSoundControl;
 #ifdef MATTERLEAST_ENABLE_AI
     features.ai = true;
 #endif

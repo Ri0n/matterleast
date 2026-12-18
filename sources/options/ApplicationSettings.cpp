@@ -3,6 +3,7 @@
 #include "MLOptions.h"
 #include "Settings.h"
 #include "notifications/SoundTheme.h"
+#include "notifications/RootNotificationPolicy.h"
 #include "options/AppearanceCatalog.h"
 #include "options/AppearanceScheme.h"
 #include "options/DownloadLocation.h"
@@ -10,6 +11,7 @@
 #include "backend/emoji/EmojiDefs.h"
 #include <QCoreApplication>
 #include <QStandardPaths>
+#include <QStringList>
 
 namespace Mattermost {
 
@@ -176,13 +178,45 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
     add(CHAT_BUBBLE_ALLOW_TRAILING, QT_TRANSLATE_NOOP("ApplicationSettings", "Allow own messages on the opposite side"),
         "boolean", CHAT_BUBBLE_ALLOW_TRAILING_DEFAULT, bubbleAlignment);
 
-    section("notifications", QT_TRANSLATE_NOOP("ApplicationSettings", "Notifications"), QT_TRANSLATE_NOOP("ApplicationSettings", "Channel message notifications"));
-    const int legacyMode = MLOptions::instance()->value<int>(CHANNEL_ROOT_NOTIFICATION_MODE,
-                                                            CHANNEL_ROOT_NOTIFICATION_MODE_DEFAULT);
-    add(NOTIFY_CHANNEL_MENTIONS, QT_TRANSLATE_NOOP("ApplicationSettings", "Mentions in channels"), "boolean", true);
-    add(NOTIFY_CHANNEL_FAVORITES, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in favorite channels"), "boolean", legacyMode != 0);
-    add(NOTIFY_ALL_CHANNELS, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in unmuted channels"), "boolean", legacyMode == 2);
-    add(NOTIFY_FOLLOWED_THREADS, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in followed threads"), "boolean", true);
+    if (features.desktop) {
+        section("notifications", QT_TRANSLATE_NOOP("ApplicationSettings", "Notifications"),
+            QT_TRANSLATE_NOOP("ApplicationSettings", "Message notifications"));
+        const auto defaults = legacyNotificationDelivery([](const QString& key, const QVariant& fallback) {
+            return MLOptions::instance()->value(key, fallback);
+        });
+        const auto addDelivery = [&](const char* key, const char* title, NotificationDelivery fallback) {
+            add(key, title, "choice", int(fallback), {
+                {"presentation", QStringLiteral("dependentChecks")},
+                {"checkTitles", QStringList{
+                    QCoreApplication::translate("ApplicationSettings", "Popup"),
+                    QCoreApplication::translate("ApplicationSettings", "Sound")}},
+                {"secondCheckAvailable", features.messageNotificationSoundControl},
+                {"secondCheckUnavailableDescription", QCoreApplication::translate("ApplicationSettings",
+                    "The system controls notification sounds on this platform.")},
+                {"choices", QVariantList{
+                    QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Off")},
+                                {"value", int(NotificationDelivery::Off)}},
+                    QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Popup only")},
+                                {"value", int(NotificationDelivery::PopupOnly)}},
+                    QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Popup and sound")},
+                                {"value", int(NotificationDelivery::PopupAndSound)}}}}});
+        };
+        addDelivery(NOTIFY_DELIVERY_DIRECT, QT_TRANSLATE_NOOP("ApplicationSettings", "Direct and group messages"), defaults.direct);
+        addDelivery(NOTIFY_DELIVERY_CHANNEL_MENTIONS, QT_TRANSLATE_NOOP("ApplicationSettings", "Mentions in channels"), defaults.channelMentions);
+        addDelivery(NOTIFY_DELIVERY_THREAD_MENTIONS, QT_TRANSLATE_NOOP("ApplicationSettings", "Mentions in threads"), defaults.threadMentions);
+        addDelivery(NOTIFY_DELIVERY_FAVORITES, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in favorite channels"), defaults.favorites);
+        addDelivery(NOTIFY_DELIVERY_ALL, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in unmuted channels"), defaults.allChannels);
+        addDelivery(NOTIFY_DELIVERY_FOLLOWED, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in followed threads"), defaults.followed);
+        addDelivery(NOTIFY_DELIVERY_PINNED, QT_TRANSLATE_NOOP("ApplicationSettings", "Replies in pinned thread tabs"), defaults.pinned);
+    } else {
+        section("notifications", QT_TRANSLATE_NOOP("ApplicationSettings", "Notifications"), QT_TRANSLATE_NOOP("ApplicationSettings", "Channel message notifications"));
+        const int legacyMode = MLOptions::instance()->value<int>(CHANNEL_ROOT_NOTIFICATION_MODE,
+                                                                CHANNEL_ROOT_NOTIFICATION_MODE_DEFAULT);
+        add(NOTIFY_CHANNEL_MENTIONS, QT_TRANSLATE_NOOP("ApplicationSettings", "Mentions in channels"), "boolean", true);
+        add(NOTIFY_CHANNEL_FAVORITES, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in favorite channels"), "boolean", legacyMode != 0);
+        add(NOTIFY_ALL_CHANNELS, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in unmuted channels"), "boolean", legacyMode == 2);
+        add(NOTIFY_FOLLOWED_THREADS, QT_TRANSLATE_NOOP("ApplicationSettings", "All messages in followed threads"), "boolean", true);
+    }
 
     if (features.desktop) {
         section("composer", QT_TRANSLATE_NOOP("ApplicationSettings", "Composer"), QT_TRANSLATE_NOOP("ApplicationSettings", "Keyboard"));

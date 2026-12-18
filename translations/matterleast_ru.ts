@@ -788,6 +788,56 @@
         <source>System language</source>
         <translation>Системный</translation>
     </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="183"/>
+        <source>Message notifications</source>
+        <translation>Уведомления о сообщениях</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="191"/>
+        <source>Popup</source>
+        <translation>Всплывашка</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="192"/>
+        <source>Sound</source>
+        <translation>Звук</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="197"/>
+        <source>Off</source>
+        <translation>Выключено</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="199"/>
+        <source>Popup only</source>
+        <translation>Только всплывашка</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="201"/>
+        <source>Popup and sound</source>
+        <translation>Всплывашка и звук</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="204"/>
+        <source>Direct and group messages</source>
+        <translation>Личные и групповые сообщения</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="206"/>
+        <source>Mentions in threads</source>
+        <translation>Упоминания в обсуждениях</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="210"/>
+        <source>Replies in pinned thread tabs</source>
+        <translation>Ответы в закреплённых вкладках обсуждений</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="195"/>
+        <source>The system controls notification sounds on this platform.</source>
+        <translation>На этой платформе звуки уведомлений управляются системой.</translation>
+    </message>
 </context>
 <context>
     <name>AttachedBinaryFile</name>
@@ -3376,6 +3426,11 @@
         <location filename="../sources/notifications/AccountNotifications.cpp" line="171"/>
         <source>Incoming audio call</source>
         <translation>Входящий аудиозвонок</translation>
+    </message>
+    <message>
+        <location filename="../sources/notifications/AccountNotifications.cpp" line="287"/>
+        <source>%1 replied in a pinned thread</source>
+        <translation>%1 ответил(а) в закреплённом обсуждении</translation>
     </message>
 </context>
 <context>

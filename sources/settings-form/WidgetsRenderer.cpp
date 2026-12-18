@@ -166,7 +166,62 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
         QCheckBox* choiceCheck = nullptr;
         QWidget* focusTarget = nullptr;
         const auto presentation = descriptor.value("presentation").toString();
-        if (type == QLatin1String("boolean")) {
+        if (type == QLatin1String("choice") && presentation == QLatin1String("dependentChecks")) {
+            // Three ordered choice values (0/1/2): neither, first only,
+            // both. A section of these fields shares two checkbox columns.
+            const auto titles = descriptor.value("checkTitles").toStringList();
+            const bool secondAvailable = descriptor.value("secondCheckAvailable", true).toBool();
+            const auto unavailable = descriptor.value("secondCheckUnavailableDescription").toString();
+            if (index == 0) {
+                rows->setColumnStretch(1, 0);
+                rows->setColumnStretch(3, 1);
+                for (int column = 0; column < 2; ++column) {
+                    auto* heading = plainLabel(titles.value(column), panel);
+                    if (column == 1 && !secondAvailable) {
+                        heading->setToolTip(unavailable);
+                        heading->setAccessibleDescription(unavailable);
+                    }
+                    rows->addWidget(heading, index, column + 1, Qt::AlignHCenter);
+                }
+                ++index;
+            }
+            auto* label = plainLabel(title, panel);
+            if (!localColumns) panel->titles.append(label);
+            const auto name = descriptor.value("objectName", key).toString();
+            auto* first = new QCheckBox(panel);
+            auto* second = new QCheckBox(panel);
+            label->setBuddy(first);
+            first->setObjectName(name + QStringLiteral("/first"));
+            second->setObjectName(name + QStringLiteral("/second"));
+            first->setAccessibleName(title + QStringLiteral(": ") + titles.value(0));
+            second->setAccessibleName(title + QStringLiteral(": ") + titles.value(1));
+            if (!secondAvailable) {
+                second->setToolTip(unavailable);
+                second->setAccessibleDescription(unavailable);
+            }
+            rows->addWidget(label, index, 0, Qt::AlignVCenter);
+            rows->addWidget(first, index, 1, Qt::AlignCenter);
+            rows->addWidget(second, index++, 2, Qt::AlignCenter);
+            const auto sync = [&form, key, first, second, secondAvailable, label] {
+                const QSignalBlocker firstBlock(first), secondBlock(second);
+                const int value = form.values().value(key).toInt();
+                const bool enabled = form.enabled(key);
+                first->setChecked(value > 0);
+                second->setChecked(value == 2);
+                first->setEnabled(enabled);
+                second->setEnabled(enabled && secondAvailable && value > 0);
+                label->setEnabled(enabled);
+            };
+            QObject::connect(&form, &Form::valuesChanged, first, sync);
+            QObject::connect(first, &QCheckBox::toggled, first, [&form, key, sync, secondAvailable](bool checked) {
+                if (!form.setValue(key, checked ? (secondAvailable ? 1 : 2) : 0)) sync();
+            });
+            QObject::connect(second, &QCheckBox::toggled, second, [&form, key, sync](bool checked) {
+                if (!form.setValue(key, checked ? 2 : 1)) sync();
+            });
+            sync();
+            continue;
+        } else if (type == QLatin1String("boolean")) {
             auto* edit = new QCheckBox(title, panel);
             const auto sync = [&form, key, edit] {
                 const QSignalBlocker blocker(edit);

@@ -48,6 +48,8 @@ public:
     // View session contains only semantic tab/history state, not duplicated
     // Backend or chat widgets. Views may share accounts freely.
     ViewNavigationSession* viewSession(const QString& viewId) const;
+    bool hasPinnedThread(const QString& accountId, const QString& channelId,
+                         const QString& rootId) const;
     void persistViewSessions() const;
     QAbstractItemModel* activeViewTabs() const;
 

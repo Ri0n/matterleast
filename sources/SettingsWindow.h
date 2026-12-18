@@ -38,7 +38,7 @@ class SettingsWindow : public QDialog
     Q_OBJECT
 
 public:
-    explicit SettingsWindow(QWidget *parent = nullptr);
+    explicit SettingsWindow(QWidget *parent = nullptr, bool messageSoundControl = false);
     ~SettingsWindow();
 public:
     void applyNewSettings ();

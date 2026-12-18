@@ -164,6 +164,15 @@ NotificationManager::~NotificationManager()
 #endif
 }
 
+bool NotificationManager::supportsMessageSoundControl() const
+{
+#ifdef MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS
+    return freedesktopActionsSupported && freedesktopSoundSupported;
+#else
+    return false;
+#endif
+}
+
 void NotificationManager::show(const QString& title, const QString& body,
                                const NotificationTarget& target)
 {

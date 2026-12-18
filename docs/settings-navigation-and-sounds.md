@@ -29,6 +29,9 @@ recognition uses the shared Markdown linkifier and does not change eligibility.
 A non-username server-confirmed mention remains a generic mention. Personal
 mentions inherit the generic sound by default. A DND account marks its message
 notifications silent and does not contribute to the repeated desktop ringtone.
+The [per-category notification delivery settings](desktop-notifications.md#message-notification-delivery-657)
+can additionally silence an admitted message without changing its selected
+sound event or dropping the popup.
 
 Settings use the existing transaction, with Quiet chimes, Minimal tones,
 System sounds and Silent; event-specific default/off/custom WAV and a personal

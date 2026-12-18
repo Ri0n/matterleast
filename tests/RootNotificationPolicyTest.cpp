@@ -109,24 +109,68 @@ private slots:
         QVERIFY(channelRootNotificationModeFromSetting(setting)
                 != ChannelRootNotificationMode::MentionsOrFavorites
                 || setting == CHANNEL_ROOT_NOTIFICATION_MODE_DEFAULT);
-        QCOMPARE(shouldNotifyRootPost(
-                     false, mentioned, favorite,
-                     channelRootNotificationModeFromSetting(setting)),
+        QVariantMap values{{CHANNEL_ROOT_NOTIFICATION_MODE, setting}};
+        const auto defaults = legacyNotificationDelivery([&](const QString& key, const QVariant& fallback) {
+            return values.value(key, fallback);
+        });
+        QCOMPARE(rootPostDelivery(false, mentioned, favorite, defaults) != NotificationDelivery::Off,
                  expected);
     }
 
-    void followedThreadNotifications()
+    void deliveryPrecedenceAndLegacyOptions()
     {
-        QVERIFY(shouldNotifyThreadReply(true, false));
-        QVERIFY(shouldNotifyThreadReply(true, true));
-        QVERIFY(shouldNotifyThreadReply(false, true));
-        QVERIFY(!shouldNotifyThreadReply(false, false));
-        QVERIFY(!shouldNotifyThreadReply(false, true, false));
-        QVERIFY(shouldNotifyThreadReply(true, true, false));
-        QVERIFY(shouldNotifyRootPost(true, false, false, false, false, false));
-        QVERIFY(!shouldNotifyRootPost(false, true, false, false, true, false));
-        QVERIFY(shouldNotifyRootPost(false, false, true, false, true, false));
-        QVERIFY(shouldNotifyRootPost(false, false, false, false, false, true));
+        using D = NotificationDelivery;
+        QVariantMap values;
+        const auto read = [&](const QString& key, const QVariant& fallback) {
+            return values.value(key, fallback);
+        };
+        auto settings = messageNotificationDelivery(read);
+        QCOMPARE(threadReplyDelivery(true, false, false, settings), D::PopupAndSound);
+        QCOMPARE(threadReplyDelivery(false, false, true, settings), D::PopupAndSound);
+        QCOMPARE(threadReplyDelivery(false, true, false, settings), D::Off);
+
+        values.insert(NOTIFY_FOLLOWED_THREADS, false);
+        values.insert(NOTIFY_CHANNEL_MENTIONS, false);
+        values.insert(NOTIFY_CHANNEL_FAVORITES, true);
+        settings = messageNotificationDelivery(read);
+        QCOMPARE(threadReplyDelivery(false, false, true, settings), D::Off);
+        QCOMPARE(threadReplyDelivery(true, false, false, settings), D::PopupAndSound);
+        QCOMPARE(rootPostDelivery(false, true, false, settings), D::Off);
+        QCOMPARE(rootPostDelivery(false, false, true, settings), D::PopupAndSound);
+
+        values.insert(NOTIFY_DELIVERY_FOLLOWED, int(D::PopupOnly));
+        values.insert(NOTIFY_DELIVERY_PINNED, int(D::PopupAndSound));
+        values.insert(NOTIFY_DELIVERY_THREAD_MENTIONS, int(D::PopupOnly));
+        values.insert(NOTIFY_DELIVERY_ALL, int(D::PopupAndSound));
+        values.insert(NOTIFY_DELIVERY_FAVORITES, int(D::PopupOnly));
+        values.insert(NOTIFY_DELIVERY_CHANNEL_MENTIONS, int(D::PopupAndSound));
+        settings = messageNotificationDelivery(read);
+        QCOMPARE(threadReplyDelivery(false, false, true, settings), D::PopupOnly);
+        QCOMPARE(threadReplyDelivery(false, true, true, settings), D::PopupAndSound);
+        QCOMPARE(threadReplyDelivery(false, true, false, settings), D::PopupAndSound);
+        QCOMPARE(threadReplyDelivery(true, true, true, settings), D::PopupOnly);
+        QCOMPARE(threadReplyDelivery(false, false, false, settings), D::Off);
+        QCOMPARE(rootPostDelivery(false, false, true, settings), D::PopupOnly);
+        QCOMPARE(rootPostDelivery(false, true, true, settings), D::PopupAndSound);
+        QCOMPARE(rootPostDelivery(false, false, false, settings), D::PopupAndSound);
+        // A silent notification must remain silent even with an audible theme.
+        QCOMPARE(resolveSound(SoundEvent::Message, read,
+            threadReplyDelivery(false, false, true, settings) == D::PopupAndSound).kind, SoundChoice::Silent);
+
+        values.insert(NOTIFY_DELIVERY_PINNED, int(D::Off));
+        values.insert(NOTIFY_DELIVERY_THREAD_MENTIONS, int(D::Off));
+        settings = messageNotificationDelivery(read);
+        QCOMPARE(threadReplyDelivery(false, true, true, settings), D::PopupOnly);
+        QCOMPARE(threadReplyDelivery(true, false, false, settings), D::Off);
+
+        values.insert(NOTIFY_DELIVERY_FOLLOWED, 99);
+        QCOMPARE(messageNotificationDelivery(read).followed, D::Off);
+        values.insert(NOTIFY_DELIVERY_FAVORITES, QStringLiteral("invalid"));
+        QCOMPARE(messageNotificationDelivery(read).favorites, D::PopupAndSound);
+        // The desktop keys never change the legacy policy used by Android.
+        QCOMPARE(legacyNotificationDelivery(read).favorites, D::PopupAndSound);
+        QCOMPARE(legacyNotificationDelivery(read).pinned, D::Off);
+        QCOMPARE(legacyNotificationDelivery(read).threadMentions, D::PopupAndSound);
     }
 
     void onlySuppressExactVisibleFocusedDestination()
@@ -170,9 +214,15 @@ private slots:
     void directAndGroupMessagesUnchanged()
     {
         for (int mode = 0; mode <= 2; ++mode) {
-            const auto selected = channelRootNotificationModeFromSetting(mode);
-            QVERIFY(shouldNotifyRootPost(true, false, false, selected));
-            QVERIFY(shouldNotifyRootPost(true, false, true, selected));
+            QVariantMap values{{CHANNEL_ROOT_NOTIFICATION_MODE, mode}};
+            const auto read = [&](const QString& key, const QVariant& fallback) {
+                return values.value(key, fallback);
+            };
+            const auto defaults = messageNotificationDelivery(read);
+            QCOMPARE(rootPostDelivery(true, false, false, defaults), NotificationDelivery::PopupAndSound);
+            QCOMPARE(rootPostDelivery(true, false, true, defaults), NotificationDelivery::PopupAndSound);
+            values.insert(NOTIFY_DELIVERY_DIRECT, int(NotificationDelivery::Off));
+            QCOMPARE(rootPostDelivery(true, true, true, messageNotificationDelivery(read)), NotificationDelivery::Off);
         }
     }
 };

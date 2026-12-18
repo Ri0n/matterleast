@@ -27,6 +27,9 @@ public:
     static NotificationManager& instance(QSystemTrayIcon& trayIcon);
     ~NotificationManager() override;
 
+    // The Qt system tray fallback cannot set per-notification sound hints.
+    bool supportsMessageSoundControl() const;
+
     void show(const QString& title, const QString& body, const NotificationTarget& target);
     void closeIncomingCall(QObject& accountSession, const QString& callId);
     void clearAccountSession(QObject& accountSession);

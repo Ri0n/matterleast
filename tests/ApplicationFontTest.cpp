@@ -29,6 +29,7 @@
 
 #include "Settings.h"
 #include "options/MLOptions.h"
+#include "notifications/RootNotificationPolicy.h"
 #include "ui/ApplicationFont.h"
 #include "ui/ApplicationAppearance.h"
 
@@ -106,6 +107,73 @@ private slots:
             QVERIFY(tabs->widget(2)->findChild<QWidget*>(QStringLiteral("appearanceMode")));
             QVERIFY(tabs->widget(2)->findChild<QComboBox*>(QStringLiteral("chatTheme")));
         }
+    }
+
+    void notificationDeliveryCheckboxColumnsAndTransaction()
+    {
+        const auto key = QString::fromLatin1(NOTIFY_DELIVERY_FOLLOWED);
+        const auto pinnedKey = QString::fromLatin1(NOTIFY_DELIVERY_PINNED);
+        auto* options = MLOptions::instance();
+        const int old = options->value<int>(key, 2);
+        const int oldPinned = options->value<int>(pinnedKey, 0);
+        const auto restore = qScopeGuard([&] {
+            options->setValue(key, old);
+            options->setValue(pinnedKey, oldPinned);
+        });
+        options->setValue(key, 2);
+        options->setValue(pinnedKey, 0);
+        ApplicationSettingsFeatures features;
+        features.desktop = true;
+        features.messageNotificationSoundControl = true;
+        std::unique_ptr<SettingsForm::Form> form(createApplicationSettings(nullptr, features));
+        std::unique_ptr<QWidget> editor(SettingsForm::renderWidgets(*form, QStringLiteral("notifications")));
+        auto* popup = editor->findChild<QCheckBox*>(key + QStringLiteral("/first"));
+        auto* sound = editor->findChild<QCheckBox*>(key + QStringLiteral("/second"));
+        auto* pinnedPopup = editor->findChild<QCheckBox*>(pinnedKey + QStringLiteral("/first"));
+        auto* pinnedSound = editor->findChild<QCheckBox*>(pinnedKey + QStringLiteral("/second"));
+        QVERIFY(popup && sound && pinnedPopup && pinnedSound);
+        QVERIFY(popup->isChecked() && sound->isChecked());
+        QVERIFY(!pinnedPopup->isChecked() && !pinnedSound->isEnabled());
+        editor->resize(editor->sizeHint());
+        editor->show();
+        QCoreApplication::processEvents();
+        QCOMPARE(popup->mapTo(editor.get(), QPoint()).x(), pinnedPopup->mapTo(editor.get(), QPoint()).x());
+        QCOMPARE(sound->mapTo(editor.get(), QPoint()).x(), pinnedSound->mapTo(editor.get(), QPoint()).x());
+
+        sound->click();
+        QCOMPARE(form->values().value(key).toInt(), 1);
+        QVERIFY(popup->isChecked() && !sound->isChecked());
+        pinnedPopup->click();
+        QVERIFY(pinnedSound->isEnabled());
+        pinnedSound->click();
+        QCOMPARE(form->values().value(pinnedKey).toInt(), 2);
+        QCOMPARE(options->value<int>(key), 2);
+        QCOMPARE(options->value<int>(pinnedKey), 0);
+        QVERIFY(form->discard());
+        QVERIFY(popup->isChecked() && sound->isChecked());
+        QVERIFY(!pinnedPopup->isChecked() && !pinnedSound->isEnabled());
+        popup->click();
+        QVERIFY(!sound->isChecked() && !sound->isEnabled());
+        popup->click();
+        QCOMPARE(form->values().value(key).toInt(), 1);
+        QVERIFY(form->apply());
+        QCOMPARE(options->value<int>(key), 1);
+
+        features.messageNotificationSoundControl = false;
+        std::unique_ptr<SettingsForm::Form> unsupported(createApplicationSettings(nullptr, features));
+        std::unique_ptr<QWidget> fallback(SettingsForm::renderWidgets(*unsupported, QStringLiteral("notifications")));
+        auto* fallbackPopup = fallback->findChild<QCheckBox*>(pinnedKey + QStringLiteral("/first"));
+        auto* fallbackSound = fallback->findChild<QCheckBox*>(pinnedKey + QStringLiteral("/second"));
+        QVERIFY(fallbackPopup && fallbackSound);
+        QVERIFY(!fallbackSound->isEnabled());
+        fallbackPopup->click();
+        QCOMPARE(unsupported->values().value(pinnedKey).toInt(), 2);
+        QVERIFY(!fallbackSound->isEnabled());
+
+        features.desktop = false;
+        std::unique_ptr<SettingsForm::Form> mobile(createApplicationSettings(nullptr, features));
+        QVERIFY(mobile->values().contains(NOTIFY_FOLLOWED_THREADS));
+        QVERIFY(!mobile->values().contains(key));
     }
 
     void bubbleWallpaperSettingsPreviewAndDiscard()

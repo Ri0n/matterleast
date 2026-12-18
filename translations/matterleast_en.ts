@@ -712,6 +712,56 @@
         <source>Applies across accounts. Files are never deleted automatically; free space or use Save as when the limit is reached.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="183"/>
+        <source>Message notifications</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="191"/>
+        <source>Popup</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="192"/>
+        <source>Sound</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="197"/>
+        <source>Off</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="199"/>
+        <source>Popup only</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="201"/>
+        <source>Popup and sound</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="204"/>
+        <source>Direct and group messages</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="206"/>
+        <source>Mentions in threads</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="210"/>
+        <source>Replies in pinned thread tabs</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="195"/>
+        <source>The system controls notification sounds on this platform.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>AttachedBinaryFile</name>
@@ -3283,6 +3333,11 @@
     <message>
         <location filename="../sources/notifications/AccountNotifications.cpp" line="171"/>
         <source>Incoming audio call</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/notifications/AccountNotifications.cpp" line="287"/>
+        <source>%1 replied in a pinned thread</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

@@ -254,6 +254,10 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
             [this, servers] { populateAccountMenu(*servers); });
 
     accountNotifications.setPersonalMentionDetector(containsPersonalMention);
+    accountNotifications.enableDesktopMessageDelivery(
+        [this](const Account& account, const QString& channelId, const QString& rootId) {
+            return runtime.accounts().hasPinnedThread(account.id(), channelId, rootId);
+        });
     auto& notificationDelivery = NotificationManager::instance(*trayIcon);
     connect(&accountNotifications, &AccountNotifications::notificationRequested,
             this, [this, &notificationDelivery](const QString& title, const QString& body,

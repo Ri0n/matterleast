@@ -53,6 +53,43 @@ class AccountWorkspaceEditTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void pinnedThreadLookupIncludesOnlyExactTabsInActiveProfile()
+    {
+        auto initial = topology();
+        initial.views[0].id = QStringLiteral("notification-combined");
+        initial.views[1].id = QStringLiteral("notification-secondary");
+        initial.activeViewId = initial.views[0].id;
+        initial.profiles.append({QStringLiteral("other-profile"), QStringLiteral("Other"),
+                                 {QStringLiteral("b")}});
+        initial.views.append({QStringLiteral("other-view"), QStringLiteral("other-profile"),
+                              QStringLiteral("Other"), {QStringLiteral("b")}});
+        QVERIFY(initial.validate());
+        AccountManager manager;
+        QVERIFY(manager.load(initial.toJson()));
+        ViewNavigationSession::Location thread;
+        thread.accountId = QStringLiteral("b");
+        thread.channelId = QStringLiteral("channel");
+        thread.rootId = QStringLiteral("root");
+        auto* inactiveProfile = manager.viewSession(QStringLiteral("other-view"));
+        QVERIFY(inactiveProfile);
+        QVERIFY(inactiveProfile->openTab(thread, QString(), true) >= 0);
+        QVERIFY(!manager.hasPinnedThread(thread.accountId, thread.channelId, thread.rootId));
+
+        auto* inactiveView = manager.viewSession(QStringLiteral("notification-secondary"));
+        QVERIFY(inactiveView);
+        const int index = inactiveView->openTab(thread);
+        QVERIFY(index >= 0);
+        QVERIFY(!manager.hasPinnedThread(thread.accountId, thread.channelId, thread.rootId));
+        QVERIFY(inactiveView->setPinned(index, true));
+        QVERIFY(manager.hasPinnedThread(thread.accountId, thread.channelId, thread.rootId));
+        QVERIFY(!manager.hasPinnedThread(QStringLiteral("a"), thread.channelId, thread.rootId));
+        QVERIFY(!manager.hasPinnedThread(thread.accountId, QStringLiteral("other"), thread.rootId));
+        QVERIFY(!manager.hasPinnedThread(thread.accountId, thread.channelId, QStringLiteral("other")));
+        QVERIFY(!manager.hasPinnedThread(thread.accountId, thread.channelId, QString()));
+        QVERIFY(inactiveView->setPinned(index, false));
+        QVERIFY(!manager.hasPinnedThread(thread.accountId, thread.channelId, thread.rootId));
+    }
+
     void accountAliasesAndViewOrderUpdateIncrementally()
     {
         AccountManager manager;

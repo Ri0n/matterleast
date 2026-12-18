@@ -11,6 +11,7 @@ struct ApplicationSettingsFeatures {
     bool ai = false;
     QString updateChannelDefault;
     bool androidDownloads = false;
+    bool messageNotificationSoundControl = false;
 };
 SettingsForm::Form* createApplicationSettings(QObject* parent,
     const ApplicationSettingsFeatures& features = {});

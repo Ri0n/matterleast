@@ -76,6 +76,11 @@ void AccountNotifications::setPersonalMentionDetector(PersonalMentionDetector de
     personalMention_ = std::move(detector);
 }
 
+void AccountNotifications::enableDesktopMessageDelivery(PinnedThreadDetector detector)
+{
+    pinnedThread_ = std::move(detector);
+}
+
 void AccountNotifications::watch(Account& owner)
 {
     auto* session = owner.backend();
@@ -252,29 +257,22 @@ void AccountNotifications::notify(Account& owner, Backend& source, BackendChanne
 
     const bool directConversation = channel.type == BackendChannel::directChannel
         || channel.type == BackendChannel::groupChannel;
-    if (post.root_id.isEmpty()) {
-        // The user preference controls only public/private channel ROOT
-        // messages. Muting and active-channel suppression remain outside
-        // this policy. Direct/group messages keep their existing behavior.
-        const auto mode = channelRootNotificationModeFromSetting(
-            MLOptions::instance()->value<int>(
-                CHANNEL_ROOT_NOTIFICATION_MODE,
-                CHANNEL_ROOT_NOTIFICATION_MODE_DEFAULT));
-        if (!shouldNotifyRootPost(
-                directConversation, post.currentUserMentioned,
-                sidebar.isChannelFavorite(channel),
-                MLOptions::instance()->value<bool>(NOTIFY_CHANNEL_MENTIONS, true),
-                MLOptions::instance()->value<bool>(NOTIFY_CHANNEL_FAVORITES, mode != ChannelRootNotificationMode::MentionsOnly),
-                MLOptions::instance()->value<bool>(NOTIFY_ALL_CHANNELS, mode == ChannelRootNotificationMode::AllUnmuted))) {
-            return;
-        }
-    } else {
-        if (!shouldNotifyThreadReply(post.currentUserMentioned,
-                threadState && threadState->isThread() && !threadState->synthetic,
-                MLOptions::instance()->value<bool>(NOTIFY_FOLLOWED_THREADS, true))) {
-            return;
-        }
-    }
+    const auto read = [](const QString& key, const QVariant& fallback) {
+        return MLOptions::instance()->value(key, fallback);
+    };
+    // Android retains the legacy checkbox policy until it has a delivery
+    // implementation capable of honoring per-category sound settings.
+    const auto settings = pinnedThread_ ? messageNotificationDelivery(read)
+                                       : legacyNotificationDelivery(read);
+    const bool followed = threadState && threadState->isThread() && !threadState->synthetic;
+    const bool favorite = sidebar.isChannelFavorite(channel);
+    const bool pinned = !post.root_id.isEmpty() && pinnedThread_
+        && pinnedThread_(owner, channel.id, post.root_id);
+    const auto delivery = post.root_id.isEmpty()
+        ? rootPostDelivery(directConversation, post.currentUserMentioned,
+                           favorite, settings)
+        : threadReplyDelivery(post.currentUserMentioned, pinned, followed, settings);
+    if (delivery == NotificationDelivery::Off) return;
 
     // A parent channel, another central tab and a docked/detached thread are
     // independent reading surfaces. Suppress only when this exact destination
@@ -285,7 +283,9 @@ void AccountNotifications::notify(Account& owner, Backend& source, BackendChanne
     }
 
     QString title;
-    if (!post.root_id.isEmpty()) {
+    if (!post.root_id.isEmpty() && pinned && !followed && !post.currentUserMentioned) {
+        title = tr("%1 replied in a pinned thread").arg(post.getDisplayAuthorName());
+    } else if (!post.root_id.isEmpty()) {
         title = post.getDisplayAuthorName()
             + (post.currentUserMentioned
                 ? " mentioned you in a thread"
@@ -300,9 +300,8 @@ void AccountNotifications::notify(Account& owner, Backend& source, BackendChanne
     const bool personal = !ktalk && post.currentUserMentioned && loginUser
         && personalMention_ && personalMention_(post.message, loginUser->username);
     NotificationTarget target{channel.id, post.id, post.root_id, {}, &source};
-    target.soundEvent = postSoundEvent(ktalk, post.currentUserMentioned, personal,
-                                       sidebar.isChannelFavorite(channel));
-    target.soundAllowed = soundAllowed(source);
+    target.soundEvent = postSoundEvent(ktalk, post.currentUserMentioned, personal, favorite);
+    target.soundAllowed = delivery == NotificationDelivery::PopupAndSound && soundAllowed(source);
     emit notificationRequested(title, post.message, target, true);
 }
 

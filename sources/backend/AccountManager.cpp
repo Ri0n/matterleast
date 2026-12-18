@@ -271,6 +271,29 @@ ViewNavigationSession* AccountManager::viewSession(const QString& viewId) const
     return _viewSessions.value(viewId, nullptr);
 }
 
+bool AccountManager::hasPinnedThread(const QString& accountId, const QString& channelId,
+                                     const QString& rootId) const
+{
+    if (accountId.isEmpty() || channelId.isEmpty() || rootId.isEmpty()) return false;
+    QString profileId;
+    for (const auto& view : _layout.views) {
+        if (view.id == _layout.activeViewId) {
+            profileId = view.profileId;
+            break;
+        }
+    }
+    if (profileId.isEmpty()) return false;
+    for (const auto& view : _layout.views) {
+        if (view.profileId != profileId || !view.accountIds.contains(accountId)) continue;
+        const auto* session = viewSession(view.id);
+        if (!session) continue;
+        const auto& tabs = session->tabs();
+        const auto* tab = tabs.at(tabs.findDestination(channelId, rootId, accountId));
+        if (tab && tab->pinned) return true;
+    }
+    return false;
+}
+
 QAbstractItemModel* AccountManager::activeViewTabs() const
 {
     return viewSession(_layout.activeViewId);

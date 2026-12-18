@@ -70,6 +70,16 @@ static constexpr const char* NOTIFY_CHANNEL_MENTIONS = "notifications/channelMen
 static constexpr const char* NOTIFY_CHANNEL_FAVORITES = "notifications/channelFavorites";
 static constexpr const char* NOTIFY_ALL_CHANNELS = "notifications/allChannels";
 static constexpr const char* NOTIFY_FOLLOWED_THREADS = "notifications/followedThreads";
+
+// Desktop message delivery: 0 = off, 1 = popup only, 2 = popup and sound.
+// Legacy boolean keys above remain the migration defaults and mobile controls.
+static constexpr const char* NOTIFY_DELIVERY_DIRECT = "notifications/delivery/direct";
+static constexpr const char* NOTIFY_DELIVERY_CHANNEL_MENTIONS = "notifications/delivery/channelMentions";
+static constexpr const char* NOTIFY_DELIVERY_THREAD_MENTIONS = "notifications/delivery/threadMentions";
+static constexpr const char* NOTIFY_DELIVERY_FAVORITES = "notifications/delivery/favorites";
+static constexpr const char* NOTIFY_DELIVERY_ALL = "notifications/delivery/allChannels";
+static constexpr const char* NOTIFY_DELIVERY_FOLLOWED = "notifications/delivery/followedThreads";
+static constexpr const char* NOTIFY_DELIVERY_PINNED = "notifications/delivery/pinnedThreads";
 static constexpr const char* SHOW_UNREAD_IN_COLLAPSED = "sidebar/showUnreadInCollapsed";
 static constexpr const char* EMOJI_ANIMATION_MODE = "appearance/emojiAnimationMode";
 static constexpr int EMOJI_ANIMATION_MODE_DEFAULT = 1;
