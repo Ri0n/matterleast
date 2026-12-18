@@ -38,13 +38,14 @@ freshness, and exact-focus suppression remain authoritative.
 Settings apply on OK; opening and cancelling the dialog does not migrate or
 overwrite values.
 
-The desktop freedesktop adapter provides the per-message sound hint. Where
-the notification daemon or Qt fallback lacks sound control, the Sound column
-is disabled and its heading explains that the system controls sounds. The
-native notification fallback is not a guarantee of silent delivery if the
-daemon later becomes unavailable. Windows/macOS tray and Android native
-channels/FCM need their own delivery support; Android retains its existing
-notification controls and legacy admission until then.
+Desktop builds with Qt Multimedia play themed and custom message sounds
+through the shared local audio service. Incoming calls take precedence.
+The freedesktop adapter suppresses native sound for local playback and silent
+notifications; the explicit System sounds theme delegates sound to the OS.
+The Qt tray fallback on Windows/macOS does not expose per-popup sound
+suppression, so native sounds may still occur depending on system settings.
+Android retains its existing notification controls and legacy admission.
+
 
 ## Reconnect replay and notification freshness
 
