@@ -181,7 +181,7 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
     if (features.desktop) {
         section("notifications", QT_TRANSLATE_NOOP("ApplicationSettings", "Notifications"),
             QT_TRANSLATE_NOOP("ApplicationSettings", "Message notifications"));
-        const auto defaults = legacyNotificationDelivery([](const QString& key, const QVariant& fallback) {
+        const auto defaults = desktopNotificationDeliveryDefaults([](const QString& key, const QVariant& fallback) {
             return MLOptions::instance()->value(key, fallback);
         });
         const auto addDelivery = [&](const char* key, const char* title, NotificationDelivery fallback) {
