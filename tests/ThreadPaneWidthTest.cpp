@@ -58,8 +58,8 @@ private slots:
         QTest::addColumn<int>("available");
         QTest::addColumn<int>("channelWidth");
         QTest::addColumn<int>("expectedLeft");
-        QTest::newRow("same-width") << 1200 << 600 << 600;
-        QTest::newRow("wider-window") << 1400 << 600 << 600;
+        QTest::newRow("same-width") << 1200 << 600 << 700;
+        QTest::newRow("wider-window") << 1400 << 600 << 900;
         QTest::newRow("limited-growth") << 950 << 600 << 600;
         QTest::newRow("minimum-dock") << 800 << 600 << 520;
         QTest::newRow("narrow-channel") << 400 << 200 << 120;
@@ -80,7 +80,7 @@ private slots:
         splitter.resize(available + 4, 400);
         splitter.show();
         QCoreApplication::processEvents();
-        const auto desired = preservedChannelPaneSizes(available, channelWidth, second.minimumWidth());
+        const auto desired = preservedChannelPaneSizes(available, channelWidth, second.minimumWidth(), 500);
         QCOMPARE(desired, (QList<int>{expectedLeft, available - expectedLeft}));
         splitter.setSizes(desired);
         QCOMPARE(splitter.sizes(), desired);
