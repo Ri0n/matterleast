@@ -551,10 +551,10 @@ private slots:
         button.setPalette(palette);
         host.resize(100, 80);
         host.show();
-        QApplication::setActiveWindow(&host);
+        host.activateWindow();
         button.setFocus(Qt::MouseFocusReason);
         QCoreApplication::processEvents();
-        QVERIFY(button.hasFocus());
+        QTRY_VERIFY(button.hasFocus());
         host.setAttribute(Qt::WA_KeyboardFocusChange, false);
         // The pointer has left the button, but focus can remain after a click.
         button.setAttribute(Qt::WA_UnderMouse, false);
