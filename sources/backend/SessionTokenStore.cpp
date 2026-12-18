@@ -3,6 +3,8 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDebug>
+#include <QHash>
+#include <memory>
 #include <QTimer>
 #include <QUrl>
 
@@ -20,6 +22,7 @@
 
 namespace Mattermost {
 namespace {
+std::unique_ptr<QHash<QString, QString>> testTokens;
 constexpr auto KeychainService = "io.github.Ri0n.MatterLeast";
 #ifdef MATTERLEAST_HAVE_KEYCHAIN
 // libsecret/QtKeychain can still deliver the completion after the requesting
@@ -87,6 +90,11 @@ QString legacyKeyFor(const QString& server, const QString& username)
 }
 }
 
+void SessionTokenStore::useInMemoryBackendForTests()
+{
+    testTokens = std::make_unique<QHash<QString, QString>>();
+}
+
 QString SessionTokenStore::keyFor(const QString& server,
                                   const QString& username)
 {
@@ -110,6 +118,13 @@ void SessionTokenStore::read(QObject* context, const QString& server,
                 if (callback) callback(ReadStatus::NotFound, {});
             });
         }
+        return;
+    }
+    if (testTokens) {
+        const auto token = testTokens->value(keyFor(server, username));
+        QTimer::singleShot(0, context, [callback = std::move(callback), token] {
+            if (callback) callback(token.isEmpty() ? ReadStatus::NotFound : ReadStatus::Found, token);
+        });
         return;
     }
 #ifdef MATTERLEAST_HAVE_KEYCHAIN
@@ -147,6 +162,13 @@ void SessionTokenStore::write(QObject* context, const QString& server,
         }
         return;
     }
+    if (testTokens) {
+        testTokens->insert(keyFor(server, username), token);
+        QTimer::singleShot(0, context, [callback = std::move(callback)] {
+            if (callback) callback(true);
+        });
+        return;
+    }
 #ifdef MATTERLEAST_HAVE_KEYCHAIN
     auto* job = new QKeychain::WritePasswordJob(QString::fromLatin1(KeychainService),
                                                 keychainJobParent());
@@ -173,8 +195,12 @@ void SessionTokenStore::write(QObject* context, const QString& server,
 void SessionTokenStore::remove(QObject* context, const QString& server,
                                const QString& username)
 {
-#ifdef MATTERLEAST_HAVE_KEYCHAIN
     if (!context || server.isEmpty() || username.isEmpty()) return;
+    if (testTokens) {
+        testTokens->remove(keyFor(server, username));
+        return;
+    }
+#ifdef MATTERLEAST_HAVE_KEYCHAIN
     const QString canonicalKey = keyFor(server, username);
     removeKey(canonicalKey);
     const QString oldKey = legacyKeyFor(server, username);
