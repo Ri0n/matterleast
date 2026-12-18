@@ -3665,21 +3665,21 @@ private slots:
         // another thread tab, even when both belong to the same account/channel.
         auto* options = MLOptions::instance();
         const int oldFollowed = options->value<int>(NOTIFY_DELIVERY_FOLLOWED, 1);
-        const int oldPinned = options->value<int>(NOTIFY_DELIVERY_PINNED, 2);
+        const int oldThreadTabs = options->value<int>(NOTIFY_DELIVERY_THREAD_TABS, 2);
         const auto restore = qScopeGuard([&] {
             options->setValue(NOTIFY_DELIVERY_FOLLOWED, oldFollowed);
-            options->setValue(NOTIFY_DELIVERY_PINNED, oldPinned);
+            options->setValue(NOTIFY_DELIVERY_THREAD_TABS, oldThreadTabs);
         });
         options->setValue(NOTIFY_DELIVERY_FOLLOWED, 1);
-        options->setValue(NOTIFY_DELIVERY_PINNED, 2);
+        options->setValue(NOTIFY_DELIVERY_THREAD_TABS, 2);
         second.getStorage().loginUser->status = QStringLiteral("online");
         const QString thread = QStringLiteral("thread-fixture");
         accountB.following().markPostUnread(QStringLiteral("channel"), thread,
                                             QStringLiteral("unread-fixture"), 1000);
-        bool pinned = true;
+        bool openThreadTab = true;
         notifications.enableDesktopMessageDelivery(
             [&](const Account& owner, const QString& channelId, const QString& rootId) {
-                return pinned && &owner == &accountB && channelId == "channel" && rootId == thread;
+                return openThreadTab && &owner == &accountB && channelId == "channel" && rootId == thread;
             });
         focusedThread = QStringLiteral("other-thread");
         postEvent(QStringLiteral("Reply"), false, {}, 0, thread);
@@ -3692,7 +3692,7 @@ private slots:
         QCOMPARE(delivered.size(), before + 1);
 
         focusedThread.clear();
-        pinned = false;
+        openThreadTab = false;
         postEvent(QStringLiteral("Followed only"), false, {}, 0, thread);
         QCOMPARE(delivered.size(), before + 2);
         QVERIFY(!delivered.last().soundAllowed);
