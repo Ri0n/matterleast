@@ -19,7 +19,6 @@ jobs:
       - name: Read iOS repository metadata
         run: |
           base=https://download.qt.io/online/qtsdkrepository/mac_x64/ios
-          curl -fsSL --retry 2 "$base/" | grep -E 'qt6_6(1|9)' | head -20
-          for v in 6121 6120 6113 6111; do
-            curl --max-time 15 -sSL "$base/qt6_$v/" | grep -E 'href=.*(qt6_|Updates.xml)' | head -5 || true
-          done
+          curl -fsSL --retry 3 "$base/qt6_6121/qt6_6121_device/Updates.xml" > /tmp/updates
+          head -c 2200 /tmp/updates
+          grep -Ei '<Name>.*(ios|multimedia|websockets)' /tmp/updates | head -30
