@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QLayout>
+#include <QVBoxLayout>
 #include <QTemporaryDir>
 #include <QListWidget>
 #include <QLabel>
@@ -81,29 +82,47 @@ private slots:
         AttachmentService service;
         service.setBackend(&backend);
         QWidget window;
-        const auto imageFile = [](const QString& id) {
-            return BackendFile(QJsonObject{{"id", id}, {"name", "image.png"},
-                {"mime_type", "image/png"}, {"width", 12}, {"height", 8}});
+        window.resize(640, 480);
+        PostAttachmentList attachments(service, &window);
+        auto* layout = new QVBoxLayout(&window);
+        layout->addWidget(&attachments);
+        // Exercise the real QListWidget index-widget geometry, with no
+        // server-supplied dimensions and without explicitly showing a card.
+        const auto setImage = [&](const QString& id) -> AttachedImageFile* {
+            const BackendFile file(QJsonObject{{"id", id}, {"name", "image.png"},
+                {"mime_type", "image/png"}});
+            attachments.setFiles({file}, QStringLiteral("User A"));
+            for (auto* card : attachments.findChildren<AttachedImageFile*>()) {
+                if (card->imageFileId() == id)
+                    return card;
+            }
+            return nullptr;
         };
-        AttachedImageFile first(service, imageFile(QStringLiteral("preview-a")), QStringLiteral("User A"), &window);
-        first.show();
+        const auto describe = [&](AttachedImageFile* card) {
+            return QStringLiteral("visible=%1, size=%2x%3, requests=%4")
+                .arg(card->isVisible()).arg(card->width()).arg(card->height())
+                .arg(server.requests.join(QStringLiteral(", ")));
+        };
+
+        auto* first = setImage(QStringLiteral("preview-a"));
+        QVERIFY(first);
         QTest::qWait(30);
         QVERIFY(server.requests.isEmpty());
 
         window.show();
-        QTRY_VERIFY(!first.displayedImage().isNull());
+        QTRY_VERIFY2(!first->displayedImage().isNull(), qPrintable(describe(first)));
         QCOMPARE(server.requests, QStringList{QStringLiteral("/api/v4/files/preview-a/preview")});
 
         window.showMinimized();
         QCoreApplication::processEvents();
         QVERIFY(window.isMinimized());
-        AttachedImageFile second(service, imageFile(QStringLiteral("preview-b")), QStringLiteral("User A"), &window);
-        second.show();
+        auto* second = setImage(QStringLiteral("preview-b"));
+        QVERIFY(second);
         QTest::qWait(30);
         QCOMPARE(server.requests.size(), 1);
 
         window.showNormal();
-        QTRY_VERIFY(!second.displayedImage().isNull());
+        QTRY_VERIFY2(!second->displayedImage().isNull(), qPrintable(describe(second)));
         QCOMPARE(server.requests.size(), 2);
         QCOMPARE(server.requests.last(), QStringLiteral("/api/v4/files/preview-b/preview"));
     }

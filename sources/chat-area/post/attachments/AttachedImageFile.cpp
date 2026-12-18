@@ -236,6 +236,11 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
         }));
         return;
     }
+    // The attachment lives in a QListWidget row whose size hint comes from
+    // this card. Give it real, bounded placeholder geometry before waiting
+    // for visibility: a collapsed/hidden label can otherwise leave the index
+    // widget hidden until the very preview that is waiting for its Show event.
+    showPreviewFallback(false);
     const auto requestPreview = [this, self, previewRequests, requestThumbnailFallback] {
         previewRequests->clear();
         if (!this->attachments.online()) {

@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
+#include <QStandardPaths>
 
 #include "chat-area/post/attachments/AttachmentSavePaths.h"
 #include "backend/AttachmentDownloadIndex.h"
@@ -240,6 +241,22 @@ private slots:
             QVERIFY(index.providerDocuments(scope, fileId, folder, 4).isEmpty());
             QVERIFY(index.reserveProvider(scope, QStringLiteral("file-b"), folder, 3, 6, error));
         }
+    }
+
+    void applicationIndexClosesBeforeQtSqlShutdown()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        auto& index = AttachmentDownloadIndex::instance();
+        bool ok = false;
+        index.managedPaths(&ok);
+        QVERIFY(ok);
+        // Leave the application-owned singleton open deliberately. This
+        // fixture uses qExec, not app.exec(), so aboutToQuit is insufficient.
+        // CTest also checks successful process exit after all slots finish.
+        connect(&index, &QObject::destroyed, [](QObject*) {
+            if (!QCoreApplication::instance())
+                qFatal("Attachment index destroyed after QCoreApplication");
+        });
     }
 
     void duplicateNamesNeverOverwrite()

@@ -3,7 +3,9 @@
 Automatic inline image and external-image preview requests are presentation
 work. On desktop, a hidden widget or minimized window retains pending preview
 requests until shown/restored; edited or removed message content discards its
-pending work. On Quick, message previews are enabled only while the containing
+pending work. Remote image cards reserve bounded placeholder geometry before
+waiting for visibility, including files without server-supplied dimensions.
+On Quick, message previews are enabled only while the containing
 conversation/collection is visible and the application is active; a parked
 channel underneath a thread does not start downloads. The normal bounded
 foreground prefetch window is unchanged. In-flight transfers can finish and
@@ -26,6 +28,10 @@ The desktop binary card lets its fixed-policy icon label derive its size
 from the logical pixmap extent (including device pixel ratio), not the
 backing-store pixel count. Only the metadata column stretches; the icon
 and text retain their six logical pixel layout gap across native styles.
+
+The application-owned download index releases its SQLite connection in an
+application post routine, before Qt SQL is torn down; this also covers test
+processes that do not enter app.exec().
 
 The download index is a separate SQLite database under AppDataLocation, not
 part of the evictable post or HTTP cache. It records the verified canonical

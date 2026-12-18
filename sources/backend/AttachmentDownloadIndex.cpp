@@ -21,6 +21,18 @@
 
 namespace Mattermost {
 namespace {
+
+QPointer<AttachmentDownloadIndex>& applicationIndex()
+{
+    static QPointer<AttachmentDownloadIndex> index;
+    return index;
+}
+
+void destroyApplicationIndex()
+{
+    delete applicationIndex().data();
+}
+
 bool matches(const QFileInfo& file, qint64 size, qint64 modified)
 {
     return file.isFile() && !file.isSymLink() && file.isReadable()
@@ -45,7 +57,7 @@ AttachmentDownloadIndex::~AttachmentDownloadIndex()
 
 AttachmentDownloadIndex& AttachmentDownloadIndex::instance()
 {
-    static QPointer<AttachmentDownloadIndex> index;
+    auto& index = applicationIndex();
     if (!index) {
         const QDir root(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
         index = new AttachmentDownloadIndex(root.filePath(QStringLiteral("downloads.sqlite3")),
@@ -69,6 +81,12 @@ bool AttachmentDownloadIndex::open()
         return false;
     if (!database.isValid()) {
         database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+        // QObject children of QCoreApplication are normally destroyed after
+        // its destructor has already retired Qt SQL (fatal on newer Qt).
+        // Register after SQL initializes, so the singleton's live connection
+        // is closed by the application post routines while Qt SQL still exists.
+        if (database.isValid() && applicationIndex().data() == this)
+            qAddPostRoutine(destroyApplicationIndex);
         database.setDatabaseName(databasePath);
         database.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=1000"));
     }
