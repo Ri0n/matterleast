@@ -12,9 +12,15 @@ git -C "$src" init -q
 git -C "$src" fetch --depth=1 https://github.com/openssl/openssl.git "$sha"
 git -C "$src" checkout -q --detach "$sha"
 cd "$src"
-export CC=clang AR=llvm-ar RANLIB=llvm-ranlib
-export CFLAGS="-target arm64-apple-ios${IOS_MIN:-18.0} -isysroot $IOS_SDK -O2"
-./Configure ios64-xcrun no-shared no-module no-tests no-apps no-docs \
+if [[ ${1:-device} == simulator ]]; then
+    target=iossimulator-x86_64-xcrun
+    export CFLAGS="-target x86_64-apple-ios18.0-simulator -isysroot $IOS_SDK -O2"
+else
+    target=ios64-xcrun
+    export CC=clang AR=llvm-ar RANLIB=llvm-ranlib
+    export CFLAGS="-target arm64-apple-ios${IOS_MIN:-18.0} -isysroot $IOS_SDK -O2"
+fi
+./Configure "$target" no-shared no-module no-tests no-apps no-docs \
     --prefix="$IOS_SSL" --libdir=lib
 make -j"${JOBS:-4}" build_libs
 make install_dev

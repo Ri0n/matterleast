@@ -17,3 +17,11 @@ qt_import_plugins(matterleast-mobile INCLUDE
     Qt6::QDarwinMicrophonePermissionPlugin Qt6::QSvgPlugin
     Qt6::QDarwinMediaPlugin
     EXCLUDE Qt6::QFFmpegMediaPlugin)
+
+if(MATTERLEAST_IOS_INTEGRATION)
+    if(NOT CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator")
+        message(FATAL_ERROR "The iOS integration check requires a simulator SDK")
+    endif()
+    target_sources(matterleast-mobile PRIVATE "${PROJECT_SOURCE_DIR}/tests/IosIntegration.cpp")
+    target_link_libraries(matterleast-mobile PRIVATE Qt6::Sql Qt6::Network)
+endif()
