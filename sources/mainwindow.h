@@ -138,6 +138,7 @@ private:
     void refreshQueueAccounts();
 	void setupChannelTabs ();
 	void refreshSidebarViews ();
+    void applySidebarSearch();
 	void refreshChannelUnreadFilter ();
 	void applySidebarTextFilter(SidebarTreeView* tree) const;
 	void openDirectMessageSearch ();
