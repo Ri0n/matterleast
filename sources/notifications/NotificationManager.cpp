@@ -11,6 +11,7 @@
 #include <algorithm>
 
 #include <QApplication>
+#include <QLoggingCategory>
 #include <QStringList>
 #include <QSystemTrayIcon>
 #include <QTimer>
@@ -27,6 +28,8 @@
 namespace Mattermost {
 
 namespace {
+
+Q_LOGGING_CATEGORY(notificationDeliveryLog, "mattermost.notifications")
 
 constexpr int IncomingCallDurationMs = 30000;
 
@@ -169,12 +172,16 @@ bool NotificationManager::supportsMessageSoundControl() const
 void NotificationManager::show(const QString& title, const QString& body,
                                const NotificationTarget& target)
 {
-    if (target.callId.isEmpty() && target.soundAllowed && soundPreviewAvailable()
-        && persistedSound(target.soundEvent).kind == SoundChoice::File) {
+    const bool localSound = target.callId.isEmpty() && target.soundAllowed && soundPreviewAvailable()
+        && persistedSound(target.soundEvent).kind == SoundChoice::File;
+    qCDebug(notificationDeliveryLog) << "NOTIFICATION_DELIVERY"
+        << "soundAllowed=" << target.soundAllowed << "localSound=" << localSound;
+    if (localSound) {
         playLocalSound(target.soundEvent);
     }
 #ifdef MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS
     if (freedesktopActionsSupported && showFreedesktop(title, body, target)) {
+        qCDebug(notificationDeliveryLog) << "NOTIFICATION_POPUP" << "freedesktop";
         return;
     }
 #endif
@@ -186,10 +193,13 @@ void NotificationManager::show(const QString& title, const QString& body,
     // Keep the click routing state testable, but never call the native popup
     // API if the platform has no system tray implementation.
     if (QSystemTrayIcon::isSystemTrayAvailable()) {
+        qCDebug(notificationDeliveryLog) << "NOTIFICATION_POPUP" << "tray";
         trayIcon.showMessage(title, body, QSystemTrayIcon::Information,
                              target.callId.isEmpty()
                                  ? notificationDisplayDurationMs(title, body)
                                  : IncomingCallDurationMs);
+    } else {
+        qCDebug(notificationDeliveryLog) << "NOTIFICATION_POPUP" << "no-tray";
     }
 }
 
