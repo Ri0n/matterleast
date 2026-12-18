@@ -47,7 +47,7 @@ jobs:
             quick-ccache-v1-${{ runner.os }}-${{ runner.arch }}-qt6.12.1-${{ hashFiles('dependencies.lock.json') }}-
       - name: Build the actual Quick frontend for host smoke testing
         run: |
-          sudo apt-get install -y --no-install-recommends extra-cmake-modules ninja-build libssl-dev ccache
+          sudo apt-get install -y --no-install-recommends extra-cmake-modules ninja-build libssl-dev ccache libva2 libva-drm2
           ccache --zero-stats
           cmake -S . -B build-quick -G Ninja \
             -DMATTERLEAST_VERSION=0.0.0 -DMATTERLEAST_BUILD_QUICK_FRONTEND=ON \
