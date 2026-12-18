@@ -24,6 +24,9 @@ public:
     static void remove(QObject* context, const QString& server,
                        const QString& username);
 
+    // Explicit process-local test backend; never selected by application settings.
+    static void useInMemoryBackendForTests();
+
     // Deterministic opaque key identity. Root URLs with/without a trailing
     // slash must resolve to the same stored session, on Qt5 and Qt6 alike.
     static QString keyFor(const QString& server, const QString& username);
