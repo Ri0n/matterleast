@@ -11,4 +11,4 @@ target_link_libraries(matterleast-mobile PRIVATE Qt6::QuickControls2)
 # QML import scanning handles the declarative plugins. SQL and TLS are
 # selected at runtime, so keep their static registrations in the executable.
 qt_import_plugins(matterleast-mobile INCLUDE
-    Qt6::QIOSIntegrationPlugin Qt6::QSQLiteDriverPlugin Qt6::QSecureTransportBackend)
+    Qt6::QIOSIntegrationPlugin Qt6::QSQLiteDriverPlugin Qt6::QSecureTransportBackendPlugin)

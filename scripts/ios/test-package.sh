@@ -20,7 +20,7 @@ for platform in ios ios-simulator; do
     target=arm64-apple-ios17.0
     if [[ $platform == ios-simulator ]]; then target+=-simulator; fi
     echo 'int main(void) { return 0; }' | clang -target "$target" -c -x c - -o "$tmp/test.o"
-    ld64.lld -arch arm64 -platform_version "$platform" 17.0 17.0 -no_adhoc_codesign \
+    lld -flavor darwin -arch arm64 -platform_version "$platform" 17.0 17.0 -no_adhoc_codesign \
         -o "$app/MatterLeast" "$tmp/test.o"
     if [[ $platform == ios ]]; then
         python3 scripts/ios/package.py "$app" "$tmp/test.ipa"

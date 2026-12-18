@@ -19,6 +19,26 @@ jobs:
       - name: Read iOS repository metadata
         run: |
           base=https://download.qt.io/online/qtsdkrepository/mac_x64/ios
-          curl -fsSL --retry 3 "$base/qt6_6121/qt6_6121_device/Updates.xml" > /tmp/updates
-          head -c 2200 /tmp/updates
-          grep -Ei '<Name>.*(ios|multimedia|websockets)' /tmp/updates | head -30
+          base="$base/qt6_6121/qt6_6121_device"
+          curl -fsSL --retry 3 "$base/Updates.xml" > /tmp/updates
+          python3 - <<'PY' > /tmp/urls
+          import xml.etree.ElementTree as ET
+          for p in ET.parse('/tmp/updates').iter('PackageUpdate'):
+              name = p.findtext('Name')
+              if name in ['qt.qt6.6121.ios_device', 'qt.qt6.6121.addons.qtwebsockets.ios_device','qt.qt6.6121.addons.qtmultimedia.ios_device']:
+                  for a in p.findtext('DownloadableArchives').split(', '):
+                      print(name + '/' + p.findtext('Version') + a)
+          PY
+          cat /tmp/urls
+          while read -r path; do
+            case "${path##*/}" in *qtbase-*|*qtsvg-*|*qtdeclarative-*|*qtmultimedia-*|*qtwebsockets-*|*qtshadertools-*) ;; *) continue;; esac
+            curl -fLsS --retry 2 "$base/$path" -o qt.7z
+            sha256sum qt.7z
+            7z x -y -oqt qt.7z >/dev/null
+          done < /tmp/urls
+          cd "$(dirname "$(find qt -name Qt6Config.cmake | head -1)")/../../.."
+          pwd
+          file lib/QtCore.framework/QtCore plugins/platforms/libqios.a
+          ls lib/cmake/Qt6{Gui,Network,Sql,Core}/*PluginConfig.cmake
+          grep 'IMPORTED_LOCATION\|add_library(Qt6::Qt\|add_library(Qt6::Core ' lib/cmake/Qt6Core/Qt6CoreTargets*.cmake | head
+          grep -rEn 'xcrun|xcodebuild' lib/cmake/Qt6*/*.cmake | head -40
