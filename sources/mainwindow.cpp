@@ -456,8 +456,7 @@ void MainWindow::setVisibleAccounts(const QStringList& ids,
     ui->channelList->setVisibleAccountRoots(ids, labels);
     ui->channelList->setMergedConversationSorting(sorting);
     ui->teamSelectorLabel->refreshPresentation();
-    ui->channelList->setConversationSearchTerm(sidebarFilterEdit->text());
-    refreshSidebarViews();
+    applySidebarSearch();
 }
 
 void MainWindow::showStartupError(const QString& message)
@@ -898,10 +897,7 @@ void MainWindow::setupChannelTabs()
     filterDelay->setSingleShot(true);
     filterDelay->setInterval(100);
     connect(sidebarFilterEdit, &QLineEdit::textChanged, filterDelay, [filterDelay] { filterDelay->start(); });
-    connect(filterDelay, &QTimer::timeout, this, [this] {
-        ui->channelList->setConversationSearchTerm(sidebarFilterEdit->text());
-        refreshSidebarViews();
-    });
+    connect(filterDelay, &QTimer::timeout, this, &MainWindow::applySidebarSearch);
 	connect(unreadFilterButton, &QToolButton::toggled, this, [this] {
 		refreshUnreadFilterIcon();
 		refreshChannelUnreadFilter();
@@ -955,17 +951,26 @@ void MainWindow::setupChannelTabs()
 			retainedUnreadFilterChannelId.clear();
 			refreshChannelUnreadFilter();
 		}
-		refreshSidebarViews();
+		applySidebarSearch();
 	});
+}
+
+void MainWindow::applySidebarSearch()
+{
+    // A text filter never changes the Activity catalog. Only the visible
+    // Channels tab needs to search the complete cached conversation directory.
+    applySidebarTextFilter(recentChannels);
+    if (channelTabs && channelTabs->currentWidget() == channelsPage) {
+        ui->channelList->setConversationSearchTerm(sidebarFilterEdit->text());
+        refreshChannelUnreadFilter();
+    }
 }
 
 void MainWindow::refreshSidebarViews()
 {
-	if (recentChannels) {
-		recentChannels->refresh();
-		applySidebarTextFilter(recentChannels);
-	}
-	refreshChannelUnreadFilter();
+    // Activity owns its subscriptions to account/queue changes.
+    applySidebarTextFilter(recentChannels);
+    refreshChannelUnreadFilter();
 }
 
 void MainWindow::applySidebarTextFilter(SidebarTreeView* tree) const
@@ -981,6 +986,8 @@ void MainWindow::applySidebarTextFilter(SidebarTreeView* tree) const
 void MainWindow::refreshChannelUnreadFilter()
 {
     if (!ui || !ui->channelList || !unreadFilterButton) return;
+    if (channelTabs && channelsPage && channelTabs->currentWidget() != channelsPage)
+        return; // Apply the latest filter once when Channels becomes visible.
 
     const bool unreadOnly = unreadFilterButton->isChecked();
     auto* options = MLOptions::instance();
