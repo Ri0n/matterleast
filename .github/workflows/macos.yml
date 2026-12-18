@@ -274,6 +274,7 @@ jobs:
           path: .ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
       - name: Unit and integration tests
+        id: tests
         env:
           QT_QPA_PLATFORM: offscreen
           MATTERLEAST_TEST_OPENSSL_VERSION: ${{ needs.sdk_ready.outputs.openssl_version }}
@@ -288,6 +289,38 @@ jobs:
           ctest --test-dir build -V -R "$diagnostics" || status=$?
           ctest --test-dir build --output-on-failure -E "$diagnostics" || status=$?
           exit "$status"
+      - name: Trace backend test crash with LLDB
+        if: ${{ failure() && steps.tests.outcome == 'failure' }}
+        timeout-minutes: 5
+        env:
+          QT_QPA_PLATFORM: offscreen
+          MATTERLEAST_TEST_OPENSSL_VERSION: ${{ needs.sdk_ready.outputs.openssl_version }}
+        run: |
+          set -euo pipefail
+          failed=build/Testing/Temporary/LastTestsFailed.log
+          if [[ ! -f "$failed" ]] || ! grep -Eq '^[0-9]+:backend-multi-server-login-test$' "$failed"; then
+            echo 'Backend multi-server test did not fail; no LLDB rerun.'
+            exit 0
+          fi
+          # Preserve the initial crash report if macOS has already written one.
+          shopt -s nullglob
+          for report in "$HOME"/Library/Logs/DiagnosticReports/backend-multi-server-login*.{ips,crash}; do
+            echo "Original crash report: $report"
+            cat "$report" || true
+          done
+          # Match the CTest working directory and explicitly pass the SDK environment
+          # to the inferior, since macOS can strip DYLD variables from system tools.
+          cd build/tests
+          status=0
+          xcrun lldb --batch --no-lldbinit \
+            -o 'settings set target.disable-aslr false' \
+            -o "settings set target.env-vars \"QT_QPA_PLATFORM=$QT_QPA_PLATFORM\" \"DYLD_LIBRARY_PATH=$QCA_SDK_ROOT/lib\" \"QCA_PLUGIN_PATH=$QCA_SDK_ROOT/lib/qca3-qt6\" \"MATTERLEAST_TEST_OPENSSL_VERSION=$MATTERLEAST_TEST_OPENSSL_VERSION\"" \
+            -o run \
+            -k 'process status' \
+            -k 'thread backtrace all' \
+            -k 'image list -o -f' \
+            -- "$PWD/backend-multi-server-login-test" || status=$?
+          echo "LLDB diagnostic exit status: $status (original CTest result preserved)"
       - name: Stage, deploy and verify application
         env:
           ARCH: ${{ inputs.architecture || 'x86_64' }}
