@@ -2117,6 +2117,9 @@ void NavigationUiController::attachThread(ChatArea* area)
     threadStack->show();
     area->show();
     syncSplitterEdgeGutters();
+    // Refresh the handle visibility before calculating the final pane geometry.
+    if (!wasExpanded)
+        contentSplitter->refresh();
     traceThreadGeometry("open-visible", window, sidebarSplitter, contentSplitter);
     if (resizeWindow)
         resizeForThreadPane(true, channelWidth, chrome, frameWidthLimit);
@@ -2263,6 +2266,8 @@ void NavigationUiController::hideThreadPane()
     const int chrome = resizeWindow ? std::max(0, window.width() - contentSplitter->width()) : 0;
     traceThreadGeometry("close-before", window, sidebarSplitter, contentSplitter);
     threadStack->hide();
+    if (contentSplitter)
+        contentSplitter->refresh();
     traceThreadGeometry("close-hidden", window, sidebarSplitter, contentSplitter);
     if (resizeWindow)
         resizeForThreadPane(false, sizes.value(0), chrome, frameWidthLimit);
