@@ -39,10 +39,11 @@ The projection is a union with **three priority groups**, top to bottom:
 3. **Read Following** — already-read followed threads and other read items
    still owned by Following, after every unread item.
 
-Within a group, sorting is descending by activity timestamp. Following
-unread uses `attentionSince` when available, otherwise `lastReplyAt`;
-read Following uses `lastReplyAt`; channel-only and muted entries use
-`ConversationsManager::channelActivityTime()`. Equal timestamps break ties by the
+Within a group, sorting is descending by activity timestamp. Unread thread
+rows use `attentionSince` when available, otherwise `lastReplyAt`; read thread
+rows use `lastReplyAt`. All conversation rows use
+`ConversationsManager::channelLastMessageTime()` (including Following and muted
+channels), independent of channel views or when a conversation became unread. Equal timestamps break ties by the
 stable semantic key, and unknown timestamps sort last within their group.
 
 Stable identity is `c:<channelId>` for conversations and `t:<threadId>`
