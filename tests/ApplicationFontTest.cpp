@@ -770,13 +770,14 @@ private slots:
         initializeApplicationAppearance(*qApp);
         for (const auto& mode : {QStringLiteral("light"), QStringLiteral("dark")}) {
             options->setValue(APPEARANCE_DESKTOP_MODE, mode);
-            QCOMPARE(effectiveApplicationColorScheme(), mode);
+            // Appearance changes are queued to avoid palette changes inside option signals.
+            QTRY_COMPARE(effectiveApplicationColorScheme(), mode);
             const auto expected = AppearancePalette::builtinForScheme(mode).widgetPalette();
             QCOMPARE(QApplication::palette().color(QPalette::Window), expected.color(QPalette::Window));
             QCOMPARE(QApplication::palette().color(QPalette::WindowText), expected.color(QPalette::WindowText));
         }
         options->setValue(APPEARANCE_DESKTOP_MODE, QStringLiteral("default"));
-        QCOMPARE(effectiveApplicationColorScheme(), QStringLiteral("default"));
+        QTRY_COMPARE(effectiveApplicationColorScheme(), QStringLiteral("default"));
         QCOMPARE(QApplication::palette().color(QPalette::Window), native.color(QPalette::Window));
         QCOMPARE(QApplication::palette().color(QPalette::WindowText), native.color(QPalette::WindowText));
         QVERIFY(options->value<QString>(APPEARANCE_SYSTEM_LIGHT_SCHEME).isEmpty());
