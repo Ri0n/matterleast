@@ -70,10 +70,22 @@ MessageNotificationDelivery legacyNotificationDelivery(const Read& read)
     };
 }
 
+// Existing inclusion preferences carry over, but desktop sound defaults
+// distinguish followed threads from explicitly pinned navigation tabs.
+template<class Read>
+MessageNotificationDelivery desktopNotificationDeliveryDefaults(const Read& read)
+{
+    auto defaults = legacyNotificationDelivery(read);
+    if (defaults.followed != NotificationDelivery::Off)
+        defaults.followed = NotificationDelivery::PopupOnly;
+    defaults.pinned = NotificationDelivery::PopupAndSound;
+    return defaults;
+}
+
 template<class Read>
 MessageNotificationDelivery messageNotificationDelivery(const Read& read)
 {
-    const auto defaults = legacyNotificationDelivery(read);
+    const auto defaults = desktopNotificationDeliveryDefaults(read);
     const auto get = [&](const char* key, NotificationDelivery fallback) {
         bool ok = false;
         const int value = read(key, QVariant(int(fallback))).toInt(&ok);
