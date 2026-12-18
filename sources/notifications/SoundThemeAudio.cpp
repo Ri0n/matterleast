@@ -102,7 +102,6 @@ QString startLocalSound(const SoundChoice& choice, bool preview)
         return message(QT_TRANSLATE_NOOP("SoundThemeAudio", "Choose a valid 16-bit PCM WAV file (mono or stereo, at most 30 seconds and 8 MB)."));
     if (!player) {
         player = new QSoundEffect(QCoreApplication::instance());
-        player->setVolume(1.0f);
         QObject::connect(player.data(), &QSoundEffect::statusChanged, player.data(), [] {
             if (!pending || !player) return;
             if (player->status() == QSoundEffect::Ready) {
@@ -118,6 +117,7 @@ QString startLocalSound(const SoundChoice& choice, bool preview)
             if (!pending && player && !player->isPlaying()) previewing = false;
         });
     }
+    player->setVolume(static_cast<float>(choice.volume) / 100.0f);
     const auto source = QUrl::fromLocalFile(file);
     previewing = preview;
     pending = true;
