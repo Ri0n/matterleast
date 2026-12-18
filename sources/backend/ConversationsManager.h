@@ -99,8 +99,10 @@ public:
     // Account-wide DM/GM visibility, derived from canonical Storage channels.
     // No server team/category iteration; the one-account UI keeps its original
     // server category ordering via visibleChannelIds().
-    QStringList visibleDirectConversationIds(const BackendChannel* current = nullptr) const;
-    void setConversationSearchTerm(const QString& term);
+    // Activity uses the ordinary recent catalog, not the transient Channels search.
+    QStringList visibleDirectConversationIds(const BackendChannel* current = nullptr,
+                                             bool applySearch = true) const;
+    bool setConversationSearchTerm(const QString& term);
     bool conversationSearchActive() const { return !_conversationSearchTerm.isEmpty(); }
     void acknowledgeChannelRead(BackendChannel& channel);
     void markChannelViewedLocally(const BackendChannel& channel);
