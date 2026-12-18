@@ -79,9 +79,9 @@ void AccountNotifications::setPersonalMentionDetector(PersonalMentionDetector de
     personalMention_ = std::move(detector);
 }
 
-void AccountNotifications::enableDesktopMessageDelivery(PinnedThreadDetector detector)
+void AccountNotifications::enableDesktopMessageDelivery(OpenThreadTabDetector detector)
 {
-    pinnedThread_ = std::move(detector);
+    openThreadTab_ = std::move(detector);
 }
 
 void AccountNotifications::watch(Account& owner)
@@ -280,20 +280,20 @@ void AccountNotifications::notify(Account& owner, Backend& source, BackendChanne
     };
     // Android retains the legacy checkbox policy until it has a delivery
     // implementation capable of honoring per-category sound settings.
-    const auto settings = pinnedThread_ ? messageNotificationDelivery(read)
+    const auto settings = openThreadTab_ ? messageNotificationDelivery(read)
                                        : legacyNotificationDelivery(read);
     const bool followed = threadState && threadState->isThread() && !threadState->synthetic;
     const bool favorite = sidebar.isChannelFavorite(channel);
-    const bool pinned = !post.root_id.isEmpty() && pinnedThread_
-        && pinnedThread_(owner, channel.id, post.root_id);
+    const bool openThreadTab = !post.root_id.isEmpty() && openThreadTab_
+        && openThreadTab_(owner, channel.id, post.root_id);
     const auto delivery = post.root_id.isEmpty()
         ? rootPostDelivery(directConversation, post.currentUserMentioned,
                            favorite, settings)
-        : threadReplyDelivery(post.currentUserMentioned, pinned, followed, settings);
+        : threadReplyDelivery(post.currentUserMentioned, openThreadTab, followed, settings);
     qCDebug(accountNotificationLog) << "MESSAGE_NOTIFICATION_POLICY"
-        << "desktop=" << bool(pinnedThread_) << "reply=" << threadReply
+        << "desktop=" << bool(openThreadTab_) << "reply=" << threadReply
         << "mentioned=" << post.currentUserMentioned << "favorite=" << favorite
-        << "followed=" << followed << "pinned=" << pinned
+        << "followed=" << followed << "openThreadTab=" << openThreadTab
         << "delivery=" << int(delivery);
     if (delivery == NotificationDelivery::Off) {
         skipped("delivery-off");
@@ -310,8 +310,8 @@ void AccountNotifications::notify(Account& owner, Backend& source, BackendChanne
     }
 
     QString title;
-    if (!post.root_id.isEmpty() && pinned && !followed && !post.currentUserMentioned) {
-        title = tr("%1 replied in a pinned thread").arg(post.getDisplayAuthorName());
+    if (!post.root_id.isEmpty() && openThreadTab && !followed && !post.currentUserMentioned) {
+        title = tr("%1 replied in a thread").arg(post.getDisplayAuthorName());
     } else if (!post.root_id.isEmpty()) {
         title = post.getDisplayAuthorName()
             + (post.currentUserMentioned
