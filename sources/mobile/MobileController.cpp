@@ -230,6 +230,7 @@ MobileController::MobileController(AccountManager& manager)
     connect(&_sidebar, &SidebarChannelSources::teamLeft, this,
         [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
     connect(&_sidebar, &SidebarChannelSources::directConversationsChanged, this, catalogChanged);
+    connect(&_sidebar, &SidebarChannelSources::conversationSearchChanged, this, catalogChanged);
     connect(&_sidebar, &SidebarChannelSources::channelActivityChanged, this,
         [this, catalogChanged](const QString& id, const QString&) {
             catalogChanged(id);
