@@ -676,7 +676,7 @@ jobs:
             qt6-qtsvg-devel \
             qt6-qtsvg \
             libXScrnSaver-devel wayland-devel \
-            qt6-qtwebsockets-devel \
+            qt6-qtwebsockets-devel qt6-qtmultimedia-devel \
             qca-qt6-devel \
             qca-qt6-ossl \
             qtkeychain-qt6-devel \
@@ -706,7 +706,7 @@ jobs:
             -DQT_6=ON \
             -DMATTERLEAST_USE_KEYCHAIN=ON \
             -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON \
-            -DBUILD_TESTING=ON \
+            -DBUILD_TESTING=ON -DBUILD_MULTIMEDIA=ON \
             -DWARNINGS_AS_ERRORS=ON \
 
           version=$(tr -d '[:space:]' < build/matterleast-version.txt)
@@ -762,7 +762,14 @@ jobs:
             exit 1
           fi
 
+          if ! grep -Eq '^libQt6Multimedia\.so\.6\(' <<< "$requires"; then
+            echo "::error::RPM dependency on Qt Multimedia is missing"
+            printf '%s\n' "$requires"
+            exit 1
+          fi
+
           dnf -y install "$rpm_file" "$sdk"
+          rpm -q qt6-qtmultimedia
           rpm -q matterleast matterleast-devel
 
           output="package/matterleast-${version}-fedora-44-x86_64.rpm"
