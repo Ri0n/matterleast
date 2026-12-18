@@ -636,9 +636,25 @@ jobs:
           }
           exit $testExit
 
+      - name: Theme icon widgets (captured first run)
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $log = Join-Path $PWD 'theme-icon-widgets-first-run.txt'
+          & ./build/tests/theme-icon-widgets-test.exe -o "$log,txt"
+          $testExit = $LASTEXITCODE
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Error "QtTest did not produce theme icon diagnostics."
+            exit 1
+          }
+          exit $testExit
+
       - name: Unit tests
         # Tests above already ran exactly once with visible QtTest assertions.
-        run: ctest --test-dir build --verbose --output-on-failure -E "^(thread-post-source-integration-test|thread-tabs-integration-test|login-bootstrap-test|windows-update-feedback-test|channel-post-source-hidden-history-test|channel-member-invite-test|channel-header-text-label-test|user-profile-recovery-test|post-author-grouping-test|application-startup-test|message-content-widget-test)$"
+        run: ctest --test-dir build --verbose --output-on-failure -E "^(thread-post-source-integration-test|thread-tabs-integration-test|login-bootstrap-test|windows-update-feedback-test|channel-post-source-hidden-history-test|channel-member-invite-test|channel-header-text-label-test|user-profile-recovery-test|post-author-grouping-test|application-startup-test|message-content-widget-test|theme-icon-widgets-test)$"
 
       - name: Multi-server login test diagnostics
         if: failure()

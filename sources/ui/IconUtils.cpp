@@ -26,6 +26,7 @@
 
 #include <QAction>
 #include <QColor>
+#include <QCommonStyle>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QPainter>
@@ -52,6 +53,18 @@ bool IconUtils::isDarkColorScheme()
 #endif
 
     return QGuiApplication::palette().color(QPalette::Window).lightness() < 128;
+}
+
+QIcon IconUtils::mutedIcon(const QStyle& style)
+{
+    const QIcon native = style.standardIcon(QStyle::SP_MediaVolumeMuted);
+    if (!native.pixmap(20, 20).isNull()) {
+        return native;
+    }
+    // Some native styles cannot provide the platform glyph without a native
+    // window (e.g. offscreen). Use Qt's own standard icon, not a second asset.
+    QCommonStyle fallback;
+    return fallback.standardIcon(QStyle::SP_MediaVolumeMuted);
 }
 
 QIcon IconUtils::tintedIcon(const QIcon& source, const QColor& color)

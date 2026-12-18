@@ -8,7 +8,6 @@
 #include <QImage>
 #include <QPainter>
 #include <QPalette>
-#include <QStyle>
 #include <QToolButton>
 #include <QWidget>
 
@@ -476,41 +475,60 @@ private slots:
         }
     }
 
+    void activityFilterIconsTrackCheckedStateAndPalette_data()
+    {
+        QTest::addColumn<QIcon>("icon");
+        QTest::newRow("following") << ChannelIcons::thread();
+        QTest::newRow("channels") << ChannelIcons::conversation(BackendChannel::publicChannel);
+        QTest::newRow("muted") << IconUtils::mutedIcon(*qApp->style());
+    }
+
     void activityFilterIconsTrackCheckedStateAndPalette()
     {
-        for (const QIcon& icon : {ChannelIcons::thread(),
-                                  ChannelIcons::conversation(BackendChannel::publicChannel),
-                                  qApp->style()->standardIcon(QStyle::SP_MediaVolumeMuted)}) {
-            QVERIFY(!icon.isNull());
+        QFETCH(QIcon, icon);
+        QVERIFY(!icon.pixmap(20, 20).isNull());
 
-            ThemeIconButton button;
-            button.setFixedSize(28, 28);
-            button.setIconSize(QSize(20, 20));
-            button.setIcon(icon);
-            button.setProperty(ThemeIconToolbarProperty, true);
-            button.setCheckable(true);
-            for (const bool dark : {true, false}) {
-                const QColor fg = dark ? Qt::white : Qt::black;
-                const QColor bg = dark ? Qt::black : Qt::white;
-                const QColor accent(52, 120, 208);
-                QPalette p = button.palette();
-                p.setColor(QPalette::Window, bg);
-                p.setColor(QPalette::Button, bg);
-                p.setColor(QPalette::ButtonText, fg);
-                p.setColor(QPalette::Highlight, accent);
-                button.setPalette(p);
-                button.setChecked(false);
-                const auto unchecked = renderButton(button);
-                button.setChecked(true);
-                const auto checked = renderButton(button);
-                const auto luma = changedPixelLuma(unchecked, checked);
-                QVERIFY(luma.first >= 0 && luma.second >= 0);
-                QVERIFY(dark ? luma.first > luma.second + 60
-                             : luma.second > luma.first + 60);
-                button.setEnabled(false);
-                QVERIFY(renderButton(button) != checked);
-                button.setEnabled(true);
+        ThemeIconButton button;
+        button.setFixedSize(28, 28);
+        button.setIconSize(QSize(20, 20));
+        button.setIcon(icon);
+        button.setProperty(ThemeIconToolbarProperty, true);
+        button.setCheckable(true);
+        for (const bool dark : {true, false}) {
+            const QColor fg = dark ? Qt::white : Qt::black;
+            const QColor bg = dark ? Qt::black : Qt::white;
+            const QColor accent(255, 0, 0);
+            QPalette p = button.palette();
+            p.setColor(QPalette::Window, bg);
+            p.setColor(QPalette::Button, bg);
+            p.setColor(QPalette::ButtonText, fg);
+            p.setColor(QPalette::Highlight, accent);
+            button.setPalette(p);
+            button.setChecked(false);
+            const auto unchecked = renderButton(button);
+            button.setChecked(true);
+            const auto checked = renderButton(button);
+            button.setEnabled(false);
+            const auto disabled = renderButton(button);
+            button.setEnabled(true);
+
+            // The thin row glyphs have platform-dependent antialiasing.
+            // Detect accent-colored ink on the same pixels rather than
+            // requiring an arbitrary average luminance difference.
+            bool hasCheckedInk = false;
+            for (int y = 0; y < checked.height(); ++y) {
+                for (int x = 0; x < checked.width(); ++x) {
+                    const QColor active = checked.pixelColor(x, y);
+                    const QColor normal = unchecked.pixelColor(x, y);
+                    const QColor inactive = disabled.pixelColor(x, y);
+                    const int chroma = active.red() - active.green();
+                    if (chroma > normal.red() - normal.green() + 20
+                        && chroma > inactive.red() - inactive.green() + 20) {
+                        hasCheckedInk = true;
+                    }
+                }
             }
+            QVERIFY2(hasCheckedInk, "Checked icon must use the palette accent only while enabled");
         }
     }
 

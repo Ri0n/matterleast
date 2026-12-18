@@ -484,7 +484,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
                              contentRect.center().y() - MuteIconSize / 2,
                              MuteIconSize,
                              MuteIconSize);
-        style->standardIcon(QStyle::SP_MediaVolumeMuted).paint(painter, muteRect);
+        IconUtils::mutedIcon(*style).paint(painter, muteRect);
         textRight = muteRect.left() - ItemSpacing;
     }
 

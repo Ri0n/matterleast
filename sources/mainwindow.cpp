@@ -693,7 +693,7 @@ void MainWindow::setupChannelTabs()
         QStringLiteral("unreadChannelsFilter"), ChannelIcons::conversation(BackendChannel::publicChannel),
         tr("Channels"), tr("Unread public and private channels"));
     _unreadMutedButton = makeActivityFilter(
-        QStringLiteral("unreadMutedFilter"), unreadFilterRow->style()->standardIcon(QStyle::SP_MediaVolumeMuted),
+        QStringLiteral("unreadMutedFilter"), IconUtils::mutedIcon(*unreadFilterRow->style()),
         tr("Muted"), tr("Include muted channels"));
     auto* markActivityRead = new ThemeIconButton(unreadFilterRow);
     markActivityRead->setObjectName(QStringLiteral("markActivityReadButton"));
@@ -1513,7 +1513,7 @@ void MainWindow::changeEvent(QEvent* event)
             // the sidebar row indicator. Re-resolve it on style changes.
             if (_unreadMutedButton)
                 _unreadMutedButton->setIcon(
-                    _unreadMutedButton->style()->standardIcon(QStyle::SP_MediaVolumeMuted));
+                    IconUtils::mutedIcon(*_unreadMutedButton->style()));
         });
     }
 	if (event->type() == QEvent::ActivationChange) {
