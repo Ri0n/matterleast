@@ -202,6 +202,7 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
         const QString accountId = accountIt.key();
         auto* account = accountIt.value();
         const auto& model = account->following();
+        auto& sidebar = account->conversations();
         qCDebug(lcSidebarActivityTrace).nospace()
             << "ACTIVITY_ACCOUNT account=" << accountId << " includeRows=" << includeRows;
         for (const FollowingModel::Entry& entry : model.entries()) {
@@ -246,8 +247,12 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
             candidate.accountId = accountId;
             candidate.entry = entry;
             candidate.key = key;
-            const uint64_t sortTime = unread && entry.attentionSince != 0
-                ? entry.attentionSince : entry.lastReplyAt;
+            if (!entry.isThread()) {
+                const auto* channel = account->storage()->getChannelById(entry.channelId);
+                candidate.entry.lastReplyAt = sidebar.channelLastMessageTime(*channel);
+            }
+            const uint64_t sortTime = entry.isThread() && unread && entry.attentionSince != 0
+                ? entry.attentionSince : candidate.entry.lastReplyAt;
             candidate.sort = {attention ? UnreadSortGroup::Attention
                                         : unreadSortGroup(true, unread), sortTime, candidate.key};
             candidates.push_back(std::move(candidate));
@@ -258,7 +263,6 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
         // rows, not necessarily as the channel conversation itself. Joined/
         // tracked membership and unread authority remain in ConversationsManager.
         // The c:<channelId> key avoids duplicate Following conversation rows.
-        auto& sidebar = account->conversations();
         if (filters.channels || filters.muted) {
             for (auto it = account->storage()->channels.cbegin();
                  it != account->storage()->channels.cend(); ++it) {
@@ -297,7 +301,7 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
                 candidate.entry.unread = true;
                 candidate.entry.mentioned = sidebar.hasUnreadMention(channel->id);
                 candidate.entry.muted = muted;
-                candidate.entry.lastReplyAt = sidebar.channelActivityTime(*channel);
+                candidate.entry.lastReplyAt = sidebar.channelLastMessageTime(*channel);
                 candidate.key = key;
                 candidate.sort = {
                     unreadSortGroup(false, true), candidate.entry.lastReplyAt, key
@@ -329,7 +333,7 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
                 candidate.entry.channelId = id;
                 candidate.entry.muted = muted;
                 candidate.entry.resumeState = FollowingModel::ResumeState::AtEnd;
-                candidate.entry.lastReplyAt = sidebar.channelActivityTime(*channel);
+                candidate.entry.lastReplyAt = sidebar.channelLastMessageTime(*channel);
                 candidate.key = key;
                 candidate.sort = {UnreadSortGroup::ReadFollowing, candidate.entry.lastReplyAt, key};
                 candidates.push_back(std::move(candidate));
@@ -373,6 +377,8 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
             candidate.entry.unreadReplies = 0;
             candidate.entry.unreadMentions = 0;
             candidate.entry.attentionSince = 0;
+            if (channel && !candidate.entry.isThread())
+                candidate.entry.lastReplyAt = retainedAccount->conversations().channelLastMessageTime(*channel);
             candidate.key = key;
             candidate.sort = {
                 unreadSortGroup(true, false), candidate.entry.lastReplyAt, key
