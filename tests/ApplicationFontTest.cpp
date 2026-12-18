@@ -112,16 +112,16 @@ private slots:
     void notificationDeliveryCheckboxColumnsAndTransaction()
     {
         const auto key = QString::fromLatin1(NOTIFY_DELIVERY_FOLLOWED);
-        const auto pinnedKey = QString::fromLatin1(NOTIFY_DELIVERY_PINNED);
+        const auto threadTabsKey = QString::fromLatin1(NOTIFY_DELIVERY_THREAD_TABS);
         auto* options = MLOptions::instance();
         const int old = options->value<int>(key, 2);
-        const int oldPinned = options->value<int>(pinnedKey, 0);
+        const int oldThreadTabs = options->value<int>(threadTabsKey, 0);
         const auto restore = qScopeGuard([&] {
             options->setValue(key, old);
-            options->setValue(pinnedKey, oldPinned);
+            options->setValue(threadTabsKey, oldThreadTabs);
         });
         options->setValue(key, 2);
-        options->setValue(pinnedKey, 0);
+        options->setValue(threadTabsKey, 0);
         ApplicationSettingsFeatures features;
         features.desktop = true;
         features.messageNotificationSoundControl = true;
@@ -129,29 +129,29 @@ private slots:
         std::unique_ptr<QWidget> editor(SettingsForm::renderWidgets(*form, QStringLiteral("notifications")));
         auto* popup = editor->findChild<QCheckBox*>(key + QStringLiteral("/first"));
         auto* sound = editor->findChild<QCheckBox*>(key + QStringLiteral("/second"));
-        auto* pinnedPopup = editor->findChild<QCheckBox*>(pinnedKey + QStringLiteral("/first"));
-        auto* pinnedSound = editor->findChild<QCheckBox*>(pinnedKey + QStringLiteral("/second"));
-        QVERIFY(popup && sound && pinnedPopup && pinnedSound);
+        auto* threadTabsPopup = editor->findChild<QCheckBox*>(threadTabsKey + QStringLiteral("/first"));
+        auto* threadTabsSound = editor->findChild<QCheckBox*>(threadTabsKey + QStringLiteral("/second"));
+        QVERIFY(popup && sound && threadTabsPopup && threadTabsSound);
         QVERIFY(popup->isChecked() && sound->isChecked());
-        QVERIFY(!pinnedPopup->isChecked() && !pinnedSound->isEnabled());
+        QVERIFY(!threadTabsPopup->isChecked() && !threadTabsSound->isEnabled());
         editor->resize(editor->sizeHint());
         editor->show();
         QCoreApplication::processEvents();
-        QCOMPARE(popup->mapTo(editor.get(), QPoint()).x(), pinnedPopup->mapTo(editor.get(), QPoint()).x());
-        QCOMPARE(sound->mapTo(editor.get(), QPoint()).x(), pinnedSound->mapTo(editor.get(), QPoint()).x());
+        QCOMPARE(popup->mapTo(editor.get(), QPoint()).x(), threadTabsPopup->mapTo(editor.get(), QPoint()).x());
+        QCOMPARE(sound->mapTo(editor.get(), QPoint()).x(), threadTabsSound->mapTo(editor.get(), QPoint()).x());
 
         sound->click();
         QCOMPARE(form->values().value(key).toInt(), 1);
         QVERIFY(popup->isChecked() && !sound->isChecked());
-        pinnedPopup->click();
-        QVERIFY(pinnedSound->isEnabled());
-        pinnedSound->click();
-        QCOMPARE(form->values().value(pinnedKey).toInt(), 2);
+        threadTabsPopup->click();
+        QVERIFY(threadTabsSound->isEnabled());
+        threadTabsSound->click();
+        QCOMPARE(form->values().value(threadTabsKey).toInt(), 2);
         QCOMPARE(options->value<int>(key), 2);
-        QCOMPARE(options->value<int>(pinnedKey), 0);
+        QCOMPARE(options->value<int>(threadTabsKey), 0);
         QVERIFY(form->discard());
         QVERIFY(popup->isChecked() && sound->isChecked());
-        QVERIFY(!pinnedPopup->isChecked() && !pinnedSound->isEnabled());
+        QVERIFY(!threadTabsPopup->isChecked() && !threadTabsSound->isEnabled());
         popup->click();
         QVERIFY(!sound->isChecked() && !sound->isEnabled());
         popup->click();
@@ -162,12 +162,12 @@ private slots:
         features.messageNotificationSoundControl = false;
         std::unique_ptr<SettingsForm::Form> unsupported(createApplicationSettings(nullptr, features));
         std::unique_ptr<QWidget> fallback(SettingsForm::renderWidgets(*unsupported, QStringLiteral("notifications")));
-        auto* fallbackPopup = fallback->findChild<QCheckBox*>(pinnedKey + QStringLiteral("/first"));
-        auto* fallbackSound = fallback->findChild<QCheckBox*>(pinnedKey + QStringLiteral("/second"));
+        auto* fallbackPopup = fallback->findChild<QCheckBox*>(threadTabsKey + QStringLiteral("/first"));
+        auto* fallbackSound = fallback->findChild<QCheckBox*>(threadTabsKey + QStringLiteral("/second"));
         QVERIFY(fallbackPopup && fallbackSound);
         QVERIFY(!fallbackSound->isEnabled());
         fallbackPopup->click();
-        QCOMPARE(unsupported->values().value(pinnedKey).toInt(), 2);
+        QCOMPARE(unsupported->values().value(threadTabsKey).toInt(), 2);
         QVERIFY(!fallbackSound->isEnabled());
 
         features.desktop = false;
