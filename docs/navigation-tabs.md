@@ -309,16 +309,19 @@ Semantic route resolution in `AppNavigationService` uses an optional frontend bi
 
 ### Comfortable width of the right-hand pane
 With automatic window resizing enabled, opening a dock in a normal window
-uses the actual current channel pane width W, not the configured font or
-Bubble reading-width. Grow the window to fit two W-wide panes (subject to
-the dock minimum width) and the splitter handle, preserving the channel
-sidebar width via its zero stretch
-factor. Cap growth by the current screen's available geometry excluding
-native window frames. Keep the frame's horizontal position where possible,
-shifting it only to fit the screen. If growth is limited, keep the channel
-as close to W as possible while respecting the dock minimum width. Wayland
-or another window manager may refuse geometry requests; resizing is best
-effort.
+preserves the actual current channel pane width W. The added dock width is
+the smaller of W and the configured Bubble reading width including pane chrome
+(subject to the dock minimum). Add the splitter handle and preserve the sidebar
+width via its zero stretch factor. Do not move the main window. Where the
+window system exposes global frame coordinates, cap the frame to the horizontal
+space remaining on the original screen to the right of its left edge. On
+Wayland, where global window positions are unavailable, use the original
+screen's available width as the best portable cap; the compositor controls
+placement. The limit is captured before the dock is shown and excludes native
+frame extents when applied to the client width. If growth is limited, keep the
+channel as close to W as possible while respecting the dock minimum; give any
+surplus space to the channel, not the thread. The top-level layout's minimum
+size takes precedence if the available space is too small.
 
 Closing the dock shrinks a normal window to the actual width of the
 remaining channel pane, even after manual splitter movement. Never enlarge
