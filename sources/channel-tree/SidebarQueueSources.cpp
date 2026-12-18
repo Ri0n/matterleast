@@ -314,7 +314,7 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
         // DM/GM rows are a presentation projection of the ordinary visible
         // conversation catalog instead. Never retain their read cursors.
         if (includeRows && filters.following) {
-            const auto ids = sidebar.visibleDirectConversationIds();
+            const auto ids = sidebar.visibleDirectConversationIds(nullptr, false);
             for (const auto& id : ids) {
                 const auto* channel = account->storage()->getChannelById(id);
                 if (!channel || sidebar.isChannelUnread(*channel)
