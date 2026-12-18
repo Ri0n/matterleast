@@ -163,11 +163,7 @@ NotificationManager::~NotificationManager()
 
 bool NotificationManager::supportsMessageSoundControl() const
 {
-#ifdef MATTERMOST_QT_FREEDESKTOP_NOTIFICATIONS
-    return soundPreviewAvailable() || (freedesktopActionsSupported && freedesktopSoundSupported);
-#else
     return soundPreviewAvailable();
-#endif
 }
 
 void NotificationManager::show(const QString& title, const QString& body,
