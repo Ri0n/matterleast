@@ -32,6 +32,8 @@ Item {
         }
     }
     readonly property bool imagePreviewsVisible: MobileTheme.automaticImagePreviews
+    // The timeline can receive new delegates while parked or in the background.
+    property bool previewLoadingEnabled: visible && Qt.application.state === Qt.ApplicationActive
     readonly property var markdownProjection: MobileMarkdown.project(callAction.length > 0 ? "" : message, media, body.font,
         MobileTheme.primaryText, MobileTheme.senderText, mentionGroups, mentionTeam,
         emojiController ? emojiController.markdownEmojiRegistry : null,
@@ -523,6 +525,7 @@ Item {
                                 height: ready ? Math.min(480, width * imageSize.height / Math.max(1, imageSize.width)) : 0
                                 visible: ready
                                 service: root.attachmentService
+                                previewLoadingEnabled: root.previewLoadingEnabled
                                 externalUrl: root.imagePreviewsVisible ? String(part.modelData.externalUrl) : ""
                                 TapHandler {
                                     enabled: !root.selectionMode
@@ -546,6 +549,7 @@ Item {
                             uploadProgress: root.uploadProgress
                             service: root.attachmentService
                             imagePreviewsVisible: root.imagePreviewsVisible
+                            previewLoadingEnabled: root.previewLoadingEnabled
                             onMediaActivated: root.mediaActivated(part.modelData.mediaIndex)
                             onFileRequested: function(file) { root.fileActivated(file) }
                         }
@@ -761,6 +765,7 @@ Item {
                     uploadProgress: root.uploadProgress
                     service: root.attachmentService
                     imagePreviewsVisible: root.imagePreviewsVisible
+                    previewLoadingEnabled: root.previewLoadingEnabled
                     onMediaActivated: function(index) { root.mediaActivated(root.markdownProjection.remaining[index]) }
                     onFileRequested: function(file) { root.fileActivated(file) }
                 }

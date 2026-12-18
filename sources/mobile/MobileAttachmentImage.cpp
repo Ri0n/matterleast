@@ -47,8 +47,10 @@ void MobileAttachmentImage::setService(QObject* value)
         connect(next, &AttachmentService::sessionChanged, this, [this] {
             ++_generation;
             _loading = false;
+            _deferredStage.reset();
+            _loadPending = !ready();
             emit statusChanged();
-            if (!ready()) scheduleLoad();
+            if (_loadPending) scheduleLoad();
         });
         connect(next, &AttachmentService::accountDataCleared, this, [this] { reset(); });
         connect(next, &AttachmentService::externalImagePolicyChanged, this, [this] {
@@ -103,19 +105,39 @@ void MobileAttachmentImage::reset()
     ++_generation;
     _image = QImage();
     _loading = false;
+    _loadPending = true;
+    _deferredStage.reset();
     update();
     emit statusChanged();
     scheduleLoad();
 }
+void MobileAttachmentImage::setPreviewLoadingEnabled(bool enabled)
+{
+    if (_previewLoadingEnabled == enabled) return;
+    _previewLoadingEnabled = enabled;
+    emit previewLoadingEnabledChanged();
+    if (enabled) scheduleLoad();
+}
+
 void MobileAttachmentImage::scheduleLoad()
 {
     if (_scheduled) return;
     _scheduled = true;
     QTimer::singleShot(0, this, [this] {
         _scheduled = false;
-        if (ready() || _loading) return;
+        if (!_previewLoadingEnabled || !_loadPending || ready() || _loading) return;
+        if (_deferredStage && _service && _service->online()) {
+            const auto stage = *_deferredStage;
+            _deferredStage.reset();
+            _loadPending = false;
+            _loading = true;
+            emit statusChanged();
+            request(stage, ++_generation);
+            return;
+        }
         if (!_externalUrl.isEmpty()) {
             if (_service && _service->online()) {
+                _loadPending = false;
                 _loading = true;
                 emit statusChanged();
                 request(External, ++_generation);
@@ -125,6 +147,7 @@ void MobileAttachmentImage::scheduleLoad()
         const auto path = !_localFile.isEmpty() ? _localFile.toLocalFile()
             : _service && !_fileId.isEmpty() ? _service->localFilePath(_fileId) : QString();
         if (!path.isEmpty()) {
+            _loadPending = false;
             _loading = true;
             emit statusChanged();
             const auto generation = ++_generation;
@@ -141,6 +164,7 @@ void MobileAttachmentImage::scheduleLoad()
             return;
         }
         if (!_service || !_service->online() || _fileId.isEmpty()) return;
+        _loadPending = false;
         _loading = true;
         emit statusChanged();
         request(_fullSize && _allowOriginal ? Original : Preview, ++_generation);
@@ -175,8 +199,13 @@ void MobileAttachmentImage::decoded(Stage stage, quint64 generation, QImage imag
 {
     if (generation != _generation || (!_service && _localFile.isEmpty())) return;
     if (image.isNull() && stage != Local && stage != External && stage != Thumbnail && _service && _service->online()) {
-        request(stage == Original ? Preview : Thumbnail, generation);
-        return;
+        const auto next = stage == Original ? Preview : Thumbnail;
+        if (_previewLoadingEnabled) {
+            request(next, generation);
+            return;
+        }
+        _deferredStage = next;
+        _loadPending = true;
     }
     _image = std::move(image);
     _loading = false;

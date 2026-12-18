@@ -21,6 +21,7 @@ namespace Mattermost {
 
 class EmojiRegistry;
 class AttachmentService;
+class WidgetPreviewRequests;
 
 class MessageContentWidget : public QWidget
 {
@@ -89,6 +90,7 @@ private:
 #endif
 
     QVBoxLayout* contentLayout;
+    WidgetPreviewRequests* previewRequests;
     bool dimensionsChangePending = false;
     bool paletteRefreshPending = false;
     QString _sourceMessage;

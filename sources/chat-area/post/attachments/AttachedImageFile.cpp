@@ -57,6 +57,7 @@
 #endif
 #include "Settings.h"
 #include "options/MLOptions.h"
+#include "ui/WidgetPreviewRequests.h"
 
 namespace {
 
@@ -169,35 +170,36 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
         file.mimeType.compare(QStringLiteral("image/svg+xml"), Qt::CaseInsensitive) == 0
         || file.extension.compare(QStringLiteral("svg"), Qt::CaseInsensitive) == 0;
 
-    const auto requestThumbnailFallback = [self] {
-        if (!self) {
-            return;
-        }
+    auto* previewRequests = new WidgetPreviewRequests(*this);
+    const auto requestThumbnailFallback = [self, previewRequests] {
+        if (!self) return;
+        previewRequests->enqueue([self] {
+            if (!self || !self->attachments.online() || !self->sourcePixmap.isNull()) return;
+            self->attachments.retrieveThumbnail(
+                self->fileId,
+                [self](const QByteArray& thumbnailContents) {
+                    if (!self) {
+                        return;
+                    }
+                    if (thumbnailContents.isEmpty()) {
+                        self->showPreviewFallback();
+                        return;
+                    }
 
-        self->attachments.retrieveThumbnail(
-            self->fileId,
-            [self](const QByteArray& thumbnailContents) {
-                if (!self) {
-                    return;
-                }
-                if (thumbnailContents.isEmpty()) {
-                    self->showPreviewFallback();
-                    return;
-                }
-
-                decodeImageAsync(
-                    thumbnailContents,
-                    [self](QImage image) {
-                        if (!self) {
-                            return;
-                        }
-                        if (image.isNull()) {
-                            self->showPreviewFallback();
-                            return;
-                        }
-                        self->setPreviewPixmap(QPixmap::fromImage(image));
-                    });
-            });
+                    decodeImageAsync(
+                        thumbnailContents,
+                        [self](QImage image) {
+                            if (!self) {
+                                return;
+                            }
+                            if (image.isNull()) {
+                                self->showPreviewFallback();
+                                return;
+                            }
+                            self->setPreviewPixmap(QPixmap::fromImage(image));
+                        });
+                });
+        });
     };
 
     // Mattermost thumbnails are only 120x100. They are useful as a fallback,
@@ -234,36 +236,40 @@ AttachedImageFile::AttachedImageFile(AttachmentService& attachments,
         }));
         return;
     }
-    const auto requestPreview = [this, self, requestThumbnailFallback] {
+    const auto requestPreview = [this, self, previewRequests, requestThumbnailFallback] {
+        previewRequests->clear();
         if (!this->attachments.online()) {
             if (sourcePixmap.isNull()) showPreviewFallback();
             return;
         }
         if (!sourcePixmap.isNull()) return;
-        this->attachments.retrievePreview(
-            fileId,
-            [self, requestThumbnailFallback](const QByteArray& previewContents) {
-                if (!self) {
-                    return;
-                }
-                if (previewContents.isEmpty()) {
-                    requestThumbnailFallback();
-                    return;
-                }
+        previewRequests->enqueue([self, requestThumbnailFallback] {
+            if (!self || !self->attachments.online() || !self->sourcePixmap.isNull()) return;
+            self->attachments.retrievePreview(
+                self->fileId,
+                [self, requestThumbnailFallback](const QByteArray& previewContents) {
+                    if (!self) {
+                        return;
+                    }
+                    if (previewContents.isEmpty()) {
+                        requestThumbnailFallback();
+                        return;
+                    }
 
-                decodeImageAsync(
-                    previewContents,
-                    [self, requestThumbnailFallback](QImage image) {
-                        if (!self) {
-                            return;
-                        }
-                        if (image.isNull()) {
-                            requestThumbnailFallback();
-                            return;
-                        }
-                        self->setPreviewPixmap(QPixmap::fromImage(image));
-                    });
-            });
+                    decodeImageAsync(
+                        previewContents,
+                        [self, requestThumbnailFallback](QImage image) {
+                            if (!self) {
+                                return;
+                            }
+                            if (image.isNull()) {
+                                requestThumbnailFallback();
+                                return;
+                            }
+                            self->setPreviewPixmap(QPixmap::fromImage(image));
+                        });
+                });
+        });
     };
     connect(&attachments, &AttachmentService::sessionChanged, this, requestPreview);
     requestPreview();

@@ -2953,6 +2953,8 @@ ApplicationWindow {
                             required property var rowData
                             required property string rowRevision
                             width: viewport.width
+                            previewLoadingEnabled: viewport.activeView && viewport.visible && window.chatVisible
+                                && !window.detailPageVisible && Qt.application.state === Qt.ApplicationActive
                             verticalScrollActive: viewport.draggingVertically
                             y: rowTop
                             postId: rowKey

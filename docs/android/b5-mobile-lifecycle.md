@@ -12,6 +12,19 @@ B5.1 feasibility matrix and decision with maintainer; B5.2 lifecycle and foregro
 
 Quick reports application-active transitions through MobileController. On deactivation, stop read checkpoint scheduling, release typing subscriptions, cancel active voice recording, save the last legitimate viewport bookmark, flush the ordinary draft through DraftService and persist ViewNavigationSession. Resume reuses AccountManager::onNetworkChanged and retained sources; only already-observed read evidence can resume the checkpoint timer. No new sockets, background polling or foreground service. The C++ observation and typing handlers also reject inactive views, independently of the QML gate. Native permission/dialog transitions and real process-death behavior still require device verification. Notification delivery and push feasibility remain open; no background delivery guarantees.
 
+## Automatic message media while inactive
+
+MessageBubble and its image grid bind automatic preview demand to the visible
+conversation or collection and the active application state. The parked channel
+retains its source, rows and geometry when the thread is presented. Preview
+loads (including inline external URLs and fallback stages) are deferred by the
+Quick image item rather than clearing the data model or disconnecting the
+account. Re-enabling demand starts the current file, not a previously replaced
+file; cached/displayed images are retained. Explicit transfer actions and push
+delivery are independent. A host Quick smoke regression checks actual HTTP
+preview request counts for disabled/re-enabled demand and the delegate binding;
+CI and Android physical-device validation are pending.
+
 ## Foreground notification presentation
 
 Quick composes the existing core AccountNotifications once beside ApplicationRuntime, observes every authenticated connected account (including accounts hidden in the current View), and unwatches retiring sessions. The existing freshness, mute/Favorites, mention/CRT and own-post policy remains the sole eligibility decision. Exact focused account/channel/root visibility is supplied by Quick, including popup obscuration. Only the latest foreground banner is kept; PlainText, bounded excerpt, six-second expiry, no passive navigation or focus. Tap revalidates the exact NotificationTarget Backend and may select another View in the same active profile, then opens the post through AppNavigationService. Replaced banner tokens cannot activate newer notifications. Ephemeral notices are nonactionable. Suspension clears the banner; incoming calls are not presented as supported Calls. Native notification channels, permission, OS delivery, process-death/push feasibility and authenticated device routing remain pending. Quick smoke verifies replacement-token rejection and inactive suppression.

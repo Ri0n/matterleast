@@ -1,5 +1,16 @@
 # Managed attachment downloads
 
+Automatic inline image and external-image preview requests are presentation
+work. On desktop, a hidden widget or minimized window retains pending preview
+requests until shown/restored; edited or removed message content discards its
+pending work. On Quick, message previews are enabled only while the containing
+conversation/collection is visible and the application is active; a parked
+channel underneath a thread does not start downloads. The normal bounded
+foreground prefetch window is unchanged. In-flight transfers can finish and
+populate the cache, but failed previews must not start new thumbnail fallback
+requests while hidden. This gating does not change WebSocket/push, account
+transport lifetime, explicit file downloads, or media-viewer requests.
+
 Desktop binary Open and non-interactive Download both call the account-owned
 AttachmentService::downloadManagedFile. The default is the system Downloads
 folder plus Matterleast; explicit paths are preserved. Save as and batch export

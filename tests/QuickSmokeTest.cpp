@@ -21,6 +21,8 @@
 #include <QTest>
 #include <QSignalSpy>
 #include "mobile/MobileVideoFrameSource.h"
+#include "mobile/MobileAttachmentImage.h"
+#include "PreviewHttpServer.h"
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QInputMethod>
@@ -701,15 +703,70 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
         return sendKey(mainWindow, QEvent::KeyPress, key)
             && sendKey(mainWindow, QEvent::KeyRelease, key);
     };
-    const auto waitFor = [](const std::function<bool()>& predicate) {
+    const auto waitFor = [](const std::function<bool()>& predicate, int timeout = 1500) {
         QElapsedTimer timer;
         timer.start();
-        while (!predicate() && timer.elapsed() < 1500) {
+        while (!predicate() && timer.elapsed() < timeout) {
             QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
             QThread::msleep(1);
         }
         return predicate();
     };
+    // Exercise real automatic-preview HTTP traffic independently of the
+    // platform's active-window state (offscreen CI has no Android activity).
+    {
+        Mattermost::Test::PreviewHttpServer previewServer;
+        if (!previewServer.isListening()) return 1;
+        previewServer.holdPath = QStringLiteral("/api/v4/files/preview-c/preview");
+        const auto& paths = previewServer.requests;
+        Mattermost::Backend backend;
+        backend.networkSession().setHost(previewServer.host());
+        Mattermost::AttachmentService service;
+        service.setBackend(&backend);
+        Mattermost::MobileAttachmentImage image;
+        image.setPreviewLoadingEnabled(false);
+        image.setService(&service);
+        image.setFileId(QStringLiteral("preview-a"));
+        QCoreApplication::processEvents();
+        if (image.loading() || image.ready() || !paths.isEmpty()) {
+            qWarning("Background image started a preview transfer");
+            return 1;
+        }
+        image.setPreviewLoadingEnabled(true);
+        if (!waitFor([&] { return image.ready(); }, 5000)
+            || paths != QStringList{QStringLiteral("/api/v4/files/preview-a/preview")}) {
+            qWarning("Foreground image did not resume the deferred preview");
+            return 1;
+        }
+        image.setPreviewLoadingEnabled(false);
+        image.setFileId(QStringLiteral("preview-b"));
+        QCoreApplication::processEvents();
+        if (image.loading() || image.ready() || paths.size() != 1) {
+            qWarning("Parked image requested a newly arrived attachment");
+            return 1;
+        }
+        image.setPreviewLoadingEnabled(true);
+        if (!waitFor([&] { return image.ready(); }, 5000)
+            || paths.size() != 2 || paths.last() != QStringLiteral("/api/v4/files/preview-b/preview")) {
+            qWarning("Resumed image loaded the wrong file or made duplicate requests");
+            return 1;
+        }
+
+        image.setFileId(QStringLiteral("preview-c"));
+        if (!waitFor([&] { return !previewServer.held.isNull(); }, 5000)) return 1;
+        image.setPreviewLoadingEnabled(false);
+        previewServer.failHeld();
+        if (!waitFor([&] { return !image.loading(); }, 5000) || paths.size() != 3) {
+            qWarning("Hidden image started a thumbnail fallback");
+            return 1;
+        }
+        image.setPreviewLoadingEnabled(true);
+        if (!waitFor([&] { return image.ready(); }, 5000) || paths.size() != 4
+            || paths.last() != QStringLiteral("/api/v4/files/preview-c/thumbnail")) {
+            qWarning("Restored image did not resume the deferred thumbnail stage");
+            return 1;
+        }
+    }
     // Real Flickable integration: a geometry transaction must neither
     // reset the native flick nor displace the visible anchor.
     {
@@ -1799,8 +1856,22 @@ ListModel {
             smokeBubble->setProperty("attachmentService", QVariant::fromValue(static_cast<QObject*>(&metadataOwner)));
             const auto previewPost = QStringLiteral("preview-smoke");
             smokeBubble->setProperty("postId", previewPost);
-            if (!findVisual(qobject_cast<QQuickItem*>(smokeBubble.get()), QStringLiteral("imagePreviewTile"))) {
+            auto* imageTile = findVisual(qobject_cast<QQuickItem*>(smokeBubble.get()), QStringLiteral("imagePreviewTile"));
+            if (!imageTile) {
                 qWarning("Image preview smoke: missing initial image tiles");
+                app.exit(1);
+                return;
+            }
+            auto* automaticImage = imageTile->findChild<Mattermost::MobileAttachmentImage*>();
+            smokeBubble->setProperty("previewLoadingEnabled", false);
+            if (!automaticImage || automaticImage->previewLoadingEnabled()) {
+                qWarning("Parked message did not suppress automatic image preview demand");
+                app.exit(1);
+                return;
+            }
+            smokeBubble->setProperty("previewLoadingEnabled", true);
+            if (!automaticImage->previewLoadingEnabled()) {
+                qWarning("Foreground message did not re-enable automatic preview demand");
                 app.exit(1);
                 return;
             }

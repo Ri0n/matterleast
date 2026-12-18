@@ -74,6 +74,7 @@
 #include "backend/emoji/EmojiRegistry.h"
 #include "options/MLOptions.h"
 #include "ui/IconUtils.h"
+#include "ui/WidgetPreviewRequests.h"
 #include "ui/EmojiPresentation.h"
 
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
@@ -1494,6 +1495,7 @@ bool MessageContentWidget::openPlainTextFile(const QString& path, const QString&
 MessageContentWidget::MessageContentWidget(QWidget* parent)
     : QWidget(parent)
     , contentLayout(new QVBoxLayout(this))
+    , previewRequests(new WidgetPreviewRequests(*this))
 {
     contentLayout->setContentsMargins(0, 0, 0, 0);
     contentLayout->setSpacing(2);
@@ -1765,6 +1767,7 @@ int MessageContentWidget::bubbleWidthHint(int limit) const
 
 void MessageContentWidget::clearContent()
 {
+    previewRequests->clear();
     while (QLayoutItem* item = contentLayout->takeAt(0)) {
         delete item->widget();
         delete item;
@@ -1990,7 +1993,10 @@ void MessageContentWidget::requestInlineImage(QTextBrowser* browser,
             });
     };
 
-    _inlineImageLoader(fileId, thumbnailFallback, received);
+    previewRequests->enqueue([self, target, fileId, thumbnailFallback, received] {
+        if (self && target && self->_inlineImageLoader)
+            self->_inlineImageLoader(fileId, thumbnailFallback, received);
+    });
 }
 
 void MessageContentWidget::publishInlineImage(QTextBrowser* browser, const QUrl& source, QImage image)
@@ -2012,17 +2018,20 @@ void MessageContentWidget::requestExternalImage(QTextBrowser* browser, const QUr
 {
     const QPointer<MessageContentWidget> self(this);
     const QPointer<QTextBrowser> target(browser);
-    _externalImageService->retrieveExternalImage(source, [self, target, source](const QByteArray& bytes) {
-        if (!self || !target) return;
-        decodeInlineImageAsync(bytes, [self, target, source](QImage image) {
+    previewRequests->enqueue([self, target, source] {
+        if (!self || !target || !self->_externalImageService) return;
+        self->_externalImageService->retrieveExternalImage(source, [self, target, source](const QByteArray& bytes) {
             if (!self || !target) return;
-            if (image.isNull()) {
-                replaceExternalImageWithLink(target, source);
-                self->scheduleDimensionsChanged();
-                return;
-            }
-            self->publishInlineImage(target, source, std::move(image));
-        }, true);
+            decodeInlineImageAsync(bytes, [self, target, source](QImage image) {
+                if (!self || !target) return;
+                if (image.isNull()) {
+                    replaceExternalImageWithLink(target, source);
+                    self->scheduleDimensionsChanged();
+                    return;
+                }
+                self->publishInlineImage(target, source, std::move(image));
+            }, true);
+        });
     });
 }
 

@@ -25,6 +25,7 @@ static_assert(BUILD_MULTIMEDIA == MATTERLEAST_EXPECT_MULTIMEDIA,
 #include "backend/Backend.h"
 #include "backend/AttachmentService.h"
 #include "AccountTestSession.h"
+#include "PreviewHttpServer.h"
 #include "backend/types/BackendFile.h"
 #include "chat-area/post/attachments/PostAttachmentList.h"
 #include "chat-area/post/attachments/AttachmentSaveFile.h"
@@ -69,6 +70,42 @@ private slots:
     void captureLocalOpen(const QUrl& url)
     {
         openedUrl = url;
+    }
+
+    void backgroundAttachmentPreviewWaitsForWindow()
+    {
+        Test::PreviewHttpServer server;
+        QVERIFY(server.isListening());
+        Backend backend;
+        backend.networkSession().setHost(server.host());
+        AttachmentService service;
+        service.setBackend(&backend);
+        QWidget window;
+        const auto imageFile = [](const QString& id) {
+            return BackendFile(QJsonObject{{"id", id}, {"name", "image.png"},
+                {"mime_type", "image/png"}, {"width", 12}, {"height", 8}});
+        };
+        AttachedImageFile first(service, imageFile(QStringLiteral("preview-a")), QStringLiteral("User A"), &window);
+        first.show();
+        QTest::qWait(30);
+        QVERIFY(server.requests.isEmpty());
+
+        window.show();
+        QTRY_VERIFY(!first.displayedImage().isNull());
+        QCOMPARE(server.requests, QStringList{QStringLiteral("/api/v4/files/preview-a/preview")});
+
+        window.showMinimized();
+        QCoreApplication::processEvents();
+        QVERIFY(window.isMinimized());
+        AttachedImageFile second(service, imageFile(QStringLiteral("preview-b")), QStringLiteral("User A"), &window);
+        second.show();
+        QTest::qWait(30);
+        QCOMPARE(server.requests.size(), 1);
+
+        window.showNormal();
+        QTRY_VERIFY(!second.displayedImage().isNull());
+        QCOMPARE(server.requests.size(), 2);
+        QCOMPARE(server.requests.last(), QStringLiteral("/api/v4/files/preview-b/preview"));
     }
 
     void savedAttachmentsOpenWithoutAnotherDownload_data()

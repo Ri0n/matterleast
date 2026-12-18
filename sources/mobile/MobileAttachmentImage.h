@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include <optional>
 #include <QImage>
 #include <QPointer>
 #include <QUrl>
@@ -24,6 +25,7 @@ class MobileAttachmentImage : public QQuickPaintedItem
     Q_PROPERTY(qreal viewScale READ viewScale WRITE setViewScale NOTIFY viewChanged)
     Q_PROPERTY(QPointF viewOffset READ viewOffset WRITE setViewOffset NOTIFY viewChanged)
     Q_PROPERTY(bool loading READ loading NOTIFY statusChanged)
+    Q_PROPERTY(bool previewLoadingEnabled READ previewLoadingEnabled WRITE setPreviewLoadingEnabled NOTIFY previewLoadingEnabledChanged)
 public:
     explicit MobileAttachmentImage(QQuickItem* parent = nullptr);
     QObject* service() const { return _service.data(); }
@@ -45,6 +47,8 @@ public:
     void setViewScale(qreal value);
     void setViewOffset(const QPointF& value);
     bool loading() const { return _loading; }
+    bool previewLoadingEnabled() const { return _previewLoadingEnabled; }
+    void setPreviewLoadingEnabled(bool enabled);
     void paint(QPainter*) override;
 signals:
     void serviceChanged();
@@ -55,6 +59,7 @@ signals:
     void allowOriginalChanged();
     void statusChanged();
     void viewChanged();
+    void previewLoadingEnabledChanged();
 private:
     enum Stage { Original, Preview, Thumbnail, Local, External };
     void reset();
@@ -70,6 +75,9 @@ private:
     QPointF _viewOffset;
     quint64 _generation = 0;
     bool _scheduled = false;
+    bool _previewLoadingEnabled = true;
+    bool _loadPending = true;
+    std::optional<Stage> _deferredStage;
     bool _loading = false;
     bool _fullSize = false;
     bool _allowOriginal = false;

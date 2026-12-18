@@ -10,6 +10,7 @@ Item {
     property var uploadProgress: ({})
     property var service: null
     property bool imagePreviewsVisible: true
+    property bool previewLoadingEnabled: visible && Qt.application.state === Qt.ApplicationActive
     signal mediaActivated(int index)
     signal fileRequested(var file)
     readonly property var visibleIndices: media.map(function(file, index) { return index })
@@ -40,6 +41,7 @@ Item {
                 id: preview
                 anchors.fill: parent
                 service: grid.service
+                previewLoadingEnabled: grid.previewLoadingEnabled
                 fileId: tile.file ? tile.file.id : ""
             }
             Text {

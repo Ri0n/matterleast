@@ -299,8 +299,67 @@ private slots:
         QVERIFY(browser);
         QVERIFY(firstImageFormat(*browser).name().isEmpty());
         widget.setInlineAttachmentContext({fileId}, load, true);
-        QVERIFY(requests > 0);
+        QCOMPARE(requests, 0);
         QVERIFY(widget.inlineAttachmentFileIds().contains(fileId));
+        showAndSettle(widget);
+        QTRY_COMPARE(requests, 1);
+#else
+        QSKIP("Requires Qt Markdown");
+#endif
+    }
+
+    void backgroundInlinePreviewWaitsForVisibleWindow()
+    {
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+        QWidget window;
+        MessageContentWidget widget(&window);
+        widget.show();
+        const QString oldId = QStringLiteral("old-image");
+        const QString newId = QStringLiteral("new-image");
+        QList<QPair<QString, bool>> requests;
+        MessageContentWidget::InlineImageDataCallback complete;
+        widget.setInlineAttachmentContext({oldId, newId},
+            [&](const QString& id, bool thumbnail, MessageContentWidget::InlineImageDataCallback callback) {
+                requests.append(qMakePair(id, thumbnail));
+                complete = std::move(callback);
+            });
+
+        // A hidden view can be updated multiple times. Only its current
+        // content should request a preview when presented.
+        widget.setMessage(QStringLiteral("![Image](/api/v4/files/old-image)"));
+        QCoreApplication::processEvents();
+        widget.setMessage(QStringLiteral("![Image](/api/v4/files/new-image)"));
+        QCoreApplication::processEvents();
+        QVERIFY(requests.isEmpty());
+
+        showAndSettle(window);
+        QTRY_COMPARE(requests.size(), 1);
+        QCOMPARE(requests.first().first, newId);
+        QVERIFY(!requests.first().second);
+        QVERIFY(complete);
+
+        // A failed in-flight preview must not initiate the thumbnail
+        // fallback in the background. Restoring resumes the pending stage.
+        window.showMinimized();
+        QCoreApplication::processEvents();
+        QVERIFY(window.isMinimized());
+        auto callback = std::move(complete);
+        callback({});
+        QCoreApplication::processEvents();
+        QCOMPARE(requests.size(), 1);
+        window.showNormal();
+        QTRY_COMPARE(requests.size(), 2);
+        QCOMPARE(requests.last().first, newId);
+        QVERIFY(requests.last().second);
+
+        // Hiding the parent again also gates a newly arriving message.
+        window.hide();
+        widget.setMessage(QStringLiteral("![Image](/api/v4/files/old-image)"));
+        QCoreApplication::processEvents();
+        QCOMPARE(requests.size(), 2);
+        window.show();
+        QTRY_COMPARE(requests.size(), 3);
+        QCOMPARE(requests.last().first, oldId);
 #else
         QSKIP("Requires Qt Markdown");
 #endif
