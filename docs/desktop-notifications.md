@@ -19,23 +19,24 @@ selects a tone, preset, volume and global/per-sound suppression.
 - Public/private root messages use the first enabled matching rule in this
   order: channel mention, favorite channel, all unmuted channels.
 - Thread replies use the first enabled matching rule in this order: thread
-  mention, pinned thread tab, server-backed followed thread. Synthetic
+  mention, standalone thread tab, server-backed followed thread. Synthetic
   root-mention markers do not count as followed threads.
 - A disabled inclusion rule does not veto an enabled broader rule. A
   popup-only rule **does** override the sound of a broader audible rule.
   Each incoming post produces at most one delivery request.
 - Favorites are read through `ConversationsManager::isChannelFavorite()`, not
-  materialized sidebar rows. A pinned thread is an exact account/channel/root
+  materialized sidebar rows. A standalone thread tab is an exact account/channel/root
   semantic navigation tab, including inactive Views of the currently connected
-  profile. Pinning does not modify server Following or pin any posts.
+  profile, whether pinned or unpinned. A docked thread alone is not such a tab.
+  Opening a thread tab does not modify server Following or pin any posts.
 
 Each new `notifications/delivery/*` integer is read on notification arrival:
 0 off, 1 popup only, 2 popup and sound. Missing/invalid values preserve the old
 notification inclusion preferences (or legacy `notifications/channelRootMode`
-defaults). By default, DM/GM, mentions, favorite channels and pinned thread
+defaults). By default, DM/GM, mentions, favorite channels and standalone thread
 tabs get popup and sound; followed threads get popup only; other channels
 are off. A legacy disabled followed-thread option remains disabled, and the
-new pinned-thread rule is independent of Following. Explicitly saved desktop
+new standalone-thread-tab rule is independent of Following. Explicitly saved desktop
 delivery settings are preserved. Existing sound-theme choices, DND, own-post, muted-channel,
 freshness, and exact-focus suppression remain authoritative.
 Settings apply on OK; opening and cancelling the dialog does not migrate or
@@ -96,7 +97,7 @@ when the underlying Mattermost post was written.
 
 `RootNotificationPolicyTest` covers legacy defaults, delivery precedence,
 migration fallbacks and popup-only sound selection; `AccountWorkspaceEditTest`
-covers pinned tab identity, pin/unpin and active profile scope.
+covers standalone tab identity, pin/unpin, close and active profile scope.
 `ApplicationFontTest` covers the aligned checkbox columns, staged Save/Discard
 and disabled unsupported sound controls.
 
