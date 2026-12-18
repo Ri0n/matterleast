@@ -3816,17 +3816,50 @@ private slots:
         QVERIFY(older);
         account.conversations().applyServerChannelViewed(*older, 3000);
         SidebarTreeModel queueModel;
-        SidebarQueueSources projection(nullptr, queueModel, [] {}, [](const QString&, const BackendUser&) {});
+        int projectionChanges = 0;
+        SidebarQueueSources projection(nullptr, queueModel, [&] { ++projectionChanges; },
+                                       [](const QString&, const BackendUser&) {});
         projection.setAccounts({{account.id(), &account}});
         auto rows = projection.projectUnread({true, true, false}, {}, nullptr).rows;
         QCOMPARE(rows.size(), 2);
         QCOMPARE(rows.at(0).entry.channelId, QStringLiteral("newer"));
         QCOMPARE(rows.at(1).entry.channelId, QStringLiteral("older"));
 
+        // The Channels search is separate from the Activity projection and
+        // must not trigger Activity model reconciliation.
+        const int changesBeforeSearch = projectionChanges;
+        QVERIFY(account.conversations().setConversationSearchTerm(QStringLiteral("newer")));
+        QCOMPARE(projectionChanges, changesBeforeSearch);
+        QCOMPARE(account.conversations().visibleDirectConversationIds().size(), 1);
+        rows = projection.projectUnread({true, true, false}, {}, nullptr).rows;
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.at(0).entry.channelId, QStringLiteral("newer"));
+
+        ChannelQuickList list;
+        list.setAccounts({{account.id(), &account}});
+        QCOMPARE(list.topLevelItemCount(), 2);
+        QSignalSpy inserted(list.sidebarModel(), &QAbstractItemModel::rowsInserted);
+        QSignalSpy removed(list.sidebarModel(), &QAbstractItemModel::rowsRemoved);
+        QSignalSpy moved(list.sidebarModel(), &QAbstractItemModel::rowsMoved);
+        list.setFlatTextFilter(QStringLiteral("Newer"));
+        QCOMPARE(inserted.size(), 0);
+        QCOMPARE(removed.size(), 0);
+        QCOMPARE(moved.size(), 0);
+        QVERIFY(!list.isNodeHidden(list.topLevelItem(0)));
+        QVERIFY(list.isNodeHidden(list.topLevelItem(1)));
+
         older->last_post_at = 4000;
         rows = projection.projectUnread({true, true, false}, {}, nullptr).rows;
         QCOMPARE(rows.size(), 2);
         QCOMPARE(rows.at(0).entry.channelId, QStringLiteral("older"));
+        list.refresh();
+        QCOMPARE(list.topLevelItem(0)->data(SidebarItem::ChannelIdRole).toString(),
+                 QStringLiteral("older"));
+        QVERIFY(list.isNodeHidden(list.topLevelItem(0)));
+        QVERIFY(!list.isNodeHidden(list.topLevelItem(1)));
+        QCOMPARE(inserted.size(), 0);
+        QCOMPARE(removed.size(), 0);
+        QCOMPARE(moved.size(), 1);
     }
 
     void queueProjectionsPreserveAccountQualifiedRows()
