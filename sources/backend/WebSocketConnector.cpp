@@ -364,7 +364,17 @@ WebSocketConnector::WebSocketConnector (WebSocketEventHandler& eventHandler)
 
 }
 
-WebSocketConnector::~WebSocketConnector () = default;
+WebSocketConnector::~WebSocketConnector ()
+{
+    // QWebSocket may emit disconnected synchronously from its destructor.
+    // Do not run callbacks against partially destroyed connector or owner state.
+    QObject::disconnect(&d->webSocket, nullptr, this, nullptr);
+    QObject::disconnect(&d->configNetworkManager, nullptr, this, nullptr);
+    d->heartbeatTimer.stop();
+    d->heartbeatReplyTimer.stop();
+    d->connectionAttemptTimer.stop();
+    blockSignals(true);
+}
 
 WebSocketConnector::ConnectionState WebSocketConnector::connectionState() const
 {
