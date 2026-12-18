@@ -420,6 +420,12 @@ uint64_t ChannelActivityTracker::activityTime(const QString& channelId) const
     return std::max(it->lastViewedAt, it->lastActivityAt);
 }
 
+uint64_t ChannelActivityTracker::lastMessageTime(const QString& channelId) const
+{
+    const auto it = entries.constFind(channelId);
+    return it != entries.cend() && it->tracked ? it->lastActivityAt : 0;
+}
+
 uint64_t ChannelActivityTracker::lastViewedTime(const QString& channelId) const
 {
     const auto it = entries.constFind(channelId);
