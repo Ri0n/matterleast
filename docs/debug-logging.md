@@ -92,6 +92,7 @@ can be very verbose on active servers.
 | `mattermost.upload` | warning | Attachment selection, multipart transport, upload progress, HTTP response, returned `file_id`, and handoff to post creation |
 | `mattermost.activity.trace` | warning | Tray attention contributors, Activity account scope, skipped destinations and counts (opaque account/channel/thread IDs; no message text) |
 | `mattermost.following` | warning | Following/Attention thread queries, pagination, merge statistics, unread state |
+| `mattermost.notifications` | warning | Message arrival, admission or suppression reason, pinned/followed policy, local sound and popup delivery (no message text or identifiers) |
 | `mattermost.timeline.trace` | warning | Virtualized list requests, visible/materialized ranges, navigation locks and read-cursor triggers |
 | `mattermost.timeline.channel` | warning | Channel source paging, boundary reconciliation and logical placement |
 | `mattermost.timeline.repository` | warning | Physical coalesced GET start/completion and channel history failures |
