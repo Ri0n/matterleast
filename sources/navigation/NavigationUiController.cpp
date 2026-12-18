@@ -7,7 +7,6 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QEvent>
-#include <QDebug>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QKeySequence>
@@ -56,18 +55,6 @@
 
 namespace Mattermost {
 namespace {
-
-void traceThreadGeometry(const char* phase, const QWidget& window,
-                         const QSplitter* sidebar, const QSplitter* content)
-{
-    qInfo() << "THREAD_GEOMETRY" << phase
-            << "window" << window.geometry() << "frame" << window.frameGeometry()
-            << "minimum" << window.minimumWidth() << window.minimumSizeHint().width()
-            << "sidebar" << (sidebar ? sidebar->sizes() : QList<int>())
-            << "content" << (content ? content->sizes() : QList<int>())
-            << "contentRect" << (content ? content->contentsRect() : QRect())
-            << "handle" << (content ? content->handleWidth() : 0);
-}
 
 QIcon threadPresentationIcon(const QPalette& palette)
 {
@@ -2069,7 +2056,6 @@ void NavigationUiController::attachThread(ChatArea* area)
 
     // Replacing an already visible dock must not reset a manually dragged
     // splitter. Only a hidden or collapsed pane is a new opening.
-    traceThreadGeometry("open-before", window, sidebarSplitter, contentSplitter);
     const auto previousSizes = contentSplitter->sizes();
     const bool wasExpanded = !threadStack->isHidden()
         && previousSizes.size() == 2 && previousSizes.at(1) > 0;
@@ -2127,7 +2113,6 @@ void NavigationUiController::attachThread(ChatArea* area)
     syncSplitterEdgeGutters();
     if (!wasExpanded)
         contentSplitter->refresh();
-    traceThreadGeometry("open-visible", window, sidebarSplitter, contentSplitter);
     if (preservedPane)
         preservedPane->setMaximumWidth(previousMaximum);
     if (wasExpanded) {
@@ -2142,8 +2127,6 @@ void NavigationUiController::attachThread(ChatArea* area)
     }
     if (!wasExpanded && updatesEnabled)
         window.setUpdatesEnabled(true);
-    traceThreadGeometry("open-after-split", window, sidebarSplitter, contentSplitter);
-    QTimer::singleShot(0, this, [this] { traceThreadGeometry("open-deferred", window, sidebarSplitter, contentSplitter); });
     updateThreadButton(area);
     recordArea(area);
 }
@@ -2245,21 +2228,14 @@ void NavigationUiController::resizeForThreadPane(bool opening, int channelWidth,
 
     // Change only the size. In particular, Wayland compositors own the
     // global window position; do not attempt to move the window.
-    qInfo() << "THREAD_GEOMETRY" << "resize-request" << opening
-            << "channel" << channelWidth << "chrome" << chrome
-            << "limit" << frameWidthLimit << "frameExtra" << frameExtra
-            << "comfortable" << comfortableChatPaneWidth()
-            << "requested" << requested << "minimum" << minimum << "target" << target;
     if (target != window.width())
         window.resize(target, window.height());
-    traceThreadGeometry("resize-immediate", window, sidebarSplitter, contentSplitter);
     if (window.layout())
         window.layout()->activate();
     if (window.centralWidget() && window.centralWidget()->layout())
         window.centralWidget()->layout()->activate();
     if (contentHost && contentHost->layout())
         contentHost->layout()->activate();
-    traceThreadGeometry("resize-layout", window, sidebarSplitter, contentSplitter);
 }
 
 void NavigationUiController::hideThreadPane()
@@ -2273,7 +2249,6 @@ void NavigationUiController::hideThreadPane()
         && canResizeForThreadPane();
     const int frameWidthLimit = resizeWindow ? threadFrameWidthLimit() : 0;
     const int chrome = resizeWindow ? std::max(0, window.width() - contentSplitter->width()) : 0;
-    traceThreadGeometry("close-before", window, sidebarSplitter, contentSplitter);
     const bool updatesEnabled = window.updatesEnabled();
     if (updatesEnabled)
         window.setUpdatesEnabled(false);
@@ -2284,7 +2259,6 @@ void NavigationUiController::hideThreadPane()
     threadStack->hide();
     if (contentSplitter)
         contentSplitter->refresh();
-    traceThreadGeometry("close-hidden", window, sidebarSplitter, contentSplitter);
     if (resizeWindow)
         resizeForThreadPane(false, sizes.value(0), chrome, frameWidthLimit);
     if (preservedPane) {
@@ -2293,8 +2267,6 @@ void NavigationUiController::hideThreadPane()
     }
     if (updatesEnabled)
         window.setUpdatesEnabled(true);
-    traceThreadGeometry("close-after", window, sidebarSplitter, contentSplitter);
-    QTimer::singleShot(0, this, [this] { traceThreadGeometry("close-deferred", window, sidebarSplitter, contentSplitter); });
 }
 
 void NavigationUiController::syncSplitterEdgeGutters()
