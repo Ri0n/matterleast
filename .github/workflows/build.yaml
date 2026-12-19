@@ -47,7 +47,7 @@ jobs:
             runtime-packages: qt6-websockets-dev libqt6sql6-sqlite qtkeychain-qt6-dev
             prefer-qt6: "ON"
     steps:
-      - uses: actions/checkout@v4
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
       - name: Install Qt base and build tools
         run: |
           sudo apt-get update
@@ -55,7 +55,6 @@ jobs:
       - name: Configure and build only the shared model subset
         run: |
           cmake -S . -B build-headless -G Ninja \
-            -DMATTERLEAST_VERSION=0.0.0 \
             -DMATTERLEAST_BUILD_HEADLESS_MODELS_ONLY=ON \
             -DBUILD_TESTING=ON -DQT_6=${{ matrix.prefer-qt6 }} \
             -DCMAKE_DISABLE_FIND_PACKAGE_Qt${{ matrix.qt }}Gui=ON \
@@ -85,7 +84,6 @@ jobs:
       - name: Configure and build production runtime without GUI modules
         run: |
           cmake -S . -B build-runtime -G Ninja \
-            -DMATTERLEAST_VERSION=0.0.0 \
             -DMATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY=ON \
             -DMATTERLEAST_USE_KEYCHAIN=OFF -DMATTERLEAST_BUNDLED_QCA=ON \
             -DBUILD_TESTING=ON -DQT_6=${{ matrix.prefer-qt6 }} \
@@ -171,19 +169,13 @@ jobs:
             git ca-certificates cmake ninja-build ccache build-essential dpkg-dev fakeroot file \
             qt6-base-dev qt6-tools-dev qt6-svg-dev qt6-multimedia-dev qt6-websockets-dev qtkeychain-qt6-dev libqt6sql6-sqlite libqt6svg6 qt6-svg-plugins libxss-dev libwayland-dev libssl-dev libhunspell-dev pkg-config
 
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
 
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
           key: debian13-qt6.8.2
           max-size: 2G
-
-      - name: Prepare version
-        uses: ./.github/actions/prepare-version
-        with:
-          version: ""
 
       - name: Build, test and package
         shell: bash
@@ -257,13 +249,7 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Prepare version
-        uses: ./.github/actions/prepare-version
-        with:
-          version: ""
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
 
       - name: Install system Qt
         run: |
@@ -327,13 +313,7 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Prepare version
-        uses: ./.github/actions/prepare-version
-        with:
-          version: ""
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
 
       - name: Install system Qt
         run: |
@@ -384,13 +364,7 @@ jobs:
     runs-on: windows-2025
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Prepare version
-        uses: ./.github/actions/prepare-version
-        with:
-          version: ""
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -805,11 +779,7 @@ jobs:
       matrix:
         qca: [system-qca2, bundled-qca3]
     steps:
-      - uses: actions/checkout@v4
-      - name: Prepare version
-        uses: ./.github/actions/prepare-version
-        with:
-          version: ""
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
       - name: Install build dependencies
         run: |
           sudo apt-get update
