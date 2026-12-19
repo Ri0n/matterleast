@@ -19,6 +19,8 @@ runs:
       id: resolve
       shell: bash
       env:
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        MASTER_SHA: ${{ github.event.pull_request.base.ref == 'master' && github.event.pull_request.base.sha || '' }}
         INPUT_VERSION: ${{ inputs.version }}
       run: |
         set -euo pipefail
@@ -29,19 +31,8 @@ runs:
           version="${version#v}"
         fi
 
-        if [[ -z "$version" && -n "${GITHUB_REPOSITORY:-}" ]]; then
-          server_url="${GITHUB_SERVER_URL:-https://github.com}"
-          remote_url="${server_url%/}/$GITHUB_REPOSITORY.git"
-          tag=$(
-            git ls-remote --tags --refs "$remote_url" 'refs/tags/v*' 2>/dev/null \
-              | awk '$2 ~ /^refs\/tags\/v[0-9]+\.[0-9]+(\.[0-9]+)?$/ {print $2}' \
-              | sed 's#refs/tags/##' \
-              | sort -V \
-              | tail -n1
-          )
-          if [[ "$tag" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-            version="${tag#v}"
-          fi
+        if [[ -z "$version" ]]; then
+          version=$(bash scripts/ci-version.sh)
         fi
 
         if [[ ! "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then

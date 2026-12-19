@@ -143,6 +143,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Verify shallow checkout and branch versions
+        run: bash tests/ci-version.sh
       - name: Verify stable/nightly JSON generation
         run: |
           python3 -m unittest discover -s tests -p test_windows_update_manifest.py -v

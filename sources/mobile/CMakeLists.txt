@@ -71,15 +71,12 @@ if(IOS)
     include(ios/Bundle.cmake)
     return()
 endif()
-# Android stores compare monotonically increasing integer version codes, not versionName.
-# Reserve three decimal digits each for minor and patch.
-if(PROJECT_VERSION_MINOR GREATER 999 OR PROJECT_VERSION_PATCH GREATER 999)
-    message(FATAL_ERROR "Android version components must be below 1000")
+# Keep test APKs interchangeable within a release, even across branch counters.
+# Preserve the existing major/minor scale for upgrades from published APKs.
+if(PROJECT_VERSION_MINOR GREATER 999)
+    message(FATAL_ERROR "Android minor version must be below 1000")
 endif()
 math(EXPR _android_version_code "${PROJECT_VERSION_MAJOR} * 1000000 + ${PROJECT_VERSION_MINOR} * 1000")
-if(NOT "${PROJECT_VERSION_PATCH}" STREQUAL "")
-    math(EXPR _android_version_code "${_android_version_code} + ${PROJECT_VERSION_PATCH}")
-endif()
 # Keep a positive versionCode for explicit 0.0.0 test builds.
 if(_android_version_code EQUAL 0)
     set(_android_version_code 1)

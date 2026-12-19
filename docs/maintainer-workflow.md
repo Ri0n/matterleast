@@ -259,14 +259,22 @@ The default depth is one and checkout credentials are discarded by default.
 Use plain checkout for external repositories, tooling-only jobs and comparisons
 of historical worktrees that must retain their own versions.
 
+Release tags use `vMAJOR.MINOR`. Increment major for a significant release
+and minor for maintenance releases. Explicit versions take precedence over
+existing `.version` files. Otherwise CI counts first-parent commits on master
+since the most recent reachable two-component release tag, up to the merge
+base with the actual branch head. Five commits after `v3.2` yield `3.2.5`.
+Branch-only commits do not advance the count. Rebasing or merging master
+can change the base. At the tag the version is simply `3.2`. The source
+checkout stays shallow. A temporary Git repository fetches commit and tag
+metadata with `--filter=tree:0`. Nightlies keep a separate unique build ID.
+
 ### Android APK
 
 The Android APK workflow (`android-debug.yml`, filename retained) produces a
 signed optimized ARM64 Release APK by default, including ordinary PR/master CI.
-The shared `prepare-version` action writes the explicit version, the existing
-`.version`, or the latest release tag from `git ls-remote` to `.version`, in that
-order of preference. CMake reads this file even in a shallow checkout. This
-lets a test APK replace the current release with the same versionCode and
+The manifest versionName includes the full CMake version. versionCode is
+`major * 1000000 + minor * 1000` regardless of the counter. This lets a test APK replace the current release with the same versionCode and
 signing certificate using `adb install -r` without clearing app data.
 Manual runs accept a `version` override and `build_type=Debug` for an
 unoptimized APK. The `firebase_apk` option works with either type. Release and Debug retain the same

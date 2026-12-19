@@ -34,20 +34,8 @@ jobs:
       source_sha: ${{ steps.source.outputs.source_sha }}
       run_id: ${{ steps.source.outputs.run_id }}
     steps:
-      - name: Resolve latest stable version for CMake
-        id: stable
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq '.tagName')"
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || exit 1
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
         id: version
-        with:
-          version: ${{ steps.stable.outputs.tag }}
       - name: Validate package source
         id: source
         shell: bash
@@ -89,6 +77,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       build_id: ${{ steps.embedded.outputs.build_id }}
+      version: ${{ steps.embedded.outputs.version }}
     permissions:
       actions: read
       contents: write
@@ -111,13 +100,24 @@ jobs:
           EXPECTED_ID: ${{ needs.identity.outputs.build_id }}
         run: |
           set -euo pipefail
+          # Reused packages may predate subsequent commits on master.
+          if [[ -z "$EXPECTED_ID" ]]; then
+            files=(release-assets/matterleast-*-windows-x64-portable.zip)
+            [[ ${#files[@]} == 1 && ${files[0]} =~ ^release-assets/matterleast-([0-9]+\.[0-9]+(\.[0-9]+)?)-windows-x64-portable\.zip$ ]]
+            packaged="${BASH_REMATCH[1]}"
+            [[ "$VERSION" =~ ^([0-9]+\.[0-9]+)(\.[0-9]+)?$ ]]
+            series="${BASH_REMATCH[1]}"
+            [[ "$packaged" == "$series" || "$packaged" == "$series".* ]]
+            VERSION="$packaged"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           python3 scripts/nightly-package-source.py asset \
             "release-assets/matterleast-${VERSION}-windows-x64-portable.zip" \
             "$VERSION" "$SOURCE_SHA" --expected "$EXPECTED_ID" >> "$GITHUB_OUTPUT"
       - name: Validate and rename the complete package set
         shell: bash
         env:
-          VERSION: ${{ needs.identity.outputs.version }}
+          VERSION: ${{ steps.embedded.outputs.version }}
           BUILD_ID: ${{ steps.embedded.outputs.build_id }}
         run: |
           set -euo pipefail
@@ -144,7 +144,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_ID: ${{ steps.embedded.outputs.build_id }}
-          VERSION: ${{ needs.identity.outputs.version }}
+          VERSION: ${{ steps.embedded.outputs.version }}
         run: |
           set -euo pipefail
           if gh release view updates-nightly --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -266,7 +266,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_ID: ${{ needs.publish.outputs.build_id }}
-          VERSION: ${{ needs.identity.outputs.version }}
+          VERSION: ${{ needs.publish.outputs.version }}
           UPDATE_SIGNING_PRIVATE_KEY_PEM: ${{ secrets.MATTERLEAST_UPDATE_SIGNING_PRIVATE_KEY_PEM }}
         run: |
           set -euo pipefail

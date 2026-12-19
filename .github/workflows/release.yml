@@ -41,8 +41,8 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == create ]]; then
             tag="${tag#release/}"
           fi
-          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-            echo "::error::Unsupported release tag '$tag'. Expected vMAJOR.MINOR or vMAJOR.MINOR.PATCH."
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Unsupported release tag '$tag'. Expected vMAJOR.MINOR."
             exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -264,7 +264,7 @@ jobs:
           TAG: ${{ needs.version.outputs.tag }}
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+$ ]]
           test "$GITHUB_REF" = "refs/heads/release/$TAG"
 
           # Keep the request if the published tag no longer names this source

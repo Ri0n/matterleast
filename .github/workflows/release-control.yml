@@ -85,8 +85,8 @@ jobs:
             release="$INPUT_RELEASE"
           fi
 
-          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-            echo "::error::Unsupported release tag '$tag'. Expected vMAJOR.MINOR or vMAJOR.MINOR.PATCH."
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Unsupported release tag '$tag'. Expected vMAJOR.MINOR."
             exit 1
           fi
           if [[ -z "$target" || "$target" == -* || "$target" == *..* || ! "$target" =~ ^[A-Za-z0-9._/-]+$ ]]; then

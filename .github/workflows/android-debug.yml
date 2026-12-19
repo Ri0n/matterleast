@@ -12,7 +12,7 @@ on:
         options: [Release, Debug]
         default: Release
       version:
-        description: Optional MatterLeast version (defaults to .version or the latest release tag)
+        description: Optional MatterLeast version (defaults to .version or the master branch point)
         type: string
         default: ''
       firebase_apk:
@@ -214,8 +214,8 @@ jobs:
           "$aapt" dump badging "$output" > "$RUNNER_TEMP/apk-badging.txt"
           grep -F "package: name='io.github.ri0n.matterleast'" "$RUNNER_TEMP/apk-badging.txt"
           grep -F "versionName='$PACKAGE_VERSION'" "$RUNNER_TEMP/apk-badging.txt"
-          IFS=. read -r major minor patch <<< "$PACKAGE_VERSION"
-          expected_code=$((10#$major * 1000000 + 10#$minor * 1000 + 10#${patch:-0}))
+          IFS=. read -r major minor _ <<< "$PACKAGE_VERSION"
+          expected_code=$((10#$major * 1000000 + 10#$minor * 1000))
           if [[ "$expected_code" -eq 0 && "$PACKAGE_RELEASE" != true ]]; then
             expected_code=1
           fi
