@@ -463,6 +463,7 @@ jobs:
           exit $testExit
 
       - name: Thread tabs integration test (captured first run)
+        timeout-minutes: 8
         shell: pwsh
         run: |
           # The Windows GUI-subsystem test binary does not write QtTest's
@@ -470,8 +471,11 @@ jobs:
           # repeat which can hide a first-run startup race.
           $log = Join-Path $PWD 'thread-tabs-first-run.txt'
           $testProcess = Start-Process -FilePath ./build/tests/thread-tabs-integration-test.exe `
-            -ArgumentList ('-o "{0},txt"' -f $log) -PassThru -NoNewWindow
+            -ArgumentList ('-v1 -o "{0},txt"' -f $log) -PassThru -NoNewWindow
           if (-not $testProcess.WaitForExit(30000)) {
+            # Show the last entered test function even if CDB cannot attach.
+            Write-Warning 'Thread tabs integration test is still running after 30 seconds.'
+            if (Test-Path $log) { Get-Content $log -Tail 80 }
             # Sample the actual first execution while its GUI thread is stuck.
             # Noninvasive attachment leaves the test's own watchdog and result intact.
             $cdb = (Get-Command cdb.exe -ErrorAction SilentlyContinue).Source
@@ -495,7 +499,14 @@ jobs:
               Write-Warning 'CDB is unavailable or the test has already exited.'
             }
           }
-          $testProcess.WaitForExit()
+          # Keep the QtTest watchdog unchanged, but never wait indefinitely
+          # if it cannot terminate the hung GUI process.
+          if (-not $testProcess.WaitForExit(360000)) {
+            Write-Warning 'Thread tabs integration test exceeded the CI process deadline.'
+            if (Test-Path $log) { Get-Content $log }
+            Stop-Process -Id $testProcess.Id -Force -ErrorAction SilentlyContinue
+            exit 1
+          }
           $testExit = $testProcess.ExitCode
           if (Test-Path $log) {
             Get-Content $log
