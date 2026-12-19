@@ -208,7 +208,9 @@ jobs:
           done
           export WAYLAND_DISPLAY=test-display QT_QPA_PLATFORM=wayland
           status=0
-          WAYLAND_DEBUG=client ./build/tests/thread-tabs-integration-test profileDmRestoresWindowBeforeReplacingChannel 2>"$XDG_RUNTIME_DIR/trace" || status=$?
+          for run in 1 2 3; do
+            WAYLAND_DEBUG=client ./build/tests/thread-tabs-integration-test profileDmRestoresWindowBeforeReplacingChannel 2>"$XDG_RUNTIME_DIR/trace" || { status=$?; break; }
+          done
           grep -E 'xdg_(toplevel|surface).*configure|set_window_geometry|wl_keyboard.*(enter|leave)|[Ee]rror|[Ff]atal' "$XDG_RUNTIME_DIR/trace" | tail -100 || true
           if (( status )); then tail -30 "$XDG_RUNTIME_DIR/trace"; fi
           exit "$status"

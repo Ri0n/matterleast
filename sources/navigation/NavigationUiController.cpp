@@ -20,6 +20,7 @@
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QScopedValueRollback>
+#include <QResizeEvent>
 #include <QScreen>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -2041,6 +2042,7 @@ void NavigationUiController::attachThread(ChatArea* area)
         return;
     }
 
+    pendingShrink.reset();
     deferredDock.reset();
     ensureThreadButton(area);
 
@@ -2218,8 +2220,16 @@ void NavigationUiController::resizeForThreadPane(bool opening, int channelWidth,
 
     // Change only the size. In particular, Wayland compositors own the
     // global window position; do not attempt to move the window.
-    if (target != window.width())
+    if (target != window.width()) {
+        const auto before = window.size();
+        const bool returning = !opening && QGuiApplication::focusWindow() != window.windowHandle()
+            && QApplication::platformName().startsWith(QLatin1String("wayland"));
         window.resize(target, window.height());
+        // A transient can still own keyboard focus when its action closes
+        // the dock. KWin may echo the old size with the next activation.
+        if (returning && window.width() == target)
+            pendingShrink = PendingShrink{before, target, QDeadlineTimer(1000)};
+    }
     if (window.layout())
         window.layout()->activate();
     if (window.centralWidget() && window.centralWidget()->layout())
@@ -2573,6 +2583,21 @@ bool NavigationUiController::eventFilter(QObject* watched, QEvent* event)
 {
     if (shuttingDown)
         return QObject::eventFilter(watched, event);
+    if (pendingShrink && watched == &window && event && event->type() == QEvent::Resize) {
+        const auto shrink = *pendingShrink;
+        pendingShrink.reset();
+        const auto* resize = static_cast<QResizeEvent*>(event);
+        // Only the first native reversal of our exact resize qualifies.
+        // A different size (including a manual resize) supersedes it.
+        if (resize->spontaneous() && resize->size() == shrink.expanded
+            && resize->oldSize().width() == shrink.target && !shrink.expiry.hasExpired()) {
+            QMetaObject::invokeMethod(this, [this, shrink] {
+                if (!shuttingDown && threadStack && threadStack->isHidden()
+                    && window.size() == shrink.expanded && canResizeForThreadPane())
+                    window.resize(shrink.target, window.height());
+            }, Qt::QueuedConnection);
+        }
+    }
     if (watched == qApp && event && event->type() == QEvent::ApplicationPaletteChange
         && !headerPaletteRefreshPending_) {
         headerPaletteRefreshPending_ = true;

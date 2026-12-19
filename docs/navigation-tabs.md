@@ -331,6 +331,13 @@ manual splitter geometry. Session and View restoration (including deferred
 docks) do not request geometry changes, preventing repeated window growth
 on restore. Detached and tabbed threads keep their existing behavior.
 
+On Wayland, closing a transient profile can return focus after the dock
+has already closed. KWin can include the expanded size in that activation
+configure. If the first native resize reverses the exact shrink, reapply
+the target once outside resize event delivery. A different size or a new
+dock cancels recovery. Test the settled width after focus returns, since an
+offscreen test or a synchronous width check misses this transition.
+
 `Sidebar → Thread sidebar → Resize window when opening and closing threads`
 (`navigation/threadSidebarResizeWindow`, enabled by default) controls
 automatic main-window geometry changes. With it disabled, or when the

@@ -1548,6 +1548,13 @@ private slots:
         qInfo() << "THREAD_GEOMETRY settled" << window.width();
         const int minimum = qMax(window.minimumWidth(), window.minimumSizeHint().width());
         QTRY_VERIFY(qAbs(window.width() - qMin(expanded, qMax(target, minimum))) <= 1);
+        if (wayland) {
+            // After the focus transition, deliberately returning to the
+            // original width must not trigger a second correction.
+            window.resize(expanded, window.height());
+            QTest::qWait(150);
+            QCOMPARE(window.width(), expanded);
+        }
     }
 
     void replacingDockDisposesOldThreadView_data()

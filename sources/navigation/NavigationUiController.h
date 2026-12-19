@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QDeadlineTimer>
+#include <QSize>
 #include <QObject>
 #include <QJsonObject>
 #include <optional>
@@ -189,6 +191,12 @@ private:
     QStackedWidget* navigationSurfaceStack = nullptr;
     QTabBar* navigationTabs = nullptr;
     QStackedWidget* threadStack = nullptr;
+    struct PendingShrink {
+        QSize expanded;
+        int target;
+        QDeadlineTimer expiry;
+    };
+    std::optional<PendingShrink> pendingShrink;
     QToolButton* backButton = nullptr;
     QToolButton* forwardButton = nullptr;
 
