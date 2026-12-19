@@ -196,7 +196,10 @@ jobs:
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           export LIBGL_ALWAYS_SOFTWARE=1
           timeout 75s dbus-run-session -- bash -eu <<'WAYLAND'
-          kwin_wayland --virtual --width 1920 --height 1080 --no-lockscreen --no-global-shortcuts --socket test-display >"$XDG_RUNTIME_DIR/kwin.log" 2>&1 &
+          # The packaged binary requests CAP_SYS_NICE, unavailable in this
+          # container. Run a private copy without scheduling privileges.
+          install -m 0755 /usr/bin/kwin_wayland "$XDG_RUNTIME_DIR/kwin_wayland"
+          "$XDG_RUNTIME_DIR/kwin_wayland" --virtual --width 1920 --height 1080 --no-lockscreen --no-global-shortcuts --socket test-display >"$XDG_RUNTIME_DIR/kwin.log" 2>&1 &
           pid=$!
           trap 'kill "$pid" || true; tail -50 "$XDG_RUNTIME_DIR/kwin.log"' EXIT
           for i in {1..100}; do
@@ -207,6 +210,7 @@ jobs:
           status=0
           WAYLAND_DEBUG=client ./build/tests/thread-tabs-integration-test profileDmRestoresWindowBeforeReplacingChannel 2>"$XDG_RUNTIME_DIR/trace" || status=$?
           grep -E 'xdg_(toplevel|surface).*configure|set_window_geometry|wl_keyboard.*(enter|leave)|[Ee]rror|[Ff]atal' "$XDG_RUNTIME_DIR/trace" | tail -100 || true
+          if (( status )); then tail -30 "$XDG_RUNTIME_DIR/trace"; fi
           exit "$status"
           WAYLAND
           deps=$(ldd build/matterleast)
