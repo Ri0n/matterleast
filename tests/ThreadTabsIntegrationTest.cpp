@@ -1505,15 +1505,26 @@ private slots:
         connect(dock, &QStackedWidget::widgetRemoved, &profile, [&](int) {
             closedOnPreviousPage = tree->getCurrentPage() == previous && dock->isHidden();
         });
-        QSignalSpy selections(tree, &ChannelTree::channelActivated);
+        // The fixture can still activate its startup channel. Count only
+        // presentations of this DM and verify the account-scoped selection.
+        int dmActivations = 0;
+        connect(tree, &ChannelTree::channelActivated, &profile, [&] {
+            if (tree->getCurrentPage() && &tree->getCurrentPage()->getChannel() == dm)
+                ++dmActivations;
+        });
+        QSignalSpy selections(tree, &ChannelTree::storedChannelOpenFinished);
         QSignalSpy postRequests(&account.navigation(), &AppNavigationService::channelRequested);
         QTest::mouseClick(message, Qt::LeftButton);
         QTRY_COMPARE(selections.size(), 1);
+        QCOMPARE(selections.first().at(0).toString(), account.id());
+        QCOMPARE(selections.first().at(1).toString(), dm->id);
+        QVERIFY(selections.first().at(2).toBool());
         QCOMPARE(postRequests.size(), 0);
         QTRY_VERIFY(tree->getCurrentPage() && &tree->getCurrentPage()->getChannel() == dm);
         QVERIFY(closedOnPreviousPage);
         QVERIFY(!profile.isVisible());
         QTRY_VERIFY(thread.isNull());
+        QCOMPARE(dmActivations, 1);
         const int minimum = qMax(window.minimumWidth(), window.minimumSizeHint().width());
         QTRY_VERIFY(qAbs(window.width() - qMin(expanded, qMax(target, minimum))) <= 1);
     }
