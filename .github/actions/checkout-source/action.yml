@@ -1,0 +1,31 @@
+name: Check out MatterLeast sources
+description: Fetch the selected revision and prepare its self-contained CMake version
+inputs:
+  ref:
+    description: Optional branch, tag or commit to build
+    default: ''
+  fetch-depth:
+    description: Number of commits to fetch (0 for full history)
+    default: '1'
+  persist-credentials:
+    description: Keep checkout credentials for subsequent Git commands
+    default: 'false'
+  version:
+    description: Optional explicit package version
+    default: ''
+outputs:
+  version:
+    description: Version written to .version
+    value: ${{ steps.prepare.outputs.version }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.ref }}
+        fetch-depth: ${{ inputs.fetch-depth }}
+        persist-credentials: ${{ inputs.persist-credentials }}
+    - uses: ./.github/actions/prepare-version
+      id: prepare
+      with:
+        version: ${{ inputs.version }}
