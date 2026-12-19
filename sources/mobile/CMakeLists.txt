@@ -80,7 +80,7 @@ math(EXPR _android_version_code "${PROJECT_VERSION_MAJOR} * 1000000 + ${PROJECT_
 if(NOT "${PROJECT_VERSION_PATCH}" STREQUAL "")
     math(EXPR _android_version_code "${_android_version_code} + ${PROJECT_VERSION_PATCH}")
 endif()
-# 0.0.0 is the non-published CI build.
+# Keep a positive versionCode for explicit 0.0.0 test builds.
 if(_android_version_code EQUAL 0)
     set(_android_version_code 1)
 endif()

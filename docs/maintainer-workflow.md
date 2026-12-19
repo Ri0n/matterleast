@@ -248,13 +248,17 @@ null-path failure without forcing another full native compilation.
 
 The Android APK workflow (`android-debug.yml`, filename retained) produces a
 signed optimized ARM64 Release APK by default, including ordinary PR/master CI.
-Run it manually with `build_type=Debug` for an unoptimized APK, or use Release
-and an optional `version` override for a versioned test build. The existing
-`firebase_apk` option works with either type. Release and Debug retain the same
+The shared `prepare-version` action writes the explicit version, the existing
+`.version`, or the latest release tag from `git ls-remote` to `.version`, in that
+order of preference. CMake reads this file even in a shallow checkout. This
+lets a test APK replace the current release with the same versionCode and
+signing certificate using `adb install -r` without clearing app data.
+Manual runs accept a `version` override and `build_type=Debug` for an
+unoptimized APK. The `firebase_apk` option works with either type. Release and Debug retain the same
 package ID and persistent project certificate; fork PRs still do not receive
 signing secrets. APK output is labeled by build type and signed only after
 package inspection. Packages calls this same workflow in release mode with the
-normal package version (not the CI placeholder 0.0.0). It publishes a signed
+requested package version. It publishes a signed
 matterleast-VERSION-android-arm64.apk, checks the APK package ID, versionName,
 ABI, signature and alignment, and skips the unrelated optional Firebase smoke
 and host Quick smoke jobs (ordinary Android CI still covers them). Stable

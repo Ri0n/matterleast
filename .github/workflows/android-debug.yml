@@ -12,9 +12,9 @@ on:
         options: [Release, Debug]
         default: Release
       version:
-        description: Optional MatterLeast version (defaults to 0.0.0 for CI builds)
+        description: Optional MatterLeast version (defaults to .version or the latest release tag)
         type: string
-        default: '0.0.0'
+        default: ''
       firebase_apk:
         description: 'Publish a signed APK using the operator Firebase Android client resources'
         type: boolean
@@ -62,7 +62,7 @@ jobs:
         id: version
         uses: ./.github/actions/prepare-version
         with:
-          version: ${{ (!inputs.package_release && (inputs.version || '0.0.0')) || inputs.version }}
+          version: ${{ inputs.version }}
       - name: Locate pinned NDK in runner image
         id: preinstalled-ndk
         run: |
@@ -156,7 +156,6 @@ jobs:
           test -x "$qt_cmake"
           "$qt_cmake" -S . -B build-android -G Ninja \
             -DCMAKE_BUILD_TYPE="$ANDROID_BUILD_TYPE" \
-            -DMATTERLEAST_VERSION="${{ steps.version.outputs.version }}" \
             -DQT_ANDROID_DEPLOYMENT_TYPE="$ANDROID_BUILD_TYPE" -DQT_ANDROID_SIGN_APK=OFF \
             -DANDROID_PLATFORM=android-28 \
             -DMATTERLEAST_ANDROID_OPENSSL_DIR="$PWD/android-openssl" \
@@ -214,17 +213,18 @@ jobs:
           fi
           output="dist/$name"
           bash .github/scripts/sign-android-apk.sh "$ANDROID_APK_FILE" "$output"
-          if [[ "$PACKAGE_RELEASE" == true ]]; then
-            aapt=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -type f -name aapt -print | sort -V | tail -1)
-            "$aapt" dump badging "$output" > "$RUNNER_TEMP/apk-badging.txt"
-            grep -F "package: name='io.github.ri0n.matterleast'" "$RUNNER_TEMP/apk-badging.txt"
-            grep -F "versionName='$PACKAGE_VERSION'" "$RUNNER_TEMP/apk-badging.txt"
-            IFS=. read -r major minor patch <<< "$PACKAGE_VERSION"
-            expected_code=$((10#$major * 1000000 + 10#$minor * 1000 + 10#${patch:-0}))
-            grep -F "versionCode='$expected_code'" "$RUNNER_TEMP/apk-badging.txt"
-            test "$(tr -d '[:space:]' < build-android/matterleast-version.txt)" = "$PACKAGE_VERSION"
-            grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/apk-badging.txt"
+          aapt=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -type f -name aapt -print | sort -V | tail -1)
+          "$aapt" dump badging "$output" > "$RUNNER_TEMP/apk-badging.txt"
+          grep -F "package: name='io.github.ri0n.matterleast'" "$RUNNER_TEMP/apk-badging.txt"
+          grep -F "versionName='$PACKAGE_VERSION'" "$RUNNER_TEMP/apk-badging.txt"
+          IFS=. read -r major minor patch <<< "$PACKAGE_VERSION"
+          expected_code=$((10#$major * 1000000 + 10#$minor * 1000 + 10#${patch:-0}))
+          if [[ "$expected_code" -eq 0 && "$PACKAGE_RELEASE" != true ]]; then
+            expected_code=1
           fi
+          grep -F "versionCode='$expected_code'" "$RUNNER_TEMP/apk-badging.txt"
+          test "$(tr -d '[:space:]' < build-android/matterleast-version.txt)" = "$PACKAGE_VERSION"
+          grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/apk-badging.txt"
           echo "path=$output" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && !(github.event_name == 'workflow_dispatch' && inputs.firebase_apk)
