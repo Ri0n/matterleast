@@ -22,6 +22,7 @@
 #include <QSystemTrayIcon>
 #include <QSplitter>
 #include <QScreen>
+#include <QWindow>
 #include <QStyle>
 #include <QTabWidget>
 #include <QScrollBar>
@@ -1495,8 +1496,22 @@ private slots:
         QPointer<ChatArea> thread = new ChatArea(&account, previous->getChannel(), rootId(401), nullptr);
         controller.presentThread(thread);
         QTRY_VERIFY(splitter->sizes().value(1) > 0);
+        const bool wayland = QApplication::platformName().startsWith(QStringLiteral("wayland"));
+        if (wayland) {
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            QTRY_COMPARE(QGuiApplication::focusWindow(), window.windowHandle());
+            QTest::qWait(200);
+        }
+        connect(window.windowHandle(), &QWindow::widthChanged, &window, [&window](int width) {
+            qInfo() << "THREAD_GEOMETRY width" << width << "focus" << (QGuiApplication::focusWindow() == window.windowHandle());
+        });
         UserProfileDialog profile(account, *storage.getUserById("peer"), previous);
         profile.show();
+        if (wayland) {
+            QVERIFY(QTest::qWaitForWindowExposed(&profile));
+            QTRY_COMPARE(QGuiApplication::focusWindow(), profile.windowHandle());
+            QTest::qWait(200);
+        }
         auto* message = profile.findChild<QPushButton*>("messageButton");
         QTRY_VERIFY(message && message->isEnabled());
         const int expanded = window.width();
@@ -1514,6 +1529,7 @@ private slots:
         });
         QSignalSpy selections(tree, &ChannelTree::storedChannelOpenFinished);
         QSignalSpy postRequests(&account.navigation(), &AppNavigationService::channelRequested);
+        qInfo() << "THREAD_GEOMETRY expanded" << expanded << "target" << target;
         QTest::mouseClick(message, Qt::LeftButton);
         QTRY_COMPARE(selections.size(), 1);
         QCOMPARE(selections.first().at(0).toString(), account.id());
@@ -1525,6 +1541,11 @@ private slots:
         QVERIFY(!profile.isVisible());
         QTRY_VERIFY(thread.isNull());
         QCOMPARE(dmActivations, 1);
+        if (wayland) {
+            QTRY_COMPARE(QGuiApplication::focusWindow(), window.windowHandle());
+            QTest::qWait(350);
+        }
+        qInfo() << "THREAD_GEOMETRY settled" << window.width();
         const int minimum = qMax(window.minimumWidth(), window.minimumSizeHint().width());
         QTRY_VERIFY(qAbs(window.width() - qMin(expanded, qMax(target, minimum))) <= 1);
     }
