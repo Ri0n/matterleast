@@ -2,7 +2,7 @@
 
 # MatterLeast
 
-MatterLeast is a native Mattermost client for desktop and Android, built with Qt.
+MatterLeast is a native Qt client for Mattermost on desktop and Android. Support for iPhone and iPad is experimental.
 
 This repository is a maintained fork of [turok-m-a/mattermost-qt](https://github.com/turok-m-a/mattermost-qt), originally created by nuclear868. The application, executable and package are named `matterleast`. The Debian package explicitly conflicts with the old `mattermost-qt` package.
 
@@ -25,6 +25,7 @@ This repository is a maintained fork of [turok-m-a/mattermost-qt](https://github
 ## Download and install
 
 - **[Stable releases](https://github.com/Ri0n/matterleast/releases/latest)** — Windows x64 installer and portable ZIP, macOS DMG (Apple Silicon and Intel), Linux AppImage (x86-64), native Ubuntu/Debian DEBs and Fedora RPMs, and Android ARM64 APKs.
+- **iPhone and iPad (experimental, iOS/iPadOS 18+)** — [Install the unsigned IPA from Linux and renew the signature](docs/ios/install-from-linux.md) with a free Apple Account. The signing profile lasts seven days.
 - **[Nightly builds](https://github.com/Ri0n/matterleast/releases/tag/updates-nightly)** — rolling development builds for testing the latest changes.
 - **Ubuntu PPA:** [ppa:rion4ik/matterleast](https://launchpad.net/~rion4ik/+archive/ubuntu/matterleast), for Ubuntu 22.04, 24.04, 26.04 and 26.10 (amd64 and arm64; see the archive for published versions).
 
@@ -52,7 +53,7 @@ application with a new DMG's bundle; Windows self-update is not included.
 
 ## Why MatterLeast?
 
-MatterLeast is an alternative to the Electron-based Mattermost desktop client, with a native Qt Widgets interface on desktop and a touch-oriented Qt Quick interface on Android. Both frontends share the same application core. The project focuses on low resource usage, responsive navigation, conventional desktop behavior and a familiar mobile chat experience.
+MatterLeast is an alternative to the Electron-based Mattermost desktop client, with a native Qt Widgets interface on desktop and a touch-oriented Qt Quick interface on Android and iOS. Both frontends share the same application core. The project focuses on low resource usage, responsive navigation, conventional desktop behavior and a familiar mobile chat experience.
 
 ## Highlights
 
