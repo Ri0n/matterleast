@@ -29,6 +29,8 @@ static void startSimulatorCheck()
             if (!db.open() || !QSslSocket::supportsSsl())
                 qFatal("iOS SQL or TLS plugin unavailable");
             secret->setProperty("text", QStringLiteral("synthetic"));
+            if (secret->property("text").toString() != QStringLiteral("synthetic"))
+                qFatal("Failed to populate the password field");
             mode->setProperty("checked", true);
             if (!secret->property("personalAccessToken").toBool()
                 || !secret->property("text").toString().isEmpty())
@@ -44,4 +46,10 @@ static void startSimulatorCheck()
     timer->start(200);
 }
 
-Q_COREAPP_STARTUP_FUNCTION(startSimulatorCheck)
+static void queueSimulatorCheck()
+{
+    // During QGuiApplication construction the iOS dispatcher cannot register timers yet.
+    QMetaObject::invokeMethod(QCoreApplication::instance(), &startSimulatorCheck, Qt::QueuedConnection);
+}
+
+Q_COREAPP_STARTUP_FUNCTION(queueSimulatorCheck)
