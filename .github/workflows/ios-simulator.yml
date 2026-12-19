@@ -1,57 +1,43 @@
 name: iOS integration
 on:
+  push:
+    branches: [feat/ios-linux]
+    paths: ['.github/workflows/ios-simulator.yml', 'scripts/ios/**', 'tests/IosIntegration.cpp']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  simulator:
-    runs-on: macos-15-intel
-    timeout-minutes: 60
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
-      QT_IOS: ${{ github.workspace }}/.sim/qt
-      IOS_SSL: ${{ github.workspace }}/.sim/ssl
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:
+          repository: mattermost/mattermost
+          ref: v12.1.1
           persist-credentials: false
-      - uses: ./.github/actions/prepare-version
-      - uses: actions/cache/restore@v4
-        id: deps
-        with:
-          path: |
-            .sim/qt
-            .sim/ssl
-          key: ios-sim-x64-${{ hashFiles('scripts/ios/qt-simulator.sha256', 'scripts/ios/openssl.sh') }}
-      - name: Fetch simulator libraries
-        if: steps.deps.outputs.cache-hit != 'true'
+          sparse-checkout: server
+      - name: Prepare Darwin PostgreSQL
         run: |
-          set -euo pipefail
-          base=https://download.qt.io/online/qtsdkrepository/mac_x64/ios/qt6_6121/qt6_6121_simulator_x86_64
-          mkdir -p "$QT_IOS"
-          while read -r digest path; do
-            curl -fsSL --max-time 600 --retry 3 "$base/$path" -o module.7z
-            echo "$digest  module.7z" | shasum -a 256 -c -
-            7z x -y "-o$QT_IOS" module.7z >/dev/null
-          done < scripts/ios/qt-simulator.sha256
-          export IOS_SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
-          bash scripts/ios/openssl.sh simulator > "$RUNNER_TEMP/ssl.log" || { tail -20 "$RUNNER_TEMP/ssl.log"; exit 1; }
-      - uses: actions/cache/save@v4
-        if: steps.deps.outputs.cache-hit != 'true'
+          mkdir -p bundle
+          jar=embedded-postgres-binaries-darwin-amd64
+          curl -fsSL --retry 3 "https://repo.maven.apache.org/maven2/io/zonky/test/postgres/$jar/16.4.0/$jar-16.4.0.jar" -o pg.jar
+          unzip -p pg.jar '*.txz' > bundle/postgres.txz
+          sha256sum bundle/postgres.txz
+          tar tJf bundle/postgres.txz | grep -E 'bin/(postgres|pg_ctl|initdb)$'
+      - uses: actions/setup-go@v6
         with:
-          path: |
-            .sim/qt
-            .sim/ssl
-          key: ios-sim-x64-${{ hashFiles('scripts/ios/qt-simulator.sha256', 'scripts/ios/openssl.sh') }}
-      - uses: jurplel/install-qt-action@v4
-        with:
-          version: '6.12.1'
-          install-deps: false
-          modules: qtwebsockets qtmultimedia qtshadertools
-          cache: true
-      - run: bash scripts/ios/simulator.sh
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Cross-compile Mattermost Team Edition for the Intel runner
+        working-directory: server
+        run: |
+          git rev-parse HEAD
+          go work init . ./public
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ../bundle/mattermost ./cmd/mattermost
+          cp -r i18n templates ../bundle/
       - uses: actions/upload-artifact@v4
-        if: always() && hashFiles('simulator.png') != ''
         with:
-          name: ios-simulator
-          path: simulator.png
+          name: simulator-server
+          path: bundle/
+          retention-days: 1
