@@ -38,7 +38,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
         id: version
         with:
           persist-credentials: false
@@ -84,26 +84,27 @@ jobs:
           printf 'QCA source: https://github.com/psi-im/qca/tree/%s\n' "$commit" \
             > "$root/share/licenses/qca3/QCA-Source.txt"
           echo "qt_version=$qt" >> "$GITHUB_OUTPUT"
-      - name: Build Qt and osxcross toolchain image
-        run: |
-          docker build --progress=plain \
-            --build-arg QT_VERSION="${{ steps.sdk.outputs.qt_version }}" \
-            -t matterleast-osxcross:local .github/osxcross
+      - name: Set up Qt and osxcross
+        id: cross
+        uses: Ri0n/ci-toolkit/actions/setup-osxcross@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+        with:
+          qt-version: ${{ steps.sdk.outputs.qt_version }}
+          qt-modules: qtwebsockets qtmultimedia
       - name: Restore cross-compilation cache
         uses: actions/cache/restore@v5
         id: ccache
         with:
           path: .ccache-osxcross
-          key: osxcross-arm64-qt${{ steps.sdk.outputs.qt_version }}-${{ hashFiles('.github/osxcross/Dockerfile', '.github/osxcross/toolchain.cmake') }}-${{ github.sha }}
+          key: osxcross-arm64-qt${{ steps.sdk.outputs.qt_version }}-${{ hashFiles('.github/workflows/macos-cross.yml', '.github/osxcross/build.sh') }}-${{ github.sha }}
           restore-keys: |
-            osxcross-arm64-qt${{ steps.sdk.outputs.qt_version }}-${{ hashFiles('.github/osxcross/Dockerfile', '.github/osxcross/toolchain.cmake') }}-
+            osxcross-arm64-qt${{ steps.sdk.outputs.qt_version }}-${{ hashFiles('.github/workflows/macos-cross.yml', '.github/osxcross/build.sh') }}-
       - name: Cross-compile MatterLeast
         id: build
         run: |
           mkdir -p .ccache-osxcross
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -e CCACHE_DIR=/src/.ccache-osxcross -e CCACHE_MAXSIZE=2G \
-            -v "$PWD:/src" -w /src matterleast-osxcross:local \
+            -v "$PWD:/src" -w /src "${{ steps.cross.outputs.image }}" \
             bash .github/osxcross/build.sh
       - uses: actions/cache/save@v5
         if: ${{ always() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.ccache.outputs.cache-hit != 'true' }}
@@ -113,7 +114,7 @@ jobs:
       - name: Deploy, ad-hoc sign, audit and write disk image
         run: |
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
-            -v "$PWD:/src" -w /src matterleast-osxcross:local \
+            -v "$PWD:/src" -w /src "${{ steps.cross.outputs.image }}" \
             bash .github/osxcross/package.sh
       - uses: actions/upload-artifact@v7
         with:

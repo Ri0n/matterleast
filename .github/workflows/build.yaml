@@ -47,7 +47,7 @@ jobs:
             runtime-packages: qt6-websockets-dev libqt6sql6-sqlite qtkeychain-qt6-dev
             prefer-qt6: "ON"
     steps:
-      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
       - name: Install Qt base and build tools
         run: |
           sudo apt-get update
@@ -143,8 +143,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Verify shallow checkout and branch versions
-        run: bash tests/ci-version.sh
       - name: Verify stable/nightly JSON generation
         run: |
           python3 -m unittest discover -s tests -p test_windows_update_manifest.py -v
@@ -171,7 +169,7 @@ jobs:
             git ca-certificates cmake ninja-build ccache build-essential dpkg-dev fakeroot file \
             qt6-base-dev qt6-tools-dev qt6-svg-dev qt6-multimedia-dev qt6-websockets-dev qtkeychain-qt6-dev libqt6sql6-sqlite libqt6svg6 qt6-svg-plugins libxss-dev libwayland-dev libssl-dev libhunspell-dev pkg-config
 
-      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
 
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1.2.24
@@ -251,7 +249,7 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
 
       - name: Install system Qt
         run: |
@@ -315,7 +313,7 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
 
       - name: Install system Qt
         run: |
@@ -366,7 +364,7 @@ jobs:
     runs-on: windows-2025
 
     steps:
-      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -781,7 +779,7 @@ jobs:
       matrix:
         qca: [system-qca2, bundled-qca3]
     steps:
-      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
       - name: Install build dependencies
         run: |
           sudo apt-get update

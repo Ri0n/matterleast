@@ -4,14 +4,15 @@ arch=arm64
 version=$(cat .version)
 test "$(cat build-osxcross/matterleast-version.txt)" = "$version"
 target=$(python3 -c 'import json; print(json.load(open("dependencies.lock.json"))["macos_openssl"]["deployment_target"])')
-tool_prefix=$(cat build-osxcross/tool-prefix.txt)
+install_name_tool=$(sed -n 's/^CMAKE_INSTALL_NAME_TOOL:FILEPATH=//p' build-osxcross/CMakeCache.txt)
+test -x "$install_name_tool"
 test ! -e macos-stage
 cmake --install build-osxcross --prefix "$PWD/macos-stage" --component Runtime
 app="$PWD/macos-stage/MatterLeast.app"
-python3 scripts/deploy-macos-cross.py "$app" /opt/qt-target/current "$arch" "$target" "$tool_prefix-install_name_tool" "$version"
+python3 scripts/deploy-macos-cross.py "$app" /opt/qt-target/current "$arch" "$target" "$install_name_tool" "$version"
 # rcodesign signs the nested frameworks and plugin binaries before the app.
 rcodesign sign "$app"
-python3 scripts/deploy-macos-cross.py "$app" /opt/qt-target/current "$arch" "$target" "$tool_prefix-install_name_tool" "$version" --verify-only
+python3 scripts/deploy-macos-cross.py "$app" /opt/qt-target/current "$arch" "$target" "$install_name_tool" "$version" --verify-only
 mkdir -p package
 dmg="$PWD/package/matterleast-$version-macos-$arch.dmg"
 # Zapp writes a read-only HFS+/UDZO image and adds /Applications as a symlink.

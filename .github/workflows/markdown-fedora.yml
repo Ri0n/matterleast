@@ -31,7 +31,7 @@ jobs:
             qt6-qtwebsockets-devel qca-qt6-devel qca-qt6-ossl \
             qtkeychain-qt6-devel hunspell-devel
           dnf clean all
-      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
       - uses: hendrikmuhs/ccache-action@v1.2.24
         with:
           key: fedora44-markdown

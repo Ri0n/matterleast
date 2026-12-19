@@ -131,6 +131,9 @@ the existing request-count limits remain unchanged.
 Both macOS DMGs target macOS 14.4 with pinned Qt 6.12.1. In commit CI
 and Packages (including nightly and stable release), the ARM64 DMG is built
 in a Linux osxcross container, followed by one native Intel macOS 15 job.
+The toolkit builds the image and generates the CMake toolchain. MatterLeast
+selects the locked Qt version, QCA SDK and deployment target and handles
+bundle layout, signing and DMG verification in `.github/osxcross/`.
 That job mounts and audits the finished ARM64 image with Apple tools, then
 builds the x86_64 app, runs all native unit/integration tests and packages its
 own DMG. Both artifacts retain their standard names; there is no universal
@@ -248,12 +251,11 @@ null-path failure without forcing another full native compilation.
 
 ### Shared build checkout
 
-Use `Ri0n/matterleast/.github/actions/checkout-source@<commit SHA>` in jobs
-that configure the MatterLeast source tree. GitHub must load this action
-before the workspace exists. Pin the wrapper to a reviewed commit and update
-the pins together when changing the wrapper. It checks out the event revision
-(or an explicit `ref`) once, then runs the checked-out `prepare-version`
-action. Set `version` for release builds and read the step's `version` output
+Use `Ri0n/ci-toolkit/actions/checkout-source@<commit SHA>` for MatterLeast
+builds. Pin it and `setup-osxcross` to the same reviewed toolkit commit.
+The checkout action fetches the event revision (or an explicit `ref`) and
+writes `.version` using the toolkit's resolver. Set `version` for release
+builds and read the step's `version` output
 for artifact names. Let CMake read `.version` without passing a second override.
 The default depth is one and checkout credentials are discarded by default.
 Use plain checkout for external repositories, tooling-only jobs and comparisons
@@ -262,8 +264,9 @@ of historical worktrees that must retain their own versions.
 Release tags use `vMAJOR.MINOR`. Increment major for a significant release
 and minor for maintenance releases. Explicit versions take precedence over
 existing `.version` files. Otherwise CI counts first-parent commits on master
-since the most recent reachable two-component release tag, up to the merge
-base with the actual branch head. Five commits after `v3.2` yield `3.2.5`.
+since the most recent two-component release tag on that line, up to the
+newest first-parent commit reachable from the actual branch head.
+Five commits after `v3.2` yield `3.2.5`.
 Branch-only commits do not advance the count. Rebasing or merging master
 can change the base. At the tag the version is simply `3.2`. The source
 checkout stays shallow. A temporary Git repository fetches commit and tag
