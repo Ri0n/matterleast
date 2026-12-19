@@ -26,7 +26,7 @@ jobs:
       - name: Install release-equivalent Qt and build dependencies
         run: |
           dnf -y update
-          dnf -y install cmake gcc-c++ git ninja-build ccache rpm-build cpio \
+          dnf -y install cmake gcc-c++ git openssl ninja-build ccache rpm-build cpio \
             qt6-qtbase-devel qt6-qttools-devel qt6-qtsvg-devel qt6-qtsvg libXScrnSaver-devel \
             qt6-qtwebsockets-devel qca-qt6-devel qca-qt6-ossl \
             qtkeychain-qt6-devel hunspell-devel
