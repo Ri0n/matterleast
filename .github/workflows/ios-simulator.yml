@@ -1,7 +1,5 @@
 name: iOS integration
 on:
-  push:
-    branches: [feat/ios-linux]
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,27 +22,18 @@ jobs:
           path: |
             .sim/qt
             .sim/ssl
-          key: ios-sim-6.12.1-x64-v1
+          key: ios-sim-x64-${{ hashFiles('scripts/ios/qt-simulator.sha256', 'scripts/ios/openssl.sh') }}
       - name: Fetch simulator libraries
         if: steps.deps.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           base=https://download.qt.io/online/qtsdkrepository/mac_x64/ios/qt6_6121/qt6_6121_simulator_x86_64
           mkdir -p "$QT_IOS"
-          for mod in qtbase qtdeclarative qtsvg qtshadertools qtwebsockets qtmultimedia; do
-            dir=qt.qt6.6121.qtforios.simulator_x86_64
-            case "$mod" in
-              qtbase|qtdeclarative|qtsvg) ;;
-              *) dir=qt.qt6.6121.addons.$mod.ios_simulator_x86_64 ;;
-            esac
-            curl -fsSL --max-time 600 --retry 3 "$base/$dir/" > "$RUNNER_TEMP/list"
-            file=$(grep -Eo "href=\"[0-9.-]+${mod}-[^\"/]+[.]7z\"" "$RUNNER_TEMP/list" | cut -d'"' -f2)
-            echo "Fetching $dir/$file"
-            curl -fsSL --max-time 600 --retry 3 "$base/$dir/$file" -o module.7z
-            echo "SIMHASH $(shasum -a 256 module.7z | cut -d' ' -f1)  $dir/$file"
+          while read -r digest path; do
+            curl -fsSL --max-time 600 --retry 3 "$base/$path" -o module.7z
+            echo "$digest  module.7z" | shasum -a 256 -c -
             7z x -y "-o$QT_IOS" module.7z >/dev/null
-          done
-          ls "$QT_IOS"
+          done < scripts/ios/qt-simulator.sha256
           export IOS_SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
           bash scripts/ios/openssl.sh simulator > "$RUNNER_TEMP/ssl.log" || { tail -20 "$RUNNER_TEMP/ssl.log"; exit 1; }
       - uses: actions/cache/save@v4
@@ -53,7 +42,7 @@ jobs:
           path: |
             .sim/qt
             .sim/ssl
-          key: ios-sim-6.12.1-x64-v1
+          key: ios-sim-x64-${{ hashFiles('scripts/ios/qt-simulator.sha256', 'scripts/ios/openssl.sh') }}
       - uses: jurplel/install-qt-action@v4
         with:
           version: '6.12.1'
