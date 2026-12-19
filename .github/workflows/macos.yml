@@ -102,10 +102,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
-      - name: Prepare version
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
         id: version
-        uses: ./.github/actions/prepare-version
         with:
           version: ${{ inputs.version }}
       - name: Download cross-built ARM disk image

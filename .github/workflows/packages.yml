@@ -131,12 +131,8 @@ jobs:
           . /etc/os-release
           test "$VERSION_ID" = "26.10"
 
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Prepare version
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
         id: version
-        uses: ./.github/actions/prepare-version
         with:
           version: "${{ inputs.version }}"
 
@@ -167,7 +163,6 @@ jobs:
         run: |
           set -euo pipefail
           cmake -S . -B build \
-            -DMATTERLEAST_VERSION="${{ steps.version.outputs.version }}" \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_INSTALL_PREFIX=/usr \
             -DQT_6="$PACKAGE_QT6" \
@@ -307,20 +302,16 @@ jobs:
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
             gstreamer1.0-nice libx11-dev libxrandr-dev
 
-      - name: Checkout
-        uses: actions/checkout@v7
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
+        id: version
+        with:
+          version: "${{ inputs.version }}"
 
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
           key: debian13-qt6.8.2
           max-size: 2G
-
-      - name: Prepare version
-        id: version
-        uses: ./.github/actions/prepare-version
-        with:
-          version: "${{ inputs.version }}"
 
       - name: Configure
         shell: bash
@@ -332,7 +323,6 @@ jobs:
             exit 1
           }
           cmake -S . -B build -G Ninja \
-            -DMATTERLEAST_VERSION="${{ steps.version.outputs.version }}" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_INSTALL_PREFIX=/usr \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo -DQT_6=ON -DBUILD_TESTING=ON -DBUILD_MULTIMEDIA=ON \
@@ -415,12 +405,8 @@ jobs:
     timeout-minutes: 90
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Prepare version
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
         id: version
-        uses: ./.github/actions/prepare-version
         with:
           version: "${{ inputs.version }}"
 
@@ -486,7 +472,6 @@ jobs:
         run: |
           set -euo pipefail
           cmake -S . -B build -G Ninja \
-            -DMATTERLEAST_VERSION="${{ steps.version.outputs.version }}" \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=/usr \
             -DQT_6=ON \
@@ -685,12 +670,8 @@ jobs:
             hunspell-devel
           dnf clean all
 
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Prepare version
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
         id: version
-        uses: ./.github/actions/prepare-version
         with:
           version: "${{ inputs.version }}"
 
@@ -702,7 +683,6 @@ jobs:
         run: |
           set -euo pipefail
           cmake -S . -B build \
-            -DMATTERLEAST_VERSION="${{ steps.version.outputs.version }}" \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=/usr \
             -DQT_6=ON \
@@ -801,12 +781,8 @@ jobs:
         shell: pwsh
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Prepare version
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
         id: version
-        uses: ./.github/actions/prepare-version
         with:
           version: "${{ inputs.version }}"
 
@@ -877,7 +853,6 @@ jobs:
           MATTERLEAST_BUILD_UPDATE_CHANNEL: ${{ inputs.update_channel || 'stable' }}
         run: |
           cmake -S . -B build -G Ninja `
-            -DMATTERLEAST_VERSION="${{ steps.version.outputs.version }}" `
             -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_C_COMPILER_LAUNCHER=ccache `
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache `

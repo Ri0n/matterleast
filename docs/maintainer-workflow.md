@@ -246,6 +246,21 @@ This isolates the suspected cause of a repeated AGP mergeReleaseNativeLibs
 null-path failure without forcing another full native compilation.
 
 
+### Shared build checkout
+
+Use `Ri0n/matterleast/.github/actions/checkout-source@<commit SHA>` in jobs
+that configure the MatterLeast source tree. GitHub must load this action
+before the workspace exists. Pin the wrapper to a reviewed commit and update
+the pins together when changing the wrapper. It checks out the event revision
+(or an explicit `ref`) once, then runs the checked-out `prepare-version`
+action. Set `version` for release builds and read the step's `version` output
+for artifact names. Let CMake read `.version` without passing a second override.
+The default depth is one and checkout credentials are discarded by default.
+Use plain checkout for external repositories, tooling-only jobs and comparisons
+of historical worktrees that must retain their own versions.
+
+### Android APK
+
 The Android APK workflow (`android-debug.yml`, filename retained) produces a
 signed optimized ARM64 Release APK by default, including ordinary PR/master CI.
 The shared `prepare-version` action writes the explicit version, the existing

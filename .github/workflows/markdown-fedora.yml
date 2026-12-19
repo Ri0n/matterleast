@@ -31,7 +31,7 @@ jobs:
             qt6-qtwebsockets-devel qca-qt6-devel qca-qt6-ossl \
             qtkeychain-qt6-devel hunspell-devel
           dnf clean all
-      - uses: actions/checkout@v7
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
       - uses: hendrikmuhs/ccache-action@v1.2.24
         with:
           key: fedora44-markdown
@@ -40,7 +40,7 @@ jobs:
         run: |
           qmake6 -query QT_VERSION
           cmake -S . -B build -G Ninja \
-            -DMATTERLEAST_VERSION=0.0.0 -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DQT_6=ON \
             -DMATTERLEAST_USE_KEYCHAIN=ON -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON \
             -DBUILD_TESTING=ON -DWARNINGS_AS_ERRORS=ON

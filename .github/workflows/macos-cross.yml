@@ -38,12 +38,10 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/prepare-version
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
         id: version
         with:
+          persist-credentials: false
           version: ${{ inputs.version }}
       - name: Download locked ARM QCA / OpenSSL SDK
         id: sdk

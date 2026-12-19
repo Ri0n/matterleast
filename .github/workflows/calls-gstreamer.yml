@@ -36,10 +36,7 @@ jobs:
     name: Native Qt6 + system GStreamer 1.24 and split DEBs
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/prepare-version
-        with:
-          version: ""
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
       - name: Restore Ubuntu 24.04 GStreamer/Qt apt cache
         id: ubuntu-apt-cache
         uses: actions/cache/restore@v4

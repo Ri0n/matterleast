@@ -54,14 +54,11 @@ jobs:
       CCACHE_COMPILERCHECK: content
       CCACHE_BASEDIR: ${{ github.workspace }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
+        id: version
         with:
           fetch-depth: 2
           ref: ${{ inputs.source_ref || '' }}
-      - name: Prepare version
-        id: version
-        uses: ./.github/actions/prepare-version
-        with:
           version: ${{ inputs.version }}
       - name: Locate pinned NDK in runner image
         id: preinstalled-ndk
@@ -334,7 +331,7 @@ jobs:
       CCACHE_COMPILERCHECK: content
       CCACHE_BASEDIR: ${{ github.workspace }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
       - uses: jurplel/install-qt-action@v4
         with:
           version: '6.12.0'
@@ -351,7 +348,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends extra-cmake-modules ninja-build libssl-dev ccache
           ccache --zero-stats
           cmake -S . -B build-quick -G Ninja \
-            -DMATTERLEAST_VERSION=0.0.0 -DMATTERLEAST_BUILD_QUICK_FRONTEND=ON \
+            -DMATTERLEAST_BUILD_QUICK_FRONTEND=ON \
             -DBUILD_MULTIMEDIA=ON -DMATTERLEAST_ENABLE_AI=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DMATTERLEAST_BUNDLED_QCA=ON -DMATTERLEAST_USE_KEYCHAIN=OFF -DBUILD_TESTING=OFF -DMATTERLEAST_QUICK_SMOKE_TEST=ON

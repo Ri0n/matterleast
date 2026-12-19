@@ -34,7 +34,20 @@ jobs:
       source_sha: ${{ steps.source.outputs.source_sha }}
       run_id: ${{ steps.source.outputs.run_id }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Resolve latest stable version for CMake
+        id: stable
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq '.tagName')"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || exit 1
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
+        id: version
+        with:
+          version: ${{ steps.stable.outputs.tag }}
       - name: Validate package source
         id: source
         shell: bash
@@ -48,21 +61,6 @@ jobs:
           else
             echo "source_sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           fi
-      - name: Resolve latest stable version for CMake
-        id: stable
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq '.tagName')"
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || exit 1
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-      - name: Prepare version
-        id: version
-        uses: ./.github/actions/prepare-version
-        with:
-          version: ${{ steps.stable.outputs.tag }}
       - name: Create unique build identity, not a GitHub Release
         if: ${{ !inputs.run_id }}
         id: identity

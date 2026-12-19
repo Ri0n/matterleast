@@ -47,10 +47,12 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-      - name: Checkout release source
-        uses: actions/checkout@v7
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
+        id: version
         with:
           fetch-depth: 0
+          version: ${{ steps.tag.outputs.tag }}
+          persist-credentials: true
 
       - name: Validate immutable branch release request
         if: github.event_name == 'create'
@@ -70,12 +72,6 @@ jobs:
             echo "::error::Release $TAG already exists; refusing overwrite"
             exit 1
           fi
-
-      - name: Prepare version
-        id: version
-        uses: ./.github/actions/prepare-version
-        with:
-          version: ${{ steps.tag.outputs.tag }}
 
   packages:
     name: Build release packages
@@ -98,11 +94,7 @@ jobs:
     needs: [version, packages, ios]
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout release source
-        uses: actions/checkout@v7
-
-      - name: Prepare version
-        uses: ./.github/actions/prepare-version
+      - uses: Ri0n/matterleast/.github/actions/checkout-source@deb15ac983361a7126016ab29fecd2f5d6fa2629
         with:
           version: ${{ needs.version.outputs.version }}
 
