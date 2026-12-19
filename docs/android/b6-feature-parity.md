@@ -355,13 +355,19 @@ device. Touch and slow-network verification remain pending.
 
 Use the same follow command model as the thread header. A message action
 resolves the post to its thread root and uses the owning account's session and
-team context. The dedicated bell opens the subscription control for a root post.
-Replies expose that control in their message menu. Request membership when the
-user opens the control, keeping list rendering and delegate reuse independent
-of follow lookups.
+team context. Root posts and replies expose the same subscription row in the
+message menu. Keep subscription controls out of bubble footers. Opening the
+menu requests membership, so rendering and recycling delegates need no
+follow lookups.
+
+The action list opens at the bottom of the safe area, above the keyboard.
+From the bottom up, the frequent actions are quote, copy link, forward,
+save and follow, subject to the existing availability rules. On short screens
+start at the end of the list. Scroll up for secondary actions. Other panels
+open at the top of their own content.
 
 The session service prevents concurrent mutations for the same root. A missing
 subscription and a failed lookup have distinct states. The desktop loopback
 fixture covers both results, updates across two command models, duplicate
-admission and failed unfollow. Host Quick smoke covers the root-post touch
-shortcut. Authenticated interaction on a physical device remains pending.
+admission and failed unfollow. Host Quick smoke checks the compact footer and the order and visibility of
+frequent actions on a short screen. Authenticated interaction on a physical device remains pending.

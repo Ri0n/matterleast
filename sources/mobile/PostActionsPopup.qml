@@ -12,7 +12,7 @@ Popup {
         dismiss: function() {
             if (popup.submitting)
                 return
-            if (popup.mode === "actions" || popup.mode === "react" || popup.mode === "follow") {
+            if (popup.mode === "actions" || popup.mode === "react") {
                 popup.close()
             } else {
                 if (popup.mode === "forward") {
@@ -74,11 +74,21 @@ Popup {
         mode = "forward"
     }
     function prepareFollow() {
-        if ((mode === "actions" || mode === "follow") && details.follow === true)
+        if (mode === "actions" && details.follow === true)
             controller.preparePostThreadFollow(key, details.context)
     }
     onAboutToShow: prepareFollow()
-    onModeChanged: if (opened) prepareFollow()
+    // Let the Column settle before positioning the scroll view. Submenus start at the top.
+    function positionMenu() {
+        if (!opened) return
+        const view = scroll.contentItem
+        view.contentY = view.originY + (mode === "actions" ? Math.max(0, content.height - view.height) : 0)
+    }
+    onOpened: Qt.callLater(positionMenu)
+    onModeChanged: if (opened) {
+        prepareFollow()
+        Qt.callLater(positionMenu)
+    }
     onClosed: {
         controller.closePostThreadFollow()
         forwardSearchTimer.stop()
@@ -93,7 +103,6 @@ Popup {
     function openFor(postId, initialMode) {
         let info = controller.postActionDetails(postId)
         if (info.context === undefined || (initialMode === "react" && info.online !== true)
-            || (initialMode === "follow" && info.follow !== true)
             || (initialMode === "delete" && (info.online !== true || info.own !== true)))
             return
         key = postId
@@ -122,9 +131,12 @@ Popup {
         else
             error = qsTr("Message is no longer available for this action.")
     }
-    anchors.centerIn: parent
+    property real keyboardInset: 0
+    readonly property real usableHeight: Math.max(0, parent.height - keyboardInset)
+    x: Math.round((parent.width - width) / 2)
+    y: mode === "actions" ? usableHeight - height - 12 : Math.round((usableHeight - height) / 2)
     width: Math.min(340, parent.width - 24)
-    height: Math.min(parent.height - 24, content.implicitHeight + 20)
+    height: Math.min(Math.max(0, usableHeight - 24), content.implicitHeight + 20)
     padding: 10
     modal: true
     focus: true
@@ -199,6 +211,8 @@ Popup {
         }
     }
     contentItem: MobileScrollView {
+        id: scroll
+        onHeightChanged: if (popup.opened && popup.mode === "actions") Qt.callLater(popup.positionMenu)
         clip: true
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -294,15 +308,16 @@ Popup {
                 width: parent.width
                 visible: popup.mode === "actions"
                 ActionRow {
+                    objectName: "removePostAction"
+                    visible: popup.details.online === true && popup.details.own === true
+                    text: qsTr("Delete")
+                    icon.source: "qrc:/sidebar-icons/trash.svg"
+                    onClicked: popup.mode = "delete"
+                }
+                ActionRow {
                     text: qsTr("Copy message")
                     icon.source: "qrc:/sidebar-icons/copy.svg"
                     onClicked: popup.invoke("copy")
-                }
-                ActionRow {
-                    visible: popup.details.quote === true
-                    text: qsTr("Quote message")
-                    icon.source: Qt.resolvedUrl("icons/reply.svg")
-                    onClicked: popup.invoke("quote")
                 }
                 ActionRow {
                     objectName: "selectMessageTextAction"
@@ -321,19 +336,6 @@ Popup {
                     icon.source: "image://sidebar-icons/thread/b7ced9"
                     onClicked: popup.invoke("thread")
                 }
-                ThreadFollowRow {}
-                ActionRow {
-                    visible: popup.details.online === true
-                    text: qsTr("Copy message link")
-                    icon.source: "qrc:/sidebar-icons/link.svg"
-                    onClicked: popup.invoke("link")
-                }
-                ActionRow {
-                    visible: popup.details.online === true
-                    text: popup.details.saved ? qsTr("Remove from saved") : qsTr("Save message")
-                    icon.source: "qrc:/sidebar-icons/bookmark.svg"
-                    onClicked: popup.invoke("save")
-                }
                 ActionRow {
                     visible: popup.details.reminder === true
                     text: qsTr("Remind me")
@@ -348,12 +350,6 @@ Popup {
                 }
                 ActionRow {
                     visible: popup.details.online === true
-                    text: qsTr("Forward message")
-                    icon.source: Qt.resolvedUrl("icons/forward.svg")
-                    onClicked: popup.openForward()
-                }
-                ActionRow {
-                    visible: popup.details.online === true
                     text: qsTr("Mark as unread")
                     icon.source: "qrc:/sidebar-icons/unread.svg"
                     onClicked: popup.invoke("unread")
@@ -364,11 +360,40 @@ Popup {
                     icon.source: "qrc:/sidebar-icons/edit.svg"
                     onClicked: popup.invoke("edit")
                 }
+                Rectangle {
+                    visible: popup.details.online === true || popup.details.quote === true
+                    width: parent.width
+                    height: 1
+                    color: MobileTheme.divider
+                }
+                ThreadFollowRow { objectName: "followPostAction" }
                 ActionRow {
-                    visible: popup.details.online === true && popup.details.own === true
-                    text: qsTr("Delete")
-                    icon.source: "qrc:/sidebar-icons/trash.svg"
-                    onClicked: popup.mode = "delete"
+                    objectName: "savePostAction"
+                    visible: popup.details.online === true
+                    text: popup.details.saved ? qsTr("Remove from saved") : qsTr("Save message")
+                    icon.source: "qrc:/sidebar-icons/bookmark.svg"
+                    onClicked: popup.invoke("save")
+                }
+                ActionRow {
+                    objectName: "forwardPostAction"
+                    visible: popup.details.online === true
+                    text: qsTr("Forward message")
+                    icon.source: Qt.resolvedUrl("icons/forward.svg")
+                    onClicked: popup.openForward()
+                }
+                ActionRow {
+                    objectName: "linkPostAction"
+                    visible: popup.details.online === true
+                    text: qsTr("Copy message link")
+                    icon.source: "qrc:/sidebar-icons/link.svg"
+                    onClicked: popup.invoke("link")
+                }
+                ActionRow {
+                    objectName: "quotePostAction"
+                    visible: popup.details.quote === true
+                    text: qsTr("Quote message")
+                    icon.source: Qt.resolvedUrl("icons/reply.svg")
+                    onClicked: popup.invoke("quote")
                 }
             }
             Column {
@@ -484,9 +509,6 @@ Popup {
                         }
                     }
                 }
-            }
-            ThreadFollowRow {
-                visible: popup.mode === "follow" && popup.details.follow === true
             }
             Column {
                 id: reactionPanel

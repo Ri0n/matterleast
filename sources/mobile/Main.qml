@@ -897,7 +897,8 @@ ApplicationWindow {
     }
     PostActionsPopup {
         id: postActions
-        parent: Overlay.overlay
+        parent: window.contentItem
+        keyboardInset: window.detailKeyboardInset
         controller: window.controller
         Connections {
             target: window.controller
@@ -3052,10 +3053,6 @@ ApplicationWindow {
                             onMediaActivated: function(index) { gallery.showMedia(window.controller.attachmentService, media, index) }
                             onAudioActivated: function(file) { gallery.showMedia(window.controller.attachmentService, [file], 0) }
                             threadAvailable: !viewport.threadView && rowData.threadAvailable
-                            threadFollowAvailable: threadAvailable && viewport.activeView
-                                && window.controller.canSend && window.controller.postThreadFollowAvailable
-                                && !window.postSelectionMode
-                            onThreadFollowRequested: postActions.openFor(rowKey, "follow")
                             replyCount: rowData.replyCount || 0
                             onThreadRequested: window.controller.openThread(rowKey)
                             selectionEnabled: !!rowData.reactionAvailable && !rowData.delivery

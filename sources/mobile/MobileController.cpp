@@ -761,12 +761,6 @@ void MobileController::toggleThreadFollowing()
         _threadFollow.toggle();
 }
 
-bool MobileController::postThreadFollowAvailable() const
-{
-    return _account && _channel
-        && !ThreadFollowModel::teamFor(*_account, *_channel, {}, _composerTeamContext).isEmpty();
-}
-
 void MobileController::preparePostThreadFollow(const QString& key, const QString& context)
 {
     const auto* post = canSend() && context == postActionContext() ? actionablePost(key) : nullptr;

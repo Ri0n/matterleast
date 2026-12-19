@@ -99,7 +99,6 @@ class MobileController final : public QObject
     Q_PROPERTY(bool channelMuted READ channelMuted NOTIFY channelChanged)
     Q_PROPERTY(bool canCopyChannelReference READ canCopyChannelReference NOTIFY channelChanged)
     Q_PROPERTY(QObject* postThreadFollow READ postThreadFollow CONSTANT)
-    Q_PROPERTY(bool postThreadFollowAvailable READ postThreadFollowAvailable NOTIFY channelChanged)
     Q_PROPERTY(bool threadFollowing READ threadFollowing NOTIFY threadFollowChanged)
     Q_PROPERTY(bool canToggleThreadFollowing READ canToggleThreadFollowing NOTIFY threadFollowChanged)
     Q_PROPERTY(QString server READ server NOTIFY accountChanged)
@@ -220,7 +219,6 @@ public:
     Q_INVOKABLE void convertCurrentGroup(const QString& context, const QString& request,
         const QString& team, const QString& name, const QString& display);
     QObject* postThreadFollow() { return &_postThreadFollow; }
-    bool postThreadFollowAvailable() const;
     Q_INVOKABLE void preparePostThreadFollow(const QString& key, const QString& context);
     Q_INVOKABLE bool togglePostThreadFollow(const QString& key, const QString& context);
     Q_INVOKABLE void closePostThreadFollow();

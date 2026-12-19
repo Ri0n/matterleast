@@ -1700,17 +1700,40 @@ ListModel {
                 app.exit(1);
                 return;
             }
-            auto* follow = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageThreadFollowButton"));
-            QSignalSpy followRequested(smokeBubble.get(), SIGNAL(threadFollowRequested()));
-            if (!follow || follow->isVisible()
-                || !smokeBubble->setProperty("threadFollowAvailable", true)
-                || !follow->isVisible() || follow->width() < 44
-                || !QMetaObject::invokeMethod(follow, "clicked") || followRequested.size() != 1) {
-                qWarning("Thread subscription smoke: root-message shortcut admission failed");
+            // Open the longest menu on a short screen. All frequent actions must
+            // be reachable without an initial scroll, with Quote nearest the thumb.
+            auto* menu = window->findChild<QObject*>(QStringLiteral("postActionsPopup"));
+            const QVariantMap menuDetails{{"context", "test"}, {"message", "Text"}, {"online", true},
+                {"own", true}, {"edit", true}, {"thread", true}, {"reminder", true},
+                {"quote", true}, {"follow", true}};
+            if (smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageThreadFollowButton"))
+                || !menu || !menu->setProperty("details", menuDetails)
+                || !QMetaObject::invokeMethod(menu, "open") || !waitFor([&] {
+                    if (!menu->property("opened").toBool())
+                        return false;
+                    auto* view = menu->property("contentItem").value<QQuickItem*>();
+                    if (!view)
+                        return false;
+                    qreal bottom = view->height();
+                    for (const auto* name : {"quotePostAction", "linkPostAction", "forwardPostAction",
+                                             "savePostAction", "followPostAction"}) {
+                        auto* row = view->findChild<QQuickItem*>(QString::fromLatin1(name));
+                        if (!row || !row->isVisible() || row->height() < 48)
+                            return false;
+                        const auto top = row->mapToItem(view, QPointF()).y();
+                        if (top < 0 || qAbs(top + row->height() - bottom) > 1)
+                            return false;
+                        bottom = top;
+                    }
+                    auto* remove = view->findChild<QQuickItem*>(QStringLiteral("removePostAction"));
+                    return remove && remove->mapToItem(view, QPointF()).y() < bottom;
+                })) {
+                qWarning("Message menu smoke: expected frequent actions at the bottom");
                 app.exit(1);
                 return;
             }
-            smokeBubble->setProperty("threadFollowAvailable", false);
+            QMetaObject::invokeMethod(menu, "close");
+            menu->setProperty("details", QVariantMap{});
             auto* editMarker = smokeBubble->findChild<QQuickItem*>(QStringLiteral("messageEditedIndicator"));
             if (!editMarker || editMarker->isVisible()) {
                 app.exit(1);

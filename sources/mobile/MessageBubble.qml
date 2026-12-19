@@ -80,8 +80,6 @@ Item {
     signal reactionDetailsRequested(string name)
     signal addReactionRequested()
     signal mediaActivated(int index)
-    property bool threadFollowAvailable: false
-    signal threadFollowRequested()
     property bool threadAvailable: false
     property int replyCount: 0
     signal threadRequested()
@@ -105,7 +103,6 @@ Item {
         function onAudioActivated(file) { root.consumeActionTap() }
         function onReactionActivated(name) { root.consumeActionTap() }
         function onAddReactionRequested() { root.consumeActionTap() }
-        function onThreadFollowRequested() { root.consumeActionTap() }
         function onThreadRequested() { root.consumeActionTap() }
         function onCallActionRequested(action) { root.consumeActionTap() }
         function onKtalkMeetingRequested(link) { root.consumeActionTap() }
@@ -864,7 +861,7 @@ Item {
                 readonly property real chipRadius: 9
                 readonly property real gap: 4
                 readonly property bool hasActions: root.threadAvailable || root.reactions.length > 0
-                    || root.reactionInteractive || root.threadFollowAvailable || root.scheduledDeleteAvailable
+                    || root.reactionInteractive || root.scheduledDeleteAvailable
                 property int reactionMetricsRevision: 0
                 readonly property real reactionWidth: {
                     // Delegate implicit widths are unconstrained by the flow.
@@ -880,11 +877,10 @@ Item {
                 readonly property real actionWidth: (root.threadAvailable ? threadButton.width
                     + (root.reactions.length ? gap : 0) : 0)
                     + (root.reactionInteractive ? addReactionButton.width : 0)
-                    + (root.threadFollowAvailable ? followButton.width : 0)
                     + reactionWidth
                     + (root.scheduledDeleteAvailable ? scheduledDeleteButton.width : 0)
                     + Math.max(0, root.reactions.length + (root.threadAvailable ? 1 : 0)
-                        + (root.reactionInteractive ? 1 : 0) + (root.threadFollowAvailable ? 1 : 0)
+                        + (root.reactionInteractive ? 1 : 0)
                         + (root.scheduledDeleteAvailable ? 1 : 0) - 1) * gap
                 visible: hasActions || footer.visible
                 width: parent.width
@@ -930,25 +926,6 @@ Item {
                             }
                             onClicked: root.threadRequested()
                         }
-                    }
-                    ToolButton {
-                        id: followButton
-                        objectName: "messageThreadFollowButton"
-                        visible: root.threadFollowAvailable
-                        width: 44
-                        height: 44
-                        padding: 4
-                        focusPolicy: Qt.NoFocus
-                        icon.source: "qrc:/sidebar-icons/bell.svg"
-                        icon.width: 18
-                        icon.height: 18
-                        icon.color: MobileTheme.secondaryText
-                        Accessible.name: qsTr("Thread subscription")
-                        background: Rectangle {
-                            radius: footerRow.chipRadius
-                            color: followButton.down ? MobileTheme.surface : "transparent"
-                        }
-                        onClicked: root.threadFollowRequested()
                     }
                     Repeater {
                         id: reactionRepeater
@@ -1047,7 +1024,6 @@ Item {
                         (footerRow.hasActions ? Math.min(parent.width * 0.6,
                             (root.threadAvailable ? threadButton.width + footerRow.gap : 0)
                             + (root.reactionInteractive ? addReactionButton.width : 0)
-                            + (root.threadFollowAvailable ? followButton.width : 0)
                             + (root.reactions.length ? 40 : 0)
                             + (root.scheduledDeleteAvailable ? scheduledDeleteButton.width : 0)) + 6 : 0)))
                     height: implicitHeight

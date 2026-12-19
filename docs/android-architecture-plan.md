@@ -445,4 +445,4 @@ Start with thread tab pinning and bare-URL punctuation regression fixes; these a
 
 - [B6](android/b6-feature-parity.md#activity-tap-feedback): Activity rows use the controller's pending destination for feedback after a tap, with completion and failure verification in Quick smoke.
 
-- [B6](android/b6-feature-parity.md#follow-threads-from-messages): root-post bell and message menu share the confirmed subscription command with the thread header.
+- [B6](android/b6-feature-parity.md#follow-threads-from-messages): the message menu and thread header share the confirmed subscription command. Keep follow in the lower group of message actions and out of the bubble footer.
