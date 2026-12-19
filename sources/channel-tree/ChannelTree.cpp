@@ -252,8 +252,8 @@ ChannelTree::ChannelTree (QWidget* parent)
         });
 
     _channelDelegate = new ChannelItemDelegate(this);
-    _channelDelegate->unreadPreview = [this](const QModelIndex& index) {
-        return sidebarUnreadPreview(accountForId(index.data(ItemAccountIdRole).toString()),
+    _channelDelegate->conversationPreview = [this](const QModelIndex& index) {
+        return sidebarConversationPreview(accountForId(index.data(ItemAccountIdRole).toString()),
                                     index.data(ItemIdRole).toString());
     };
     setItemDelegate(_channelDelegate);

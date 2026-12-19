@@ -132,3 +132,13 @@ animation and scrollbar clamp. Reproject the active chat and retain the
 scroll offset across a toggle; a shorter final list can still clamp the
 scrollbar normally. With the option disabled, native expand/collapse
 behavior is unchanged.
+
+## Expanded desktop rows
+
+With compact mode off, conversation icons use a 36 px slot and the second
+line is always populated. Thread rows keep their prefix and channel title on
+the first line and show the root snippet below. The combined display label
+remains available for compact mode and filtering. Channels prefer the first
+unread preview or count. Read channels inspect at most 32 resident posts
+for a current root, then use local activity time, profile or channel metadata,
+or a translated conversation type. Painting never requests history or profiles.

@@ -3573,9 +3573,16 @@ private slots:
         AccountTestSession::seedLoginUser(backend, QJsonObject{{"id", "user"}, {"username", "tester"}});
         auto* channel = backend.getStorage().addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}});
         QVERIFY(channel);
+        channel->header = QStringLiteral("Topic A");
+        QCOMPARE(sidebarConversationPreview(&account, channel->id), QStringLiteral("Topic A"));
         channel->addPost(post(30));
         channel->addPost(post(31));
         channel->addPost(post(31, 1));
+        QCOMPARE(sidebarConversationPreview(&account, channel->id), QStringLiteral("Thread 31, post 0"));
+        channel->last_post_at = channel->last_root_post_at = 1800000000000ULL;
+        QCOMPARE(sidebarConversationPreview(&account, channel->id),
+                 QLocale().toString(QDateTime::fromMSecsSinceEpoch(1800000000000LL), QLocale::ShortFormat));
+        channel->last_post_at = channel->last_root_post_at = 0;
         channel->total_msg_count = 2;
         channel->total_msg_count_root = 2;
         channel->has_total_msg_count_root = true;
@@ -3604,6 +3611,8 @@ private slots:
         QVERIFY(first && second);
         auto& following = account.following();
         following.markPostUnread(channel->id, rootId(thread), first->id, first->create_at);
+        QCOMPARE(sidebarConversationPreview(&account, channel->id, rootId(thread)),
+                 root.value("message").toString());
         QCOMPARE(sidebarUnreadPreview(&account, channel->id, rootId(thread)),
                  first->message.left(256).simplified());
 

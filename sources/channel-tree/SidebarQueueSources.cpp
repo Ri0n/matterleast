@@ -543,6 +543,8 @@ void SidebarQueueSources::reconcile(const Projection& projection)
                     : (entry.synthetic || entry.unreadMentions > 0
                         ? QStringLiteral("@ ") : QStringLiteral("\u21aa "));
                 item.setText(prefix + followingThreadLabel(channelName, entry.message));
+                item.setData(SidebarItem::ThreadTitleRole, prefix + channelName);
+                item.setData(SidebarItem::ThreadSnippetRole, compactFollowingMessage(entry.message));
                 item.setData(SidebarItem::KindRole, SidebarItem::Thread);
                 item.setData(SidebarItem::IdRole, entry.threadId);
                 item.setData(Qt::ToolTipRole, followingMessageToolTip(entry.message));

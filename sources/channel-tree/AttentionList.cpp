@@ -60,8 +60,8 @@ AttentionList::AttentionList(QWidget* parent)
     setSelectionMode(QAbstractItemView::SingleSelection);
     setUniformRowHeights(true);
     auto* delegate = new ChannelItemDelegate(this);
-    delegate->unreadPreview = [this](const QModelIndex& index) {
-        return sidebarUnreadPreview(sources_.account(index.data(SidebarItem::AccountIdRole).toString()),
+    delegate->conversationPreview = [this](const QModelIndex& index) {
+        return sidebarConversationPreview(sources_.account(index.data(SidebarItem::AccountIdRole).toString()),
                                     index.data(SidebarItem::ChannelIdRole).toString(),
                                     index.data(SidebarItem::ThreadIdRole).toString());
     };

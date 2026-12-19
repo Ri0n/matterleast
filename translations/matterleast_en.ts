@@ -4065,6 +4065,29 @@
     </message>
 </context>
 <context>
+    <name>Mattermost::ChannelItemDelegate</name>
+    <message>
+        <source>Thread</source>
+        <translation>Thread</translation>
+    </message>
+    <message>
+        <source>Direct message</source>
+        <translation>Direct message</translation>
+    </message>
+    <message>
+        <source>Group message</source>
+        <translation>Group message</translation>
+    </message>
+    <message>
+        <source>Private channel</source>
+        <translation>Private channel</translation>
+    </message>
+    <message>
+        <source>Channel</source>
+        <translation>Channel</translation>
+    </message>
+</context>
+<context>
     <name>Mattermost::ChannelTree</name>
     <message>
         <location filename="../sources/channel-tree/ChannelTree.cpp" line="320"/>

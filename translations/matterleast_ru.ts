@@ -4178,6 +4178,29 @@
     </message>
 </context>
 <context>
+    <name>Mattermost::ChannelItemDelegate</name>
+    <message>
+        <source>Thread</source>
+        <translation>Тред</translation>
+    </message>
+    <message>
+        <source>Direct message</source>
+        <translation>Личная переписка</translation>
+    </message>
+    <message>
+        <source>Group message</source>
+        <translation>Групповая переписка</translation>
+    </message>
+    <message>
+        <source>Private channel</source>
+        <translation>Приватный канал</translation>
+    </message>
+    <message>
+        <source>Channel</source>
+        <translation>Канал</translation>
+    </message>
+</context>
+<context>
     <name>Mattermost::ChannelTree</name>
     <message>
         <source>Unread: %1</source>

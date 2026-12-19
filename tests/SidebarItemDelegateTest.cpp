@@ -105,6 +105,47 @@ private slots:
         QCOMPARE(height(2), category);
     }
 
+    void expandedThreadSeparatesTitleAndRootAndEnlargesIcon()
+    {
+        QStandardItemModel model;
+        auto* item = new QStandardItem(QStringLiteral("Channel A — Topic — Message A"));
+        item->setData(SidebarItem::Thread, SidebarItem::KindRole);
+        item->setData(QStringLiteral("Channel A — Topic"), SidebarItem::ThreadTitleRole);
+        item->setData(QStringLiteral("Message A"), SidebarItem::ThreadSnippetRole);
+        QPixmap icon(24, 24);
+        icon.fill(Qt::red);
+        item->setIcon(QIcon(icon));
+        model.appendRow(item);
+        QListView view;
+        view.setModel(&model);
+        ChannelItemDelegate delegate(&view);
+        delegate.compact = false;
+        QStyleOptionViewItem option;
+        option.initFrom(&view);
+        option.widget = &view;
+        option.rect = QRect(0, 0, 440, 64);
+        option.palette.setColor(QPalette::Text, Qt::black);
+        const auto render = [&] {
+            QImage image(option.rect.size(), QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::white);
+            QPainter painter(&image);
+            delegate.paint(&painter, option, model.index(0, 0));
+            painter.end();
+            return image;
+        };
+        const auto first = render();
+        QCOMPARE(first.pixelColor(39, 32), QColor(Qt::red));
+        item->setText(QStringLiteral("Channel A — Topic — Other"));
+        item->setData(QStringLiteral("Other"), SidebarItem::ThreadSnippetRole);
+        const auto second = render();
+        QCOMPARE(first.copy(52, 0, 380, 32), second.copy(52, 0, 380, 32));
+        QVERIFY(first.copy(52, 32, 380, 32) != second.copy(52, 32, 380, 32));
+        item->setData(SidebarItem::Channel, SidebarItem::KindRole);
+        const auto emptyChannel = render();
+        delegate.conversationPreview = [](const QModelIndex&) { return QStringLiteral(" "); };
+        QVERIFY(emptyChannel.copy(52, 32, 380, 32) != render().copy(52, 32, 380, 32));
+    }
+
     void hoverStartsOnlyInStatusEmojiRect()
     {
         if (!QImageReader::supportedImageFormats().contains("gif"))

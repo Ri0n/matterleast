@@ -26,6 +26,7 @@ namespace Mattermost {
 namespace {
 
 constexpr int AvatarSize = 24;
+constexpr int ExpandedAvatarSize = 36;
 constexpr int RowVerticalPadding = 4;
 constexpr int SavedSearchIconSize = 20;
 constexpr int StatusSize = 12;
@@ -264,7 +265,9 @@ QSize ChannelItemDelegate::sizeHint(const QStyleOptionViewItem& option,
     // Reserve the largest decoration for every row, even without an avatar.
     // The presence badge extends past the avatar and its one-pixel halo
     // needs another pixel of clearance at the row edge.
-    const int avatarHeight = AvatarSize
+    const int kind = index.data(SidebarItem::KindRole).toInt();
+    const bool expanded = !compact && (kind == SidebarItem::Channel || kind == SidebarItem::Thread);
+    const int avatarHeight = (expanded ? ExpandedAvatarSize : AvatarSize)
         + 2 * qMax(RowVerticalPadding, StatusBadgeOutset + 2);
     const int actionHeight = qMax(CategoryActionExtent, MuteIconSize)
         + 2 * RowVerticalPadding;
@@ -275,8 +278,6 @@ QSize ChannelItemDelegate::sizeHint(const QStyleOptionViewItem& option,
     const int textHeight = qMax(QFontMetrics(resolved.font).height(),
                                 QFontMetrics(otherWeight).height())
         + 2 * RowVerticalPadding;
-    const int kind = index.data(SidebarItem::KindRole).toInt();
-    const bool expanded = !compact && (kind == SidebarItem::Channel || kind == SidebarItem::Thread);
     hint.setHeight(qMax(qMax(avatarHeight, actionHeight), expanded ? 2 * textHeight : textHeight));
 
     const auto geometry = dragGeometry(index);
@@ -406,6 +407,8 @@ void ChannelItemDelegate::paint(QPainter* painter,
     const bool unread = index.data(SidebarItem::UnreadRole).toBool()
         || index.data(SidebarItem::MentionedRole).toBool();
     const bool channel = index.data(SidebarItem::KindRole).toInt() == SidebarItem::Channel;
+    const bool thread = index.data(SidebarItem::KindRole).toInt() == SidebarItem::Thread;
+    const bool expanded = !compact && (channel || thread);
     // Match Mattermost's sidebar: read labels use 64% of the theme
     // foreground, and muting multiplies that opacity by 0.4.
     // Keep selected rows and virtual destinations contrast-safe.
@@ -447,10 +450,8 @@ void ChannelItemDelegate::paint(QPainter* painter,
     int textLeft = contentRect.left();
 
     if (!icon.isNull()) {
-        const QRect iconRect(textLeft,
-                             contentRect.center().y() - AvatarSize / 2,
-                             AvatarSize,
-                             AvatarSize);
+        const int extent = expanded ? ExpandedAvatarSize : AvatarSize;
+        const QRect iconRect(textLeft, contentRect.center().y() - extent / 2, extent, extent);
         // Keep the common avatar slot and align the magnifier optically
         // with the smaller wire-style lock/group glyphs.
         const int inset = index.data(SidebarItem::DestinationRole).toInt() == SidebarItem::SavedSearchDestination
@@ -473,6 +474,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
         // presence badges retain their own rendering.
         if (channel && type != BackendChannel::directChannel)
             painter->setOpacity(painter->opacity() * rowOpacity);
+        if (expanded) painter->setRenderHint(QPainter::SmoothPixmapTransform);
         painter->drawPixmap(glyphRect, pixmap);
         painter->restore();
 
@@ -510,21 +512,33 @@ void ChannelItemDelegate::paint(QPainter* painter,
     painter->setPen(textColor);
 
     const QFontMetrics metrics(font);
-    if (!compact && (channel || index.data(SidebarItem::KindRole).toInt() == SidebarItem::Thread)) {
+    if (expanded) {
         const int half = textRect.height() / 2;
         const QRect second = textRect.adjusted(0, half, 0, 0);
         textRect.setHeight(half);
-        const auto preview = unreadPreview ? unreadPreview(index) : QString();
-        if (!preview.isEmpty()) {
-            painter->save();
-            QFont detailFont = font;
-            detailFont.setBold(false);
-            painter->setFont(detailFont);
-            painter->setOpacity(painter->opacity() * (selected ? 0.88 : 0.68));
-            painter->drawText(second, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
-                QFontMetrics(detailFont).elidedText(preview, Qt::ElideRight, second.width()));
-            painter->restore();
+        QString preview;
+        if (thread) {
+            const auto title = index.data(SidebarItem::ThreadTitleRole).toString();
+            if (!title.isEmpty()) text = title;
+            preview = index.data(SidebarItem::ThreadSnippetRole).toString();
         }
+        if (preview.isEmpty() && conversationPreview) preview = conversationPreview(index);
+        if (preview.isEmpty()) preview = index.data(SidebarItem::CustomStatusTextRole).toString().simplified();
+        if (preview.isEmpty()) {
+            if (thread) preview = tr("Thread");
+            else if (type == BackendChannel::directChannel) preview = tr("Direct message");
+            else if (type == BackendChannel::groupChannel) preview = tr("Group message");
+            else if (type == BackendChannel::privateChannel) preview = tr("Private channel");
+            else preview = tr("Channel");
+        }
+        painter->save();
+        QFont detailFont = font;
+        detailFont.setBold(false);
+        painter->setFont(detailFont);
+        painter->setOpacity(painter->opacity() * (selected ? 0.88 : 0.68));
+        painter->drawText(second, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+            QFontMetrics(detailFont).elidedText(preview, Qt::ElideRight, second.width()));
+        painter->restore();
     }
     const QPixmap statusEmoji = index.data(
         SidebarItem::CustomStatusEmojiRole).value<QPixmap>();
