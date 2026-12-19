@@ -2247,6 +2247,25 @@ ApplicationWindow {
                 property point dragPoint: Qt.point(0, 0)
                 property point dragStart: Qt.point(0, 0)
                 property bool dragging: false
+                // Only a completed tap arms feedback, never a press or flick.
+                property Item pendingTap: null
+                FrameAnimation {
+                    running: tree.pendingTap !== null
+                    property bool feedbackFrame: false
+                    onRunningChanged: feedbackFrame = false
+                    onTriggered: {
+                        // Let one frame paint the accepted row before synchronous
+                        // conversation setup can block or hide the sidebar.
+                        if (!feedbackFrame) {
+                            feedbackFrame = true
+                            return
+                        }
+                        const item = tree.pendingTap
+                        tree.pendingTap = null
+                        if (item && !item.pooled && tree.visible && !tree.dragSource.account)
+                            item.activate()
+                    }
+                }
                 function rowAtPoint(point) {
                     if (point.x < 0 || point.x >= width || point.y < 0 || point.y >= height)
                         return null
@@ -2386,8 +2405,13 @@ ApplicationWindow {
                         onTapped: function(eventPoint, button) {
                             const pos = tree.mapFromItem(null, eventPoint.scenePosition.x, eventPoint.scenePosition.y)
                             const item = tree.rowAtPoint(pos)
-                            if (item && !tree.dragSource.account && !item.isActionPoint(pos))
+                            if (!item || tree.pendingTap || tree.dragSource.account
+                                || tree.moving || item.isActionPoint(pos) || categoryPopup.visible)
+                                return
+                            if (item.section)
                                 item.activate()
+                            else
+                                tree.pendingTap = item
                         }
                     }
                     PointHandler {
@@ -2445,17 +2469,26 @@ ApplicationWindow {
                     }
                 }
                 onVisibleChanged: if (!visible) {
+                    pendingTap = null
                     cancelFlick()
                     clearDrag()
                 }
-                onRowsChanged: if (dragSource.account) clearDrag()
+                onMovementStarted: pendingTap = null
+                function cancelRowInteractions() {
+                    pendingTap = null
+                    if (dragSource.account)
+                        clearDrag()
+                }
+                onRowsChanged: cancelRowInteractions()
                 Connections {
                     target: tree.model
-                    function onRowsAboutToBeInserted() { if (tree.dragSource.account) tree.clearDrag() }
-                    function onRowsAboutToBeRemoved() { if (tree.dragSource.account) tree.clearDrag() }
-                    function onRowsAboutToBeMoved() { if (tree.dragSource.account) tree.clearDrag() }
-                    function onLayoutAboutToBeChanged() { if (tree.dragSource.account) tree.clearDrag() }
-                    function onModelAboutToBeReset() { if (tree.dragSource.account) tree.clearDrag() }
+                    // Do not activate a row whose delegate could have been
+                    // reassigned while waiting for the feedback frame.
+                    function onRowsAboutToBeInserted() { tree.cancelRowInteractions() }
+                    function onRowsAboutToBeRemoved() { tree.cancelRowInteractions() }
+                    function onRowsAboutToBeMoved() { tree.cancelRowInteractions() }
+                    function onLayoutAboutToBeChanged() { tree.cancelRowInteractions() }
+                    function onModelAboutToBeReset() { tree.cancelRowInteractions() }
                 }
                 // A filtered-out root is invalidated by TreeView during proxy
                 // row removals. Reapply the actual index after those signals,
@@ -2470,10 +2503,12 @@ ApplicationWindow {
                 Connections {
                     target: window.controller
                     function onSidebarTeamChanged() {
+                        tree.pendingTap = null
                         tree.clearDrag()
                         Qt.callLater(tree.synchronizeTeamRoot)
                     }
                     function onAccountChanged() {
+                        tree.pendingTap = null
                         tree.clearDrag()
                         tree.dragRequest = ""
                     }
@@ -2487,16 +2522,20 @@ ApplicationWindow {
                 Connections {
                     target: window
                     function onChannelSearchActiveChanged() {
+                        tree.pendingTap = null
                         tree.clearDrag()
                         tree.dragError = ""
                     }
                     function onActiveChanged() {
-                        if (!window.active)
+                        if (!window.active) {
+                            tree.pendingTap = null
                             tree.clearDrag()
+                        }
                     }
                 }
                 property string teamPage: window.controller.activeViewId + "/" + window.controller.sidebarTeamIdentity
                 onTeamPageChanged: {
+                    pendingTap = null
                     clearDrag()
                     dragRequest = ""
                     dragError = ""
@@ -2581,6 +2620,7 @@ ApplicationWindow {
                     readonly property real reorderOffset: rowShift.y
                     readonly property bool dragArmed: !pooled && !!tree.dragSource.account
                         && row >= tree.dragFirst && row < tree.dragEnd
+                    readonly property bool tapArmed: !pooled && tree.pendingTap === entry
                     opacity: tree.isDraggedRow(row) ? 0 : 1
                     transform: Translate {
                         id: rowShift
@@ -2590,16 +2630,18 @@ ApplicationWindow {
                             NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
                         }
                     }
-                    // The section surface spans both independent hit targets.
+                    // The row surface spans both independent hit targets.
                     Rectangle {
+                        objectName: "sidebarRowSurface"
                         anchors.fill: parent
                         anchors.leftMargin: 8
                         anchors.rightMargin: 8
                         anchors.topMargin: 3
                         anchors.bottomMargin: 3
-                        visible: entry.section || entry.dragArmed
+                        visible: entry.section || entry.dragArmed || entry.tapArmed
                         radius: 10
-                        color: entry.dragArmed ? MobileTheme.sidebarDragBackground : MobileTheme.sidebarSection
+                        color: entry.dragArmed ? MobileTheme.sidebarDragBackground
+                            : entry.tapArmed ? MobileTheme.sidebarSelected : MobileTheme.sidebarSection
                         border.width: entry.dragArmed
                             || (tree.dragRow === entry.row && !!tree.dragSource.channel) ? 1 : 0
                         border.color: MobileTheme.accent
@@ -2788,14 +2830,22 @@ ApplicationWindow {
                             Qt.callLater(synchronizeBranch)
                     }
                     onHasChildrenChanged: scheduleBranchSynchronization()
-                    onRowChanged: scheduleBranchSynchronization()
+                    onRowChanged: {
+                        if (tree.pendingTap === entry)
+                            tree.pendingTap = null
+                        scheduleBranchSynchronization()
+                    }
                     onCategoryCollapsedChanged: scheduleBranchSynchronization()
                     Connections {
                         target: MobileAppearance
                         function onRevisionChanged() { entry.scheduleBranchSynchronization() }
                     }
                     Component.onCompleted: scheduleBranchSynchronization()
-                    TableView.onPooled: pooled = true
+                    TableView.onPooled: {
+                        if (tree.pendingTap === entry)
+                            tree.pendingTap = null
+                        pooled = true
+                    }
                     TableView.onReused: {
                         // Reset the transform while animation is disabled, so
                         // a newly visible delegate never inherits the old offset.
