@@ -1,28 +1,44 @@
 name: iOS integration
 on:
-  push:
-    branches: [feat/ios-linux]
-    paths: ['.github/workflows/ios-simulator.yml', 'scripts/ios/**', 'tests/IosIntegration.cpp']
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 jobs:
-  fixture:
-    runs-on: macos-15-intel
-    timeout-minutes: 10
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:
+          repository: mattermost/mattermost
+          ref: e3b9a7f69af5aab484992cbec2f3f98bba40e597 # v12.1.1
           persist-credentials: false
-      - uses: actions/download-artifact@v7
+          sparse-checkout: server
+      - name: Prepare Darwin PostgreSQL
+        run: |
+          mkdir -p bundle
+          jar=embedded-postgres-binaries-darwin-amd64
+          curl -fsSL --retry 3 "https://repo.maven.apache.org/maven2/io/zonky/test/postgres/$jar/16.4.0/$jar-16.4.0.jar" -o pg.jar
+          unzip -p pg.jar '*.txz' > bundle/postgres.txz
+          echo 'be5529136da9fc7fc5760335c288d6e24009f0bb75bbc438438649b1dd6e49b8  bundle/postgres.txz' | sha256sum -c -
+          tar tJf bundle/postgres.txz | grep -E 'bin/(postgres|pg_ctl|initdb)$'
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Cross-compile Mattermost Team Edition for the Intel runner
+        working-directory: server
+        run: |
+          go work init . ./public
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ../bundle/mattermost ./cmd/mattermost
+          cp -r i18n templates ../bundle/
+      - uses: actions/upload-artifact@v4
         with:
           name: simulator-server
-          path: ${{ runner.temp }}/ios-server
-          run-id: 50475926959
-          github-token: ${{ github.token }}
-      - run: bash scripts/ios/server.sh true
+          path: bundle/
+          retention-days: 1
   simulator:
+    needs: server
     runs-on: macos-15-intel
     timeout-minutes: 60
     env:
@@ -71,15 +87,7 @@ jobs:
         with:
           name: simulator-server
           path: ${{ runner.temp }}/ios-server
-          run-id: 50475926959
-          github-token: ${{ github.token }}
       - run: bash scripts/ios/build-simulator.sh
-      - run: tar -czf "$RUNNER_TEMP/app.tgz" -C build-sim/sources/mobile MatterLeast.app
-      - uses: actions/upload-artifact@v4
-        with:
-          name: test-app
-          path: ${{ runner.temp }}/app.tgz
-          retention-days: 1
       - run: bash scripts/ios/simulator.sh
       - uses: actions/upload-artifact@v4
         if: always() && hashFiles('simulator.png') != ''

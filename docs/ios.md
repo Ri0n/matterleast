@@ -38,11 +38,15 @@ bash scripts/ios/build.sh
 
 The experimental device job runs on ubuntu-24.04 for stable releases or by manual dispatch with **Build an unsigned IPA** enabled. Pull requests do not run the device job. The reference workflow runs manually on a Mac to remeasure the Xcode SDK.
 
+The output is `dist/matterleast-<version>-ios-arm64-unsigned.ipa`. The packager checks the device platform, minimum OS, architecture and load commands before archiving the bundle under `Payload/`. For device testing, sign the app separately with a matching identifier and provisioning profile. The archive is unsuitable for direct installation or App Store submission.
+
 ## Simulator integration
 
-Run **iOS integration** manually on an Intel Mac runner. This separate x86_64 build uses the iOS Simulator SDK and the simulator Qt kit. The test waits for the actual login screen and workspace initialization, opens an in-memory SQLite database, checks Qt TLS availability and verifies that switching to token mode clears the synthetic password. The job requires a fresh success marker inside the app sandbox and captures a screenshot. The test code is excluded from device builds.
+Dispatch **iOS integration** manually. Ubuntu cross-compiles the pinned Mattermost Team Edition server for Darwin x86_64 and verifies the PostgreSQL archive. The Intel Mac job runs both services on loopback alongside the iOS 18 simulator. It uses a fresh database, an ephemeral password and no external service credentials. Only the server binaries and resources move between runners.
 
-The output is `dist/matterleast-<version>-ios-arm64-unsigned.ipa`. The packager checks the device platform, minimum OS, architecture and load commands before archiving the bundle under `Payload/`. For device testing, sign the app separately with a matching identifier and provisioning profile. The archive is unsuitable for direct installation or App Store submission.
+The seed script creates a team, a channel and a post with a random suffix, then logs out. The simulator starts with an empty app sandbox, checks SQLite and Qt TLS availability, verifies that switching to token mode clears the password, then submits the real login form in password mode. It must find the generated channel ID in the sidebar, select it and display the expected post in a visible message bubble. The workflow captures the channel screen and tears down both services. No test code or fixture data is included in the device IPA.
+
+This checks HTTP login on loopback with software rendering. It does not verify a TLS handshake, persistent sign-in or device graphics.
 
 ## Device work remaining
 

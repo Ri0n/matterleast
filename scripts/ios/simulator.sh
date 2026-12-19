@@ -9,7 +9,5 @@ print(next(d["udid"] for os, group in devices.items() if "iOS-18-" in os
            for d in group if d["name"].startswith("iPhone")))')
 bundle=io.github.ri0n.matterleast
 xcrun simctl boot "$device"
-xcrun simctl bootstatus "$device" -b > "$RUNNER_TEMP/boot.log" &
-boot=$!
-wait "$boot"
+xcrun simctl bootstatus "$device" -b > "$RUNNER_TEMP/boot.log"
 bash scripts/ios/server.sh bash scripts/ios/check-login.sh "$device" "$bundle" "$app"
