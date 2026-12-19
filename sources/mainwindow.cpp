@@ -1277,6 +1277,7 @@ void MainWindow::createMenu()
                                  QStringLiteral(":/icons/menu-help"));
     auto* keys = helpMenu->addAction(Shortcuts::title(Shortcuts::commands[Shortcuts::Help].title),
                                      [this] { Shortcuts::showHelp(this); });
+    IconUtils::setMenuActionIcon(*keys, QStringLiteral(":/icons/menu-help"));
     connect(Shortcuts::bind(this, Shortcuts::Help), &QShortcut::activated, keys, &QAction::trigger);
 #if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
     if (auto* updater = qApp->findChild<WindowsUpdateController*>()) {
