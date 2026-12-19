@@ -98,6 +98,22 @@ class MessageTextEditWidgetTest : public QObject
     Q_OBJECT
 
 private slots:
+    void channelSwitchIsReservedOnlyWithSelectedText()
+    {
+        MessageTextEditWidget editor;
+        editor.setPlainText(QStringLiteral("Sample"));
+        const auto reserved = [&](Qt::KeyboardModifiers modifiers) {
+            QKeyEvent event(QEvent::ShortcutOverride, Qt::Key_K, modifiers);
+            event.ignore();
+            QApplication::sendEvent(&editor, &event);
+            return event.isAccepted();
+        };
+        QVERIFY(!reserved(Qt::ControlModifier));
+        QVERIFY(reserved(Qt::ControlModifier | Qt::AltModifier));
+        editor.selectAll();
+        QVERIFY(reserved(Qt::ControlModifier));
+    }
+
     void typedClassicSmileysAreReversibleAndSerializeAsShortcodes()
     {
         auto* option = MLOptions::instance()->optionObject<bool>(

@@ -135,6 +135,7 @@ public:
     void refreshServerSnapshotForAccount(const QString& accountId);
     // Reconcile a temporary, non-persistent view of older conversations while
     // the sidebar search field is populated.
+    bool stepConversation(int direction, bool unreadOnly, bool firstMatch = false);
     void setConversationSearchTerm(const QString& term);
 
 	void setChatAreaStackedWidget (QStackedWidget* chatAreaStackedWidget);

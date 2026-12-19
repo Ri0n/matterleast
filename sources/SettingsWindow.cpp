@@ -17,6 +17,7 @@
  * along with Mattermost-QT. if not, see https://www.gnu.org/licenses/.
  */
 
+#include "ui/ShortcutBindings.h"
 #include "SettingsWindow.h"
 
 #if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
@@ -24,6 +25,7 @@
 #endif
 
 #include <QApplication>
+#include <QKeySequenceEdit>
 #include <QFrame>
 #include <QDialogButtonBox>
 #include <QFileInfo>
@@ -324,6 +326,8 @@ SettingsWindow::SettingsWindow(QWidget *parent, bool messageSoundControl) :
         }
         addSettingsPage(page, descriptor.value("title").toString());
     }
+    addSettingsPage(Shortcuts::makePage(pages_, &shortcutEditors_),
+                    Shortcuts::title(Shortcuts::commands[Shortcuts::Help].title));
     if (sections_->count())
         sections_->setCurrentRow(0);
     ui->verticalLayout->insertWidget(0, body, 1);
@@ -359,6 +363,18 @@ SettingsWindow::~SettingsWindow()
     delete ui;
 }
 
+void SettingsWindow::accept()
+{
+    QVector<QKeySequence> keys;
+    for (auto* edit : shortcutEditors_) keys.append(edit->keySequence());
+    const auto error = Shortcuts::conflict(keys);
+    if (!error.isEmpty()) {
+        QMessageBox::warning(this, Shortcuts::title(Shortcuts::commands[Shortcuts::Help].title), error);
+        return;
+    }
+    QDialog::accept();
+}
+
 void SettingsWindow::reject()
 {
     if (!applicationSettings_->discard())
@@ -368,6 +384,12 @@ void SettingsWindow::reject()
 
 void SettingsWindow::applyNewSettings ()
 {
+    for (int i = 0; i < shortcutEditors_.size(); ++i) {
+        const auto key = shortcutEditors_.at(i)->keySequence();
+        auto* option = Shortcuts::option(Shortcuts::Command(i));
+        if (key != Shortcuts::sequence(Shortcuts::Command(i)))
+            option->setValue(key.toString(QKeySequence::PortableText));
+    }
     if (!applicationSettings_->apply())
         qWarning("Could not persist application settings");
 }

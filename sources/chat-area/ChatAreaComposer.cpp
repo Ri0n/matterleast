@@ -17,6 +17,7 @@
  * along with Mattermost-QT. If not, see https://www.gnu.org/licenses/.
  */
 
+#include "ui/ShortcutBindings.h"
 #include "ChatArea.h"
 
 #include <algorithm>
@@ -70,6 +71,21 @@ constexpr int ActionIconExtent = 24;
 
 void ChatArea::setupComposerUi()
 {
+    const auto bindTip = [](QWidget* button, Shortcuts::Command command) {
+        auto refresh = [button, command] {
+            const auto key = Shortcuts::sequence(command).toString(QKeySequence::NativeText);
+            const auto label = Shortcuts::title(Shortcuts::commands[command].title);
+            button->setToolTip(key.isEmpty() ? label : QStringLiteral("%1 (%2)").arg(label, key));
+        };
+        refresh();
+        QObject::connect(Shortcuts::option(command), &MLOptionObject::changed, button, refresh);
+    };
+    bindTip(ui->formatLinkButton, Shortcuts::Link);
+    bindTip(ui->formatBoldButton, Shortcuts::Bold);
+    bindTip(ui->formatItalicButton, Shortcuts::Italic);
+    bindTip(ui->formatStrikeButton, Shortcuts::Strike);
+    bindTip(ui->formatInlineCodeButton, Shortcuts::InlineCode);
+    bindTip(ui->formatCodeBlockButton, Shortcuts::CodeBlock);
     // A single panel switches between the floating overlay and the dock row
     // above the entire composer footer (including staged attachments).
     auto* formattingOverlay = new FormattingToolbarOverlay(
@@ -122,8 +138,7 @@ void ChatArea::setupComposerUi()
     pinToggle->setFocusPolicy(Qt::NoFocus);
     pinToggle->setFixedSize(30, 30);
     pinToggle->setIconSize(QSize(19, 19));
-    pinToggle->setToolTip(tr("Pin toolbar") + QLatin1Char('\n')
-        + tr("Use Ctrl+Up and Ctrl+Down to control visibility"));
+    pinToggle->setToolTip(tr("Pin toolbar"));
     pinToggle->setAccessibleName(tr("Pin toolbar"));
     formattingOverlay->installPin(*pinToggle, *ui->composerPanelLayout);
 

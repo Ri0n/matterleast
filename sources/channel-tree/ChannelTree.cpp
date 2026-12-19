@@ -1123,6 +1123,46 @@ ChatArea* ChannelTree::activateConversation(Account& account, BackendChannel& ch
     return page.data();
 }
 
+bool ChannelTree::stepConversation(int direction, bool unreadOnly, bool firstMatch)
+{
+    // Walk in visual order, from the view root. Keep collapsed categories
+    // collapsed even when an unread shortcut targets one of their children.
+    QVector<SidebarTreeNode*> rows;
+    const auto collect = [&](auto&& visit, SidebarTreeNode* parent) -> void {
+        for (int i = 0; i < parent->childCount(); ++i) {
+            auto* row = parent->childNode(i);
+            if (isNodeHidden(row)) continue;
+            if (row->data(ItemKindRole).toInt() == ChannelItemKind)
+                rows.append(row);
+            else if (isNodeExpanded(row) || unreadOnly || firstMatch)
+                visit(visit, row);
+        }
+    };
+    auto* root = itemFromIndex(rootIndex());
+    collect(collect, root ? root : sidebarModel()->rootNode());
+    const int count = int(rows.size());
+    const auto current = [this](const SidebarTreeNode* row) {
+        return row->data(ItemIdRole).toString() == projectedChannelId_
+            && row->data(ItemAccountIdRole).toString() == projectedAccountId_;
+    };
+    int position = direction > 0 ? -1 : count;
+    if (!firstMatch) {
+        for (int i = 0; i < count; ++i) {
+            if (rows[i] == currentItem()) { position = i; break; }
+            if (current(rows[i])) position = i;
+        }
+    }
+    for (int i = 0; i < count; ++i) {
+        position = (position + direction + count) % count;
+        auto* row = rows[position];
+        if (!firstMatch && (current(row) || row == currentItem())) continue;
+        if (unreadOnly && !row->data(ItemUnreadRole).toBool()) continue;
+        openChannelForAccount(row->data(ItemIdRole).toString(), row->data(ItemAccountIdRole).toString());
+        return true;
+    }
+    return false;
+}
+
 void ChannelTree::activateChannelItem(SidebarTreeNode* item)
 {
     if (!item) {

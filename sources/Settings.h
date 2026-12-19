@@ -24,9 +24,6 @@
 
 #pragma once
 
-static constexpr const char* LINK_HINT_SHORTCUT = "config/linkHintShortcut";
-static constexpr const char* LINK_HINT_SHORTCUT_DEFAULT = "Alt+F";
-
 static constexpr const char* DOWNLOAD_LOCATION = "config/downloadLocation";
 static constexpr const char* DOWNLOAD_ASK = "config/downloadAsk";
 static constexpr bool DOWNLOAD_ASK_DEFAULT = false;

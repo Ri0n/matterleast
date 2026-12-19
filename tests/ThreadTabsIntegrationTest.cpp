@@ -4,6 +4,8 @@
 #include <QFile>
 #include <QAction>
 #include <QComboBox>
+#include <QKeySequenceEdit>
+#include "ui/ShortcutBindings.h"
 #include <QTimer>
 #include <QMenu>
 #include <QPushButton>
@@ -2514,6 +2516,37 @@ private slots:
         QVERIFY(tabs->tabText(1).startsWith(QStringLiteral("★ ")));
     }
 
+    void shortcutSettingsValidateAndUpdateLive()
+    {
+        QVector<QKeySequence> keys;
+        for (const auto& entry : Shortcuts::commands) {
+            const auto key = QKeySequence::fromString(QString::fromLatin1(entry.desktopDefault),
+                                                      QKeySequence::PortableText);
+            QVERIFY(!key.isEmpty());
+            keys.append(key);
+        }
+        QVERIFY2(Shortcuts::conflict(keys).isEmpty(), qPrintable(Shortcuts::conflict(keys)));
+        keys[Shortcuts::Switch] = keys[Shortcuts::Hints];
+        QVERIFY(!Shortcuts::conflict(keys).isEmpty());
+        keys[Shortcuts::Switch] = QKeySequence(QStringLiteral("A"));
+        QVERIFY(!Shortcuts::conflict(keys).isEmpty());
+        keys[Shortcuts::Switch] = QKeySequence();
+        QVERIFY(Shortcuts::conflict(keys).isEmpty());
+
+        QWidget host;
+        auto* binding = Shortcuts::bind(&host, Shortcuts::Hints);
+        auto* option = Shortcuts::option(Shortcuts::Hints);
+        const auto saved = option->value();
+        const auto restore = qScopeGuard([&] { option->setValue(saved); });
+        SettingsWindow settings;
+        auto* edit = settings.findChild<QKeySequenceEdit*>(QStringLiteral("shortcutEditHints"));
+        QVERIFY(edit);
+        edit->setKeySequence(QKeySequence(QStringLiteral("F9")));
+        QCOMPARE(option->value(), saved);
+        settings.applyNewSettings();
+        QCOMPARE(binding->key(), QKeySequence(QStringLiteral("F9")));
+    }
+
     void findShortcutUsesFocusedConversationAndSearchesOlderReplies()
     {
         Server server;
@@ -2545,6 +2578,11 @@ private slots:
         QVERIFY(channelComposer);
         channelComposer->setFocus();
         QTRY_VERIFY(channelComposer->hasFocus());
+        QTest::keyClick(channelComposer, Qt::Key_K, Qt::ControlModifier);
+        auto* filter = window.findChild<QLineEdit*>(QStringLiteral("sidebarChannelFilter"));
+        QVERIFY(filter);
+        QTRY_VERIFY(filter->hasFocus());
+        channelComposer->setFocus();
         QTest::keyClick(channelComposer, Qt::Key_F, Qt::ControlModifier);
         QTRY_VERIFY(window.findChild<QTextEdit*>(QStringLiteral("messageSearchEdit")));
         auto* channelSearch = window.findChild<QTextEdit*>(QStringLiteral("messageSearchEdit"));

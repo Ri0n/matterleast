@@ -1,3 +1,4 @@
+#include "ui/ShortcutBindings.h"
 #include "NavigationUiController.h"
 
 #include <algorithm>
@@ -158,14 +159,18 @@ void NavigationUiController::setupMainWindow()
         }
         return centralTabArea();
     };
-    auto* find = new QShortcut(QKeySequence::Find, &window);
+    auto* find = Shortcuts::bind(&window, Shortcuts::Find);
     connect(find, &QShortcut::activated, this, [this, focusedChat] {
         if (auto* area = focusedChat())
             area->openFind();
         else
             window.openMessageSearchInChannel({});
     });
-    auto* hints = ChatArea::createLinkHintShortcut(&window);
+    connect(Shortcuts::bind(&window, Shortcuts::Attach), &QShortcut::activated, this, [focusedChat] {
+        if (auto* area = focusedChat())
+            area->attachFileFromKeyboard();
+    });
+    auto* hints = Shortcuts::bind(&window, Shortcuts::Hints);
     connect(hints, &QShortcut::activated, this, [focusedChat] {
         if (auto* area = focusedChat())
             area->openLinkHints();
@@ -416,12 +421,20 @@ void NavigationUiController::setupThreadPane()
 void NavigationUiController::setupTabShortcuts()
 {
     if (!navigationTabs) return;
-    auto* close = new QShortcut(QKeySequence(QStringLiteral("Ctrl+W")), &window);
-    auto* previous = new QShortcut(QKeySequence(QStringLiteral("Ctrl+PgUp")), &window);
-    auto* next = new QShortcut(QKeySequence(QStringLiteral("Ctrl+PgDn")), &window);
-    connect(close, &QShortcut::activated, this, &NavigationUiController::closeActiveTab);
-    connect(previous, &QShortcut::activated, this, &NavigationUiController::activatePreviousTab);
-    connect(next, &QShortcut::activated, this, &NavigationUiController::activateNextTab);
+    connect(Shortcuts::bind(&window, Shortcuts::CloseTab), &QShortcut::activated,
+            this, &NavigationUiController::closeActiveTab);
+    for (auto command : {Shortcuts::PreviousTab, Shortcuts::PreviousTabAlt})
+        connect(Shortcuts::bind(&window, command), &QShortcut::activated,
+                this, &NavigationUiController::activatePreviousTab);
+    for (auto command : {Shortcuts::NextTab, Shortcuts::NextTabAlt})
+        connect(Shortcuts::bind(&window, command), &QShortcut::activated,
+                this, &NavigationUiController::activateNextTab);
+    for (int index = 0; index < 9; ++index) {
+        auto* shortcut = Shortcuts::bind(&window, Shortcuts::Command(Shortcuts::Tab1 + index));
+        connect(shortcut, &QShortcut::activated, this, [this, index] {
+            if (index < tabModel.count()) activateTab(index);
+        });
+    }
 }
 
 ChatArea* NavigationUiController::centralTabArea() const

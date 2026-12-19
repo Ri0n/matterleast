@@ -13,6 +13,7 @@
  * (at your option) any later version.
  */
 
+#include "ui/ShortcutBindings.h"
 #include "MessageTextEditWidget.h"
 #include "ComposerMarkdown.h"
 #include "backend/emoji/ClassicSmiley.h"
@@ -20,6 +21,7 @@
 #include <QTextFragment>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 #include <QAbstractTextDocumentLayout>
@@ -64,32 +66,39 @@ enum class ComposerShortcut {
     InlineCode, CodeBlock, Link
 };
 
-ComposerShortcut composerShortcut(const QKeyEvent& event, bool completionVisible)
+ComposerShortcut composerShortcut(const QKeyEvent& event, bool completionVisible, bool selected)
 {
-    // Qt maps ControlModifier to Command on macOS by default.
-    const auto modifiers = event.modifiers();
-    if (modifiers == Qt::ControlModifier) {
-        if (event.key() == Qt::Key_Up)
-            return ComposerShortcut::ShowToolbar;
-        if (event.key() == Qt::Key_Down)
-            return ComposerShortcut::HideToolbar;
-    }
-    if (completionVisible)
+    if (!(event.modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))
+        && (event.key() < Qt::Key_F1 || event.key() > Qt::Key_F35))
         return ComposerShortcut::None;
-    if (event.matches(QKeySequence::Bold))
-        return ComposerShortcut::Bold;
-    if (event.matches(QKeySequence::Italic))
-        return ComposerShortcut::Italic;
-    if (modifiers == (Qt::ControlModifier | Qt::AltModifier)
-        && event.key() == Qt::Key_C)
-        return ComposerShortcut::InlineCode;
-    if (modifiers == (Qt::ControlModifier | Qt::ShiftModifier)) {
-        if (event.key() == Qt::Key_C)
-            return ComposerShortcut::CodeBlock;
-        if (event.key() == Qt::Key_X)
-            return ComposerShortcut::Strike;
-    }
-    if (modifiers == Qt::ControlModifier && event.key() == Qt::Key_K)
+    // Cache parsed bindings once for all editors, including hidden tabs.
+    struct Bindings {
+        std::array<QKeySequence, Shortcuts::Count> keys;
+        Bindings()
+        {
+            for (auto command : {Shortcuts::ShowToolbar, Shortcuts::HideToolbar, Shortcuts::Switch,
+                                 Shortcuts::Bold, Shortcuts::Italic, Shortcuts::InlineCode,
+                                 Shortcuts::CodeBlock, Shortcuts::Strike, Shortcuts::Link}) {
+                auto* option = Shortcuts::option(command);
+                keys[command] = Shortcuts::sequence(command);
+                QObject::connect(option, &MLOptionObject::changed, option, [this, command] {
+                    keys[command] = Shortcuts::sequence(command);
+                });
+            }
+        }
+    };
+    static Bindings bindings;
+    const QKeySequence key(int(event.modifiers()) | event.key());
+    const auto matches = [&](Shortcuts::Command command) { return key == bindings.keys[command]; };
+    if (matches(Shortcuts::ShowToolbar)) return ComposerShortcut::ShowToolbar;
+    if (matches(Shortcuts::HideToolbar)) return ComposerShortcut::HideToolbar;
+    if (completionVisible) return ComposerShortcut::None;
+    if (matches(Shortcuts::Bold)) return ComposerShortcut::Bold;
+    if (matches(Shortcuts::Italic)) return ComposerShortcut::Italic;
+    if (matches(Shortcuts::InlineCode)) return ComposerShortcut::InlineCode;
+    if (matches(Shortcuts::CodeBlock)) return ComposerShortcut::CodeBlock;
+    if (matches(Shortcuts::Strike)) return ComposerShortcut::Strike;
+    if (matches(Shortcuts::Link) || (selected && matches(Shortcuts::Switch)))
         return ComposerShortcut::Link;
     return ComposerShortcut::None;
 }
@@ -632,7 +641,7 @@ bool MessageTextEditWidget::event(QEvent* event)
 {
     if (event && event->type() == QEvent::ShortcutOverride) {
         const auto* key = static_cast<QKeyEvent*>(event);
-        if (composerShortcut(*key, completionPopupVisible()) != ComposerShortcut::None) {
+        if (composerShortcut(*key, completionPopupVisible(), textCursor().hasSelection()) != ComposerShortcut::None) {
             // Reserve only composer-owned chords while this editor has focus.
             // The actual edit is performed exactly once in keyPressEvent.
             event->accept();
@@ -797,7 +806,7 @@ void MessageTextEditWidget::keyPressEvent(QKeyEvent* event)
     if (typed && currentCharFormat().hasProperty(ClassicSmileyNameProperty))
         setCurrentCharFormat(QTextCharFormat());
     const bool completionVisible = completionPopupVisible();
-    switch (composerShortcut(*event, completionVisible)) {
+    switch (composerShortcut(*event, completionVisible, textCursor().hasSelection())) {
     case ComposerShortcut::ShowToolbar: setFormattingToolbarPreferredVisible(true); break;
     case ComposerShortcut::HideToolbar: setFormattingToolbarPreferredVisible(false); break;
     case ComposerShortcut::Bold: toggleBold(); break;

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "ui/ShortcutBindings.h"
 #include "ChatArea.h"
 
 #include <QHideEvent>
@@ -10,6 +11,7 @@
 #include <utility>
 
 #include "ChatLogWidget.h"
+#include "outgoing-post/OutgoingPostCreator.h"
 #include "application/ThreadSearch.h"
 #include "backend/Account.h"
 #include "backend/Backend.h"
@@ -194,17 +196,30 @@ void ChatArea::destroyThreadFind()
     delete std::exchange(threadFindBar_, nullptr);
 }
 
+void ChatArea::attachFileFromKeyboard()
+{
+    if (isVisible() && ui->attachButton->isVisible() && ui->attachButton->isEnabled()
+        && ui->outgoingPostCreator->isEnabled())
+        ui->outgoingPostCreator->onAttachButtonClick();
+}
+
 void ChatArea::updateDetachedFindShortcut()
 {
     if (isThread && isWindow() && !detachedFind_) {
-        detachedHints_ = createLinkHintShortcut(this);
+        detachedHelp_ = Shortcuts::bind(this, Shortcuts::Help);
+        connect(detachedHelp_, &QShortcut::activated, this, [this] { Shortcuts::showHelp(this); });
+        detachedAttach_ = Shortcuts::bind(this, Shortcuts::Attach);
+        connect(detachedAttach_, &QShortcut::activated, this, &ChatArea::attachFileFromKeyboard);
+        detachedHints_ = Shortcuts::bind(this, Shortcuts::Hints);
         connect(detachedHints_, &QShortcut::activated, this, &ChatArea::openLinkHints);
-        detachedFind_ = new QShortcut(QKeySequence::Find, this);
+        detachedFind_ = Shortcuts::bind(this, Shortcuts::Find);
         connect(detachedFind_, &QShortcut::activated, this, &ChatArea::openFind);
     }
     if (detachedFind_) {
         detachedFind_->setEnabled(isWindow());
         detachedHints_->setEnabled(isWindow());
+        detachedAttach_->setEnabled(isWindow());
+        detachedHelp_->setEnabled(isWindow());
     }
 }
 

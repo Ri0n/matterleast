@@ -4,18 +4,6 @@
 <context>
     <name>ApplicationSettings</name>
     <message>
-        <source>Disabled</source>
-        <translation>Disabled</translation>
-    </message>
-    <message>
-        <source>Type a label to open a visible message link. Esc cancels.</source>
-        <translation>Type a label to open a visible message link. Esc cancels.</translation>
-    </message>
-    <message>
-        <source>Show link hints</source>
-        <translation>Show link hints</translation>
-    </message>
-    <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="75"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="89"/>
         <source>General</source>
@@ -11557,6 +11545,189 @@ Failed to change plugin state.</source>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="356"/>
         <source>Save</source>
         <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>Shortcuts</name>
+    <message>
+        <source>Reset to defaults</source>
+        <translation>Reset to defaults</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Clear</translation>
+    </message>
+    <message>
+        <source>Use a modifier or a function key for %1.</source>
+        <translation>Use a modifier or a function key for %1.</translation>
+    </message>
+    <message>
+        <source>%1 conflicts with %2.</source>
+        <translation>%1 conflicts with %2.</translation>
+    </message>
+    <message>
+        <source>Standard editing or navigation shortcut</source>
+        <translation>Standard editing or navigation shortcut</translation>
+    </message>
+    <message>
+        <source>Enter one key combination for %1.</source>
+        <translation>Enter one key combination for %1.</translation>
+    </message>
+    <message>
+        <source>Type a label to open a link. Esc cancels.</source>
+        <translation>Type a label to open a link. Esc cancels.</translation>
+    </message>
+    <message>
+        <source>Window</source>
+        <translation>Window</translation>
+    </message>
+    <message>
+        <source>Keyboard shortcuts</source>
+        <translation>Keyboard shortcuts</translation>
+    </message>
+    <message>
+        <source>Open settings</source>
+        <translation>Open settings</translation>
+    </message>
+    <message>
+        <source>Search the current conversation</source>
+        <translation>Search the current conversation</translation>
+    </message>
+    <message>
+        <source>Show link hints</source>
+        <translation>Show link hints</translation>
+    </message>
+    <message>
+        <source>Attach a file</source>
+        <translation>Attach a file</translation>
+    </message>
+    <message>
+        <source>Quit the application</source>
+        <translation>Quit the application</translation>
+    </message>
+    <message>
+        <source>Channels</source>
+        <translation>Channels</translation>
+    </message>
+    <message>
+        <source>Find a channel or link selected text</source>
+        <translation>Find a channel or link selected text</translation>
+    </message>
+    <message>
+        <source>New direct or group message</source>
+        <translation>New direct or group message</translation>
+    </message>
+    <message>
+        <source>Previous channel</source>
+        <translation>Previous channel</translation>
+    </message>
+    <message>
+        <source>Next channel</source>
+        <translation>Next channel</translation>
+    </message>
+    <message>
+        <source>Previous unread channel</source>
+        <translation>Previous unread channel</translation>
+    </message>
+    <message>
+        <source>Next unread channel</source>
+        <translation>Next unread channel</translation>
+    </message>
+    <message>
+        <source>Tabs</source>
+        <translation>Tabs</translation>
+    </message>
+    <message>
+        <source>Close tab</source>
+        <translation>Close tab</translation>
+    </message>
+    <message>
+        <source>Previous tab</source>
+        <translation>Previous tab</translation>
+    </message>
+    <message>
+        <source>Next tab</source>
+        <translation>Next tab</translation>
+    </message>
+    <message>
+        <source>Previous tab (alternate)</source>
+        <translation>Previous tab (alternate)</translation>
+    </message>
+    <message>
+        <source>Next tab (alternate)</source>
+        <translation>Next tab (alternate)</translation>
+    </message>
+    <message>
+        <source>Go to tab 1</source>
+        <translation>Go to tab 1</translation>
+    </message>
+    <message>
+        <source>Go to tab 2</source>
+        <translation>Go to tab 2</translation>
+    </message>
+    <message>
+        <source>Go to tab 3</source>
+        <translation>Go to tab 3</translation>
+    </message>
+    <message>
+        <source>Go to tab 4</source>
+        <translation>Go to tab 4</translation>
+    </message>
+    <message>
+        <source>Go to tab 5</source>
+        <translation>Go to tab 5</translation>
+    </message>
+    <message>
+        <source>Go to tab 6</source>
+        <translation>Go to tab 6</translation>
+    </message>
+    <message>
+        <source>Go to tab 7</source>
+        <translation>Go to tab 7</translation>
+    </message>
+    <message>
+        <source>Go to tab 8</source>
+        <translation>Go to tab 8</translation>
+    </message>
+    <message>
+        <source>Go to tab 9</source>
+        <translation>Go to tab 9</translation>
+    </message>
+    <message>
+        <source>Message editor</source>
+        <translation>Message editor</translation>
+    </message>
+    <message>
+        <source>Insert link</source>
+        <translation>Insert link</translation>
+    </message>
+    <message>
+        <source>Bold</source>
+        <translation>Bold</translation>
+    </message>
+    <message>
+        <source>Italic</source>
+        <translation>Italic</translation>
+    </message>
+    <message>
+        <source>Strikethrough</source>
+        <translation>Strikethrough</translation>
+    </message>
+    <message>
+        <source>Inline code</source>
+        <translation>Inline code</translation>
+    </message>
+    <message>
+        <source>Code block</source>
+        <translation>Code block</translation>
+    </message>
+    <message>
+        <source>Show formatting toolbar</source>
+        <translation>Show formatting toolbar</translation>
+    </message>
+    <message>
+        <source>Hide formatting toolbar</source>
+        <translation>Hide formatting toolbar</translation>
     </message>
 </context>
 </TS>

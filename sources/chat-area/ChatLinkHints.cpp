@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "ChatArea.h"
 #include "ChatLogWidget.h"
-#include "Settings.h"
 #include "navigation/LinkHints.h"
-#include "options/MLOptions.h"
 #include "ui_ChatArea.h"
 
 #include <QApplication>
@@ -11,7 +9,6 @@
 #include <QPainter>
 #include <QPointer>
 #include <QScrollBar>
-#include <QShortcut>
 #include <QTextBlock>
 #include <QTextBrowser>
 #include <QTextCursor>
@@ -195,20 +192,6 @@ private:
     LinkHints hints;
 };
 } // namespace
-
-QShortcut* ChatArea::createLinkHintShortcut(QWidget* parent)
-{
-    auto* shortcut = new QShortcut(parent);
-    shortcut->setAutoRepeat(false);
-    auto* option = MLOptions::instance()->optionObject<QString>(
-        LINK_HINT_SHORTCUT, QString::fromLatin1(LINK_HINT_SHORTCUT_DEFAULT));
-    const auto apply = [shortcut](const QVariant& value) {
-        shortcut->setKey(QKeySequence::fromString(value.toString(), QKeySequence::PortableText));
-    };
-    apply(option->value());
-    connect(option, &MLOptionObject::changed, shortcut, apply);
-    return shortcut;
-}
 
 void ChatArea::openLinkHints()
 {

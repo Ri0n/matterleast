@@ -4,18 +4,6 @@
 <context>
     <name>ApplicationSettings</name>
     <message>
-        <source>Disabled</source>
-        <translation>Отключено</translation>
-    </message>
-    <message>
-        <source>Type a label to open a visible message link. Esc cancels.</source>
-        <translation>Наберите метку, чтобы открыть видимую ссылку в сообщении. Esc — отмена.</translation>
-    </message>
-    <message>
-        <source>Show link hints</source>
-        <translation>Показать метки ссылок</translation>
-    </message>
-    <message>
         <source>Compact mode</source>
         <translation>Компактный режим</translation>
     </message>
@@ -11755,6 +11743,189 @@ Failed to change plugin state.</source>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="356"/>
         <source>Save</source>
         <translation>Сохранить</translation>
+    </message>
+</context>
+<context>
+    <name>Shortcuts</name>
+    <message>
+        <source>Reset to defaults</source>
+        <translation>Сбросить по умолчанию</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Очистить</translation>
+    </message>
+    <message>
+        <source>Use a modifier or a function key for %1.</source>
+        <translation>Для «%1» используйте модификатор или функциональную клавишу.</translation>
+    </message>
+    <message>
+        <source>%1 conflicts with %2.</source>
+        <translation>«%1» конфликтует с «%2».</translation>
+    </message>
+    <message>
+        <source>Standard editing or navigation shortcut</source>
+        <translation>Стандартное сочетание редактирования или навигации</translation>
+    </message>
+    <message>
+        <source>Enter one key combination for %1.</source>
+        <translation>Введите одно сочетание для «%1».</translation>
+    </message>
+    <message>
+        <source>Type a label to open a link. Esc cancels.</source>
+        <translation>Наберите метку, чтобы открыть ссылку. Esc — отмена.</translation>
+    </message>
+    <message>
+        <source>Window</source>
+        <translation>Окно</translation>
+    </message>
+    <message>
+        <source>Keyboard shortcuts</source>
+        <translation>Горячие клавиши</translation>
+    </message>
+    <message>
+        <source>Open settings</source>
+        <translation>Открыть настройки</translation>
+    </message>
+    <message>
+        <source>Search the current conversation</source>
+        <translation>Поиск в текущем чате</translation>
+    </message>
+    <message>
+        <source>Show link hints</source>
+        <translation>Показать метки ссылок</translation>
+    </message>
+    <message>
+        <source>Attach a file</source>
+        <translation>Прикрепить файл</translation>
+    </message>
+    <message>
+        <source>Quit the application</source>
+        <translation>Выйти из приложения</translation>
+    </message>
+    <message>
+        <source>Channels</source>
+        <translation>Каналы</translation>
+    </message>
+    <message>
+        <source>Find a channel or link selected text</source>
+        <translation>Найти канал или оформить выделение как ссылку</translation>
+    </message>
+    <message>
+        <source>New direct or group message</source>
+        <translation>Новое личное или групповое сообщение</translation>
+    </message>
+    <message>
+        <source>Previous channel</source>
+        <translation>Предыдущий канал</translation>
+    </message>
+    <message>
+        <source>Next channel</source>
+        <translation>Следующий канал</translation>
+    </message>
+    <message>
+        <source>Previous unread channel</source>
+        <translation>Предыдущий непрочитанный канал</translation>
+    </message>
+    <message>
+        <source>Next unread channel</source>
+        <translation>Следующий непрочитанный канал</translation>
+    </message>
+    <message>
+        <source>Tabs</source>
+        <translation>Вкладки</translation>
+    </message>
+    <message>
+        <source>Close tab</source>
+        <translation>Закрыть вкладку</translation>
+    </message>
+    <message>
+        <source>Previous tab</source>
+        <translation>Предыдущая вкладка</translation>
+    </message>
+    <message>
+        <source>Next tab</source>
+        <translation>Следующая вкладка</translation>
+    </message>
+    <message>
+        <source>Previous tab (alternate)</source>
+        <translation>Предыдущая вкладка (доп.)</translation>
+    </message>
+    <message>
+        <source>Next tab (alternate)</source>
+        <translation>Следующая вкладка (доп.)</translation>
+    </message>
+    <message>
+        <source>Go to tab 1</source>
+        <translation>Перейти на вкладку 1</translation>
+    </message>
+    <message>
+        <source>Go to tab 2</source>
+        <translation>Перейти на вкладку 2</translation>
+    </message>
+    <message>
+        <source>Go to tab 3</source>
+        <translation>Перейти на вкладку 3</translation>
+    </message>
+    <message>
+        <source>Go to tab 4</source>
+        <translation>Перейти на вкладку 4</translation>
+    </message>
+    <message>
+        <source>Go to tab 5</source>
+        <translation>Перейти на вкладку 5</translation>
+    </message>
+    <message>
+        <source>Go to tab 6</source>
+        <translation>Перейти на вкладку 6</translation>
+    </message>
+    <message>
+        <source>Go to tab 7</source>
+        <translation>Перейти на вкладку 7</translation>
+    </message>
+    <message>
+        <source>Go to tab 8</source>
+        <translation>Перейти на вкладку 8</translation>
+    </message>
+    <message>
+        <source>Go to tab 9</source>
+        <translation>Перейти на вкладку 9</translation>
+    </message>
+    <message>
+        <source>Message editor</source>
+        <translation>Редактор сообщений</translation>
+    </message>
+    <message>
+        <source>Insert link</source>
+        <translation>Вставить ссылку</translation>
+    </message>
+    <message>
+        <source>Bold</source>
+        <translation>Полужирный</translation>
+    </message>
+    <message>
+        <source>Italic</source>
+        <translation>Курсив</translation>
+    </message>
+    <message>
+        <source>Strikethrough</source>
+        <translation>Зачёркнутый</translation>
+    </message>
+    <message>
+        <source>Inline code</source>
+        <translation>Строчный код</translation>
+    </message>
+    <message>
+        <source>Code block</source>
+        <translation>Блок кода</translation>
+    </message>
+    <message>
+        <source>Show formatting toolbar</source>
+        <translation>Показать панель форматирования</translation>
+    </message>
+    <message>
+        <source>Hide formatting toolbar</source>
+        <translation>Скрыть панель форматирования</translation>
     </message>
 </context>
 </TS>

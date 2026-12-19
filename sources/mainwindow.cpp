@@ -17,6 +17,7 @@
  * along with Mattermost-QT. if not, see https://www.gnu.org/licenses/.
  */
 
+#include "ui/ShortcutBindings.h"
 #include "mainwindow.h"
 
 #include <algorithm>
@@ -797,7 +798,8 @@ void MainWindow::setupChannelTabs()
 	sidebarFilterLayout->setSpacing(3);
 
 	sidebarFilterEdit = new QLineEdit(sidebarFilterRow);
-	sidebarFilterEdit->setClearButtonEnabled(true);
+	sidebarFilterEdit->setObjectName(QStringLiteral("sidebarChannelFilter"));
+    sidebarFilterEdit->setClearButtonEnabled(true);
 	sidebarFilterEdit->setPlaceholderText(tr("Filter channels or contacts…"));
 	sidebarFilterEdit->setAccessibleName(tr("Filter channels or contacts"));
 	sidebarFilterEdit->setContentsMargins(4, 2, 4, 2);
@@ -906,6 +908,29 @@ void MainWindow::setupChannelTabs()
     filterDelay->setInterval(100);
     connect(sidebarFilterEdit, &QLineEdit::textChanged, filterDelay, [filterDelay] { filterDelay->start(); });
     connect(filterDelay, &QTimer::timeout, this, &MainWindow::applySidebarSearch);
+    connect(Shortcuts::bind(this, Shortcuts::Switch), &QShortcut::activated, this, [this] {
+        showChannelsSidebar();
+        sidebarFilterEdit->setFocus(Qt::ShortcutFocusReason);
+        sidebarFilterEdit->selectAll();
+    });
+    connect(sidebarFilterEdit, &QLineEdit::returnPressed, this, [this, filterDelay] {
+        if (channelTabs->currentWidget() != channelsPage || sidebarFilterEdit->text().trimmed().isEmpty())
+            return;
+        filterDelay->stop();
+        applySidebarSearch();
+        if (ui->channelList->stepConversation(1, false, true))
+            sidebarFilterEdit->clear();
+    });
+    connect(Shortcuts::bind(this, Shortcuts::Direct), &QShortcut::activated,
+            this, &MainWindow::openDirectMessageSearch);
+    for (auto command : {Shortcuts::Previous, Shortcuts::Next, Shortcuts::PreviousUnread, Shortcuts::NextUnread}) {
+        connect(Shortcuts::bind(this, command), &QShortcut::activated, this, [this, command] {
+            showChannelsSidebar();
+            const bool previous = command == Shortcuts::Previous || command == Shortcuts::PreviousUnread;
+            ui->channelList->stepConversation(previous ? -1 : 1,
+                command == Shortcuts::PreviousUnread || command == Shortcuts::NextUnread);
+        });
+    }
 	connect(unreadFilterButton, &QToolButton::toggled, this, [this] {
 		refreshUnreadFilterIcon();
 		refreshChannelUnreadFilter();
@@ -1240,6 +1265,8 @@ void MainWindow::createMenu()
 		        [settingsWindow] { settingsWindow->applyNewSettings(); });
         settingsWindow->show();
     });
+    connect(Shortcuts::bind(this, Shortcuts::Preferences), &QShortcut::activated,
+            settingsAction, &QAction::trigger);
     settingsAction->setObjectName(QStringLiteral("sidebarSettingsAction"));
     IconUtils::setMenuActionIcon(*settingsAction,
                                  QStringLiteral(":/icons/menu-settings"));
@@ -1248,6 +1275,9 @@ void MainWindow::createMenu()
     helpMenu->setObjectName(QStringLiteral("sidebarHelpMenu"));
     IconUtils::setMenuActionIcon(*helpMenu->menuAction(),
                                  QStringLiteral(":/icons/menu-help"));
+    auto* keys = helpMenu->addAction(Shortcuts::title(Shortcuts::commands[Shortcuts::Help].title),
+                                     [this] { Shortcuts::showHelp(this); });
+    connect(Shortcuts::bind(this, Shortcuts::Help), &QShortcut::activated, keys, &QAction::trigger);
 #if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
     if (auto* updater = qApp->findChild<WindowsUpdateController*>()) {
         QAction* restart = helpMenu->addAction(tr("Update and restart"),
@@ -1422,7 +1452,9 @@ void MainWindow::createMenu()
     quitAction->setObjectName(QStringLiteral("sidebarQuitAction"));
     IconUtils::setMenuActionIcon(*quitAction,
                                  QStringLiteral(":/icons/menu-power"));
-    quitAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+Q")));
+    const auto updateQuit = [quitAction] { quitAction->setShortcut(Shortcuts::sequence(Shortcuts::Quit)); };
+    updateQuit();
+    connect(Shortcuts::option(Shortcuts::Quit), &MLOptionObject::changed, quitAction, updateQuit);
     quitAction->setShortcutContext(Qt::ApplicationShortcut);
     quitAction->setMenuRole(QAction::QuitRole);
     addAction(quitAction);

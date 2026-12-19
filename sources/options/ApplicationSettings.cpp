@@ -83,16 +83,6 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
              QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "System language")}, {"value", QStringLiteral("system")}},
              QVariantMap{{"title", QStringLiteral("English")}, {"value", QStringLiteral("en")}},
              QVariantMap{{"title", QStringLiteral("Русский")}, {"value", QStringLiteral("ru")}}}}});
-    if (features.desktop) {
-        add(LINK_HINT_SHORTCUT, QT_TRANSLATE_NOOP("ApplicationSettings", "Show link hints"), "choice",
-            QString::fromLatin1(LINK_HINT_SHORTCUT_DEFAULT),
-            {{"description", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Type a label to open a visible message link. Esc cancels."))},
-             {"choices", QVariantList{
-                 QVariantMap{{"title", QStringLiteral("Alt+F")}, {"value", QStringLiteral("Alt+F")}},
-                 QVariantMap{{"title", QStringLiteral("Alt+L")}, {"value", QStringLiteral("Alt+L")}},
-                 QVariantMap{{"title", QStringLiteral("F8")}, {"value", QStringLiteral("F8")}},
-                 QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Disabled"))}, {"value", QStringLiteral("")}}}}});
-    }
     add(THREAD_RELATIVE_TIMESTAMPS, QT_TRANSLATE_NOOP("ApplicationSettings", "Time in threads"), "choice", THREAD_RELATIVE_TIMESTAMPS_DEFAULT,
         {{"objectName", "threadTimestampFormat"}, {"choices", QVariantList{
             QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Relative (e.g. 5 minutes ago)")}, {"value", true}},

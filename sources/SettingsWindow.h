@@ -21,6 +21,8 @@
 
 #include <QDialog>
 #include <QString>
+#include <QVector>
+class QKeySequenceEdit;
 
 class QShowEvent;
 class QListWidget;
@@ -44,6 +46,7 @@ public:
     void applyNewSettings ();
 
 protected:
+    void accept() override;
     void reject() override;
     void showEvent(QShowEvent* event) override;
 
@@ -54,6 +57,7 @@ private:
     QListWidget* sections_ = nullptr;
     QStackedWidget* pages_ = nullptr;
     SettingsForm::Form* applicationSettings_ = nullptr;
+    QVector<QKeySequenceEdit*> shortcutEditors_;
     bool pluginsPageAdded_ = false;
 };
 
