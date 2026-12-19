@@ -108,8 +108,12 @@ run a second offscreen CTest invocation of this fixture in packaging: it uses
 a different widget environment and can report failures without assertion text.
 Linux CTest coverage remains unchanged.
 For a hanging Windows integration test, sample the original process with a
-noninvasive CDB attach before QtTest's watchdog expires. The stack capture
-must not rerun the test, change its timeout, or replace its exit status.
+noninvasive CDB attach before QtTest's watchdog expires. The thread-tabs step
+logs entry into each QtTest function and prints the log tail before sampling,
+so the last entered function is available even if CDB cannot attach. Do not
+rerun the test or change QtTest's own timeout. Preserve its exit status when
+it exits; a separate bounded CI process deadline fails and terminates an
+unresponsive process if the QtTest watchdog cannot do so.
 Windows CI keeps linker PDBs for symbol resolution without changing Release
 optimization flags.
 
