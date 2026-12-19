@@ -54,3 +54,19 @@ On Unix desktops, SIGINT (terminal Ctrl+C) and SIGTERM enter the same normal Qt 
 
 Account disconnection belongs to the Servers tab; the sidebar menu does not
 contain a global or implicitly selected-account Logout action.
+
+## Message link hints
+
+Press Alt+F in a channel or thread to label visible links in message bodies.
+Type the letters on the yellow badge to activate the same link as a click.
+Backspace removes the last letter. Escape cancels without closing the chat.
+The desktop Appearance → General option also offers Alt+L, F8 and Disabled.
+The shortcut uses the Find focus policy, including detached threads. Keyboard
+focus stays with the editor. Scrolling or leaving the window cancels selection.
+
+The frontend supplies an ordered snapshot of visible targets. The standalone
+navigation/LinkHints.h selector assigns prefix-free codes and matches Latin
+and Russian home-row input. A terminal frontend can supply its own visible
+targets, draw matching suffixes and dispatch the selected index. Widgets
+validates the original browser, position and href before activation. No hidden
+history is loaded to construct hints.

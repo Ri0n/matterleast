@@ -151,18 +151,24 @@ void NavigationUiController::setupMainWindow()
 
     setupSidebarHeader();
     setupThreadPane();
-    auto* find = new QShortcut(QKeySequence::Find, &window);
-    connect(find, &QShortcut::activated, this, [this] {
+    const auto focusedChat = [this]() -> ChatArea* {
         for (auto* widget = QApplication::focusWidget(); widget; widget = widget->parentWidget()) {
-            if (auto* area = qobject_cast<ChatArea*>(widget); area && area->window() == &window) {
-                area->openFind();
-                return;
-            }
+            if (auto* area = qobject_cast<ChatArea*>(widget); area && area->window() == &window)
+                return area;
         }
-        if (auto* area = centralTabArea())
+        return centralTabArea();
+    };
+    auto* find = new QShortcut(QKeySequence::Find, &window);
+    connect(find, &QShortcut::activated, this, [this, focusedChat] {
+        if (auto* area = focusedChat())
             area->openFind();
         else
             window.openMessageSearchInChannel({});
+    });
+    auto* hints = ChatArea::createLinkHintShortcut(&window);
+    connect(hints, &QShortcut::activated, this, [focusedChat] {
+        if (auto* area = focusedChat())
+            area->openLinkHints();
     });
 
     auto* contextualOption = MLOptions::instance()->optionObject<bool>(

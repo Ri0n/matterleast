@@ -4,6 +4,18 @@
 <context>
     <name>ApplicationSettings</name>
     <message>
+        <source>Disabled</source>
+        <translation>Disabled</translation>
+    </message>
+    <message>
+        <source>Type a label to open a visible message link. Esc cancels.</source>
+        <translation>Type a label to open a visible message link. Esc cancels.</translation>
+    </message>
+    <message>
+        <source>Show link hints</source>
+        <translation>Show link hints</translation>
+    </message>
+    <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="75"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="89"/>
         <source>General</source>
@@ -4181,6 +4193,10 @@
 </context>
 <context>
     <name>Mattermost::ChatArea</name>
+    <message>
+        <source>No visible links</source>
+        <translation>No visible links</translation>
+    </message>
     <message>
         <location filename="../sources/chat-area/ChatArea.cpp" line="246"/>
         <location filename="../sources/chat-area/ChatArea.cpp" line="247"/>

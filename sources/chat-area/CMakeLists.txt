@@ -20,6 +20,7 @@ if(TARGET matterleast-widgets)
         "${CMAKE_CURRENT_SOURCE_DIR}/ChatArea.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChatAreaComposer.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChatAreaFind.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/ChatLinkHints.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChatAreaNavigation.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChatAreaPostActions.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChatAreaProfile.cpp"

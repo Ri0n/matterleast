@@ -197,11 +197,15 @@ void ChatArea::destroyThreadFind()
 void ChatArea::updateDetachedFindShortcut()
 {
     if (isThread && isWindow() && !detachedFind_) {
+        detachedHints_ = createLinkHintShortcut(this);
+        connect(detachedHints_, &QShortcut::activated, this, &ChatArea::openLinkHints);
         detachedFind_ = new QShortcut(QKeySequence::Find, this);
         connect(detachedFind_, &QShortcut::activated, this, &ChatArea::openFind);
     }
-    if (detachedFind_)
+    if (detachedFind_) {
         detachedFind_->setEnabled(isWindow());
+        detachedHints_->setEnabled(isWindow());
+    }
 }
 
 } // namespace Mattermost

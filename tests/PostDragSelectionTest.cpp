@@ -256,6 +256,31 @@ private slots:
         }
     }
 
+    void linkHintsCancelAndActivateVisibleMessageLinks()
+    {
+        Thread thread;
+        openThread(thread, QStringLiteral("~") + ChannelSlug, false);
+        if (QTest::currentTestFailed()) return;
+        auto* browser = resolvedChannelLink(thread.secondPost);
+        QVERIFY(browser);
+        QSignalSpy activated(browser, &QTextBrowser::anchorClicked);
+        const auto overlay = [&] {
+            return thread.log->findChild<QWidget*>(QStringLiteral("linkHintOverlay"));
+        };
+        auto* focus = QApplication::focusWidget();
+        thread.area->openLinkHints();
+        QVERIFY(overlay() && overlay()->isVisible());
+        QCOMPARE(QApplication::focusWidget(), focus);
+        QTest::keyClick(thread.area.get(), Qt::Key_Escape);
+        QVERIFY(!overlay() || !overlay()->isVisible());
+        QVERIFY(activated.isEmpty());
+        QVERIFY(thread.area->isVisible());
+        thread.area->openLinkHints();
+        QTest::keyClick(thread.area.get(), Qt::Key_A);
+        QCOMPARE(activated.count(), 1);
+        QVERIFY(!activated.first().first().toUrl().isEmpty());
+    }
+
     void dragOutOfPostSelectsMessages_data()
     {
         QTest::addColumn<QString>("start");

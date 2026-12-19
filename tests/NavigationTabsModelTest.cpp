@@ -1,6 +1,7 @@
 #include <QtTest>
 #include <type_traits>
 
+#include "navigation/LinkHints.h"
 #include "navigation/NavigationTabsModel.h"
 #include "navigation/NavigationUiController.h"
 
@@ -12,6 +13,29 @@ class NavigationTabsModelTest : public QObject
     Q_OBJECT
 
 private slots:
+    void linkHintsAreUnambiguousAndLayoutIndependent()
+    {
+        for (int count : {1, 9, 10, 81, 82, 200}) {
+            Mattermost::LinkHints hints(count);
+            for (int i = 0; i < count; ++i) {
+                int result = -1;
+                for (char key : hints.label(i)) {
+                    QCOMPARE(result, -1);
+                    result = hints.type(key);
+                }
+                QCOMPARE(result, i);
+                while (hints.typed()) hints.backspace();
+            }
+        }
+        Mattermost::LinkHints hints(10);
+        QCOMPARE(hints.type(U'ф'), -1);
+        QCOMPARE(hints.type(U'x'), -1);
+        QCOMPARE(hints.typed(), 1);
+        QVERIFY(!hints.matches(0));
+        hints.backspace();
+        QCOMPARE(hints.type(U'Ы'), 0);
+    }
+
     void singleDestinationKeepsTabBarHidden()
     {
         NavigationTabsModel model;

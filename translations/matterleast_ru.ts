@@ -4,6 +4,18 @@
 <context>
     <name>ApplicationSettings</name>
     <message>
+        <source>Disabled</source>
+        <translation>Отключено</translation>
+    </message>
+    <message>
+        <source>Type a label to open a visible message link. Esc cancels.</source>
+        <translation>Наберите метку, чтобы открыть видимую ссылку в сообщении. Esc — отмена.</translation>
+    </message>
+    <message>
+        <source>Show link hints</source>
+        <translation>Показать метки ссылок</translation>
+    </message>
+    <message>
         <source>Compact mode</source>
         <translation>Компактный режим</translation>
     </message>
@@ -4298,6 +4310,10 @@
 </context>
 <context>
     <name>Mattermost::ChatArea</name>
+    <message>
+        <source>No visible links</source>
+        <translation>Нет видимых ссылок</translation>
+    </message>
     <message>
         <location filename="../sources/chat-area/ChatArea.cpp" line="246"/>
         <location filename="../sources/chat-area/ChatArea.cpp" line="247"/>
