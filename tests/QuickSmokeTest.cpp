@@ -4047,6 +4047,85 @@ ListModel {
                 app.exit(1);
                 return;
             }
+            // Exercise real touch admission and the confirmed-tap surface in
+            // the same retained, scrollable production tree.
+            const auto visibleChannelRow = [&]() -> QQuickItem* {
+                for (int row = mergedTree->property("topRow").toInt();
+                     row <= mergedTree->property("bottomRow").toInt(); ++row) {
+                    QQuickItem* item = nullptr;
+                    if (!QMetaObject::invokeMethod(mergedTree, "itemAtCell", Q_RETURN_ARG(QQuickItem*, item),
+                            Q_ARG(QPoint, QPoint(0, row))) || !item
+                        || item->property("kind").toInt() != Channel || item->property("pooled").toBool())
+                        continue;
+                    const auto y = item->mapToItem(mergedTree, QPointF(0, item->height() / 2)).y();
+                    if (y > 90 && y < mergedTree->height() - 30)
+                        return item;
+                }
+                return nullptr;
+            };
+            const auto touchPoint = [](QQuickItem* item) {
+                return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+            };
+            auto* tapRow = visibleChannelRow();
+            QSignalSpy tapChanges(mergedTree, SIGNAL(pendingTapChanged()));
+            if (!tapRow || !tapChanges.isValid()) {
+                qWarning("Sidebar tap smoke: missing visible channel or tap state");
+                app.exit(1);
+                return;
+            }
+            auto sidebarTouch = QTest::touchEvent(windowGuard.data(), QTest::createTouchDevice(), false);
+            auto sidebarPoint = touchPoint(tapRow);
+            sidebarTouch.press(0, sidebarPoint).commit();
+            QTest::qWait(20);
+            sidebarTouch.move(0, sidebarPoint - QPoint(0, 80)).commit();
+            QTest::qWait(20);
+            sidebarTouch.release(0, sidebarPoint - QPoint(0, 80)).commit();
+            QTest::qWait(20);
+            QMetaObject::invokeMethod(mergedTree, "cancelFlick");
+            if (!waitFor([&] { return !mergedTree->property("moving").toBool(); })
+                || !tapChanges.isEmpty() || !controller.channelId().isEmpty()) {
+                qWarning("Sidebar tap smoke: vertical scrolling armed or opened a row");
+                app.exit(1);
+                return;
+            }
+            tapRow = visibleChannelRow();
+            QModelIndex tappedIndex;
+            if (!tapRow || !QMetaObject::invokeMethod(mergedTree, "index", Q_RETURN_ARG(QModelIndex, tappedIndex),
+                    Q_ARG(int, tapRow->property("row").toInt()), Q_ARG(int, 0))
+                || !tappedIndex.isValid()) {
+                qWarning("Sidebar tap smoke: missing target after scroll");
+                app.exit(1);
+                return;
+            }
+            const auto tappedChannel = tappedIndex.data(ChannelIdRole).toString();
+            const auto tappedAccount = tappedIndex.data(AccountIdRole).toString();
+            QPointer<QQuickItem> tapSurface(tapRow->findChild<QQuickItem*>(QStringLiteral("sidebarRowSurface")));
+            if (!tapSurface || tapSurface->isVisible() || tappedChannel.isEmpty()) {
+                qWarning("Sidebar tap smoke: an idle row is highlighted or missing its surface");
+                app.exit(1);
+                return;
+            }
+            bool shownBeforeOpen = false;
+            const auto feedbackConnection = QObject::connect(tapSurface.data(), &QQuickItem::visibleChanged,
+                &controller, [&] {
+                    if (tapSurface && tapSurface->isVisible() && controller.channelId().isEmpty())
+                        shownBeforeOpen = true;
+                });
+            sidebarPoint = touchPoint(tapRow);
+            sidebarTouch.press(0, sidebarPoint).commit();
+            QTest::qWait(20);
+            const bool flatWhilePressed = tapChanges.isEmpty() && tapSurface && !tapSurface->isVisible();
+            sidebarTouch.release(0, sidebarPoint).commit();
+            const bool openedTappedChannel = waitFor([&] {
+                return controller.channelId() == tappedChannel && controller.accountId() == tappedAccount;
+            });
+            QObject::disconnect(feedbackConnection);
+            if (!flatWhilePressed || !shownBeforeOpen || !openedTappedChannel || tapChanges.size() != 2
+                || !pressBack() || !waitFor([&] { return retainedTree && retainedTree->isVisible(); })) {
+                qWarning("Sidebar tap smoke: feedback did not bracket the confirmed row activation");
+                app.exit(1);
+                return;
+            }
             // Reacquire model indexes after deferred reconciliation.
             draftA = {};
             sharedDms = {};
