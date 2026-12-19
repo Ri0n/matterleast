@@ -60,6 +60,7 @@ void VirtualListModel::resetGeometry(bool preserveSeek)
 void VirtualListModel::beginThumbDrag()
 {
     cancelSeek();
+    _readingUpwards = false;
     _thumbDragging = true;
     emit edgeChanged();
 }
@@ -323,7 +324,7 @@ void VirtualListModel::queueMeasurement(const QString& key, const QString& revis
 
 void VirtualListModel::applyMeasurements(const QHash<QString, Measurement>& measurements)
 {
-    const auto anchor = _geometry.captureAnchor(_offset, atTail());
+    const auto anchor = _geometry.measurementAnchor(_offset, _height, atTail(), _readingUpwards);
     bool geometryChanged = false;
     bool residentChanged = false;
     for (auto it = measurements.cbegin(); it != measurements.cend(); ++it) {

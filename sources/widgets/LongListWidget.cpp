@@ -48,6 +48,12 @@ LongListWidget::LongListWidget(QWidget* parent)
     setFocusPolicy(Qt::StrongFocus);
     viewport()->setAutoFillBackground(true);
 
+    scrollIdle.setSingleShot(true);
+    scrollIdle.setInterval(200);
+    connect(&scrollIdle, &QTimer::timeout, this, [this] {
+        viewport()->setProperty("longListScrollDirection", 0);
+    });
+    viewport()->setProperty("longListScrollDirection", 0);
     syncTimer.setSingleShot(true);
     connect(&syncTimer, &QTimer::timeout, this, &LongListWidget::synchronize);
 
@@ -72,6 +78,7 @@ LongListWidget::LongListWidget(QWidget* parent)
         const int step = momentum.advance(value.toReal());
         if (!step) return;
         auto* bar = verticalScrollBar();
+        noteScrollDirection(step);
         userScrollApplying = true;
         bar->setValue(bar->value() + step);
         userScrollApplying = false;
@@ -116,6 +123,8 @@ LongListWidget::LongListWidget(QWidget* parent)
     connect(bar, &QScrollBar::actionTriggered, this, [this, bar](int action) {
         userScrollActionPending = true;
         noteUserScrollStarted();
+        if (action != QAbstractSlider::SliderMove)
+            noteScrollDirection(bar->sliderPosition() - bar->value());
         QTimer::singleShot(0, this, [this] { userScrollActionPending = false; });
         // An absolute groove click updates sliderPosition and, with tracking
         // enabled, emits SliderMove before QScrollBar marks its handle down. It
@@ -164,7 +173,7 @@ void LongListWidget::destroyMaterializedWidgets()
 void LongListWidget::setItemCount(int count)
 {
     if (count <= 0) {
-        momentumAnimation.stop();
+        stopScrollAnimation();
         momentum = {};
         timedRange = {};
     }
@@ -500,7 +509,7 @@ void LongListWidget::commitReplacement(QWidget* previous,
         return;
     }
 
-    const ViewAnchor anchor = captureAnchor();
+    const ViewAnchor anchor = measurementAnchor();
     const qint64 oldOffset = contentOffset();
     const int previousHeight = core.value(index);
     const int requestedHeight = naturalWidgetHeight(replacement);
@@ -759,7 +768,7 @@ void LongListWidget::commitItemGeometryNow(int index)
         return;
     }
 
-    const ViewAnchor anchor = captureAnchor();
+    const ViewAnchor anchor = measurementAnchor();
     const qint64 oldOffset = contentOffset();
 
     QSignalBlocker blocker(verticalScrollBar());
@@ -1150,6 +1159,7 @@ void LongListWidget::wheelEvent(QWheelEvent* event)
         const auto now = ScrollMomentum::nowMs();
         const auto elapsed = now - lastPixelTime;
         lastPixelTime = now;
+        noteScrollDirection(-delta);
         momentum.observe(-1000.0 * delta / (elapsed > 0 && elapsed < 100 ? elapsed : 16), 0, now);
         userScrollApplying = true;
         verticalScrollBar()->setValue(verticalScrollBar()->value() - delta);
@@ -1227,7 +1237,7 @@ void LongListWidget::synchronizeRange(const Range& desired,
         return;
     }
 
-    const ViewAnchor anchor = captureAnchor();
+    const ViewAnchor anchor = measurementAnchor();
     const qint64 oldOffset = contentOffset();
     QSignalBlocker blocker(verticalScrollBar());
 
@@ -1399,7 +1409,7 @@ void LongListWidget::commitGeometry(bool heightIndexChanged)
         return;
     }
 
-    const ViewAnchor anchor = captureAnchor();
+    const ViewAnchor anchor = measurementAnchor();
     const qint64 oldOffset = contentOffset();
     QSignalBlocker blocker(verticalScrollBar());
     committingGeometry = true;
@@ -1466,6 +1476,13 @@ void LongListWidget::requestMissing(const Range& desired,
 }
 
 
+
+LongListWidget::ViewAnchor LongListWidget::measurementAnchor() const
+{
+    if (!readingUpwards || isAtEnd())
+        return captureAnchor();
+    return core.measurementAnchor(contentOffset(), viewport()->height(), false, true);
+}
 
 LongListWidget::ViewAnchor LongListWidget::captureAnchor() const
 {
@@ -1544,8 +1561,19 @@ void LongListWidget::noteUserScrollStarted(bool preserveMomentum)
     emit userScrollStarted();
 }
 
+void LongListWidget::noteScrollDirection(int delta)
+{
+    if (!delta) return;
+    readingUpwards = delta < 0;
+    viewport()->setProperty("longListScrollDirection", readingUpwards ? -1 : 1);
+    scrollIdle.start();
+}
+
 void LongListWidget::stopScrollAnimation()
 {
+    readingUpwards = false;
+    scrollIdle.stop();
+    viewport()->setProperty("longListScrollDirection", 0);
     momentum.stop();
     momentumAnimation.stop();
     if (scrollAnimation.state() != QAbstractAnimation::Stopped) {

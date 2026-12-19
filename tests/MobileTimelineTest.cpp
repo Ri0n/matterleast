@@ -311,6 +311,25 @@ private slots:
         QCOMPARE(removed.count(), 0);
     }
 
+    void delayedRowGrowthFollowsLastMotion()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        model.setSource(new Source(storage, 100));
+        model.setViewport(0, 400, 360);
+        model.updateMotion(-500, 1500);
+        model.setViewport(40 * 82, 400, 360);
+        QTRY_VERIFY(model.rowCount() > 0);
+        model.updateMotion(0, 1500);
+        // Row 44 intersects the lower edge. Its bottom must stay put.
+        model.measure(QStringLiteral("44"), 182, 360);
+        QCOMPARE(model.viewportOffset(), qreal(40 * 82 + 100));
+        model.updateMotion(500, 1500);
+        model.setViewport(model.viewportOffset() + 20, 400, 360);
+        model.measure(QStringLiteral("44"), 282, 360);
+        QCOMPARE(model.viewportOffset(), qreal(40 * 82 + 120));
+    }
+
     void selectionSweepUsesMeasuredResidentIdentity()
     {
         Storage storage;

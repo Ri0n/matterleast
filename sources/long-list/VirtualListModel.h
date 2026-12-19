@@ -90,6 +90,7 @@ protected:
     qint64 _offset = 0;
     int _height = 0;
     int _width = 0;
+    bool _readingUpwards = false;
     bool _tail = true;
     bool _thumbDragging = false;
     QHash<QString, int> _residentMeasurements;

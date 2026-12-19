@@ -690,6 +690,18 @@ LongListCore::ViewAnchor LongListCore::anchorForRemoval(qint64 offset, bool atEn
     return anchor;
 }
 
+LongListCore::ViewAnchor LongListCore::measurementAnchor(qint64 offset, int viewportHeight,
+                                                        bool stickyEnd, bool upwards) const
+{
+    if (!upwards || stickyEnd || viewportHeight <= 0 || !size())
+        return captureAnchor(offset, stickyEnd);
+
+    // Preserve the lower edge of the last intersecting row, including a
+    // partially clipped or taller-than-screen row. This is not tail intent.
+    const int index = indexAtPixel(offset + viewportHeight - 1);
+    return {ViewAnchor::ItemBottom, index, offset - prefixHeight(index + 1)};
+}
+
 LongListCore::ViewAnchor LongListCore::captureAnchor(qint64 offset, bool stickyEnd) const
 {
     ViewAnchor anchor;
@@ -776,6 +788,8 @@ qint64 LongListCore::restoreAnchor(const ViewAnchor& anchor, qint64 currentOffse
 {
     if (anchor.kind == ViewAnchor::Bottom)
         return maximumOffset(viewportHeight);
+    if (anchor.kind == ViewAnchor::ItemBottom && anchor.index >= 0 && anchor.index < size())
+        return prefixHeight(anchor.index + 1) + anchor.offsetInsideItem;
     if (anchor.kind == ViewAnchor::Item && anchor.index >= 0 && anchor.index < size())
         return prefixHeight(anchor.index) + anchor.offsetInsideItem;
     return currentOffset;

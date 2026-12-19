@@ -121,3 +121,13 @@ and cancellation; Quick smoke verifies optional subtrees only exist when
 needed and can be changed on a living bubble. Device profiling remains pending:
 the existing REFRESH counters include synchronous QML creation but not later
 layout/paint.
+
+### Delayed preview geometry
+
+Resident delegates can be outside the clip. Main.qml bounds preview eligibility
+to intersecting rows plus one screen ahead during native motion, excluding thumb
+seeks and parked views. MobileTimelineModel remembers the last nonzero motion
+for shared measurement anchoring after a fling. VirtualListModel retains its
+existing relative coordinate correction and semantic/tail precedence. The
+MobileTimelineTest regression covers late measurement and reversal. Qt CI and
+physical-device verification are pending.

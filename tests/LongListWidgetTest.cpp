@@ -13,6 +13,7 @@
 #endif
 
 #include "widgets/LongListWidget.h"
+#include "ui/WidgetPreviewRequests.h"
 
 namespace {
 
@@ -178,6 +179,50 @@ private slots:
         list.scrollToEnd();
         QTest::qWait(250);
         QCOMPARE(bar->value(), bar->maximum());
+    }
+
+    void lateGrowthAndPreviewDemandFollowUserDirection()
+    {
+        TestLongListWidget list;
+        list.setPrefetchScreens(1);
+        list.resize(460, 320);
+        list.setDefaultItemHeight(80);
+        list.setItemCount(100);
+        list.setRangeAvailable(0, 99);
+        list.show();
+        list.scrollToIndex(50, Mattermost::LongListWidget::Alignment::Top);
+        settleEvents();
+        auto* above = list.itemWidget(48);
+        auto* below = list.itemWidget(55);
+        QVERIFY(above && below);
+        int requests = 0;
+        auto* up = new Mattermost::WidgetPreviewRequests(*above);
+        auto* down = new Mattermost::WidgetPreviewRequests(*below);
+        up->enqueue([&] { requests |= 1; });
+        down->enqueue([&] { requests |= 2; });
+        settleEvents();
+        QCOMPARE(requests, 0);
+
+        auto scroll = [&](int pixels) {
+            QWheelEvent event(QPointF(10, 10), QPointF(10, 10), QPoint(0, pixels), QPoint(),
+                              Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false);
+            QApplication::sendEvent(list.viewport(), &event);
+            settleEvents();
+        };
+        scroll(20);
+        QCOMPARE(requests, 1);
+        QVERIFY(list.itemWidget(52));
+        const int y = list.itemWidget(52)->y();
+        list.setSyntheticHeight(50, 140);
+        settleEvents();
+        QCOMPARE(list.itemWidget(52)->y(), y);
+        scroll(-20);
+        QCOMPARE(requests, 3);
+        const int top = list.itemWidget(50)->y();
+        list.setSyntheticHeight(50, 190);
+        settleEvents();
+        QCOMPARE(list.itemWidget(50)->y(), top);
+        QCOMPARE(list.itemWidget(52)->y(), y + 30);
     }
 
     void pageKeysShareWheelMomentum()

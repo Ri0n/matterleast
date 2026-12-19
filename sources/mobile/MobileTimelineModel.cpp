@@ -112,6 +112,7 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
     _loginUserId = loginUserId;
     _storage = storage;
     _pendingRanges.clear();
+    _readingUpwards = false;
     _motion = {};
     _thumbDragging = false;
     _serverUnreadCount = 0;
@@ -248,6 +249,7 @@ std::optional<NavigationTabsModel::ViewportAnchor> MobileTimelineModel::viewport
 void MobileTimelineModel::beginViewportRestore(const NavigationTabsModel::ViewportAnchor& anchor)
 {
     if (anchor.isValid()) {
+        _readingUpwards = false;
         cancelSeek();
         _lockedAnchor.reset();
         _restoreAnchor = anchor;
@@ -305,6 +307,7 @@ quint64 MobileTimelineModel::observedAuthoritativeTailAt() const
 void MobileTimelineModel::jumpToEnd()
 {
     cancelViewportRestore();
+    _readingUpwards = false;
     _tail = true;
     publishGeometry({LongListCore::ViewAnchor::Bottom, -1, 0});
 }
@@ -500,7 +503,11 @@ int MobileTimelineModel::updateMotion(double velocity, double deceleration)
     const int visible = _geometry.visibleRange(_offset, _height).count();
     const auto now = ScrollMomentum::nowMs();
     const auto previous = _motion.plan(_height, visible, now);
-    _motion.observe(thumbDragging() || _geometry.hasSeek() || _restoreAnchor ? 0 : velocity, deceleration, now);
+    if (thumbDragging() || _geometry.hasSeek() || _restoreAnchor)
+        velocity = 0;
+    else if (velocity != 0)
+        _readingUpwards = velocity < 0;
+    _motion.observe(velocity, deceleration, now);
     const auto next = _motion.plan(_height, visible, now);
     if (next.screens > 1 && (next.direction != previous.direction || next.screens > previous.screens)) {
         _geometry.invalidateViewportSync();

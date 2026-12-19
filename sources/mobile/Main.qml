@@ -3031,6 +3031,8 @@ ApplicationWindow {
                             if (observeReads) readTimer.restart()
                             else readTimer.stop()
                         }
+                        readonly property real previewLead: moving && !listModel.thumbDragging
+                            ? Math.sign(verticalVelocity) * height : 0
                         onMotionSample: function(velocity, deceleration) {
                             leadScreens = listModel.updateMotion(velocity, deceleration)
                         }
@@ -3071,6 +3073,8 @@ ApplicationWindow {
                             width: viewport.width
                             previewLoadingEnabled: viewport.activeView && viewport.visible && window.chatVisible
                                 && !window.detailPageVisible && Qt.application.state === Qt.ApplicationActive
+                                && rowTop + height > viewport.logicalOffset + Math.min(0, viewport.previewLead)
+                                && rowTop < viewport.logicalOffset + viewport.height + Math.max(0, viewport.previewLead)
                             verticalScrollActive: viewport.draggingVertically
                             y: rowTop
                             postId: rowKey

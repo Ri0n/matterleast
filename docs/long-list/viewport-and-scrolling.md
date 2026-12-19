@@ -373,3 +373,16 @@ The shared synchronization plan carries its desired logical window, preferred ce
 ## Accelerated mouse wheel
 
 Accelerated logs apply phase-less wheel detents over 190 ms with cubic ease-out. Consecutive detents carry forward unconsumed distance. A reversal discards that remainder. Pixel and native gesture events keep platform momentum. Explicit navigation cancels wheel motion.
+
+### Directional reflow during reading
+
+After upward motion a measurement batch preserves the screen position of the
+bottom of the last intersecting row, even after motion stops. Downward motion
+restores ordinary top anchoring. Structural edits, semantic targets and sticky
+tail retain their own policies. The directional anchor never implies tail intent.
+
+Widget preview requests observe the resident row inside its long-list viewport.
+Only direct scrolling extends the eligible region by up to one viewport ahead,
+limited to materialized rows. The direction property expires after 200 ms without
+a step. Hidden/minimized and preview preference gates still apply. A scrollbar
+seek or programmatic jump does not initiate speculative loading.

@@ -365,6 +365,10 @@ private:
                         quint64 generation);
 
     ViewAnchor captureAnchor() const;
+    ViewAnchor measurementAnchor() const;
+    void noteScrollDirection(int delta);
+    bool readingUpwards = false;
+    QTimer scrollIdle;
     void restoreViewport(const ViewAnchor& anchor, bool centerSeek = false);
     void restoreSeekTarget();
     qint64 alignedContentOffset(int index, Alignment alignment) const;

@@ -57,6 +57,7 @@ public:
         enum Kind {
             Invalid,
             Item,
+            ItemBottom,
             Bottom,
         } kind = Invalid;
         int index = -1;
@@ -178,6 +179,7 @@ public:
     qint64 restoreViewportOffset(const ViewAnchor& anchor, qint64 currentOffset,
                                  int viewportHeight, bool centerSeek, bool& recapture);
 
+    ViewAnchor measurementAnchor(qint64 offset, int viewportHeight, bool stickyEnd, bool upwards) const;
     ViewAnchor captureAnchor(qint64 offset, bool stickyEnd) const;
     qint64 restoreAnchor(const ViewAnchor& anchor, qint64 currentOffset,
                          int viewportHeight) const;
