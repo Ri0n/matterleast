@@ -23,7 +23,9 @@ Commit/PR CI is primarily a compatibility gate, with these build/test targets:
 - Ubuntu 22.04 with distribution Qt 5.15.3.
 - Ubuntu 24.04 with distribution Qt 6.4.2.
 - Debian 13 with distribution Qt 6.8.2 (also verifies one DEB and
-  matching debug-symbol package).
+  matching debug-symbol package). After packaging, the profile DM test also
+  runs on a virtual KWin Wayland screen. CTest uses the offscreen plugin,
+  so this check invokes the test binary directly to exercise focus return.
 - Windows 2025 with Qt 6.12.0.
 - macOS 15 (Intel) with Qt 6.12.1; native tests, launch smoke test and Intel DMG.
 - Ubuntu-hosted osxcross with matching Qt 6.12.1; ARM64 DMG build and static

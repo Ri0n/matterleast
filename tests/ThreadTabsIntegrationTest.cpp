@@ -1502,9 +1502,6 @@ private slots:
             QTRY_COMPARE(QGuiApplication::focusWindow(), window.windowHandle());
             QTest::qWait(200);
         }
-        connect(window.windowHandle(), &QWindow::widthChanged, &window, [&window](int width) {
-            qInfo() << "THREAD_GEOMETRY width" << width << "focus" << (QGuiApplication::focusWindow() == window.windowHandle());
-        });
         UserProfileDialog profile(account, *storage.getUserById("peer"), previous);
         profile.show();
         if (wayland) {
@@ -1529,7 +1526,6 @@ private slots:
         });
         QSignalSpy selections(tree, &ChannelTree::storedChannelOpenFinished);
         QSignalSpy postRequests(&account.navigation(), &AppNavigationService::channelRequested);
-        qInfo() << "THREAD_GEOMETRY expanded" << expanded << "target" << target;
         QTest::mouseClick(message, Qt::LeftButton);
         QTRY_COMPARE(selections.size(), 1);
         QCOMPARE(selections.first().at(0).toString(), account.id());
@@ -1542,10 +1538,11 @@ private slots:
         QTRY_VERIFY(thread.isNull());
         QCOMPARE(dmActivations, 1);
         if (wayland) {
+            // Wait past focus return: KWin can send the old size after
+            // the synchronous resize has already reached its target.
             QTRY_COMPARE(QGuiApplication::focusWindow(), window.windowHandle());
             QTest::qWait(350);
         }
-        qInfo() << "THREAD_GEOMETRY settled" << window.width();
         const int minimum = qMax(window.minimumWidth(), window.minimumSizeHint().width());
         QTRY_VERIFY(qAbs(window.width() - qMin(expanded, qMax(target, minimum))) <= 1);
         if (wayland) {
