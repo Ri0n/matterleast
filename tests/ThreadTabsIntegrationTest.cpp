@@ -66,6 +66,7 @@
 #include "channel-tree/ChannelTree.h"
 #include "channel-tree-dialogs/TeamChannelsListDialog.h"
 #include "channel-tree-dialogs/UserSearchDialog.h"
+#include "info-dialogs/UserProfileDialog.h"
 #include "widgets/LongListWidget.h"
 #include "channel-tree/ChannelQuickList.h"
 #include "channel-tree/AttentionList.h"
@@ -1443,6 +1444,73 @@ private slots:
                          .object().value("tabs").toArray().size(), 2);
             delete detached;
         }
+    }
+
+    void profileDmRestoresWindowBeforeReplacingChannel()
+    {
+        auto* resize = MLOptions::instance()->optionObject<bool>(
+            THREAD_SIDEBAR_RESIZE_WINDOW, THREAD_SIDEBAR_RESIZE_WINDOW_DEFAULT);
+        auto* follows = MLOptions::instance()->optionObject<bool>(
+            THREAD_SIDEBAR_FOLLOWS_CHANNEL, THREAD_SIDEBAR_FOLLOWS_CHANNEL_DEFAULT);
+        const auto oldResize = resize->value();
+        const auto oldFollows = follows->value();
+        const auto restore = qScopeGuard([&] {
+            resize->setValue(oldResize);
+            follows->setValue(oldFollows);
+        });
+        resize->setValue(true);
+        follows->setValue(true);
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), QByteArray());
+        SingleAccountTestSession fixture(QStringLiteral("profile-dm"));
+        auto& account = fixture.account;
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        AccountTestSession::seedLoginUser(backend, {{"id", "user"}, {"username", "tester"}});
+        QSystemTrayIcon tray;
+        MainWindow window(nullptr, tray);
+        QVERIFY(attachSnapshotFixture(window, account));
+        window.showNormal();
+        window.resize(960, 600);
+        auto* tree = window.findChild<ChannelTree*>("channelList");
+        auto* splitter = window.findChild<QSplitter*>("contentSplitter");
+        auto* dock = window.findChild<QStackedWidget*>("threadStack");
+        QVERIFY(tree && splitter && dock);
+        QTRY_VERIFY(storage.getChannelById("channel"));
+        QTRY_VERIFY(account.conversations().teamState("team")
+                    && account.conversations().teamState("team")->category("dm"));
+        auto& controller = NavigationUiController::instance(window);
+        controller.restoreSession();
+        tree->openChannel("channel");
+        QTRY_VERIFY(tree->getCurrentPage());
+        auto* previous = tree->getCurrentPage();
+        QCOMPARE(previous->getChannel().id, QStringLiteral("channel"));
+        QVERIFY(storage.addUser({{"id", "peer"}, {"username", "peer"}}));
+        auto* dm = storage.addDirectChannel({
+            {"id", "old-dm"}, {"name", "peer__user"}, {"type", "D"}});
+        QVERIFY(dm);
+        QPointer<ChatArea> thread = new ChatArea(&account, previous->getChannel(), rootId(401), nullptr);
+        controller.presentThread(thread);
+        QTRY_VERIFY(splitter->sizes().value(1) > 0);
+        UserProfileDialog profile(account, *storage.getUserById("peer"), previous);
+        profile.show();
+        auto* message = profile.findChild<QPushButton*>("messageButton");
+        QTRY_VERIFY(message && message->isEnabled());
+        const int expanded = window.width();
+        const int target = expanded - splitter->sizes().at(1) - splitter->handleWidth();
+        bool closedOnPreviousPage = false;
+        connect(dock, &QStackedWidget::widgetRemoved, &profile, [&](int) {
+            closedOnPreviousPage = tree->getCurrentPage() == previous && dock->isHidden();
+        });
+        QTest::mouseClick(message, Qt::LeftButton);
+        QTRY_VERIFY(tree->getCurrentPage() && &tree->getCurrentPage()->getChannel() == dm);
+        QVERIFY(closedOnPreviousPage);
+        QVERIFY(!profile.isVisible());
+        QTRY_VERIFY(thread.isNull());
+        const int minimum = qMax(window.minimumWidth(), window.minimumSizeHint().width());
+        QTRY_VERIFY(qAbs(window.width() - qMin(expanded, qMax(target, minimum))) <= 1);
     }
 
     void replacingDockDisposesOldThreadView_data()

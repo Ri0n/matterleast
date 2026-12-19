@@ -40,6 +40,9 @@ ChatArea* ChannelPageHost::activate(Account& account, BackendChannel& channel,
         || account.storage()->getChannelById(channel.id) != &channel)
         return nullptr;
 
+    // Both sidebar clicks and semantic opens (including cached pages) must
+    // retire a contextual dock while the outgoing layout is still intact.
+    emit channelAboutToActivate(account.id(), channel.id);
     ChatArea* previous = currentPage();
     ChatArea* page = pageFor(channel);
     if (!page) {

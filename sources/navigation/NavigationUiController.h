@@ -116,6 +116,7 @@ private:
     void setupSidebarHeader();
     void setupThreadPane();
     void setupTabShortcuts();
+    void closeThreadView(ChatArea* area);
     void closeThreadDockIfDifferent(const QString& accountId, const QString& channelId,
                                     bool force = false);
     ChatArea* centralTabArea() const;

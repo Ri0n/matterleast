@@ -95,10 +95,13 @@ UserProfileDialog::UserProfileDialog(Account* account,
         auto* owner = model.account();
         if (!owner || owner->id() != accountId)
             return;
-        const QPointer<UserProfileDialog> guard(this);
-        owner->navigation().openChannel(channel);
-        if (guard)
-            guard->accept();
+        // The profile may belong to a post in the outgoing thread. Finish
+        // the dialog before navigation retires its parent and restores focus.
+        const QPointer<Account> accountGuard(owner);
+        const QString destination = channel;
+        accept();
+        if (accountGuard)
+            accountGuard->navigation().openChannel(destination);
     });
     connect(ui->messageButton, &QPushButton::clicked, this, &UserProfileDialog::startDirectMessage);
     model.open(*account, user.id);

@@ -27,6 +27,7 @@ public:
                        const QString& teamId);
 
 signals:
+    void channelAboutToActivate(const QString& accountId, const QString& channelId);
     void channelActivated();
 
 private:
