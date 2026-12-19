@@ -25,7 +25,11 @@ git merge -q --no-ff feature -m merge
 git clone -q --depth 1 "file://$tmp/upstream" "$tmp/build"
 cd "$tmp/build"
 test "$(bash "$resolver")" = 3.2.7
+# The runner's checkout can belong to another UID in a container.
+export CI_REPOSITORY_URL="file://$tmp/upstream"
+cd "$tmp"
 test "$(MASTER_SHA=$master PR_HEAD_SHA=$feature bash "$resolver")" = 3.2.5
+cd "$tmp/build"
 test "$(git rev-parse --is-shallow-repository)" = true
 git -C "$tmp/upstream" tag v3.3
 test "$(bash "$resolver")" = 3.3

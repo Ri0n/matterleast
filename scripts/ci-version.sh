@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Resolve a CI version without deepening the build checkout or fetching source files.
 set -euo pipefail
-source_sha=${PR_HEAD_SHA:-$(git rev-parse HEAD)}
+source_sha=${PR_HEAD_SHA:-$(git -c safe.directory="$PWD" rev-parse HEAD)}
 master=${MASTER_SHA:-refs/heads/master}
-url=$(git remote get-url origin)
+url=${CI_REPOSITORY_URL:-$(git remote get-url origin)}
 history=$(mktemp -d)
 trap 'rm -rf "$history"' EXIT
 git init -q --bare "$history"
