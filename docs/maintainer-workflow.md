@@ -12,6 +12,10 @@ This document contains repository-wide workflow rules that are useful to contrib
 
 ## CI and packaging
 
+The build workflow disables automatic Git maintenance during source checkout.
+The version resolver removes its temporary bare repository on exit, so a
+background commit-graph writer can race cleanup and fail the job.
+
 Official Launchpad source packaging and protected publication are documented in
 [the PPA guide](../packaging/ppa/README.md). This independent path keeps
 release CPack assets unchanged and monitors Launchpad without holding a runner.
@@ -111,8 +115,9 @@ a different widget environment and can report failures without assertion text.
 Linux CTest coverage remains unchanged.
 For a hanging Windows integration test, sample the original process with a
 noninvasive CDB attach before QtTest's watchdog expires. The thread-tabs step
-logs entry into each QtTest function and prints the log tail before sampling,
-so the last entered function is available even if CDB cannot attach. Use
+logs entry into each QtTest function. Live log reads are best effort because
+QtTest can hold an exclusive file handle. Continue to stack sampling if the
+log is locked and read the complete log after process exit. Use
 `-pvr` rather than `-pv` to avoid suspending the target, and local linker
 symbols rather than the network symbol server. A slow debugger must not
 leave the test suspended if CI terminates the debugger. Do not

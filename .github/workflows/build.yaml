@@ -48,6 +48,11 @@ jobs:
             prefer-qt6: "ON"
     steps:
       - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+        # The version resolver deletes its temporary bare repo immediately after fetch.
+        env: &checkoutGit
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: maintenance.auto
+          GIT_CONFIG_VALUE_0: "false"
       - name: Install Qt base and build tools
         run: |
           sudo apt-get update
@@ -170,6 +175,7 @@ jobs:
             qt6-base-dev qt6-tools-dev qt6-svg-dev qt6-multimedia-dev qt6-websockets-dev qtkeychain-qt6-dev libqt6sql6-sqlite libqt6svg6 qt6-svg-plugins libxss-dev libwayland-dev libssl-dev libhunspell-dev pkg-config
 
       - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+        env: *checkoutGit
 
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1.2.24
@@ -277,6 +283,7 @@ jobs:
 
     steps:
       - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+        env: *checkoutGit
 
       - name: Install system Qt
         run: |
@@ -341,6 +348,7 @@ jobs:
 
     steps:
       - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+        env: *checkoutGit
 
       - name: Install system Qt
         run: |
@@ -392,6 +400,7 @@ jobs:
 
     steps:
       - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+        env: *checkoutGit
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -476,7 +485,11 @@ jobs:
           if (-not $testProcess.WaitForExit(30000)) {
             # Show the last entered test function even if CDB cannot attach.
             Write-Warning 'Thread tabs integration test is still running after 30 seconds.'
-            if (Test-Path $log) { Get-Content $log -Tail 80 }
+            try {
+              if (Test-Path $log) { Get-Content $log -Tail 80 -ErrorAction Stop }
+            } catch {
+              Write-Warning "Live QtTest log unavailable. Will read after exit. $_"
+            }
             # Sample the actual first execution without suspending its threads.
             # A killed noninvasive (-pv) debugger can leave the target suspended.
             $cdb = (Get-Command cdb.exe -ErrorAction SilentlyContinue).Source
@@ -508,8 +521,10 @@ jobs:
           # if it cannot terminate the hung GUI process.
           if (-not $testProcess.WaitForExit(360000)) {
             Write-Warning 'Thread tabs integration test exceeded the CI process deadline.'
-            if (Test-Path $log) { Get-Content $log }
             Stop-Process -Id $testProcess.Id -Force -ErrorAction SilentlyContinue
+            if ($testProcess.WaitForExit(5000) -and (Test-Path $log)) {
+              Get-Content $log -ErrorAction Continue
+            }
             exit 1
           }
           $testExit = $testProcess.ExitCode
@@ -807,6 +822,7 @@ jobs:
         qca: [system-qca2, bundled-qca3]
     steps:
       - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+        env: *checkoutGit
       - name: Install build dependencies
         run: |
           sudo apt-get update
