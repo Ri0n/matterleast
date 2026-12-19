@@ -110,7 +110,10 @@ Linux CTest coverage remains unchanged.
 For a hanging Windows integration test, sample the original process with a
 noninvasive CDB attach before QtTest's watchdog expires. The thread-tabs step
 logs entry into each QtTest function and prints the log tail before sampling,
-so the last entered function is available even if CDB cannot attach. Do not
+so the last entered function is available even if CDB cannot attach. Use
+`-pvr` rather than `-pv` to avoid suspending the target, and local linker
+symbols rather than the network symbol server. A slow debugger must not
+leave the test suspended if CI terminates the debugger. Do not
 rerun the test or change QtTest's own timeout. Preserve its exit status when
 it exits; a separate bounded CI process deadline fails and terminates an
 unresponsive process if the QtTest watchdog cannot do so.
