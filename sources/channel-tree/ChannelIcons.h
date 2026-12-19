@@ -16,6 +16,7 @@
 
 #include <QGuiApplication>
 #include <QIcon>
+#include <QIconEngine>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
@@ -26,22 +27,50 @@
 namespace Mattermost {
 namespace ChannelIcons {
 
+// Keep paths in a 24-unit coordinate system. Paint on the target device so
+// expanded rows and fractional display scales never enlarge a small bitmap.
+class GlyphEngine final : public QIconEngine
+{
+public:
+    using Draw = void (*)(QPainter&, const QColor&);
+    explicit GlyphEngine(Draw draw) : draw_(draw), color_(QGuiApplication::palette().color(QPalette::Text)) {}
+    QIconEngine* clone() const override { return new GlyphEngine(*this); }
+
+    void paint(QPainter* painter, const QRect& rect, QIcon::Mode, QIcon::State) override
+    {
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->translate(rect.topLeft());
+        painter->scale(rect.width() / 24.0, rect.height() / 24.0);
+        draw_(*painter, color_);
+        painter->restore();
+    }
+
+    QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) override
+    {
+        QPixmap result(size);
+        result.fill(Qt::transparent);
+        QPainter painter(&result);
+        paint(&painter, result.rect(), mode, state);
+        painter.end();
+        return result;
+    }
+
+private:
+    Draw draw_;
+    QColor color_;
+};
+
 inline QIcon channel()
 {
-    // Do not use theme icons such as "irc-channel-active" here: depending on
-    // the desktop theme they can encode an active/online state. Channels do not
-    // have presence; only direct conversations with real users do.
-    QPixmap pixmap(24, 24);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing, true);
-    painter.setPen(QGuiApplication::palette().color(QPalette::Text));
-    QFont font = QGuiApplication::font();
-    font.setBold(true);
-    font.setPixelSize(18);
-    painter.setFont(font);
-    painter.drawText(pixmap.rect(), Qt::AlignCenter, QStringLiteral("#"));
-    return QIcon(pixmap);
+    return QIcon(new GlyphEngine([](QPainter& painter, const QColor& color) {
+        painter.setPen(color);
+        QFont font = QGuiApplication::font();
+        font.setBold(true);
+        font.setPixelSize(18);
+        painter.setFont(font);
+        painter.drawText(QRect(0, 0, 24, 24), Qt::AlignCenter, QStringLiteral("#"));
+    }));
 }
 
 inline QIcon member()
@@ -67,74 +96,56 @@ inline QIcon member()
 
 inline QIcon privateChannel()
 {
-    QPixmap pixmap(24, 24);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing, true);
+    return QIcon(new GlyphEngine([](QPainter& painter, const QColor& color) {
+        QPen pen(color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        painter.setPen(pen);
+        painter.setBrush(Qt::NoBrush);
 
-    const QColor color = QGuiApplication::palette().color(QPalette::Text);
-    QPen pen(color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-    painter.setPen(pen);
-    painter.setBrush(Qt::NoBrush);
+        QPainterPath shackle;
+        shackle.moveTo(8.0, 11.0);
+        shackle.lineTo(8.0, 8.5);
+        shackle.cubicTo(8.0, 5.6, 10.0, 4.0, 12.0, 4.0);
+        shackle.cubicTo(14.0, 4.0, 16.0, 5.6, 16.0, 8.5);
+        shackle.lineTo(16.0, 11.0);
+        painter.drawPath(shackle);
 
-    QPainterPath shackle;
-    shackle.moveTo(8.0, 11.0);
-    shackle.lineTo(8.0, 8.5);
-    shackle.cubicTo(8.0, 5.6, 10.0, 4.0, 12.0, 4.0);
-    shackle.cubicTo(14.0, 4.0, 16.0, 5.6, 16.0, 8.5);
-    shackle.lineTo(16.0, 11.0);
-    painter.drawPath(shackle);
-
-    // Keep the lock visually as light as the public-channel '#': the outline
-    // communicates privacy without turning every private row into a dark badge.
-    painter.drawRoundedRect(QRectF(6.0, 10.0, 12.0, 10.0), 2.0, 2.0);
-    return QIcon(pixmap);
+        // Keep the lock visually as light as the public-channel '#': the outline
+        // communicates privacy without turning every private row into a dark badge.
+        painter.drawRoundedRect(QRectF(6.0, 10.0, 12.0, 10.0), 2.0, 2.0);
+    }));
 }
 
 inline QIcon groupConversation()
 {
-    // Use the same wire-style glyph on every platform. Desktop icon themes
-    // may supply a colored badge for system-users instead of a symbolic icon.
-    const QColor color = QGuiApplication::palette().color(QPalette::Text);
-    QIcon icon;
-    for (const int edge : {16, 24, 32, 48, 64}) {
-        QPixmap pixmap(edge, edge);
-        pixmap.fill(Qt::transparent);
-        {
-            QPainter painter(&pixmap);
-            painter.setRenderHint(QPainter::Antialiasing, true);
-            painter.scale(edge / 24.0, edge / 24.0);
-            // Optically balance the wider two-person outline with the lock.
-            // Keep the icon slot and approximately the same stroke weight.
-            painter.translate(12.0, 12.0);
-            painter.scale(0.85, 0.85);
-            painter.translate(-12.0, -12.0);
-            painter.setPen(QPen(color, 1.9, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-            painter.setBrush(Qt::NoBrush);
+    return QIcon(new GlyphEngine([](QPainter& painter, const QColor& color) {
+        // Optically balance the wider two-person outline with the lock.
+        // Keep the icon slot and approximately the same stroke weight.
+        painter.translate(12.0, 12.0);
+        painter.scale(0.85, 0.85);
+        painter.translate(-12.0, -12.0);
+        painter.setPen(QPen(color, 1.9, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.setBrush(Qt::NoBrush);
 
-            // Rear member: exposed head and shoulder contours only.
-            painter.drawEllipse(QRectF(14.0, 4.0, 5.5, 5.5));
-            QPainterPath rear;
-            rear.moveTo(15.8, 12.1);
-            rear.cubicTo(19.0, 11.5, 21.0, 14.1, 21.0, 17.3);
-            rear.lineTo(21.0, 18.4);
-            rear.lineTo(17.6, 18.4);
-            painter.drawPath(rear);
+        // Rear member: exposed head and shoulder contours only.
+        painter.drawEllipse(QRectF(14.0, 4.0, 5.5, 5.5));
+        QPainterPath rear;
+        rear.moveTo(15.8, 12.1);
+        rear.cubicTo(19.0, 11.5, 21.0, 14.1, 21.0, 17.3);
+        rear.lineTo(21.0, 18.4);
+        rear.lineTo(17.6, 18.4);
+        painter.drawPath(rear);
 
-            // Foreground member remains distinct at sidebar icon sizes.
-            painter.drawEllipse(QRectF(5.0, 3.6, 7.0, 7.0));
-            QPainterPath front;
-            front.moveTo(2.8, 20.0);
-            front.lineTo(2.8, 18.1);
-            front.cubicTo(2.8, 14.7, 5.2, 13.0, 8.5, 13.0);
-            front.cubicTo(11.8, 13.0, 14.2, 14.7, 14.2, 18.1);
-            front.lineTo(14.2, 20.0);
-            front.closeSubpath();
-            painter.drawPath(front);
-        }
-        icon.addPixmap(pixmap);
-    }
-    return icon;
+        // Foreground member remains distinct at sidebar icon sizes.
+        painter.drawEllipse(QRectF(5.0, 3.6, 7.0, 7.0));
+        QPainterPath front;
+        front.moveTo(2.8, 20.0);
+        front.lineTo(2.8, 18.1);
+        front.cubicTo(2.8, 14.7, 5.2, 13.0, 8.5, 13.0);
+        front.cubicTo(11.8, 13.0, 14.2, 14.7, 14.2, 18.1);
+        front.lineTo(14.2, 20.0);
+        front.closeSubpath();
+        painter.drawPath(front);
+    }));
 }
 
 // All channel collections must use the same semantic icons, regardless of

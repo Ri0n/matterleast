@@ -257,6 +257,13 @@ ChannelTree::ChannelTree (QWidget* parent)
                                     index.data(ItemIdRole).toString());
     };
     setItemDelegate(_channelDelegate);
+    const auto updateIndentation = [this] {
+        if (_channelDelegate->compact) resetIndentation();
+        else setIndentation(12);
+    };
+    connect(MLOptions::instance()->optionObject<bool>(SIDEBAR_COMPACT, true),
+            &MLOptionObject::changed, this, updateIndentation);
+    updateIndentation();
     const auto refreshPreviews = [this] {
         if (!_channelDelegate->compact) viewport()->update();
     };

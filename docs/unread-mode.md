@@ -135,7 +135,8 @@ behavior is unchanged.
 
 ## Expanded desktop rows
 
-With compact mode off, conversation icons use a 36 px slot and the second
+With compact mode off, tree indentation and the icon-to-text gap are 12 px.
+Channel symbols paint directly into a 36 px slot at device scale. The second
 line is always populated. Thread rows keep their prefix and channel title on
 the first line and show the root snippet below. The combined display label
 remains available for compact mode and filtering. Channels prefer the first

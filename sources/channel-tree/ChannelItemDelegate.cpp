@@ -36,6 +36,7 @@ constexpr int HorizontalMargin = 4;
 constexpr int ItemSpacing = 4;
 // Keep names clear of the presence badge that protrudes past DM avatars.
 constexpr int AvatarTextSpacing = 7;
+constexpr int ExpandedAvatarTextSpacing = 12;
 constexpr int SidebarEdgeInset = 4;
 constexpr int CategoryActionExtent = 20;
 constexpr int CategoryActionHitWidth = 30;
@@ -457,7 +458,6 @@ void ChannelItemDelegate::paint(QPainter* painter,
         const int inset = index.data(SidebarItem::DestinationRole).toInt() == SidebarItem::SavedSearchDestination
             ? (AvatarSize - SavedSearchIconSize) / 2 : 0;
         const QRect glyphRect = iconRect.adjusted(inset, inset, -inset, -inset);
-        const QPixmap pixmap = icon.pixmap(glyphRect.size());
 
         const QString status = type == BackendChannel::directChannel
             ? index.data(SidebarItem::PresenceRole).toString()
@@ -474,8 +474,12 @@ void ChannelItemDelegate::paint(QPainter* painter,
         // presence badges retain their own rendering.
         if (channel && type != BackendChannel::directChannel)
             painter->setOpacity(painter->opacity() * rowOpacity);
-        if (expanded) painter->setRenderHint(QPainter::SmoothPixmapTransform);
-        painter->drawPixmap(glyphRect, pixmap);
+        if (expanded && (thread || type != BackendChannel::directChannel)) {
+            icon.paint(painter, glyphRect);
+        } else {
+            if (expanded) painter->setRenderHint(QPainter::SmoothPixmapTransform);
+            painter->drawPixmap(glyphRect, icon.pixmap(glyphRect.size()));
+        }
         painter->restore();
 
         if (!status.isEmpty()) {
@@ -489,7 +493,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
             AvatarUtils::drawStatusBadge(painter, statusRect, status, badgeBackground);
         }
 
-        textLeft = iconRect.right() + 1 + AvatarTextSpacing;
+        textLeft = iconRect.right() + 1 + (expanded ? ExpandedAvatarTextSpacing : AvatarTextSpacing);
     }
 
     int textRight = contentRect.right();

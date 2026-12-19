@@ -112,7 +112,7 @@ private slots:
         item->setData(SidebarItem::Thread, SidebarItem::KindRole);
         item->setData(QStringLiteral("Channel A — Topic"), SidebarItem::ThreadTitleRole);
         item->setData(QStringLiteral("Message A"), SidebarItem::ThreadSnippetRole);
-        QPixmap icon(24, 24);
+        QPixmap icon(36, 36);
         icon.fill(Qt::red);
         item->setIcon(QIcon(icon));
         model.appendRow(item);
