@@ -1505,7 +1505,11 @@ private slots:
         connect(dock, &QStackedWidget::widgetRemoved, &profile, [&](int) {
             closedOnPreviousPage = tree->getCurrentPage() == previous && dock->isHidden();
         });
+        QSignalSpy selections(tree, &ChannelTree::channelActivated);
+        QSignalSpy postRequests(&account.navigation(), &AppNavigationService::channelRequested);
         QTest::mouseClick(message, Qt::LeftButton);
+        QTRY_COMPARE(selections.size(), 1);
+        QCOMPARE(postRequests.size(), 0);
         QTRY_VERIFY(tree->getCurrentPage() && &tree->getCurrentPage()->getChannel() == dm);
         QVERIFY(closedOnPreviousPage);
         QVERIFY(!profile.isVisible());

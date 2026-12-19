@@ -1107,15 +1107,20 @@ void ChannelTree::activateConversation(const QString& channelId, const QString& 
     if (!channel) {
         return;
     }
-    if (!_channelPages) {
-        // A merged View uses the existing per-account ChatArea, rather than
-        // accidentally materializing a second copy under this tree.
-        emit conversationOpenRequested(key.first, channelId);
-        return;
-    }
+    activateConversation(*account, *channel, teamId);
+}
 
-    if (_channelPages->activate(*account, *channel, teamContextFor(*channel, teamId)))
+ChatArea* ChannelTree::activateConversation(Account& account, BackendChannel& channel,
+                                            const QString& teamId)
+{
+    if (!_channelPages) {
+        emit conversationOpenRequested(account.id(), channel.id);
+        return nullptr;
+    }
+    QPointer<ChatArea> page = _channelPages->activate(account, channel, teamContextFor(channel, teamId));
+    if (page)
         emit channelActivated();
+    return page.data();
 }
 
 void ChannelTree::activateChannelItem(SidebarTreeNode* item)
@@ -1227,10 +1232,10 @@ void ChannelTree::openChannelForAccount(QString channelID, const QString& accoun
     if (accountId.isEmpty() && _visibleAccountRootIds.size() > 1) return;
     const QString id = accountId.isEmpty() ? boundAccountId() : accountId;
     auto* account = accountForId(id);
-    if (!account || !accountVisible(id) || !account->storage()->getChannelById(channelID)
+    auto* channel = account ? account->storage()->getChannelById(channelID) : nullptr;
+    if (!channel || !accountVisible(id)
         || account->storage()->channelMembershipUnconfirmed(channelID)) return;
-    const auto teamId = selectChannelForAccount(channelID, id);
-    activateConversation(channelID, teamId, id);
+    activateConversation(*account, *channel, selectChannelForAccount(channelID, id));
 }
 
 QString ChannelTree::selectChannelForAccount(const QString& channelID, const QString& accountId)

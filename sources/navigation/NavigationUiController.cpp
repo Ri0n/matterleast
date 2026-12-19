@@ -2465,10 +2465,10 @@ ChatArea* NavigationUiController::activateChannel(Account& account, BackendChann
 {
     if (!mainStack || !canPresentAccount(account)
         || account.storage()->channelMembershipUnconfirmed(channel.id)) return nullptr;
-    const auto team = channelTree
-        ? channelTree->selectChannelForAccount(channel.id, account.id()) : QString();
-    return ChannelPageHost::instance(*mainStack).activate(account, channel,
-        channelTree ? channelTree->teamContextFor(channel, team) : team);
+    if (!channelTree)
+        return ChannelPageHost::instance(*mainStack).activate(account, channel, {});
+    return channelTree->activateConversation(account, channel,
+        channelTree->selectChannelForAccount(channel.id, account.id()));
 }
 
 void NavigationUiController::editScheduledPost(Account& account, const QJsonObject& post)

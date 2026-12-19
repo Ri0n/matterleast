@@ -144,6 +144,7 @@ public:
 
 	void openChannel (QString channelID);
     void openChannelForAccount(QString channelID, const QString& accountId);
+    ChatArea* activateConversation(Account& account, BackendChannel& channel, const QString& teamId);
     void projectOpenConversation();
     bool categoryShowsUnread(const SidebarTreeNode* row) const;
     bool categoryIsCollapsed(const SidebarTreeNode* row) const;

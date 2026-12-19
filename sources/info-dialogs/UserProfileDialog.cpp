@@ -101,7 +101,7 @@ UserProfileDialog::UserProfileDialog(Account* account,
         const QString destination = channel;
         accept();
         if (accountGuard)
-            accountGuard->navigation().openChannel(destination);
+            emit accountGuard->navigation().conversationSelectionRequested(destination);
     });
     connect(ui->messageButton, &QPushButton::clicked, this, &UserProfileDialog::startDirectMessage);
     model.open(*account, user.id);

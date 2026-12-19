@@ -306,6 +306,14 @@ void MainWindow::observeAccount(Account& account)
                 ++semanticNavigationGeneration;
         }
     });
+    connect(&service, &AppNavigationService::conversationSelectionRequested, context,
+            [this, owner](const QString& channelId) {
+        if (!owner || !NavigationUiController::instance(*this).canPresentAccount(*owner))
+            return;
+        owner->navigation().beginNavigation();
+        if (owner)
+            ui->channelList->openStoredChannelForAccount(channelId, owner->id());
+    }, Qt::QueuedConnection);
     connect(&service, &AppNavigationService::channelRequested, context,
             [this, owner](const QString& channelId, const QString& postId,
                            const QString& rootId, const QStringList& contextPostIds,

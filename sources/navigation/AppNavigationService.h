@@ -57,6 +57,8 @@ public:
 signals:
     /** Emitted synchronously whenever a newer semantic navigation supersedes pending work. */
     void navigationStarted();
+    // Select a resolved conversation exactly as a sidebar row would.
+    void conversationSelectionRequested(const QString& channelId);
     void requestScheduledEdit(const QJsonObject& post);
     void externalUrlRequested(const QUrl& url);
     void hashtagSearchRequested(const QString& term);
