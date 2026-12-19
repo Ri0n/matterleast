@@ -1461,6 +1461,7 @@ private slots:
         resize->setValue(true);
         follows->setValue(true);
         Server server;
+        server.startupChannels = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), QByteArray());
         SingleAccountTestSession fixture(QStringLiteral("profile-dm"));
