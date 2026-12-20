@@ -141,14 +141,22 @@ void ChannelActivityTracker::synchronizeChannel(const QString& channelId, uint64
     entry.rootUnreadMode = useCollapsedThreads
         && entry.hasReadRootMessageCount
         && hasTotalRootMessageCount;
-    if (hasTotalRootMessageCount) {
-        if (lastRootAt > entry.latestRootAt) {
-            entry.latestRootAt = lastRootAt;
-            entry.latestRootIds.clear();
-        }
-        if (entry.latestRootIds.isEmpty() || totalRootMessageCount >= entry.observedRootTotal) {
-            entry.observedRootTotal = totalRootMessageCount;
-            entry.latestRootIds.clear();
+    if (!entry.rootUnreadMode) {
+        entry.liveRoots.clear();
+        entry.rootSnapshotAt = 0;
+        entry.observedRootTotal = 0;
+    } else if (totalRootMessageCount >= entry.observedRootTotal) {
+        entry.observedRootTotal = totalRootMessageCount;
+        // A newer timestamp alone can come from a reply or a locally
+        // accepted post. Retire IDs only when the counter has caught up.
+        if (lastRootAt > entry.rootSnapshotAt) {
+            entry.rootSnapshotAt = lastRootAt;
+            for (auto root = entry.liveRoots.begin(); root != entry.liveRoots.end();) {
+                if (root.value() < lastRootAt)
+                    root = entry.liveRoots.erase(root);
+                else
+                    ++root;
+            }
         }
     }
     const uint64_t readCount = entry.rootUnreadMode
@@ -156,7 +164,7 @@ void ChannelActivityTracker::synchronizeChannel(const QString& channelId, uint64
     const uint64_t ownReadCredit = entry.rootUnreadMode
         ? entry.pendingOwnRootMessageCount : entry.pendingOwnMessageCount;
     const uint64_t totalCount = entry.rootUnreadMode
-        ? totalRootMessageCount : totalMessageCount;
+        ? entry.observedRootTotal : totalMessageCount;
 
     // Own posts are already read from the user's point of view even when a
     // membership snapshot still carries the pre-send msg_count. Count only the
@@ -182,17 +190,12 @@ void ChannelActivityTracker::recordPost(const QString& channelId, uint64_t creat
     entry.tracked = true;
     entry.lastActivityAt = std::max(entry.lastActivityAt, createdAt);
 
-    // Project a new root on top of the last absolute total, never on top
-    // of a reply timestamp. A later snapshot includes these same posts.
-    if (!threadReply && entry.rootUnreadMode && !postId.isEmpty()
-        && createdAt > entry.lastViewedAt && createdAt >= entry.latestRootAt
-        && (createdAt > entry.latestRootAt || !entry.latestRootIds.isEmpty())) {
-        if (createdAt > entry.latestRootAt) {
-            entry.latestRootAt = createdAt;
-            entry.latestRootIds.clear();
-        }
-        if (!entry.latestRootIds.contains(postId)) {
-            entry.latestRootIds.insert(postId);
+    if (!threadReply && entry.rootUnreadMode && !postId.isEmpty()) {
+        if (entry.liveRoots.contains(postId) || createdAt <= entry.lastViewedAt)
+            return;
+        if (createdAt > entry.rootSnapshotAt
+            || (createdAt == entry.rootSnapshotAt && !entry.liveRoots.isEmpty())) {
+            entry.liveRoots.insert(postId, createdAt);
             entry.observedRootTotal = std::max(entry.observedRootTotal,
                 entry.readRootMessageCount + entry.pendingOwnRootMessageCount) + 1;
         }
@@ -245,8 +248,10 @@ void ChannelActivityTracker::recordViewed(const QString& channelId, uint64_t vie
     entry.tracked = true;
     entry.lastViewedAt = std::max(entry.lastViewedAt, viewedAt);
     entry.readRoots.clear();
-    entry.latestRootIds.clear();
-    entry.observedRootTotal = totalRootMessageCount;
+    entry.liveRoots.clear();
+    entry.rootSnapshotAt = std::max(entry.rootSnapshotAt, entry.lastViewedAt);
+    entry.observedRootTotal = hasTotalRootMessageCount
+        ? std::max(entry.observedRootTotal, totalRootMessageCount) : 0;
 
     if (entry.rootUnreadMode) {
         // A root-only channel acknowledgement consumes only the parent/root
@@ -255,7 +260,7 @@ void ChannelActivityTracker::recordViewed(const QString& channelId, uint64_t vie
         // if root counters later become unavailable and fallback semantics apply.
         if (hasTotalRootMessageCount) {
             entry.readRootMessageCount = std::max(
-                entry.readRootMessageCount, totalRootMessageCount);
+                entry.readRootMessageCount, entry.observedRootTotal);
             entry.hasReadRootMessageCount = true;
             entry.rootMembershipInitialized = true;
             entry.pendingOwnRootMessageCount = 0;

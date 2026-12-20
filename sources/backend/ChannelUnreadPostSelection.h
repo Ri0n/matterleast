@@ -24,7 +24,8 @@ namespace Mattermost {
  */
 inline QString selectChannelUnreadPostId(const QJsonObject& response,
                                          bool rootsOnly,
-                                         const QHash<QString, quint64>& readRoots = {})
+                                         const QHash<QString, quint64>& readRoots = {},
+                                         const QString& ownUserId = {})
 {
     const QJsonArray order = response.value(QStringLiteral("order")).toArray();
     const QJsonObject posts = response.value(QStringLiteral("posts")).toObject();
@@ -41,6 +42,8 @@ inline QString selectChannelUnreadPostId(const QJsonObject& response,
             continue; // Missing metadata is not proof of a root post.
         }
         const QJsonObject post = value.toObject();
+        if (!ownUserId.isEmpty() && post.value(QStringLiteral("user_id")).toString() == ownUserId)
+            continue;
         if (post.contains(QStringLiteral("root_id"))
             && post.value(QStringLiteral("root_id")).isString()
             && post.value(QStringLiteral("root_id")).toString().isEmpty()) {

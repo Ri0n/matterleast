@@ -153,12 +153,25 @@ void openFollowingConversation(Account& owner, Backend* session,
                 return;
             }
 
+            // The bounded window can contain only individually read roots.
+            // A sparse cached tail cannot establish the next unread position.
+            if (currentRootsOnly && !currentReads.isEmpty()) {
+                auto first = currentReads.cbegin();
+                for (auto it = first; it != currentReads.cend(); ++it)
+                    if (it.value() < first.value() || (it.value() == first.value() && it.key() < first.key()))
+                        first = it;
+                owner.navigation().openThreadRootInChannel(channelId, first.key(), false);
+                return;
+            }
             const QString target = currentRootsOnly ? cachedUnreadRoot(owner, *channel, entry) : QString();
             if (!target.isEmpty())
                 owner.navigation().openPost(target);
             else
                 owner.navigation().openChannel(channelId);
-        }, rootsOnly, readRoots);
+        }, rootsOnly, [accountGuard, channelId] {
+            return accountGuard ? accountGuard->conversations().readRoots(channelId)
+                                : ChannelActivityTracker::ReadRoots{};
+        });
 }
 
 } // namespace Mattermost

@@ -332,14 +332,17 @@ With CRT root counters, an authoritative foreign root whose lower edge is visibl
 Keep the original contiguous span for locating the first unread. Skip known read IDs only after locating that boundary. A viewport cursor, membership advance or partial checkpoint covering a root must not deduct it twice. Explicit unread resets and full channel reads supersede the local exceptions. Legacy all-post counting is unchanged.
 
 Live roots may arrive before the server publishes a new total. The tracker
-maintains a lower bound on the root total from newer live deliveries, deduplicates
-IDs at the same timestamp and reconciles it against absolute totals. Replies
+maintains a lower bound on the root total from newer live deliveries. It keeps
+their IDs until the total catches up, including ties at the snapshot boundary
+so out-of-order events and duplicates remain distinguishable. Replies
 cannot extend this span. Activity can drop the last unread root without a
 channel view even when the server counters still match.
 
 Activity conversation navigation excludes the same IDs from cached resume
 targets and the server unread window. The window grows by one slot per
-exception up to one page, without an extra request. Recheck the selected ID
-after the asynchronous lookup. Other unread roots remain eligible, including
+exception up to one page, without an extra unread request. Apply the current
+exclusions when the response arrives, including manual rewinds. If the window
+is exhausted, show parent context instead of opening a sparse cached tail.
+Other unread roots remain eligible, including
 those older than a root already read in its thread. Normal post links and
 explicit thread navigation keep their original targets.

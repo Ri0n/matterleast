@@ -192,6 +192,18 @@ public:
     bool crtMentionFixture = false;
     bool unreadReplyFixture = false;
     QString unreadRootTarget;
+    QJsonObject channelFixturePost(int index) const
+    {
+        auto object = channelPost(index);
+        if (!unreadRootTarget.isEmpty()) {
+            object.insert("user_id", "peer");
+            if (index == 6 || index == 8) {
+                object.insert("reply_count", 3);
+                object.insert("last_reply_at", object.value("create_at").toVariant().toLongLong() + 3);
+            }
+        }
+        return object;
+    }
     QList<QUrl> unreadPostRequests;
     bool threadSnapshotFixture = false;
     bool failUnreadThreadSnapshot = false;
@@ -347,7 +359,7 @@ public:
                             QJsonObject posts;
                             for (int i = first; i <= channelRootCount && i < first + limit; ++i) {
                                 order.prepend(channelPostId(i));
-                                posts.insert(channelPostId(i), channelPost(i));
+                                posts.insert(channelPostId(i), channelFixturePost(i));
                             }
                             body = QJsonDocument(QJsonObject{
                                 {"order", order}, {"posts", posts}
@@ -414,7 +426,7 @@ public:
                         int returned = 0;
                         for (int i = last; i >= first && returned < perPage; --i) {
                             if (skipped-- > 0) continue;
-                            posts.insert(channelPostId(i), channelPost(i));
+                            posts.insert(channelPostId(i), channelFixturePost(i));
                             order.append(channelPostId(i));
                             ++returned;
                         }
@@ -435,7 +447,7 @@ public:
                             postLookups.push_back(root);
                             failed = failPost;
                             if (root.startsWith("channel_post_")) {
-                                rootPost = channelPost(
+                                rootPost = channelFixturePost(
                                     root.mid(QStringLiteral("channel_post_").size()).toInt());
                             } else if (root.startsWith("reply")) {
                                 const auto ids = root.mid(5).split('_');
@@ -1105,16 +1117,13 @@ private slots:
         QTRY_COMPARE(navigation.count(), 1);
         QCOMPARE(navigation.first().at(0).toString(), channel->id);
         QCOMPARE(navigation.first().at(1).toString(), server.unreadRootTarget);
-        QVERIFY(navigation.first().at(2).toString().isEmpty());
-        QVERIFY(server.channelContextRequests.contains(server.unreadRootTarget));
+        QCOMPARE(navigation.first().at(2).toString(), server.unreadRootTarget);
+        QVERIFY(!account.following().findEntry(channel->id, server.unreadRootTarget));
 
         // The server's first unread stays at 6 when roots are read in
         // threads. Keep 7 reachable even if 8 has also been read.
         const auto readRoot = [&](int i) {
-            auto data = channelPost(i);
-            data.insert("user_id", "peer");
-            data.insert("reply_count", 3);
-            BackendPost root(data, storage);
+            BackendPost root(server.channelFixturePost(i), storage);
             sidebar.observeThreadRoot(*channel, root);
         };
         readRoot(6);
@@ -1128,10 +1137,20 @@ private slots:
             openFollowingConversation(account, &backend, entry, false, {}, [] { return true; });
             QTRY_COMPARE(navigation.count(), 1);
             QCOMPARE(navigation.first().at(1).toString(), channelPostId(expected));
+            QVERIFY(navigation.first().at(2).toString().isEmpty());
+            QVERIFY(server.channelContextRequests.contains(channelPostId(expected)));
             QCOMPARE(QUrlQuery(server.unreadPostRequests.last()).queryItemValue("limit_after").toInt(),
                      expected == 9 ? 4 : 3);
         }
         QCOMPARE(sidebar.channelLastViewedTime(channel->id), uint64_t(1000));
+        // The response must honor an explicit rewind made during the GET.
+        navigation.clear();
+        openFollowingConversation(account, &backend, entry, false, {}, [] { return true; });
+        sidebar.applyServerPostUnread(channel->id, QJsonObject{{"msg_count", 5},
+            {"msg_count_root", 5}, {"last_viewed_at", 1000}});
+        QTRY_COMPARE(navigation.count(), 1);
+        QCOMPARE(navigation.first().at(1).toString(), server.unreadRootTarget);
+        QCOMPARE(navigation.first().at(2).toString(), server.unreadRootTarget);
     }
 
     void repositoryShutdownReleasesCallbackOwnedLeases()

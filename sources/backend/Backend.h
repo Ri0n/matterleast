@@ -205,7 +205,8 @@ public:
 	//get first unread post in a channel (/users/{user_id}/channels/{channel_id}/posts/unread)
     void retrieveChannelUnreadPost(BackendChannel& channel,
                                    std::function<void(const QString&)> responseHandler,
-                                   bool rootsOnly = false, QHash<QString, quint64> readRoots = {});
+                                   bool rootsOnly = false,
+                                   std::function<QHash<QString, quint64>()> readRoots = {});
 
 	//get a single channel member (/channels/{channel_id}/members/{user_id})
 	void retrieveChannelMember (BackendChannel& channel, const BackendUser& user);

@@ -8,7 +8,6 @@
 #include <cstdint>
 
 #include <QHash>
-#include <QSet>
 #include <QString>
 
 namespace Mattermost {
@@ -38,11 +37,11 @@ public:
 
         uint64_t readMessageCount = 0;
         uint64_t readRootMessageCount = 0;
-        // The channel total can lag behind live roots. Remember only the
-        // identities at the newest millisecond to deduplicate live delivery.
+        // Distinct live roots since the last complete total, including
+        // ties at its timestamp. WebSocket delivery need not be ordered.
         uint64_t observedRootTotal = 0;
-        uint64_t latestRootAt = 0;
-        QSet<QString> latestRootIds;
+        uint64_t rootSnapshotAt = 0;
+        QHash<QString, quint64> liveRoots;
         uint64_t mentionCount = 0;
         uint64_t rootMentionCount = 0;
 
@@ -108,7 +107,7 @@ public:
 
     bool isTracked(const QString& channelId) const;
     bool isUnread(const QString& channelId) const;
-    /** Server-counted unread posts, excluding known self-post credits. */
+    /** Unread span including live CRT roots, excluding known self-post credits. */
     uint64_t unreadCount(const QString& channelId,
                          uint64_t totalMessages,
                          uint64_t totalRootMessages,

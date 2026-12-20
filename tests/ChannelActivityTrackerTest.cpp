@@ -41,6 +41,35 @@ class ChannelActivityTrackerTest : public QObject
     Q_OBJECT
 
 private slots:
+    void outOfOrderRootsSurviveStaleTotalsAndPartialReads()
+    {
+        ChannelActivityTracker tracker;
+        const auto id = QStringLiteral("channel");
+        setMembership(tracker);
+        tracker.synchronizeChannel(id, 1000, 5, 5, true, true, 1000);
+        tracker.recordPost(id, 3000, false, false, false, "later");
+        tracker.recordPost(id, 2000, false, false, false, "earlier");
+        tracker.recordPost(id, 3000, false, false, false, "later");
+        tracker.recordPost(id, 4000, false, true, false, "reply");
+        tracker.synchronizeChannel(id, 4000, 5, 5, true, true, 4000);
+        QCOMPARE(tracker.unreadCount(id, 5, 5), uint64_t(2));
+        QVERIFY(tracker.recordReadRoot(id, "later", 3000));
+        QCOMPARE(tracker.readRoots(id).size(), 1);
+        tracker.markUnread(id, 2000, 6, 6, true, 0, 0, true, true);
+        tracker.synchronizeChannel(id, 4000, 5, 5, true, true, 3000);
+        QVERIFY(tracker.isUnread(id));
+        QCOMPARE(tracker.unreadCount(id, 5, 5), uint64_t(1));
+        tracker.synchronizeChannel(id, 4000, 8, 7, true, true, 3000);
+        tracker.recordPost(id, 3000, false, false, false, "same-time");
+        tracker.recordPost(id, 5000, true, false, false, "own");
+        tracker.recordPost(id, 5000, true, false, false, "own");
+        QCOMPARE(tracker.unreadCount(id, 8, 7), uint64_t(2));
+        tracker.recordViewed(id, 5000, 8, 7, true);
+        tracker.synchronizeChannel(id, 5000, 10, 9, true, true, 5000);
+        QVERIFY(!tracker.isUnread(id));
+        QVERIFY(tracker.readRoots(id).isEmpty());
+    }
+
     void rootReadsSurviveOnlyUnrelatedCheckpoints()
     {
         ChannelActivityTracker tracker;
