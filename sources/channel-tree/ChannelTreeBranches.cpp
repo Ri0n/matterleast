@@ -12,7 +12,8 @@ namespace Mattermost {
 void ChannelTree::drawBranches(QPainter* painter, const QRect& rect,
                                const QModelIndex& index) const
 {
-    if (!painter || !index.isValid() || !model()->hasChildren(index)) {
+    // Two-line mode draws the expander inside the header, without a tree gutter.
+    if (!_channelDelegate->compact || !painter || !index.isValid() || !model()->hasChildren(index)) {
         return;
     }
 
@@ -50,7 +51,7 @@ void ChannelTree::drawBranches(QPainter* painter, const QRect& rect,
         option.palette.setColor(QPalette::Text, foreground);
         option.palette.setColor(QPalette::ButtonText, foreground);
     }
-    style()->drawPrimitive(isExpanded(index) && !categoryIsCollapsed(itemFromIndex(index))
+    style()->drawPrimitive(_channelDelegate->branchOpen(index)
                                ? QStyle::PE_IndicatorArrowDown
                                : QStyle::PE_IndicatorArrowRight,
                            &option, painter, this);

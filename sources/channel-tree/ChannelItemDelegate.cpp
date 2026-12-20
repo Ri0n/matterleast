@@ -41,6 +41,15 @@ constexpr int SidebarEdgeInset = 4;
 constexpr int CategoryActionExtent = 20;
 constexpr int CategoryActionHitWidth = 30;
 
+QFont secondaryFont(QFont font)
+{
+    if (font.pixelSize() > 0)
+        font.setPixelSize(qMax(1, qRound(font.pixelSize() * 0.92)));
+    else if (font.pointSizeF() > 0)
+        font.setPointSizeF(font.pointSizeF() * 0.92);
+    return font;
+}
+
 bool isTeamRow(const QModelIndex& index)
 {
     return index.data(SidebarItem::KindRole).toInt() == SidebarItem::Team;
@@ -306,7 +315,8 @@ void ChannelItemDelegate::paint(QPainter* painter,
 
     const qreal collapse = geometry.collapse;
     QStyleOptionViewItem content(option);
-    const int rowInset = isCategoryRow(index) ? 0 : SidebarEdgeInset;
+    const bool server = !compact && index.data(SidebarItem::KindRole).toInt() == SidebarItem::AccountRoot;
+    const int rowInset = (isCategoryRow(index) || server) ? 0 : SidebarEdgeInset;
     content.rect.adjust(rowInset, geometry.before, -rowInset, -geometry.after);
 #ifdef Q_OS_WIN
     // Native Windows highlight brushes sometimes produce white selected text
@@ -343,7 +353,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
             mutedText.setAlphaF(mutedText.alphaF() * 0.65);
             labelOption.palette.setColor(QPalette::Text, mutedText);
         }
-        if (isCategoryRow(index)) {
+        if (server || isCategoryRow(index)) {
             // Accessory space constrains the label, not the selection.
             initStyleOption(&labelOption, index);
             const bool selected = content.state.testFlag(QStyle::State_Selected);
@@ -353,12 +363,62 @@ void ChannelItemDelegate::paint(QPainter* painter,
                 ? QPalette::HighlightedText : QPalette::Text);
             if (index.data(SidebarItem::MutedRole).toBool())
                 foreground.setAlphaF(foreground.alphaF() * 0.65);
+            QRect textRect = labelOption.rect.adjusted(HorizontalMargin, 0, -HorizontalMargin, 0);
+            if (!compact) {
+                const auto* style = content.widget ? content.widget->style() : QApplication::style();
+                if (server && !selected) {
+                    painter->fillRect(content.rect, content.palette.brush(QPalette::Base));
+                    auto tint = content.palette.color(QPalette::Highlight);
+                    tint.setAlphaF(0.18);
+                    painter->fillRect(content.rect, tint);
+                }
+                if (!server) {
+                    labelOption.font = secondaryFont(labelOption.font);
+                    if (!selected) foreground.setAlphaF(foreground.alphaF() * 0.78);
+                }
+                labelOption.font.setBold(true);
+                const bool rtl = content.direction == Qt::RightToLeft;
+                const auto takeSlot = [&](int size) {
+                    QRect slot(textRect.left(), textRect.center().y() - size / 2, size, size);
+                    if (rtl) slot.moveRight(textRect.right());
+                    textRect.adjust(rtl ? 0 : size + 6, 0, rtl ? -size - 6 : 0, 0);
+                    return slot;
+                };
+                const QRect arrowRect = takeSlot(16);
+                if (branchOpen && index.model()->hasChildren(index)) {
+                    QStyleOption arrow;
+                    arrow.rect = arrowRect;
+                    arrow.state = content.state;
+                    arrow.palette = content.palette;
+                    arrow.palette.setColor(QPalette::ButtonText, foreground);
+                    arrow.palette.setColor(QPalette::WindowText, foreground);
+                    arrow.palette.setColor(QPalette::Text, foreground);
+                    style->drawPrimitive(branchOpen(index) ? QStyle::PE_IndicatorArrowDown
+                        : (rtl ? QStyle::PE_IndicatorArrowLeft : QStyle::PE_IndicatorArrowRight),
+                        &arrow, painter, content.widget);
+                }
+                if (server)
+                    style->standardIcon(QStyle::SP_ComputerIcon).paint(painter, takeSlot(20));
+            }
             painter->setFont(labelOption.font);
             painter->setPen(foreground);
-            const QRect textRect = labelOption.rect.adjusted(HorizontalMargin, 0, -HorizontalMargin, 0);
-            if (textRect.width() > 0)
-                painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeading,
-                    QFontMetrics(labelOption.font).elidedText(labelOption.text, Qt::ElideRight, textRect.width()));
+            if (textRect.width() > 0) {
+                const QFontMetrics fm(labelOption.font);
+                const auto title = fm.elidedText(labelOption.text, Qt::ElideRight, textRect.width());
+                painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeading, title);
+                if (!compact && !server) {
+                    const int offset = fm.horizontalAdvance(title) + 10;
+                    if (offset + 12 < textRect.width()) {
+                        const int y = textRect.center().y();
+                        foreground.setAlphaF(foreground.alphaF() * 0.32);
+                        painter->setPen(foreground);
+                        if (content.direction == Qt::RightToLeft)
+                            painter->drawLine(textRect.left(), y, textRect.right() - offset, y);
+                        else
+                            painter->drawLine(textRect.left() + offset, y, textRect.right(), y);
+                    }
+                }
+            }
         } else {
             QStyledItemDelegate::paint(painter, labelOption, index);
         }
@@ -445,12 +505,21 @@ void ChannelItemDelegate::paint(QPainter* painter,
     base.icon = QIcon();
 
     const QStyle* style = content.widget ? content.widget->style() : QApplication::style();
-    style->drawControl(QStyle::CE_ItemViewItem, &base, painter, content.widget);
+    if (!compact && selected) {
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(content.palette.brush(QPalette::Highlight));
+        painter->drawRoundedRect(content.rect.adjusted(0, 1, 0, -1), 5, 5);
+        painter->restore();
+    } else {
+        style->drawControl(QStyle::CE_ItemViewItem, &base, painter, content.widget);
+    }
 
     QRect contentRect = content.rect.adjusted(HorizontalMargin, 0, -HorizontalMargin, 0);
     int textLeft = contentRect.left();
 
-    if (!icon.isNull()) {
+    if (!icon.isNull() || expanded) {
         const int extent = expanded ? ExpandedAvatarSize : AvatarSize;
         const QRect iconRect(textLeft, contentRect.center().y() - extent / 2, extent, extent);
         // Keep the common avatar slot and align the magnifier optically
@@ -517,9 +586,13 @@ void ChannelItemDelegate::paint(QPainter* painter,
 
     const QFontMetrics metrics(font);
     if (expanded) {
-        const int half = textRect.height() / 2;
-        const QRect second = textRect.adjusted(0, half, 0, 0);
-        textRect.setHeight(half);
+        QFont detailFont = secondaryFont(font);
+        detailFont.setBold(false);
+        const QFontMetrics detailMetrics(detailFont);
+        const int blockHeight = metrics.height() + 2 + detailMetrics.height();
+        textRect.setTop(textRect.top() + (textRect.height() - blockHeight) / 2);
+        textRect.setHeight(metrics.height());
+        const QRect second(textRect.left(), textRect.bottom() + 3, textRect.width(), detailMetrics.height());
         QString preview;
         if (thread) {
             const auto title = index.data(SidebarItem::ThreadTitleRole).toString();
@@ -536,12 +609,10 @@ void ChannelItemDelegate::paint(QPainter* painter,
             else preview = tr("Channel");
         }
         painter->save();
-        QFont detailFont = font;
-        detailFont.setBold(false);
         painter->setFont(detailFont);
         painter->setOpacity(painter->opacity() * (selected ? 0.88 : 0.68));
         painter->drawText(second, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
-            QFontMetrics(detailFont).elidedText(preview, Qt::ElideRight, second.width()));
+            detailMetrics.elidedText(preview, Qt::ElideRight, second.width()));
         painter->restore();
     }
     const QPixmap statusEmoji = index.data(

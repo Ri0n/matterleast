@@ -179,7 +179,26 @@ private slots:
         ChannelTree tree;
         const int original = tree.indentation();
         compact->setValue(false);
-        QCOMPARE(tree.indentation(), 12);
+        QCOMPARE(tree.indentation(), 0);
+        auto* server = tree.appendNode();
+        server->setData(SidebarItem::KindRole, int(SidebarItem::AccountRoot));
+        server->setText(QStringLiteral("Server A"));
+        auto* category = addRow(server, SidebarItem::Category, QStringLiteral("category-a"));
+        auto* channel = addRow(category, SidebarItem::Channel, QStringLiteral("channel-a"));
+        tree.setNodeExpanded(server, true);
+        tree.setNodeExpanded(category, true);
+        tree.resize(280, 240);
+        tree.show();
+        QCoreApplication::processEvents();
+        const auto rect = tree.visualItemRect(category);
+        QVERIFY(rect.isValid());
+        QVERIFY(tree.visualItemRect(channel).isValid());
+        QCOMPARE(rect.left(), tree.visualItemRect(server).left());
+        QCOMPARE(tree.visualItemRect(channel).left(), rect.left());
+        QTest::mouseClick(tree.viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(12, rect.center().y()));
+        QTRY_VERIFY(tree.visualItemRect(channel).isEmpty());
+        QTest::mouseClick(tree.viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(12, rect.center().y()));
+        QTRY_VERIFY(!tree.visualItemRect(channel).isEmpty());
         compact->setValue(true);
         QCOMPARE(tree.indentation(), original);
 

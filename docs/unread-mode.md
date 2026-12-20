@@ -135,7 +135,10 @@ behavior is unchanged.
 
 ## Expanded desktop rows
 
-With compact mode off, tree indentation and the icon-to-text gap are 12 px.
+With compact mode off, server and category expanders share a column inside
+their headers. Server headers use the Servers tab icon and a palette tint.
+Categories use a muted label and rule. Rows have no tree indentation, a 12 px
+icon-to-text gap and a vertically centered title and preview with a 2 px gap.
 Channel symbols paint directly into a 36 px slot at device scale. The second
 line is always populated. Thread rows keep their prefix and channel title on
 the first line and show the root snippet below. The combined display label

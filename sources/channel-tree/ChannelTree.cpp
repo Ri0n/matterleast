@@ -256,10 +256,13 @@ ChannelTree::ChannelTree (QWidget* parent)
         return sidebarConversationPreview(accountForId(index.data(ItemAccountIdRole).toString()),
                                     index.data(ItemIdRole).toString());
     };
+    _channelDelegate->branchOpen = [this](const QModelIndex& index) {
+        return isExpanded(index) && !categoryIsCollapsed(itemFromIndex(index));
+    };
     setItemDelegate(_channelDelegate);
     const auto updateIndentation = [this] {
         if (_channelDelegate->compact) resetIndentation();
-        else setIndentation(12);
+        else setIndentation(0);
     };
     connect(MLOptions::instance()->optionObject<bool>(SIDEBAR_COMPACT, true),
             &MLOptionObject::changed, this, updateIndentation);

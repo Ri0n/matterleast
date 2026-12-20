@@ -19,6 +19,7 @@ public:
     explicit ChannelItemDelegate(QObject* parent = nullptr);
 
     bool compact = true;
+    std::function<bool(const QModelIndex&)> branchOpen;
     std::function<QString(const QModelIndex&)> conversationPreview;
 
     // Desktop-only, per-view transient state. The shared model never stores
