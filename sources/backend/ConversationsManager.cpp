@@ -484,7 +484,7 @@ bool ConversationsManager::NotificationRule::paused() const
 void ConversationsManager::NotificationRule::include(NotificationRule other)
 {
     until = until < 0 || other.until < 0 ? -1 : qMax(until, other.until);
-    silent |= other.silent;
+    mode = qMax(mode, other.mode);
 }
 
 void ConversationsManager::loadNotificationRules(const QString& accountId)
@@ -495,14 +495,33 @@ void ConversationsManager::loadNotificationRules(const QString& accountId)
         rules.clear();
         for (auto it = values.cbegin(); it != values.cend(); ++it) {
             const auto fields = it.value().toMap();
-            NotificationRule rule{fields.value(QStringLiteral("until")).toLongLong(),
-                                  fields.value(QStringLiteral("silent")).toBool()};
-            if (rule.paused() || rule.silent) rules.insert(it.key(), rule);
+            using Mode = NotificationRule::Mode;
+            const int value = fields.value(QStringLiteral("mode")).toInt();
+            const auto mode = value >= int(Mode::AlwaysSound) && value <= int(Mode::Off)
+                ? Mode(value) : fields.value(QStringLiteral("silent")).toBool() ? Mode::Silent : Mode::Inherit;
+            NotificationRule rule{fields.value(QStringLiteral("until")).toLongLong(), mode};
+            if (rule.active()) rules.insert(it.key(), rule);
         }
     };
     restore(conversationRules, saved.value(QStringLiteral("channels")).toMap());
     restore(categoryRules, saved.value(QStringLiteral("categories")).toMap());
     rebuildMutedCategoryIndex();
+}
+
+QStringList ConversationsManager::notificationRuleIds(bool category) const
+{
+    QStringList ids;
+    const auto& rules = category ? categoryRules : conversationRules;
+    for (auto it = rules.cbegin(); it != rules.cend(); ++it)
+        if (it->active()) ids.append(it.key());
+    return ids;
+}
+
+const SidebarCategory* ConversationsManager::notificationCategory(const QString& id) const
+{
+    for (const auto& team : categoriesByTeam)
+        if (const auto* category = team.category(id)) return category;
+    return nullptr;
 }
 
 ConversationsManager::NotificationRule ConversationsManager::notificationRule(
@@ -514,8 +533,10 @@ ConversationsManager::NotificationRule ConversationsManager::notificationRule(
 ConversationsManager::NotificationRule ConversationsManager::effectiveNotifications(
     const QString& channelId) const
 {
-    auto rule = conversationRules.value(channelId);
-    rule.include(inheritedRules.value(channelId));
+    const auto specific = conversationRules.value(channelId);
+    auto rule = inheritedRules.value(channelId);
+    rule.include(specific);
+    if (specific.mode != NotificationRule::Mode::Inherit) rule.mode = specific.mode;
     if (isChannelMuted(channelId)) rule.until = -1;
     return rule;
 }
@@ -523,16 +544,16 @@ ConversationsManager::NotificationRule ConversationsManager::effectiveNotificati
 void ConversationsManager::setNotificationRule(const QString& id, bool category, NotificationRule rule)
 {
     auto& rules = category ? categoryRules : conversationRules;
-    if (rule.paused() || rule.silent) rules.insert(id, rule);
+    if (rule.active()) rules.insert(id, rule);
     else rules.remove(id);
     if (category) rebuildMutedCategoryIndex();
     if (!notificationSettingsKey.isEmpty()) {
         auto serialize = [](const auto& source) {
             QVariantMap result;
             for (auto it = source.cbegin(); it != source.cend(); ++it) {
-                if (!it->paused() && !it->silent) continue;
+                if (!it->active()) continue;
                 result.insert(it.key(), QVariantMap{{QStringLiteral("until"), it->until},
-                                                    {QStringLiteral("silent"), it->silent}});
+                                                    {QStringLiteral("mode"), int(it->mode)}});
             }
             return result;
         };
@@ -551,7 +572,7 @@ void ConversationsManager::rebuildMutedCategoryIndex()
         for (auto it = teamIt->categories.cbegin();
              it != teamIt->categories.cend(); ++it) {
             const auto rule = categoryRules.value(it->id);
-            if (rule.silent || rule.paused()) {
+            if (rule.active()) {
                 for (const QString& id : it->channelIds)
                     inheritedRules[id].include(rule);
             }

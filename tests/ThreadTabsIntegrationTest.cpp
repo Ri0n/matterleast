@@ -4123,18 +4123,39 @@ private slots:
         const auto id = QStringLiteral("channel");
         const auto previous = rules.notificationRule(id, false);
         const auto resetRule = qScopeGuard([&] { rules.setNotificationRule(id, false, previous); });
-        rules.setNotificationRule(id, false, {0, true});
+        rules.setNotificationRule(id, false, {0, ConversationsManager::NotificationRule::Mode::Silent});
         postEvent(QStringLiteral("Silent reply"), false, {}, 0, thread);
         QCOMPARE(delivered.size(), before + 3);
         QVERIFY(!delivered.last().soundAllowed);
-        rules.setNotificationRule(id, false, {QDateTime::currentMSecsSinceEpoch() + 600000, false});
+        rules.setNotificationRule(id, false, {QDateTime::currentMSecsSinceEpoch() + 600000});
         postEvent(QStringLiteral("Paused reply"), false, {}, 0, thread);
         QCOMPARE(delivered.size(), before + 3);
         QVERIFY(!accountA.conversations().effectiveNotifications(id).paused());
-        rules.setNotificationRule(id, false, {1, false});
+        rules.setNotificationRule(id, false, {1});
         postEvent(QStringLiteral("Resumed reply"), false, {}, 0, thread);
         QCOMPARE(delivered.size(), before + 4);
         QVERIFY(delivered.last().soundAllowed);
+
+        using Mode = ConversationsManager::NotificationRule::Mode;
+        const int oldDirect = options->value<int>(NOTIFY_DELIVERY_DIRECT, 2);
+        const auto restoreDirect = qScopeGuard([&] { options->setValue(NOTIFY_DELIVERY_DIRECT, oldDirect); });
+        options->setValue(NOTIFY_DELIVERY_DIRECT, 0);
+        postEvent(QStringLiteral("Default"), false);
+        QCOMPARE(delivered.size(), before + 4);
+        rules.setNotificationRule(id, false, {0, Mode::AlwaysSound});
+        postEvent(QStringLiteral("Forced"), false);
+        QCOMPARE(delivered.size(), before + 5);
+        QVERIFY(delivered.last().soundAllowed);
+        postEvent(QStringLiteral("Unrelated"), false, {}, 0, QStringLiteral("other-thread"));
+        QCOMPARE(delivered.size(), before + 5);
+        rules.setNotificationRule(id, false, {0, Mode::AlwaysPopup});
+        postEvent(QStringLiteral("Popup"), false);
+        QCOMPARE(delivered.size(), before + 6);
+        QVERIFY(!delivered.last().soundAllowed);
+        options->setValue(NOTIFY_DELIVERY_DIRECT, 2);
+        rules.setNotificationRule(id, false, {0, Mode::Off});
+        postEvent(QStringLiteral("Blocked"), true);
+        QCOMPARE(delivered.size(), before + 6);
     }
 
     void trayMonitorCountsAccountsOutsideCurrentQueue()

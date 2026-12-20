@@ -207,6 +207,28 @@ An admitted notification carries one SoundEvent with its original account target
 
 ## Desktop conversation overrides
 
-Conversation and category menus can silence sound or pause incoming notifications for 10 minutes, one hour or six hours. Pausing preserves an existing silent preference. Permanent mute uses Mattermost where supported. Direct Messages category mute, sound overrides and deadlines are local to this account on this device.
+On desktop, use Notifications in a category or conversation menu to set a
+local message delivery exception. Use defaults removes the explicit mode.
+Always notify with sound and Always notify without sound admit new root
+messages even when the general rules exclude them. Default notifications
+without sound keeps normal eligibility, including the legacy silent setting.
+No message notifications blocks message delivery. For replies, exceptions
+only modify already eligible threads. They never subscribe to unrelated
+threads. An explicit choice remains an exception even when today's global
+default happens to produce the same result.
 
-ConversationsManager indexes category rules by channel when membership or rules change. Any active mute wins, otherwise any silent rule suppresses audio. Delivery checks absolute deadlines in memory, including after suspend. Local pauses leave unread tracking untouched.
+ConversationsManager stores modes and pause deadlines by account, scope
+and remote ID. It rebuilds inherited rules on membership changes. A chat
+mode takes precedence over a category mode. Across categories the order is
+off, silent defaults, always popup, always audible. Pauses combine using the
+longest active deadline. Permanent mute remains server-owned where supported,
+including category mute. The Direct Messages category uses a local indefinite
+pause. No local override bypasses mute, pause, freshness, read, own-post,
+focus, DND or global sound controls. Only the existing silent preference
+and pauses affect call alerts.
+
+Settings → Notifications → Exceptions lists active local rules across
+configured accounts. Choose a row to edit delivery and pause. Leaving a
+row with inherited delivery and no pause drops it from the list. Delete
+exception clears both fields. OK commits edits and Cancel discards them.
+Server-side mutes are managed separately in the original context menu.

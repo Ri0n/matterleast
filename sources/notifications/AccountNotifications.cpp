@@ -110,7 +110,7 @@ void AccountNotifications::watch(Account& owner)
         const bool previous = hasAudibleRinging();
         for (auto& invitation : invitations.value()) {
             const auto rule = account->conversations().effectiveNotifications(invitation.channelId);
-            invitation.audible = !rule.paused() && !rule.silent && soundAllowed(*guard);
+            invitation.audible = !rule.paused() && !rule.silent() && soundAllowed(*guard);
         }
         if (previous != hasAudibleRinging()) emit ringingChanged(hasAudibleRinging());
     };
@@ -164,12 +164,12 @@ void AccountNotifications::incomingCall(const IncomingCall& call, bool missed)
         emit missedCallRequested(tr("Missed call"), callerName,
             {call.channelId, call.postId,
              call.threadId == call.postId ? QString() : call.threadId, {}, source,
-             SoundEvent::Missed, !rule.silent && soundAllowed(*source)});
+             SoundEvent::Missed, !rule.silent() && soundAllowed(*source)});
         return;
     }
     // Account + call ID is the key, not a server-wide call ID alone. A late
     // timeout for a previous invitation cannot stop a replacement.
-    const bool audible = !rule.silent && soundAllowed(*source);
+    const bool audible = !rule.silent() && soundAllowed(*source);
     const quint64 generation = ++callGeneration_;
     const bool wasRinging = hasAudibleRinging();
     ringing_[source].insert(call.id, {generation, audible, call.channelId});
@@ -294,10 +294,21 @@ void AccountNotifications::notify(Account& owner, Backend& source, BackendChanne
     const bool favorite = sidebar.isChannelFavorite(channel);
     const bool openThreadTab = !post.root_id.isEmpty() && openThreadTab_
         && openThreadTab_(owner, channel.id, post.root_id);
-    const auto delivery = post.root_id.isEmpty()
+    auto delivery = post.root_id.isEmpty()
         ? rootPostDelivery(directConversation, post.currentUserMentioned,
                            favorite, settings)
         : threadReplyDelivery(post.currentUserMentioned, openThreadTab, followed, settings);
+    // Never subscribe the user to unrelated threads by enabling a category.
+    if (openThreadTab_ && (!threadReply || delivery != NotificationDelivery::Off)) {
+        using Mode = ConversationsManager::NotificationRule::Mode;
+        switch (rule.mode) {
+        case Mode::AlwaysSound: delivery = NotificationDelivery::PopupAndSound; break;
+        case Mode::AlwaysPopup: delivery = NotificationDelivery::PopupOnly; break;
+        case Mode::Off: delivery = NotificationDelivery::Off; break;
+        case Mode::Silent:
+        case Mode::Inherit: break;
+        }
+    }
     qCDebug(accountNotificationLog) << "MESSAGE_NOTIFICATION_POLICY"
         << "desktop=" << bool(openThreadTab_) << "reply=" << threadReply
         << "mentioned=" << post.currentUserMentioned << "favorite=" << favorite
@@ -336,7 +347,7 @@ void AccountNotifications::notify(Account& owner, Backend& source, BackendChanne
         && personalMention_ && personalMention_(post.message, loginUser->username);
     NotificationTarget target{channel.id, post.id, post.root_id, {}, &source};
     target.soundEvent = postSoundEvent(ktalk, post.currentUserMentioned, personal, favorite);
-    target.soundAllowed = !rule.silent && delivery == NotificationDelivery::PopupAndSound && soundAllowed(source);
+    target.soundAllowed = !rule.silent() && delivery == NotificationDelivery::PopupAndSound && soundAllowed(source);
     qCDebug(accountNotificationLog) << "MESSAGE_NOTIFICATION_REQUESTED"
                                    << "soundAllowed=" << target.soundAllowed;
     emit notificationRequested(title, post.message, target, true);

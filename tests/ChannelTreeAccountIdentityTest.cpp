@@ -3,6 +3,7 @@
 
 #include "channel-tree/ChannelTree.h"
 #include "Settings.h"
+#include "ui/NotificationExceptions.h"
 #include "options/MLOptions.h"
 #include "channel-tree/ChannelIcons.h"
 #include <QApplication>
@@ -1267,7 +1268,7 @@ private slots:
         const auto previous = rules.notificationRule(id, false);
         const auto restore = qScopeGuard([&] { rules.setNotificationRule(id, false, previous); });
         rules.setNotificationRule(id, false, {});
-        const auto clickSound = [&] {
+        const auto clickSound = [&](int mode) {
             QString label;
             int activations = 0;
             QTimer click;
@@ -1275,7 +1276,7 @@ private slots:
             connect(&click, &QTimer::timeout, &tree, [&] {
                 auto* menu = tree.findChild<QMenu*>(QStringLiteral("conversationActionsMenu"));
                 if (!menu) return;
-                auto* sound = menu->findChild<QAction*>(QStringLiteral("toggleNotificationSoundAction"));
+                auto* sound = menu->findChild<QAction*>(QStringLiteral("notificationMode%1").arg(mode));
                 auto* submenu = sound ? qobject_cast<QMenu*>(sound->parent()) : nullptr;
                 if (submenu && sound->isEnabled()) {
                     // Enter through the parent so Qt tracks the actual submenu
@@ -1298,11 +1299,11 @@ private slots:
             return activations == 1 ? label
                 : QStringLiteral("Unexpected activation count: %1").arg(activations);
         };
-        QCOMPARE(clickSound(), QObject::tr("Disable sound"));
-        QVERIFY(rules.effectiveNotifications(id).silent);
-        QVERIFY(!second.conversations().effectiveNotifications(id).silent);
-        QCOMPARE(clickSound(), QObject::tr("Enable sound"));
-        QVERIFY(!rules.effectiveNotifications(id).silent);
+        QCOMPARE(clickSound(3), NotificationExceptions::modeLabel(NotificationExceptions::Mode::Silent));
+        QVERIFY(rules.effectiveNotifications(id).silent());
+        QVERIFY(!second.conversations().effectiveNotifications(id).silent());
+        QCOMPARE(clickSound(0), NotificationExceptions::modeLabel(NotificationExceptions::Mode::Inherit));
+        QVERIFY(!rules.effectiveNotifications(id).silent());
         QCOMPARE(rows.value(key).size(), 1);
         QCOMPARE(opened.count(), 0);
         QVERIFY(tree.setSelectedTeamForAccount(first.id(), other->id));

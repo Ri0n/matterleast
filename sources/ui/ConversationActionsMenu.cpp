@@ -1,4 +1,6 @@
 #include "ConversationActionsMenu.h"
+#include "NotificationExceptions.h"
+#include <QActionGroup>
 
 #include <functional>
 #include <utility>
@@ -213,8 +215,6 @@ void ConversationActionsMenu::addNotifications(QMenu& menu, Account& account,
     action->setObjectName(QStringLiteral("toggleConversationMuteAction"));
     IconUtils::setMenuActionIcon(*action, QStringLiteral(":/icons/bell"));
     auto* submenu = new QMenu(&menu);
-    auto* mute = submenu->addAction(QObject::tr("Mute"));
-    auto* silent = submenu->addAction(QObject::tr("Disable sound"));
     const bool category = !categoryTeam.isEmpty();
     const auto resolve = [owner = QPointer<Account>(&account),
                           session = QPointer<Backend>(account.backend()), id, categoryTeam, category] {
@@ -225,21 +225,31 @@ void ConversationActionsMenu::addNotifications(QMenu& menu, Account& account,
         auto* state = service.teamState(categoryTeam);
         return state && state->category(id) ? &service : nullptr;
     };
-    silent->setObjectName(QStringLiteral("toggleNotificationSoundAction"));
-    const auto refreshSound = [=] {
+    using Mode = NotificationExceptions::Mode;
+    auto* choices = new QActionGroup(submenu);
+    for (int i = 0; i <= int(Mode::Off); ++i) {
+        const auto mode = Mode(i);
+        auto* choice = submenu->addAction(NotificationExceptions::modeLabel(mode));
+        choice->setObjectName(QStringLiteral("notificationMode%1").arg(i));
+        choice->setCheckable(true);
+        choices->addAction(choice);
+        QObject::connect(choice, &QAction::triggered, choice, [=] {
+            if (auto* service = resolve()) {
+                auto rule = service->notificationRule(id, category);
+                rule.mode = mode;
+                service->setNotificationRule(id, category, rule);
+            }
+        });
+    }
+    const auto refreshMode = [=] {
         auto* service = resolve();
-        if (!service) {
-            silent->setEnabled(false);
-            return;
-        }
-        const bool disabled = service->notificationRule(id, category).silent;
-        const bool inherited = !category && !disabled && service->effectiveNotifications(id).silent;
-        silent->setEnabled(!inherited);
-        silent->setData(!disabled);
-        silent->setText(inherited ? QObject::tr("Sound disabled by category")
-                        : disabled ? QObject::tr("Enable sound") : QObject::tr("Disable sound"));
+        choices->setEnabled(service != nullptr);
+        if (service)
+            choices->actions().at(int(service->notificationRule(id, category).mode))->setChecked(true);
     };
-    QObject::connect(submenu, &QMenu::aboutToShow, silent, refreshSound);
+    QObject::connect(submenu, &QMenu::aboutToShow, choices, refreshMode);
+    submenu->addSeparator();
+    auto* mute = submenu->addAction(QObject::tr("Mute"));
     const auto refresh = [=] {
         auto* service = resolve();
         action->setEnabled(service != nullptr);
@@ -253,7 +263,7 @@ void ConversationActionsMenu::addNotifications(QMenu& menu, Account& account,
         action->setEnabled(!inherited);
         action->setText(inherited ? QObject::tr("Muted by category")
                         : muted ? QObject::tr("Enable notifications") : QObject::tr("Notifications"));
-        refreshSound();
+        refreshMode();
     };
     QObject::connect(&menu, &QMenu::aboutToShow, action, refresh);
     refresh();
@@ -282,16 +292,6 @@ void ConversationActionsMenu::addNotifications(QMenu& menu, Account& account,
     };
     QObject::connect(action, &QAction::triggered, action, [changeMute] { changeMute(false); });
     QObject::connect(mute, &QAction::triggered, mute, [changeMute] { changeMute(true); });
-    QObject::connect(silent, &QAction::triggered, silent, [=] {
-        if (auto* service = resolve()) {
-            auto rule = service->notificationRule(id, category);
-            // Apply the command the user saw, even if another menu changed the rule.
-            rule.silent = silent->data().toBool();
-            service->setNotificationRule(id, category, rule);
-            refreshSound();
-        }
-    });
-    submenu->addSeparator();
     const auto pause = [=](const QString& label, int minutes) {
         auto* item = submenu->addAction(label);
         QObject::connect(item, &QAction::triggered, item, [=] {

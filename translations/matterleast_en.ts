@@ -7666,7 +7666,82 @@ Channel: %3</source>
     </message>
 </context>
 <context>
+    <name>Mattermost::NotificationExceptions</name>
+    <message>
+        <source>Use defaults</source>
+        <translation>Use defaults</translation>
+    </message>
+    <message>
+        <source>Always notify with sound</source>
+        <translation>Always notify with sound</translation>
+    </message>
+    <message>
+        <source>Always notify without sound</source>
+        <translation>Always notify without sound</translation>
+    </message>
+    <message>
+        <source>Default notifications without sound</source>
+        <translation>Default notifications without sound</translation>
+    </message>
+    <message>
+        <source>No message notifications</source>
+        <translation>No message notifications</translation>
+    </message>
+    <message>
+        <source>Add exceptions from the Notifications menu of a category or conversation. Conversation rules take priority. Server mutes and pauses still apply.</source>
+        <translation>Add exceptions from the Notifications menu of a category or conversation. Conversation rules take priority. Server mutes and pauses still apply.</translation>
+    </message>
+    <message>
+        <source>Category or conversation</source>
+        <translation>Category or conversation</translation>
+    </message>
+    <message>
+        <source>Server</source>
+        <translation>Server</translation>
+    </message>
+    <message>
+        <source>Messages</source>
+        <translation>Messages</translation>
+    </message>
+    <message>
+        <source>No exceptions</source>
+        <translation>No exceptions</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>Pause</translation>
+    </message>
+    <message>
+        <source>Delete exception</source>
+        <translation>Delete exception</translation>
+    </message>
+    <message>
+        <source>Category — %1</source>
+        <translation>Category — %1</translation>
+    </message>
+    <message>
+        <source>No pause</source>
+        <translation>No pause</translation>
+    </message>
+    <message>
+        <source>Indefinite</source>
+        <translation>Indefinite</translation>
+    </message>
+    <message>
+        <source>Until %1</source>
+        <translation>Until %1</translation>
+    </message>
+</context>
+<context>
     <name>Mattermost::SettingsWindow</name>
+    <message>
+        <source>Defaults</source>
+        <translation>Defaults</translation>
+    </message>
+    <message>
+        <source>Exceptions</source>
+        <translation>Exceptions</translation>
+    </message>
     <message>
         <location filename="../sources/SettingsWindowPlugins.cpp" line="59"/>
         <source>Native plugins run inside MatterLeast and are not sandboxed. Only enable plugins you trust.</source>

@@ -1259,7 +1259,7 @@ void MainWindow::createMenu()
 
     QAction* settingsAction = mainMenu->addAction(tr("Settings"), [this] {
         auto* settingsWindow = new SettingsWindow(this,
-            notificationManager && notificationManager->supportsMessageSoundControl());
+            notificationManager && notificationManager->supportsMessageSoundControl(), navigationAccounts());
 		settingsWindow->setAttribute(Qt::WA_DeleteOnClose);
 		connect(settingsWindow, &QDialog::accepted, settingsWindow,
 		        [settingsWindow] { settingsWindow->applyNewSettings(); });

@@ -11,6 +11,10 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QMenu>
+#include <QComboBox>
+#include <QPushButton>
+#include "SettingsWindow.h"
+#include "ui/NotificationExceptions.h"
 
 #include "backend/Backend.h"
 #include "backend/ChannelNamePolicy.h"
@@ -193,12 +197,13 @@ private slots:
         ConversationActionsMenu::addNotifications(menu, account, id);
         auto* entry = menu.actions().first();
         QVERIFY(entry->menu());
-        auto* sound = entry->menu()->actions().at(1);
-        QCOMPARE(sound->text(), QObject::tr("Disable sound"));
+        using Mode = NotificationExceptions::Mode;
+        auto* sound = actionNamed(*entry->menu(), QStringLiteral("notificationMode3"));
+        QVERIFY(sound);
         sound->trigger();
-        QCOMPARE(sound->text(), QObject::tr("Enable sound"));
+        QVERIFY(sound->isChecked());
         model.loadNotificationRules(account.id());
-        QVERIFY(model.effectiveNotifications(id).silent);
+        QVERIFY(model.effectiveNotifications(id).silent());
         QVERIFY(!model.effectiveNotifications(id).paused());
         entry->menu()->actions().last()->trigger();
         QVERIFY(model.effectiveNotifications(id).paused());
@@ -206,28 +211,89 @@ private slots:
         QVERIFY(!entry->menu());
         entry->trigger();
         QVERIFY(!model.effectiveNotifications(id).paused());
-        QVERIFY(model.effectiveNotifications(id).silent);
-        model.setNotificationRule(id, false, {1, false});
+        QVERIFY(model.effectiveNotifications(id).silent());
+        model.setNotificationRule(id, false, {1});
         QVERIFY(!model.effectiveNotifications(id).paused());
         emit menu.aboutToShow();
         QVERIFY(entry->menu());
-        model.setNotificationRule(category, true, {0, true});
+        model.setNotificationRule(category, true, {0, ConversationsManager::NotificationRule::Mode::Silent});
         emit entry->menu()->aboutToShow();
-        QCOMPARE(sound->text(), QObject::tr("Sound disabled by category"));
-        QVERIFY(!sound->isEnabled());
-        model.setNotificationRule(category, true, {});
-        emit entry->menu()->aboutToShow();
-        QVERIFY(sound->isEnabled());
-        QCOMPARE(sound->text(), QObject::tr("Disable sound"));
-        model.setNotificationRule(category, true, {-1, true});
+        QVERIFY(model.effectiveNotifications(id).silent());
+        auto* force = actionNamed(*entry->menu(), QStringLiteral("notificationMode1"));
+        QVERIFY(force && force->isEnabled());
+        force->trigger();
+        QCOMPARE(model.effectiveNotifications(id).mode, Mode::AlwaysSound);
+        model.loadNotificationRules(account.id());
+        QCOMPARE(model.effectiveNotifications(id).mode, Mode::AlwaysSound);
+        model.setNotificationRule(id, false, {});
+        QVERIFY(model.effectiveNotifications(id).silent());
+        QMenu categoryMenu;
+        ConversationActionsMenu::addNotifications(categoryMenu, account, category, team);
+        auto* categoryForce = categoryMenu.findChild<QAction*>(QStringLiteral("notificationMode1"));
+        QVERIFY(categoryForce);
+        categoryForce->trigger();
+        QCOMPARE(model.effectiveNotifications(id).mode, Mode::AlwaysSound);
+        model.setNotificationRule(id, false, {0, Mode::Off});
+        QCOMPARE(model.effectiveNotifications(id).mode, Mode::Off);
+        model.setNotificationRule(id, false, {});
+        model.setNotificationRule(category, true, {-1, ConversationsManager::NotificationRule::Mode::Silent});
         QVERIFY(model.effectiveNotifications(id).paused());
-        QVERIFY(model.effectiveNotifications(id).silent);
+        QVERIFY(model.effectiveNotifications(id).silent());
         QVERIFY(!model.isChannelMuted(id));
         model.applyLocalTeamState(team, teamStateFor(QStringLiteral("moved")));
         QVERIFY(!model.effectiveNotifications(id).paused());
-        QVERIFY(!model.effectiveNotifications(id).silent);
+        QVERIFY(!model.effectiveNotifications(id).silent());
         QVERIFY(model.effectiveNotifications(QStringLiteral("moved")).paused());
         model.setNotificationRule(category, true, {});
+    }
+
+    void exceptionEditorStagesChangesAndPrunesDefaults()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("exception-editor"));
+        auto& [manager, account, session, backend] = fixture;
+        const auto id = QStringLiteral("channel-a");
+        const auto category = QStringLiteral("custom-id");
+        QVERIFY(addTeamChannel(backend, id));
+        auto& service = account.conversations();
+        using Mode = NotificationExceptions::Mode;
+        service.applyLocalTeamState(QStringLiteral("team"), teamStateFor(id));
+        service.setNotificationRule(id, false, {0, Mode::AlwaysSound});
+        service.setNotificationRule(category, true, {-1, Mode::AlwaysPopup});
+        {
+            SettingsWindow cancelled(nullptr, true, {&account});
+            auto* remove = cancelled.findChild<QPushButton*>("deleteNotificationException");
+            QVERIFY(remove);
+            remove->click();
+        }
+        QCOMPARE(service.notificationRule(id, false).mode, Mode::AlwaysSound);
+        QVERIFY(service.notificationRule(category, true).paused());
+        SettingsWindow settings(nullptr, true, {&account});
+        auto* list = settings.findChild<QTreeWidget*>("notificationExceptions");
+        auto* mode = settings.findChild<QComboBox*>("notificationExceptionMode");
+        auto* pause = settings.findChild<QComboBox*>("notificationExceptionPause");
+        auto* remove = settings.findChild<QPushButton*>("deleteNotificationException");
+        QVERIFY(list && mode && pause && remove);
+        QCOMPARE(list->topLevelItemCount(), 2);
+        auto* group = list->topLevelItem(0);
+        auto* channel = list->topLevelItem(1);
+        if (!group->text(0).contains("My category")) std::swap(group, channel);
+        list->setCurrentItem(group);
+        QCOMPARE(mode->currentIndex(), int(Mode::AlwaysPopup));
+        mode->setCurrentIndex(int(Mode::Inherit));
+        list->setCurrentItem(channel);
+        QCOMPARE(list->topLevelItemCount(), 2); // Still paused.
+        list->setCurrentItem(group);
+        pause->setCurrentIndex(0);
+        list->setCurrentItem(channel);
+        QTRY_COMPARE(list->topLevelItemCount(), 1);
+        QCOMPARE(mode->currentIndex(), int(Mode::AlwaysSound));
+        remove->click();
+        QTRY_COMPARE(list->topLevelItemCount(), 0);
+        QVERIFY(service.notificationRule(id, false).active());
+        settings.applyNewSettings();
+        service.loadNotificationRules(account.id());
+        QVERIFY(service.notificationRuleIds(true).isEmpty());
+        QVERIFY(service.notificationRuleIds(false).isEmpty());
     }
 
     void headerAndSidebarExposeExactlyTheSameActions()

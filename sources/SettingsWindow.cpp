@@ -18,6 +18,8 @@
  */
 
 #include "ui/ShortcutBindings.h"
+#include "ui/NotificationExceptions.h"
+#include <QTabWidget>
 #include "SettingsWindow.h"
 
 #if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
@@ -203,7 +205,7 @@ protected:
 
 } // namespace
 
-SettingsWindow::SettingsWindow(QWidget *parent, bool messageSoundControl) :
+SettingsWindow::SettingsWindow(QWidget *parent, bool messageSoundControl, const QList<Account*>& accounts) :
     QDialog(parent),
     ui(new Ui::SettingsWindow)
 {
@@ -277,7 +279,15 @@ SettingsWindow::SettingsWindow(QWidget *parent, bool messageSoundControl) :
             }
         }
         auto* fields = SettingsForm::renderWidgets(*applicationSettings_, id, page, action);
-        layout->addWidget(fields, 1);
+        if (id == QLatin1String("notifications")) {
+            auto* tabs = new QTabWidget(page);
+            exceptions_ = new NotificationExceptions(accounts, tabs);
+            tabs->addTab(fields, tr("Defaults"));
+            tabs->addTab(exceptions_, tr("Exceptions"));
+            layout->addWidget(tabs, 1);
+        } else {
+            layout->addWidget(fields, 1);
+        }
         if (id == QLatin1String("appearance")) {
             auto* edit = new ThemeIconButton(page);
             edit->setObjectName(QStringLiteral("editColorSchemes"));
@@ -390,6 +400,7 @@ void SettingsWindow::applyNewSettings ()
         if (key != Shortcuts::sequence(Shortcuts::Command(i)))
             option->setValue(key.toString(QKeySequence::PortableText));
     }
+    if (exceptions_) exceptions_->apply();
     if (!applicationSettings_->apply())
         qWarning("Could not persist application settings");
 }

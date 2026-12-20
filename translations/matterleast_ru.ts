@@ -7801,7 +7801,82 @@ Channel: %3</source>
     </message>
 </context>
 <context>
+    <name>Mattermost::NotificationExceptions</name>
+    <message>
+        <source>Use defaults</source>
+        <translation>По умолчанию</translation>
+    </message>
+    <message>
+        <source>Always notify with sound</source>
+        <translation>Всегда уведомлять со звуком</translation>
+    </message>
+    <message>
+        <source>Always notify without sound</source>
+        <translation>Всегда уведомлять без звука</translation>
+    </message>
+    <message>
+        <source>Default notifications without sound</source>
+        <translation>Как по умолчанию, без звука</translation>
+    </message>
+    <message>
+        <source>No message notifications</source>
+        <translation>Не уведомлять о сообщениях</translation>
+    </message>
+    <message>
+        <source>Add exceptions from the Notifications menu of a category or conversation. Conversation rules take priority. Server mutes and pauses still apply.</source>
+        <translation>Добавляйте исключения через меню «Уведомления» категории или чата. Правила чата имеют приоритет. Паузы и отключение уведомлений на сервере остаются в силе.</translation>
+    </message>
+    <message>
+        <source>Category or conversation</source>
+        <translation>Категория или чат</translation>
+    </message>
+    <message>
+        <source>Server</source>
+        <translation>Сервер</translation>
+    </message>
+    <message>
+        <source>Messages</source>
+        <translation>Сообщения</translation>
+    </message>
+    <message>
+        <source>No exceptions</source>
+        <translation>Нет исключений</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>Пауза</translation>
+    </message>
+    <message>
+        <source>Delete exception</source>
+        <translation>Удалить исключение</translation>
+    </message>
+    <message>
+        <source>Category — %1</source>
+        <translation>Категория — %1</translation>
+    </message>
+    <message>
+        <source>No pause</source>
+        <translation>Без паузы</translation>
+    </message>
+    <message>
+        <source>Indefinite</source>
+        <translation>Бессрочно</translation>
+    </message>
+    <message>
+        <source>Until %1</source>
+        <translation>До %1</translation>
+    </message>
+</context>
+<context>
     <name>Mattermost::SettingsWindow</name>
+    <message>
+        <source>Defaults</source>
+        <translation>По умолчанию</translation>
+    </message>
+    <message>
+        <source>Exceptions</source>
+        <translation>Исключения</translation>
+    </message>
     <message>
         <location filename="../sources/SettingsWindowPlugins.cpp" line="59"/>
         <source>Native plugins run inside MatterLeast and are not sandboxed. Only enable plugins you trust.</source>
@@ -10050,10 +10125,6 @@ Option 3
 <context>
     <name>QObject</name>
     <message>
-        <source>Sound disabled by category</source>
-        <translation>Звук отключён для категории</translation>
-    </message>
-    <message>
         <source>Notifications</source>
         <translation>Уведомления</translation>
     </message>
@@ -10068,14 +10139,6 @@ Option 3
     <message>
         <source>Muted by category</source>
         <translation>Уведомления отключены для категории</translation>
-    </message>
-    <message>
-        <source>Disable sound</source>
-        <translation>Отключить звук</translation>
-    </message>
-    <message>
-        <source>Enable sound</source>
-        <translation>Включить звук</translation>
     </message>
     <message>
         <source>Mute for 10 minutes</source>

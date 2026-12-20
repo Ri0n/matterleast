@@ -20,6 +20,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QList>
 #include <QString>
 #include <QVector>
 class QKeySequenceEdit;
@@ -35,12 +36,16 @@ class SettingsWindow;
 
 namespace Mattermost {
 
+class Account;
+class NotificationExceptions;
+
 class SettingsWindow : public QDialog
 {
     Q_OBJECT
 
 public:
-    explicit SettingsWindow(QWidget *parent = nullptr, bool messageSoundControl = false);
+    explicit SettingsWindow(QWidget *parent = nullptr, bool messageSoundControl = false,
+                            const QList<Account*>& accounts = {});
     ~SettingsWindow();
 public:
     void applyNewSettings ();
@@ -58,6 +63,7 @@ private:
     QStackedWidget* pages_ = nullptr;
     SettingsForm::Form* applicationSettings_ = nullptr;
     QVector<QKeySequenceEdit*> shortcutEditors_;
+    NotificationExceptions* exceptions_ = nullptr;
     bool pluginsPageAdded_ = false;
 };
 

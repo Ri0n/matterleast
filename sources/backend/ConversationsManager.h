@@ -43,10 +43,16 @@ public:
     // Local desktop rules never alter server unread or mention semantics.
     struct NotificationRule {
         qint64 until = 0; // Epoch milliseconds, negative for indefinite.
-        bool silent = false;
+        // Persisted values. More restrictive modes win between peer categories.
+        enum class Mode { Inherit = 0, AlwaysSound = 1, AlwaysPopup = 2, Silent = 3, Off = 4 };
+        Mode mode = Mode::Inherit;
+        bool active() const { return mode != Mode::Inherit || paused(); }
+        bool silent() const { return mode == Mode::Silent; }
         bool paused() const;
         void include(NotificationRule other);
     };
+    QStringList notificationRuleIds(bool category) const;
+    const SidebarCategory* notificationCategory(const QString& id) const;
     void loadNotificationRules(const QString& accountId);
     NotificationRule notificationRule(const QString& id, bool category) const;
     void setNotificationRule(const QString& id, bool category, NotificationRule rule);
