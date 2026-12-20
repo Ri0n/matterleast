@@ -16,6 +16,7 @@
 #include "Settings.h"
 #include "options/MLOptions.h"
 #include "ChannelIcons.h"
+#include "graphics/AppearancePalette.h"
 #include "SidebarItem.h"
 #include "backend/types/BackendChannel.h"
 #include "ui/AvatarUtils.h"
@@ -40,6 +41,45 @@ constexpr int ExpandedAvatarTextSpacing = 12;
 constexpr int SidebarEdgeInset = 4;
 constexpr int CategoryActionExtent = 20;
 constexpr int CategoryActionHitWidth = 30;
+
+QColor blend(const QColor& base, const QColor& ink, int percent)
+{
+    const auto mix = [percent](int a, int b) { return (a * (100 - percent) + b * percent + 50) / 100; };
+    return QColor(mix(base.red(), ink.red()), mix(base.green(), ink.green()), mix(base.blue(), ink.blue()));
+}
+
+void drawChannelBadge(QPainter& painter, const QRect& rect, const QIcon& icon,
+                      const QPalette& palette, bool selected, bool muted, bool unread)
+{
+    const QColor background = palette.color(selected ? QPalette::Highlight : QPalette::Base);
+    const QColor foreground = palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+    // On a selection, deepen the accent behind light ink (and vice versa).
+    const QColor tint = selected ? (foreground.lightness() > 127 ? QColor(Qt::black) : QColor(Qt::white))
+                                 : foreground;
+    const auto disc = blend(background, tint, selected ? 22 : muted ? 8 : 13);
+    auto ink = blend(disc, foreground, selected || (unread && !muted) ? 100 : muted ? 66 : 82);
+    if (AppearancePalette::contrastRatio(ink, disc) < 3.1)
+        ink = AppearancePalette::receiptColor(foreground, disc);
+
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(disc);
+    painter.drawEllipse(rect);
+
+    // Tint the complete high-DPI mask once, including all stroke junctions.
+    const QRect glyph = rect.adjusted(3, 3, -3, -3);
+    const qreal scale = painter.device()->devicePixelRatioF();
+    QPixmap mask(glyph.size() * scale);
+    mask.setDevicePixelRatio(scale);
+    mask.fill(Qt::transparent);
+    {
+        QPainter layer(&mask);
+        const QRect bounds(QPoint(), glyph.size());
+        icon.paint(&layer, bounds);
+        layer.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        layer.fillRect(bounds, ink);
+    }
+    painter.drawPixmap(glyph.topLeft(), mask);
+}
 
 QFont secondaryFont(QFont font)
 {
@@ -539,13 +579,11 @@ void ChannelItemDelegate::paint(QPainter* painter,
             clip.addEllipse(iconRect);
             painter->setClipPath(clip);
         }
-        // Channel glyphs follow their label; full-color DM avatars and
-        // presence badges retain their own rendering.
-        if (channel && type != BackendChannel::directChannel)
-            painter->setOpacity(painter->opacity() * rowOpacity);
         if (expanded && (thread || type != BackendChannel::directChannel)) {
-            icon.paint(painter, glyphRect);
+            drawChannelBadge(*painter, iconRect, icon, content.palette, selected, muted, unread || thread);
         } else {
+            if (channel && type != BackendChannel::directChannel)
+                painter->setOpacity(painter->opacity() * rowOpacity);
             if (expanded) painter->setRenderHint(QPainter::SmoothPixmapTransform);
             painter->drawPixmap(glyphRect, icon.pixmap(glyphRect.size()));
         }

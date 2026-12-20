@@ -97,21 +97,17 @@ inline QIcon member()
 inline QIcon privateChannel()
 {
     return QIcon(new GlyphEngine([](QPainter& painter, const QColor& color) {
-        QPen pen(color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        QPen pen(color, 1.8, Qt::SolidLine, Qt::FlatCap, Qt::RoundJoin);
         painter.setPen(pen);
         painter.setBrush(Qt::NoBrush);
 
-        QPainterPath shackle;
-        shackle.moveTo(8.0, 11.0);
-        shackle.lineTo(8.0, 8.5);
-        shackle.cubicTo(8.0, 5.6, 10.0, 4.0, 12.0, 4.0);
-        shackle.cubicTo(14.0, 4.0, 16.0, 5.6, 16.0, 8.5);
-        shackle.lineTo(16.0, 11.0);
-        painter.drawPath(shackle);
-
-        // Keep the lock visually as light as the public-channel '#': the outline
-        // communicates privacy without turning every private row into a dark badge.
-        painter.drawRoundedRect(QRectF(6.0, 10.0, 12.0, 10.0), 2.0, 2.0);
+        QPainterPath lock;
+        lock.moveTo(8.0, 10.0);
+        lock.lineTo(8.0, 8.0);
+        lock.cubicTo(8.0, 2.5, 16.0, 2.5, 16.0, 8.0);
+        lock.lineTo(16.0, 10.0);
+        lock.addRoundedRect(QRectF(5.0, 10.0, 14.0, 10.5), 2.0, 2.0);
+        painter.drawPath(lock);
     }));
 }
 
