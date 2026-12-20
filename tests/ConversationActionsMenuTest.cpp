@@ -11,6 +11,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QMenu>
+#include <QLayout>
 #include <QComboBox>
 #include <QDir>
 #include <QFile>
@@ -651,6 +652,15 @@ private slots:
 
             QSystemTrayIcon tray;
             MainWindow window(nullptr, tray);
+            QCOMPARE(plugin->property("profileAvatarAttachments").toInt(), 1);
+            auto* header = window.findChild<QWidget*>(QStringLiteral("lefttop_frame"));
+            auto* avatar = window.findChild<QWidget*>(QStringLiteral("usericon_label"));
+            QVERIFY(header && header->layout() && avatar);
+            QCOMPARE(header->layout()->contentsMargins().left(), 6);
+            QCOMPARE(header->minimumHeight(), 68);
+            QCOMPARE(header->maximumHeight(), 68);
+            QCOMPARE(avatar->minimumSize(), QSize(48, 48));
+            QCOMPARE(avatar->maximumSize(), QSize(48, 48));
             auto* sidebar = window.findChild<QMenu*>(QStringLiteral("sidebarMainMenu"));
             QVERIFY(sidebar);
             auto* quit = actionNamed(*sidebar, QStringLiteral("sidebarQuitAction"));
@@ -719,6 +729,15 @@ private slots:
             emit sidebar->aboutToShow();
             QVERIFY(contributed(sidebar).isEmpty());
             QVERIFY(runtime.plugins().setPluginEnabled(pluginId, true));
+            plugin = nullptr;
+            for (auto* object : runtime.plugins().enabledPluginObjects()) {
+                if (object->metaObject()->className() == QByteArrayLiteral("TestConversationPlugin")) {
+                    plugin = object;
+                    break;
+                }
+            }
+            QVERIFY(plugin);
+            QCOMPARE(plugin->property("profileAvatarAttachments").toInt(), 1);
             emit sidebar->aboutToShow();
             QCOMPARE(contributed(sidebar).size(), 1);
             QVERIFY(!contributed(sidebar).first()->isChecked());

@@ -8,6 +8,7 @@
 #include <QWidget>
 
 #include "plugins/api/MainWindowOverlayInterface.h"
+#include "plugins/api/ProfileAvatarOverlayInterface.h"
 #include "plugins/api/WindowVisibilityAccessingHost.h"
 #include "ui/WindowVisibilityMonitor.h"
 
@@ -45,6 +46,23 @@ void attachMainWindow(PluginManager& manager, QWidget& window)
     QObject::connect(&manager, &PluginManager::pluginActivated, &window, attachOverlay);
     for (auto* object : manager.enabledPluginObjects())
         attachOverlay(object);
+}
+
+void attachProfileAvatar(QWidget& avatar)
+{
+    auto* manager = PluginManager::instance();
+    if (!manager)
+        return;
+    const auto attach = [&avatar](QObject* object) {
+        auto* overlay = object
+            ? qobject_cast<MatterLeast::PluginApi::ProfileAvatarOverlayInterface*>(object)
+            : nullptr;
+        if (overlay)
+            overlay->attachToProfileAvatar(&avatar);
+    };
+    QObject::connect(manager, &PluginManager::pluginActivated, &avatar, attach);
+    for (auto* object : manager->enabledPluginObjects())
+        attach(object);
 }
 
 void installHeaderMenu(QMenu& menu, const QVariantHash& context, QAction* before)

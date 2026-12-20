@@ -200,6 +200,7 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
     _defaultProfileStatusFont = ui->statusLabel->font();
     ui->usericon_label->clear();
     ui->usericon_label->setEnabled(false);
+    DesktopPlugins::attachProfileAvatar(*ui->usericon_label);
     connect(ui->usericon_label, &PresenceAvatarLabel::reconnectRequested, this, [this] {
         if (_profileBackend) _profileBackend->retryWebSocketConnectionNow();
     });

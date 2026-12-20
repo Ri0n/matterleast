@@ -73,6 +73,7 @@ Each capability has its own IID and version, for example:
 - `io.github.Ri0n.MatterLeast.ConversationAccessingHost/1.0`
 - `io.github.Ri0n.MatterLeast.ConversationMenu/1.0`
 - `io.github.Ri0n.MatterLeast.HeaderMenu/1.0`
+- `io.github.Ri0n.MatterLeast.ProfileAvatarOverlay/1.0`
 
 Do not mutate an incompatible published interface in place. Introduce a new IID/version and let the core support old and new versions in parallel while compatibility is required.
 
@@ -201,6 +202,21 @@ unload. A re-enabled plugin is attached again.
 The bundled [Seasonal Snow](seasonal-snow.md) plugin exercises this
 capability with a click-through, low-density holiday animation.
 
+## Profile avatar overlay
+
+`ProfileAvatarOverlayInterface/1.0` is a separate optional desktop capability
+for decorating the user's own sidebar avatar. The host provides the stable
+avatar as a `QWidget*`, with the sidebar header as its parent. A plugin may
+create a sibling decoration within the header's existing bounds, but must
+not alter the avatar, its layout, or its profile/presence interactions.
+Interactive decorations must restrict hit testing to their visible shape.
+The host disables the avatar when no profile is available and reattaches
+newly enabled plugins to the existing avatar. Plugins must clean up their
+own widgets and event filters before unload, including when the anchor is
+replaced or destroyed. No MatterLeast internal widget type is exposed.
+
+The Seasonal Snow plugin uses this capability for its clickable Santa hat.
+
 ## Ownership
 
 - `PluginManager` owns loaded `PluginHost` instances.
@@ -212,7 +228,7 @@ Do not move core implementation logic into `plugins/api/`. That directory is the
 
 ## Internal runtime / desktop adapter boundary
 
-`PluginManager.cpp` owns native plugin discovery, trust, settings, Calls, semantic menu descriptors and invocation by plugin/action ID. The Widgets-only `PluginManagerDesktop.cpp` creates proxy QActions and attaches enabled overlays to the single desktop window, observing plugin activation for re-enable. The runtime does not include QAction, QWidget or the overlay interface. The desktop translation unit is excluded from headless builds. The older public plugin headers and IIDs remain unchanged. Action callbacks still resolve the current enabled plugin instead of retaining a native plugin pointer.
+`PluginManager.cpp` owns native plugin discovery, trust, settings, Calls, semantic menu descriptors and invocation by plugin/action ID. The Widgets-only `PluginManagerDesktop.cpp` creates proxy QActions and attaches enabled overlays to the desktop window and own-profile avatar, observing plugin activation for re-enable. The runtime does not include QAction, QWidget or the overlay interface. The desktop translation unit is excluded from headless builds. The older public plugin headers and IIDs remain unchanged. Action callbacks still resolve the current enabled plugin instead of retaining a native plugin pointer.
 
 When a local Calls provider is available, the plugin manager asks each
 authenticated Backend to probe `plugins/com.mattermost.calls/config`.

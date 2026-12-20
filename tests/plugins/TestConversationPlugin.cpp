@@ -5,6 +5,7 @@
 #include "plugins/api/ConversationMenuInterface.h"
 #include "plugins/api/HeaderMenuInterface.h"
 #include "plugins/api/PluginInterface.h"
+#include "plugins/api/ProfileAvatarOverlayInterface.h"
 #include "plugins/api/PluginSettingsInterface.h"
 #include "plugins/api/WindowVisibilityAccessor.h"
 
@@ -14,6 +15,7 @@ class TestConversationPlugin final
     , public MatterLeast::PluginApi::ConversationAccessor
     , public MatterLeast::PluginApi::ConversationMenuInterface
     , public MatterLeast::PluginApi::HeaderMenuInterface
+    , public MatterLeast::PluginApi::ProfileAvatarOverlayInterface
     , public MatterLeast::PluginApi::PluginSettingsInterface
     , public MatterLeast::PluginApi::WindowVisibilityAccessor
 {
@@ -23,6 +25,7 @@ class TestConversationPlugin final
     Q_INTERFACES(MatterLeast::PluginApi::ConversationAccessor)
     Q_INTERFACES(MatterLeast::PluginApi::ConversationMenuInterface)
     Q_INTERFACES(MatterLeast::PluginApi::HeaderMenuInterface)
+    Q_INTERFACES(MatterLeast::PluginApi::ProfileAvatarOverlayInterface)
     Q_INTERFACES(MatterLeast::PluginApi::PluginSettingsInterface)
     Q_INTERFACES(MatterLeast::PluginApi::WindowVisibilityAccessor)
 
@@ -57,6 +60,7 @@ public:
         setProperty("headerVisible", true);
         setProperty("headerChecked", false);
         setProperty("headerInvocations", 0);
+        setProperty("profileAvatarAttachments", 0);
         return enabled_;
     }
 
@@ -124,6 +128,12 @@ public:
         setProperty("lastHeaderContext", context);
         setProperty("headerChecked", checked);
         setProperty("headerInvocations", property("headerInvocations").toInt() + 1);
+    }
+
+    void attachToProfileAvatar(QWidget* avatar) override
+    {
+        if (enabled_ && avatar)
+            setProperty("profileAvatarAttachments", property("profileAvatarAttachments").toInt() + 1);
     }
 
 private:

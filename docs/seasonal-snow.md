@@ -1,15 +1,16 @@
 # Seasonal Snow native plugin
 
 Seasonal Snow is a bundled desktop plugin using the public
-`MainWindowOverlayInterface/1.0` capability. It does not depend on
+`MainWindowOverlayInterface/1.0`, `HeaderMenuInterface/1.0` and
+`ProfileAvatarOverlayInterface/1.0` capabilities. It does not depend on
 `MainWindow`, `ChatArea`, or any other MatterLeast internal Qt class.
 
 ## Activation and timing
 
 The snow effect is enabled automatically by the **local calendar date**
 from December 24 through January 7, inclusive. The enabled plugin checks
-the date when attached to the main window, then runs a **single-shot**
-timer until the next local midnight. Outside the holiday window the
+the date on enable and attachment, then runs one plugin-owned
+**single-shot** timer until the next local midnight. Outside the holiday window the
 animation timer is completely stopped; there is no polling every frame
 for the date. A suspended computer catches up at the next delivered
 calendar timer tick.
@@ -26,6 +27,22 @@ Turning off the effect stops the animation timers and removes the Wayland
 snow surfaces. The normal calendar checks continue so the menu disappears
 outside the season. A fresh launch or plugin re-enable restores automatic
 snow; users can disable the plugin persistently in Settings → Plugins.
+
+## Sidebar hat
+
+During the season or preview, the user's own enabled sidebar avatar wears a
+red Santa hat with a white brim and pom-pom. Clicking the hat toggles the
+same snow effect as the menu; the cap becomes muted red when snow is paused
+and remains clickable. Its tooltip describes the next action. Outside the
+season or without an available profile, the hat is hidden.
+
+The decoration is a static, mask-shaped button painted by the plugin. On a
+48-pixel avatar it fits in a 48 × 23 logical-pixel rectangle, extending 8
+pixels above and 15 pixels onto the avatar. It does not resize the 68-pixel
+header or consume layout space. The sidebar's left margin is 6 pixels;
+clicks outside the hat's visible outline still reach the avatar and its
+presence badge. It has no animation timer, and is destroyed when its anchor
+or plugin is removed.
 
 ## Presentation
 
@@ -68,14 +85,15 @@ No snow effect is produced on startup outside the season unless preview
 mode is explicitly enabled.
 
 The `seasonal-snow-test` tests date boundaries, daily scheduling, a
-live plugin instance, click-through behavior, resizing and unload.
+live plugin instance, click-through behavior, resizing, hat placement and
+hit-testing, synchronization with the sidebar menu, and unload.
 
 ## Animation cost and sprite cache
 
 The six identical arms have a 60-degree rotational period. Each overlay lazily
 rasterizes at most 3 sizes × 60 one-degree frames (180 pixmaps), keyed by the
 current size setting, device pixel ratio and light/dark frost color. A change
-replaces the old cache; leaving the season releases it. Cached sprites are
+replaces the old cache; pausing snow or leaving the season releases it. Cached sprites are
 painted at their final device resolution without per-frame rotation or scaling.
 Two physical pixels of padding beyond the stroked radius keep an alpha border
 around the antialiased sprite.

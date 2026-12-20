@@ -14,6 +14,8 @@ namespace DesktopPlugins {
 // Called once by the desktop composition root for each newly created window.
 // Window destruction disconnects the presentation from the runtime.
 void attachMainWindow(PluginManager& manager, QWidget& window);
+// Bind the stable own-profile avatar to enabled desktop decorations.
+void attachProfileAvatar(QWidget& avatar);
 // Install desktop-only hosts before the runtime loads native plugins.
 void installWindowVisibilityHost(PluginManager& manager);
 // Rebuild just the plugin-owned actions before each popup. The menu owns all
