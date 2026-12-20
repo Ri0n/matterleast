@@ -314,6 +314,7 @@ public:
     bool serverCredentialsEditable() const;
     void openChannel(const QString& id);
     Q_INVOKABLE void openThread(const QString& rootId);
+    Q_INVOKABLE void openThreadRootInChannel();
     Q_INVOKABLE void requestReactionDetails(const QString& key, const QString& name);
     Q_INVOKABLE void openCollection(int mode);
     Q_INVOKABLE void openHashtagSearch(const QString& link);

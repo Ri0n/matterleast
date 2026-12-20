@@ -35,6 +35,9 @@ public:
     SidebarQueueSources(QObject* parent, SidebarTreeModel& model,
                         std::function<void()> changed, UserChanged userChanged);
 
+    static UnreadViewFilters loadUnreadFilters();
+    static void saveUnreadFilters(const UnreadViewFilters& filters);
+
     static QString key(const QString& accountId, const QString& destination);
     static QString entryKey(const FollowingModel::Entry& entry);
     Projection projectAttention(const QString& retainedAccountId,

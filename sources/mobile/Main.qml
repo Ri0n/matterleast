@@ -284,10 +284,12 @@ ApplicationWindow {
     function backAvailable() {
         return loginVisible ? controller.hasAccounts : controller.accountId.length > 0
     }
-    readonly property bool historyGestureAvailable: catalogReady && !loginVisible
-        && !detailPageVisible && !channelSearchActive && !postSelectionMode && !keyboardVisible && activeBackPopup === null && !controller.busy
+    readonly property bool headerInteractionAvailable: catalogReady && !loginVisible
+        && !detailPageVisible && !channelSearchActive && !postSelectionMode && !textSelectionMode
+        && activeBackPopup === null && !controller.busy
         && !controller.voiceBusy && !controller.importingFiles
         && !(pageLoader.item && pageLoader.item.sidebarDragActive === true)
+    readonly property bool historyGestureAvailable: headerInteractionAvailable && !keyboardVisible
     function moveHistory(forward) {
         if (!historyGestureAvailable)
             return false
@@ -1512,11 +1514,20 @@ ApplicationWindow {
                                 + (window.controller.sidebarTeamCount > 1
                                     ? "  ·  " + window.controller.sidebarTeamPosition + "/" + window.controller.sidebarTeamCount : "")
                             : window.controller.accountId.length > 0 ? qsTr("Conversations") : qsTr("Servers")
-                        Accessible.role: window.teamTitleVisible && window.controller.sidebarTeamCount > 1
-                            ? Accessible.Button : Accessible.StaticText
+                        readonly property bool threadLink: window.chatVisible && window.controller.rootId.length > 0
+                        Accessible.role: threadLink ? Accessible.Link
+                            : window.teamTitleVisible && window.controller.sidebarTeamCount > 1
+                                ? Accessible.Button : Accessible.StaticText
                         Accessible.name: text
-                        Accessible.onPressAction: if (window.teamTitleVisible && window.controller.sidebarTeamCount > 1)
-                            teamMenu.openChoices()
+                        Accessible.onPressAction: activateTitle()
+                        function activateTitle() {
+                            if (!titleTap.enabled)
+                                return
+                            if (threadLink)
+                                window.controller.openThreadRootInChannel()
+                            else if (window.teamTitleVisible && window.controller.sidebarTeamCount > 1)
+                                teamMenu.openChoices()
+                        }
                         readonly property bool previousAvailable: window.historyGestureAvailable
                             && (window.teamTitleVisible ? window.controller.sidebarTeamCount > 1
                                 : window.controller.canHistoryBack)
@@ -1592,6 +1603,8 @@ ApplicationWindow {
                         TitlePage {
                             x: navigationTitle.swipeOffset
                             text: navigationTitle.swiping ? navigationTitle.sourceTitle : navigationTitle.text
+                            font.underline: navigationTitle.threadLink && !navigationTitle.swiping
+                            opacity: titleTap.pressed && navigationTitle.threadLink ? 0.65 : 1
                         }
                         TitlePage {
                             objectName: "previousNavigationTitle"
@@ -1647,10 +1660,14 @@ ApplicationWindow {
                             }
                         }
                         TapHandler {
-                            enabled: !navigationTitle.swiping && window.teamTitleVisible && window.historyGestureAvailable
+                            id: titleTap
+                            enabled: !navigationTitle.swiping && (navigationTitle.threadLink
+                                ? window.headerInteractionAvailable : window.teamTitleVisible && window.historyGestureAvailable)
                             gesturePolicy: TapHandler.DragThreshold
-                            onTapped: if (window.controller.sidebarTeamCount > 1) teamMenu.openChoices()
+                            onTapped: navigationTitle.activateTitle()
                             onLongPressed: {
+                                if (!window.teamTitleVisible)
+                                    return
                                 const target = window.controller.sidebarTeamTarget()
                                 if (target.account)
                                     categoryPopup.showTarget(target)

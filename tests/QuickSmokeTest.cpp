@@ -2459,6 +2459,18 @@ ListModel {
                 app.exit(1);
                 return;
             }
+            controller.setUnreadFilters(false, false, true);
+            {
+                // Recreate the controller before binding a workspace or loading
+                // the Activity page. Its first badge must use the saved filters.
+                Mattermost::AccountManager freshManager;
+                Mattermost::MobileController restored(freshManager);
+                if (restored.unreadFollowing() || restored.unreadChannels() || !restored.unreadMuted()) {
+                    qWarning("Activity smoke: filter settings lost on controller recreation");
+                    app.exit(1);
+                    return;
+                }
+            }
             controller.setUnreadFilters(true, true, false);
             QPointer<QQuickItem> retainedQueue(queue);
             for (const bool systemBack : {true, false}) {
@@ -3216,7 +3228,7 @@ ListModel {
                     const auto id = QStringLiteral("retained-timeline-%1").arg(n);
                     auto* post = queueChannel->addPost(QJsonObject{{"id", id}, {"channel_id", "smoke-one"},
                         {"user_id", "smoke-user"}, {"message", QStringLiteral("A synthetic message.\n").repeated(16)},
-                        {"create_at", 3000 + n * 100}});
+                        {"create_at", 3000 + n * 100}, {"reply_count", n == 4 ? 1 : 0}});
                     if (post) emit queueChannel->onNewPost(*post);
                     return post && parentSource->indexOfPost(id) >= 0;
                 };
@@ -3312,6 +3324,34 @@ ListModel {
                     || resets.count() != 0 || threadSource || threadModel->rowCount() != 0
                     || loader->property("item").value<QObject*>() != chatPage || editor() != composer) {
                     qWarning("Thread return smoke: viewport, delegate, offset or composer was not preserved");
+                    app.exit(1);
+                    return;
+                }
+
+                // Unlike Back, tapping the title must center this root in the
+                // channel even when automatic post navigation would reopen it.
+                retainedRoot = QStringLiteral("retained-timeline-4");
+                controller.openThread(retainedRoot);
+                if (!waitFor([&] { return controller.rootId() == retainedRoot
+                        && navigationTitle->property("threadLink").toBool(); })) {
+                    qWarning("Thread header smoke: missing channel link");
+                    app.exit(1);
+                    return;
+                }
+                const QPoint titlePoint = navigationTitle->mapToScene(
+                    QPointF(navigationTitle->width() / 2, navigationTitle->height() / 2)).toPoint();
+                auto titleTouch = QTest::touchEvent(windowGuard.data(), QTest::createTouchDevice(), false);
+                titleTouch.press(0, titlePoint).commit();
+                titleTouch.release(0, titlePoint).commit();
+                if (!waitFor([&] {
+                    const auto anchor = parentModel->viewportBookmark();
+                    return controller.rootId().isEmpty() && controller.channelId() == QStringLiteral("smoke-one")
+                        && !navigationTitle->property("threadLink").toBool()
+                        && originalViewport && originalViewport->isVisible() && findRoot(originalViewport)
+                        && anchor && anchor->postId == retainedRoot
+                        && qAbs(anchor->fraction * originalViewport->height()) <= 2;
+                }) || parentModel->source() != parentSource.data() || resets.count() != 0) {
+                    qWarning("Thread header smoke: title tap did not center the root in the retained channel");
                     app.exit(1);
                     return;
                 }

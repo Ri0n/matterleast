@@ -722,13 +722,10 @@ void MainWindow::setupChannelTabs()
     unreadFilterLayout->addStretch(1);
     unreadLayout->addWidget(unreadFilterRow);
 
-    auto* unreadPreferences = MLOptions::instance();
-    _unreadFollowingButton->setChecked(unreadPreferences->value<bool>(
-        UNREAD_VIEW_FOLLOWING, UNREAD_VIEW_FOLLOWING_DEFAULT));
-    _unreadChannelsButton->setChecked(unreadPreferences->value<bool>(
-        UNREAD_VIEW_CHANNELS, UNREAD_VIEW_CHANNELS_DEFAULT));
-    _unreadMutedButton->setChecked(unreadPreferences->value<bool>(
-        UNREAD_VIEW_MUTED, UNREAD_VIEW_MUTED_DEFAULT));
+    const auto savedFilters = SidebarQueueSources::loadUnreadFilters();
+    _unreadFollowingButton->setChecked(savedFilters.following);
+    _unreadChannelsButton->setChecked(savedFilters.channels);
+    _unreadMutedButton->setChecked(savedFilters.muted);
 
     recentChannels = new ChannelQuickList(_unreadPage);
     recentChannels->setObjectName(QStringLiteral("unreadSidebarList"));
@@ -754,32 +751,21 @@ void MainWindow::setupChannelTabs()
                                       guard->tr("Some Activity entries could not be marked as read."));
         });
     });
+    recentChannels->setUnreadFilters(savedFilters);
+    applySidebarTextFilter(recentChannels);
     const auto applyUnreadFilters = [this] {
-        recentChannels->setUnreadFilters({
-            _unreadFollowingButton->isChecked(),
-            _unreadChannelsButton->isChecked(),
-            _unreadMutedButton->isChecked()
-        });
+        const UnreadViewFilters filters{_unreadFollowingButton->isChecked(),
+                                        _unreadChannelsButton->isChecked(),
+                                        _unreadMutedButton->isChecked()};
+        SidebarQueueSources::saveUnreadFilters(filters);
+        recentChannels->setUnreadFilters(filters);
         // Changing a source must not briefly reveal rows excluded by an
         // already-active sidebar text filter.
         applySidebarTextFilter(recentChannels);
     };
-    connect(_unreadFollowingButton, &QPushButton::toggled, this,
-            [unreadPreferences, applyUnreadFilters](bool checked) {
-        unreadPreferences->setValue(UNREAD_VIEW_FOLLOWING, checked);
-        applyUnreadFilters();
-    });
-    connect(_unreadChannelsButton, &QPushButton::toggled, this,
-            [unreadPreferences, applyUnreadFilters](bool checked) {
-        unreadPreferences->setValue(UNREAD_VIEW_CHANNELS, checked);
-        applyUnreadFilters();
-    });
-    connect(_unreadMutedButton, &QPushButton::toggled, this,
-            [unreadPreferences, applyUnreadFilters](bool checked) {
-        unreadPreferences->setValue(UNREAD_VIEW_MUTED, checked);
-        applyUnreadFilters();
-    });
-    applyUnreadFilters();
+    connect(_unreadFollowingButton, &QPushButton::toggled, this, applyUnreadFilters);
+    connect(_unreadChannelsButton, &QPushButton::toggled, this, applyUnreadFilters);
+    connect(_unreadMutedButton, &QPushButton::toggled, this, applyUnreadFilters);
 
     auto& pageHost = ChannelPageHost::instance(*ui->chatAreaStackedWidget);
     recentChannels->setPageHost(pageHost);

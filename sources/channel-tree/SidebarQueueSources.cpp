@@ -9,6 +9,8 @@
 #include "SidebarQueueRows.h"
 #include "SidebarItem.h"
 #include "FollowingPresentation.h"
+#include "Settings.h"
+#include "options/MLOptions.h"
 
 #include "backend/Account.h"
 #include "backend/Backend.h"
@@ -22,6 +24,27 @@
 namespace Mattermost {
 
 Q_LOGGING_CATEGORY(lcSidebarActivityTrace, "mattermost.activity.trace", QtWarningMsg)
+
+UnreadViewFilters SidebarQueueSources::loadUnreadFilters()
+{
+    auto* options = MLOptions::instance();
+    return {options->value<bool>(UNREAD_VIEW_FOLLOWING, UNREAD_VIEW_FOLLOWING_DEFAULT),
+            options->value<bool>(UNREAD_VIEW_CHANNELS, UNREAD_VIEW_CHANNELS_DEFAULT),
+            options->value<bool>(UNREAD_VIEW_MUTED, UNREAD_VIEW_MUTED_DEFAULT)};
+}
+
+void SidebarQueueSources::saveUnreadFilters(const UnreadViewFilters& filters)
+{
+    // Each setValue syncs to disk. Only write the switches that changed.
+    const auto saved = loadUnreadFilters();
+    auto* options = MLOptions::instance();
+    if (saved.following != filters.following)
+        options->setValue(UNREAD_VIEW_FOLLOWING, filters.following);
+    if (saved.channels != filters.channels)
+        options->setValue(UNREAD_VIEW_CHANNELS, filters.channels);
+    if (saved.muted != filters.muted)
+        options->setValue(UNREAD_VIEW_MUTED, filters.muted);
+}
 
 SidebarQueueSources::SidebarQueueSources(QObject* parent, SidebarTreeModel& model,
                     std::function<void()> changed, UserChanged userChanged)

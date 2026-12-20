@@ -22,6 +22,10 @@ an unchecked filter.
 
 The filters are stored in `MLOptions` under
 `sidebar/unreadView/{following,channels,muted}`, with defaults `true/true/false`.
+Widgets and Quick share the same preference keys and defaults through
+`SidebarQueueSources`. Each installation restores them before the first
+Activity count, even when another tab opens first. Toggling one control
+saves only its changed value. Opening a tab does not write preferences.
 Changes immediately rebuild the view and clear any obsolete selection-retention
 snapshot; they do not change the Attention tab or the server's mute/read state.
 For example, Following on + Channels off + Muted on shows the old Following

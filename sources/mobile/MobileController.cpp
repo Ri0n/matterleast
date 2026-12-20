@@ -109,6 +109,7 @@ MobileController::MobileController(AccountManager& manager)
     : _manager(manager)
     , _queueSources(nullptr, _queueModel, [this] { scheduleQueueRefresh(); },
         [this](const QString&, const BackendUser&) { ++_avatarRevision; emit avatarsChanged(); })
+    , _unreadFilters(SidebarQueueSources::loadUnreadFilters())
 {
     connect(&_profileModel, &UserProfileModel::conversationReady, this,
         [this](const QString& account, const QString& channel) {
@@ -1355,6 +1356,7 @@ void MobileController::bindAccount(Account* account)
         connect(&account->navigation(), &AppNavigationService::navigationFailed, _accountContext,
             [this](const QString& reason) {
                 if (_pendingNavigation.kind == NavigationTarget::Link
+                    || _pendingNavigation.kind == NavigationTarget::Post
                     || _pendingNavigation.kind == NavigationTarget::Queue) {
                     clearPendingNavigation();
                     setStatus(reason);
@@ -2473,6 +2475,17 @@ void MobileController::openThread(const QString& rootId)
         openConversation(channelId(), rootId);
 }
 
+void MobileController::openThreadRootInChannel()
+{
+    if (!_account || !_channel || _rootId.isEmpty())
+        return;
+    cancelPendingNavigation();
+    // A cached root can resolve synchronously. Ordinary post navigation
+    // would open this thread again when the root has replies.
+    _pendingNavigation = {NavigationTarget::Post, _rootId, {}};
+    _account->navigation().openThreadRootInChannel(channelId(), _rootId, false);
+}
+
 void MobileController::openConversation(const QString& id, const QString& rootId, bool restoreBookmark)
 {
     if (!_account || id.isEmpty())
@@ -3040,6 +3053,7 @@ void MobileController::setQueueMode(int mode)
 void MobileController::setUnreadFilters(bool following, bool channels, bool muted)
 {
     _unreadFilters = {following, channels, muted};
+    SidebarQueueSources::saveUnreadFilters(_unreadFilters);
     refreshQueue();
     emit queueChanged();
 }

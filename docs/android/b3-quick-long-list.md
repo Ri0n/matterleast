@@ -120,6 +120,16 @@ origin. Leaving the channel/view/account, logout or membership retirement
 releases both source chains; leaving a thread releases its thread source.
 No unbounded page cache or extra backend/cache owner is introduced.
 
+The title in a thread is a link to the root in the parent channel. An
+ordinary post link could reopen the thread when its root has replies.
+MobileController registers the expected post before asking the account's
+`openThreadRootInChannel` to resolve it, including synchronous cache hits.
+The existing centered post anchor takes precedence over the saved scroll
+position. The title's tap handler yields to a horizontal history swipe.
+The host smoke test taps through to a root with replies and checks its
+centered position in the retained channel. An isolated narrow-header check
+passed offscreen. Physical touch and screen reader verification are pending.
+
 Regression coverage in the host Quick smoke exercises a scrolled channel,
 thread navigation, live channel insertion while hidden, intact parent source and
 delegate identity, retained offset, inactive read observation, retired thread
