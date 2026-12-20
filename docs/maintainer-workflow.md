@@ -45,6 +45,12 @@ the Fedora RPM job on PRs, without invoking unrelated release builds.
 Full release packaging lives
 in `.github/workflows/packages.yml`, invoked manually or by Nightly and Release.
 
+Linux package jobs that enable `BUILD_TESTING` explicitly install the
+`openssl` command-line tool. The bundled CA test generates certificate
+fixtures at CMake configure time; Qt TLS and the QCA OpenSSL backend alone
+do not guarantee that the CLI is installed. This is a build/test dependency,
+not a new runtime package requirement.
+
 Normal releases start by creating `release/vX.Y[.Z]` at reviewed master HEAD.
 This is a temporary publication request, not a maintenance branch. The release
 workflow creates the immutable tag only after verifying package artifacts,

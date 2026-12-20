@@ -143,7 +143,7 @@ jobs:
           apt=(apt-get)
           if (( EUID != 0 )); then apt=(sudo apt-get); fi
           "${apt[@]}" update
-          packages=(build-essential dpkg-dev fakeroot libxss-dev libwayland-dev libhunspell-dev pkg-config)
+          packages=(build-essential dpkg-dev fakeroot libxss-dev libwayland-dev libhunspell-dev pkg-config openssl)
           if [[ "$PACKAGE_QT6" == "ON" ]]; then
             packages+=(qt6-base-dev qt6-tools-dev qt6-svg-dev qt6-multimedia-dev qt6-websockets-dev qtkeychain-qt6-dev libqca-qt6-dev libqca-qt6-plugins)
           else
@@ -296,7 +296,7 @@ jobs:
           set -euo pipefail
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates git cmake ninja-build ccache build-essential dpkg-dev fakeroot file \
+            ca-certificates git cmake ninja-build ccache build-essential dpkg-dev fakeroot file openssl \
             qt6-base-dev qt6-tools-dev qt6-svg-dev qt6-multimedia-dev qt6-websockets-dev libqt6sql6-sqlite libqt6svg6 qt6-svg-plugins qtkeychain-qt6-dev libqca-qt6-dev libqca-qt6-plugins libxss-dev libwayland-dev libhunspell-dev pkg-config \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
@@ -429,7 +429,7 @@ jobs:
             dbus-daemon \
             patchelf \
             pkg-config \
-            libssl-dev \
+            libssl-dev openssl \
             libxss-dev libwayland-dev \
             libxcb-cursor0 \
             libxcb-icccm4 \
@@ -657,6 +657,7 @@ jobs:
             gcc-c++ \
             git \
             make \
+            openssl \
             rpm-build \
             cpio \
             qt6-qtbase-devel qt6-qttools-devel \
