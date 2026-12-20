@@ -438,6 +438,34 @@ private slots:
         QCOMPARE(model.extent(), qreal(0));
     }
 
+    void readRootDoesNotShiftEarlierUnreadRows()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        auto* source = new Source(storage, 1000);
+        model.setSource(source);
+        model.setViewport(0, 410, 360);
+        model.setUnreadState(10, {}, {}, {{QStringLiteral("995"), 1995}});
+        QCOMPARE(model.unreadCount(), quint64(9));
+        model.jumpToUnreadOrEnd();
+        QCOMPARE(model.viewportOffset(), qreal(990 * 82));
+        QTRY_VERIFY(source->isAvailable(991));
+        model.setThreadRootId(QStringLiteral("990"));
+        QSignalSpy roots(&model, &MobileTimelineModel::visibleRootObserved);
+        QSignalSpy progress(&model, &MobileTimelineModel::visiblePostObserved);
+        model.measure(QStringLiteral("991"), 82, 360);
+        model.observeVisibleEdges(true);
+        QCOMPARE(roots.size(), 0);
+        QCOMPARE(progress.size(), 1);
+        model.measure(QStringLiteral("990"), 82, 360);
+        model.observeVisibleEdges(false);
+        QCOMPARE(roots.size(), 0);
+        model.observeVisibleEdges(true);
+        QCOMPARE(roots.size(), 1);
+        QCOMPARE(progress.size(), 1);
+        QCOMPARE(model.unreadCount(), quint64(7));
+    }
+
     void unreadEdgeUsesServerCountAndMeasuredRows_data()
     {
         QTest::addColumn<bool>("scrollUp");

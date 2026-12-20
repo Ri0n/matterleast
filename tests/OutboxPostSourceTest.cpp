@@ -657,6 +657,11 @@ private slots:
         QCOMPARE(source.firstUnreadIndex(3, {}, QStringLiteral("server-z")), 2);
         QCOMPARE(source.firstUnreadIndex(2, {}, pending), 2);
         QCOMPARE(source.firstUnreadIndex(0, {}, {}), -1);
+        const QHash<QString, quint64> roots{{QStringLiteral("server-z"), 2000}};
+        QCOMPARE(source.firstUnreadIndex(4, {}, {}, roots), 0);
+        QCOMPARE(source.firstUnreadIndex(2, {}, {}, roots), 3);
+        QCOMPARE(source.unreadCountAfter(4, {}, roots), quint64(3));
+        QCOMPARE(source.unreadCountAfter(4, QStringLiteral("server-z"), roots), quint64(1));
         QVERIFY(!source.previousAvailablePost(2));
         QVERIFY(source.previousAvailablePost(3));
         QCOMPARE(source.previousAvailablePost(3)->id, QStringLiteral("server-z"));

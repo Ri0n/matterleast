@@ -131,3 +131,5 @@ for shared measurement anchoring after a fling. VirtualListModel retains its
 existing relative coordinate correction and semantic/tail precedence. The
 MobileTimelineTest regression covers late measurement and reversal. Qt CI and
 physical-device verification are pending.
+
+A newer reply can mask a visible root in the monotonic cursor. Sample the exact thread root after the manual gate even when the newest row has not advanced. The controller validates active source identity before forwarding the observation. Keep the original channel span for navigation. MobileTimelineTest covers measurement and earlier unread positioning. Qt CI and device checks pending.

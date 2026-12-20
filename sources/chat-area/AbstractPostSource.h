@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <QObject>
+#include <QHash>
 #include <QVector>
 #include <QPair>
 #include <QSet>
@@ -120,9 +121,11 @@ public:
     virtual int authoritativeItemCount() const { return itemCount(); }
 
     // Shared semantic queries for frontends. No requests, view state or pixels.
-    quint64 unreadCountAfter(quint64 serverCount, const QString& observedPostId) const;
+    quint64 unreadCountAfter(quint64 serverCount, const QString& observedPostId,
+                             const QHash<QString, quint64>& readRoots = {}) const;
     int firstUnreadIndex(quint64 unreadCount, const QString& observedPostId,
-                         const QString& firstUnreadPostId) const;
+                         const QString& firstUnreadPostId,
+                         const QHash<QString, quint64>& readRoots = {}) const;
     BackendPost* newestAuthoritativePost(const QVector<int>& indices,
         const std::function<bool(int)>& eligible, int& index) const;
     const BackendPost* previousAvailablePost(int index) const;

@@ -15,6 +15,7 @@
 #include "AccountTestSession.h"
 #include "backend/ConversationsManager.h"
 #include "backend/Storage.h"
+#include "backend/UserPreferencesSync.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
 #include "backend/events/PostEvent.h"
@@ -164,6 +165,53 @@ class SidebarHiddenMembershipUnreadTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void visibleThreadRootOnlyDiscountsItsOwnChannelMessage()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("sidebar-membership"));
+        auto& [manager, account, session, backend] = fixture;
+        auto* channel = makeChannel(backend);
+        QVERIFY(channel);
+        auto& sidebar = account.conversations();
+        channel->total_msg_count_root = channel->total_msg_count = 15;
+        channel->last_root_post_at = channel->last_post_at = 3000;
+        emit backend.preferences().snapshotReceived(QJsonArray{QJsonObject{
+            {"category", "display_settings"}, {"name", "collapsed_reply_threads"}, {"value", "on"}}});
+        const QJsonObject member{{"channel_id", channel->id}, {"last_viewed_at", 1000},
+                                 {"msg_count", 5}, {"msg_count_root", 5}};
+        emit backend.serverChannelActivitySnapshot(QJsonArray{member});
+        QVERIFY(sidebar.usesRootUnreadCounts(*channel));
+        BackendPost post(QJsonObject{{"id", "root"}, {"channel_id", channel->id},
+            {"user_id", "other"}, {"create_at", 2000}, {"message", "Message A"}}, backend.getStorage());
+        QCOMPARE(sidebar.channelUnreadMessageCount(*channel), uint64_t(10));
+        post.root_id = QStringLiteral("parent");
+        sidebar.observeThreadRoot(*channel, post);
+        post.root_id.clear();
+        post.user_id = QStringLiteral("self");
+        sidebar.observeThreadRoot(*channel, post);
+        post.user_id = QStringLiteral("other");
+        QCOMPARE(sidebar.channelUnreadMessageCount(*channel), uint64_t(10));
+        sidebar.observeThreadRoot(*channel, post);
+        sidebar.observeThreadRoot(*channel, post);
+        emit backend.serverChannelActivitySnapshot(QJsonArray{member});
+        QCOMPARE(sidebar.channelUnreadMessageCount(*channel), uint64_t(9));
+        QCOMPARE(sidebar.channelUnreadSpan(*channel, true), uint64_t(10));
+        QCOMPARE(sidebar.channelLastViewedTime(channel->id), uint64_t(1000));
+        QVERIFY(sidebar.isChannelUnread(*channel));
+        sidebar.applyServerPostUnread(channel->id, member);
+        QCOMPARE(sidebar.channelUnreadMessageCount(*channel), uint64_t(10));
+        sidebar.observeThreadRoot(*channel, post);
+        emit backend.serverChannelActivitySnapshot(QJsonArray{QJsonObject{
+            {"channel_id", channel->id}, {"last_viewed_at", 2000}, {"msg_count", 14}, {"msg_count_root", 14}}});
+        sidebar.observeThreadRoot(*channel, post);
+        QCOMPARE(sidebar.channelUnreadMessageCount(*channel), uint64_t(1));
+        post.id = QStringLiteral("last");
+        post.create_at = 3000;
+        sidebar.observeThreadRoot(*channel, post);
+        QCOMPARE(sidebar.channelUnreadMessageCount(*channel), uint64_t(0));
+        QVERIFY(!sidebar.isChannelUnread(*channel));
+        QCOMPARE(sidebar.channelLastViewedTime(channel->id), uint64_t(2000));
+    }
+
     void invisibleMembershipEventDoesNotCreateUnread_data()
     {
         QTest::addColumn<QString>("type");

@@ -320,3 +320,9 @@ or this contract must be deliberately changed in the same PR.
 ## Explicit Activity bulk read
 
 The confirmed double-check action is an explicit exception to viewport-only reading. Both frontends dispatch through `SidebarQueueSources` using a fresh unread projection for the active View and source filters, independent of temporary text search and retained selection. Channels are deduplicated per account and use the same batch endpoint as category read. A synthetic root mention is acknowledged through its parent channel; real CRT threads use their known server reply watermark separately. Disconnected sessions are not written to. An older batch response must not consume newer channel activity. Partial failures are reported; the ordinary viewport-read policy remains unchanged. CI and real-server verification pending.
+
+## Individual roots read in a thread
+
+With CRT root counters, an authoritative foreign root whose lower edge is visible in its active thread discounts one parent unread by ID. Replies, navigation and offscreen roots provide no such evidence. The account tracker keeps these IDs locally for the membership epoch. It does not send a parent view, advance the parent cursor or infer mention ownership from aggregate counts. A new session can therefore show the server count again.
+
+Keep the original contiguous span for locating the first unread. Skip known read IDs only after locating that boundary. A viewport cursor, membership advance or partial checkpoint covering a root must not deduct it twice. Explicit unread resets and full channel reads supersede the local exceptions. Legacy all-post counting is unchanged.

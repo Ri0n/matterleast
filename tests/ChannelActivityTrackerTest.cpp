@@ -41,6 +41,21 @@ class ChannelActivityTrackerTest : public QObject
     Q_OBJECT
 
 private slots:
+    void rootReadsSurviveOnlyUnrelatedCheckpoints()
+    {
+        ChannelActivityTracker tracker;
+        const auto channel = QStringLiteral("channel");
+        setMembership(tracker);
+        synchronize(tracker, 3000, 9, 9, true, true);
+        QVERIFY(tracker.recordReadRoot(channel, QStringLiteral("a"), 1500));
+        QVERIFY(tracker.recordReadRoot(channel, QStringLiteral("b"), 2500));
+        tracker.markUnread(channel, 2000, 7, 7, true, 0, 0, true, true);
+        QCOMPARE(tracker.readRoots(channel).size(), 1);
+        QVERIFY(tracker.readRoots(channel).contains(QStringLiteral("b")));
+        tracker.recordViewed(channel, 3000, 9, 9, true);
+        QVERIFY(tracker.readRoots(channel).isEmpty());
+    }
+
     void latestMessageTimeIgnoresViewsAndTracksLivePosts()
     {
         ChannelActivityTracker tracker;

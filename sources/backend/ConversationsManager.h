@@ -98,6 +98,12 @@ public:
     uint64_t channelActivityTime(const BackendChannel& channel) const;
     uint64_t channelLastMessageTime(const BackendChannel& channel) const;
     uint64_t channelRecentTime(const BackendChannel& channel) const;
+    void observeThreadRoot(const BackendChannel& channel, const BackendPost& post);
+    ChannelActivityTracker::ReadRoots readRoots(const QString& channelId) const
+    {
+        return activityTracker.readRoots(channelId);
+    }
+    uint64_t channelUnreadSpan(const BackendChannel& channel, bool rootsOnly) const;
     uint64_t channelUnreadMessageCount(const BackendChannel& channel,
                                       bool rootsOnly = false) const;
     uint64_t channelLastViewedTime(const QString& channelId) const

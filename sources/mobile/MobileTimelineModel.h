@@ -40,7 +40,9 @@ public:
     Q_INVOKABLE int updateMotion(double velocity, double deceleration);
     bool canLoadEarlier() const { return _source && _source->canRequestBeforeFirst(); }
     quint64 unreadCount() const;
-    void setUnreadState(quint64 count, const QString& firstUnreadId, const QString& readThroughId = {});
+    void setUnreadState(quint64 count, const QString& firstUnreadId, const QString& readThroughId = {},
+                        const QHash<QString, quint64>& readRoots = {});
+    void setThreadRootId(const QString& id) { _threadRootId = id; }
     void resetReadObservation(const QString& manualUnreadPostId = {}, bool preserveManualGate = false, bool confirmed = true);
     // Takes ownership of the view's source chain.
     void setSource(AbstractPostSource* source, PostRepository* repository = nullptr,
@@ -72,6 +74,7 @@ public:
     Q_INVOKABLE QStringList residentPostKeysBetween(qreal first, qreal last) const;
 
 signals:
+    void visibleRootObserved(const QString& id);
     void visiblePostObserved(const QString& postId, bool authoritativeTail);
 
 private:
@@ -99,6 +102,8 @@ private:
     QPointer<ReadReceiptService> _readReceipts;
     QMetaObject::Connection _receiptConnection;
     std::map<QString, PostResidencyLease> _leases;
+    QString _threadRootId;
+    QHash<QString, quint64> _readRoots;
     quint64 _serverUnreadCount = 0;
     QString _firstUnreadId;
     QString _entryReadThroughId;

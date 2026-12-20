@@ -32,8 +32,9 @@ inline QString sidebarUnreadPreview(Account* account, const QString& channelId,
     if (!count) return {};
     const auto fallback = QCoreApplication::translate("Mattermost::ChannelTree", "Unread: %1")
                               .arg(qulonglong(count));
+    const auto roots = thread ? QHash<QString, quint64>{} : conversations.readRoots(channelId);
     const auto visible = [&](const BackendPost* post) {
-        return post && !post->isDeleted && !post->delete_at && post->root_id == threadId
+        return post && !roots.contains(post->id) && !post->isDeleted && !post->delete_at && post->root_id == threadId
             && (thread || !post->hidden);
     };
     const auto preview = [&](const BackendPost* post) {

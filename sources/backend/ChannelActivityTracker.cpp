@@ -9,6 +9,22 @@
 
 namespace Mattermost {
 
+bool ChannelActivityTracker::recordReadRoot(const QString& channelId, const QString& id, quint64 createdAt)
+{
+    auto it = entries.find(channelId);
+    if (it == entries.end() || !it->rootUnreadMode || it->membershipNeedsRebase
+        || id.isEmpty() || createdAt <= it->lastViewedAt || it->readRoots.contains(id))
+        return false;
+    it->readRoots.insert(id, createdAt);
+    return true;
+}
+
+ChannelActivityTracker::ReadRoots ChannelActivityTracker::readRoots(const QString& channelId) const
+{
+    const auto it = entries.constFind(channelId);
+    return it != entries.cend() && it->rootUnreadMode ? it->readRoots : ReadRoots{};
+}
+
 void ChannelActivityTracker::clear()
 {
     entries.clear();
@@ -58,6 +74,7 @@ void ChannelActivityTracker::setMembership(const QString& channelId, uint64_t la
 
     entry.lastViewedAt = std::max(previousLastViewedAt, lastViewedAt);
     entry.serverLastViewedAt = std::max(entry.serverLastViewedAt, lastViewedAt);
+    entry.pruneRoots();
 
     if (entry.membershipInitialized
         && readMessageCount > previousReadMessageCount
@@ -201,6 +218,7 @@ void ChannelActivityTracker::recordViewed(const QString& channelId, uint64_t vie
     entry.membershipNeedsRebase = false;
     entry.tracked = true;
     entry.lastViewedAt = std::max(entry.lastViewedAt, viewedAt);
+    entry.readRoots.clear();
 
     if (entry.rootUnreadMode) {
         // A root-only channel acknowledgement consumes only the parent/root
@@ -263,7 +281,7 @@ void ChannelActivityTracker::markUnread(const QString& channelId,
                                         bool hasReadRootMessageCount,
                                         uint64_t mentionCount,
                                         uint64_t rootMentionCount,
-                                        bool hasRootMentionCount)
+                                        bool hasRootMentionCount, bool checkpoint)
 {
     if (channelId.isEmpty()) {
         return;
@@ -277,6 +295,10 @@ void ChannelActivityTracker::markUnread(const QString& channelId,
     // to move the user's read watermark backwards. It also supersedes any
     // optimistic own-post credits from the old watermark.
     entry.lastViewedAt = lastViewedAt;
+    if (checkpoint)
+        entry.pruneRoots();
+    else
+        entry.readRoots.clear();
     entry.serverLastViewedAt = lastViewedAt;
     entry.readMessageCount = readMessageCount;
     entry.membershipInitialized = true;

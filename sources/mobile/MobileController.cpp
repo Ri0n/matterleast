@@ -855,10 +855,11 @@ void MobileController::refreshUnreadEdge()
             return;
         const auto* entry = _account->following().findEntry(_channel->id, root);
         const quint64 count = root.isEmpty()
-            ? _account->conversations().channelUnreadMessageCount(*_channel, true)
+            ? _account->conversations().channelUnreadSpan(*_channel, true)
             : quint64(entry ? qMax(0, entry->unreadReplies) : 0);
         model.setUnreadState(count, entry ? entry->firstUnreadPostId : QString(),
-            entry && entry->hasLocalProgress() ? entry->readThroughPostId : QString());
+            entry && entry->hasLocalProgress() ? entry->readThroughPostId : QString(),
+            root.isEmpty() ? _account->conversations().readRoots(_channel->id) : QHash<QString, quint64>{});
     };
     refresh(_channelTimeline, {});
     refresh(_threadTimeline, _rootId);
@@ -2558,6 +2559,19 @@ void MobileController::openConversation(const QString& id, const QString& rootId
         [this] { refreshTimelineContent(); ++_emojiRevision; emit emojisChanged(); });
     connect(channel, &BackendChannel::onPinnedPostsReceived, _channelContext,
         [this] { refreshTimelineContent(); });
+    if (!_rootId.isEmpty()) {
+        model.setThreadRootId(_rootId);
+        connect(&model, &MobileTimelineModel::visibleRootObserved, _channelContext,
+            [this, source](const QString& id) {
+                if (!_applicationActive || !canSend() || !source || activeTimeline().source() != source
+                    || id != _rootId)
+                    return;
+                const int row = source->indexOfPost(id);
+                const auto* post = row >= 0 ? source->postAt(row) : nullptr;
+                if (post && post->id == id)
+                    _account->conversations().observeThreadRoot(*_channel, *post);
+            });
+    }
     connect(&model, &MobileTimelineModel::visiblePostObserved, _channelContext,
         [this, source](const QString& postId, bool tail) {
             if (!_applicationActive || !canSend() || !source || activeTimeline().source() != source)

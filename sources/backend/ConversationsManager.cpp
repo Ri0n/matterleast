@@ -640,7 +640,15 @@ bool ConversationsManager::isChannelTracked(const QString& channelId) const
 
 bool ConversationsManager::isChannelUnread(const BackendChannel& channel) const
 {
-    return activityTracker.isUnread(channel.id);
+    if (!activityTracker.isUnread(channel.id))
+        return false;
+    const auto roots = readRoots(channel.id);
+    if (roots.isEmpty() || hasUnreadMention(channel.id))
+        return true;
+    const auto span = channelUnreadSpan(channel, true);
+    // A live post can precede the next snapshot of the absolute totals.
+    return !span || span > uint64_t(roots.size())
+        || channel.last_root_post_at > *std::max_element(roots.cbegin(), roots.cend());
 }
 
 bool ConversationsManager::usesRootUnreadCounts(const BackendChannel& channel) const
@@ -1134,7 +1142,26 @@ void ConversationsManager::applyServerChannelViewed(const BackendChannel& channe
     emit channelActivityChanged(channel.id);
 }
 
+void ConversationsManager::observeThreadRoot(const BackendChannel& channel, const BackendPost& post)
+{
+    if (!post.root_id.isEmpty() || post.channel_id != channel.id || post.isDeleted
+        || post.delete_at || post.hidden || !storage_.loginUser || post.user_id.isEmpty()
+        || post.user_id == storage_.loginUser->id || !usesRootUnreadCounts(channel)
+        || !shouldShowMainTimelinePost(post.type, post.props.toObject(), storage_.loginUser->username)
+        || !channelUnreadMessageCount(channel, true))
+        return;
+    if (activityTracker.recordReadRoot(channel.id, post.id, post.create_at))
+        emit channelActivityChanged(channel.id);
+}
+
 uint64_t ConversationsManager::channelUnreadMessageCount(
+    const BackendChannel& channel, bool rootsOnly) const
+{
+    const auto span = channelUnreadSpan(channel, rootsOnly);
+    return span - std::min(span, uint64_t(readRoots(channel.id).size()));
+}
+
+uint64_t ConversationsManager::channelUnreadSpan(
     const BackendChannel& channel, bool rootsOnly) const
 {
     return activityTracker.unreadCount(
@@ -1156,6 +1183,8 @@ void ConversationsManager::applyServerPostUnread(const QString& channelId,
     };
     const uint64_t previousBoundary = activityTracker.lastViewedTime(channelId);
     const bool wasMentioned = activityTracker.hasMention(channelId);
+    const bool ownReadCheckpoint = recentReadCheckpointIds_.contains(
+        data.value(QStringLiteral("post_id")).toString());
     activityTracker.markUnread(
         channelId,
         field("last_viewed_at"),
@@ -1164,14 +1193,12 @@ void ConversationsManager::applyServerPostUnread(const QString& channelId,
         data.contains(QStringLiteral("msg_count_root")),
         field("mention_count"),
         field("mention_count_root"),
-        data.contains(QStringLiteral("mention_count_root")));
+        data.contains(QStringLiteral("mention_count_root")), ownReadCheckpoint);
     if (wasMentioned != activityTracker.hasMention(channelId)) {
         emit channelMentionedChanged(channelId,
                                      activityTracker.hasMention(channelId));
     }
     emit channelActivityChanged(channelId);
-    const bool ownReadCheckpoint = recentReadCheckpointIds_.contains(
-        data.value(QStringLiteral("post_id")).toString());
     if (!ownReadCheckpoint
         && activityTracker.lastViewedTime(channelId) < previousBoundary) {
         const QString postId = data.value(
@@ -1248,7 +1275,7 @@ void ConversationsManager::markPostUnread(const QString& postId,
     httpConnector->post(
         request,
         QByteArrayCreator(postUnreadPayload(collapsedThreadsEnabled)),
-        HttpResponseCallback([this, callback = std::move(callback)](
+        HttpResponseCallback([this, postId, callback = std::move(callback)](
                                  QVariant status, const QJsonDocument& doc) mutable {
             if (status.toInt() != QNetworkReply::NoError || !doc.isObject()) {
                 if (callback) {
@@ -1266,7 +1293,10 @@ void ConversationsManager::markPostUnread(const QString& postId,
                 return;
             }
 
-            applyServerPostUnread(channelId, object);
+            auto response = object;
+            if (recentReadCheckpointIds_.contains(postId))
+                response.insert(QStringLiteral("post_id"), postId);
+            applyServerPostUnread(channelId, response);
             if (callback) {
                 callback(true);
             }
