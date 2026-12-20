@@ -54,6 +54,14 @@ constexpr int defaultVisibleDirectMessages = 40;
 ConversationsManager::ConversationsManager(Storage& storage, QObject* parent)
     : QObject(parent), storage_(storage)
 {
+    // Register before external observers so even synchronous queue reads see
+    // the updated index. The tracker remains authoritative for unread state.
+    connect(this, &ConversationsManager::channelActivityChanged, this, [this](const QString& id) {
+        if (activityTracker.isUnread(id))
+            unreadIds_.insert(id);
+        else
+            unreadIds_.remove(id);
+    });
 }
 
 ConversationsManager::~ConversationsManager()
@@ -131,7 +139,7 @@ void ConversationsManager::setBackend(Backend* session)
             else
                 ++it;
         }
-        rebuildMutedCategoryIndex();
+        rebuildCategoryIndexes();
         synchronizeChannelActivity();
     });
     connect(session, &Backend::accountDataStarting, sessionConnections.data(),
@@ -229,6 +237,8 @@ void ConversationsManager::clear()
     categoriesByTeam.clear();
     sidebarMutationGeneration.clear();
     activityTracker.clear();
+    unreadIds_.clear();
+    nonDirectCategoryTeams_.clear();
     _pendingDeletedUnreadChecks.clear();
     pendingReadCheckpoints_.clear();
     recentReadCheckpointIds_.clear();
@@ -505,7 +515,7 @@ void ConversationsManager::loadNotificationRules(const QString& accountId)
     };
     restore(conversationRules, saved.value(QStringLiteral("channels")).toMap());
     restore(categoryRules, saved.value(QStringLiteral("categories")).toMap());
-    rebuildMutedCategoryIndex();
+    rebuildCategoryIndexes();
 }
 
 QStringList ConversationsManager::notificationRuleIds(bool category) const
@@ -546,7 +556,7 @@ void ConversationsManager::setNotificationRule(const QString& id, bool category,
     auto& rules = category ? categoryRules : conversationRules;
     if (rule.active()) rules.insert(id, rule);
     else rules.remove(id);
-    if (category) rebuildMutedCategoryIndex();
+    if (category) rebuildCategoryIndexes();
     if (!notificationSettingsKey.isEmpty()) {
         auto serialize = [](const auto& source) {
             QVariantMap result;
@@ -564,13 +574,18 @@ void ConversationsManager::setNotificationRule(const QString& id, bool category,
     emit notificationRulesChanged();
 }
 
-void ConversationsManager::rebuildMutedCategoryIndex()
+void ConversationsManager::rebuildCategoryIndexes()
 {
     inheritedRules.clear();
+    nonDirectCategoryTeams_.clear();
     QSet<QString> next;
     for (auto teamIt = categoriesByTeam.cbegin(); teamIt != categoriesByTeam.cend(); ++teamIt) {
         for (auto it = teamIt->categories.cbegin();
              it != teamIt->categories.cend(); ++it) {
+            if (it->type != QLatin1String("direct_messages")) {
+                for (const auto& id : it->channelIds)
+                    nonDirectCategoryTeams_.insert(id, it->teamId);
+            }
             const auto rule = categoryRules.value(it->id);
             if (rule.active()) {
                 for (const QString& id : it->channelIds)
@@ -623,17 +638,24 @@ void ConversationsManager::setChannelMentioned(const QString& channelId, bool me
 
 bool ConversationsManager::isChannelTracked(const QString& channelId) const
 {
-    if (!activityTracker.isTracked(channelId)) {
+    const auto* channel = storage_.getChannelById(channelId);
+    if (!activityTracker.isTracked(channelId) || !channel || channel->delete_at)
         return false;
-    }
 
-    for (auto teamIt = categoriesByTeam.cbegin(); teamIt != categoriesByTeam.cend(); ++teamIt) {
-        const SidebarTeamState& state = teamIt.value();
-        for (auto categoryIt = state.categories.cbegin(); categoryIt != state.categories.cend(); ++categoryIt) {
-            if (visibleChannelIds(*categoryIt).contains(channelId)) {
-                return true;
-            }
-        }
+    // Ordinary category membership does not depend on sorting or the DM
+    // history limit. Reject stale cross-team entries after a GM conversion.
+    const bool direct = channel->type == BackendChannel::directChannel
+        || channel->type == BackendChannel::groupChannel;
+    if (nonDirectCategoryTeams_.contains(channelId)
+        && (direct || !channel->team || nonDirectCategoryTeams_.contains(channelId, QString())
+            || nonDirectCategoryTeams_.contains(channelId, channel->team->id)))
+        return true;
+    if (!direct)
+        return false;
+    for (const auto& team : categoriesByTeam) {
+        if (const auto* category = team.categoryByType(QStringLiteral("direct_messages"));
+            category && visibleChannelIds(*category).contains(channelId))
+            return true;
     }
     return false;
 }
@@ -1275,6 +1297,7 @@ void ConversationsManager::markPostUnread(const QString& postId,
 
 void ConversationsManager::synchronizeChannelActivity()
 {
+    unreadIds_.clear();
     const auto& channels = storage_.channels;
     for (auto it = channels.cbegin(); it != channels.cend(); ++it) {
         const BackendChannel* channel = it.value();
@@ -1288,6 +1311,8 @@ void ConversationsManager::synchronizeChannelActivity()
             static_cast<uint64_t>(std::max(0, channel->total_msg_count_root)),
             channel->has_total_msg_count_root,
             collapsedThreadsEnabled);
+        if (activityTracker.isUnread(channel->id))
+            unreadIds_.insert(channel->id);
     }
     emit channelActivityReset();
 }
@@ -1475,6 +1500,7 @@ void ConversationsManager::applyChannelPreferences(const QJsonArray& preferences
     }
 
     bool relevant = snapshot;
+    QSet<QString> recencyChanges;
     for (const auto& entry : preferences) {
         const auto object = entry.toObject();
         const auto category = object.value("category").toString();
@@ -1502,18 +1528,23 @@ void ConversationsManager::applyChannelPreferences(const QJsonArray& preferences
                 ? std::min(limit, defaultVisibleDirectMessages) : defaultVisibleDirectMessages;
             relevant |= visibleDirectMessagesLimit != next;
             visibleDirectMessagesLimit = next;
-        } else if (!deleted && category == channelApproximateViewTimeCategory) {
-            // The tracker merges these independent timestamps monotonically.
-            activityTracker.setRecencyTimes(name, value.toULongLong(), 0);
-            relevant = true;
-        } else if (!deleted && category == channelOpenTimeCategory) {
-            activityTracker.setRecencyTimes(name, 0, value.toULongLong());
-            relevant = true;
+        } else if (!deleted && (category == channelApproximateViewTimeCategory
+                                || category == channelOpenTimeCategory)) {
+            // A single open/view preference cannot invalidate the account catalog.
+            const auto previous = activityTracker.recentTime(name);
+            const bool open = category == channelOpenTimeCategory;
+            activityTracker.setRecencyTimes(name, open ? 0 : value.toULongLong(),
+                                             open ? value.toULongLong() : 0);
+            if (!snapshot && previous != activityTracker.recentTime(name))
+                recencyChanges.insert(name);
         }
     }
     if (relevant) {
         updateCollapsedThreadsMode();
         emit channelActivityReset();
+    } else {
+        for (const auto& id : std::as_const(recencyChanges))
+            emit channelActivityChanged(id);
     }
     if (snapshot)
         finishPreferenceLoad();
@@ -1633,7 +1664,7 @@ void ConversationsManager::storeCategories(QString teamId, SidebarTeamState stat
                     }
                     if (storeResponse) {
                         categoriesByTeam.insert(teamId, *statePtr);
-                        rebuildMutedCategoryIndex();
+                        rebuildCategoryIndexes();
                         emit categoriesChanged(teamId);
                         if (callback) {
                             callback(categoriesByTeam[teamId]);
@@ -1726,7 +1757,7 @@ void ConversationsManager::applyLocalTeamState(const QString& teamId, SidebarTea
         return;
     }
     categoriesByTeam.insert(teamId, std::move(state));
-    rebuildMutedCategoryIndex();
+    rebuildCategoryIndexes();
     emit categoriesChanged(teamId);
 }
 
@@ -1783,7 +1814,7 @@ void ConversationsManager::createCategory(
 
         // The server creates a category at the end. Place it correctly in the
         // live sidebar BEFORE notifying the view (no bottom-of-list flash).
-        rebuildMutedCategoryIndex();
+        rebuildCategoryIndexes();
         emit categoriesChanged(teamId);
         if (callback) {
             callback(state.categories[created.id]);
@@ -1890,7 +1921,7 @@ void ConversationsManager::updateCategory(const SidebarCategory& category,
         }
         if (storeResponse) {
             categoriesByTeam[teamId].categories.insert(updated.id, updated);
-            rebuildMutedCategoryIndex();
+            rebuildCategoryIndexes();
             emit categoriesChanged(teamId);
             if (callback) {
                 callback(categoriesByTeam[teamId].categories[updated.id]);
@@ -1937,7 +1968,7 @@ void ConversationsManager::updateCategories(const QString& teamId, const QVector
 
         if (storeResponse) {
             categoriesByTeam.insert(teamId, std::move(responseState));
-            rebuildMutedCategoryIndex();
+            rebuildCategoryIndexes();
             emit categoriesChanged(teamId);
             if (callback) {
                 callback(categoriesByTeam[teamId]);

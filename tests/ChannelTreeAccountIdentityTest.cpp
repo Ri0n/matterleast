@@ -856,6 +856,59 @@ private slots:
         QCOMPARE(visuals.count(), 1);
     }
 
+    void directRefreshKeepsFavoritesAndLeavesChannelRowsAlone()
+    {
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("account-a"));
+        auto session = AccountTestSession::create(account);
+        auto& storage = *account.storage();
+        QVERIFY(storage.addUser({{"id", "self"}, {"username", "self"}}, true));
+        auto* team = storage.addTeam({{"id", "team"}, {"display_name", "Team A"}});
+        QVERIFY(team);
+        auto* channel = storage.addTeamChannel(*team, {{"id", "channel"}, {"type", "O"},
+            {"team_id", team->id}, {"display_name", "Channel A"}});
+        auto* pinned = storage.addGroupChannel({{"id", "pinned"}, {"type", "G"}, {"display_name", "Group A"}});
+        auto* other = storage.addGroupChannel({{"id", "other"}, {"type", "G"}, {"display_name", "Group B"}});
+        QVERIFY(channel && pinned && other);
+        SidebarTeamState state;
+        const auto add = [&](const QString& type, const QStringList& ids) {
+            SidebarCategory category;
+            category.teamId = team->id;
+            category.id = category.type = type;
+            category.channelIds = ids;
+            state.categories.insert(type, category);
+            state.order.append(type);
+        };
+        add(QStringLiteral("direct_messages"), {pinned->id, other->id});
+        add(QStringLiteral("channels"), {channel->id});
+        add(QStringLiteral("favorites"), {pinned->id});
+        auto& sidebar = account.conversations();
+        sidebar.applyLocalTeamState(team->id, state);
+        SidebarChannelSources sources;
+        SidebarTreeModel model;
+        sources.bindActivity(model);
+        QVERIFY(sources.attach(account, *session));
+        auto* teamRow = ensureSidebarTeam(model, account.id(), team->id, team->display_name).first;
+        QVERIFY(teamRow);
+        sources.reconcileTeam(account.id(), *teamRow, state, false, nullptr, {});
+        const SidebarTreeModel::ScopedId ordinaryKey{account.id(), channel->id};
+        const SidebarTreeModel::ScopedId pinnedKey{account.id(), pinned->id};
+        const SidebarTreeModel::ScopedId directKey{account.id(), other->id};
+        QCOMPARE(model.channelRows().value(ordinaryKey).size(), 1);
+        QCOMPARE(model.channelRows().value(directKey).size(), 1);
+        const QPersistentModelIndex direct(model.indexForNode(model.channelRows().value(directKey).first()));
+        channel->display_name = QStringLiteral("Pending rename");
+        other->display_name = QStringLiteral("Updated group");
+        sources.reconcileDirectCategories(account.id(), model, nullptr);
+        QCOMPARE(model.channelRows().value(pinnedKey).size(), 1);
+        QCOMPARE(model.channelRows().value(ordinaryKey).first()->text(), QStringLiteral("Channel A"));
+        QCOMPARE(direct.data().toString(), other->display_name);
+        sidebar.applyServerPostUnread(other->id, {{"channel_id", other->id}});
+        QVERIFY(direct.data(SidebarItem::UnreadRole).toBool());
+        sidebar.markChannelViewedLocally(*other);
+        QVERIFY(direct.isValid() && !direct.data(SidebarItem::UnreadRole).toBool());
+    }
+
     void accountSourcesReconcileCanonicalStorageWithoutAWidget()
     {
         AccountManager manager;

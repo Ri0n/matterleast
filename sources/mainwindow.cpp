@@ -352,7 +352,9 @@ void MainWindow::observeAccount(Account& account)
 
     auto& sidebar = account.conversations();
     connect(&sidebar, &ConversationsManager::channelActivityChanged, context,
-            [this] { refreshSidebarViews(); });
+            [this, id = account.id()](const QString& channelId) {
+        applyChannelUnreadFilter(id, channelId);
+    });
     connect(&sidebar, &ConversationsManager::channelActivityReset, context,
             [this] { refreshSidebarViews(); });
     connect(&sidebar, &ConversationsManager::categoriesChanged, context,
@@ -1018,6 +1020,11 @@ void MainWindow::applySidebarTextFilter(SidebarTreeView* tree) const
 
 void MainWindow::refreshChannelUnreadFilter()
 {
+    applyChannelUnreadFilter({}, {});
+}
+
+void MainWindow::applyChannelUnreadFilter(const QString& changedAccount, const QString& changedChannel)
+{
     if (!ui || !ui->channelList || !unreadFilterButton) return;
     if (channelTabs && channelsPage && channelTabs->currentWidget() != channelsPage)
         return; // Apply the latest filter once when Channels becomes visible.
@@ -1081,6 +1088,67 @@ void MainWindow::refreshChannelUnreadFilter()
         return visible;
     };
 
+    const auto filterShared = [&](SidebarTreeNode* root) {
+        bool visible = false;
+        for (int j = 0; j < root->childCount(); ++j) {
+            auto* row = root->childNode(j);
+            const auto context = resolve(row->data(SidebarItem::AccountIdRole).toString());
+            if (context.storage && context.conversations)
+                visible = filterChannel(row, context, true) || visible;
+            else
+                tree->setNodeHidden(row, true);
+        }
+        tree->setNodeHidden(root, anyFilterActive && !visible);
+    };
+
+    if (!changedChannel.isEmpty()) {
+        // Activity updates already patch unread roles by account and channel.
+        // Only visibility gates can require additional work in the view.
+        if (!tree->accountVisible(changedAccount)
+            || (!anyFilterActive && !options->value<bool>(SHOW_UNREAD_IN_COLLAPSED, false)))
+            return;
+        const auto context = resolve(changedAccount);
+        if (!context.storage || !context.conversations)
+            return;
+        const auto rows = tree->sidebarModel()->channelRows().value({changedAccount, changedChannel});
+        for (auto* row : rows) {
+            auto* parent = row->parentNode();
+            if (!parent || parent->data(SidebarItem::KindRole).toInt() == SidebarItem::SharedConversations)
+                continue;
+            const bool direct = parent->data(SidebarItem::CategoryTypeRole).toString()
+                == QLatin1String("direct_messages");
+            const bool wasVisible = !tree->isNodeHidden(row);
+            const bool visible = filterChannel(row, context, direct);
+            if (!anyFilterActive || wasVisible == visible)
+                continue;
+            // Stop as soon as an ancestor keeps its visibility. Siblings
+            // retain their filter results, including virtual destinations.
+            for (; parent; parent = parent->parentNode()) {
+                if (parent->data(SidebarItem::KindRole).toInt() == SidebarItem::Team
+                    && !tree->teamRootVisible(changedAccount, parent->data(SidebarItem::TeamIdRole).toString()))
+                    break;
+                const auto parentIndex = tree->indexFromItem(parent);
+                bool hide = !visible;
+                for (int i = 0; hide && i < parent->childCount(); ++i)
+                    hide = tree->isRowHidden(i, parentIndex);
+                if (tree->isNodeHidden(parent) == hide)
+                    break;
+                tree->setNodeHidden(parent, hide);
+            }
+        }
+        // A DM can displace another row at the merged directory limit.
+        const auto* channel = context.storage->getChannelById(changedChannel);
+        if (anyFilterActive && tree->visibleAccountRoots().size() > 1 && channel
+            && (channel->type == BackendChannel::directChannel || channel->type == BackendChannel::groupChannel)) {
+            for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+                auto* root = tree->topLevelItem(i);
+                if (root->data(SidebarItem::KindRole).toInt() == SidebarItem::SharedConversations)
+                    filterShared(root);
+            }
+        }
+        return;
+    }
+
     const auto filterTeam = [&](SidebarTreeNode* team) {
         const QString accountId = team->data(SidebarItem::AccountIdRole).toString();
         const auto context = resolve(accountId);
@@ -1140,16 +1208,7 @@ void MainWindow::refreshChannelUnreadFilter()
                 visible = filterTeam(root->childNode(j)) || visible;
             tree->setNodeHidden(root, anyFilterActive && !visible);
         } else if (kind == SidebarItem::SharedConversations) {
-            bool visible = false;
-            for (int j = 0; j < root->childCount(); ++j) {
-                auto* row = root->childNode(j);
-                const auto context = resolve(row->data(SidebarItem::AccountIdRole).toString());
-                if (context.storage && context.conversations)
-                    visible = filterChannel(row, context, true) || visible;
-                else
-                    tree->setNodeHidden(row, true);
-            }
-            tree->setNodeHidden(root, anyFilterActive && !visible);
+            filterShared(root);
         }
     }
 }

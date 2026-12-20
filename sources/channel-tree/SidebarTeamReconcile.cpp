@@ -69,6 +69,55 @@ void moveChild(SidebarTreeNode& parent, SidebarTreeNode* child, int index)
     parent.insertChild(index, child);
 }
 
+using MovableChannels = QMap<QString, QList<SidebarTreeNode*>>;
+
+int placeCategoryChannels(SidebarTreeNode& category, const QStringList& channelIds,
+                          const SidebarTeamReconcileInput& input, SidebarTeamReconcileResult* result = nullptr,
+                          MovableChannels* movableChannels = nullptr, const QSet<QString>* matches = nullptr)
+{
+    const QString accountId = category.data(SidebarItem::AccountIdRole).toString();
+    const QString teamId = category.data(SidebarItem::TeamIdRole).toString();
+    int rowIndex = 0;
+    for (const QString& channelId : channelIds) {
+        const auto channel = input.channel ? input.channel(channelId) : std::nullopt;
+        if (!channel)
+            continue;
+
+        SidebarTreeNode* row = findChannelChild(&category, channelId);
+        if (!row && movableChannels) {
+            auto& candidates = (*movableChannels)[channelId];
+            while (!candidates.isEmpty() && !row) {
+                SidebarTreeNode* candidate = candidates.takeFirst();
+                if (!candidate || !candidate->parentNode())
+                    continue;
+                if (candidate->parentNode()->indexOfChild(candidate) >= 0) {
+                    category.insertChild(rowIndex, candidate);
+                    row = candidate;
+                }
+            }
+        }
+        if (!row) {
+            row = insertSidebarChannel(category, accountId, teamId, channelId, *channel);
+            if (result)
+                result->created.push_back(row);
+        } else {
+            applySidebarChannelData(*row, *channel);
+        }
+        moveChild(category, row, rowIndex++);
+        const bool excluded = matches && !matches->contains(channelId);
+        if (result && (row->data(SidebarItem::ConversationSearchExcludedRole).toBool() != excluded || excluded))
+            result->searchVisibilityChanged.push_back(row);
+        row->setData(SidebarItem::ConversationSearchExcludedRole, excluded);
+    }
+    return rowIndex;
+}
+
+void removeSurplusRows(SidebarTreeNode& category, int desiredRows)
+{
+    while (category.childCount() > desiredRows)
+        delete category.takeChild(desiredRows);
+}
+
 QString destinationId(int destination)
 {
     switch (destination) {
@@ -124,6 +173,13 @@ SidebarTreeNode* insertSidebarChannel(SidebarTreeNode& parent, const QString& ac
     applySidebarChannelData(*row, data);
     parent.addChild(row);
     return row;
+}
+
+void reconcileSidebarDirectCategory(SidebarTreeNode& category, const QStringList& channelIds,
+                                    const SidebarTeamReconcileInput& input)
+{
+    const int desiredRows = placeCategoryChannels(category, channelIds, input);
+    removeSurplusRows(category, desiredRows);
 }
 
 SidebarTeamReconcileResult reconcileSidebarTeam(
@@ -201,7 +257,7 @@ SidebarTeamReconcileResult reconcileSidebarTeam(
 
     // Rows which no longer belong to their current category are reusable. Keep
     // them alive so a server-side move preserves the occurrence and model index.
-    QMap<QString, QList<SidebarTreeNode*>> movableChannels;
+    MovableChannels movableChannels;
     for (auto it = categories.cbegin(); it != categories.cend(); ++it) {
         QSet<QString> desired;
         const QStringList desiredIds = projection.channelIds.value(it.key());
@@ -275,41 +331,10 @@ SidebarTeamReconcileResult reconcileSidebarTeam(
     // after all categories had a chance to claim them.
     for (ActiveCategory& entry : active) {
         SidebarTreeNode* categoryItem = entry.item;
-        int rowIndex = 0;
         const auto matches = projection.searchMatches.constFind(entry.category->id);
-        for (const QString& channelId : projection.channelIds.value(entry.category->id)) {
-            const auto channel = input.channel ? input.channel(channelId) : std::nullopt;
-            if (!channel)
-                continue;
-
-            SidebarTreeNode* row = findChannelChild(categoryItem, channelId);
-            if (!row) {
-                auto& candidates = movableChannels[channelId];
-                while (!candidates.isEmpty() && !row) {
-                    SidebarTreeNode* candidate = candidates.takeFirst();
-                    if (!candidate || !candidate->parentNode()) {
-                        continue;
-                    }
-                    SidebarTreeNode* oldParent = candidate->parentNode();
-                    const int oldIndex = oldParent->indexOfChild(candidate);
-                    if (oldIndex >= 0) {
-                        categoryItem->insertChild(rowIndex, candidate);
-                        row = candidate;
-                    }
-                }
-            }
-            if (!row) {
-                row = insertSidebarChannel(*categoryItem, accountId, teamId, channelId, *channel);
-                result.created.push_back(row);
-            } else {
-                applySidebarChannelData(*row, *channel);
-            }
-            moveChild(*categoryItem, row, rowIndex++);
-            const bool excluded = matches != projection.searchMatches.cend() && !matches->contains(channelId);
-            if (row->data(SidebarItem::ConversationSearchExcludedRole).toBool() != excluded || excluded)
-                result.searchVisibilityChanged.push_back(row);
-            row->setData(SidebarItem::ConversationSearchExcludedRole, excluded);
-        }
+        int rowIndex = placeCategoryChannels(*categoryItem, projection.channelIds.value(entry.category->id),
+                                             input, &result, &movableChannels,
+                                             matches == projection.searchMatches.cend() ? nullptr : &matches.value());
         if (entry.category->type == QLatin1String("favorites")) {
             for (const auto& search : input.savedSearches) {
                 SidebarTreeNode* row = nullptr;
@@ -341,11 +366,8 @@ SidebarTeamReconcileResult reconcileSidebarTeam(
         entry.desiredRows = rowIndex;
     }
 
-    for (const ActiveCategory& entry : active) {
-        while (entry.item->childCount() > entry.desiredRows) {
-            delete entry.item->takeChild(entry.desiredRows);
-        }
-    }
+    for (const ActiveCategory& entry : active)
+        removeSurplusRows(*entry.item, entry.desiredRows);
 
     // Active categories now occupy the exact range after the fixed local block.
     // Anything trailing that range is stale server state and must not be allowed

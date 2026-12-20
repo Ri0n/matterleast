@@ -4641,6 +4641,54 @@ private slots:
         QTRY_VERIFY(publicPage->isVisible());
     }
 
+    void channelReadUpdatesOnlyItsOwnFilteredRowsAndAncestors()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("sidebar-filter"));
+        auto& account = fixture.account;
+        auto& storage = fixture.backend.getStorage();
+        QVERIFY(storage.addUser({{"id", "user"}, {"username", "user"}}, true));
+        auto* team = storage.addTeam({{"id", "team"}, {"name", "team"}, {"display_name", "Team A"}});
+        QVERIFY(team);
+        auto* channel = storage.addTeamChannel(*team, {{"id", "channel"}, {"team_id", team->id},
+            {"type", "O"}, {"name", "channel"}, {"display_name", "Channel A"}});
+        QVERIFY(channel);
+        SidebarCategory category;
+        category.id = QStringLiteral("channels");
+        category.teamId = team->id;
+        category.type = QStringLiteral("channels");
+        category.channelIds << channel->id;
+        SidebarTeamState state;
+        state.categories.insert(category.id, category);
+        state.order << category.id;
+        auto& sidebar = account.conversations();
+        sidebar.applyLocalTeamState(team->id, state);
+
+        QSystemTrayIcon tray;
+        MainWindow window(nullptr, tray);
+        window.setVisibleAccounts({account.id()}, {}, QStringLiteral("recent"));
+        QVERIFY(AccountTestSession::present(window, account));
+        window.showChannelsSidebar();
+        auto* tree = window.findChild<ChannelTree*>("channelList");
+        auto* unreadOnly = window.findChild<QToolButton*>("channelsUnreadFilterButton");
+        QVERIFY(tree && unreadOnly);
+        unreadOnly->setChecked(true);
+        const auto rows = tree->sidebarModel()->channelRows().value({account.id(), channel->id});
+        QCOMPARE(rows.size(), 1);
+        auto* row = rows.front();
+        auto* parent = row->parentNode();
+        QVERIFY(parent && tree->isNodeHidden(row) && tree->isNodeHidden(parent));
+
+        // Read changes must not rerun category decoration or rebuild the tree.
+        const QPersistentModelIndex stable(tree->indexFromItem(row));
+        parent->setData(Qt::ToolTipRole, QStringLiteral("Category A"));
+        sidebar.applyServerPostUnread(channel->id, {{"channel_id", channel->id}, {"msg_count", 0}});
+        QVERIFY(!tree->isNodeHidden(row) && !tree->isNodeHidden(parent));
+        sidebar.markChannelViewedLocally(*channel);
+        QVERIFY(tree->isNodeHidden(row) && tree->isNodeHidden(parent));
+        QCOMPARE(tree->itemFromIndex(stable), row);
+        QCOMPARE(parent->data(Qt::ToolTipRole).toString(), QStringLiteral("Category A"));
+    }
+
     void acceptedGroupPostPromotesExistingAndHiddenConversations()
     {
         Server server;

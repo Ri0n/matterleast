@@ -23,6 +23,7 @@
 #include "channel-tree/AttentionList.h"
 #include "channel-tree/ChannelQuickList.h"
 #include "channel-tree/SidebarItem.h"
+#include "channel-tree/SidebarChannelSources.h"
 
 using namespace Mattermost;
 
@@ -568,6 +569,68 @@ private slots:
         sidebar.markChannelViewedLocally(*channel);
         QVERIFY(!sidebar.isChannelUnread(*channel));
         QCOMPARE(countRows(false), 0);
+    }
+
+    void singleReadDoesNotReconcileUnrelatedConversations()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("account-a"));
+        auto& [manager, account, session, backend] = fixture;
+        auto* ordinary = makeChannel(backend);
+        auto& storage = backend.getStorage();
+        auto* first = storage.addGroupChannel({{"id", "group-a"}, {"type", "G"},
+            {"display_name", "Group A"}, {"last_post_at", 1000}});
+        auto* second = storage.addGroupChannel({{"id", "group-b"}, {"type", "G"},
+            {"display_name", "Group B"}, {"last_post_at", 2000}});
+        QVERIFY(ordinary && first && second);
+        auto& sidebar = account.conversations();
+        auto& model = account.following();
+        sidebar.applyServerPostUnread(first->id, {{"channel_id", first->id}});
+        sidebar.applyServerPostUnread(second->id, {{"channel_id", second->id}});
+        QVERIFY(model.findEntry(first->id));
+        QVERIFY(model.findEntry(second->id));
+        model.markPostUnread(second->id, {}, QStringLiteral("marker"), 1900);
+        model.markPostUnread(first->id, QStringLiteral("thread"), QStringLiteral("reply"), 900);
+        const auto other = *model.findEntry(second->id);
+        // Hold back B's notification. An accidental catalog scan would pick
+        // up B's new timestamp while applying A's acknowledgement.
+        second->last_post_at = 4000;
+        QSignalSpy changes(&model, &FollowingModel::changed);
+        sidebar.markChannelViewedLocally(*first);
+        QVERIFY(!model.findEntry(first->id));
+        QVERIFY(model.findEntry(first->id, QStringLiteral("thread")));
+        QCOMPARE(changes.size(), 1);
+        QCOMPARE(changes.first().first().toString(), first->id);
+        emit backend.serverChannelViewed(*first, 1000);
+        emit backend.onChannelViewed(*first);
+        model.reconcileReadCheckpoint(sidebar, *first, {}, 0);
+        emit sidebar.explicitChannelReadAcknowledged(first->id, 1000);
+        QCOMPARE(changes.size(), 1);
+        QVERIFY(!sidebar.unreadCandidates().contains(first->id));
+        QVERIFY(sidebar.unreadCandidates().contains(second->id));
+        QVERIFY(model.findEntry(second->id));
+        QCOMPARE(model.findEntry(second->id)->lastReplyAt, other.lastReplyAt);
+        QCOMPARE(model.findEntry(second->id)->attentionSince, other.attentionSince);
+        QCOMPARE(model.findEntry(second->id)->firstUnreadPostId, QStringLiteral("marker"));
+
+        SidebarChannelSources sources;
+        QVERIFY(sources.attach(account, backend));
+        QSignalSpy directChanges(&sources, &SidebarChannelSources::directConversationsChanged);
+        QSignalSpy posts(&sources, &SidebarChannelSources::channelPostActivity);
+        publish(backend, *ordinary, {}, QStringLiteral("other"), 3000);
+        QCOMPARE(posts.size(), 1);
+        sidebar.markChannelViewedLocally(*ordinary);
+        QCOMPARE(posts.size(), 1);
+        QCOMPARE(directChanges.size(), 0);
+        QCOMPARE(changes.size(), 1);
+
+        emit sidebar.channelActivityChanged(second->id);
+        QCOMPARE(changes.size(), 2);
+        QCOMPARE(directChanges.size(), 1);
+        QCOMPARE(model.findEntry(second->id)->lastReplyAt, uint64_t(4000));
+        second->last_post_at = 5000;
+        sidebar.synchronizeChannelActivity();
+        QCOMPARE(model.findEntry(second->id)->lastReplyAt, uint64_t(5000));
+        QVERIFY(changes.last().first().toString().isEmpty());
     }
 
     void readDirectConversationsStaySortedByLastMessage()

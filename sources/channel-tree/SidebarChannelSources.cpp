@@ -141,8 +141,13 @@ bool SidebarChannelSources::admitAccount(Account& account)
         });
     connect(&sidebar, &ConversationsManager::channelActivityChanged, context,
         [this, id](const QString& channelId) {
+            const auto* owner = this->account(id);
+            const auto* channel = owner ? owner->storage()->getChannelById(channelId) : nullptr;
+            const bool direct = !channel || channel->type == BackendChannel::directChannel
+                || channel->type == BackendChannel::groupChannel;
             emit channelActivityChanged(id, channelId);
-            emit directConversationsChanged(id);
+            if (direct)
+                emit directConversationsChanged(id);
         });
     connect(&sidebar, &ConversationsManager::channelActivityReset, context,
         [this, id] {
@@ -215,6 +220,12 @@ bool SidebarChannelSources::attach(Account& account, Backend& session)
         if (guard && backend(id) == guard.data())
             emit directConversationsChanged(id);
     };
+    const auto postActivity = [this, id, guard](BackendChannel& channel) {
+        if (guard && backend(id) == guard.data())
+            emit channelPostActivity(id, channel.id);
+    };
+    connect(&session, &Backend::onNewPost, context, postActivity);
+    connect(&session, &Backend::localPostAccepted, context, postActivity);
     connect(&session, &Backend::onAllTeamChannelsPopulated, context, ready);
     connect(&UserProfileService::instance(session), &UserProfileService::profileResolved,
         context, [this, id, guard](const QString& userId) {
@@ -571,20 +582,16 @@ SidebarChannelData SidebarChannelSources::channelData(const BackendChannel& chan
 }
 
 
-SidebarTeamReconcileResult SidebarChannelSources::reconcileTeam(
-    const QString& accountId, SidebarTreeNode& team, const SidebarTeamState& state,
-    bool merged, const BackendChannel* current, const QHash<int, QString>& destinationLabels)
+static SidebarTeamProjection projectTeamChannels(Account& account, const SidebarTeamState& state,
+                                                  bool merged, const BackendChannel* current)
 {
-    auto* owner = account(accountId);
-    if (!owner || team.data(SidebarItem::AccountIdRole).toString() != accountId)
-        return {};
-    auto& storage = *owner->storage();
-    auto& sidebar = owner->conversations();
+    auto& sidebar = account.conversations();
+    auto& storage = *account.storage();
     if (current && &current->storage != &storage)
         current = nullptr;
     const auto* personal = storage.loginUser
         ? storage.getDirectChannelByUserId(storage.loginUser->id) : nullptr;
-    const auto projection = projectSidebarTeam(
+    return projectSidebarTeam(
         state, merged, sidebar.conversationSearchActive(),
         personal ? personal->id : QString(),
         [&sidebar, current](const SidebarCategory& category, bool applySearch) {
@@ -595,6 +602,62 @@ SidebarTeamReconcileResult SidebarChannelSources::reconcileTeam(
             return channel && (channel->type == BackendChannel::directChannel
                                || channel->type == BackendChannel::groupChannel);
         });
+}
+
+void SidebarChannelSources::reconcileDirectCategories(const QString& accountId,
+                                                      SidebarTreeModel& model,
+                                                      const BackendChannel* current)
+{
+    auto* owner = account(accountId);
+    if (!owner || owner->conversations().conversationSearchActive())
+        return;
+    SidebarTeamReconcileInput input;
+    input.channel = [this, owner, &accountId](const QString& id) -> std::optional<SidebarChannelData> {
+        auto* channel = owner->storage()->getChannelById(id);
+        if (!channel)
+            return std::nullopt;
+        observeChannel(accountId, *channel);
+        return channelData(*channel, owner->conversations());
+    };
+    const auto& teams = model.teamRows();
+    for (auto it = teams.cbegin(); it != teams.cend(); ++it) {
+        if (it.key().first != accountId || !it.value())
+            continue;
+        const auto* state = owner->conversations().teamState(it.key().second);
+        const auto* direct = state ? state->categoryByType(QStringLiteral("direct_messages")) : nullptr;
+        if (!direct)
+            continue;
+        for (int i = 0; i < it.value()->childCount(); ++i) {
+            auto* row = it.value()->childNode(i);
+            if (row->data(SidebarItem::KindRole).toInt() != SidebarItem::Category
+                || row->data(SidebarItem::IdRole).toString() != direct->id)
+                continue;
+            // Only Favorites can suppress a direct occurrence in a single account.
+            SidebarTeamState subset = *state;
+            subset.order.clear();
+            subset.order.append(direct->id);
+            if (const auto* favorites = state->categoryByType(QStringLiteral("favorites"));
+                favorites && state->order.contains(favorites->id))
+                subset.order.append(favorites->id);
+            const auto projection = projectTeamChannels(*owner, subset, false, current);
+            reconcileSidebarDirectCategory(*row, projection.channelIds.value(direct->id), input);
+            break;
+        }
+    }
+}
+
+SidebarTeamReconcileResult SidebarChannelSources::reconcileTeam(
+    const QString& accountId, SidebarTreeNode& team, const SidebarTeamState& state,
+    bool merged, const BackendChannel* current, const QHash<int, QString>& destinationLabels)
+{
+    auto* owner = account(accountId);
+    if (!owner || team.data(SidebarItem::AccountIdRole).toString() != accountId)
+        return {};
+    auto& storage = *owner->storage();
+    auto& sidebar = owner->conversations();
+    const auto* personal = storage.loginUser
+        ? storage.getDirectChannelByUserId(storage.loginUser->id) : nullptr;
+    const auto projection = projectTeamChannels(*owner, state, merged, current);
     SidebarTeamReconcileInput input;
     input.destinationLabels = destinationLabels;
     input.draftCount = owner->drafts().draftCount();

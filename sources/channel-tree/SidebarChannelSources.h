@@ -58,6 +58,8 @@ public:
         const QString& accountId, SidebarTreeNode& team, const SidebarTeamState& state,
         bool merged, const BackendChannel* current,
         const QHash<int, QString>& destinationLabels);
+    void reconcileDirectCategories(const QString& accountId, SidebarTreeModel& model,
+                                   const BackendChannel* current);
     SidebarTeamReconcileResult reconcileMerged(
         SidebarTreeNode& root, const QStringList& accountIds, bool alphabetical,
         const BackendChannel* current,
@@ -77,6 +79,7 @@ signals:
     void channelMutedChanged(const QString& accountId, const QString& channelId, bool muted);
     void channelMentionedChanged(const QString& accountId, const QString& channelId, bool mentioned);
     void channelActivityChanged(const QString& accountId, const QString& channelId);
+    void channelPostActivity(const QString& accountId, const QString& channelId);
     void channelActivityReset(const QString& accountId);
     void teamMembershipChanged(const QString& accountId, const QString& teamId);
     void teamLeft(const QString& accountId, const QString& teamId);

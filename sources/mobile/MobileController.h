@@ -482,7 +482,9 @@ private:
     MobileTimelineModel& activeTimeline() { return _rootId.isEmpty() ? _channelTimeline : _threadTimeline; }
     const MobileTimelineModel& activeTimeline() const { return _rootId.isEmpty() ? _channelTimeline : _threadTimeline; }
     void refreshTimelineContent();
-    void scheduleChannels();
+    enum class ChannelRefresh { None, Directs, Catalog };
+    void scheduleChannels(ChannelRefresh scope = ChannelRefresh::Catalog);
+    void refreshMergedDirects();
     void refreshChannels();
     void refreshUnreadEdge();
     QString favoriteTeamContext() const;
@@ -619,7 +621,7 @@ private:
     QString _status;
     QString _statusDetails;
     bool _busy = false;
-    bool _channelsScheduled = false;
+    ChannelRefresh _pendingChannelRefresh = ChannelRefresh::None;
     bool _applicationActive = false;
     bool _notificationViewVisible = false;
     QVariantMap _notification;

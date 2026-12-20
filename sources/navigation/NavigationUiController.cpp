@@ -602,7 +602,13 @@ void NavigationUiController::observeAccount(Account& account, QObject& context)
             refreshTabUnreadVisual(id, channelId);
     });
     connect(&conversations, &ConversationsManager::channelActivityReset, &context, refreshAll);
-    connect(&account.following(), &FollowingModel::changed, &context, refreshAll);
+    connect(&account.following(), &FollowingModel::changed, &context,
+            [this, id, refreshAll](const QString& channelId) {
+        if (channelId.isEmpty())
+            refreshAll();
+        else if (!shuttingDown && (!hasBoundView() || viewNavigationSession->allowsAccount(id)))
+            refreshTabUnreadVisual(id, channelId);
+    });
 }
 
 ChatArea* NavigationUiController::currentChannelPage() const

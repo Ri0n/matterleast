@@ -33,6 +33,15 @@ SidebarQueueSources::SidebarQueueSources(QObject* parent, SidebarTreeModel& mode
     connect(&sources_, &SidebarChannelSources::sessionChanged, this, refresh);
     connect(&sources_, &SidebarChannelSources::followingChanged, this, refresh);
     connect(&sources_, &SidebarChannelSources::directConversationsChanged, this, refresh);
+    // Ordinary channels have no Following row and do not affect the DM directory.
+    connect(&sources_, &SidebarChannelSources::channelActivityChanged, this,
+        [this](const QString& id, const QString& channelId) {
+            const auto* owner = account(id);
+            const auto* channel = owner ? owner->storage()->getChannelById(channelId) : nullptr;
+            if (channel && channel->type != BackendChannel::directChannel
+                && channel->type != BackendChannel::groupChannel)
+                changed_();
+        });
     connect(&sources_, &SidebarChannelSources::catalogReady, this, refresh);
     connect(&sources_, &SidebarChannelSources::categoriesChanged, this,
         [this](const QString&, const QString&) { changed_(); });
@@ -264,9 +273,8 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
         // tracked membership and unread authority remain in ConversationsManager.
         // The c:<channelId> key avoids duplicate Following conversation rows.
         if (filters.channels || filters.muted) {
-            for (auto it = account->storage()->channels.cbegin();
-                 it != account->storage()->channels.cend(); ++it) {
-                BackendChannel* channel = it.value();
+            for (const auto& id : sidebar.unreadCandidates()) {
+                const auto* channel = account->storage()->getChannelById(id);
                 if (!channel || channel->delete_at != 0
                     || !sidebar.isChannelUnread(*channel)) {
                     continue;

@@ -91,6 +91,8 @@ public:
     bool hasUnreadMention(const QString& channelId) const;
     void setChannelMentioned(const QString& channelId, bool mentioned);
 
+    // Candidate index only. Recheck channel lifetime, visibility and read policy at use.
+    const QSet<QString>& unreadCandidates() const { return unreadIds_; }
     bool isChannelTracked(const QString& channelId) const;
     bool isChannelUnread(const BackendChannel& channel) const;
     /** True when parent-channel unread state intentionally excludes CRT replies. */
@@ -212,7 +214,7 @@ private:
     void storeCategories(QString teamId, SidebarTeamState state,
                          std::function<void(const SidebarTeamState&)> callback,
                          std::function<void()> errorCallback, bool storeResponse);
-    void rebuildMutedCategoryIndex();
+    void rebuildCategoryIndexes();
     void commitSidebarMove(const QString& teamId, const SidebarTeamState& before,
                            const SidebarTeamState& optimistic, const QStringList& changedCategories,
                            std::function<void(bool)> callback = {});
@@ -232,6 +234,8 @@ private:
     QMap<QString, SidebarTeamState> categoriesByTeam;
     QHash<QString, quint64> sidebarMutationGeneration;
     ChannelActivityTracker activityTracker;
+    QSet<QString> unreadIds_;
+    QMultiHash<QString, QString> nonDirectCategoryTeams_;
     // Only the latest server verification may issue a read receipt. Incoming
     // posts, explicit read/unread actions, and session resets invalidate it.
     QHash<QString, quint64> _pendingDeletedUnreadChecks;

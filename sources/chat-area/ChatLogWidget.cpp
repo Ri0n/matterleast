@@ -240,9 +240,10 @@ void ChatLogWidget::configure(Account& account, ChatArea& chatAreaInstance)
         manualUnreadGate_.markUnread(
             postId, isPostLowerEdgeVisible(postId));
     });
-    connect(following_.data(),
-            &FollowingModel::changed, this,
-            &ChatLogWidget::refreshUnreadEdgeBadge);
+    connect(following_.data(), &FollowingModel::changed, this, [this](const QString& id) {
+        if (id.isEmpty() || (chatArea && chatArea->getChannel().id == id))
+            refreshUnreadEdgeBadge();
+    });
     refreshUnreadEdgeBadge();
 }
 

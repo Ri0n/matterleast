@@ -53,6 +53,11 @@ SidebarTreeNode* insertSidebarChannel(SidebarTreeNode& parent, const QString& ac
                                       const QString& teamId, const QString& channelId,
                                       const SidebarChannelData& data);
 
+// Update only the single-account Direct Messages category outside search.
+// Pass IDs from the team projection so Favorites remain excluded.
+void reconcileSidebarDirectCategory(SidebarTreeNode& category, const QStringList& channelIds,
+                                    const SidebarTeamReconcileInput& input);
+
 // Incrementally reconcile the actual model, never a parallel tree.
 SidebarTeamReconcileResult reconcileSidebarTeam(
     SidebarTreeNode& team, const SidebarTeamState& state,

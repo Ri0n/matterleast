@@ -94,9 +94,6 @@ public:
     const Entry* findEntry(const QString& channelId,
                            const QString& threadId = QString()) const;
 
-    /** Refresh DM/GM metadata from SidebarService and notify both projections. */
-    void refresh();
-
     /** Request the shared followed-thread snapshot if it is known to be stale. */
     void ensureThreadsFresh();
 
@@ -153,7 +150,8 @@ public:
                         bool explicitRead = false);
 
 signals:
-    void changed();
+    // Empty only when an account-wide snapshot or reset changed the projection.
+    void changed(QString channelId);
 
 private:
     void reconcileCatalog();
@@ -164,9 +162,11 @@ private:
     const Entry* findThread(const QString& threadId) const;
 
     void syncConversations();
-    void noteIncomingPost(BackendChannel& channel, const BackendPost& post);
-    void noteSyntheticMention(BackendChannel& channel, const BackendPost& post);
-    void clearSyntheticMentions(const QString& channelId);
+    bool syncConversation(const QString& channelId);
+    bool projectConversation(const BackendChannel& channel, Entry& entry);
+    bool noteIncomingPost(BackendChannel& channel, const BackendPost& post);
+    bool noteSyntheticMention(BackendChannel& channel, const BackendPost& post);
+    void channelViewed(const QString& channelId, quint64 viewedAt);
     void scheduleThreadRefresh();
     void applyThreadSnapshot(QVector<ThreadFollowService::ThreadSummary> threads);
 
@@ -179,7 +179,7 @@ private:
                         uint64_t rhsCreateAt,
                         const QString& rhsId);
     static void noteAttentionTransition(Entry& entry, bool wasAttention);
-    static void noteIncomingForResume(Entry& entry, const BackendPost& post);
+    static bool noteIncomingForResume(Entry& entry, const BackendPost& post);
 
     struct ManualUnreadMarker {
         QString channelId;
