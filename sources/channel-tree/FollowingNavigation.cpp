@@ -1,6 +1,7 @@
 #include "FollowingNavigation.h"
 
 #include <QPointer>
+#include <QLoggingCategory>
 #include <utility>
 
 #include "backend/Account.h"
@@ -10,6 +11,9 @@
 #include "navigation/AppNavigationService.h"
 
 namespace Mattermost {
+namespace {
+Q_LOGGING_CATEGORY(lcActivityNavigation, "mattermost.timeline.activity", QtWarningMsg)
+}
 
 // Opening a followed thread is navigation only. Read acknowledgement comes
 // from viewport visibility, including the lower-edge rule for tall messages.
@@ -17,10 +21,13 @@ void openFollowingThread(Account& owner, const FollowingModel::Entry& entry)
 {
     if (entry.threadId.isEmpty() || entry.channelId.isEmpty())
         return;
+    qCDebug(lcActivityNavigation) << "ACTIVITY_OPEN" << "thread=" << !entry.synthetic
+        << "synthetic=" << entry.synthetic << "unreadReplies=" << entry.unreadReplies
+        << "unreadMentions=" << entry.unreadMentions;
     if (entry.synthetic) {
         const QString postId = entry.threadId;
         owner.following().ensureThreadsFresh();
-        owner.navigation().openPost(postId);
+        owner.navigation().openConversationPost(postId);
         return;
     }
 
@@ -73,12 +80,14 @@ void openFollowingConversation(Account& owner, Backend* session,
     if (session && owner.backend() != session)
         session = nullptr;
 
+    qCDebug(lcActivityNavigation) << "ACTIVITY_OPEN" << "thread=" << false
+        << "synthetic=" << false << "fromFollowing=" << fromFollowing;
     const bool rootsOnly = owner.conversations().usesRootUnreadCounts(*channel);
     if (fromFollowing || !session) {
         const auto target = followingConversationResumePostId(
             *channel, entry, rootsOnly, !session);
         if (!target.isEmpty()) {
-            owner.navigation().openPost(target);
+            owner.navigation().openConversationPost(target);
             return;
         }
     }
@@ -89,7 +98,7 @@ void openFollowingConversation(Account& owner, Backend* session,
         const auto target = cachedUnreadRoot(owner, *channel,
             fromFollowing ? &entry : nullptr);
         if (!target.isEmpty()) {
-            owner.navigation().openPost(target);
+            owner.navigation().openConversationPost(target);
             return;
         }
     }
@@ -131,7 +140,7 @@ void openFollowingConversation(Account& owner, Backend* session,
             if (entry) {
                 const auto target = followingConversationResumePostId(*channel, *entry, currentRootsOnly);
                 if (!target.isEmpty()) {
-                    owner.navigation().openPost(target);
+                    owner.navigation().openConversationPost(target);
                     return;
                 }
             }
@@ -145,13 +154,13 @@ void openFollowingConversation(Account& owner, Backend* session,
                                                    cached ? cached->root_id : QString());
             if (!postId.isEmpty() && compatible
                 && (!entry || !isStaleConversationResumeTarget(*entry, *channel, postId))) {
-                owner.navigation().openPost(postId);
+                owner.navigation().openConversationPost(postId);
                 return;
             }
 
             const QString target = currentRootsOnly ? cachedUnreadRoot(owner, *channel, entry) : QString();
             if (!target.isEmpty())
-                owner.navigation().openPost(target);
+                owner.navigation().openConversationPost(target);
             else
                 owner.navigation().openChannel(channelId);
         }, rootsOnly);

@@ -3687,6 +3687,19 @@ private slots:
         QTRY_COMPARE(requests.size(), 1);
         QCOMPARE(requests.takeFirst().at(2).toString(), id);
 
+        // The same root as a conversation cursor must keep the channel read domain.
+        FollowingModel::Entry cursor;
+        cursor.channelId = channel->id;
+        cursor.resumeState = FollowingModel::ResumeState::FirstUnread;
+        cursor.firstUnreadPostId = id;
+        openFollowingConversation(account, &backend, cursor, true, {}, [] { return true; });
+        QTRY_COMPARE(requests.size(), 1);
+        const auto resume = requests.takeFirst();
+        QCOMPARE(resume.at(0).toString(), channel->id);
+        QCOMPARE(resume.at(1).toString(), id);
+        QVERIFY(resume.at(2).toString().isEmpty());
+        QVERIFY(resume.at(3).toStringList().contains(channelPostId(7)));
+
         title->linkActivated(id);
         QTRY_COMPARE(requests.size(), 1);
         QCOMPARE(requests.first().at(0).toString(), channel->id);

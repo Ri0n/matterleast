@@ -163,6 +163,12 @@ If the destination is not the same currently-active Following conversation:
 4. A server target at or behind local `readThrough` is stale and must not move
    the user backwards.
 
+A conversation cursor or synthetic root mention targets the post in the
+parent channel even when the root has replies. Opening the thread instead
+would observe a separate unread cursor. Keep this intent through cold post
+resolution. Explicit thread rows, replies and ordinary permalinks retain
+their own navigation behavior.
+
 This remains true even if the channel is already visible for some other reason:
 the first activation of the Following row is a semantic navigation request and
 must honor its resume target.

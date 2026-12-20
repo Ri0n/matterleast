@@ -768,6 +768,13 @@ void FollowingModel::observeVisiblePost(ConversationsManager& conversations,
                 || entry->resumeState == ResumeState::FirstUnread);
         const QString teamId = entry ? entry->teamId : QString();
 
+        qCDebug(lcReadDecision).nospace()
+            << "READ_THREAD_DECISION threadAtEnd=" << threadAtEnd
+            << " hasEntry=" << bool(entry)
+            << " unreadReplies=" << (entry ? entry->unreadReplies : 0)
+            << " unreadMentions=" << (entry ? entry->unreadMentions : 0)
+            << " hasTeam=" << !teamId.isEmpty()
+            << " shouldAcknowledge=" << shouldAcknowledge;
         observeReadThrough(channel.id, rootId, post, threadAtEnd);
         if (shouldAcknowledge && !teamId.isEmpty()) {
             const auto* current = findEntry(channel.id, rootId);

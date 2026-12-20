@@ -44,6 +44,7 @@ public:
     // Zero preserves the default desktop context policy.
     void setContextFetchPerSide(int count) { contextFetchPerSide = count; }
     void openPost(const QString& postId);
+    void openConversationPost(QString postId);
     void openPostInTab(const QString& postId);
     void openThreadRootInChannel(QString channelId, QString rootId, bool inTab);
     void openThread(const QString& channelId, const QString& rootId);
@@ -81,14 +82,14 @@ signals:
 
 private:
     void openUrlImpl(const QUrl& url, bool inTab);
-    void openPostImpl(const QString& postId, bool inTab);
+    enum class PostTarget { Automatic, ParentChannel };
+    void openPostImpl(const QString& postId, bool inTab, PostTarget destination = PostTarget::Automatic);
     bool activateExistingDestination(const QString& channelId,
                                      const QString& rootId = QString(),
                                      bool restoreBookmark = true);
     BackendChannel* findChannel(const QString& teamName,
                                 const QString& channelName) const;
     BackendChannel* findPostChannel(const QString& postId) const;
-    enum class PostTarget { Automatic, ParentChannel };
     void openPostInChannel(BackendChannel& channel, const QString& postId,
                            quint64 navigationGeneration, bool inTab,
                            PostTarget destination = PostTarget::Automatic);
