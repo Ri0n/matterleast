@@ -2892,7 +2892,10 @@ ApplicationWindow {
                         onClicked: entry.showContext()
                     }
                     function synchronizeBranch() {
-                        if (!section || !hasChildren || pooled || row < 0)
+                        // A queued delegate can outlive the search field or
+                        // its tree when the view is torn down.
+                        if (!tree || !channelSearchField || !section || !hasChildren
+                                || pooled || row < 0 || row >= tree.rows)
                             return
                         const shouldExpand = channelSearchField.text.trim().length > 0
                                              || !categoryCollapsed
