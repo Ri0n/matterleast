@@ -1,0 +1,12 @@
+# Dependency SDK only: the MatterLeast checkout is mounted at build time.
+ARG BASE_IMAGE=ci-toolkit-windows-cross-qt6:local
+FROM ${BASE_IMAGE}
+RUN apt-get update && apt-get install -y --no-install-recommends openssl \
+    && rm -rf /var/lib/apt/lists/*
+COPY pins.json /opt/matterleast-sdk/pins.json
+COPY prepare-dependencies.sh /opt/matterleast-sdk/
+RUN bash /opt/matterleast-sdk/prepare-dependencies.sh
+COPY build.sh dependency-pins.py /opt/matterleast-sdk/
+ENV WINDOWS_SOURCE_DIR=/src WINDOWS_BUILD_DIR=/build HOME=/tmp CCACHE_DIR=/build/ccache
+WORKDIR /build
+ENTRYPOINT ["bash", "/opt/matterleast-sdk/build.sh"]
