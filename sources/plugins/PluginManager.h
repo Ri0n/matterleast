@@ -63,16 +63,14 @@ public:
     bool installBundledCallsProvider(std::unique_ptr<QObject> provider);
 
     // Semantic action descriptors and invocation; no GUI objects are created.
-    struct ConversationMenuAction {
+    struct HeaderMenuAction {
         QString pluginId;
         QString actionId;
         QVariantHash descriptor;
     };
-    QList<ConversationMenuAction> conversationMenuActions(
-        const QString& conversationId, const QString& threadRootId);
-    void triggerConversationMenuAction(const QString& pluginId, const QString& actionId,
-                                       const QString& conversationId, const QString& threadRootId,
-                                       bool checked);
+    QList<HeaderMenuAction> headerMenuActions(const QVariantHash& context) const;
+    void triggerHeaderMenuAction(const QString& pluginId, const QString& actionId,
+                                 const QVariantHash& context, bool checked);
     QList<QObject*> enabledPluginObjects() const;
 
     QList<PluginInfo> pluginInfos() const;

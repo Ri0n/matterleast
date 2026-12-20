@@ -67,6 +67,7 @@
 #include "post-collection/PostCollectionView.h"
 #include "ui/ConversationActionsMenu.h"
 #include "plugins/PluginManager.h"
+#include "plugins/PluginManagerDesktop.h"
 #include "ui/IconUtils.h"
 #include "ui/ThemeIconWidgets.h"
 #include "ui_ChatArea.h"
@@ -501,6 +502,13 @@ void ChatArea::rebuildHeaderActions()
     }
 #endif
 
+    DesktopPlugins::installHeaderMenu(*chatActionsMenu, {
+        {QStringLiteral("location"), isThread ? QStringLiteral("thread") : QStringLiteral("chat")},
+        {QStringLiteral("accountId"), account_.id()},
+        {QStringLiteral("conversationId"), channel.id},
+        {QStringLiteral("teamId"), teamContextId()},
+        {QStringLiteral("threadRootId"), root_id}
+    });
     chatActionsButton->setMenu(chatActionsMenu);
     chatActionsButton->setEnabled(session());
     refreshHeaderActionIcons();

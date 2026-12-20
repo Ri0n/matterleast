@@ -72,10 +72,11 @@ Each capability has its own IID and version, for example:
 - `io.github.Ri0n.MatterLeast.ConversationAccessor/1.0`
 - `io.github.Ri0n.MatterLeast.ConversationAccessingHost/1.0`
 - `io.github.Ri0n.MatterLeast.ConversationMenu/1.0`
+- `io.github.Ri0n.MatterLeast.HeaderMenu/1.0`
 
 Do not mutate an incompatible published interface in place. Introduce a new IID/version and let the core support old and new versions in parallel while compatibility is required.
 
-The CMake package currently reports plugin API version `1.0.0`. This is deliberately not the same version namespace as the MatterLeast application release.
+The CMake package currently reports plugin API version `1.1.0`. This is deliberately not the same version namespace as the MatterLeast application release.
 
 The ABI guarantee is intentionally scoped to these interfaces and the compatible Qt/toolchain ABI used to build the plugin. It is not an ABI guarantee for MatterLeast internals.
 
@@ -138,11 +139,26 @@ The first dogfood capability is the conversation/thread header menu.
 - opening a conversation/thread;
 - opening it in a new tab.
 
-`ConversationMenuInterface` lets a plugin contribute menu actions. It returns `QVariantHash` descriptors instead of application `QAction` objects or a custom ABI struct. This keeps ownership inside MatterLeast and lets optional action properties evolve by adding keys without changing the C++ interface layout.
+`HeaderMenuInterface/1.0` (SDK 1.1) is the desktop header-menu extension
+for the sidebar hamburger, chat and thread menus. The plugin supplies
+`QVariantHash` action descriptors, not QActions, and receives the same
+semantic context at query and invocation. The sidebar is application-wide
+and needs no connection. Chat/thread contexts contain the owning account,
+conversation, team and thread root IDs, even in another account's docked,
+tabbed or detached chat. The old `ConversationMenuInterface/1.0` and its IID
+remain in the SDK; it is not mounted by the current header menus because
+its context was limited to the selected account. New plugins should use
+the account-aware extension. The existing Calls header button retains its
+separate availability/connection policy.
 
-Supported action descriptor keys are documented in `plugins/api/ConversationMenuInterface.h`.
-
-MatterLeast creates proxy `QAction`s and resolves the plugin object again when an action is triggered. UI objects therefore never cross the plugin boundary and stale actions cannot retain a raw plugin interface pointer after unload.
+Supported context and descriptor keys are documented in
+`plugins/api/HeaderMenuInterface.h`. The desktop adapter queries enabled
+plugins before each menu popup, removes only the previous proxy actions
+and inserts the current action group. Invocation resolves the enabled
+plugin by ID and rechecks that the action is still available and enabled.
+Neither menu ownership nor plugin method pointers cross the boundary.
+The semantic API is QtCore-only; native graphical plugins and their
+header presentation remain desktop-only.
 
 ## Declarative plugin settings
 
@@ -190,13 +206,13 @@ capability with a click-through, low-density holiday animation.
 - `PluginManager` owns loaded `PluginHost` instances.
 - `PluginHost` owns the `QPluginLoader` lifecycle for one plugin.
 - host adapters translate plugin API calls into current core services.
-- `ChatArea` owns only the generated proxy actions placed in its menu.
+- The desktop menus own only generated proxy actions; the plugin owns behavior.
 
 Do not move core implementation logic into `plugins/api/`. That directory is the stable SDK boundary, not a shared internal helper library.
 
 ## Internal runtime / desktop adapter boundary
 
-`PluginManager.cpp` owns native plugin discovery, trust, settings, Calls, semantic menu descriptors and invocation by plugin/action ID. The Widgets-only `PluginManagerDesktop.cpp` creates proxy QActions and attaches enabled overlays to the single desktop window, observing plugin activation for re-enable. The runtime does not include QAction, QWidget or the overlay interface. The desktop method declarations remain a transitional internal API; the final target split must exclude the desktop translation unit from headless builds. Public plugin headers and IIDs are unchanged. Action callbacks still resolve the current enabled plugin instead of retaining a native plugin pointer.
+`PluginManager.cpp` owns native plugin discovery, trust, settings, Calls, semantic menu descriptors and invocation by plugin/action ID. The Widgets-only `PluginManagerDesktop.cpp` creates proxy QActions and attaches enabled overlays to the single desktop window, observing plugin activation for re-enable. The runtime does not include QAction, QWidget or the overlay interface. The desktop translation unit is excluded from headless builds. The older public plugin headers and IIDs remain unchanged. Action callbacks still resolve the current enabled plugin instead of retaining a native plugin pointer.
 
 When a local Calls provider is available, the plugin manager asks each
 authenticated Backend to probe `plugins/com.mattermost.calls/config`.

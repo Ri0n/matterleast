@@ -88,6 +88,7 @@
 #include "notifications/NotificationManager.h"
 #include "options/MLOptions.h"
 #include "post-collection/PostCollectionView.h"
+#include "plugins/PluginManagerDesktop.h"
 #include "ui/IconUtils.h"
 #include "ui/ThemeIconWidgets.h"
 #include "ui/EmojiPresentation.h"
@@ -1491,7 +1492,10 @@ void MainWindow::createMenu()
     IconUtils::setMenuActionIcon(*aboutQtAction,
                                  QStringLiteral(":/icons/menu-info"));
 
-    mainMenu->addSeparator();
+    auto* quitSeparator = mainMenu->addSeparator();
+    DesktopPlugins::installHeaderMenu(*mainMenu, {
+        {QStringLiteral("location"), QStringLiteral("sidebar")}
+    }, quitSeparator);
     QAction* quitAction = mainMenu->addAction(tr("Quit"), qApp, &QApplication::quit);
     quitAction->setObjectName(QStringLiteral("sidebarQuitAction"));
     IconUtils::setMenuActionIcon(*quitAction,

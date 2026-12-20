@@ -3,6 +3,7 @@
 #include "plugins/api/ConversationAccessor.h"
 #include "plugins/api/ConversationAccessingHost.h"
 #include "plugins/api/ConversationMenuInterface.h"
+#include "plugins/api/HeaderMenuInterface.h"
 #include "plugins/api/PluginInterface.h"
 #include "plugins/api/PluginSettingsInterface.h"
 #include "plugins/api/WindowVisibilityAccessor.h"
@@ -12,6 +13,7 @@ class TestConversationPlugin final
     , public MatterLeast::PluginApi::PluginInterface
     , public MatterLeast::PluginApi::ConversationAccessor
     , public MatterLeast::PluginApi::ConversationMenuInterface
+    , public MatterLeast::PluginApi::HeaderMenuInterface
     , public MatterLeast::PluginApi::PluginSettingsInterface
     , public MatterLeast::PluginApi::WindowVisibilityAccessor
 {
@@ -20,6 +22,7 @@ class TestConversationPlugin final
     Q_INTERFACES(MatterLeast::PluginApi::PluginInterface)
     Q_INTERFACES(MatterLeast::PluginApi::ConversationAccessor)
     Q_INTERFACES(MatterLeast::PluginApi::ConversationMenuInterface)
+    Q_INTERFACES(MatterLeast::PluginApi::HeaderMenuInterface)
     Q_INTERFACES(MatterLeast::PluginApi::PluginSettingsInterface)
     Q_INTERFACES(MatterLeast::PluginApi::WindowVisibilityAccessor)
 
@@ -51,6 +54,9 @@ public:
         setProperty("probeAtEnable", _probe);
         setProperty("visibilityHostAtEnable", visibilityHost_ != nullptr);
         enabled_ = host_ != nullptr;
+        setProperty("headerVisible", true);
+        setProperty("headerChecked", false);
+        setProperty("headerInvocations", 0);
         return enabled_;
     }
 
@@ -98,6 +104,26 @@ public:
         if (enabled_ && host_ && actionId == QStringLiteral("probe.open")) {
             host_->open(conversationId, threadRootId);
         }
+    }
+
+    QList<QVariantHash> headerMenuActions(const QVariantHash& context) const override
+    {
+        if (!enabled_ || !property("headerVisible").toBool())
+            return {};
+        return {{
+            {QStringLiteral("id"), QStringLiteral("probe.header")},
+            {QStringLiteral("text"), context.value(QStringLiteral("location")).toString()},
+            {QStringLiteral("checkable"), true},
+            {QStringLiteral("checked"), property("headerChecked")}
+        }};
+    }
+
+    void headerMenuActionTriggered(const QString&, const QVariantHash& context,
+                                   bool checked) override
+    {
+        setProperty("lastHeaderContext", context);
+        setProperty("headerChecked", checked);
+        setProperty("headerInvocations", property("headerInvocations").toInt() + 1);
     }
 
 private:

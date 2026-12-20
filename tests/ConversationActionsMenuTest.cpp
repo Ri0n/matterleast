@@ -12,6 +12,14 @@
 #include <QTcpSocket>
 #include <QMenu>
 #include <QComboBox>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QStandardPaths>
+#include <QSystemTrayIcon>
+#include "application/ApplicationRuntime.h"
+#include "chat-area/ChatArea.h"
+#include "options/MLOptions.h"
 #include <QPushButton>
 #include "SettingsWindow.h"
 #include "ui/NotificationExceptions.h"
@@ -603,6 +611,123 @@ private slots:
         QCOMPARE(sideFavorite->property("matterleastMenuIconPath").toString(),
                  headFavorite->property("matterleastMenuIconPath").toString());
     }
+
+#ifdef MATTERLEAST_TEST_HEADER_MENU
+    void headerPluginActionsFollowMenuScopeAndLifecycle()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        const QString source = qEnvironmentVariable("MATTERLEAST_TEST_HEADER_MENU_PLUGIN_PATH");
+        QVERIFY(!source.isEmpty());
+        const QString path = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+            .filePath(QStringLiteral("plugins"));
+        QVERIFY(QDir().mkpath(path));
+        const QString destination = QDir(path).filePath(QFileInfo(source).fileName());
+        if (QFile::exists(destination))
+            QVERIFY(QFile::remove(destination));
+        QVERIFY(QFile::copy(source, destination));
+        const QString pluginId = QStringLiteral("io.github.Ri0n.MatterLeast.tests.conversation");
+        const auto enabledOption = QStringLiteral("plugins/") + pluginId + QStringLiteral("/enabled");
+        MLOptions::instance()->setValue<bool>(enabledOption, true);
+        {
+            ApplicationRuntime runtime;
+            runtime.plugins().initializePlugins();
+            QObject* plugin = nullptr;
+            for (auto* object : runtime.plugins().enabledPluginObjects()) {
+                if (object->metaObject()->className() == QByteArrayLiteral("TestConversationPlugin")) {
+                    plugin = object;
+                    break;
+                }
+            }
+            QVERIFY(plugin);
+
+            const auto contributed = [&pluginId](QMenu* menu) {
+                QList<QAction*> actions;
+                for (auto* action : menu->actions()) {
+                    if (action->property("matterleastPluginId").toString() == pluginId)
+                        actions.append(action);
+                }
+                return actions;
+            };
+
+            QSystemTrayIcon tray;
+            MainWindow window(nullptr, tray);
+            auto* sidebar = window.findChild<QMenu*>(QStringLiteral("sidebarMainMenu"));
+            QVERIFY(sidebar);
+            auto* quit = actionNamed(*sidebar, QStringLiteral("sidebarQuitAction"));
+            QVERIFY(quit);
+            emit sidebar->aboutToShow();
+            QCOMPARE(contributed(sidebar).size(), 1);
+            auto* action = contributed(sidebar).first();
+            QCOMPARE(action->text(), QStringLiteral("sidebar"));
+            QVERIFY(action->isCheckable());
+            QVERIFY(!action->isChecked());
+            QVERIFY(sidebar->actions().indexOf(action) < sidebar->actions().indexOf(quit));
+            action->trigger();
+            QCOMPARE(plugin->property("headerInvocations").toInt(), 1);
+            QCOMPARE(plugin->property("lastHeaderContext").toHash().value(QStringLiteral("location")).toString(),
+                     QStringLiteral("sidebar"));
+
+            QPointer<QAction> oldAction(action);
+            emit sidebar->aboutToShow();
+            QVERIFY(oldAction.isNull());
+            QCOMPARE(contributed(sidebar).size(), 1);
+            QVERIFY(contributed(sidebar).first()->isChecked());
+            QCOMPARE(actionNamed(*sidebar, QStringLiteral("sidebarQuitAction")), quit);
+
+            auto& account = AccountTestSession::createAccount(runtime.accounts(), QStringLiteral("account-A"));
+            auto session = AccountTestSession::create(account);
+            AccountTestSession::seedLoginUser(*session, {
+                {QStringLiteral("id"), QStringLiteral("user-A")},
+                {QStringLiteral("username"), QStringLiteral("user-a")}
+            });
+            auto* channel = addTeamChannel(*session, QStringLiteral("channel-A"));
+            QVERIFY(channel);
+            ChatArea chat(&account, *channel, QStringLiteral("team"), false);
+            ChatArea thread(&account, *channel, QStringLiteral("root-A"), &chat);
+
+            for (auto* area : {&chat, &thread}) {
+                auto* menu = area->headerActionsMenu();
+                QVERIFY(menu);
+                emit menu->aboutToShow();
+                QCOMPARE(contributed(menu).size(), 1);
+                const auto target = area == &thread ? QStringLiteral("thread") : QStringLiteral("chat");
+                QCOMPARE(contributed(menu).first()->text(), target);
+                contributed(menu).first()->trigger();
+                const auto context = plugin->property("lastHeaderContext").toHash();
+                QCOMPARE(context.value(QStringLiteral("location")).toString(), target);
+                QCOMPARE(context.value(QStringLiteral("accountId")).toString(), account.id());
+                QCOMPARE(context.value(QStringLiteral("conversationId")).toString(), channel->id);
+                QCOMPARE(context.value(QStringLiteral("teamId")).toString(), QStringLiteral("team"));
+                QCOMPARE(context.value(QStringLiteral("threadRootId")).toString(),
+                         area == &thread ? QStringLiteral("root-A") : QString());
+            }
+
+            // Stale proxies cannot invoke an action that is no longer offered.
+            plugin->setProperty("headerVisible", false);
+            const int previous = plugin->property("headerInvocations").toInt();
+            contributed(sidebar).first()->trigger();
+            QCOMPARE(plugin->property("headerInvocations").toInt(), previous);
+            emit sidebar->aboutToShow();
+            QVERIFY(contributed(sidebar).isEmpty());
+            plugin->setProperty("headerVisible", true);
+            emit sidebar->aboutToShow();
+            QCOMPARE(contributed(sidebar).size(), 1);
+
+            QVERIFY(runtime.plugins().setPluginEnabled(pluginId, false));
+            // The old QAction is host-owned and safe even after unload.
+            contributed(sidebar).first()->trigger();
+            emit sidebar->aboutToShow();
+            QVERIFY(contributed(sidebar).isEmpty());
+            QVERIFY(runtime.plugins().setPluginEnabled(pluginId, true));
+            emit sidebar->aboutToShow();
+            QCOMPARE(contributed(sidebar).size(), 1);
+            QVERIFY(!contributed(sidebar).first()->isChecked());
+        }
+        QVERIFY(QFile::remove(destination));
+        QStandardPaths::setTestModeEnabled(false);
+    }
+#endif
+
 };
 
 QTEST_MAIN(ConversationActionsMenuTest)

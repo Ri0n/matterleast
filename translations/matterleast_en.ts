@@ -10826,6 +10826,14 @@ Failed to change plugin state.</source>
 <context>
     <name>SeasonalSnowPlugin</name>
     <message>
+        <source>Turn off snow</source>
+        <translation>Turn off snow</translation>
+    </message>
+    <message>
+        <source>Turn on snow</source>
+        <translation>Turn on snow</translation>
+    </message>
+    <message>
         <location filename="../plugins/seasonal-snow/SeasonalSnowPlugin.cpp" line="502"/>
         <source>Snowflake size</source>
         <translation type="unfinished"></translation>

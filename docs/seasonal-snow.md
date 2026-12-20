@@ -18,6 +18,15 @@ To preview the effect in development builds outside the holiday period,
 start the application with `MATTERLEAST_SNOW_PREVIEW=1`. This is a
 temporary process-local test override, not a persistent setting.
 
+While the season or preview is active, the sidebar hamburger menu offers
+**Turn off snow** or **Turn on snow** through the HeaderMenu extension.
+This is one process-local effect toggle shared by all attached windows
+(including newly attached windows), not a plugin enable/disable operation.
+Turning off the effect stops the animation timers and removes the Wayland
+snow surfaces. The normal calendar checks continue so the menu disappears
+outside the season. A fresh launch or plugin re-enable restores automatic
+snow; users can disable the plugin persistently in Settings → Plugins.
+
 ## Presentation
 
 The overlay covers the main window client area, including sidebars and current

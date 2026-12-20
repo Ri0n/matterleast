@@ -24,6 +24,7 @@
 #include "SnowSeason.h"
 #include "SnowSettings.h"
 #include "SnowSprites.h"
+#include "plugins/api/HeaderMenuInterface.h"
 #include "plugins/api/MainWindowOverlayInterface.h"
 #include "plugins/api/PluginInterface.h"
 #include "plugins/api/PluginSettingsInterface.h"
@@ -38,6 +39,12 @@ constexpr double Pi = 3.14159265358979323846;
 using namespace MatterLeast::SeasonalSnow;
 using MatterLeast::PluginApi::WindowVisibility;
 using MatterLeast::PluginApi::WindowVisibilityAccessingHost;
+
+bool seasonAvailable()
+{
+    return activeOn(QDate::currentDate())
+        || qEnvironmentVariable("MATTERLEAST_SNOW_PREVIEW") == QLatin1String("1");
+}
 
 double randomBetween(double lower, double upper)
 {
@@ -113,7 +120,7 @@ class SnowOverlay final : public QWidget
 
 public:
     explicit SnowOverlay(QWidget* host, int sizePercent, int intensityPercent,
-                         int framesPerSecond,
+                         int framesPerSecond, bool snowEnabled,
                          WindowVisibilityAccessingHost* visibilityHost)
         : QWidget(host)
         , _host(host)
@@ -121,6 +128,7 @@ public:
         , _frameTimer(this)
         , _sizePercent(sizePercent)
         , _intensityPercent(intensityPercent)
+        , _snowEnabled(snowEnabled)
     {
         setObjectName(QStringLiteral("seasonalSnowOverlay"));
         setAttribute(Qt::WA_TransparentForMouseEvents, true);
@@ -161,6 +169,12 @@ public:
             _host->removeEventFilter(this);
         }
         delete _surface.data();
+    }
+
+    void setSnowEnabled(bool enabled)
+    {
+        _snowEnabled = enabled;
+        refreshSeason();
     }
 
     void applySettings(int sizePercent, int intensityPercent, int framesPerSecond)
@@ -400,8 +414,7 @@ private:
     {
         // Preview is intentionally opt-in for QA outside the holiday period.
         // It does not affect ordinary users or any persisted preferences.
-        _inSeason = MatterLeast::SeasonalSnow::activeOn(QDate::currentDate())
-            || qEnvironmentVariable("MATTERLEAST_SNOW_PREVIEW") == QLatin1String("1");
+        _inSeason = seasonAvailable();
         if (!_inSeason)
             _sprites.clear();
         _calendarTimer.start(MatterLeast::SeasonalSnow::untilNextLocalMidnight(
@@ -411,7 +424,7 @@ private:
 
     void refreshVisibility()
     {
-        const bool visible = _inSeason && _host && _host->isVisible()
+        const bool visible = _inSeason && _snowEnabled && _host && _host->isVisible()
             && !_host->isMinimized();
         if (!visible) {
             stopAnimation();
@@ -465,6 +478,7 @@ private:
     SnowSprites _sprites;
     int _sizePercent = MatterLeast::SeasonalSnow::DefaultSizePercent;
     int _intensityPercent = MatterLeast::SeasonalSnow::DefaultIntensityPercent;
+    bool _snowEnabled = true;
     bool _inSeason = false;
     WindowVisibility _visibility = WindowVisibility::Unknown;
     QElapsedTimer _perfClock;
@@ -478,6 +492,7 @@ class SeasonalSnowPlugin final
     : public QObject
     , public MatterLeast::PluginApi::PluginInterface
     , public MatterLeast::PluginApi::MainWindowOverlayInterface
+    , public MatterLeast::PluginApi::HeaderMenuInterface
     , public MatterLeast::PluginApi::PluginSettingsInterface
     , public MatterLeast::PluginApi::WindowVisibilityAccessor
 {
@@ -485,6 +500,7 @@ class SeasonalSnowPlugin final
     Q_PLUGIN_METADATA(IID MATTERLEAST_PLUGIN_IID FILE "SeasonalSnowPlugin.json")
     Q_INTERFACES(MatterLeast::PluginApi::PluginInterface)
     Q_INTERFACES(MatterLeast::PluginApi::MainWindowOverlayInterface)
+    Q_INTERFACES(MatterLeast::PluginApi::HeaderMenuInterface)
     Q_INTERFACES(MatterLeast::PluginApi::PluginSettingsInterface)
     Q_INTERFACES(MatterLeast::PluginApi::WindowVisibilityAccessor)
 
@@ -492,6 +508,30 @@ public:
     void setWindowVisibilityAccessingHost(WindowVisibilityAccessingHost* host) override
     {
         _visibilityHost = host;
+    }
+
+    QList<QVariantHash> headerMenuActions(const QVariantHash& context) const override
+    {
+        if (!_enabled || !seasonAvailable()
+            || context.value(QStringLiteral("location")).toString() != QLatin1String("sidebar"))
+            return {};
+        return {{
+            {QStringLiteral("id"), QStringLiteral("snow.toggle")},
+            {QStringLiteral("text"), _snowEnabled ? tr("Turn off snow") : tr("Turn on snow")}
+        }};
+    }
+
+    void headerMenuActionTriggered(const QString& actionId,
+                                   const QVariantHash& context, bool) override
+    {
+        if (actionId != QLatin1String("snow.toggle")
+            || headerMenuActions(context).isEmpty())
+            return;
+        _snowEnabled = !_snowEnabled;
+        for (const auto& overlay : _overlays) {
+            if (overlay)
+                overlay->setSnowEnabled(_snowEnabled);
+        }
     }
 
     QList<QVariantHash> settingDescriptors() const override
@@ -561,6 +601,7 @@ public:
     bool enable() override
     {
         _enabled = true;
+        _snowEnabled = true;
         return true;
     }
 
@@ -581,7 +622,8 @@ public:
         }
         if (_overlays.value(window)) return;
         _overlays.insert(window,
-            new SnowOverlay(window, _sizePercent, _intensityPercent, _framesPerSecond, _visibilityHost));
+            new SnowOverlay(window, _sizePercent, _intensityPercent, _framesPerSecond,
+                            _snowEnabled, _visibilityHost));
         connect(window, &QObject::destroyed, this, [this, window] {
             _overlays.remove(window);
         });
@@ -594,6 +636,7 @@ private:
     int _intensityPercent = MatterLeast::SeasonalSnow::DefaultIntensityPercent;
     int _framesPerSecond = DefaultFramesPerSecond;
     bool _enabled = false;
+    bool _snowEnabled = true;
 };
 
 #include "SeasonalSnowPlugin.moc"

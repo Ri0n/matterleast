@@ -4,6 +4,7 @@
 
 #include <utility>
 #include <QAction>
+#include <QMenu>
 #include <QWidget>
 
 #include "plugins/api/MainWindowOverlayInterface.h"
@@ -46,40 +47,62 @@ void attachMainWindow(PluginManager& manager, QWidget& window)
         attachOverlay(object);
 }
 
-QList<QAction*> createConversationMenuActions(
-    PluginManager& pluginManager, QObject* parent,
-    const QString& conversationId, const QString& threadRootId)
+void installHeaderMenu(QMenu& menu, const QVariantHash& context, QAction* before)
 {
-    QList<QAction*> result;
-    for (const auto& entry : pluginManager.conversationMenuActions(conversationId, threadRootId)) {
-        const auto& descriptor = entry.descriptor;
-        if (descriptor.value(QStringLiteral("separatorBefore"), false).toBool()
-            && !result.isEmpty() && !result.back()->isSeparator()) {
-            auto* separator = new QAction(parent);
-            separator->setSeparator(true);
-            separator->setProperty(PluginActionProperty, true);
-            separator->setProperty(PluginIdProperty, entry.pluginId);
-            result.push_back(separator);
+    const QPointer<QAction> anchor(before);
+    QObject::connect(&menu, &QMenu::aboutToShow, &menu, [&menu, context, anchor] {
+        // Do not rebuild ordinary menu items or keep plugin-owned callbacks.
+        for (auto* action : menu.actions()) {
+            if (action->property(PluginActionProperty).toBool()) {
+                menu.removeAction(action);
+                delete action;
+            }
         }
-        auto* action = new QAction(descriptor.value(QStringLiteral("text")).toString().trimmed(), parent);
-        action->setProperty(PluginActionProperty, true);
-        action->setProperty(PluginIdProperty, entry.pluginId);
-        action->setEnabled(descriptor.value(QStringLiteral("enabled"), true).toBool());
-        action->setCheckable(descriptor.value(QStringLiteral("checkable"), false).toBool());
-        if (action->isCheckable())
-            action->setChecked(descriptor.value(QStringLiteral("checked"), false).toBool());
+        auto* manager = PluginManager::instance();
+        if (!manager)
+            return;
 
-        const QPointer<PluginManager> manager(&pluginManager);
-        QObject::connect(action, &QAction::triggered, action,
-                [manager, pluginId = entry.pluginId, actionId = entry.actionId,
-                 conversationId, threadRootId](bool checked) {
-            if (manager)
-                manager->triggerConversationMenuAction(
-                    pluginId, actionId, conversationId, threadRootId, checked);
-        });
-        result.push_back(action);
-    }
-    return result;
+        const auto entries = manager->headerMenuActions(context);
+        if (entries.isEmpty())
+            return;
+
+        const auto insert = [&menu, &anchor](QAction* action) {
+            action->setProperty(PluginActionProperty, true);
+            menu.insertAction(anchor.data(), action);
+        };
+        const auto separator = [&menu, &insert] {
+            auto* action = new QAction(&menu);
+            action->setSeparator(true);
+            insert(action);
+        };
+        const auto existing = menu.actions();
+        const int position = anchor ? existing.indexOf(anchor.data()) : existing.size();
+        if (position > 0 && !existing.at(position - 1)->isSeparator())
+            separator();
+
+        bool first = true;
+        for (const auto& entry : entries) {
+            const auto& descriptor = entry.descriptor;
+            if (!first && descriptor.value(QStringLiteral("separatorBefore"), false).toBool())
+                separator();
+            first = false;
+
+            auto* action = new QAction(
+                descriptor.value(QStringLiteral("text")).toString().trimmed(), &menu);
+            action->setProperty(PluginIdProperty, entry.pluginId);
+            action->setEnabled(descriptor.value(QStringLiteral("enabled"), true).toBool());
+            action->setCheckable(descriptor.value(QStringLiteral("checkable"), false).toBool());
+            if (action->isCheckable())
+                action->setChecked(descriptor.value(QStringLiteral("checked"), false).toBool());
+            const QPointer<PluginManager> guard(manager);
+            QObject::connect(action, &QAction::triggered, action,
+                [guard, pluginId = entry.pluginId, actionId = entry.actionId, context](bool checked) {
+                    if (guard)
+                        guard->triggerHeaderMenuAction(pluginId, actionId, context, checked);
+                });
+            insert(action);
+        }
+    });
 }
 
 } // namespace Mattermost::DesktopPlugins

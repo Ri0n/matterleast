@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(MatterLeastPluginApi 1.0 CONFIG REQUIRED)
+find_package(MatterLeastPluginApi 1.1 CONFIG REQUIRED)
 
 add_library(matterleast-plugin-sdk-smoke MODULE
     SmokePlugin.cpp

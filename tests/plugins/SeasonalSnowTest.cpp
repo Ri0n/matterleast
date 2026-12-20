@@ -14,6 +14,7 @@
 #include <QWindow>
 #include <QTimeZone>
 
+#include "plugins/api/HeaderMenuInterface.h"
 #include "plugins/api/MainWindowOverlayInterface.h"
 #include "plugins/api/PluginInterface.h"
 #include "plugins/api/PluginSettingsInterface.h"
@@ -214,9 +215,16 @@ private slots:
             MatterLeast::PluginApi::MainWindowOverlayInterface*>(object);
         auto* settings = qobject_cast<
             MatterLeast::PluginApi::PluginSettingsInterface*>(object);
+        auto* menu = qobject_cast<MatterLeast::PluginApi::HeaderMenuInterface*>(object);
         QVERIFY(plugin);
         QVERIFY(overlayExtension);
         QVERIFY(settings);
+        QVERIFY(menu);
+        const QVariantHash sidebar{{QStringLiteral("location"), QStringLiteral("sidebar")}};
+        const QVariantHash chat{{QStringLiteral("location"), QStringLiteral("chat")}};
+        const QVariantHash thread{{QStringLiteral("location"), QStringLiteral("thread")}};
+        const auto snowAction = QStringLiteral("snow.toggle");
+        QVERIFY(menu->headerMenuActions(sidebar).isEmpty()); // Not enabled.
         FakeVisibilityHost visibilityHost;
         auto* visibilityAccessor = qobject_cast<MatterLeast::PluginApi::WindowVisibilityAccessor*>(object);
         QVERIFY(visibilityAccessor);
@@ -235,6 +243,19 @@ private slots:
         QCOMPARE(descriptors.at(2).value(QStringLiteral("minimum")).toInt(), 15);
         QCOMPARE(descriptors.at(2).value(QStringLiteral("maximum")).toInt(), 30);
         QVERIFY(plugin->enable());
+        QVERIFY(menu->headerMenuActions(chat).isEmpty());
+        QVERIFY(menu->headerMenuActions(thread).isEmpty());
+        const auto initialActions = menu->headerMenuActions(sidebar);
+        QCOMPARE(initialActions.size(), 1);
+        QCOMPARE(initialActions.first().value(QStringLiteral("id")).toString(), snowAction);
+        QCOMPARE(initialActions.first().value(QStringLiteral("text")).toString(),
+                 QStringLiteral("Turn off snow"));
+
+        // Preview is the only way the menu is available outside the season.
+        qunsetenv("MATTERLEAST_SNOW_PREVIEW");
+        QCOMPARE(!menu->headerMenuActions(sidebar).isEmpty(),
+                 MatterLeast::SeasonalSnow::activeOn(QDate::currentDate()));
+        qputenv("MATTERLEAST_SNOW_PREVIEW", "1");
 
         QWidget mainWindow;
         mainWindow.resize(800, 600);
@@ -343,6 +364,33 @@ private slots:
         QCOMPARE(frames->interval(), 67);
         QCOMPARE(secondFrames->interval(), 67);
 
+        // The effect toggle is independent of plugin enablement and window
+        // visibility. Both existing windows stop and a new window stays paused.
+        menu->headerMenuActionTriggered(snowAction, chat, false);
+        QVERIFY(frames->isActive() && secondFrames->isActive());
+        menu->headerMenuActionTriggered(snowAction, sidebar, false);
+        QVERIFY(!frames->isActive() && !secondFrames->isActive());
+        QVERIFY(!overlay->isVisible() && !secondOverlay->isVisible());
+        QVERIFY(!snowSurface());
+        const auto pausedActions = menu->headerMenuActions(sidebar);
+        QCOMPARE(pausedActions.size(), 1);
+        QCOMPARE(pausedActions.first().value(QStringLiteral("text")).toString(),
+                 QStringLiteral("Turn on snow"));
+        QWidget thirdWindow;
+        thirdWindow.resize(500, 400);
+        thirdWindow.show();
+        overlayExtension->attachToMainWindow(&thirdWindow);
+        auto* thirdOverlay = thirdWindow.findChild<QWidget*>(QStringLiteral("seasonalSnowOverlay"));
+        QVERIFY(thirdOverlay);
+        auto* thirdFrames = frameTimer(thirdOverlay);
+        QVERIFY(thirdFrames && !thirdFrames->isActive());
+        mainWindow.hide();
+        mainWindow.show();
+        QCoreApplication::processEvents();
+        QVERIFY(!frames->isActive());
+        menu->headerMenuActionTriggered(snowAction, sidebar, false);
+        QTRY_VERIFY(frames->isActive() && secondFrames->isActive() && thirdFrames->isActive());
+
         QSignalSpy ticks(frames, &QTimer::timeout);
         QVERIFY(settings->setSettingValue(frameRateKey, 30));
         QVERIFY(!settings->setSettingValue(frameRateKey, 14));
@@ -382,6 +430,7 @@ private slots:
             QTRY_VERIFY(snowSurface() && snowSurface()->isExposed());
 
         QVERIFY(plugin->disable());
+        QVERIFY(menu->headerMenuActions(sidebar).isEmpty());
         QVERIFY(!snowSurface());
         QVERIFY(mainWindow.findChild<QWidget*>(
             QStringLiteral("seasonalSnowOverlay")) == nullptr);

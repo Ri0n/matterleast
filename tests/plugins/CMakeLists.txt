@@ -7,6 +7,10 @@ target_link_libraries(matterleast-test-conversation-plugin
         matterleast-plugin-api
         Qt${QT_VERSION_MAJOR}::Core
 )
+if(TARGET conversation-actions-menu-test AND MATTERLEAST_ENABLE_NATIVE_PLUGINS
+    AND NOT MATTERLEAST_PLUGIN_VERIFY_KEY_FILE)
+    add_dependencies(conversation-actions-menu-test matterleast-test-conversation-plugin)
+endif()
 
 add_library(matterleast-test-calls-plugin MODULE
     TestCallsPlugin.cpp

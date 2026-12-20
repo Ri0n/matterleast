@@ -921,6 +921,11 @@ if(TARGET matterleast-widgets)
     add_test(NAME conversation-actions-menu-test COMMAND conversation-actions-menu-test)
     set_tests_properties(conversation-actions-menu-test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    if(MATTERLEAST_ENABLE_NATIVE_PLUGINS AND NOT MATTERLEAST_PLUGIN_VERIFY_KEY_FILE)
+        target_compile_definitions(conversation-actions-menu-test PRIVATE MATTERLEAST_TEST_HEADER_MENU)
+        set_tests_properties(conversation-actions-menu-test PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;MATTERLEAST_TEST_HEADER_MENU_PLUGIN_PATH=$<TARGET_FILE:matterleast-test-conversation-plugin>")
+    endif()
 
     add_executable(channel-header-text-label-test ChannelHeaderTextLabelTest.cpp)
     target_link_libraries(channel-header-text-label-test

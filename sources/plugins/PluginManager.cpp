@@ -11,6 +11,7 @@
 #include <QLibrary>
 #include <QPointer>
 #include <QStandardPaths>
+#include <QSet>
 #include <QTemporaryDir>
 
 #include "PluginHost.h"
@@ -31,7 +32,7 @@
 #include "plugins/api/PluginInterface.h"
 #include "plugins/api/CallsProviderInterface.h"
 #include "plugins/api/ConversationAccessingHost.h"
-#include "plugins/api/ConversationMenuInterface.h"
+#include "plugins/api/HeaderMenuInterface.h"
 #include "plugins/api/PluginSettingsInterface.h"
 
 namespace Mattermost {
@@ -838,35 +839,37 @@ QStringList PluginManager::loadedPluginIds() const
     return ids;
 }
 
-QList<PluginManager::ConversationMenuAction> PluginManager::conversationMenuActions(
-    const QString& conversationId, const QString& threadRootId)
+QList<PluginManager::HeaderMenuAction> PluginManager::headerMenuActions(
+    const QVariantHash& context) const
 {
-    QList<ConversationMenuAction> result;
+    QList<HeaderMenuAction> result;
     for (const auto& host : plugins_) {
         QObject* object = host && host->isEnabled() ? host->instance() : nullptr;
         auto* extension = object
-            ? qobject_cast<MatterLeast::PluginApi::ConversationMenuInterface*>(object)
+            ? qobject_cast<MatterLeast::PluginApi::HeaderMenuInterface*>(object)
             : nullptr;
         if (!extension)
             continue;
 
-        const auto descriptors = extension->conversationMenuActions(conversationId, threadRootId);
+        QSet<QString> ids;
+        const auto descriptors = extension->headerMenuActions(context);
         for (const auto& descriptor : descriptors) {
-            const auto actionId = descriptor.value(QStringLiteral("id")).toString().trimmed();
+            const auto actionId = descriptor.value(QStringLiteral("id")).toString();
             const auto text = descriptor.value(QStringLiteral("text")).toString().trimmed();
-            if (actionId.isEmpty() || text.isEmpty()) {
-                qWarning() << "Ignoring invalid conversation action from plugin" << host->id();
+            if (actionId.trimmed().isEmpty() || text.isEmpty() || ids.contains(actionId)) {
+                qWarning() << "Ignoring invalid header action from plugin" << host->id();
                 continue;
             }
+            ids.insert(actionId);
             result.push_back({host->id(), actionId, descriptor});
         }
     }
     return result;
 }
 
-void PluginManager::triggerConversationMenuAction(
+void PluginManager::triggerHeaderMenuAction(
     const QString& pluginId, const QString& actionId,
-    const QString& conversationId, const QString& threadRootId, bool checked)
+    const QVariantHash& context, bool checked)
 {
     const auto currentHost = std::find_if(plugins_.cbegin(), plugins_.cend(),
         [&pluginId](const std::unique_ptr<PluginHost>& candidate) {
@@ -875,12 +878,22 @@ void PluginManager::triggerConversationMenuAction(
     if (currentHost == plugins_.cend())
         return;
 
-    QObject* currentObject = (*currentHost)->instance();
-    auto* current = currentObject
-        ? qobject_cast<MatterLeast::PluginApi::ConversationMenuInterface*>(currentObject)
-        : nullptr;
-    if (current)
-        current->conversationMenuActionTriggered(actionId, conversationId, threadRootId, checked);
+    auto* current = qobject_cast<MatterLeast::PluginApi::HeaderMenuInterface*>(
+        (*currentHost)->instance());
+    if (!current)
+        return;
+    // A menu can outlive the availability of a plugin action (for example
+    // when the holiday season ends, or settings change while it is open).
+    const auto descriptors = current->headerMenuActions(context);
+    for (const auto& descriptor : descriptors) {
+        if (descriptor.value(QStringLiteral("id")).toString() == actionId
+            && !descriptor.value(QStringLiteral("text")).toString().trimmed().isEmpty()) {
+            if (descriptor.value(QStringLiteral("enabled"), true).toBool())
+                current->headerMenuActionTriggered(actionId, context,
+                    descriptor.value(QStringLiteral("checkable"), false).toBool() && checked);
+            return;
+        }
+    }
 }
 
 } // namespace Mattermost
