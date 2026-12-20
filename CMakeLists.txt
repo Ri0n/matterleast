@@ -758,10 +758,15 @@ if(NOT ANDROID)
       "${CMAKE_CURRENT_BINARY_DIR}/matterleast-launcher.rc" @ONLY)
     target_sources(MatterLeastLauncher PRIVATE
       "${CMAKE_CURRENT_BINARY_DIR}/matterleast-launcher.rc")
-    target_link_libraries(MatterLeastLauncher PRIVATE shell32 ole32 propsys uuid)
-    target_link_libraries(${APPID} PRIVATE shell32 ole32 propsys uuid)
+    target_link_libraries(MatterLeastLauncher PRIVATE shell32 shlwapi ole32 propsys uuid)
+    target_link_libraries(${APPID} PRIVATE shell32 shlwapi ole32 propsys uuid)
     add_executable(MatterLeastUpdater WIN32 sources/update/win/updater.cpp)
     target_link_libraries(MatterLeastUpdater PRIVATE shell32)
+    # These standalone GUI helpers use wWinMain (not Qt's entry point).
+    if(MINGW)
+      target_link_options(MatterLeastLauncher PRIVATE -municode)
+      target_link_options(MatterLeastUpdater PRIVATE -municode)
+    endif()
   endif()
 
 endif()
