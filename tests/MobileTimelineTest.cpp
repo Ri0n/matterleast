@@ -505,6 +505,32 @@ private slots:
         QCOMPARE(model.unreadCount(), quint64(20));
     }
 
+    void scrollingDownAfterUnreadJumpAdvancesCountThroughTail()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        model.setSource(new Source(storage, 100));
+        model.setViewport(0, 410, 360);
+        model.setUnreadState(10, QStringLiteral("90"));
+        model.jumpToUnreadOrEnd();
+        QSignalSpy observations(&model, &MobileTimelineModel::visiblePostObserved);
+        for (int last = 94; last <= 99; ++last) {
+            model.setViewport((last - 4) * 82, 410, 360);
+            const auto id = QString::number(last);
+            QTRY_VERIFY([&] {
+                for (int row = 0; row < model.rowCount(); ++row)
+                    if (model.index(row, 0).data(MobileTimelineModel::KeyRole).toString() == id)
+                        return true;
+                return false;
+            }());
+            model.measure(id, 82, 360);
+            model.observeVisibleEdges(true);
+            QCOMPARE(model.unreadCount(), quint64(99 - last));
+            QCOMPARE(observations.size(), last - 93);
+            QCOMPARE(observations.last().at(1).toBool(), last == 99);
+        }
+    }
+
     void readTailRequiresResidentMeasuredLowerEdge()
     {
         Storage storage;

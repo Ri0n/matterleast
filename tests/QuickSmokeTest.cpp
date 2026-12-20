@@ -943,6 +943,29 @@ QuickLongList {
             qWarning("Long list flick smoke: explicit navigation did not reset motion");
             return 1;
         }
+        // Continuous model activity must not starve the stationary read sample.
+        QSignalSpy settled(viewport, SIGNAL(viewportSettled()));
+        viewport->setProperty("observeViewport", true);
+        if (!waitFor([&] {
+                emit model.edgeChanged();
+                return !settled.isEmpty();
+            })) {
+            qWarning("Long list smoke: model updates starved viewport observation");
+            return 1;
+        }
+        settled.clear();
+        emit model.edgeChanged();
+        viewport->setProperty("viewportActive", false);
+        QTest::qWait(200);
+        if (!settled.isEmpty()) {
+            qWarning("Long list smoke: parked viewport emitted a pending sample");
+            return 1;
+        }
+        viewport->setProperty("viewportActive", true);
+        if (!waitFor([&] { return !settled.isEmpty(); })) {
+            qWarning("Long list smoke: reactivated viewport was not sampled");
+            return 1;
+        }
     }
     // Exercise the production VideoOutput and its actual sink, independent
     // of the host smoke runner's software/offscreen rendering backend.

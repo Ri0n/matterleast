@@ -448,3 +448,7 @@ Start with thread tab pinning and bare-URL punctuation regression fixes; these a
 - [B6](android/b6-feature-parity.md#follow-threads-from-messages): the message menu and thread header share the confirmed subscription command. Keep follow in the lower group of message actions and out of the bubble footer.
 
 - [B3 directional reflow](android/b3-quick-long-list.md) uses shared measurement anchors and bounds preview demand to the active viewport plus a directional lead during movement. Device validation pending.
+
+B3 read observation now coalesces stationary model updates in QuickLongList
+without restarting the timer. The isolated Qt Quick regression passed.
+See [B3](android/b3-quick-long-list.md) for scope and remaining verification.

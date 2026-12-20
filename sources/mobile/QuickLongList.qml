@@ -14,7 +14,24 @@ Flickable {
     required property Component rowDelegate
     signal motionSample(real velocity, real deceleration)
     property int leadScreens: 1
-    signal viewportActivity()
+    signal viewportSettled()
+    property bool observeViewport: false
+    readonly property bool canObserve: observeViewport && viewportActive && visible
+        && !moving && !listModel.thumbDragging && !viewportSync.running
+    onCanObserveChanged: {
+        if (canObserve) settleTimer.start()
+        else settleTimer.stop()
+    }
+    function viewportActivity() {
+        // Model updates must not keep postponing a stationary viewport sample.
+        if (canObserve && !settleTimer.running)
+            settleTimer.start()
+    }
+    Timer {
+        id: settleTimer
+        interval: 120
+        onTriggered: if (viewport.canObserve) viewport.viewportSettled()
+    }
     signal userScrollStarted()
     signal thumbDragFinished()
     property bool initialized: false
@@ -51,7 +68,6 @@ Flickable {
         }
     }
     onMovementEnded: { viewportSync.stop(); syncViewport() }
-    onVisibleChanged: viewportActivity()
     Timer {
         id: viewportSync
         interval: 16

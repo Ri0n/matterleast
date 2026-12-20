@@ -3027,16 +3027,13 @@ ApplicationWindow {
                         readonly property bool observeReads: activeView && visible && window.chatVisible && window.active && window.controller.canSend
                                       && !window.detailPageVisible && Qt.application.state === Qt.ApplicationActive
                                       && window.activeBackPopup === null
-                        onObserveReadsChanged: {
-                            if (observeReads) readTimer.restart()
-                            else readTimer.stop()
-                        }
+                        observeViewport: observeReads
+                        onViewportSettled: listModel.observeVisibleEdges(observeReads)
                         readonly property real previewLead: moving && !listModel.thumbDragging
                             ? Math.sign(verticalVelocity) * height : 0
                         onMotionSample: function(velocity, deceleration) {
                             leadScreens = listModel.updateMotion(velocity, deceleration)
                         }
-                        onViewportActivity: if (observeReads) readTimer.restart()
                         function prefetchEarlier() {
                             if (activeView && initialized && !listModel.thumbDragging && listModel.canLoadEarlier
                                     && (logicalOffset <= 0.5 || (moving && nearBeginning)))
@@ -3057,12 +3054,6 @@ ApplicationWindow {
                             window.controller.cancelViewportRestore()
                             if (nearBeginning && moving)
                                 Qt.callLater(prefetchEarlier)
-                        }
-                        Timer {
-                            id: readTimer
-                            interval: 120
-                            onTriggered: viewport.listModel.observeVisibleEdges(viewport.observeReads
-                                && viewport.visible && !viewport.moving && !viewport.listModel.thumbDragging)
                         }
                         rowDelegate: MessageBubble {
                             id: messageBubble

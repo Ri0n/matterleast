@@ -131,3 +131,15 @@ for shared measurement anchoring after a fling. VirtualListModel retains its
 existing relative coordinate correction and semantic/tail precedence. The
 MobileTimelineTest regression covers late measurement and reversal. Qt CI and
 physical-device verification are pending.
+
+### Stationary read observation
+
+Restarting the 120 ms timer on every model update could indefinitely defer
+both the local unread count and the final channel read. QuickLongList now
+coalesces notifications without moving an existing deadline. Motion, a
+pending scroll sample, thumb dragging or loss of eligibility cancels it.
+Main.qml supplies foreground and popup eligibility. MobileTimelineModel
+still requires measured authoritative lower edges. An isolated Qt Quick
+run with updates every 40 ms reproduced starvation and sampled after the
+change. Quick smoke and the model test cover scheduling and scroll progress
+respectively. Full CI and physical Android verification are pending.
