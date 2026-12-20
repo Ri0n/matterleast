@@ -30,7 +30,7 @@ jobs:
       - uses: Ri0n/ci-toolkit/actions/setup-windows-cross@16dc2a8d766359925f236fb5aa861ea06c33d59c
         id: sdk
         with:
-          image-ref: ghcr.io/rion/ci-toolkit-windows-cross-qt6@sha256:64f6089f4c9d3dcc46c007e83d91333c0cabbcf27354a15f0bbb0a36b26d205d
+          image-ref: ghcr.io/ri0n/ci-toolkit-windows-cross-qt6@sha256:64f6089f4c9d3dcc46c007e83d91333c0cabbcf27354a15f0bbb0a36b26d205d
       - name: Build derived dependency image
         env:
           BASE_IMAGE: ${{ steps.sdk.outputs.image }}

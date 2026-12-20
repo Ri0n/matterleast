@@ -17,7 +17,7 @@ identical image from an internal registry. Authenticate on the host first if
 the package is private. Then, from the MatterLeast checkout:
 
 ```sh
-base='ghcr.io/rion/ci-toolkit-windows-cross-qt6@sha256:64f6089f4c9d3dcc46c007e83d91333c0cabbcf27354a15f0bbb0a36b26d205d'
+base='ghcr.io/ri0n/ci-toolkit-windows-cross-qt6@sha256:64f6089f4c9d3dcc46c007e83d91333c0cabbcf27354a15f0bbb0a36b26d205d'
 docker pull --platform linux/amd64 "$base"
 bash packaging/windows-cross/build-image.sh "$base" matterleast-cross:poc
 mkdir -p build-windows
