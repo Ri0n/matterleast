@@ -1,7 +1,7 @@
 # Offline Windows cross-build PoC
 
 This experimental SDK extends the tested `ci-toolkit` Windows x64 Qt 6.12.1
-MinGW image; it **prebuilds and installs static QCA with WinCrypto and
+MinGW image with FFmpeg 9.0.3; it **prebuilds and installs static QCA with WinCrypto and
 QtKeychain**, adds the pinned Qite sources, and supplies the host OpenSSL signing CLI.
 The application build links the installed CMake targets; it never compiles QCA
 or QtKeychain again. QCA 3.5.2's SDK-only install rule is extended to export
@@ -17,7 +17,7 @@ identical image from an internal registry. Authenticate on the host first if
 the package is private. Then, from the MatterLeast checkout:
 
 ```sh
-base='ghcr.io/ri0n/ci-toolkit-windows-cross-qt6@sha256:64f6089f4c9d3dcc46c007e83d91333c0cabbcf27354a15f0bbb0a36b26d205d'
+base='ghcr.io/ri0n/ci-toolkit-windows-cross-multimedia-qt6@sha256:5e32bddaf5e6418693132142435ebceda3397bc3dfa145b73935f2143470dafd'
 docker pull --platform linux/amd64 "$base"
 bash packaging/windows-cross/build-image.sh "$base" matterleast-cross:poc
 mkdir -p build-windows "$HOME/.cache/matterleast-windows-ccache"
@@ -92,15 +92,21 @@ a manifest, omit both update signing environment variables.
 The deployment walker resolves PE imports from the matching Qt and compiler
 SDKs, failing on unresolved non-system DLLs; it explicitly deploys the Windows
 platform, SQLite, Schannel, and relevant dynamically loaded Qt plugins. It
-keeps the root launcher independent of the versioned runtime. The current
-SDK excludes FFmpeg, so multimedia uses the native Windows backend; it is not
-yet a replacement for the MSVC release pipeline.
+keeps the root launcher independent of the versioned runtime. When Qt
+Multimedia is linked, the FFmpeg backend and its five shared libraries are
+required and their redistribution notices are included in the installed
+runtime. FFmpeg is the SDK's default media backend, with the native Windows
+backend retained as a fallback; this SDK is not yet a replacement for the
+MSVC release pipeline.
 
 CI compiles, stages, packages and signs with Docker `--network none` and
 read-only source/keys, verifies PE x86-64 architecture, prebuilt static
 QCA and QtKeychain linking, archived plugin signatures and the signed manifest
 hash. A separate Windows job exercises startup both from the portable ZIP and
 after a silent NSIS install using the existing application health probe.
+Both distributions also run the SDK's offline-built WAV decoder probe with
+their own DLLs and the native media backend disabled. The probe is a separate
+CI artifact, not part of the release packages.
 Full native update/channel promotion and feature parity are separate gates.
 
 After CI and packaging verification, publish an authorized SDK image by digest

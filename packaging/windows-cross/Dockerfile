@@ -1,6 +1,8 @@
 # Dependency SDK only: the MatterLeast checkout is mounted at build time.
 ARG BASE_IMAGE=ci-toolkit-windows-cross-qt6:local
 FROM ${BASE_IMAGE}
+RUN test -s "$WINDOWS_QT_TARGET/plugins/multimedia/ffmpegmediaplugin.dll" \
+    && test -s "$WINDOWS_QT_TARGET/share/licenses/ffmpeg/COPYING.LGPLv2.1"
 RUN apt-get update && apt-get install -y --no-install-recommends openssl \
     && rm -rf /var/lib/apt/lists/*
 COPY pins.json /opt/matterleast-sdk/pins.json

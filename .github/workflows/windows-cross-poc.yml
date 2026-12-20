@@ -37,11 +37,17 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      # Immutable Qt 6.12.1 MinGW x64 SDK, published by ci-toolkit run 50672457580.
+      # Immutable Qt 6.12.1 / FFmpeg 9.0.3 MinGW x64 SDK, published by ci-toolkit run 50687539396.
       - uses: Ri0n/ci-toolkit/actions/setup-windows-cross@16dc2a8d766359925f236fb5aa861ea06c33d59c
         id: sdk
         with:
-          image-ref: ghcr.io/ri0n/ci-toolkit-windows-cross-qt6@sha256:64f6089f4c9d3dcc46c007e83d91333c0cabbcf27354a15f0bbb0a36b26d205d
+          image-ref: ghcr.io/ri0n/ci-toolkit-windows-cross-multimedia-qt6@sha256:5e32bddaf5e6418693132142435ebceda3397bc3dfa145b73935f2143470dafd
+      - name: Require FFmpeg-enabled Qt SDK
+        env:
+          IMAGE: ${{ steps.sdk.outputs.image }}
+        run: |
+          set -euo pipefail
+          test "$(docker image inspect --format '{{index .Config.Labels "io.github.rion.ci-toolkit.windows-cross.multimedia-ffmpeg-version"}}' "$IMAGE")" = 9.0.3
       - name: Build derived dependency image
         env:
           BASE_IMAGE: ${{ steps.sdk.outputs.image }}
@@ -116,6 +122,26 @@ jobs:
             --mount "type=bind,source=$work/keys,target=/keys,readonly" \
             matterleast-cross:poc /src/packaging/windows-cross/package.sh /src /build
 
+      - name: Check out the tested SDK decoder probe
+        uses: actions/checkout@v7
+        with:
+          repository: Ri0n/ci-toolkit
+          ref: e4deaabf5183d4d8d8c30ece33d0eb64bbcaaa31
+          path: .ci-toolkit-windows-smoke
+          persist-credentials: false
+      - name: Build decoder probe with no network access
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/windows-cross-poc"
+          mkdir -p "$work/probe"
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint bash \
+            -e WINDOWS_SOURCE_DIR=/probe -e WINDOWS_BUILD_DIR=/build \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/.ci-toolkit-windows-smoke/tests/windows-multimedia,target=/probe,readonly" \
+            --mount "type=bind,source=$work/probe,target=/build" \
+            matterleast-cross:poc -euc '
+              bash /opt/ci-toolkit/windows/configure.sh
+              cmake --build /build --parallel 4
+            '
       - name: Verify redistributable artifacts
         run: |
           set -euo pipefail
@@ -125,7 +151,11 @@ jobs:
           unzip -tq "$zip"
           unzip -q "$zip" -d "$work/unpacked"
           runtime="$work/unpacked/MatterLeast/versions/v9.9/MatterLeast"
-          for path in bin/matterleast.exe bin/MatterLeastUpdater.exe bin/Qt6Core.dll bin/Qt6Widgets.dll bin/Qt6Network.dll bin/Qt6Multimedia.dll plugins/platforms/qwindows.dll plugins/sqldrivers/qsqlite.dll plugins/tls/qschannelbackend.dll; do
+          for path in bin/matterleast.exe bin/MatterLeastUpdater.exe bin/Qt6Core.dll bin/Qt6Widgets.dll bin/Qt6Network.dll bin/Qt6Multimedia.dll plugins/platforms/qwindows.dll plugins/sqldrivers/qsqlite.dll plugins/tls/qschannelbackend.dll \
+              plugins/multimedia/ffmpegmediaplugin.dll bin/avcodec-63.dll bin/avformat-63.dll \
+              bin/avutil-61.dll bin/swscale-10.dll bin/swresample-7.dll \
+              share/licenses/ffmpeg/COPYING.LGPLv2.1 share/licenses/ffmpeg/LICENSE.md \
+              share/licenses/ffmpeg/SOURCE.txt; do
             test -s "$runtime/$path"
           done
           plugin=$(find "$runtime/bin/plugins" -name "*matterleast-seasonal-snow.dll" -print -quit)
@@ -154,6 +184,13 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-cross-decoder-probe
+          path: ${{ runner.temp }}/windows-cross-poc/probe/ffmpeg_smoke.exe
+          if-no-files-found: error
+          compression-level: 0
+
   windows-smoke:
     needs: offline-build
     runs-on: windows-2025
@@ -166,6 +203,10 @@ jobs:
         with:
           name: windows-cross-packages
           path: packages
-      - name: Test portable and NSIS startup on Windows
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows-cross-decoder-probe
+          path: probe
+      - name: Test portable and NSIS startup and FFmpeg decoding on Windows
         shell: pwsh
-        run: ./packaging/windows-cross/smoke.ps1 -Packages packages
+        run: ./packaging/windows-cross/smoke.ps1 -Packages packages -DecoderProbe probe/ffmpeg_smoke.exe

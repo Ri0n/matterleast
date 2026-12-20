@@ -111,11 +111,21 @@ def deploy(stage, qt, compiler, objdump):
     close_imports()
     if "qt6multimedia.dll" in dependencies:
         backends = sorted((plugins / "multimedia").glob("*.dll"))
-        if not backends:
-            raise ValueError("Qt Multimedia is linked but no backend was built")
+        ffmpeg = plugins / "multimedia/ffmpegmediaplugin.dll"
+        if not ffmpeg.is_file():
+            raise ValueError("Qt Multimedia is linked but the FFmpeg backend is missing")
+        ffmpeg_imports = imports(objdump, ffmpeg)
+        for module in ("avcodec", "avformat", "avutil", "swscale", "swresample"):
+            if not any(re.fullmatch(rf"(?:lib)?{module}-\d+\.dll", name) for name in ffmpeg_imports):
+                raise ValueError(f"FFmpeg backend does not import {module}")
         for source in backends:
             install_plugin(source)
         close_imports()
+        licenses = qt / "share/licenses/ffmpeg"
+        for name in ("COPYING.LGPLv2.1", "LICENSE.md", "SOURCE.txt"):
+            if not (licenses / name).is_file():
+                raise ValueError(f"Missing FFmpeg redistribution notice: {name}")
+        shutil.copytree(licenses, stage / "share/licenses/ffmpeg", dirs_exist_ok=True)
 
     (bindir / "qt.conf").write_text(
         "[Paths]\nPrefix=..\nPlugins=plugins\nTranslations=translations\n", encoding="ascii")

@@ -32,6 +32,14 @@ class CrossDeploymentTest(unittest.TestCase):
                      "tls/qschannelbackend.dll", "imageformats/qjpeg.dll",
                      "multimedia/windowsmediaplugin.dll"):
             self.touch(self.qt / "plugins" / name, "Qt6Core.dll")
+        self.ffmpeg_dlls = ("avcodec-63.dll", "avformat-63.dll", "avutil-61.dll",
+                            "swscale-10.dll", "swresample-7.dll")
+        self.ffmpeg_plugin = self.qt / "plugins/multimedia/ffmpegmediaplugin.dll"
+        self.touch(self.ffmpeg_plugin, "\n".join(("Qt6Multimedia.dll", *self.ffmpeg_dlls)))
+        for name in self.ffmpeg_dlls:
+            self.touch(self.qt / "bin" / name, "KERNEL32.dll")
+        for name in ("COPYING.LGPLv2.1", "LICENSE.md", "SOURCE.txt", "build-config.log"):
+            self.touch(self.qt / "share/licenses/ffmpeg" / name, "License information")
         self.touch(self.qt / "plugins/tls/qopensslbackend.dll", "missing.dll")
 
     def touch(self, path, contents=""):
@@ -55,8 +63,40 @@ class CrossDeploymentTest(unittest.TestCase):
         self.assertTrue((self.stage / "bin/Qt6Core.dll").is_file())
         self.assertTrue((self.stage / "bin/libstdc++-6.dll").is_file())
         self.assertTrue((self.stage / "plugins/multimedia/windowsmediaplugin.dll").is_file())
+        self.assertTrue((self.stage / "plugins/multimedia/ffmpegmediaplugin.dll").is_file())
+        for name in self.ffmpeg_dlls:
+            self.assertTrue((self.stage / "bin" / name).is_file())
+        self.assertTrue((self.stage / "share/licenses/ffmpeg/COPYING.LGPLv2.1").is_file())
+        self.assertTrue((self.stage / "share/licenses/ffmpeg/build-config.log").is_file())
         self.assertFalse((self.stage / "plugins/tls/qopensslbackend.dll").exists())
         self.assertIn("Prefix=..", (self.stage / "bin/qt.conf").read_text())
+
+    def test_missing_ffmpeg_backend_fails(self):
+        self.ffmpeg_plugin.unlink()
+        with self.assertRaisesRegex(ValueError, "FFmpeg backend is missing"):
+            self.run_deploy()
+
+    def test_ffmpeg_backend_requires_shared_libraries(self):
+        self.touch(self.ffmpeg_plugin, "\n".join(self.ffmpeg_dlls[1:]))
+        with self.assertRaisesRegex(ValueError, "does not import avcodec"):
+            self.run_deploy()
+
+    def test_missing_ffmpeg_dll_fails(self):
+        (self.qt / "bin/avcodec-63.dll").unlink()
+        with self.assertRaisesRegex(ValueError, "Unresolved DLL avcodec-63.dll"):
+            self.run_deploy()
+
+    def test_missing_ffmpeg_notice_fails(self):
+        (self.qt / "share/licenses/ffmpeg/SOURCE.txt").unlink()
+        with self.assertRaisesRegex(ValueError, "Missing FFmpeg redistribution notice"):
+            self.run_deploy()
+
+    def test_no_multimedia_does_not_ship_ffmpeg(self):
+        self.touch(self.stage / "bin/matterleast.exe", "Qt6Widgets.dll")
+        self.ffmpeg_plugin.unlink()
+        self.run_deploy()
+        self.assertFalse((self.stage / "bin/avcodec-63.dll").exists())
+        self.assertFalse((self.stage / "plugins/multimedia").exists())
 
     def test_missing_import_fails(self):
         self.touch(self.qt / "bin/Qt6Core.dll", "missing.dll")
