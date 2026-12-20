@@ -153,6 +153,7 @@ private:
 
     void connectBackendSignals(Backend& backend);
     void restorePluginSettings(const QString& pluginId, QObject& object);
+    bool setPluginSettings(const QString& pluginId, const QVariantHash& values);
     void loadStandardPlugins();
     bool loadPluginFile(const QString& filePath);
     void shutdown();

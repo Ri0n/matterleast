@@ -11,17 +11,20 @@
 #include "plugins/api/CallsHostInterface.h"
 #include "plugins/api/ConversationAccessingHost.h"
 #include "plugins/api/PluginInterface.h"
+#include "plugins/api/PluginSettingsAccessor.h"
 #include "plugins/api/WindowVisibilityAccessingHost.h"
 
 namespace Mattermost {
 
-class PluginHost final
+class PluginHost final : private MatterLeast::PluginApi::PluginSettingsAccessingHost
 {
 public:
+    using SettingsWriter = std::function<bool(const QString&, const QVariantHash&)>;
     PluginHost(QString filePath,
                MatterLeast::PluginApi::ConversationAccessingHost& conversationHost,
                MatterLeast::PluginApi::CallsHostInterface* callsHost = nullptr,
-               MatterLeast::PluginApi::WindowVisibilityAccessingHost* visibilityHost = nullptr);
+               MatterLeast::PluginApi::WindowVisibilityAccessingHost* visibilityHost = nullptr,
+               SettingsWriter settingsWriter = {});
     ~PluginHost();
 
     PluginHost(const PluginHost&) = delete;
@@ -42,12 +45,14 @@ public:
 private:
     void readMetadata();
     void injectAccessors(QObject& object);
+    bool setValues(const QVariantHash& values) override;
 
     QString filePath_;
     QPluginLoader loader_;
     MatterLeast::PluginApi::ConversationAccessingHost& conversationHost_;
     MatterLeast::PluginApi::CallsHostInterface* callsHost_ = nullptr;
     MatterLeast::PluginApi::WindowVisibilityAccessingHost* visibilityHost_ = nullptr;
+    SettingsWriter settingsWriter_;
     QObject* pluginObject_ = nullptr;
     MatterLeast::PluginApi::PluginInterface* plugin_ = nullptr;
     QString id_;

@@ -7,6 +7,7 @@
 #include "plugins/api/PluginInterface.h"
 #include "plugins/api/ProfileAvatarOverlayInterface.h"
 #include "plugins/api/PluginSettingsInterface.h"
+#include "plugins/api/PluginSettingsAccessor.h"
 #include "plugins/api/WindowVisibilityAccessor.h"
 
 class TestConversationPlugin final
@@ -17,6 +18,7 @@ class TestConversationPlugin final
     , public MatterLeast::PluginApi::HeaderMenuInterface
     , public MatterLeast::PluginApi::ProfileAvatarOverlayInterface
     , public MatterLeast::PluginApi::PluginSettingsInterface
+    , public MatterLeast::PluginApi::PluginSettingsAccessor
     , public MatterLeast::PluginApi::WindowVisibilityAccessor
 {
     Q_OBJECT
@@ -27,9 +29,15 @@ class TestConversationPlugin final
     Q_INTERFACES(MatterLeast::PluginApi::HeaderMenuInterface)
     Q_INTERFACES(MatterLeast::PluginApi::ProfileAvatarOverlayInterface)
     Q_INTERFACES(MatterLeast::PluginApi::PluginSettingsInterface)
+    Q_INTERFACES(MatterLeast::PluginApi::PluginSettingsAccessor)
     Q_INTERFACES(MatterLeast::PluginApi::WindowVisibilityAccessor)
 
 public:
+    void setPluginSettingsAccessingHost(MatterLeast::PluginApi::PluginSettingsAccessingHost* host) override
+    {
+        settingsHost_ = host;
+    }
+
     QList<QVariantHash> settingDescriptors() const override
     {
         return {{
@@ -58,6 +66,8 @@ public:
         setProperty("visibilityHostAtEnable", visibilityHost_ != nullptr);
         enabled_ = host_ != nullptr;
         setProperty("headerVisible", true);
+        setProperty("headerSubmenu", false);
+        setProperty("invalidBatch", false);
         setProperty("headerChecked", false);
         setProperty("headerInvocations", 0);
         setProperty("profileAvatarAttachments", 0);
@@ -114,6 +124,24 @@ public:
     {
         if (!enabled_ || !property("headerVisible").toBool())
             return {};
+        if (property("headerSubmenu").toBool()) {
+            const QVariantHash submenu{
+                {QStringLiteral("id"), QStringLiteral("probe.submenu")},
+                {QStringLiteral("text"), QStringLiteral("Preset")},
+                {QStringLiteral("exclusive"), true}
+            };
+            const auto action = [&](const QString& id, const QString& title, int value) {
+                return QVariantHash{
+                    {QStringLiteral("id"), id},
+                    {QStringLiteral("text"), title},
+                    {QStringLiteral("submenu"), submenu},
+                    {QStringLiteral("checkable"), true},
+                    {QStringLiteral("checked"), _probe == value}
+                };
+            };
+            return {action(QStringLiteral("probe.low"), QStringLiteral("Low"), 20),
+                    action(QStringLiteral("probe.high"), QStringLiteral("High"), 80)};
+        }
         return {{
             {QStringLiteral("id"), QStringLiteral("probe.header")},
             {QStringLiteral("text"), context.value(QStringLiteral("location")).toString()},
@@ -122,10 +150,16 @@ public:
         }};
     }
 
-    void headerMenuActionTriggered(const QString&, const QVariantHash& context,
+    void headerMenuActionTriggered(const QString& id, const QVariantHash& context,
                                    bool checked) override
     {
         setProperty("lastHeaderContext", context);
+        if (id == QLatin1String("probe.low") || id == QLatin1String("probe.high")) {
+            QVariantHash values{{QStringLiteral("probe"), id == QLatin1String("probe.low") ? 20 : 80}};
+            if (property("invalidBatch").toBool())
+                values.insert(QStringLiteral("unknown"), 1);
+            setProperty("settingsAccepted", settingsHost_ && settingsHost_->setValues(values));
+        }
         setProperty("headerChecked", checked);
         setProperty("headerInvocations", property("headerInvocations").toInt() + 1);
     }
@@ -138,6 +172,7 @@ public:
 
 private:
     MatterLeast::PluginApi::ConversationAccessingHost* host_ = nullptr;
+    MatterLeast::PluginApi::PluginSettingsAccessingHost* settingsHost_ = nullptr;
     MatterLeast::PluginApi::WindowVisibilityAccessingHost* visibilityHost_ = nullptr;
     bool enabled_ = false;
     int _probe = 10;

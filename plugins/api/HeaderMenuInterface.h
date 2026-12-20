@@ -20,6 +20,11 @@ namespace MatterLeast::PluginApi {
  * Action descriptors use the same keys as ConversationMenuInterface:
  * id, text (required), enabled (default true), checkable, checked,
  * separatorBefore (default false). IDs must be unique within a menu.
+ * Optional submenu (QVariantHash): id, text, exclusive (default false).
+ * All children sharing a submenu ID for this plugin must use the same text
+ * and exclusive flag. The host presents them under one submenu and, if
+ * exclusive, puts its checkable actions into an exclusive action group.
+ * The submenu is not itself an action and has no invocation ID.
  *
  * Use the provided accountId, not the currently selected account, for
  * conversation-scoped operations. Plugins must tolerate missing context

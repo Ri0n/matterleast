@@ -30,6 +30,7 @@
 #include "plugins/api/PluginInterface.h"
 #include "plugins/api/ProfileAvatarOverlayInterface.h"
 #include "plugins/api/PluginSettingsInterface.h"
+#include "plugins/api/PluginSettingsAccessor.h"
 #include "plugins/api/WindowVisibilityAccessor.h"
 #include "plugins/api/WindowVisibilityAccessingHost.h"
 
@@ -481,6 +482,7 @@ class SeasonalSnowPlugin final
     , public MatterLeast::PluginApi::HeaderMenuInterface
     , public MatterLeast::PluginApi::ProfileAvatarOverlayInterface
     , public MatterLeast::PluginApi::PluginSettingsInterface
+    , public MatterLeast::PluginApi::PluginSettingsAccessor
     , public MatterLeast::PluginApi::WindowVisibilityAccessor
 {
     Q_OBJECT
@@ -490,6 +492,7 @@ class SeasonalSnowPlugin final
     Q_INTERFACES(MatterLeast::PluginApi::HeaderMenuInterface)
     Q_INTERFACES(MatterLeast::PluginApi::ProfileAvatarOverlayInterface)
     Q_INTERFACES(MatterLeast::PluginApi::PluginSettingsInterface)
+    Q_INTERFACES(MatterLeast::PluginApi::PluginSettingsAccessor)
     Q_INTERFACES(MatterLeast::PluginApi::WindowVisibilityAccessor)
 
 public:
@@ -506,24 +509,54 @@ public:
         _visibilityHost = host;
     }
 
+    void setPluginSettingsAccessingHost(MatterLeast::PluginApi::PluginSettingsAccessingHost* host) override
+    {
+        _settingsHost = host;
+    }
+
     QList<QVariantHash> headerMenuActions(const QVariantHash& context) const override
     {
         if (!_enabled || !seasonAvailable()
             || context.value(QStringLiteral("location")).toString() != QLatin1String("sidebar"))
             return {};
-        return {{
-            {QStringLiteral("id"), QStringLiteral("snow.toggle")},
-            {QStringLiteral("text"), snowActionText()}
-        }};
+        const QVariantHash submenu{
+            {QStringLiteral("id"), QStringLiteral("snow")},
+            {QStringLiteral("text"), tr("Snow")},
+            {QStringLiteral("exclusive"), true}
+        };
+        const auto action = [&submenu](const QString& id, const QString& text, bool checked) {
+            return QVariantHash{
+                {QStringLiteral("id"), id},
+                {QStringLiteral("text"), text},
+                {QStringLiteral("submenu"), submenu},
+                {QStringLiteral("checkable"), true},
+                {QStringLiteral("checked"), checked}
+            };
+        };
+        return {
+            action(QStringLiteral("snow.off"), tr("Off"), !_snowEnabled),
+            action(QStringLiteral("snow.light"), tr("Light snow"),
+                _snowEnabled && _sizePercent == DefaultSizePercent
+                             && _intensityPercent == DefaultIntensityPercent),
+            action(QStringLiteral("snow.heavy"), tr("Heavy snow"),
+                _snowEnabled && _sizePercent == MaximumSizePercent
+                             && _intensityPercent == MaximumIntensityPercent)
+        };
     }
 
     void headerMenuActionTriggered(const QString& actionId,
                                    const QVariantHash& context, bool) override
     {
-        if (actionId != QLatin1String("snow.toggle")
-            || headerMenuActions(context).isEmpty())
+        if (headerMenuActions(context).isEmpty())
             return;
-        toggleSnow();
+        if (actionId == QLatin1String("snow.off")) {
+            _snowEnabled = false;
+            refreshSeason();
+        } else if (actionId == QLatin1String("snow.light")) {
+            enablePreset(DefaultSizePercent, DefaultIntensityPercent);
+        } else if (actionId == QLatin1String("snow.heavy")) {
+            enablePreset(MaximumSizePercent, MaximumIntensityPercent);
+        }
     }
 
     QList<QVariantHash> settingDescriptors() const override
@@ -535,8 +568,8 @@ public:
                 {QStringLiteral("description"), tr("Relative to the original snowflake size.")},
                 {QStringLiteral("type"), QStringLiteral("integer")},
                 {QStringLiteral("default"), MatterLeast::SeasonalSnow::DefaultSizePercent},
-                {QStringLiteral("minimum"), 50},
-                {QStringLiteral("maximum"), 300},
+                {QStringLiteral("minimum"), MinimumSizePercent},
+                {QStringLiteral("maximum"), MaximumSizePercent},
                 {QStringLiteral("step"), 10},
                 {QStringLiteral("suffix"), QStringLiteral("%")}
             },
@@ -546,8 +579,8 @@ public:
                 {QStringLiteral("description"), tr("Number of falling snowflakes relative to the original density.")},
                 {QStringLiteral("type"), QStringLiteral("integer")},
                 {QStringLiteral("default"), MatterLeast::SeasonalSnow::DefaultIntensityPercent},
-                {QStringLiteral("minimum"), 25},
-                {QStringLiteral("maximum"), 250},
+                {QStringLiteral("minimum"), MinimumIntensityPercent},
+                {QStringLiteral("maximum"), MaximumIntensityPercent},
                 {QStringLiteral("step"), 25},
                 {QStringLiteral("suffix"), QStringLiteral("%")}
             },
@@ -571,10 +604,10 @@ public:
         }
         const int setting = value.toInt();
         if (key == QLatin1String("sizePercent")) {
-            if (setting < 50 || setting > 300) return false;
+            if (setting < MinimumSizePercent || setting > MaximumSizePercent) return false;
             _sizePercent = setting;
         } else if (key == QLatin1String("intensityPercent")) {
-            if (setting < 25 || setting > 250) return false;
+            if (setting < MinimumIntensityPercent || setting > MaximumIntensityPercent) return false;
             _intensityPercent = setting;
         } else if (key == QLatin1String("framesPerSecond")) {
             if (setting < MinimumFramesPerSecond || setting > MaximumFramesPerSecond)
@@ -653,7 +686,30 @@ private:
     {
         if (!_enabled || !seasonAvailable())
             return;
-        _snowEnabled = !_snowEnabled;
+        if (_snowEnabled) {
+            _snowEnabled = false;
+            refreshSeason();
+        } else {
+            enablePreset(DefaultSizePercent, DefaultIntensityPercent);
+        }
+    }
+
+    void enablePreset(int sizePercent, int intensityPercent)
+    {
+        const QVariantHash values{
+            {QStringLiteral("sizePercent"), sizePercent},
+            {QStringLiteral("intensityPercent"), intensityPercent}
+        };
+        if (_settingsHost) {
+            if (!_settingsHost->setValues(values))
+                return;
+        } else {
+            // Older hosts lack settings writeback. The effect can still be
+            // used, but only the new host can persist its selected preset.
+            for (auto value = values.cbegin(); value != values.cend(); ++value)
+                setSettingValue(value.key(), value.value());
+        }
+        _snowEnabled = true;
         refreshSeason();
     }
 
@@ -679,6 +735,7 @@ private:
     QHash<QWidget*, QPointer<SnowHat>> _hats;
     QHash<QWidget*, QPointer<SnowOverlay>> _overlays;
     WindowVisibilityAccessingHost* _visibilityHost = nullptr;
+    MatterLeast::PluginApi::PluginSettingsAccessingHost* _settingsHost = nullptr;
     int _sizePercent = MatterLeast::SeasonalSnow::DefaultSizePercent;
     int _intensityPercent = MatterLeast::SeasonalSnow::DefaultIntensityPercent;
     int _framesPerSecond = DefaultFramesPerSecond;

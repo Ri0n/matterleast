@@ -10826,6 +10826,22 @@ Failed to change plugin state.</source>
 <context>
     <name>SeasonalSnowPlugin</name>
     <message>
+        <source>Snow</source>
+        <translation>Snow</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Off</translation>
+    </message>
+    <message>
+        <source>Light snow</source>
+        <translation>Light snow</translation>
+    </message>
+    <message>
+        <source>Heavy snow</source>
+        <translation>Heavy snow</translation>
+    </message>
+    <message>
         <source>Turn off snow</source>
         <translation>Turn off snow</translation>
     </message>

@@ -77,7 +77,7 @@ Each capability has its own IID and version, for example:
 
 Do not mutate an incompatible published interface in place. Introduce a new IID/version and let the core support old and new versions in parallel while compatibility is required.
 
-The CMake package currently reports plugin API version `1.2.0`. This is deliberately not the same version namespace as the MatterLeast application release.
+The CMake package currently reports plugin API version `1.3.0`. This is deliberately not the same version namespace as the MatterLeast application release.
 
 The ABI guarantee is intentionally scoped to these interfaces and the compatible Qt/toolchain ABI used to build the plugin. It is not an ABI guarantee for MatterLeast internals.
 
@@ -158,6 +158,11 @@ plugins before each menu popup, removes only the previous proxy actions
 and inserts the current action group. Invocation resolves the enabled
 plugin by ID and rechecks that the action is still available and enabled.
 Neither menu ownership nor plugin method pointers cross the boundary.
+Since SDK 1.3, optional `submenu` descriptors group the plugin's leaf
+actions by ID and translated title. An exclusive group uses native
+mutually-exclusive checkable actions. The host owns and destroys each
+submenu and its action group, and still revalidates each leaf before
+invocation. Older flat descriptors remain valid; the IID is unchanged.
 The semantic API is QtCore-only; native graphical plugins and their
 header presentation remain desktop-only.
 
@@ -185,7 +190,13 @@ to the plugin default.
 The settings capability has its own IID and can be adopted without changing
 the existing `PluginInterface/1.0` lifecycle ABI. Plugin code owns behavior;
 only the host owns persistence, configuration widgets and loaded-plugin
-lifetimes.
+lifetimes. The optional `PluginSettingsAccessor/1.0` (SDK 1.3) permits
+UI actions to request a batch of changes to the owning plugin's declared
+settings. The scoped host validates every value before applying them,
+rolls back already-applied settings if the plugin rejects a value, and
+persists values only after the batch is accepted. It is supplied before
+enable, usable only while enabled, and detached before unload. Plugin
+setters must not call this writeback host recursively.
 
 ## Main-window overlay capability
 

@@ -112,6 +112,35 @@ bool validSettingValue(const QVariantHash& descriptor, const QVariant& value)
     return false;
 }
 
+QList<QVariantHash> validatedHeaderActions(const QList<QVariantHash>& descriptors,
+                                          const QString& pluginId)
+{
+    QList<QVariantHash> result;
+    QSet<QString> ids;
+    QHash<QString, QVariantHash> submenus;
+    for (const auto& descriptor : descriptors) {
+        const auto actionId = descriptor.value(QStringLiteral("id")).toString();
+        const auto text = descriptor.value(QStringLiteral("text")).toString().trimmed();
+        if (actionId.trimmed().isEmpty() || text.isEmpty() || ids.contains(actionId)) {
+            qWarning() << "Ignoring invalid header action from plugin" << pluginId;
+            continue;
+        }
+        if (descriptor.contains(QStringLiteral("submenu"))) {
+            const auto group = descriptor.value(QStringLiteral("submenu")).toHash();
+            const auto id = group.value(QStringLiteral("id")).toString();
+            if (id.trimmed().isEmpty() || group.value(QStringLiteral("text")).toString().trimmed().isEmpty()
+                || (submenus.contains(id) && submenus.value(id) != group)) {
+                qWarning() << "Ignoring invalid header submenu from plugin" << pluginId;
+                continue;
+            }
+            submenus.insert(id, group);
+        }
+        ids.insert(actionId);
+        result.append(descriptor);
+    }
+    return result;
+}
+
 } // namespace
 
 
@@ -528,7 +557,10 @@ bool PluginManager::loadPluginFile(const QString& filePath)
     }
 #endif
     auto host = std::make_unique<PluginHost>(
-        loadPath, *conversationHost_, callsHost_.get(), visibilityHost_.get());
+        loadPath, *conversationHost_, callsHost_.get(), visibilityHost_.get(),
+        [this](const QString& id, const QVariantHash& values) {
+            return setPluginSettings(id, values);
+        });
     if (!host->hasValidMetadata()) {
         return false;
     }
@@ -802,30 +834,50 @@ QList<QVariantHash> PluginManager::pluginSettings(const QString& pluginId) const
 bool PluginManager::setPluginSetting(const QString& pluginId,
                                      const QString& key, const QVariant& value)
 {
+    return setPluginSettings(pluginId, {{key, value}});
+}
+
+bool PluginManager::setPluginSettings(const QString& pluginId, const QVariantHash& values)
+{
     const auto it = std::find_if(plugins_.begin(), plugins_.end(),
         [&pluginId](const std::unique_ptr<PluginHost>& host) {
             return host && host->id() == pluginId && host->isEnabled();
         });
-    if (it == plugins_.end()) {
+    if (it == plugins_.end() || values.isEmpty())
         return false;
-    }
     auto* extension = qobject_cast<MatterLeast::PluginApi::PluginSettingsInterface*>(
         (*it)->instance());
-    if (!extension) {
+    if (!extension)
         return false;
-    }
-    for (const QVariantHash& descriptor : extension->settingDescriptors()) {
-        if (descriptor.value(QStringLiteral("key")).toString() != key) {
-            continue;
+
+    // Validate the whole preset before changing any setting, retaining the
+    // previous persisted values to restore live state on a rejected batch.
+    QVariantHash previous;
+    const auto descriptors = pluginSettings(pluginId);
+    for (const auto& descriptor : descriptors) {
+        const auto key = descriptor.value(QStringLiteral("key")).toString();
+        if (values.contains(key)) {
+            if (!validSettingValue(descriptor, values.value(key)))
+                return false;
+            previous.insert(key, descriptor.value(QStringLiteral("value")));
         }
-        if (!validSettingValue(descriptor, value) ||
-            !extension->setSettingValue(key, value)) {
+    }
+    if (previous.size() != values.size())
+        return false;
+    QStringList applied;
+    for (auto value = values.cbegin(); value != values.cend(); ++value) {
+        if (!extension->setSettingValue(value.key(), value.value())) {
+            for (const auto& key : applied) {
+                if (!extension->setSettingValue(key, previous.value(key)))
+                    qWarning() << "Plugin rejected rollback of setting" << pluginId << key;
+            }
             return false;
         }
-        MLOptions::instance()->setValue(pluginSettingOption(pluginId, key), value);
-        return true;
+        applied.append(value.key());
     }
-    return false;
+    for (auto value = values.cbegin(); value != values.cend(); ++value)
+        MLOptions::instance()->setValue(pluginSettingOption(pluginId, value.key()), value.value());
+    return true;
 }
 
 QStringList PluginManager::loadedPluginIds() const
@@ -851,18 +903,9 @@ QList<PluginManager::HeaderMenuAction> PluginManager::headerMenuActions(
         if (!extension)
             continue;
 
-        QSet<QString> ids;
-        const auto descriptors = extension->headerMenuActions(context);
-        for (const auto& descriptor : descriptors) {
-            const auto actionId = descriptor.value(QStringLiteral("id")).toString();
-            const auto text = descriptor.value(QStringLiteral("text")).toString().trimmed();
-            if (actionId.trimmed().isEmpty() || text.isEmpty() || ids.contains(actionId)) {
-                qWarning() << "Ignoring invalid header action from plugin" << host->id();
-                continue;
-            }
-            ids.insert(actionId);
-            result.push_back({host->id(), actionId, descriptor});
-        }
+        const auto descriptors = validatedHeaderActions(extension->headerMenuActions(context), host->id());
+        for (const auto& descriptor : descriptors)
+            result.push_back({host->id(), descriptor.value(QStringLiteral("id")).toString(), descriptor});
     }
     return result;
 }
@@ -884,7 +927,7 @@ void PluginManager::triggerHeaderMenuAction(
         return;
     // A menu can outlive the availability of a plugin action (for example
     // when the holiday season ends, or settings change while it is open).
-    const auto descriptors = current->headerMenuActions(context);
+    const auto descriptors = validatedHeaderActions(current->headerMenuActions(context), pluginId);
     for (const auto& descriptor : descriptors) {
         if (descriptor.value(QStringLiteral("id")).toString() == actionId
             && !descriptor.value(QStringLiteral("text")).toString().trimmed().isEmpty()) {

@@ -11004,6 +11004,22 @@ Failed to change plugin state.</source>
 <context>
     <name>SeasonalSnowPlugin</name>
     <message>
+        <source>Snow</source>
+        <translation>Снег</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Выкл</translation>
+    </message>
+    <message>
+        <source>Light snow</source>
+        <translation>Снежок</translation>
+    </message>
+    <message>
+        <source>Heavy snow</source>
+        <translation>Снегопад</translation>
+    </message>
+    <message>
         <source>Turn off snow</source>
         <translation>Выключить снег</translation>
     </message>

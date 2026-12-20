@@ -1,6 +1,7 @@
 #include <QtTest>
 
 #include <QAction>
+#include <QActionGroup>
 #include <QApplication>
 #include <QClipboard>
 #include "navigation/ConversationReference.h"
@@ -741,7 +742,51 @@ private slots:
             emit sidebar->aboutToShow();
             QCOMPARE(contributed(sidebar).size(), 1);
 
+            // A submenu groups the plugin's leaf actions and tracks one
+            // selected preset. Changes are persisted via the scoped host.
+            const auto originalSetting = runtime.plugins().pluginSettings(pluginId).first()
+                .value(QStringLiteral("value"));
+            plugin->setProperty("headerSubmenu", true);
+            emit sidebar->aboutToShow();
+            QCOMPARE(contributed(sidebar).size(), 1);
+            auto* group = contributed(sidebar).first()->menu();
+            QVERIFY(group);
+            QCOMPARE(group->title(), QStringLiteral("Preset"));
+            QCOMPARE(group->actions().size(), 2);
+            auto* low = group->actions().at(0);
+            auto* high = group->actions().at(1);
+            QVERIFY(low->actionGroup() && low->actionGroup() == high->actionGroup());
+            QVERIFY(low->actionGroup()->isExclusive());
+            low->trigger();
+            QVERIFY(plugin->property("settingsAccepted").toBool());
+            QVERIFY(low->isChecked() && !high->isChecked());
+            QCOMPARE(runtime.plugins().pluginSettings(pluginId).first().value(QStringLiteral("value")).toInt(), 20);
+            plugin->setProperty("invalidBatch", true);
+            high->trigger();
+            QVERIFY(!plugin->property("settingsAccepted").toBool());
+            QCOMPARE(runtime.plugins().pluginSettings(pluginId).first().value(QStringLiteral("value")).toInt(), 20);
+            plugin->setProperty("invalidBatch", false);
+            QPointer<QMenu> oldGroup(group);
+            QPointer<QAction> oldLeaf(high);
+            emit sidebar->aboutToShow();
+            QVERIFY(oldGroup.isNull() && oldLeaf.isNull());
+            group = contributed(sidebar).first()->menu();
+            QVERIFY(group);
+            low = group->actions().at(0);
+            high = group->actions().at(1);
+            QVERIFY(low->isChecked() && !high->isChecked());
+            high->trigger();
+            QVERIFY(plugin->property("settingsAccepted").toBool());
+            QVERIFY(!low->isChecked() && high->isChecked());
+            QCOMPARE(runtime.plugins().pluginSettings(pluginId).first().value(QStringLiteral("value")).toInt(), 80);
+            // An unavailable leaf cannot persist a stale selection.
+            plugin->setProperty("headerVisible", false);
+            low->trigger();
+            QCOMPARE(runtime.plugins().pluginSettings(pluginId).first().value(QStringLiteral("value")).toInt(), 80);
+            plugin->setProperty("headerVisible", true);
+
             QVERIFY(runtime.plugins().setPluginEnabled(pluginId, false));
+            high->trigger(); // Stale child action after plugin unload.
             // The old QAction is host-owned and safe even after unload.
             contributed(sidebar).first()->trigger();
             emit sidebar->aboutToShow();
@@ -756,6 +801,8 @@ private slots:
             }
             QVERIFY(plugin);
             QCOMPARE(plugin->property("profileAvatarAttachments").toInt(), 1);
+            QCOMPARE(plugin->property("probeAtEnable").toInt(), 80);
+            QVERIFY(runtime.plugins().setPluginSetting(pluginId, QStringLiteral("probe"), originalSetting));
             emit sidebar->aboutToShow();
             QCOMPARE(contributed(sidebar).size(), 1);
             QVERIFY(!contributed(sidebar).first()->isChecked());

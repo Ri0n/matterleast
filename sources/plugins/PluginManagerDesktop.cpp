@@ -4,6 +4,7 @@
 
 #include <utility>
 #include <QAction>
+#include <QActionGroup>
 #include <QEvent>
 #include <QLayout>
 #include <QPointer>
@@ -119,7 +120,10 @@ void installHeaderMenu(QMenu& menu, const QVariantHash& context, QAction* before
         for (auto* action : menu.actions()) {
             if (action->property(PluginActionProperty).toBool()) {
                 menu.removeAction(action);
-                delete action;
+                if (auto* submenu = action->menu())
+                    delete submenu;
+                else
+                    delete action;
             }
         }
         auto* manager = PluginManager::instance();
@@ -144,18 +148,47 @@ void installHeaderMenu(QMenu& menu, const QVariantHash& context, QAction* before
         if (position > 0 && !existing.at(position - 1)->isSeparator())
             separator();
 
+        struct Submenu {
+            QMenu* menu = nullptr;
+            QActionGroup* exclusive = nullptr;
+        };
+        QHash<QString, QHash<QString, Submenu>> submenus;
         bool first = true;
         for (const auto& entry : entries) {
             const auto& descriptor = entry.descriptor;
-            if (!first && descriptor.value(QStringLiteral("separatorBefore"), false).toBool())
+            const auto group = descriptor.value(QStringLiteral("submenu")).toHash();
+            QMenu* target = &menu;
+            QActionGroup* exclusive = nullptr;
+            if (!group.isEmpty()) {
+                auto& submenu = submenus[entry.pluginId][group.value(QStringLiteral("id")).toString()];
+                if (!submenu.menu) {
+                    if (!first && descriptor.value(QStringLiteral("separatorBefore"), false).toBool())
+                        separator();
+                    submenu.menu = new QMenu(group.value(QStringLiteral("text")).toString().trimmed(), &menu);
+                    if (group.value(QStringLiteral("exclusive"), false).toBool()) {
+                        submenu.exclusive = new QActionGroup(submenu.menu);
+                        submenu.exclusive->setExclusive(true);
+                    }
+                    submenu.menu->menuAction()->setProperty(PluginIdProperty, entry.pluginId);
+                    insert(submenu.menu->menuAction());
+                    first = false;
+                } else if (descriptor.value(QStringLiteral("separatorBefore"), false).toBool()) {
+                    submenu.menu->addSeparator();
+                }
+                target = submenu.menu;
+                exclusive = submenu.exclusive;
+            } else if (!first && descriptor.value(QStringLiteral("separatorBefore"), false).toBool()) {
                 separator();
+            }
             first = false;
-
             auto* action = new QAction(
-                descriptor.value(QStringLiteral("text")).toString().trimmed(), &menu);
+                descriptor.value(QStringLiteral("text")).toString().trimmed(), target);
+            action->setProperty(PluginActionProperty, true);
             action->setProperty(PluginIdProperty, entry.pluginId);
             action->setEnabled(descriptor.value(QStringLiteral("enabled"), true).toBool());
             action->setCheckable(descriptor.value(QStringLiteral("checkable"), false).toBool());
+            if (exclusive && action->isCheckable())
+                exclusive->addAction(action);
             if (action->isCheckable())
                 action->setChecked(descriptor.value(QStringLiteral("checked"), false).toBool());
             const QPointer<PluginManager> guard(manager);
@@ -164,7 +197,10 @@ void installHeaderMenu(QMenu& menu, const QVariantHash& context, QAction* before
                     if (guard)
                         guard->triggerHeaderMenuAction(pluginId, actionId, context, checked);
                 });
-            insert(action);
+            if (target == &menu)
+                insert(action);
+            else
+                target->addAction(action);
         }
     });
 }

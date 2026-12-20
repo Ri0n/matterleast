@@ -4,7 +4,11 @@
 
 namespace MatterLeast::SeasonalSnow {
 
+constexpr int MinimumSizePercent = 50;
+constexpr int MaximumSizePercent = 300;
 constexpr int DefaultSizePercent = 150;
+constexpr int MinimumIntensityPercent = 25;
+constexpr int MaximumIntensityPercent = 250;
 constexpr int DefaultIntensityPercent = 100;
 constexpr int MinimumFramesPerSecond = 15;
 constexpr int MaximumFramesPerSecond = 30;
@@ -16,13 +20,13 @@ inline int flakeCountForArea(int width, int height, int intensityPercent)
         return 0;
     }
     const int base = qBound(6, width * height / 52000, 22);
-    const int intensity = qBound(25, intensityPercent, 250);
+    const int intensity = qBound(MinimumIntensityPercent, intensityPercent, MaximumIntensityPercent);
     return qBound(1, qRound(base * intensity / 100.0), 55);
 }
 
 inline double radiusScale(int sizePercent)
 {
-    return qBound(50, sizePercent, 300) / 100.0;
+    return qBound(MinimumSizePercent, sizePercent, MaximumSizePercent) / 100.0;
 }
 
 } // namespace MatterLeast::SeasonalSnow

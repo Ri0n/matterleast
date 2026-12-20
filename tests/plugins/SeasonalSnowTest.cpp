@@ -22,6 +22,7 @@
 #include "plugins/api/PluginInterface.h"
 #include "plugins/api/ProfileAvatarOverlayInterface.h"
 #include "plugins/api/PluginSettingsInterface.h"
+#include "plugins/api/PluginSettingsAccessor.h"
 #include "plugins/seasonal-snow/SnowSeason.h"
 #include "plugins/seasonal-snow/SnowSettings.h"
 #include "plugins/seasonal-snow/SnowSprites.h"
@@ -68,6 +69,29 @@ public:
     }
 signals:
     void changed(Visibility visibility);
+};
+
+class FakeSettingsHost final : public MatterLeast::PluginApi::PluginSettingsAccessingHost
+{
+public:
+    explicit FakeSettingsHost(MatterLeast::PluginApi::PluginSettingsInterface& settings)
+        : settings_(settings) {}
+    bool setValues(const QVariantHash& values) override
+    {
+        if (!accept)
+            return false;
+        for (auto it = values.cbegin(); it != values.cend(); ++it)
+            if (!settings_.setSettingValue(it.key(), it.value()))
+                return false;
+        persisted = values;
+        ++writes;
+        return true;
+    }
+    bool accept = true;
+    QVariantHash persisted;
+    int writes = 0;
+private:
+    MatterLeast::PluginApi::PluginSettingsInterface& settings_;
 };
 
 class SeasonalSnowTest final : public QObject
@@ -229,7 +253,20 @@ private slots:
         const QVariantHash sidebar{{QStringLiteral("location"), QStringLiteral("sidebar")}};
         const QVariantHash chat{{QStringLiteral("location"), QStringLiteral("chat")}};
         const QVariantHash thread{{QStringLiteral("location"), QStringLiteral("thread")}};
-        const auto snowAction = QStringLiteral("snow.toggle");
+        const auto off = QStringLiteral("snow.off");
+        const auto light = QStringLiteral("snow.light");
+        const auto heavy = QStringLiteral("snow.heavy");
+        const auto checkedAction = [&] {
+            QStringList checked;
+            for (const auto& action : menu->headerMenuActions(sidebar))
+                if (action.value(QStringLiteral("checked")).toBool())
+                    checked.append(action.value(QStringLiteral("id")).toString());
+            return checked;
+        };
+        FakeSettingsHost settingsHost(*settings);
+        auto* settingsAccessor = qobject_cast<MatterLeast::PluginApi::PluginSettingsAccessor*>(object);
+        QVERIFY(settingsAccessor);
+        settingsAccessor->setPluginSettingsAccessingHost(&settingsHost);
         QVERIFY(menu->headerMenuActions(sidebar).isEmpty()); // Not enabled.
         FakeVisibilityHost visibilityHost;
         auto* visibilityAccessor = qobject_cast<MatterLeast::PluginApi::WindowVisibilityAccessor*>(object);
@@ -252,10 +289,17 @@ private slots:
         QVERIFY(menu->headerMenuActions(chat).isEmpty());
         QVERIFY(menu->headerMenuActions(thread).isEmpty());
         const auto initialActions = menu->headerMenuActions(sidebar);
-        QCOMPARE(initialActions.size(), 1);
-        QCOMPARE(initialActions.first().value(QStringLiteral("id")).toString(), snowAction);
-        QCOMPARE(initialActions.first().value(QStringLiteral("text")).toString(),
-                 QStringLiteral("Turn off snow"));
+        QCOMPARE(initialActions.size(), 3);
+        QCOMPARE(initialActions.first().value(QStringLiteral("id")).toString(), off);
+        QCOMPARE(initialActions.at(1).value(QStringLiteral("text")).toString(), QStringLiteral("Light snow"));
+        QCOMPARE(initialActions.at(2).value(QStringLiteral("text")).toString(), QStringLiteral("Heavy snow"));
+        for (const auto& action : initialActions) {
+            const auto submenu = action.value(QStringLiteral("submenu")).toHash();
+            QCOMPARE(submenu.value(QStringLiteral("text")).toString(), QStringLiteral("Snow"));
+            QVERIFY(submenu.value(QStringLiteral("exclusive")).toBool());
+            QVERIFY(action.value(QStringLiteral("checkable")).toBool());
+        }
+        QCOMPARE(checkedAction(), QStringList{light});
 
         // Preview is the only way the menu is available outside the season.
         qunsetenv("MATTERLEAST_SNOW_PREVIEW");
@@ -437,8 +481,26 @@ private slots:
 
         // The effect toggle is independent of plugin enablement and window
         // visibility. Both existing windows stop and a new window stays paused.
-        menu->headerMenuActionTriggered(snowAction, chat, false);
+        menu->headerMenuActionTriggered(off, chat, true);
         QVERIFY(frames->isActive() && secondFrames->isActive());
+        QVERIFY(checkedAction().isEmpty()); // Manually tuned parameters.
+        const auto sizeKey = QStringLiteral("sizePercent");
+        const auto intensityKey = QStringLiteral("intensityPercent");
+        settingsHost.accept = false;
+        menu->headerMenuActionTriggered(heavy, sidebar, true);
+        QCOMPARE(settingsHost.writes, 0);
+        QCOMPARE(overlay->property("snowflakeSizePercent").toInt(), 225);
+        settingsHost.accept = true;
+        menu->headerMenuActionTriggered(heavy, sidebar, true);
+        QCOMPARE(checkedAction(), QStringList{heavy});
+        QCOMPARE(settingsHost.persisted.value(sizeKey).toInt(), 300);
+        QCOMPARE(settingsHost.persisted.value(intensityKey).toInt(), 250);
+        QCOMPARE(settingsHost.writes, 1);
+        QCOMPARE(overlay->property("snowflakeSizePercent").toInt(), 300);
+        QCOMPARE(secondOverlay->property("snowflakeSizePercent").toInt(), 300);
+        QCOMPARE(overlay->property("snowflakeCount").toInt(),
+                 MatterLeast::SeasonalSnow::flakeCountForArea(800, 600, 250));
+        QCOMPARE(frames->interval(), 67);
         const auto capColor = [hat] {
             const auto image = hat->grab().toImage();
             return image.pixelColor(qRound(18 * image.devicePixelRatio()),
@@ -446,19 +508,21 @@ private slots:
         };
         const auto runningRed = capColor();
         QVERIFY(runningRed.red() > runningRed.green() + 50);
-        menu->headerMenuActionTriggered(snowAction, sidebar, false);
+        menu->headerMenuActionTriggered(off, sidebar, true);
         QVERIFY(!frames->isActive() && !secondFrames->isActive());
         const auto pausedRed = capColor();
         QVERIFY(pausedRed.red() - pausedRed.green() < runningRed.red() - runningRed.green());
         QVERIFY(!overlay->isVisible() && !secondOverlay->isVisible());
         QVERIFY(!snowSurface());
         const auto pausedActions = menu->headerMenuActions(sidebar);
-        QCOMPARE(pausedActions.size(), 1);
+        QCOMPARE(pausedActions.size(), 3);
+        QCOMPARE(checkedAction(), QStringList{off});
+        QCOMPARE(settingsHost.writes, 1); // Off does not overwrite the preset.
         QVERIFY(hat->isVisible());
         QCOMPARE(overhang(), 16);
         QCOMPARE(hat->toolTip(), QStringLiteral("Turn on snow"));
         QCOMPARE(pausedActions.first().value(QStringLiteral("text")).toString(),
-                 QStringLiteral("Turn on snow"));
+                 QStringLiteral("Off"));
         QWidget thirdWindow;
         thirdWindow.resize(500, 400);
         thirdWindow.show();
@@ -471,14 +535,30 @@ private slots:
         mainWindow.show();
         QCoreApplication::processEvents();
         QVERIFY(!frames->isActive());
-        // Clicking the hat resumes exactly the effect controlled by the menu.
+        // Clicking a paused hat always selects Light snow, not the old
+        // Heavy snow preset, and persists the default parameters.
         QTRY_VERIFY(hat->isVisible());
         QTest::mouseClick(hat, Qt::LeftButton, Qt::NoModifier, QPoint(63, 22));
         QTRY_VERIFY(frames->isActive() && secondFrames->isActive() && thirdFrames->isActive());
         QCOMPARE(hat->toolTip(), QStringLiteral("Turn off snow"));
-        QCOMPARE(menu->headerMenuActions(sidebar).first().value(QStringLiteral("text")).toString(),
-                 QStringLiteral("Turn off snow"));
+        QCOMPARE(checkedAction(), QStringList{light});
+        QCOMPARE(settingsHost.writes, 2);
+        QCOMPARE(settingsHost.persisted.value(sizeKey).toInt(), 150);
+        QCOMPARE(settingsHost.persisted.value(intensityKey).toInt(), 100);
+        QCOMPARE(overlay->property("snowflakeSizePercent").toInt(), 150);
+        QCOMPARE(secondOverlay->property("snowflakeSizePercent").toInt(), 150);
+        QCOMPARE(thirdOverlay->property("snowflakeSizePercent").toInt(), 150);
         QCOMPARE(profileClicks.size(), 1);
+        menu->headerMenuActionTriggered(heavy, sidebar, true);
+        QCOMPARE(checkedAction(), QStringList{heavy});
+        QTest::mouseClick(hat, Qt::LeftButton, Qt::NoModifier, QPoint(63, 22));
+        QCOMPARE(checkedAction(), QStringList{off});
+        QVERIFY(!frames->isActive());
+        menu->headerMenuActionTriggered(light, sidebar, true);
+        QCOMPARE(checkedAction(), QStringList{light});
+        QTRY_VERIFY(frames->isActive() && secondFrames->isActive() && thirdFrames->isActive());
+        QCOMPARE(settingsHost.persisted.value(sizeKey).toInt(), 150);
+        QCOMPARE(settingsHost.persisted.value(intensityKey).toInt(), 100);
 
         QSignalSpy ticks(frames, &QTimer::timeout);
         QVERIFY(settings->setSettingValue(frameRateKey, 30));
@@ -487,7 +567,7 @@ private slots:
         QCOMPARE(frames->interval(), 33);
         QCOMPARE(secondFrames->interval(), 33);
         QVERIFY(frames->isActive() && secondFrames->isActive());
-        QCOMPARE(overlay->property("snowflakeCount").toInt(), originalCount * 2);
+        QCOMPARE(overlay->property("snowflakeCount").toInt(), originalCount);
         QTRY_VERIFY(ticks.size() >= 2);
 
         emit visibilityHost.changed(FakeVisibilityHost::Visibility::Occluded);

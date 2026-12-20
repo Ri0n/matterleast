@@ -17,12 +17,14 @@ PluginHost::PluginHost(
     QString filePath,
     MatterLeast::PluginApi::ConversationAccessingHost& conversationHost,
     MatterLeast::PluginApi::CallsHostInterface* callsHost,
-    MatterLeast::PluginApi::WindowVisibilityAccessingHost* visibilityHost)
+    MatterLeast::PluginApi::WindowVisibilityAccessingHost* visibilityHost,
+    SettingsWriter settingsWriter)
     : filePath_(std::move(filePath))
     , loader_(filePath_)
     , conversationHost_(conversationHost)
     , callsHost_(callsHost)
     , visibilityHost_(visibilityHost)
+    , settingsWriter_(std::move(settingsWriter))
 {
     // QPluginLoader sets PreventUnloadHint by default since Qt 5.7. MatterLeast
     // deliberately supports a real disable/unload lifecycle, so do not leave a
@@ -61,6 +63,13 @@ void PluginHost::injectAccessors(QObject& object)
     }
     if (auto* accessor = qobject_cast<MatterLeast::PluginApi::WindowVisibilityAccessor*>(&object))
         accessor->setWindowVisibilityAccessingHost(visibilityHost_);
+    if (auto* accessor = qobject_cast<MatterLeast::PluginApi::PluginSettingsAccessor*>(&object))
+        accessor->setPluginSettingsAccessingHost(settingsWriter_ ? this : nullptr);
+}
+
+bool PluginHost::setValues(const QVariantHash& values)
+{
+    return enabled_ && settingsWriter_ && settingsWriter_(id_, values);
 }
 
 bool PluginHost::loadAndEnable(const std::function<void(QObject&)>& prepare)
@@ -92,6 +101,8 @@ bool PluginHost::loadAndEnable(const std::function<void(QObject&)>& prepare)
     }
     if (!plugin->enable()) {
         qWarning() << "Plugin enable failed:" << id_;
+        if (auto* accessor = qobject_cast<MatterLeast::PluginApi::PluginSettingsAccessor*>(object))
+            accessor->setPluginSettingsAccessingHost(nullptr);
         loader_.unload();
         return false;
     }
@@ -109,6 +120,8 @@ bool PluginHost::disableAndUnload()
             return false;
         }
         enabled_ = false;
+        if (auto* accessor = qobject_cast<MatterLeast::PluginApi::PluginSettingsAccessor*>(pluginObject_))
+            accessor->setPluginSettingsAccessingHost(nullptr);
     }
 
     pluginObject_ = nullptr;
