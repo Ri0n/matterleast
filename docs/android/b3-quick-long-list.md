@@ -24,6 +24,15 @@ run with updates every 40 ms reproduced starvation and sampled after the
 change. Quick smoke and the model test passed in CI. Physical Android
 verification is pending.
 
+After navigating to a thread root, a measured tail can release the restored
+anchor even with zero scroll range. In that case Quick requires every thread
+row to be authoritative, resident, measured and lower-edge visible. A fitting
+estimate alone must preserve the anchor. Root observation remains independent
+of following the thread and of sticky bottom. The four-row timeline regression
+covers an estimated middle row and a subsequent append that overflows the
+viewport. Offscreen Quick sampling passed with a synthetic four-row model.
+Physical Android verification remains pending.
+
 ## Resume and read checkpoints (next B3 slice)
 
 Use the existing ViewNavigationSession location and semantic viewport anchor (post ID and fraction, never an absolute history index). On re-entry restore the current or most recent matching back-history location, load a bounded channel context through PostRepository when the post is cold, and adopt it through ChannelPostSource. Suppress reads until the target has a current measured authoritative position or the user explicitly scrolls/jumps. A transport-only suspension preserves the Account-owned source, leases, geometry and draft; logout/expiry/membership removal still destroy it synchronously. Partial checkpoints use FollowingModel's existing channel checkpoint API, require an authoritative concrete next post, debounce new observations and fence completion by channel context/generation. No retry loop. Full tail repair uses the shared reconciliation. Device/CI validation pending. Automatic cold-start opening of the last conversation (rather than selected profile), complete multi-account merged projection, generic adapter extraction and thread/queue parity remain open.

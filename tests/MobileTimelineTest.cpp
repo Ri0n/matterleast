@@ -759,6 +759,50 @@ private slots:
         QCOMPARE(source->held.size(), 1);
     }
 
+    void fittingThreadFollowsNewRepliesAfterRootNavigation()
+    {
+        Storage storage;
+        MobileTimelineModel model;
+        auto* source = new Source(storage, 4);
+        source->finish(0, 3, true);
+        const QString root = source->postIdAt(0);
+        for (int i = 1; i < 4; ++i)
+            source->postAt(i)->root_id = root;
+        model.setSource(source);
+        model.setThreadRootId(root);
+        model.setViewport(0, 350, 360);
+        model.beginViewportRestore({root, false, 0});
+        QVERIFY(model.tryRestoreViewport());
+        QTRY_COMPARE(model.rowCount(), 4);
+        QSignalSpy roots(&model, &MobileTimelineModel::visibleRootObserved);
+        QSignalSpy progress(&model, &MobileTimelineModel::visiblePostObserved);
+        for (int i : {0, 1, 3})
+            model.measure(source->postIdAt(i), 82, 360);
+        QVERIFY(!model.restoringViewport());
+        model.observeVisibleEdges(true);
+        QCOMPARE(roots.size(), 1);
+        QCOMPARE(roots.first().at(0).toString(), root);
+        QCOMPARE(progress.size(), 1);
+        QCOMPARE(progress.first().at(0).toString(), source->postIdAt(3));
+        QVERIFY(progress.first().at(1).toBool());
+        QVERIFY(!model.atTail()); // The middle row is still an estimate.
+
+        model.measure(source->postIdAt(2), 82, 360);
+        model.observeVisibleEdges(true);
+        QCOMPARE(progress.size(), 1);
+        QVERIFY(model.atTail());
+        QVERIFY(!model.viewportBookmark());
+        QCOMPARE(model.viewportOffset(), qreal(0));
+        source->append();
+        source->finish(4, 4, true);
+        source->postAt(4)->root_id = root;
+        QTRY_COMPARE(model.rowCount(), 5);
+        QVERIFY(model.extent() > 350);
+        QCOMPARE(model.viewportOffset(), model.extent() - 350);
+        model.measure(source->postIdAt(4), 110, 360);
+        QCOMPARE(model.viewportOffset(), model.extent() - 350);
+    }
+
     void restoredMeasuredTailKeepsStickyIntent()
     {
         Storage storage;

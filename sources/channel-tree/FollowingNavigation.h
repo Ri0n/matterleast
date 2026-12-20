@@ -53,12 +53,13 @@ inline bool isStaleConversationResumeTarget(const FollowingModel::Entry& entry,
 inline QString firstCachedUnreadRootPostId(const BackendChannel& channel,
                                           std::uint64_t lastViewedAt,
                                           std::uint64_t readThroughCreateAt = 0,
-                                          const QString& readThroughPostId = {})
+                                          const QString& readThroughPostId = {},
+                                          const QHash<QString, quint64>& readRoots = {})
 {
     const BackendPost* result = nullptr;
     for (const auto& handle : channel.posts) {
         const BackendPost& post = *handle;
-        if (post.id.isEmpty() || post.isDeleted || !post.root_id.isEmpty()
+        if (post.id.isEmpty() || post.isDeleted || !post.root_id.isEmpty() || readRoots.contains(post.id)
             || post.isOwnPost() || post.create_at <= lastViewedAt
             || post.create_at < readThroughCreateAt
             || (post.create_at == readThroughCreateAt
@@ -78,10 +79,11 @@ inline QString firstCachedUnreadRootPostId(const BackendChannel& channel,
 // cached post, since no resolver can retrieve a missing one.
 inline QString followingConversationResumePostId(const BackendChannel& channel,
                                                 const FollowingModel::Entry& entry,
-                                                bool rootsOnly, bool requireCached = false)
+                                                bool rootsOnly, bool requireCached = false,
+                                                const QHash<QString, quint64>& readRoots = {})
 {
     if (entry.resumeState != FollowingModel::ResumeState::FirstUnread
-        || entry.firstUnreadPostId.isEmpty())
+        || entry.firstUnreadPostId.isEmpty() || (rootsOnly && readRoots.contains(entry.firstUnreadPostId)))
         return {};
     const auto* post = channel.postIdToPost.value(entry.firstUnreadPostId, nullptr);
     if ((requireCached && !post)

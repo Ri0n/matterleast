@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include <QHash>
+#include <QSet>
 #include <QString>
 
 namespace Mattermost {
@@ -37,6 +38,11 @@ public:
 
         uint64_t readMessageCount = 0;
         uint64_t readRootMessageCount = 0;
+        // The channel total can lag behind live roots. Remember only the
+        // identities at the newest millisecond to deduplicate live delivery.
+        uint64_t observedRootTotal = 0;
+        uint64_t latestRootAt = 0;
+        QSet<QString> latestRootIds;
         uint64_t mentionCount = 0;
         uint64_t rootMentionCount = 0;
 
@@ -78,9 +84,10 @@ public:
     void reconcileObservedActivity(const QString& channelId);
     void synchronizeChannel(const QString& channelId, uint64_t lastPostAt,
                             uint64_t totalMessageCount, uint64_t totalRootMessageCount,
-                            bool hasTotalRootMessageCount, bool collapsedThreadsEnabled);
+                            bool hasTotalRootMessageCount, bool collapsedThreadsEnabled,
+                            uint64_t lastRootAt = 0);
     void recordPost(const QString& channelId, uint64_t createdAt, bool ownPost,
-                    bool threadReply, bool mentioned);
+                    bool threadReply, bool mentioned, const QString& postId = {});
     void recordViewed(const QString& channelId, uint64_t viewedAt,
                       uint64_t totalMessageCount, uint64_t totalRootMessageCount,
                       bool hasTotalRootMessageCount);

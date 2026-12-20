@@ -27,6 +27,7 @@
 #include "backend/ChannelUnreadPostSelection.h"
 #include "LoginResponsePolicy.h"
 
+#include <algorithm>
 #include <memory>
 #include <utility>
 #include <limits>
@@ -1691,12 +1692,14 @@ void Backend::retrieveChannelOlderPosts (BackendChannel& channel, int perPage)
 
 void Backend::retrieveChannelUnreadPost(
     BackendChannel& channel, std::function<void(const QString&)> responseHandler,
-    bool rootsOnly)
+    bool rootsOnly, QHash<QString, quint64> readRoots)
 {
-    // Ask the server for the first unread root, not the first unread reply
-    // in the all-post timeline. CRT changes the server-side time lookup too.
+    // Reading a root in a thread leaves the server's channel cursor intact.
+    // Allow for those IDs in the same request, bounded to one page.
+    constexpr int maxUnreadWindow = 200;
+    const int limit = rootsOnly ? 1 + std::min<int>(readRoots.size(), maxUnreadWindow - 1) : 1;
     const QString path = QStringLiteral("users/me/channels/") + channel.id
-        + QStringLiteral("/posts/unread?limit_before=0&limit_after=1")
+        + QStringLiteral("/posts/unread?limit_before=0&limit_after=") + QString::number(limit)
         + (rootsOnly ? QStringLiteral("&collapsedThreads=true&skipFetchThreads=true")
                      : QString());
     NetworkRequest request(_networkSession, path);
@@ -1706,7 +1709,7 @@ void Backend::retrieveChannelUnreadPost(
     const QString channelId = channel.id;
     httpConnector.get(request, HttpResponseCallback(
         [ownerGuard, channelGuard, channelId, responseHandler = std::move(responseHandler),
-         rootsOnly](const QJsonDocument& doc) {
+         rootsOnly, readRoots = std::move(readRoots)](const QJsonDocument& doc) {
             if (!ownerGuard)
                 return;
             if (!channelGuard
@@ -1716,7 +1719,7 @@ void Backend::retrieveChannelUnreadPost(
                 return;
             }
 
-            const QString firstUnreadPost = selectChannelUnreadPostId(doc.object(), rootsOnly);
+            const QString firstUnreadPost = selectChannelUnreadPostId(doc.object(), rootsOnly, readRoots);
             if (responseHandler)
                 responseHandler(firstUnreadPost);
             if (!firstUnreadPost.isEmpty() && ownerGuard && channelGuard

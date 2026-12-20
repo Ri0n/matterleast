@@ -341,11 +341,16 @@ public:
                         unreadPostRequests.append(url);
                         if (!unreadRootTarget.isEmpty()
                             && QUrlQuery(url).queryItemValue("collapsedThreads") == "true") {
-                            const auto target = channelPost(unreadRootTarget.mid(
-                                QStringLiteral("channel_post_").size()).toInt());
+                            const int first = unreadRootTarget.mid(QStringLiteral("channel_post_").size()).toInt();
+                            const int limit = QUrlQuery(url).queryItemValue("limit_after").toInt();
+                            QJsonArray order;
+                            QJsonObject posts;
+                            for (int i = first; i <= channelRootCount && i < first + limit; ++i) {
+                                order.prepend(channelPostId(i));
+                                posts.insert(channelPostId(i), channelPost(i));
+                            }
                             body = QJsonDocument(QJsonObject{
-                                {"order", QJsonArray{unreadRootTarget}},
-                                {"posts", QJsonObject{{unreadRootTarget, target}}}
+                                {"order", order}, {"posts", posts}
                             }).toJson(QJsonDocument::Compact);
                         } else {
                             body = R"({"order":["reply-1"],"posts":{"reply-1":{"id":"reply-1","root_id":"thread-1"}}})";
@@ -1102,6 +1107,31 @@ private slots:
         QCOMPARE(navigation.first().at(1).toString(), server.unreadRootTarget);
         QVERIFY(navigation.first().at(2).toString().isEmpty());
         QVERIFY(server.channelContextRequests.contains(server.unreadRootTarget));
+
+        // The server's first unread stays at 6 when roots are read in
+        // threads. Keep 7 reachable even if 8 has also been read.
+        const auto readRoot = [&](int i) {
+            auto data = channelPost(i);
+            data.insert("user_id", "peer");
+            data.insert("reply_count", 3);
+            BackendPost root(data, storage);
+            sidebar.observeThreadRoot(*channel, root);
+        };
+        readRoot(6);
+        readRoot(8);
+        FollowingModel::Entry entry;
+        entry.channelId = channel->id;
+        for (const int expected : {7, 7, 9}) {
+            if (expected == 9)
+                readRoot(7);
+            navigation.clear();
+            openFollowingConversation(account, &backend, entry, false, {}, [] { return true; });
+            QTRY_COMPARE(navigation.count(), 1);
+            QCOMPARE(navigation.first().at(1).toString(), channelPostId(expected));
+            QCOMPARE(QUrlQuery(server.unreadPostRequests.last()).queryItemValue("limit_after").toInt(),
+                     expected == 9 ? 4 : 3);
+        }
+        QCOMPARE(sidebar.channelLastViewedTime(channel->id), uint64_t(1000));
     }
 
     void repositoryShutdownReleasesCallbackOwnedLeases()
@@ -2247,6 +2277,9 @@ private slots:
 
         QCOMPARE(firstCachedUnreadRootPostId(*channel, 110),
                  QStringLiteral("root-first"));
+        const QHash<QString, quint64> readRoots{{QStringLiteral("root-first"), 130}};
+        QCOMPARE(firstCachedUnreadRootPostId(*channel, 110, 0, {}, readRoots),
+                 QStringLiteral("root-latest"));
         QCOMPARE(firstCachedUnreadRootPostId(*channel, 135),
                  QStringLiteral("root-latest"));
         QCOMPARE(firstCachedUnreadRootPostId(*channel, 110, 130, "root-first"),
@@ -2261,6 +2294,7 @@ private slots:
         QCOMPARE(followingConversationResumePostId(*channel, cursor, false), cursor.firstUnreadPostId);
         cursor.firstUnreadPostId = QStringLiteral("root-first");
         QCOMPARE(followingConversationResumePostId(*channel, cursor, true), cursor.firstUnreadPostId);
+        QVERIFY(followingConversationResumePostId(*channel, cursor, true, false, readRoots).isEmpty());
         cursor.firstUnreadPostId = QStringLiteral("not-cached");
         QVERIFY(followingConversationResumePostId(*channel, cursor, true).isEmpty());
         QVERIFY(followingConversationResumePostId(*channel, cursor, false, true).isEmpty());

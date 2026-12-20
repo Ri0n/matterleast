@@ -54,7 +54,8 @@ QString cachedUnreadRoot(Account& owner, const BackendChannel& channel,
     return firstCachedUnreadRootPostId(channel,
         owner.conversations().channelLastViewedTime(channel.id),
         entry ? entry->readThroughCreateAt : 0,
-        entry ? entry->readThroughPostId : QString());
+        entry ? entry->readThroughPostId : QString(),
+        owner.conversations().readRoots(channel.id));
 }
 
 } // namespace
@@ -74,9 +75,10 @@ void openFollowingConversation(Account& owner, Backend* session,
         session = nullptr;
 
     const bool rootsOnly = owner.conversations().usesRootUnreadCounts(*channel);
+    const auto readRoots = owner.conversations().readRoots(channelId);
     if (fromFollowing || !session) {
         const auto target = followingConversationResumePostId(
-            *channel, entry, rootsOnly, !session);
+            *channel, entry, rootsOnly, !session, readRoots);
         if (!target.isEmpty()) {
             owner.navigation().openPost(target);
             return;
@@ -128,8 +130,10 @@ void openFollowingConversation(Account& owner, Backend* session,
                 return;
             }
             const bool currentRootsOnly = owner.conversations().usesRootUnreadCounts(*channel);
+            const auto currentReads = owner.conversations().readRoots(channelId);
             if (entry) {
-                const auto target = followingConversationResumePostId(*channel, *entry, currentRootsOnly);
+                const auto target = followingConversationResumePostId(*channel, *entry, currentRootsOnly,
+                                                                       false, currentReads);
                 if (!target.isEmpty()) {
                     owner.navigation().openPost(target);
                     return;
@@ -143,7 +147,7 @@ void openFollowingConversation(Account& owner, Backend* session,
             const bool compatible = rootsOnly
                 || isConversationTargetCompatible(currentRootsOnly, cached != nullptr,
                                                    cached ? cached->root_id : QString());
-            if (!postId.isEmpty() && compatible
+            if (!postId.isEmpty() && compatible && !currentReads.contains(postId)
                 && (!entry || !isStaleConversationResumeTarget(*entry, *channel, postId))) {
                 owner.navigation().openPost(postId);
                 return;
@@ -154,7 +158,7 @@ void openFollowingConversation(Account& owner, Backend* session,
                 owner.navigation().openPost(target);
             else
                 owner.navigation().openChannel(channelId);
-        }, rootsOnly);
+        }, rootsOnly, readRoots);
 }
 
 } // namespace Mattermost

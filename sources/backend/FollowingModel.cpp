@@ -734,13 +734,14 @@ QString FollowingModel::nextCachedPostId(const BackendChannel& channel,
                                          bool rootOnlyConversation) const
 {
     rootOnlyConversation = rootOnlyConversation && threadId.isEmpty();
+    const auto readRoots = rootOnlyConversation ? conversations_.readRoots(channel.id) : QHash<QString, quint64>{};
     const BackendPost* next = nullptr;
     for (const auto& handle : channel.posts) {
         const BackendPost& candidate = *handle;
         if (candidate.isDeleted || candidate.id.isEmpty()) {
             continue;
         }
-        if (rootOnlyConversation && !candidate.root_id.isEmpty()) {
+        if (rootOnlyConversation && (!candidate.root_id.isEmpty() || readRoots.contains(candidate.id))) {
             continue;
         }
         if (!threadId.isEmpty()

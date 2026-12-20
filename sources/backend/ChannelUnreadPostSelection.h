@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
@@ -22,13 +23,14 @@ namespace Mattermost {
  * root timeline instead of jumping to an unrelated thread reply.
  */
 inline QString selectChannelUnreadPostId(const QJsonObject& response,
-                                         bool rootsOnly)
+                                         bool rootsOnly,
+                                         const QHash<QString, quint64>& readRoots = {})
 {
     const QJsonArray order = response.value(QStringLiteral("order")).toArray();
     const QJsonObject posts = response.value(QStringLiteral("posts")).toObject();
     for (int i = order.size() - 1; i >= 0; --i) {
         const QString postId = order.at(i).toString();
-        if (postId.isEmpty()) {
+        if (postId.isEmpty() || (rootsOnly && readRoots.contains(postId))) {
             continue;
         }
         if (!rootsOnly) {

@@ -15,6 +15,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLoggingCategory>
 #include <QNetworkReply>
 #include <QPointer>
 #include <QTimer>
@@ -38,6 +39,8 @@
 namespace Mattermost {
 
 namespace {
+
+Q_LOGGING_CATEGORY(lcRootRead, "mattermost.activity.trace", QtWarningMsg)
 
 const QString channelOpenTimeCategory = QStringLiteral("channel_open_time");
 const QString channelApproximateViewTimeCategory = QStringLiteral("channel_approximate_view_time");
@@ -667,10 +670,9 @@ bool ConversationsManager::isChannelUnread(const BackendChannel& channel) const
     const auto roots = readRoots(channel.id);
     if (roots.isEmpty() || hasUnreadMention(channel.id))
         return true;
-    const auto span = channelUnreadSpan(channel, true);
-    // A live post can precede the next snapshot of the absolute totals.
-    return !span || span > uint64_t(roots.size())
-        || channel.last_root_post_at > *std::max_element(roots.cbegin(), roots.cend());
+    // The span already includes live roots. last_root_post_at may be a
+    // fallback to last_post_at, which can refer to a reply.
+    return channelUnreadSpan(channel, true) > uint64_t(roots.size());
 }
 
 bool ConversationsManager::usesRootUnreadCounts(const BackendChannel& channel) const
@@ -1166,13 +1168,16 @@ void ConversationsManager::applyServerChannelViewed(const BackendChannel& channe
 
 void ConversationsManager::observeThreadRoot(const BackendChannel& channel, const BackendPost& post)
 {
-    if (!post.root_id.isEmpty() || post.channel_id != channel.id || post.isDeleted
-        || post.delete_at || post.hidden || !storage_.loginUser || post.user_id.isEmpty()
-        || post.user_id == storage_.loginUser->id || !usesRootUnreadCounts(channel)
-        || !shouldShowMainTimelinePost(post.type, post.props.toObject(), storage_.loginUser->username)
-        || !channelUnreadMessageCount(channel, true))
-        return;
-    if (activityTracker.recordReadRoot(channel.id, post.id, post.create_at))
+    const auto before = channelUnreadMessageCount(channel, true);
+    const bool eligible = post.root_id.isEmpty() && post.channel_id == channel.id
+        && !post.isDeleted && !post.delete_at && !post.hidden && storage_.loginUser
+        && !post.user_id.isEmpty() && post.user_id != storage_.loginUser->id
+        && shouldShowMainTimelinePost(post.type, post.props.toObject(), storage_.loginUser->username);
+    const bool recorded = eligible && before && activityTracker.recordReadRoot(channel.id, post.id, post.create_at);
+    qCDebug(lcRootRead) << "THREAD_ROOT_READ" << "eligible=" << eligible
+        << "rootCounters=" << usesRootUnreadCounts(channel) << "before=" << before
+        << "recorded=" << recorded << "unreadAfter=" << isChannelUnread(channel);
+    if (recorded)
         emit channelActivityChanged(channel.id);
 }
 
@@ -1340,7 +1345,7 @@ void ConversationsManager::synchronizeChannelActivity()
             static_cast<uint64_t>(std::max(0, channel->total_msg_count)),
             static_cast<uint64_t>(std::max(0, channel->total_msg_count_root)),
             channel->has_total_msg_count_root,
-            collapsedThreadsEnabled);
+            collapsedThreadsEnabled, channel->last_root_post_at);
         if (activityTracker.isUnread(channel->id))
             unreadIds_.insert(channel->id);
     }
@@ -1364,7 +1369,7 @@ void ConversationsManager::recordChannelPost(BackendChannel& channel, const Back
     }
 
     activityTracker.recordPost(channel.id, post.create_at, post.isOwnPost(),
-                               !post.root_id.isEmpty(), post.currentUserMentioned);
+                               !post.root_id.isEmpty(), post.currentUserMentioned, post.id);
     resurfaceDirectConversation(channel, post.create_at);
     emit channelActivityChanged(channel.id);
 }

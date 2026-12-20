@@ -166,6 +166,66 @@ class SidebarHiddenMembershipUnreadTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void activityDropsOnlyReadLiveRootsBeforeCountersCatchUp()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("live-channel"));
+        auto& backend = fixture.backend;
+        auto* channel = makeChannel(backend);
+        QVERIFY(channel);
+        auto& sidebar = fixture.account.conversations();
+        SidebarCategory category;
+        category.id = QStringLiteral("joined");
+        category.teamId = QStringLiteral("team");
+        category.type = QStringLiteral("channels");
+        category.channelIds << channel->id;
+        SidebarTeamState state;
+        state.categories.insert(category.id, category);
+        state.order << category.id;
+        sidebar.applyLocalTeamState(category.teamId, state);
+        emit backend.preferences().snapshotReceived(QJsonArray{QJsonObject{
+            {"category", "display_settings"}, {"name", "collapsed_reply_threads"}, {"value", "on"}}});
+        const QJsonObject member{{"channel_id", channel->id}, {"last_viewed_at", 1000},
+                                 {"msg_count", 5}, {"msg_count_root", 5}};
+        emit backend.serverChannelActivitySnapshot(QJsonArray{member});
+        ChannelQuickList activity;
+        activity.setUnreadFilters({false, true, false});
+        activity.initialize(fixture.account);
+        QCOMPARE(activity.topLevelItemCount(), 0);
+        const auto live = [&](const QString& id, int at) {
+            channel->last_root_post_at = channel->last_post_at = at;
+            auto* post = channel->addPost({{"id", id}, {"channel_id", channel->id},
+                {"user_id", "other"}, {"create_at", at}, {"message", "Message A"}, {"reply_count", 3}});
+            if (post)
+                emit backend.onNewPost(*channel, *post);
+            return post;
+        };
+        auto* first = live(QStringLiteral("first"), 2000);
+        QVERIFY(first);
+        QCOMPARE(activity.topLevelItemCount(), 1);
+        QVERIFY(!fixture.account.following().findEntry(channel->id, first->id));
+        QCOMPARE(sidebar.channelUnreadMessageCount(*channel), uint64_t(1));
+        sidebar.observeThreadRoot(*channel, *first);
+        QCOMPARE(activity.topLevelItemCount(), 0);
+        QCOMPARE(sidebar.channelUnreadMessageCount(*channel), uint64_t(0));
+        emit backend.onNewPost(*channel, *first);
+        emit backend.serverChannelActivitySnapshot(QJsonArray{member});
+        QCOMPARE(activity.topLevelItemCount(), 0);
+        auto* second = live(QStringLiteral("second"), 3000);
+        auto* third = live(QStringLiteral("third"), 3000);
+        QVERIFY(second && third);
+        QCOMPARE(sidebar.channelUnreadMessageCount(*channel), uint64_t(2));
+        sidebar.observeThreadRoot(*channel, *third);
+        sidebar.observeThreadRoot(*channel, *third);
+        QCOMPARE(sidebar.channelUnreadMessageCount(*channel), uint64_t(1));
+        QCOMPARE(activity.topLevelItemCount(), 1);
+        channel->total_msg_count_root = 8;
+        emit backend.serverChannelActivitySnapshot(QJsonArray{member});
+        QCOMPARE(sidebar.channelUnreadMessageCount(*channel), uint64_t(1));
+        sidebar.observeThreadRoot(*channel, *second);
+        QCOMPARE(activity.topLevelItemCount(), 0);
+        QCOMPARE(sidebar.channelLastViewedTime(channel->id), uint64_t(1000));
+    }
+
     void visibleThreadRootOnlyDiscountsItsOwnChannelMessage()
     {
         SingleAccountTestSession fixture(QStringLiteral("sidebar-membership"));

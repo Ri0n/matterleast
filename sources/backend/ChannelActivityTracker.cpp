@@ -128,7 +128,7 @@ void ChannelActivityTracker::synchronizeChannel(const QString& channelId, uint64
                                                 uint64_t totalMessageCount,
                                                 uint64_t totalRootMessageCount,
                                                 bool hasTotalRootMessageCount,
-                                                bool useCollapsedThreads)
+                                                bool useCollapsedThreads, uint64_t lastRootAt)
 {
     auto it = entries.find(channelId);
     if (it == entries.end() || !it->tracked) {
@@ -141,6 +141,16 @@ void ChannelActivityTracker::synchronizeChannel(const QString& channelId, uint64
     entry.rootUnreadMode = useCollapsedThreads
         && entry.hasReadRootMessageCount
         && hasTotalRootMessageCount;
+    if (hasTotalRootMessageCount) {
+        if (lastRootAt > entry.latestRootAt) {
+            entry.latestRootAt = lastRootAt;
+            entry.latestRootIds.clear();
+        }
+        if (entry.latestRootIds.isEmpty() || totalRootMessageCount >= entry.observedRootTotal) {
+            entry.observedRootTotal = totalRootMessageCount;
+            entry.latestRootIds.clear();
+        }
+    }
     const uint64_t readCount = entry.rootUnreadMode
         ? entry.readRootMessageCount : entry.readMessageCount;
     const uint64_t ownReadCredit = entry.rootUnreadMode
@@ -161,7 +171,7 @@ void ChannelActivityTracker::synchronizeChannel(const QString& channelId, uint64
 }
 
 void ChannelActivityTracker::recordPost(const QString& channelId, uint64_t createdAt, bool ownPost,
-                                        bool threadReply, bool mentioned)
+                                        bool threadReply, bool mentioned, const QString& postId)
 {
     if (channelId.isEmpty()) {
         return;
@@ -171,6 +181,22 @@ void ChannelActivityTracker::recordPost(const QString& channelId, uint64_t creat
     entry.membershipNeedsRebase = false;
     entry.tracked = true;
     entry.lastActivityAt = std::max(entry.lastActivityAt, createdAt);
+
+    // Project a new root on top of the last absolute total, never on top
+    // of a reply timestamp. A later snapshot includes these same posts.
+    if (!threadReply && entry.rootUnreadMode && !postId.isEmpty()
+        && createdAt > entry.lastViewedAt && createdAt >= entry.latestRootAt
+        && (createdAt > entry.latestRootAt || !entry.latestRootIds.isEmpty())) {
+        if (createdAt > entry.latestRootAt) {
+            entry.latestRootAt = createdAt;
+            entry.latestRootIds.clear();
+        }
+        if (!entry.latestRootIds.contains(postId)) {
+            entry.latestRootIds.insert(postId);
+            entry.observedRootTotal = std::max(entry.observedRootTotal,
+                entry.readRootMessageCount + entry.pendingOwnRootMessageCount) + 1;
+        }
+    }
 
     if (ownPost) {
         // Credit an own post only when it can be anchored to a known absolute
@@ -219,6 +245,8 @@ void ChannelActivityTracker::recordViewed(const QString& channelId, uint64_t vie
     entry.tracked = true;
     entry.lastViewedAt = std::max(entry.lastViewedAt, viewedAt);
     entry.readRoots.clear();
+    entry.latestRootIds.clear();
+    entry.observedRootTotal = totalRootMessageCount;
 
     if (entry.rootUnreadMode) {
         // A root-only channel acknowledgement consumes only the parent/root
@@ -404,7 +432,9 @@ uint64_t ChannelActivityTracker::unreadCount(const QString& channelId,
     const Entry& entry = *it;
     const bool useRootCounts = (rootsOnly && entry.hasReadRootMessageCount)
         || entry.rootUnreadMode;
-    const uint64_t total = useRootCounts ? totalRootMessages : totalMessages;
+    const uint64_t total = entry.rootUnreadMode
+        ? std::max(totalRootMessages, entry.observedRootTotal)
+        : useRootCounts ? totalRootMessages : totalMessages;
     const uint64_t read = useRootCounts
         ? entry.readRootMessageCount : entry.readMessageCount;
     const uint64_t ownCredit = useRootCounts

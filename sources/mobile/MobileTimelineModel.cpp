@@ -426,12 +426,12 @@ void MobileTimelineModel::observeVisibleEdges(bool active)
         if (index >= 0)
             indices.append(index);
     }
+    const auto visibleEdge = [this](int row) {
+        const auto id = _source->postIdAt(row);
+        return _source->isPostPositionAuthoritative(id) && lowerEdgeVisible(id, row);
+    };
     int index = -1;
-    const BackendPost* newest = _source->newestAuthoritativePost(indices,
-        [this](int row) {
-            const auto id = _source->postIdAt(row);
-            return _source->isPostPositionAuthoritative(id) && lowerEdgeVisible(id, row);
-        }, index);
+    const BackendPost* newest = _source->newestAuthoritativePost(indices, visibleEdge, index);
     if (_manualUnreadGate.active()) {
         const auto id = _manualUnreadGate.postId();
         const int markerIndex = _source->indexOfPost(id);
@@ -456,11 +456,13 @@ void MobileTimelineModel::observeVisibleEdges(bool active)
     if (!newest)
         return;
     // The newest row can be a reply, including when scrolling back to the root.
+    bool rootVisible = false;
     if (!_threadRootId.isEmpty()) {
         const int row = _source->indexOfPost(_threadRootId);
-        if (row >= 0 && _source->isAuthoritativeRow(row)
+        rootVisible = row >= 0 && _source->isAuthoritativeRow(row)
             && _source->isPostPositionAuthoritative(_threadRootId)
-            && lowerEdgeVisible(_threadRootId, row))
+            && lowerEdgeVisible(_threadRootId, row);
+        if (rootVisible)
             emit visibleRootObserved(_threadRootId);
     }
     if (_readReceipts) {
@@ -483,17 +485,24 @@ void MobileTimelineModel::observeVisibleEdges(bool active)
             && lowerEdgeVisible(_source->postIdAt(firstUnread), firstUnread),
         _manualUnreadGate.active());
     const bool tail = index == _source->authoritativeItemCount() - 1;
-    if (_sourceOpenTimer.isValid()) {
-        qCDebug(lcMobileTimeline) << "FIRST_MEASURED_VISIBLE" << "elapsedMs=" << _sourceOpenTimer.elapsed();
-        _sourceOpenTimer.invalidate();
+    // A zero scroll range alone does not establish tail intent. Release a
+    // restored thread anchor only when the entire thread actually fits,
+    // including every measured row between the root and the last reply.
+    if (tail && _lockedAnchor && !_tail && _offset == _geometry.maximumOffset(_height)) {
+        const bool fittingThread = rootVisible && indices.size() == _source->itemCount()
+            && _source->authoritativeItemCount() == _source->itemCount()
+            && std::all_of(indices.cbegin(), indices.cend(), visibleEdge);
+        if (_offset > 0 || fittingThread) {
+            _lockedAnchor.reset();
+            _tail = true;
+            emit edgeChanged();
+        }
     }
-    // A restored lock clamped at the actual, measured end must not persist
-    // a center bookmark forever. One pixel above the end still stays non-sticky.
-    if (tail && _lockedAnchor && !_tail && _geometry.maximumOffset(_height) > 0
-        && _offset == _geometry.maximumOffset(_height)) {
-        _lockedAnchor.reset();
-        _tail = true;
-        emit edgeChanged();
+    if (_sourceOpenTimer.isValid()) {
+        qCDebug(lcMobileTimeline) << "FIRST_MEASURED_VISIBLE" << "elapsedMs=" << _sourceOpenTimer.elapsed()
+            << "thread=" << !_threadRootId.isEmpty() << "rootVisible=" << rootVisible
+            << "tail=" << tail << "atTail=" << atTail();
+        _sourceOpenTimer.invalidate();
     }
     const bool advances = newest->create_at > _observedReadAt
         || (newest->create_at == _observedReadAt && newest->id > _observedReadId);
