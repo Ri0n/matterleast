@@ -56,7 +56,11 @@ void drawChannelBadge(QPainter& painter, const QRect& rect, const QIcon& icon,
     // On a selection, deepen the accent behind light ink (and vice versa).
     const QColor tint = selected ? (foreground.lightness() > 127 ? QColor(Qt::black) : QColor(Qt::white))
                                  : foreground;
-    const auto disc = blend(background, tint, selected ? 22 : muted ? 8 : 13);
+    auto disc = blend(background, tint, selected ? 22 : muted ? 8 : 13);
+    // Pale Windows highlights and near-black native selections need the
+    // opposite direction to keep the circular edge visible.
+    if (selected && AppearancePalette::contrastRatio(background, disc) < 1.15)
+        disc = blend(background, foreground, 15);
     auto ink = blend(disc, foreground, selected || (unread && !muted) ? 100 : muted ? 66 : 82);
     if (AppearancePalette::contrastRatio(ink, disc) < 3.1)
         ink = AppearancePalette::receiptColor(foreground, disc);

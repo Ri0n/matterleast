@@ -166,8 +166,18 @@ private slots:
             item->setData(int(type), SidebarItem::ChannelTypeRole);
             // Keep the same icon while the palette changes, as in an open view.
             item->setIcon(thread ? ChannelIcons::thread() : ChannelIcons::conversation(type));
-            for (const auto& id : AppearanceCatalog::builtinIds()) {
+            auto schemes = AppearanceCatalog::builtinIds();
+            schemes.append(QStringLiteral("pale-selection"));
+            schemes.append(QStringLiteral("dark-selection"));
+            for (const auto& id : schemes) {
                 option.palette = AppearancePalette::builtinForScheme(id).widgetPalette();
+                if (id == QStringLiteral("pale-selection")) {
+                    option.palette.setColor(QPalette::Highlight, QColor(211, 227, 245));
+                    option.palette.setColor(QPalette::HighlightedText, QColor(24, 40, 62));
+                } else if (id == QStringLiteral("dark-selection")) {
+                    option.palette.setColor(QPalette::Highlight, QColor(12, 15, 19));
+                    option.palette.setColor(QPalette::HighlightedText, Qt::white);
+                }
                 for (int state = 0; state < 4; ++state) {
                     item->setData(state == 1, SidebarItem::UnreadRole);
                     item->setData(state == 2, SidebarItem::MutedRole);
