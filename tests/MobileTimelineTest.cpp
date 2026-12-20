@@ -449,7 +449,18 @@ private slots:
         QCOMPARE(model.unreadCount(), quint64(9));
         model.jumpToUnreadOrEnd();
         QCOMPARE(model.viewportOffset(), qreal(990 * 82));
-        QTRY_VERIFY(source->isAvailable(991));
+        // The source can finish before the queued refresh creates either
+        // delegate. measure() ignores keys outside the resident projection.
+        const auto residentAt = [&model](int post, qreal top) {
+            for (int i = 0; i < model.rowCount(); ++i) {
+                const auto row = model.index(i, 0);
+                if (row.data(MobileTimelineModel::KeyRole).toString() == QString::number(post))
+                    return row.data(MobileTimelineModel::TopRole).toReal() == top;
+            }
+            return false;
+        };
+        QTRY_VERIFY(residentAt(990, 990 * 82) && residentAt(991, 991 * 82));
+        QCOMPARE(model.viewportOffset(), qreal(990 * 82));
         model.setThreadRootId(QStringLiteral("990"));
         QSignalSpy roots(&model, &MobileTimelineModel::visibleRootObserved);
         QSignalSpy progress(&model, &MobileTimelineModel::visiblePostObserved);
@@ -457,11 +468,13 @@ private slots:
         model.observeVisibleEdges(true);
         QCOMPARE(roots.size(), 0);
         QCOMPARE(progress.size(), 1);
+        QCOMPARE(progress.first().at(0).toString(), QStringLiteral("991"));
         model.measure(QStringLiteral("990"), 82, 360);
         model.observeVisibleEdges(false);
         QCOMPARE(roots.size(), 0);
         model.observeVisibleEdges(true);
         QCOMPARE(roots.size(), 1);
+        QCOMPARE(roots.first().at(0).toString(), QStringLiteral("990"));
         QCOMPARE(progress.size(), 1);
         QCOMPARE(model.unreadCount(), quint64(7));
     }
