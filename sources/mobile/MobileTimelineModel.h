@@ -88,7 +88,12 @@ private:
     bool hasCurrentDemand() const;
     void finishDemand(int first, int last);
     QVariantMap payloadAt(int index) const;
-    bool lowerEdgeVisible(const QString& key, int index) const;
+    int firstUnreadEdgeIndex() const;
+    unsigned measuredVisibility(const QString& key, int index) const;
+    bool lowerEdgeVisible(const QString& key, int index) const
+    {
+        return measuredVisibility(key, index) & LongListCore::Bottom;
+    }
     bool captureUnreadEntryBoundary();
 
     bool relativeThreadTimestamps() const;

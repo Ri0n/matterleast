@@ -151,9 +151,9 @@ ChatLogWidget::ChatLogWidget(QWidget* parent)
     // LongListWidget releases it and the viewportLockReleased handler below
     // clears the same semantic state.
     connect(this, &LongListWidget::userScrollStarted, this, [this] {
-        // A physical user gesture always supersedes a deferred unread seek.
-        pendingUnreadIndex_ = -1;
-        pendingUnreadPostId_.clear();
+        // Layout may have adjusted the scrollbar with signals blocked.
+        previousScrollValue_ = verticalScrollBar()->value();
+        pendingUnread_ = {};
         if (!navigationLockPending) {
             return;
         }
@@ -233,10 +233,8 @@ void ChatLogWidget::configure(Account& account, ChatArea& chatAreaInstance)
         ++readProgressGeneration_;
         readProgressInFlight_ = false;
         readProgressTimer_->stop();
-        manualUnreadTail_ = true;
         unreadEdgeShortcut_.reset();
-        pendingUnreadIndex_ = -1;
-        pendingUnreadPostId_.clear();
+        pendingUnread_ = {};
         manualUnreadGate_.markUnread(
             postId, isPostLowerEdgeVisible(postId));
     });
@@ -303,10 +301,8 @@ void ChatLogWidget::setSource(AbstractPostSource* sourceInstance)
     unreadNavigationTarget_.clear();
     unreadBoundaryEntryPending_ = true;
     manualUnreadGate_.clear();
-    manualUnreadTail_ = false;
     unreadEdgeShortcut_.reset();
-    pendingUnreadIndex_ = -1;
-    pendingUnreadPostId_.clear();
+    pendingUnread_ = {};
     observedReadAt_ = 0;
     observedReadPostId_.clear();
     readProgressSentAt_ = 0;
@@ -491,8 +487,7 @@ bool ChatLogWidget::ensurePostVisible(const QString& postId, Alignment alignment
         return true;
     }
 
-    pendingUnreadIndex_ = -1;
-    pendingUnreadPostId_.clear();
+    pendingUnread_ = {};
     scrollToIndex(index, alignment);
     return true;
 }
@@ -762,30 +757,22 @@ bool ChatLogWidget::navigateToUnreadEdge()
     if (first < 0 || first >= postSource->authoritativeItemCount()) {
         return false;
     }
-    const auto id = postSource->postIdAt(first);
-    auto* target = qobject_cast<PostWidget*>(itemWidget(first));
-    const bool oversized = target && target->post.id == id && target->height() > viewport()->height()
-        && itemVisibility(first).testFlag(ItemVisibility::Body)
-        && postSource->isAuthoritativeRow(first) && postSource->isPostPositionAuthoritative(id);
-    if (unreadEdgeShortcut_.shouldJumpToEnd(manualUnreadTail_, first, id, oversized)) {
-        pendingUnreadIndex_ = -1;
-        pendingUnreadPostId_.clear();
+    const UnreadEdgeShortcut::Target target{first, postSource->postIdAt(first)};
+    const auto* widget = qobject_cast<PostWidget*>(itemWidget(first));
+    const auto alignment = unreadEdgeShortcut_.press(*postSource, target,
+        {widget && widget->post.id == target.id ? widget->height() : 0,
+         itemVisibility(first).testFlag(ItemVisibility::Body)},
+        viewport()->height(), manualUnreadGate_.active());
+    if (!alignment) {
+        pendingUnread_ = {};
         clearNavigationLock();
         scrollToEnd();
         scheduleReadCursorUpdate();
         return true;
     }
 
-    pendingUnreadIndex_ = first;
-    pendingUnreadPostId_ = id;
-    // An unloaded row has only an estimated height. Start at its top so a
-    // potentially oversized post is never prematurely consumed at its bottom;
-    // once measured, finalizeUnreadEdgeTarget places fitting posts at bottom.
-    const Alignment initialAlignment = !target
-        || target->height() > viewport()->height()
-        ? Alignment::Top : Alignment::Bottom;
-    scrollToIndex(first, initialAlignment);
-    unreadEdgeShortcut_.jumpedTo(first, id);
+    pendingUnread_ = target;
+    scrollToIndex(first, static_cast<Alignment>(*alignment));
     QTimer::singleShot(0, this, &ChatLogWidget::finalizeUnreadEdgeTarget);
     return true;
 }
@@ -793,9 +780,9 @@ bool ChatLogWidget::navigateToUnreadEdge()
 void ChatLogWidget::finalizeUnreadEdgeTarget()
 {
     reconcileUnreadTarget();
-    if (!postSource || pendingUnreadIndex_ < 0)
+    if (!postSource || pendingUnread_.index < 0)
         return;
-    const int index = pendingUnreadIndex_;
+    const int index = pendingUnread_.index;
     auto* widget = qobject_cast<PostWidget*>(itemWidget(index));
     BackendPost* post = postSource->postAt(index);
     if (!widget || !post || widget->post.id != post->id
@@ -806,32 +793,27 @@ void ChatLogWidget::finalizeUnreadEdgeTarget()
         unreadBoundaryEntryPending_ = false;
         setUnreadBoundaryPost(post->id);
     }
-    const Alignment alignment = widget->sizeHint().height() > viewport()->height()
-        ? Alignment::Top : Alignment::Bottom;
-    const auto id = post->id;
-    if (lockNavigationToPost(id, alignment, 0)) {
-        unreadEdgeShortcut_.jumpedTo(index, id);
-        pendingUnreadIndex_ = -1;
-        pendingUnreadPostId_.clear();
-    }
+    const auto alignment = UnreadEdgeShortcut::alignment(widget->sizeHint().height(), viewport()->height());
+    const UnreadEdgeShortcut::Target target{index, post->id};
+    if (lockNavigationToPost(target.id, static_cast<Alignment>(alignment), 0))
+        unreadEdgeShortcut_.resolved(target);
 }
 
 void ChatLogWidget::reconcileUnreadTarget(bool remapped)
 {
-    if (!postSource || pendingUnreadIndex_ < 0)
+    if (!postSource || pendingUnread_.index < 0)
         return;
-    if (!pendingUnreadPostId_.isEmpty())
-        pendingUnreadIndex_ = postSource->indexOfPost(pendingUnreadPostId_);
+    if (!pendingUnread_.id.isEmpty())
+        pendingUnread_.index = postSource->indexOfPost(pendingUnread_.id);
     else if (remapped)
-        pendingUnreadIndex_ = firstUnreadEdgeIndex();
-    if (pendingUnreadIndex_ < 0 || !postSource->isAuthoritativeRow(pendingUnreadIndex_)) {
-        pendingUnreadIndex_ = -1;
-        pendingUnreadPostId_.clear();
+        pendingUnread_.index = firstUnreadEdgeIndex();
+    if (pendingUnread_.index < 0 || !postSource->isAuthoritativeRow(pendingUnread_.index)) {
+        pendingUnread_ = {};
         return;
     }
-    pendingUnreadPostId_ = postSource->postIdAt(pendingUnreadIndex_);
-    if (remapped && !itemWidget(pendingUnreadIndex_))
-        scrollToIndex(pendingUnreadIndex_, Alignment::Top);
+    pendingUnread_.id = postSource->postIdAt(pendingUnread_.index);
+    if (remapped && !itemWidget(pendingUnread_.index))
+        scrollToIndex(pendingUnread_.index, Alignment::Top);
 }
 
 bool ChatLogWidget::lockNavigationToPost(const QString& postId,
@@ -858,8 +840,7 @@ bool ChatLogWidget::lockNavigationToPost(const QString& postId,
     // Drop the old physical lock before assigning the new semantic target;
     // viewportLockReleased is allowed to clear only the previous navigation.
     clearViewportLock();
-    pendingUnreadIndex_ = -1;
-    pendingUnreadPostId_.clear();
+    pendingUnread_ = {};
     navigationPostId = postId;
     navigationLogicalIndex = index;
     navigationAlignment = alignment;
@@ -1086,7 +1067,6 @@ void ChatLogWidget::updateReadCursorFromVisibility()
         const int gatedIndex = postSource->indexOfPost(gatedPostId);
         if (gatedIndex < 0) {
             manualUnreadGate_.clear();
-            manualUnreadTail_ = false;
         } else {
             const auto position = [](const BackendPost* post) -> ManualUnreadVisibilityGate::Position {
                 return post ? ManualUnreadVisibilityGate::Position{post->id, post->create_at}
@@ -1123,7 +1103,6 @@ void ChatLogWidget::updateReadCursorFromVisibility()
                     << " highWater=" << observation.highWaterPostId
                     << " effective=" << (readPost ? readPost->id : QString());
             }
-            manualUnreadTail_ = false;
         }
     }
 
@@ -1154,14 +1133,9 @@ void ChatLogWidget::updateReadCursorFromVisibility()
         }
     }
 
-    // The automatic unread-head shortcut becomes armed only when that
-    // specific first unread post's lower edge was actually visible. Merely
-    // positioning a newer row in the viewport cannot consume the head.
-    const int firstUnreadIndex = firstUnreadEdgeIndex();
-    unreadEdgeShortcut_.observeFirstUnread(
-        firstUnreadIndex >= 0 && firstUnreadIndex <= readIndex
-            && itemVisibility(firstUnreadIndex).testFlag(ItemVisibility::Bottom),
-        manualUnreadTail_);
+    const int first = firstUnreadEdgeIndex();
+    unreadEdgeShortcut_.observeFirstUnread(*postSource, first, readIndex,
+        first >= 0 && itemVisibility(first).testFlag(ItemVisibility::Bottom));
     if (readPost->create_at > observedReadAt_
         || (readPost->create_at == observedReadAt_ && readPost->id > observedReadPostId_)) {
         observedReadAt_ = readPost->create_at;
@@ -1279,10 +1253,8 @@ void ChatLogWidget::markPostUnread(const QString& postId)
 
     const QString threadId = chatArea->isThread ? chatArea->root_id : QString();
     const uint64_t createAt = post->create_at;
-    manualUnreadTail_ = true;
     unreadEdgeShortcut_.reset();
-    pendingUnreadIndex_ = -1;
-    pendingUnreadPostId_.clear();
+    pendingUnread_ = {};
     observedReadAt_ = 0;
     observedReadPostId_.clear();
     readProgressSentAt_ = 0;
@@ -1304,7 +1276,6 @@ void ChatLogWidget::markPostUnread(const QString& postId)
             if (!success && guard->readProgressGeneration_ == generation
                 && guard->manualUnreadGate_.postId() == postId) {
                 guard->manualUnreadGate_.clear();
-                guard->manualUnreadTail_ = false;
             }
             guard->scheduleReadCursorUpdate();
         });
@@ -1471,7 +1442,7 @@ QWidget* ChatLogWidget::createItemWidget(int index)
     // Filling an interior gap need not change materializedRangeChanged.
     if (postId == pendingHighlightPostId || postId == navigationPostId)
         scheduleNavigationFinalize();
-    if (index == pendingUnreadIndex_)
+    if (index == pendingUnread_.index)
         QTimer::singleShot(0, this, &ChatLogWidget::finalizeUnreadEdgeTarget);
     return widget;
 }
@@ -1701,8 +1672,8 @@ void ChatLogWidget::reconnectSource()
             && outboxSource->isPendingIndex(first)) {
             viewportPolicy = InsertViewportPolicy::PreserveVisibleContent;
         }
-        if (pendingUnreadIndex_ >= first)
-            pendingUnreadIndex_ += count;
+        if (pendingUnread_.index >= first)
+            pendingUnread_.index += count;
         insertItems(first, count, viewportPolicy);
         reconcileUnreadTarget();
         restoreNavigationTarget();
@@ -1716,12 +1687,11 @@ void ChatLogWidget::reconnectSource()
             << " source=" << sourceName(postSource)
             << " first=" << first
             << " count=" << count;
-        if (pendingUnreadIndex_ >= first) {
-            if (pendingUnreadIndex_ - first < count) {
-                pendingUnreadIndex_ = -1;
-                pendingUnreadPostId_.clear();
+        if (pendingUnread_.index >= first) {
+            if (pendingUnread_.index - first < count) {
+                pendingUnread_ = {};
             } else {
-                pendingUnreadIndex_ -= count;
+                pendingUnread_.index -= count;
             }
         }
         removeItems(first, count);

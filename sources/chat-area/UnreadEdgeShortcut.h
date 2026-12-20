@@ -1,44 +1,65 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include <QString>
+#include "AbstractPostSource.h"
+#include "long-list/LongListCore.h"
+#include <optional>
 
 namespace Mattermost {
 
-// Shared two-step unread navigation policy. Geometry and authoritative read
-// observations are provided by the respective viewport adapters.
+// One policy per viewport. The adapters supply concrete geometry and apply
+// the requested scroll. A press never creates a read observation.
 class UnreadEdgeShortcut
 {
 public:
+    using Alignment = LongListCore::Alignment;
+    struct Target {
+        int index = -1;
+        QString id;
+    };
+    struct Row {
+        int measuredHeight = 0;
+        bool bodyVisible = false;
+    };
+
     void reset() { *this = {}; }
 
-    // Remember an explicit arrow jump independently of read progress.
-    // Sparse targets may have only a logical position until materialized.
-    void jumpedTo(int index, const QString& postId)
+    // Called after the manual-unread gate has released, before advancing
+    // the read cursor. A newer visible post alone cannot arm the shortcut.
+    void observeFirstUnread(const AbstractPostSource& source, int first, int through, bool lowerEdgeVisible)
     {
-        jumpIndex_ = index;
-        jumpId_ = postId;
-    }
-
-    void observeFirstUnread(bool lowerEdgeVisible, bool manualUnread)
-    {
-        if (lowerEdgeVisible && !manualUnread)
+        if (lowerEdgeVisible && first >= 0 && first <= through && source.isAuthoritativeRow(first)
+            && source.isPostPositionAuthoritative(source.postIdAt(first)))
             consumed_ = true;
     }
 
-    bool shouldJumpToEnd(bool manualUnread, int index, const QString& postId,
-                         bool oversizedTargetVisible) const
+    static Alignment alignment(int measuredHeight, int viewportHeight)
     {
-        if (manualUnread)
-            return false;
-        return consumed_ || (oversizedTargetVisible && !postId.isEmpty()
-            && (jumpId_.isEmpty() ? jumpIndex_ == index : jumpId_ == postId));
+        // Start an unknown or oversized row at its top to avoid consuming it.
+        return measuredHeight > 0 && measuredHeight <= viewportHeight ? Alignment::Bottom : Alignment::Top;
     }
+
+    // No row alignment means jump to the live end. Sparse targets may have
+    // only a logical position until the first jump materializes the row.
+    std::optional<Alignment> press(const AbstractPostSource& source, const Target& target,
+                                   Row row, int viewportHeight, bool manualUnread)
+    {
+        const bool repeat = jump_.id.isEmpty() ? jump_.index == target.index : jump_.id == target.id;
+        const bool sameTallPost = repeat && row.bodyVisible && row.measuredHeight > viewportHeight
+            && !target.id.isEmpty() && source.isAuthoritativeRow(target.index)
+            && source.isPostPositionAuthoritative(target.id);
+        if (!manualUnread && (consumed_ || sameTallPost))
+            return std::nullopt;
+        jump_ = target;
+        return alignment(row.measuredHeight, viewportHeight);
+    }
+
+    // Widgets may remap a deferred jump while waiting for measurement.
+    void resolved(const Target& target) { jump_ = target; }
 
 private:
     bool consumed_ = false;
-    int jumpIndex_ = -1;
-    QString jumpId_;
+    Target jump_;
 };
 
 } // namespace Mattermost

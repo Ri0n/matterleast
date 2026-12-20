@@ -197,13 +197,10 @@ private:
     bool _initialScrollBarPulsePending = true;
     ManualUnreadVisibilityGate manualUnreadGate_;
 
-    // UI navigation state. Only a genuine upward scroll resets the shortcut
-    // from a consumed automatic unread head to the live edge.
+    // A deferred widget seek can be cancelled without losing the arrow state.
     UnreadEdgeShortcut unreadEdgeShortcut_;
-    bool manualUnreadTail_ = false;
     int previousScrollValue_ = 0;
-    int pendingUnreadIndex_ = -1;
-    QString pendingUnreadPostId_;
+    UnreadEdgeShortcut::Target pendingUnread_;
     quint64 sourceRevision_ = 0;
     bool navigationFinalizePending_ = false;
     uint64_t observedReadAt_ = 0;
