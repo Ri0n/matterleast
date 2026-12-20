@@ -369,12 +369,12 @@ void ChannelItemDelegate::paint(QPainter* painter,
                 if (server && !selected) {
                     painter->fillRect(content.rect, content.palette.brush(QPalette::Base));
                     auto tint = content.palette.color(QPalette::Highlight);
-                    tint.setAlphaF(0.18);
+                    tint.setAlphaF(0.18f);
                     painter->fillRect(content.rect, tint);
                 }
                 if (!server) {
                     labelOption.font = secondaryFont(labelOption.font);
-                    if (!selected) foreground.setAlphaF(foreground.alphaF() * 0.78);
+                    if (!selected) foreground.setAlphaF(foreground.alphaF() * 0.78f);
                 }
                 labelOption.font.setBold(true);
                 const bool rtl = content.direction == Qt::RightToLeft;
@@ -410,7 +410,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
                     const int offset = fm.horizontalAdvance(title) + 10;
                     if (offset + 12 < textRect.width()) {
                         const int y = textRect.center().y();
-                        foreground.setAlphaF(foreground.alphaF() * 0.32);
+                        foreground.setAlphaF(foreground.alphaF() * 0.32f);
                         painter->setPen(foreground);
                         if (content.direction == Qt::RightToLeft)
                             painter->drawLine(textRect.left(), y, textRect.right() - offset, y);
