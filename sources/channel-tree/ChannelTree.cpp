@@ -261,8 +261,7 @@ ChannelTree::ChannelTree (QWidget* parent)
     };
     setItemDelegate(_channelDelegate);
     const auto updateIndentation = [this] {
-        if (_channelDelegate->compact) resetIndentation();
-        else setIndentation(0);
+        setIndentation(_channelDelegate->compact ? 8 : 0);
     };
     connect(MLOptions::instance()->optionObject<bool>(SIDEBAR_COMPACT, true),
             &MLOptionObject::changed, this, updateIndentation);

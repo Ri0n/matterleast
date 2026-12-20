@@ -886,11 +886,20 @@ private slots:
         QVERIFY(account.conversations().teamState("team")->category("dm")
                     ->channelIds.contains("new-dm"));
 
+        auto* compact = MLOptions::instance()->optionObject<bool>(SIDEBAR_COMPACT, true);
+        const auto savedCompact = compact->value();
+        const auto restoreCompact = qScopeGuard([&] { compact->setValue(savedCompact); });
+        compact->setValue(false);
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
         QVERIFY(attachSnapshotFixture(window, account));
         auto* tree = window.findChild<ChannelTree*>("channelList");
         QVERIFY(tree);
+        QCOMPARE(tree->indentation(), 0);
+        compact->setValue(true);
+        QCOMPARE(tree->indentation(), 8);
+        compact->setValue(false);
+        QCOMPARE(tree->indentation(), 0);
         account.navigation().openChannel("channel");
         QTRY_VERIFY(tree->getCurrentPage());
         QCOMPARE(server.accountChannelLookups.size(), 1);

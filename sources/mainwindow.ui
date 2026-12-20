@@ -279,9 +279,6 @@
         <height>20</height>
        </size>
       </property>
-      <property name="indentation">
-       <number>8</number>
-      </property>
       <attribute name="headerVisible">
        <bool>false</bool>
       </attribute>
