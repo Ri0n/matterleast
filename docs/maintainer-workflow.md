@@ -274,6 +274,9 @@ writes `.version` using the toolkit's resolver. Set `version` for release
 builds and read the step's `version` output
 for artifact names. Let CMake read `.version` without passing a second override.
 The default depth is one and checkout credentials are discarded by default.
+Opt in to `persist-credentials: true` in jobs that perform authenticated Git
+writes, including the release publication job that pushes an immutable tag.
+Credentials must be enabled independently for each such checkout.
 Use plain checkout for external repositories, tooling-only jobs and comparisons
 of historical worktrees that must retain their own versions.
 

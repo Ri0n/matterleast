@@ -97,6 +97,7 @@ jobs:
       - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
         with:
           version: ${{ needs.version.outputs.version }}
+          persist-credentials: true
 
       - name: Create source archive
         shell: bash
