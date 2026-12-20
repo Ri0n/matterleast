@@ -167,6 +167,7 @@ The remaining implementation sequence and acceptance evidence are maintained in 
 - Text/markdown/links/mentions/emoji, reply/thread, editing/deletion, reactions, unread separator, outbox/delivery/retry, draft persistence, local/server history. Test scroll/read/seek semantics against desktop and shared fixture, including keyboard resizing and long messages. Optimize after profiling real device.
 - [Stationary read observation](android/b3-quick-long-list.md#stationary-read-observation) coalesces model updates without restarting the 120 ms timer. Quick smoke and timeline tests passed. Physical Android verification is pending.
 - A [fully visible thread](android/b3-quick-long-list.md#stationary-read-observation) can return to sticky bottom after root navigation. Activity reuses the account's individual root reads when choosing the next destination.
+- The [unread arrow](read-tracking/scroll-and-resume.md#shared-unread-edge-shortcut) can jump past a tall target on a second press without synthesizing read progress.
 
 ### B4 — attachments, media and composer
 - Incoming media slice: shared Justified Layout (#475), mobile mixed image/video tiles, swipe gallery and Qt Multimedia transport adapted from AnyKeep. Video is downloaded to a private page-owned temporary file; progressive playback, other file actions, outgoing attachments and device validation remain pending.

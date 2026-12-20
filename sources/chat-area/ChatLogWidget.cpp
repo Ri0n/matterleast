@@ -758,21 +758,26 @@ bool ChatLogWidget::navigateToUnreadEdge()
     if (!postSource || !chatArea || unreadEdgeCount() == 0) {
         return false; // Let the generic overlay jump to the bottom.
     }
-    if (unreadEdgeShortcut_.shouldJumpToEnd(manualUnreadTail_)) {
+    const int first = firstUnreadEdgeIndex();
+    if (first < 0 || first >= postSource->authoritativeItemCount()) {
+        return false;
+    }
+    const auto id = postSource->postIdAt(first);
+    auto* target = qobject_cast<PostWidget*>(itemWidget(first));
+    const bool oversized = target && target->post.id == id && target->height() > viewport()->height()
+        && itemVisibility(first).testFlag(ItemVisibility::Body)
+        && postSource->isAuthoritativeRow(first) && postSource->isPostPositionAuthoritative(id);
+    if (unreadEdgeShortcut_.shouldJumpToEnd(manualUnreadTail_, first, id, oversized)) {
         pendingUnreadIndex_ = -1;
         pendingUnreadPostId_.clear();
+        clearNavigationLock();
         scrollToEnd();
         scheduleReadCursorUpdate();
         return true;
     }
 
-    const int first = firstUnreadEdgeIndex();
-    if (first < 0 || first >= postSource->authoritativeItemCount()) {
-        return false;
-    }
     pendingUnreadIndex_ = first;
-    pendingUnreadPostId_ = postSource->postIdAt(first);
-    auto* target = qobject_cast<PostWidget*>(itemWidget(first));
+    pendingUnreadPostId_ = id;
     // An unloaded row has only an estimated height. Start at its top so a
     // potentially oversized post is never prematurely consumed at its bottom;
     // once measured, finalizeUnreadEdgeTarget places fitting posts at bottom.
@@ -780,6 +785,7 @@ bool ChatLogWidget::navigateToUnreadEdge()
         || target->height() > viewport()->height()
         ? Alignment::Top : Alignment::Bottom;
     scrollToIndex(first, initialAlignment);
+    unreadEdgeShortcut_.jumpedTo(first, id);
     QTimer::singleShot(0, this, &ChatLogWidget::finalizeUnreadEdgeTarget);
     return true;
 }
@@ -802,7 +808,9 @@ void ChatLogWidget::finalizeUnreadEdgeTarget()
     }
     const Alignment alignment = widget->sizeHint().height() > viewport()->height()
         ? Alignment::Top : Alignment::Bottom;
-    if (lockNavigationToPost(post->id, alignment, 0)) {
+    const auto id = post->id;
+    if (lockNavigationToPost(id, alignment, 0)) {
+        unreadEdgeShortcut_.jumpedTo(index, id);
         pendingUnreadIndex_ = -1;
         pendingUnreadPostId_.clear();
     }

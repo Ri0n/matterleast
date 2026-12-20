@@ -376,16 +376,28 @@ void MobileTimelineModel::resetReadObservation(const QString& manualUnreadPostId
 void MobileTimelineModel::jumpToUnreadOrEnd()
 {
     cancelViewportRestore();
-    if (_source && !_unreadEdgeShortcut.shouldJumpToEnd(_manualUnreadGate.active())) {
+    if (_source) {
         const int target = _source->firstUnreadIndex(_source->unreadCountAfter(_serverUnreadCount, _observedReadId),
             _observedReadId, _firstUnreadId, _readRoots);
         if (target >= 0 && target < _geometry.size()) {
             const qint64 top = _geometry.prefixHeight(target);
             const qint64 bottom = _geometry.prefixHeight(target + 1);
+            const auto id = _source->postIdAt(target);
+            const bool oversized = bottom - top > _height
+                && (LongListCore::visibility(top - _offset, bottom - top, _height) & LongListCore::Body)
+                && _geometry.isMeasured(target) && _residentMeasurements.value(id) == bottom - top
+                && _source->isAuthoritativeRow(target) && _source->isAvailable(target)
+                && _source->isPostPositionAuthoritative(id);
+            if (_unreadEdgeShortcut.shouldJumpToEnd(_manualUnreadGate.active(), target, id, oversized)) {
+                jumpToEnd();
+                return;
+            }
             // A measured fitting row is aligned at the bottom; an unmeasured
             // or oversized one starts at its top, as in the widget frontend.
             // Estimated visibility is not evidence that an unread post has
             // been consumed. A repeat before measurement must not skip it.
+            _unreadEdgeShortcut.jumpedTo(target, id);
+            _readingUpwards = false;
             _tail = false;
             const qint64 desired = _geometry.isMeasured(target) && bottom - top <= _height
                 ? bottom - _height : top;

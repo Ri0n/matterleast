@@ -546,6 +546,58 @@ private slots:
         QCOMPARE(model.unreadCount(), quint64(20));
     }
 
+    void oversizedUnreadArrowSkipsOnlyOnRepeat_data()
+    {
+        QTest::addColumn<bool>("measuredBefore");
+        QTest::addColumn<bool>("scrollUp");
+        QTest::newRow("already-measured") << true << false;
+        QTest::newRow("late-measurement") << false << false;
+        QTest::newRow("up-cancels") << false << true;
+    }
+
+    void oversizedUnreadArrowSkipsOnlyOnRepeat()
+    {
+        QFETCH(bool, measuredBefore);
+        QFETCH(bool, scrollUp);
+        Storage storage;
+        MobileTimelineModel model;
+        auto* source = new Source(storage, 100);
+        model.setSource(source);
+        model.setViewport(0, 410, 360);
+        model.setViewport(78 * 82, 410, 360);
+        const auto first = QStringLiteral("80");
+        model.setUnreadState(20, first);
+        QTRY_VERIFY([&] {
+            for (int i = 0; i < model.rowCount(); ++i)
+                if (model.index(i, 0).data(MobileTimelineModel::KeyRole).toString() == first)
+                    return true;
+            return false;
+        }());
+        QSignalSpy progress(&model, &MobileTimelineModel::visiblePostObserved);
+        if (measuredBefore)
+            model.measure(first, 900, 360);
+        model.updateMotion(-1000, 1000);
+        model.updateMotion(0, 1000);
+        model.jumpToUnreadOrEnd();
+        if (!measuredBefore)
+            model.measure(first, 900, 360);
+        QCOMPARE(model.viewportOffset(), qreal(80 * 82));
+        QVERIFY(!model.atTail());
+        model.observeVisibleEdges(true);
+        if (scrollUp) {
+            model.setViewport(model.viewportOffset() - 1, 410, 360);
+            model.jumpToUnreadOrEnd();
+            QVERIFY(!model.atTail());
+            QCOMPARE(model.viewportOffset(), qreal(80 * 82));
+        }
+        model.jumpToUnreadOrEnd();
+        QVERIFY(model.atTail());
+        QCOMPARE(model.viewportOffset(), model.extent() - 410);
+        QCOMPARE(model.unreadCount(), quint64(20));
+        QVERIFY(progress.isEmpty());
+        QCOMPARE(model.readCheckpoint(false).timestamp, quint64(0));
+    }
+
     void scrollingDownAfterUnreadJumpAdvancesCountThroughTail()
     {
         Storage storage;

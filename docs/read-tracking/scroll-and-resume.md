@@ -151,7 +151,18 @@ A confirmed manual-unread marker is committed in FollowingModel (session-generat
 
 ### Shared unread-edge shortcut
 
-Widgets and Quick share `UnreadEdgeShortcut`: observing the actual lower edge of the first unread authoritative post arms the next arrow click to jump to the live edge. An upward scroll or a reset of read observation clears the shortcut. A blocked manual-unread gate prevents skipping the boundary. Quick distinguishes viewport-originated upward movement from model-originated geometry corrections and retains its existing authoritative lower-edge read acknowledgement, including at the live edge. Repeated clicks on an unmeasured row do not consume it. Covered by the existing MobileTimelineTest; CI and device confirmation pending.
+Widgets and Quick share `UnreadEdgeShortcut`. Seeing the first unread post's
+lower edge arms the next arrow click to jump to the live edge. If the user
+explicitly jumped to a post taller than the viewport, a second click can also
+jump to the end while that same measured post is visible. Only the arrow
+uses this navigation state. It never advances the read cursor, sends a receipt
+or changes the unread count.
+
+An upward scroll or a reset of read observation clears both paths. A blocked
+manual-unread gate prevents skipping the boundary. An unmeasured estimate
+cannot trigger the oversized shortcut. Quick aligns from the top on explicit
+navigation even if the previous gesture was upward. MobileTimelineTest covers
+late measurement and a one-pixel upward scroll.
 
 ### Desktop unread entry boundary
 

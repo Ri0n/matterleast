@@ -91,6 +91,7 @@
 #include "navigation/ThreadPaneLayout.h"
 #include "ui/IconUtils.h"
 #include "ui/AccountTrayBadgeMonitor.h"
+#include "ui/OverlayScrollBarManager.h"
 #include "options/MLOptions.h"
 
 using namespace Mattermost;
@@ -3821,6 +3822,71 @@ private slots:
         QTRY_VERIFY(hasBoundary(second->id));
         QVERIFY(!hasBoundary(first->id));
         QCOMPARE(list->itemCount(), 3);
+    }
+
+    void repeatedUnreadArrowSkipsTallReplyUnlessScrolledUp()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("unread-arrow"));
+        auto& account = fixture.account;
+        auto& storage = fixture.backend.getStorage();
+        QVERIFY(AccountTestSession::seedLoginUser(fixture.backend, {{"id", "reader"}, {"username", "reader"}}));
+        QVERIFY(storage.addUser({{"id", "user"}, {"username", "sender"}}));
+        auto* channel = storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}});
+        QVERIFY(channel);
+        const int thread = 721;
+        QVERIFY(channel->addPost(post(thread)));
+        auto tall = post(thread, 1);
+        tall.insert("message", QStringLiteral("Line A\n\n").repeated(80));
+        auto* first = channel->addPost(tall);
+        QVERIFY(first);
+        QVERIFY(channel->addPost(post(thread, 2)));
+        QVERIFY(channel->addPost(post(thread, 3)));
+        // Seed the unread boundary before the view exists, without activating
+        // its manual-unread gate. Keep initial tail layout from reading it.
+        auto& following = account.following();
+        following.markPostUnread(channel->id, rootId(thread), first->id, first->create_at);
+        ChatArea area(&account, *channel, rootId(thread), nullptr);
+        area.preparePostNavigation();
+        area.setProperty("sessionBookmark", QStringLiteral("test-bookmark"));
+        area.resize(850, 650);
+        area.show();
+        auto* list = area.findChild<ChatLogWidget*>(QStringLiteral("listWidget"));
+        QVERIFY(list);
+        QTRY_COMPARE(list->itemCount(), 4);
+        const auto reply = [list, id = first->id] { return list->findPost(id); };
+        QTRY_VERIFY(reply() && reply()->height() > list->viewport()->height());
+        list->scrollToIndex(0, LongListWidget::Alignment::Top);
+        QTRY_VERIFY(reply() && reply()->y() > 0);
+
+        const auto clickArrow = [list] {
+            OverlayScrollToEndEvent request;
+            QCoreApplication::sendEvent(list, &request);
+            return request.isAccepted();
+        };
+        const auto atUnreadStart = [list, reply] {
+            return list->hasViewportLock() && reply() && reply()->y() == 0;
+        };
+        QVERIFY(clickArrow());
+        QTRY_VERIFY(atUnreadStart());
+        QVERIFY(!list->itemVisibility(1).testFlag(LongListWidget::ItemVisibility::Bottom));
+        QVERIFY(!list->isAtEnd());
+
+        // Scrolling back above the reply cancels the shortcut for one click.
+        list->verticalScrollBar()->triggerAction(QAbstractSlider::SliderSingleStepSub);
+        QTRY_VERIFY(reply() && reply()->y() > 0);
+        QVERIFY(clickArrow());
+        QTRY_VERIFY(atUnreadStart());
+        area.setProperty("sessionBookmark", QString());
+        list->refreshReadState();
+        QCoreApplication::processEvents();
+        const auto* entry = following.findEntry(channel->id, rootId(thread));
+        QVERIFY(entry);
+        QCOMPARE(entry->firstUnreadPostId, first->id);
+        QVERIFY(entry->readThroughPostId.isEmpty());
+
+        QVERIFY(clickArrow());
+        QTRY_VERIFY(list->isAtEnd());
+        QTRY_VERIFY(list->itemVisibility(3).testFlag(LongListWidget::ItemVisibility::Bottom));
     }
 
     void threadTimelineHasDaySeparatorsAndRetainsRelativeTimestamps()
