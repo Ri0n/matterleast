@@ -79,7 +79,7 @@ void Storage::reset ()
     attachmentLimits_ = {};
     localPostDeleteTracker.clear();
     ownChannelIds_.clear();
-    lookupOnlyTeamChannels_.clear();
+    unconfirmedChannels_.clear();
 	teams.clear();
 
 	directChannels.channels.clear();
@@ -116,7 +116,8 @@ const BackendUser* Storage::getUserByUsername(const QString& username) const
     if (username.isEmpty())
         return nullptr;
     for (const auto& entry : users)
-        if (entry.second.username.compare(username, Qt::CaseInsensitive) == 0)
+        if (!entry.second.cachedSidebarProfile
+            && entry.second.username.compare(username, Qt::CaseInsensitive) == 0)
             return &entry.second;
     return nullptr;
 }
@@ -268,6 +269,125 @@ void Storage::reconcileOwnChannels(const QJsonArray& snapshot)
     }
 }
 
+// Persist only sidebar-relevant metadata. In particular, never serialize
+// authentication fields, post bodies, membership roles or avatar bytes.
+QJsonObject Storage::sidebarCatalog() const
+{
+    QJsonArray teamData, channelData, userData;
+    QStringList peerIds;
+    for (const auto& entry : teams) {
+        const auto& team = entry.second;
+        if (!team.delete_at)
+            teamData.append(QJsonObject{{"id", team.id}, {"name", team.name},
+                {"display_name", team.display_name}, {"type", team.type},
+                {"create_at", double(team.create_at)}, {"update_at", double(team.update_at)}});
+    }
+    for (const auto* channel : channels) {
+        if (!channel || channel->delete_at || channelMembershipUnconfirmed(channel->id)
+            || (channel->team && channel->team->delete_at))
+            continue;
+        const QString type = channel->type == BackendChannel::publicChannel ? QStringLiteral("O")
+            : channel->type == BackendChannel::privateChannel ? QStringLiteral("P")
+            : channel->type == BackendChannel::directChannel ? QStringLiteral("D")
+            : channel->type == BackendChannel::groupChannel ? QStringLiteral("G") : QString();
+        if (type.isEmpty())
+            continue;
+        if (channel->type == BackendChannel::directChannel && loginUser
+            && channel->name != loginUser->id)
+            peerIds.append(channel->name);
+        QJsonObject data{{"id", channel->id}, {"type", type},
+            {"team_id", channel->team ? channel->team->id : QString()},
+            {"name", channel->name}, {"display_name", channel->display_name},
+            {"create_at", double(channel->create_at)}, {"update_at", double(channel->update_at)},
+            {"extra_update_at", channel->extra_update_at},
+            {"last_post_at", double(channel->last_post_at)},
+            {"last_root_post_at", double(channel->last_root_post_at)},
+            {"total_msg_count", channel->total_msg_count}};
+        if (channel->has_total_msg_count_root)
+            data.insert("total_msg_count_root", channel->total_msg_count_root);
+        channelData.append(data);
+    }
+    peerIds.removeDuplicates();
+    for (const auto& id : std::as_const(peerIds)) {
+        const auto* user = getUserById(id);
+        if (!user)
+            continue;
+        const auto& status = user->props.customStatus;
+        userData.append(QJsonObject{{"id", id}, {"username", user->username},
+            {"first_name", user->first_name}, {"last_name", user->last_name},
+            {"nickname", user->nickname}, {"update_at", double(user->update_at)},
+            {"delete_at", double(user->delete_at)},
+            {"last_picture_update", double(user->last_picture_update)},
+            {"cached_status", user->status},
+            {"props", QJsonObject{{"customStatus", QJsonObject{{"emoji", status.emoji},
+                {"text", status.text}, {"duration", status.duration}, {"expiresAt", status.expiresAt}}}}}});
+    }
+    return {{"teams", teamData}, {"channels", channelData}, {"users", userData}};
+}
+
+bool Storage::restoreSidebarCatalog(const QJsonObject& catalog)
+{
+    // Only a verified identity with a cold catalog may consume the seed.
+    // In-process reconnect must keep all existing QObject identities.
+    if (!loginUser || !teams.empty() || !channels.isEmpty()
+        || !catalog.value("teams").isArray() || !catalog.value("channels").isArray()
+        || !catalog.value("users").isArray())
+        return false;
+    const auto teamData = catalog.value("teams").toArray();
+    const auto channelData = catalog.value("channels").toArray();
+    const auto userData = catalog.value("users").toArray();
+    const auto validIds = [](const QJsonArray& rows, QSet<QString>& ids) {
+        for (const auto& row : rows) {
+            const auto id = row.toObject().value("id").toString();
+            if (id.isEmpty() || ids.contains(id))
+                return false;
+            ids.insert(id);
+        }
+        return true;
+    };
+    QSet<QString> teamIds, channelIds, userIds;
+    if (!validIds(teamData, teamIds) || !validIds(channelData, channelIds)
+        || !validIds(userData, userIds) || userIds.contains(loginUser->id))
+        return false;
+    for (const auto& row : channelData) {
+        const auto data = row.toObject();
+        const auto type = BackendChannel::getChannelType(data);
+        if (type == BackendChannel::directChannel)
+            userIds.remove(data.value("name").toString());
+        if (type == BackendChannel::unknown
+            || ((type == BackendChannel::publicChannel || type == BackendChannel::privateChannel)
+                && !teamIds.contains(data.value("team_id").toString()))
+            || (type == BackendChannel::directChannel && data.value("name").toString().isEmpty()))
+            return false;
+    }
+    if (!userIds.isEmpty())
+        return false;
+    for (const auto& row : userData) {
+        const auto data = row.toObject();
+        const auto id = data.value("id").toString();
+        if (!getUserById(id)) {
+            auto* user = addUser(data);
+            user->status = data.value("cached_status").toString();
+            user->cachedSidebarProfile = true;
+        }
+    }
+    reconcileOwnTeams(teamData);
+    reconcileOwnChannels(channelData);
+    // Keep these IDs in the removal set for /users/me/channels, but require
+    // live confirmation before navigation, sending or read receipts.
+    unconfirmedChannels_ = ownChannelIds_;
+    for (const auto& row : channelData) {
+        const auto data = row.toObject();
+        auto* channel = getChannelById(data.value("id").toString());
+        // GM titles are normalized client-side. Do not split or normalize
+        // the already resolved cached label a second time.
+        if (channel && (channel->type == BackendChannel::groupChannel
+                        || channel->type == BackendChannel::directChannel))
+            channel->display_name = data.value("display_name").toString();
+    }
+    return true;
+}
+
 BackendChannel* Storage::addOwnChannel(const QJsonObject& json)
 {
     const QString id = json.value(QStringLiteral("id")).toString();
@@ -361,7 +481,7 @@ BackendChannel* Storage::addTeamChannel (BackendTeam& team, const QJsonObject& j
         if (membershipKnown) confirmChannelMembership(id);
         return existing;
     }
-    if (!membershipKnown) lookupOnlyTeamChannels_.insert(id);
+    if (!membershipKnown) unconfirmedChannels_.insert(id);
     BackendChannel* newChannel = new BackendChannel (*this, json);
 
 	team.channels.emplace_back (newChannel);
@@ -527,7 +647,7 @@ void Storage::eraseTeam (const QString& teamID)
 		for (auto& it: team.channels) {
 
 			ownChannelIds_.remove(it->id);
-            lookupOnlyTeamChannels_.remove(it->id);
+            unconfirmedChannels_.remove(it->id);
 			LOG_DEBUG ("Team Channel: " << it->id);
 			auto channelIt = channels.find (it->id);
 			if (channelIt != channels.end()) {
@@ -543,7 +663,7 @@ void Storage::eraseTeam (const QString& teamID)
 void Storage::eraseChannel (BackendChannel& channel)
 {
     ownChannelIds_.remove(channel.id);
-    lookupOnlyTeamChannels_.remove(channel.id);
+    unconfirmedChannels_.remove(channel.id);
     if (!channel.team) {
         auto& collection = channel.type == BackendChannel::directChannel
             ? directChannels : groupChannels;

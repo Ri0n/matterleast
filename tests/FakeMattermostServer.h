@@ -64,13 +64,16 @@ public:
                         && requestLine.contains("/plugins/mention-read-receipts/api/v1/read-receipts");
                     const bool receiptWrite = (dmReceipt || mentionReceipt) && requestLine.startsWith("POST ");
                     const bool profileBatch = typingProfileFixture && requestLine.startsWith("POST /api/v4/users/ids ");
+                    const bool profileDelta = requestLine.startsWith("POST /api/v4/users/ids?since=");
+                    const bool statusBatch = requestLine.startsWith("POST /api/v4/users/status/ids ");
                     const bool dialogSubmit = dialogSubmitFixture
                         && requestLine.startsWith("POST /api/v4/actions/dialogs/submit ");
                     const bool draftWrite = draftFixture && requestLine.startsWith("POST /api/v4/drafts ");
                     const bool postPatch = requestLine.startsWith("PUT /api/v4/posts/")
                         && requestLine.endsWith("/patch HTTP/1.1");
                     if (draftWrite || postPatch || requestLine.startsWith("POST /api/v4/posts ") || requestLine.startsWith("POST /api/v4/files ") || categoryOrderWrite
-                        || directPreferenceWrite || preferenceDelete || categoryWrite || groupMutation || dialogSubmit || reminderWrite || scheduleWrite || scheduleUpdate || receiptWrite || profileBatch) {
+                        || directPreferenceWrite || preferenceDelete || categoryWrite || groupMutation || dialogSubmit || reminderWrite || scheduleWrite || scheduleUpdate || receiptWrite
+                        || profileBatch || profileDelta || statusBatch) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
                         qint64 contentLength = 0;
                         for (const auto& line : incoming.left(headerEnd).split('\n')) {
@@ -472,8 +475,17 @@ public:
                             if (profile.isObject()) profiles.append(profile);
                         }
                         body = QJsonDocument(profiles).toJson(QJsonDocument::Compact);
-                    } else if (requestLine.startsWith("POST /api/v4/users/status/ids ")) {
+                    } else if (profileDelta) {
+                        ++changedProfileRequests;
                         body = QByteArrayLiteral("[]");
+                    } else if (statusBatch) {
+                        ++statusRequests;
+                        const auto ids = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).array();
+                        QJsonArray statuses;
+                        for (const auto& row : presenceRows)
+                            if (ids.contains(row.toObject().value("user_id")))
+                                statuses.append(row);
+                        body = QJsonDocument(statuses).toJson(QJsonDocument::Compact);
                     } else if (requestLine.startsWith("GET /api/v4/users/")) {
                         ++profileRequests;
                         profileCookies.append(cookie);
@@ -636,6 +648,9 @@ public:
     QJsonArray ownChannels;
     int ownChannelRequests = 0;
     QJsonArray ownMemberships;
+    QJsonArray presenceRows;
+    int statusRequests = 0;
+    int changedProfileRequests = 0;
     int historyRequests = 0;
     QJsonObject cachedPost;
     bool cachedPostMissing = false;

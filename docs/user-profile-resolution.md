@@ -22,3 +22,9 @@ temporary HTTP failure, and ordering when presence changes during a fetch.
 ## Profile attributes
 
 Opened profiles may request the optional `GET /custom_profile_attributes/fields` and `GET /users/{id}/custom_profile_attributes` endpoints. The shared profile service joins the server's field IDs, honors hidden/always visibility and sort order, and uses the display label where provided. Values are plain text; known select option IDs are resolved from inline metadata. The shared view model holds only the currently observed user's result, drops it on close/session rotation, and fences late replies by the session and observer context. Missing or unsupported endpoints do not prevent rendering the ordinary profile. The local time is computed from the user's reported timezone, never from the viewer's timezone. Unknown timezones are omitted. No requests are issued by timeline delegates solely to populate these fields.
+
+## Sidebar profile recovery
+
+A cold sidebar can seed a provisional DM user by ID with a display name, picture version, presence and custom status. The normal visible-category batch and explicit profile requests still fetch full records. Exact username queries ignore provisional users because an alias can change owners between sessions.
+
+After a WebSocket gap, changes to availability can occur independently of profile timestamps. The service batches presence for known status-bearing users, DM peers and the login user through the existing revision-checked status loader. The separate profile delta refresh is fenced by the session generation and recomputes already observed group names from current members. The account restart test includes a peer going offline while the profile delta is empty.

@@ -2713,6 +2713,34 @@ ListModel {
                 app.exit(1);
                 return;
             }
+            auto* sidebarProxy = qobject_cast<QSortFilterProxyModel*>(controller.sidebar());
+            if (!sidebarProxy) { app.exit(1); return; }
+            const auto teamRoot = controller.sidebarTeamRootIndex();
+            const QPersistentModelIndex retainedTeam(sidebarProxy->mapToSource(teamRoot));
+            {
+                QModelIndex category;
+                for (int i = 0; i < sidebarProxy->rowCount(teamRoot); ++i) {
+                    const auto index = sidebarProxy->index(i, 0, teamRoot);
+                    if (index.data(Mattermost::SidebarItem::IdRole).toString() == channels.id)
+                        category = index;
+                }
+                if (!category.isValid()) { app.exit(1); return; }
+                auto* source = sidebarProxy->sourceModel();
+                const QPersistentModelIndex retained(source->index(0, 0, sidebarProxy->mapToSource(category)));
+                // The offline override differs from the incoming server value.
+                controller.setCategoryCollapsed(category, true);
+                QSignalSpy roles(source, &QAbstractItemModel::dataChanged);
+                QSignalSpy teamChanges(&controller, &Mattermost::MobileController::sidebarTeamChanged);
+                QSignalSpy moves(source, &QAbstractItemModel::rowsMoved);
+                controller.restoreWorkspaceSelection();
+                if (!retained.isValid() || !roles.isEmpty() || !teamChanges.isEmpty() || !moves.isEmpty()
+                    || !category.data(Mattermost::SidebarItem::CategoryCollapsedRole).toBool()) {
+                    qWarning("Sidebar refresh changed an identical snapshot or its local collapse override");
+                    app.exit(1);
+                    return;
+                }
+                controller.setCategoryCollapsed(category, false);
+            }
             if (!headerActions || !headerActions->isVisible() || !searchAction
                 || !filter || filter->isVisible() || !filterButton || !filterButton->isVisible()
                 || !backButton || !navigationTitle || !navigationTitle->isVisible()
@@ -2800,6 +2828,12 @@ ListModel {
             }
             controller.back();
             storage.eraseTeam(searchTeamId);
+            controller.restoreWorkspaceSelection();
+            if (retainedTeam.isValid() || controller.sidebarTeamCount() || !controller.sidebarEmpty()) {
+                qWarning("Sidebar refresh retained a removed top-level team");
+                app.exit(1);
+                return;
+            }
             auto* groupsAction = window->findChild<QObject*>(QStringLiteral("userGroupsAction"));
             auto* groupsPopup = window->findChild<QObject*>(QStringLiteral("userGroupsPopup"));
             controller.openUserGroups(QStringLiteral("b"));

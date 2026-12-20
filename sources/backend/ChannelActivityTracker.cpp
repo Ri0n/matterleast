@@ -37,6 +37,21 @@ void ChannelActivityTracker::beginMembershipEpoch()
     }
 }
 
+QJsonObject ChannelActivityTracker::sidebarMembership(const QString& channelId) const
+{
+    const auto it = entries.constFind(channelId);
+    if (it == entries.cend() || !it->membershipInitialized)
+        return {};
+    QJsonObject data{{"channel_id", channelId}, {"last_viewed_at", double(it->serverLastViewedAt)},
+        {"msg_count", double(it->readMessageCount)}, {"mention_count", double(it->mentionCount)},
+        {"notify_props", QJsonObject{{"mark_unread", it->muted ? QStringLiteral("mention") : QStringLiteral("all")}}}};
+    if (it->hasReadRootMessageCount)
+        data.insert("msg_count_root", double(it->readRootMessageCount));
+    if (it->hasRootMentionCount)
+        data.insert("mention_count_root", double(it->rootMentionCount));
+    return data;
+}
+
 void ChannelActivityTracker::setMembership(const QString& channelId, uint64_t lastViewedAt,
                                            uint64_t readMessageCount, uint64_t readRootMessageCount,
                                            bool hasReadRootMessageCount, uint64_t mentionCount,

@@ -91,8 +91,10 @@ public:
 
     //filled when status is requested
 	QString 			status;
-	uint64_t			lastActivity;
+	uint64_t			lastActivity = 0;
     quint64             statusRevision = 0;
+    // Provisional name/avatar metadata from the account sidebar snapshot.
+    bool                cachedSidebarProfile = false;
 };
 
 } /* namespace Mattermost */

@@ -384,8 +384,12 @@ int main(int argc, char** argv)
                      &nativeNotifications, &Mattermost::AndroidNotifications::clearSession);
 #endif
     QObject::connect(&app, &QGuiApplication::applicationStateChanged, &controller,
-        [&controller](Qt::ApplicationState state) {
+        [&controller, &runtime](Qt::ApplicationState state) {
             controller.setApplicationActive(state == Qt::ApplicationActive);
+            if (state == Qt::ApplicationHidden || state == Qt::ApplicationSuspended) {
+                for (auto* account : runtime.accounts().allAccounts())
+                    account->flushSidebarCache();
+            }
         });
     Mattermost::ApplicationSettingsFeatures settingsFeatures;
 #ifdef Q_OS_ANDROID

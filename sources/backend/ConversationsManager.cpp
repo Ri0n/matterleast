@@ -181,6 +181,97 @@ void ConversationsManager::startSessionProjection()
     retrieveChannelMemberships();
 }
 
+QJsonObject ConversationsManager::sidebarSnapshot() const
+{
+    // A failed or unfinished bootstrap must not overwrite the last useful
+    // disk snapshot with an empty or partially populated one.
+    if (!membershipsLoaded || !preferencesLoaded)
+        return {};
+    QJsonObject teams;
+    for (const auto& entry : storage_.teams) {
+        if (entry.second.delete_at)
+            continue;
+        const auto it = categoriesByTeam.constFind(entry.first);
+        if (it == categoriesByTeam.cend() || !refreshedCategoryTeams.contains(entry.first))
+            return {};
+        QJsonArray categories;
+        for (const auto& category : it->categories)
+            categories.append(category.toJson());
+        teams.insert(entry.first, QJsonObject{{"categories", categories},
+            {"order", QJsonArray::fromStringList(it->order)}});
+    }
+    QJsonArray memberships, preferences;
+    const auto pref = [&preferences](const QString& category, const QString& name, const QString& value) {
+        preferences.append(QJsonObject{{"category", category}, {"name", name}, {"value", value}});
+    };
+    for (auto it = directChannelVisibility.cbegin(); it != directChannelVisibility.cend(); ++it)
+        pref(directChannelShowCategory, it.key(), it.value() ? "true" : "false");
+    for (auto it = groupChannelVisibility.cbegin(); it != groupChannelVisibility.cend(); ++it)
+        pref(groupChannelShowCategory, it.key(), it.value() ? "true" : "false");
+    pref(sidebarSettingsCategory, visibleDirectMessagesName, QString::number(visibleDirectMessagesLimit));
+    if (hasCollapsedThreadsPreference)
+        pref(displaySettingsCategory, collapsedReplyThreadsName, collapsedThreadsPreference ? "on" : "off");
+    for (const auto* channel : storage_.channels) {
+        if (!channel || channel->delete_at || storage_.channelMembershipUnconfirmed(channel->id))
+            continue;
+        const auto membership = activityTracker.sidebarMembership(channel->id);
+        if (!membership.isEmpty())
+            memberships.append(membership);
+        if (const auto viewed = activityTracker.approximateViewTime(channel->id))
+            pref(channelApproximateViewTimeCategory, channel->id, QString::number(qulonglong(viewed)));
+        if (const auto opened = activityTracker.openTime(channel->id))
+            pref(channelOpenTimeCategory, channel->id, QString::number(qulonglong(opened)));
+    }
+    return {{"teams", teams}, {"memberships", memberships}, {"preferences", preferences},
+            {"collapsedThreads", collapsedThreadsConfig}};
+}
+
+void ConversationsManager::restoreSidebarSnapshot(const QJsonObject& snapshot, const QJsonObject& catalog)
+{
+    if (backend || !categoriesByTeam.isEmpty() || !snapshot.value("teams").isObject()
+        || !snapshot.value("memberships").isArray() || !snapshot.value("preferences").isArray())
+        return;
+    QMap<QString, SidebarTeamState> restored;
+    const auto teams = snapshot.value("teams").toObject();
+    const auto storedTeams = catalog.value("teams").toArray();
+    if (storedTeams.size() != teams.size())
+        return;
+    for (const auto& entry : storedTeams) {
+        const auto teamId = entry.toObject().value("id").toString();
+        const auto team = teams.value(teamId).toObject();
+        if (!team.value("categories").isArray() || !team.value("order").isArray())
+            return;
+        SidebarTeamState state;
+        for (const auto& row : team.value("categories").toArray()) {
+            auto category = SidebarCategory::fromJson(row.toObject());
+            const auto id = category.id;
+            if (id.isEmpty() || category.teamId != teamId || state.categories.contains(id))
+                return;
+            state.categories.insert(id, std::move(category));
+        }
+        for (const auto& row : team.value("order").toArray()) {
+            const auto id = row.toString();
+            if (state.categories.contains(id) && !state.order.contains(id))
+                state.order.append(id);
+        }
+        for (const auto& id : state.categories.keys())
+            if (!state.order.contains(id))
+                state.order.append(id);
+        restored.insert(teamId, std::move(state));
+    }
+
+    // Validate both parts before publishing any provisional data.
+    if (!storage_.restoreSidebarCatalog(catalog))
+        return;
+    categoriesByTeam = std::move(restored);
+    collapsedThreadsConfig = snapshot.value("collapsedThreads").toString();
+    applyChannelPreferences(snapshot.value("preferences").toArray());
+    applyChannelMemberships(snapshot.value("memberships").toArray());
+    rebuildCategoryIndexes();
+    activityTracker.beginMembershipEpoch();
+    invalidateCachedReads();
+}
+
 void ConversationsManager::detachBackend(Backend& session)
 {
     if (backend != &session)
@@ -211,6 +302,7 @@ void ConversationsManager::invalidateCachedReads()
 {
     // Keep the current snapshot visible until the replacement arrives.
     // Existing retrieval APIs coalesce concurrent loads.
+    refreshedCategoryTeams.clear();
     membershipsLoaded = false;
     preferencesLoaded = false;
 }
@@ -238,6 +330,7 @@ void ConversationsManager::clear()
     inheritedRules.clear();
     _conversationSearchTerm.clear();
     categoriesByTeam.clear();
+    refreshedCategoryTeams.clear();
     sidebarMutationGeneration.clear();
     activityTracker.clear();
     unreadIds_.clear();
@@ -1698,6 +1791,7 @@ void ConversationsManager::storeCategories(QString teamId, SidebarTeamState stat
                         return;
                     }
                     if (storeResponse) {
+                        refreshedCategoryTeams.insert(teamId);
                         categoriesByTeam.insert(teamId, *statePtr);
                         rebuildCategoryIndexes();
                         emit categoriesChanged(teamId);

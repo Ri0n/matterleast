@@ -82,6 +82,7 @@ public:
                 bool allowServerChange = false);
     AccountConnectionState state() const { return _state; }
     int connectionStateInt() const { return static_cast<int>(_state); }
+    void flushSidebarCache();
 
 signals:
     void stateChanged();
@@ -121,6 +122,10 @@ private:
     void releaseBackend();
     void retireSession();
     void clearSessionServices();
+    void loadSidebarCache(const QString& identity);
+    void scheduleSidebarCache();
+    void saveSidebarCache();
+    void clearSidebarCache();
     void clearIdleThreadSources();
     struct IdleThreadSource {
         QPointer<BackendChannel> channel;
@@ -144,6 +149,10 @@ private:
     // The only owned session. Connecting hides its unverified identity.
     QPointer<Backend> _session;
     QTimer _retryTimer;
+    QTimer _sidebarCacheTimer;
+    QString _sidebarCacheIdentity;
+    struct SidebarCache;
+    std::unique_ptr<SidebarCache> _sidebarCache;
     int _retryFailures = 0;
     bool _manuallyDisconnected = false;
     LoginFailure _lastLoginFailure;

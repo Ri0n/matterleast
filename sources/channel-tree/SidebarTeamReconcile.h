@@ -40,6 +40,7 @@ struct SidebarTeamReconcileInput {
     int draftCount = 0;
     QVector<QPair<QString, QString>> savedSearches; // Stable local ID, label.
     std::function<std::optional<SidebarChannelData>(const QString&)> channel;
+    std::function<bool(const SidebarTreeNode&, bool)> categoryCollapsed;
 };
 
 struct SidebarTeamReconcileResult {

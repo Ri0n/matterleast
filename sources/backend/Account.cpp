@@ -12,11 +12,21 @@
 #include "backend/PendingPostService.h"
 #include "backend/DraftService.h"
 #include "backend/SessionTokenStore.h"
+#include "backend/UserProfileService.h"
 #include "navigation/AppNavigationService.h"
 #include "chat-area/OutboxPostSource.h"
 #include "chat-area/ThreadPostSource.h"
 #include "backend/types/BackendChannel.h"
 #include <QLoggingCategory>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QRunnable>
+#include <QThreadPool>
+#include <QJsonDocument>
+#include <QSaveFile>
+#include <QStandardPaths>
 #include <QUrl>
 #include <utility>
 
@@ -35,6 +45,17 @@ const char* stateName(AccountConnectionState state)
     }
     return "Unknown";
 }
+constexpr qint64 MaxSidebarCacheBytes = 8 * 1024 * 1024;
+
+QString sidebarCachePath(const QString& accountId)
+{
+    const auto root = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    if (root.isEmpty())
+        return {};
+    const auto key = QCryptographicHash::hash(accountId.toUtf8(), QCryptographicHash::Sha256).toHex();
+    return QDir(root).filePath(QStringLiteral("sidebar-accounts/") + QString::fromLatin1(key) + QStringLiteral(".json"));
+}
+
 int retryDelayMs(int failures)
 {
     if (failures == 1) return 1500;
@@ -42,6 +63,61 @@ int retryDelayMs(int failures)
     return qMin(120000, 15000 * (1 << qBound(0, failures - 3, 3)));
 }
 }
+
+// One serial queue per active account. Workers only see immutable JSON and
+// paths. Draining the queue before removal fences late writes after logout.
+struct Account::SidebarCache {
+    explicit SidebarCache(const QString& accountId) : path(sidebarCachePath(accountId))
+    {
+        io.setMaxThreadCount(1);
+        io.setExpiryTimeout(3000);
+    }
+    ~SidebarCache() { io.waitForDone(); }
+
+    void prefetch()
+    {
+        if (path.isEmpty())
+            return;
+        io.start(QRunnable::create([this] {
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly) || file.size() > MaxSidebarCacheBytes)
+                return;
+            const auto bytes = file.read(MaxSidebarCacheBytes + 1);
+            if (bytes.size() > MaxSidebarCacheBytes)
+                return;
+            seed = QJsonDocument::fromJson(bytes).object();
+            digest = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
+        }));
+    }
+
+    void save(const QJsonObject& snapshot)
+    {
+        if (path.isEmpty())
+            return;
+        // Coalesce waiting snapshots even when the filesystem is slow.
+        io.clear();
+        io.start(QRunnable::create([this, snapshot] {
+            const auto bytes = QJsonDocument(snapshot).toJson(QJsonDocument::Compact);
+            if (bytes.size() > MaxSidebarCacheBytes)
+                return;
+            const auto next = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
+            if (digest == next || !QDir().mkpath(QFileInfo(path).absolutePath()))
+                return;
+            QSaveFile file(path);
+            if (!file.open(QIODevice::WriteOnly))
+                return;
+            if (!file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner))
+                return;
+            if (file.write(bytes) == bytes.size() && file.commit())
+                digest = next;
+        }));
+    }
+
+    const QString path;
+    QByteArray digest;
+    QJsonObject seed;
+    QThreadPool io;
+};
 
 Account::Account(const QString& id, AccountManager& manager)
     : QObject(&manager)
@@ -51,11 +127,15 @@ Account::Account(const QString& id, AccountManager& manager)
 {
     _retryTimer.setSingleShot(true);
     connect(&_retryTimer, &QTimer::timeout, this, &Account::retryNow);
+    _sidebarCacheTimer.setSingleShot(true);
+    connect(&_sidebarCacheTimer, &QTimer::timeout, this, &Account::saveSidebarCache);
 }
 
 Account::~Account()
 {
     _retryTimer.stop();
+    _sidebarCacheTimer.stop();
+    saveSidebarCache();
     clearIdleThreadSources();
     // Destroy the owned Backend before retained services. Previously released
     // sessions are already inert and no longer children of this Account.
@@ -147,6 +227,10 @@ ConversationsManager& Account::conversations()
     if (!_conversations) {
         _conversations = std::make_unique<ConversationsManager>(*_storage);
         _conversations->loadNotificationRules(_accountId);
+        connect(_conversations.get(), &ConversationsManager::categoriesChanged, this, &Account::scheduleSidebarCache);
+        connect(_conversations.get(), &ConversationsManager::channelActivityChanged, this, &Account::scheduleSidebarCache);
+        connect(_conversations.get(), &ConversationsManager::channelActivityReset, this, &Account::scheduleSidebarCache);
+        connect(_conversations.get(), &ConversationsManager::channelMutedChanged, this, &Account::scheduleSidebarCache);
     }
     return *_conversations;
 }
@@ -260,6 +344,12 @@ void Account::setState(AccountConnectionState state)
 {
     if (_state == state)
         return;
+    if (_state == AccountConnectionState::Connected && state == AccountConnectionState::Disconnected) {
+        // prepareForLogout() detaches the projection before the retirement
+        // acknowledgement. Capture the complete snapshot while it is live.
+        _sidebarCacheTimer.stop();
+        saveSidebarCache();
+    }
     qCInfo(accountRestoreLog) << "ACCOUNT_STATE" << id()
         << stateName(_state) << "->" << stateName(state)
         << "session=" << bool(_session) << "manualPause=" << _manuallyDisconnected;
@@ -276,6 +366,11 @@ Backend* Account::createPendingBackend(const QString& explicitServer)
         ? accountIdentityKey(explicitServer.isEmpty() ? configuration->serverBaseUrl : explicitServer,
                              configuration->serverUserId)
         : QString();
+    if (!_sidebarCache && !expectedIdentity.isEmpty() && _storage->teams.empty()
+        && _storage->channels.isEmpty()) {
+        _sidebarCache = std::make_unique<SidebarCache>(id());
+        _sidebarCache->prefetch();
+    }
     const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity));
     _session = created;
     setState(AccountConnectionState::Connecting);
@@ -522,6 +617,10 @@ void Account::bindSessionServices(Backend* session)
 
 void Account::observeBackend(Backend* session)
 {
+    connect(session, &Backend::onAllTeamChannelsPopulated, this, &Account::scheduleSidebarCache);
+    connect(session, &Backend::onWebSocketConnect, this, &Account::scheduleSidebarCache);
+    connect(&UserProfileService::instance(*session), &UserProfileService::profileResolved,
+            this, &Account::scheduleSidebarCache);
     auto& preferences = session->preferences();
     connect(&preferences, &UserPreferencesSync::snapshotReceived, this, [this, session](const QJsonArray& values) {
         if (backend() == session)
@@ -614,6 +713,7 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
     if (!_manager.confirmIdentity(this, server, userId, loginName, displayName, allowServerChange))
         return false;
 
+    loadSidebarCache(accountIdentityKey(server, userId));
     bindSessionServices(session);
     _manuallyDisconnected = false;
     cancelRetry();
@@ -641,6 +741,69 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
     emit sessionChanged(session);
     _manager.sessionStarted(this, previousViewId);
     return true;
+}
+
+void Account::loadSidebarCache(const QString& identity)
+{
+    // finishLogin calls this only after verifying and adopting the remote
+    // identity. A cached catalog never initiates login or authorizes access.
+    if (identity.isEmpty() || !_storage->loginUser)
+        return;
+    const auto scope = QString::fromLatin1(
+        QCryptographicHash::hash(identity.toUtf8(), QCryptographicHash::Sha256).toHex());
+    if (!_sidebarCacheIdentity.isEmpty() && scope != _sidebarCacheIdentity)
+        clearSidebarCache();
+    _sidebarCacheIdentity = scope;
+    if (!_sidebarCache) {
+        _sidebarCache = std::make_unique<SidebarCache>(id());
+        return; // New local account, no saved workspace identity to restore.
+    }
+    if (!_storage->teams.empty() || !_storage->channels.isEmpty())
+        return;
+    _sidebarCache->io.waitForDone();
+    const auto snapshot = std::exchange(_sidebarCache->seed, QJsonObject{});
+    if (snapshot.value("version").toInt() != 1
+        || snapshot.value("identity").toString() != scope || !snapshot.value("sidebar").isObject())
+        return;
+    conversations().restoreSidebarSnapshot(snapshot.value("sidebar").toObject(),
+                                             snapshot.value("catalog").toObject());
+}
+
+void Account::flushSidebarCache()
+{
+    if (_sidebarCacheTimer.isActive()) {
+        _sidebarCacheTimer.stop();
+        saveSidebarCache();
+    }
+}
+
+void Account::scheduleSidebarCache()
+{
+    if (!_sidebarCacheIdentity.isEmpty() && backend() && !_sidebarCacheTimer.isActive())
+        _sidebarCacheTimer.start(5000);
+}
+
+void Account::saveSidebarCache()
+{
+    const auto* session = backend();
+    if (_sidebarCacheIdentity.isEmpty() || !session || !session->loggedIn()
+        || !session->accountCatalogReady() || !_conversations || !_storage->loginUser)
+        return;
+    const auto sidebar = _conversations->sidebarSnapshot();
+    if (sidebar.isEmpty())
+        return;
+    _sidebarCache->save({{"version", 1}, {"identity", _sidebarCacheIdentity},
+                          {"catalog", _storage->sidebarCatalog()}, {"sidebar", sidebar}});
+}
+
+void Account::clearSidebarCache()
+{
+    _sidebarCacheTimer.stop();
+    _sidebarCacheIdentity.clear();
+    _sidebarCache.reset();
+    const auto path = sidebarCachePath(id());
+    if (!path.isEmpty())
+        QFile::remove(path);
 }
 
 void Account::clearSessionServices()

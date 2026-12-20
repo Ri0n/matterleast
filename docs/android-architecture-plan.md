@@ -106,6 +106,8 @@ Plugin menu descriptors, invocation and activation are separated from the deskto
 
 ### A4 — sidebar model and actions (high-risk milestone)
 
+[Restart and reconnect](android/a4-sidebar.md#restart-and-reconnect) reuse account storage and the incremental tree on both frontends. A cold login can project the previous sidebar immediately after identity verification. The server still confirms membership and supplies the current read cursors. Loopback and Quick smoke coverage added. Physical-device startup and reconnect verification remain open.
+
 [Scoped read updates](android/a4-sidebar.md) reuse the shared activity roles for ordinary channel reads in Quick. Category ordering still belongs to ConversationsManager. Isolated scheduler and proxy checks passed. Full application CI and device checks of recent sorting and direct-list updates remain pending.
 
 1. Introduce a real hierarchical QAbstractItemModel (working name ConversationTreeModel) for current active view, with stable semantic account/team/category/channel identity and incremental row insert/move/remove/dataChanged. Reuse ConversationsManager, existing sorting policies, WorkspaceLayout and FollowingModel. Distinguish semantic identity from QModelIndex and presentation occurrences; do not conflate same IDs across accounts. No model reset/recreation for ordinary changes, no periodic rebuild.

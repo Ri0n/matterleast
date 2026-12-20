@@ -108,7 +108,7 @@ QVariantMap quickEmojiPresentation(const Emoji& emoji)
 MobileController::MobileController(AccountManager& manager)
     : _manager(manager)
     , _queueSources(nullptr, _queueModel, [this] { scheduleQueueRefresh(); },
-        [this](const QString&, const BackendUser&) { ++_avatarRevision; emit avatarsChanged(); })
+        [this](const QString&, const BackendUser&) { scheduleAvatarRefresh(); })
     , _unreadFilters(SidebarQueueSources::loadUnreadFilters())
 {
     connect(&_profileModel, &UserProfileModel::conversationReady, this,
@@ -266,24 +266,18 @@ MobileController::MobileController(AccountManager& manager)
     connect(&_sidebar, &SidebarChannelSources::sessionChanged, this, catalogChanged);
     connect(&_sidebar, &SidebarChannelSources::channelChanged, this,
         [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
-    connect(&_sidebar, &SidebarChannelSources::userAvatarChanged, this,
-        [this](const QString& id, const QString&) {
-            if (_visibleAccountIds.contains(id)) {
-                ++_avatarRevision;
-                emit avatarsChanged();
-                if (accountId() == id)
-                    refreshTimelineContent();
-            }
-        });
+    const auto avatarChanged = [this](const QString& id) {
+        if (!_visibleAccountIds.contains(id))
+            return;
+        scheduleAvatarRefresh();
+        if (accountId() == id)
+            refreshTimelineContent();
+    };
+    connect(&_sidebar, &SidebarChannelSources::userAvatarChanged, this, avatarChanged);
     connect(&_sidebar, &SidebarChannelSources::profileResolved, this,
-        [this, catalogChanged](const QString& id, const QString&) {
+        [avatarChanged, catalogChanged](const QString& id) {
             catalogChanged(id);
-            if (_visibleAccountIds.contains(id)) {
-                ++_avatarRevision;
-                emit avatarsChanged();
-                if (accountId() == id)
-                    refreshTimelineContent();
-            }
+            avatarChanged(id);
         });
     connect(&_sidebar, &SidebarChannelSources::channelLeft, this,
         [this, catalogChanged](const QString& id, const QString& channel) {
@@ -862,6 +856,20 @@ QVariantMap MobileController::conversationMenuState() const
         {"poll", !team.isEmpty() && _account->storage()->getTeamById(team)}};
 }
 
+void MobileController::scheduleAvatarRefresh()
+{
+    // A profile batch can resolve many peers in one turn. Each revision
+    // re-evaluates the image bindings of every visible delegate.
+    if (_avatarRefreshScheduled)
+        return;
+    _avatarRefreshScheduled = true;
+    QTimer::singleShot(0, this, [this] {
+        _avatarRefreshScheduled = false;
+        ++_avatarRevision;
+        emit avatarsChanged();
+    });
+}
+
 void MobileController::refreshTimelineContent()
 {
     if (_channelTimeline.source()) _channelTimeline.contentChanged();
@@ -1324,6 +1332,9 @@ void MobileController::bindAccount(Account* account)
                 const auto target = _pendingNavigation;
                 if (target.kind == NavigationTarget::None)
                     return;
+                if (target.kind == NavigationTarget::Link && !target.id.isEmpty()
+                    && (target.id != channel || !root.isEmpty() || !post.isEmpty()))
+                    return;
                 if (target.kind == NavigationTarget::Queue && target.id != channel) {
                     clearPendingNavigation();
                     setStatus(tr("This conversation is no longer available."));
@@ -1573,9 +1584,22 @@ void MobileController::synchronizeSidebarTeam()
                 : keys.isEmpty() ? MobileSidebarProxy::TeamKey{} : keys.first();
         }
     }
+    const bool changed = _sidebarProxy.selectedTeam() != desired;
     _sidebarProxy.selectTeam(desired);
     if (desired.first == accountId() && !_channel)
         _composerTeamContext = desired.second;
+    // Quick cancels a tap or drag on a team change. An identical snapshot
+    // must leave that interaction and the current TreeView root alone.
+    const auto root = sidebarTeamRootIndex();
+    const auto title = sidebarTeamTitle();
+    const int position = keys.indexOf(desired) + 1;
+    if (!changed && _announcedTeamRoot == root && _announcedTeamTitle == title
+        && _announcedTeamCount == keys.size() && _announcedTeamPosition == position)
+        return;
+    _announcedTeamRoot = root;
+    _announcedTeamTitle = title;
+    _announcedTeamCount = keys.size();
+    _announcedTeamPosition = position;
     emit sidebarTeamChanged();
 }
 
@@ -1628,6 +1652,7 @@ bool MobileController::selectSidebarTeam(const QString& account, const QString& 
     const MobileSidebarProxy::TeamKey target{account, team};
     if (!sidebarTeamKeys().contains(target) || target == _sidebarProxy.selectedTeam())
         return false;
+    cancelPendingNavigation();
     saveHistoryLocation();
     if (target.first != accountId() && !bindVisibleAccount(target.first))
         return false;
@@ -1650,9 +1675,7 @@ void MobileController::clearSidebar()
     _sharedConversations = nullptr;
     while (root->childCount())
         delete root->takeChild(root->childCount() - 1);
-    _sidebarProxy.selectTeam({});
-    emit sidebarTeamChanged();
-    emit channelsChanged();
+    synchronizeSidebarTeam();
 }
 
 void MobileController::syncVisibleAccounts()
@@ -1696,9 +1719,8 @@ void MobileController::syncVisibleAccounts()
         for (const auto& key : previous) {
             if (desired.contains(key.first))
                 continue;
-            auto* node = _sidebarModel.teamRows().value(key);
-            if (node && node->parentNode())
-                delete node->parentNode()->takeChild(node->parentNode()->indexOfChild(node));
+            // The node detaches itself, including when its parent is the invisible root.
+            delete _sidebarModel.teamRows().value(key);
         }
         _visibleAccountIds = desired;
         const auto roots = reconcileSidebarAccountRoots(_sidebarModel, desired, labels, tr("Direct Messages"));
@@ -1737,18 +1759,20 @@ void MobileController::refreshMergedDirects()
 
 void MobileController::refreshChannels()
 {
+    const bool wasEmpty = sidebarEmpty();
     syncVisibleAccounts();
-    if (_visibleAccountIds.isEmpty())
+    if (_visibleAccountIds.isEmpty()) {
+        if (!wasEmpty)
+            emit channelsChanged();
         return;
+    }
     const auto previous = _sidebarModel.teamRows().keys();
     for (const auto& key : previous) {
         auto* owner = _sidebar.account(key.first);
         const auto* team = owner ? owner->storage()->getTeamById(key.second) : nullptr;
         if (team && !team->delete_at)
             continue;
-        auto* node = _sidebarModel.teamRows().value(key);
-        if (node && node->parentNode())
-            delete node->parentNode()->takeChild(node->parentNode()->indexOfChild(node));
+        delete _sidebarModel.teamRows().value(key);
     }
     const SidebarTeamState emptyState;
     const bool merged = _visibleAccountIds.size() > 1;
@@ -1770,20 +1794,12 @@ void MobileController::refreshChannels()
                 {{SidebarItem::PersonalDestination, tr("Personal")},
                  {SidebarItem::SavedDestination, tr("Saved")},
                  {SidebarItem::DraftsDestination, tr("Drafts")},
-                 {SidebarItem::RecentMentionsDestination, tr("Recent Mentions")}});
+                 {SidebarItem::RecentMentionsDestination, tr("Recent Mentions")}}, &_manager);
         }
     }
-    // Apply local overrides only after server category reconciliation.
-    for (auto* team : _sidebarModel.teamRows()) {
+    for (auto* team : _sidebarModel.teamRows())
         team->setData(SidebarItem::CategoryCollapsedRole,
             SidebarChannelSources::branchCollapsed(&_manager, *team));
-        for (int i = 0; i < team->childCount(); ++i) {
-            auto* row = team->childNode(i);
-            if (row->data(SidebarItem::KindRole).toInt() == SidebarItem::Category)
-                row->setData(SidebarItem::CategoryCollapsedRole,
-                    SidebarChannelSources::branchCollapsed(&_manager, *row));
-        }
-    }
     for (const auto& id : _visibleAccountIds)
         if (auto* root = sidebarAccountRoot(_sidebarModel, id))
             root->setData(SidebarItem::CategoryCollapsedRole,
@@ -1830,7 +1846,8 @@ void MobileController::refreshChannels()
     if (MLOptions::instance()->value<bool>(SHOW_UNREAD_IN_COLLAPSED, false))
         _sidebarProxy.refreshCollapsedFilter(!_conversationSearch.isEmpty());
     synchronizeSidebarTeam();
-    emit channelsChanged();
+    if (wasEmpty != sidebarEmpty())
+        emit channelsChanged();
 }
 
 void MobileController::setConversationSearch(const QString& term)
@@ -2441,6 +2458,13 @@ bool MobileController::searchSidebarConversation(const QString& account, const Q
 void MobileController::openChannel(const QString& id)
 {
     cancelPendingNavigation();
+    if (_account && _account->backend() && _account->storage()->sidebarMembershipPending(id)) {
+        // Verification may complete synchronously. Bind the exact channel
+        // before submitting to the account's cancellable navigation service.
+        _pendingNavigation = {NavigationTarget::Link, id, {}};
+        _account->navigation().openChannel(id);
+        return;
+    }
     openConversation(id, {});
 }
 
@@ -3039,7 +3063,8 @@ void MobileController::setQueueMode(int mode)
         mode = 1;
     if (mode < 0 || mode > 1 || _queueMode == mode)
         return;
-    if (_pendingNavigation.kind == NavigationTarget::Queue)
+    if (_pendingNavigation.kind == NavigationTarget::Queue
+        || (_pendingNavigation.kind == NavigationTarget::Link && !_pendingNavigation.id.isEmpty()))
         cancelPendingNavigation();
     _queueMode = mode;
     if (!_replayingHistory && !_channel && _collection.mode() == MobileCollectionModel::None)

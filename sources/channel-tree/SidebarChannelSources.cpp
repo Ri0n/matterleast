@@ -648,7 +648,8 @@ void SidebarChannelSources::reconcileDirectCategories(const QString& accountId,
 
 SidebarTeamReconcileResult SidebarChannelSources::reconcileTeam(
     const QString& accountId, SidebarTreeNode& team, const SidebarTeamState& state,
-    bool merged, const BackendChannel* current, const QHash<int, QString>& destinationLabels)
+    bool merged, const BackendChannel* current, const QHash<int, QString>& destinationLabels,
+    const AccountManager* manager)
 {
     auto* owner = account(accountId);
     if (!owner || team.data(SidebarItem::AccountIdRole).toString() != accountId)
@@ -660,6 +661,12 @@ SidebarTeamReconcileResult SidebarChannelSources::reconcileTeam(
     const auto projection = projectTeamChannels(*owner, state, merged, current);
     SidebarTeamReconcileInput input;
     input.destinationLabels = destinationLabels;
+    if (manager) {
+        // Publish the active view's effective value once, including offline overrides.
+        input.categoryCollapsed = [manager](const SidebarTreeNode& row, bool fallback) {
+            return manager->sidebarBranchCollapsed(branchKey(row), fallback);
+        };
+    }
     input.draftCount = owner->drafts().draftCount();
     for (const auto& search : owner->savedSearches())
         if (search.teamId.isEmpty() || search.teamId == team.data(SidebarItem::TeamIdRole).toString())

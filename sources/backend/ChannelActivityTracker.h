@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include <QHash>
+#include <QJsonObject>
 #include <QString>
 
 namespace Mattermost {
@@ -75,6 +76,7 @@ public:
     void clear();
     /** Keep the visible state until the first membership snapshot of a new session. */
     void beginMembershipEpoch();
+    QJsonObject sidebarMembership(const QString& channelId) const;
 
     void setMembership(const QString& channelId, uint64_t lastViewedAt,
                        uint64_t readMessageCount, uint64_t readRootMessageCount,
@@ -121,6 +123,12 @@ public:
     uint64_t lastViewedTime(const QString& channelId) const;
     uint64_t lastServerViewedTime(const QString& channelId) const;
     uint64_t recentTime(const QString& channelId) const;
+
+    uint64_t approximateViewTime(const QString& channelId) const
+    {
+        const auto it = entries.constFind(channelId);
+        return it == entries.cend() ? 0 : it->approximateViewAt;
+    }
 
     /** Raw Mattermost channel_open_time preference; message traffic never changes it. */
     uint64_t openTime(const QString& channelId) const

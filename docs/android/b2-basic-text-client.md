@@ -152,3 +152,7 @@ All four workflows passed at 2ed4136; maintainer verified real-device sign-in, c
 
 - Android 17 visual report: some mixed Unicode emoji messages acquire oversized line geometry and some sidebar entries retain their trailing action but lose their name/icon. Quick renders known Unicode grapheme clusters as cached local raster images with explicit inline/jumbo dimensions, using the same painter as reaction glyphs; it does not modify semantic message or channel data. Sidebar labels have fixed row-compatible geometry. Smoke assertions cover bounded inline bubble and emoji-prefixed sidebar label dimensions and filtering; exact affected font/OS combination and visual acceptance remain unverified.
 - Mobile membership changes use the same account/team-scoped category refresh as Widgets. A confirmed new channel is not necessarily present in the retained category snapshot; CategoriesChanged reconciles the refreshed server state. Authenticated channel creation requires device acceptance.
+
+## Sidebar startup
+
+Quick uses the [shared account snapshot](a4-sidebar.md#restart-and-reconnect) after login verification. The application asks each account to flush pending changes when hidden or suspended. The local collapse preference participates in reconciliation, and batched profile completions share one avatar revision per event-loop turn. Quick smoke covers an unchanged refresh and removal of a top-level team. Device verification with slow catalog responses remains open.

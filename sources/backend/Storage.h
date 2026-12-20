@@ -79,6 +79,8 @@ public:
 	BackendTeam* addTeam (const QJsonObject& json);
     void reconcileOwnTeams(const QJsonArray& snapshot);
     void reconcileOwnChannels(const QJsonArray& snapshot);
+    QJsonObject sidebarCatalog() const;
+    bool restoreSidebarCatalog(const QJsonObject& catalog);
 
     // Materialize one channel from the account-wide catalog, never replacing
     // an existing BackendChannel referenced by a live conversation.
@@ -88,9 +90,13 @@ public:
 	BackendChannel* addChannel (BackendTeam& team, const QJsonObject& json);
 	BackendChannel* addTeamChannel (BackendTeam& team, const QJsonObject& json,
                                     bool membershipKnown = true);
-    // Metadata discovered through a permalink is not evidence of membership.
-    bool channelMembershipUnconfirmed(const QString& id) const { return lookupOnlyTeamChannels_.contains(id); }
-    bool confirmChannelMembership(const QString& id) { return lookupOnlyTeamChannels_.remove(id); }
+    // Neither a permalink nor a disk snapshot proves current membership.
+    bool sidebarMembershipPending(const QString& id) const
+    {
+        return ownChannelIds_.contains(id) && channelMembershipUnconfirmed(id);
+    }
+    bool channelMembershipUnconfirmed(const QString& id) const { return unconfirmedChannels_.contains(id); }
+    bool confirmChannelMembership(const QString& id) { return unconfirmedChannels_.remove(id); }
 	BackendChannel* addDirectChannel (const QJsonObject& json);
 	BackendChannel* addGroupChannel (const QJsonObject& json);
 
@@ -126,7 +132,7 @@ private:
     int maxPostSize_ = PostLengthPolicy::FallbackMaxPostSize;
     AttachmentUploadLimits attachmentLimits_;
     QSet<QString> ownChannelIds_;
-    QSet<QString> lookupOnlyTeamChannels_;
+    QSet<QString> unconfirmedChannels_;
 };
 
 } /* namespace Mattermost */

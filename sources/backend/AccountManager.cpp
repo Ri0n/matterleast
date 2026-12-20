@@ -888,6 +888,7 @@ void AccountManager::prepareStop(Account* item, bool authenticationExpired)
     if (!item || !item->backend())
         return;
     item->cancelRetry();
+    item->clearSidebarCache();
     item->setState(authenticationExpired
         ? AccountConnectionState::AuthenticationRequired
         : AccountConnectionState::Disconnected);

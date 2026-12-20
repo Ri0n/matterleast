@@ -138,6 +138,8 @@ void BackendChannel::updateMetadata(const QJsonObject& jsonObject)
         update(name, jsonObject.value("name").toString());
         update(display_name, jsonObject.value("display_name").toString());
     }
+    if (jsonObject.contains("creator_id"))
+        update(creator, storage.getUserById(jsonObject.value("creator_id").toString()));
     update(update_at, jsonObject.value("update_at").toVariant().toULongLong());
     update(delete_at, jsonObject.value("delete_at").toVariant().toULongLong());
     update(header, jsonObject.value("header").toString());

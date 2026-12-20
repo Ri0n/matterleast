@@ -32,6 +32,13 @@ SidebarTreeNode* findChannelChild(SidebarTreeNode* category, const QString& chan
     if (!category) {
         return nullptr;
     }
+    if (const auto* model = category->ownerModel()) {
+        const auto account = category->data(SidebarItem::AccountIdRole).toString();
+        for (auto* row : model->channelRows().value({account, channelId}))
+            if (row->parentNode() == category)
+                return row;
+        return nullptr;
+    }
     for (int i = 0; i < category->childCount(); ++i) {
         SidebarTreeNode* row = category->childNode(i);
         if (row && row->data(SidebarItem::KindRole).toInt() == SidebarItem::Channel
@@ -83,7 +90,12 @@ int placeCategoryChannels(SidebarTreeNode& category, const QStringList& channelI
         if (!channel)
             continue;
 
-        SidebarTreeNode* row = findChannelChild(&category, channelId);
+        // Usually the row is already in place. Apply changed roles without
+        // searching the model or requesting a move for an unchanged row.
+        auto* row = category.childNode(rowIndex);
+        if (!row || row->data(SidebarItem::KindRole).toInt() != SidebarItem::Channel
+            || row->data(SidebarItem::IdRole).toString() != channelId)
+            row = findChannelChild(&category, channelId);
         if (!row && movableChannels) {
             auto& candidates = (*movableChannels)[channelId];
             while (!candidates.isEmpty() && !row) {
@@ -103,7 +115,9 @@ int placeCategoryChannels(SidebarTreeNode& category, const QStringList& channelI
         } else {
             applySidebarChannelData(*row, *channel);
         }
-        moveChild(category, row, rowIndex++);
+        if (category.childNode(rowIndex) != row)
+            moveChild(category, row, rowIndex);
+        ++rowIndex;
         const bool excluded = matches && !matches->contains(channelId);
         if (result && (row->data(SidebarItem::ConversationSearchExcludedRole).toBool() != excluded || excluded))
             result->searchVisibilityChanged.push_back(row);
@@ -167,6 +181,7 @@ SidebarTreeNode* insertSidebarChannel(SidebarTreeNode& parent, const QString& ac
     row->setData(SidebarItem::KindRole, SidebarItem::Channel);
     row->setData(SidebarItem::IdRole, channelId);
     row->setData(SidebarItem::ChannelIdRole, channelId);
+    row->setData(SidebarItem::ConversationSearchExcludedRole, false);
     row->setData(SidebarItem::AccountIdRole, accountId);
     row->setData(SidebarItem::TeamIdRole, teamId);
     row->setFlags((row->flags() | Qt::ItemIsDragEnabled) & ~Qt::ItemIsDropEnabled);
@@ -321,7 +336,8 @@ SidebarTeamReconcileResult reconcileSidebarTeam(
         categoryItem->setData(SidebarItem::CategoryActionRole, quickAdd);
         categoryItem->setData(SidebarItem::CategoryMenuRole, true);
         categoryItem->setData(SidebarItem::MutedRole, category->muted);
-        categoryItem->setData(SidebarItem::CategoryCollapsedRole, category->collapsed);
+        categoryItem->setData(SidebarItem::CategoryCollapsedRole, input.categoryCollapsed
+            ? input.categoryCollapsed(*categoryItem, category->collapsed) : category->collapsed);
 
         active.push_back(ActiveCategory {categoryItem, category, 0});
         ++categoryIndex;
@@ -416,7 +432,9 @@ SidebarTeamReconcileResult reconcileSidebarMergedConversations(
         } else {
             applySidebarChannelData(*row, entry.data);
         }
-        root.insertChild(position++, row);
+        if (root.childNode(position) != row)
+            root.insertChild(position, row);
+        ++position;
     }
     while (root.childCount() > position) {
         delete root.takeChild(position);

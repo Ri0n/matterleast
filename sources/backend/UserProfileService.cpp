@@ -93,6 +93,7 @@ UserProfileService::UserProfileService(Backend& backend)
         usernameRetryAfter.clear();
         const qint64 since = disconnectedAt;
         disconnectedAt = 0;
+        refreshPresence();
         refreshKnownUsersSince(since);
     });
 }
@@ -115,18 +116,30 @@ void UserProfileService::clear()
     invalidatePendingWork();
     httpConnector.reset();
 
-    // Restore the login user's presence after startup. Avatar requests are
-    // initiated only by the optional graphical presentation.
+    // The live category fetch batches the visible DM peers. Startup must
+    // not query every cached user before the server confirms membership.
     const auto generation = _profileGeneration;
     QTimer::singleShot(0, this, [this, generation] {
         const auto* user = backend.getStorage().loginUser;
         if (generation != _profileGeneration || !user || user->id.isEmpty()) {
             return;
         }
-        const QString loginUserId = user->id;
-
-        ensureStatuses(QStringList {loginUserId});
+        ensureStatuses({user->id});
     });
+}
+
+void UserProfileService::refreshPresence()
+{
+    // Availability is independent of profile update_at. Peers can go
+    // offline during an event gap without changing their profiles.
+    const auto& storage = backend.getStorage();
+    QStringList ids;
+    for (const auto& entry : storage.getAllUsers()) {
+        if (entry.second.isLoginUser || !entry.second.status.isEmpty()
+            || storage.getDirectChannelByUserId(entry.first))
+            ids.append(entry.first);
+    }
+    ensureStatuses(ids);
 }
 
 void UserProfileService::ensureUser(const QString& userId,
@@ -139,7 +152,7 @@ void UserProfileService::ensureUser(const QString& userId,
         return;
     }
 
-    if (BackendUser* user = backend.getStorage().getUserById(userId)) {
+    if (auto* user = backend.getStorage().getUserById(userId); user && !user->cachedSidebarProfile) {
         if (callback) {
             callback(user);
         }
@@ -729,29 +742,37 @@ void UserProfileService::refreshKnownUsersSince(qint64 since)
 
     const auto pending = std::make_shared<QStringList>(std::move(userIds));
     const auto fetchNext = std::make_shared<std::function<void()>>();
-    *fetchNext = [this, pending, fetchNext, sinceQuery] {
+    const auto generation = _profileGeneration;
+    *fetchNext = [this, pending, generation, sinceQuery, next = std::weak_ptr(fetchNext)] {
+        if (generation != _profileGeneration)
+            return;
         if (pending->isEmpty()) {
+            for (auto* channel : backend.getStorage().channels) {
+                if (channel && sidebarGroupTitles.contains(channel))
+                    channel->refreshGroupDisplayName();
+            }
             return;
         }
 
         QJsonArray payload;
-        const int batchSize = std::min(
-            MaxProfilesPerRequest, static_cast<int>(pending->size()));
-        for (int i = 0; i < batchSize; ++i) {
+        const int batchSize = std::min(MaxProfilesPerRequest, static_cast<int>(pending->size()));
+        for (int i = 0; i < batchSize; ++i)
             payload.push_back(pending->takeFirst());
-        }
 
-        NetworkRequest request(backend.networkSession(), 
-            QStringLiteral("users/ids?since=") + sinceQuery);
+        NetworkRequest request(backend.networkSession(), QStringLiteral("users/ids?since=") + sinceQuery);
         httpConnector.post(request, QByteArrayCreator(payload),
-                           HttpResponseCallback([this, fetchNext](const QJsonDocument& doc) {
+                           HttpResponseCallback([this, generation, next = next.lock()](const QJsonDocument& doc) {
+            if (generation != _profileGeneration)
+                return;
             for (const auto& value : doc.array()) {
-                BackendUser* user = backend.getStorage().addUser(value.toObject());
-                if (user) {
+                const auto data = value.toObject();
+                const auto id = data.value("id").toString();
+                if (!backend.getStorage().getUserById(id))
+                    continue;
+                if (auto* user = backend.getStorage().addUser(data))
                     resolveReferences(*user);
-                }
             }
-            (*fetchNext)();
+            (*next)();
         }));
     };
 

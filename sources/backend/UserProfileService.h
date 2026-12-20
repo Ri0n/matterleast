@@ -140,6 +140,7 @@ private:
     void resolveReferences(BackendUser& user);
     void finishMemberProfiles(const QStringList& userIds,
                               std::function<void()> callback);
+    void refreshPresence();
     void refreshKnownUsersSince(qint64 since);
 
     Backend& backend;

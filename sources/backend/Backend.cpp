@@ -1583,7 +1583,10 @@ void Backend::ensureChannelMembership(BackendChannel& channel, std::function<voi
                 complete(true);
                 return;
             }
-            if (guard->type != BackendChannel::publicChannel || (status != 404 && status != 403)) {
+            // A cached sidebar row may represent a channel the user left
+            // elsewhere. Opening that row must never silently rejoin it.
+            if (storage.sidebarMembershipPending(channelId)
+                || guard->type != BackendChannel::publicChannel || (status != 404 && status != 403)) {
                 complete(false);
                 return;
             }

@@ -89,6 +89,15 @@ static std::ostream& operator<< (std::ostream& os, const QString& qstr)
 void BackendUser::updateFrom (const BackendUser& other, QString& resultString)
 {
     const auto previousPictureVersion = last_picture_update;
+    if (cachedSidebarProfile) {
+        // Unlike an ordinary incremental update, the disk seed deliberately
+        // lacks non-sidebar profile fields. Fill those on the first real reply.
+        create_at = other.create_at;
+        delete_at = other.delete_at;
+        roles = other.roles;
+        notify_preps = other.notify_preps;
+        cachedSidebarProfile = false;
+    }
 	std::ostringstream ss;
 	CHECK_AND_UPDATE_PROPERTY (username);
 	CHECK_AND_UPDATE_PROPERTY (auth_data);

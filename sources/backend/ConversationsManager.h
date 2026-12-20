@@ -38,6 +38,8 @@ public:
     void detachBackend(Backend& backend);
     // Start once per session, when the protocol begins loading its catalog.
     void startSessionProjection();
+    QJsonObject sidebarSnapshot() const;
+    void restoreSidebarSnapshot(const QJsonObject& snapshot, const QJsonObject& catalog);
     void clear();
 
     // Local desktop rules never alter server unread or mention semantics.
@@ -238,6 +240,7 @@ private:
     QSet<QString> mutedCategoryChannelIds;
     QString _conversationSearchTerm;
     QMap<QString, SidebarTeamState> categoriesByTeam;
+    QSet<QString> refreshedCategoryTeams;
     QHash<QString, quint64> sidebarMutationGeneration;
     ChannelActivityTracker activityTracker;
     QSet<QString> unreadIds_;

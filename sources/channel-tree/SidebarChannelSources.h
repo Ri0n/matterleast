@@ -57,7 +57,7 @@ public:
     SidebarTeamReconcileResult reconcileTeam(
         const QString& accountId, SidebarTreeNode& team, const SidebarTeamState& state,
         bool merged, const BackendChannel* current,
-        const QHash<int, QString>& destinationLabels);
+        const QHash<int, QString>& destinationLabels, const AccountManager* manager = nullptr);
     void reconcileDirectCategories(const QString& accountId, SidebarTreeModel& model,
                                    const BackendChannel* current);
     SidebarTeamReconcileResult reconcileMerged(

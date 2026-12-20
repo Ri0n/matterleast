@@ -2,6 +2,8 @@
 
 #include <QEvent>
 #include <QDateTime>
+#include <QCryptographicHash>
+#include <QDir>
 #include <QFile>
 #include <QHostAddress>
 #include <QJsonArray>
@@ -26,6 +28,8 @@
 #include "graphics/AvatarService.h"
 #include "backend/Backend.h"
 #include "backend/UserPreferencesSync.h"
+#include "channel-tree/SidebarChannelSources.h"
+#include "channel-tree/SidebarItem.h"
 #include "backend/MentionGroupService.h"
 #include "application/UserGroupsModel.h"
 #include "backend/ServerUiService.h"
@@ -1595,6 +1599,180 @@ private slots:
         QVERIFY(!mcp.listening());
     }
 #endif
+
+    void sidebarSnapshotSurvivesRestartAndReconcilesCanonicalRows()
+    {
+        FakeMattermostServer server("snapshot-self");
+        server.categoryFixture = true;
+        server.typingProfileFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QString teamId = QStringLiteral("team");
+        const QString channelId = QStringLiteral("channel");
+        const QString peerId = QStringLiteral("peer");
+        const QString dmId = QStringLiteral("dm");
+        const QString groupId = QStringLiteral("group");
+        const QJsonObject channel{{"id", channelId}, {"team_id", teamId}, {"type", "O"},
+            {"name", "channel"}, {"display_name", "Channel"}, {"last_post_at", 2000},
+            {"total_msg_count", 2}, {"total_msg_count_root", 2}, {"last_root_post_at", 2000}};
+        const QJsonObject dm{{"id", dmId}, {"type", "D"}, {"name", "snapshot-self__peer"}};
+        const QJsonObject group{{"id", groupId}, {"type", "G"}, {"name", "group"},
+            {"display_name", "fixture, peer, other"}};
+        server.ownTeams = QJsonArray{QJsonObject{{"id", teamId}, {"name", "team"}, {"display_name", "Team"}}};
+        server.ownChannels = QJsonArray{channel, dm, group};
+        server.ownMemberships = QJsonArray{QJsonObject{{"channel_id", channelId}, {"last_viewed_at", 2000},
+            {"msg_count", 2}, {"msg_count_root", 2}, {"mention_count", 0}},
+            QJsonObject{{"channel_id", dmId}}, QJsonObject{{"channel_id", groupId}}};
+        server.typingProfiles.insert(peerId, QJsonObject{{"id", peerId}, {"username", "peer"},
+            {"first_name", "Resolved"}, {"last_name", "Peer"}});
+        server.presenceRows = QJsonArray{QJsonObject{{"user_id", peerId}, {"status", "online"}}};
+        SidebarCategory regular;
+        regular.teamId = teamId;
+        regular.id = QStringLiteral("regular");
+        regular.type = QStringLiteral("channels");
+        regular.displayName = QStringLiteral("Channels");
+        regular.channelIds = QStringList{channelId};
+        SidebarCategory directs;
+        directs.teamId = teamId;
+        directs.id = QStringLiteral("directs");
+        directs.type = QStringLiteral("direct_messages");
+        directs.displayName = QStringLiteral("Direct Messages");
+        directs.channelIds = QStringList{dmId, groupId};
+        server.categoryState = QJsonObject{{"categories", QJsonArray{regular.toJson(), directs.toJson()}},
+            {"order", QJsonArray{regular.id, directs.id}}};
+        const auto login = credentials(server, QStringLiteral("snapshot-token"));
+        QString accountId;
+        QByteArray layout;
+        {
+            AccountManager manager;
+            auto* account = manager.createAccount();
+            accountId = account->id();
+            bool ready = false;
+            account->login(login, {}, [&](bool ok, const QString&) { ready = ok; },
+                           Account::TokenPersistence::AlreadyStored);
+            QTRY_VERIFY(ready);
+            QTRY_VERIFY(account->backend()->accountCatalogReady());
+            QTRY_VERIFY(!account->conversations().sidebarSnapshot().isEmpty());
+            auto* peer = account->storage()->getUserById(peerId);
+            QVERIFY(peer);
+            QCOMPARE(peer->status, QStringLiteral("online"));
+            auto* direct = account->storage()->getChannelById(dmId);
+            auto* gm = account->storage()->getChannelById(groupId);
+            QVERIFY(direct && gm);
+            QCOMPARE(direct->display_name, QStringLiteral("Resolved Peer"));
+            // A normalized GM title need not be the server's username list.
+            gm->display_name = QStringLiteral("Resolved Peer, Other Person");
+            layout = manager.layout().toJson();
+        } // The durable account flushes its sidebar snapshot.
+        const auto key = QCryptographicHash::hash(accountId.toUtf8(), QCryptographicHash::Sha256).toHex();
+        const auto cachePath = QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation))
+            .filePath(QStringLiteral("sidebar-accounts/") + QString::fromLatin1(key) + QStringLiteral(".json"));
+        QTRY_VERIFY(QFile::exists(cachePath));
+
+        // Another client marked the last message unread while this one was closed.
+        server.ownMemberships.replace(0, QJsonObject{{"channel_id", channelId}, {"last_viewed_at", 1000},
+            {"msg_count", 1}, {"msg_count_root", 1}, {"mention_count", 0}});
+        AccountManager restored;
+        QVERIFY(restored.load(layout));
+        auto* account = restored.account(accountId);
+        QVERIFY(account);
+        QVERIFY(account->storage()->channels.isEmpty());
+        QPointer<BackendChannel> cachedChannel;
+        QPointer<BackendChannel> cachedDm;
+        QPointer<BackendUser> cachedPeer;
+        SidebarTreeModel model;
+        SidebarChannelSources sources;
+        sources.bindActivity(model);
+        const auto reconcile = [&] {
+            const auto* team = account->storage()->getTeamById(teamId);
+            const auto* state = account->conversations().teamState(teamId);
+            QVERIFY(team && state);
+            auto* teamRow = ensureSidebarTeam(model, accountId, teamId, team->display_name).first;
+            QVERIFY(teamRow);
+            sources.reconcileTeam(accountId, *teamRow, *state, false, nullptr, {});
+        };
+        QPersistentModelIndex retained, directIndex;
+        QSignalSpy inserted(&model, &QAbstractItemModel::rowsInserted);
+        QSignalSpy removed(&model, &QAbstractItemModel::rowsRemoved);
+        QSignalSpy moved(&model, &QAbstractItemModel::rowsMoved);
+        QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
+        bool ready = false;
+        account->login(login, {}, [&](bool ok, const QString&) {
+            // Capture the first projection in the login callback, before the
+            // event loop can deliver any fresh catalog/membership responses.
+            QVERIFY(ok);
+            auto* storage = account->storage();
+            cachedChannel = storage->getChannelById(channelId);
+            cachedDm = storage->getChannelById(dmId);
+            cachedPeer = storage->getUserById(peerId);
+            const auto* gm = storage->getChannelById(groupId);
+            QVERIFY(cachedChannel && cachedDm && cachedPeer && gm);
+            QVERIFY(storage->sidebarMembershipPending(channelId));
+            QVERIFY(storage->channelMembershipUnconfirmed(channelId));
+            QCOMPARE(gm->display_name, QStringLiteral("Resolved Peer, Other Person"));
+            QCOMPARE(account->conversations().channelLastViewedTime(channelId), uint64_t(2000));
+            QVERIFY(sources.attach(*account, *account->backend()));
+            reconcile();
+            const auto rows = model.channelRows().value({accountId, channelId});
+            const auto dmRows = model.channelRows().value({accountId, dmId});
+            QCOMPARE(rows.size(), 1);
+            QCOMPARE(dmRows.size(), 1);
+            retained = model.indexForNode(rows.first());
+            directIndex = model.indexForNode(dmRows.first());
+            QVERIFY(!retained.data(SidebarItem::UnreadRole).toBool());
+            QCOMPARE(directIndex.data(Qt::DisplayRole).toString(), QStringLiteral("Resolved Peer"));
+            QCOMPARE(directIndex.data(SidebarItem::PresenceRole).toString(), QStringLiteral("online"));
+            inserted.clear();
+            ready = true;
+        }, Account::TokenPersistence::AlreadyStored);
+        QTRY_VERIFY(ready);
+        QTRY_VERIFY(account->backend()->accountCatalogReady());
+        QVERIFY(!account->storage()->sidebarMembershipPending(channelId));
+        QVERIFY(!account->storage()->channelMembershipUnconfirmed(channelId));
+        QTRY_VERIFY(!account->conversations().sidebarSnapshot().isEmpty());
+        QCOMPARE(account->conversations().channelLastViewedTime(channelId), uint64_t(1000));
+        QVERIFY(retained.data(SidebarItem::UnreadRole).toBool());
+        bool refreshed = false;
+        account->conversations().retrieveCategories(*account->storage()->getTeamById(teamId),
+            [&](const SidebarTeamState&) { refreshed = true; });
+        QTRY_VERIFY(refreshed);
+        QSignalSpy roleChanges(&model, &QAbstractItemModel::dataChanged);
+        reconcile();
+        QCOMPARE(roleChanges.count(), 0);
+        QCOMPARE(account->storage()->getChannelById(channelId), cachedChannel.data());
+        QCOMPARE(account->storage()->getChannelById(dmId), cachedDm.data());
+        QCOMPARE(account->storage()->getUserById(peerId), cachedPeer.data());
+        QVERIFY(retained.isValid() && directIndex.isValid());
+        QCOMPARE(inserted.count() + removed.count() + moved.count() + reset.count(), 0);
+
+        // No profile update: presence changed independently while disconnected.
+        server.presenceRows = QJsonArray{QJsonObject{{"user_id", peerId}, {"status", "offline"}}};
+        const int previousStatusRequests = server.statusRequests;
+        const int previousProfileRequests = server.changedProfileRequests;
+        emit account->backend()->onWebSocketDisconnect();
+        emit account->backend()->onWebSocketConnect();
+        QTRY_VERIFY(server.statusRequests > previousStatusRequests);
+        QTRY_VERIFY(server.changedProfileRequests > previousProfileRequests);
+        QTRY_COMPARE(cachedPeer->status, QStringLiteral("offline"));
+        QCOMPARE(directIndex.data(SidebarItem::PresenceRole).toString(), QStringLiteral("offline"));
+        QCOMPARE(reset.count(), 0);
+
+        // Reconcile a changed catalog by ID, including revoked membership.
+        auto changed = channel;
+        changed.insert("display_name", QStringLiteral("Renamed"));
+        account->storage()->reconcileOwnChannels(QJsonArray{changed, dm});
+        reconcile();
+        QCOMPARE(retained.data(Qt::DisplayRole).toString(), QStringLiteral("Renamed"));
+        QCOMPARE(account->storage()->getChannelById(channelId), cachedChannel.data());
+        QVERIFY(!account->storage()->getChannelById(groupId));
+        QCOMPARE(reset.count(), 0);
+
+        // Explicit logout must remove the persisted sidebar, not retain it as
+        // though this were an ordinary connection suspension.
+        QVERIFY(restored.requestLogout(*account->backend()));
+        QTRY_VERIFY(!account->backend());
+        QVERIFY(account->storage()->channels.isEmpty());
+        QVERIFY(!QFile::exists(cachePath));
+    }
 
     void reconnectReusesCanonicalStorageAndRefreshesCatalog()
     {
