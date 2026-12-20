@@ -1,4 +1,4 @@
-# Run after qt_generate_deploy_app_script has staged the entire runtime.
+# Run after native or cross Qt deployment has staged the entire runtime.
 # Both CPack NSIS and cmake --install use the same versioned directory layout.
 set(_ml_root "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}")
 set(_ml_runtime "${_ml_root}/versions/@MATTERLEAST_INSTALL_ID@/MatterLeast")

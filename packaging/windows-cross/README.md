@@ -24,6 +24,9 @@ mkdir -p build-windows
 # /path/to/keys holds PEM files provided by the organization; never bake
 # them or the application's source checkout into the container image.
 docker run --rm --network none --user "$(id -u):$(id -g)" \
+  -e WINDOWS_PACKAGE=1 \
+  -e WINDOWS_UPDATE_SIGNING_KEY_FILE=/keys/update-private.pem \
+  -e WINDOWS_UPDATE_PACKAGE_URL=https://updates.example.test/packages/matterleast-9.9-windows-x64-portable.zip \
   --mount "type=bind,source=$PWD,target=/src,readonly" \
   --mount "type=bind,source=$PWD/build-windows,target=/build" \
   --mount "type=bind,source=/path/to/keys,target=/keys,readonly" \
@@ -46,21 +49,39 @@ private if configuring with private-key paths; do not export a CMake cache as
 an ordinary release artifact. The private keys must remain external read-only
 mounts, and only public verification keys are embedded in the binaries.
 
-The existing `scripts/sign-update-manifest.sh` can be run separately in the
-same image with `--entrypoint bash`, the source mounted read-only, the output
-writable and the update signing key mounted read-only. Corporate manifests
-will need configurable package URLs when cross-package deployment is added.
+## Offline release packaging
 
-The PoC's CI deliberately runs the app build with Docker `--network none` and
-read-only source/keys, builds the application, launcher, updater and snow plugin,
-checks PE x86-64 architecture, verifies the installed QCA/WinCrypto and
-QtKeychain static archives were linked without any bundled recompilation, and
-verifies the plugin's detached signature
-with a disposable RSA key. This first stage does not yet produce a redistributable
-Windows package: Qt's existing native deployment uses `windeployqt`, and the
-cross-built SDK must still prove a complete runtime DLL/plugin closure,
-versioned portable ZIP, NSIS installer and Windows runtime/update smoke.
-The base SDK also excludes FFmpeg. Do not replace native release builds yet.
+With `WINDOWS_PACKAGE=1`, the build additionally stages the Qt runtime with
+the Linux host's MinGW objdump/compiler tools, then uses the existing
+versioned install rules and CPack NSIS template. No Wine or Windows host
+tools are needed. Outputs are in `/build/packages/`:
+
+- `matterleast-<version>-windows-x64-portable.zip` (nightly includes its build ID).
+- The per-user NSIS installer.
+- If both update environment variables are supplied, `windows-x64.json`
+  and `windows-x64.json.sig`, signed by the mounted update key and verified
+  against the configured application verification key.
+
+The update package URL must be immutable HTTPS and use the exact ZIP filename;
+upload the resulting files to the corresponding organization-controlled
+endpoints, after your normal promotion and rollback checks. For nightly,
+set the normal CMake channel and unique install-ID options. Leave
+`WINDOWS_PACKAGE` unset for just compilation. If creating packages without
+a manifest, omit both update signing environment variables.
+
+The deployment walker resolves PE imports from the matching Qt and compiler
+SDKs, failing on unresolved non-system DLLs; it explicitly deploys the Windows
+platform, SQLite, Schannel, and relevant dynamically loaded Qt plugins. It
+keeps the root launcher independent of the versioned runtime. The current
+SDK excludes FFmpeg, so multimedia uses the native Windows backend; it is not
+yet a replacement for the MSVC release pipeline.
+
+CI compiles, stages, packages and signs with Docker `--network none` and
+read-only source/keys, verifies PE x86-64 architecture, prebuilt static
+QCA and QtKeychain linking, archived plugin signatures and the signed manifest
+hash. A separate Windows job exercises startup both from the portable ZIP and
+after a silent NSIS install using the existing application health probe.
+Full native update/channel promotion and feature parity are separate gates.
 
 After CI and packaging verification, publish an authorized SDK image by digest
 and mirror that digest into the internal registry; alternatively transfer it

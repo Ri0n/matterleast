@@ -1,0 +1,12 @@
+# Linux host deployment: no invocation of Windows host tools.
+execute_process(
+    COMMAND "@_ml_deploy_python@" "@CMAKE_CURRENT_SOURCE_DIR@/packaging/windows-cross/deploy-runtime.py"
+        --stage "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}"
+        --qt "@_ml_cross_qt_prefix@"
+        --compiler "@CMAKE_CXX_COMPILER@"
+        --objdump "@_ml_deploy_objdump@"
+    RESULT_VARIABLE _ml_deploy_result
+)
+if(NOT _ml_deploy_result EQUAL 0)
+    message(FATAL_ERROR "Windows cross-runtime deployment failed: ${_ml_deploy_result}")
+endif()

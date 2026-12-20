@@ -85,6 +85,17 @@ class WindowsUpdateManifestTests(unittest.TestCase):
         self.assertEqual(m["package"]["sha256"], hashlib.sha256(b"sample zip bytes").hexdigest())
         self.assertEqual(m["package"]["url"], "https://github.com/Ri0n/matterleast/releases/download/v1.9/matterleast-1.9-windows-x64-portable.zip")
 
+    def test_custom_package_url_requires_immutable_https_asset(self):
+        url = f"https://updates.example.test/packages/{self.asset.name}"
+        manifest = MANIFEST.make_manifest("stable", "v1.9", self.asset, url)
+        self.assertEqual(manifest["package"]["url"], url)
+        for bad in (url.replace("https:", "http:"), url.replace("updates.", "user@updates."),
+                    url + "#fragment", url.replace(self.asset.name, "latest.zip"),
+                    "https:///packages/" + self.asset.name, url.replace("updates.example.test", "host:bad"),
+                    url.replace("updates.", "up dates.")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                MANIFEST.make_manifest("stable", "v1.9", self.asset, bad)
+
     def test_nightly_uses_one_release_with_unique_asset(self):
         asset = self.nightly_asset()
         m = MANIFEST.make_manifest("nightly", ID1, asset)

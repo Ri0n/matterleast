@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 REPO = "Ri0n/matterleast"
 STABLE_ASSET = re.compile(r"matterleast-(\d+\.\d+(?:\.\d+)?)-windows-x64-portable\.zip\Z")
@@ -17,7 +18,7 @@ NIGHTLY_ASSET = re.compile(
 )
 
 
-def make_manifest(channel: str, identity: str, file: Path) -> dict:
+def make_manifest(channel: str, identity: str, file: Path, package_url: str = None) -> dict:
     if channel == "stable":
         match = STABLE_ASSET.fullmatch(file.name)
         valid = STABLE.fullmatch(identity)
@@ -40,6 +41,18 @@ def make_manifest(channel: str, identity: str, file: Path) -> dict:
         for block in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(block)
 
+    if package_url is None:
+        package_url = f"https://github.com/{REPO}/releases/download/{release_tag}/{file.name}"
+    else:
+        url = urlsplit(package_url)
+        if (url.scheme != "https" or not url.hostname or url.username is not None
+                or url.password is not None or url.fragment or "#" in package_url
+                or any(c.isspace() or ord(c) < 32 for c in package_url)
+                or "\\" in package_url or url.path.rsplit("/", 1)[-1] != file.name):
+            raise ValueError("Package URL must be HTTPS with the exact immutable asset name and no credentials or fragment")
+        # Accessing port also rejects malformed or out-of-range ports.
+        _ = url.port
+
     result = {
         "schema": 1,
         "channel": channel,
@@ -49,7 +62,7 @@ def make_manifest(channel: str, identity: str, file: Path) -> dict:
         "minimumLauncherProtocol": 1,
         "package": {
             "format": "portable-zip",
-            "url": f"https://github.com/{REPO}/releases/download/{release_tag}/{file.name}",
+            "url": package_url,
             "size": file.stat().st_size,
             "sha256": digest.hexdigest(),
         },
@@ -98,6 +111,7 @@ def main() -> None:
     parser.add_argument("--build-id", help="Nightly timestamped build identity")
     parser.add_argument("--asset", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--package-url", help="Exact HTTPS ZIP URL for an internally signed update channel")
     parser.add_argument("--previous", type=Path)
     parser.add_argument("--allow-rollback", action="store_true")
     options = parser.parse_args()
@@ -109,7 +123,7 @@ def main() -> None:
         if not options.build_id or options.release_tag:
             parser.error("Nightly needs --build-id and must not use --release-tag")
         identity = options.build_id
-    manifest = make_manifest(options.channel, identity, options.asset)
+    manifest = make_manifest(options.channel, identity, options.asset, options.package_url)
     if options.previous:
         validate_promotion(json.loads(options.previous.read_text(encoding="utf-8")),
                            manifest, options.allow_rollback)

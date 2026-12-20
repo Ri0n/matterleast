@@ -766,6 +766,11 @@ if(NOT ANDROID)
     if(MINGW)
       target_link_options(MatterLeastLauncher PRIVATE -municode)
       target_link_options(MatterLeastUpdater PRIVATE -municode)
+      if(CMAKE_CROSSCOMPILING)
+        # The unchanged root launcher must work without DLLs in a version's bin.
+        target_link_options(MatterLeastLauncher PRIVATE -static)
+        target_link_options(MatterLeastUpdater PRIVATE -static)
+      endif()
     endif()
   endif()
 
@@ -820,7 +825,7 @@ endif()
 # Qt runtime, plugins and the MSVC runtime into CPack's staging tree. Keeping
 # deployment in the install rules means a normal `cmake --install` and the
 # Windows installer contain the same runtime payload.
-if(WIN32 AND QT_VERSION_MAJOR EQUAL 6)
+if(WIN32 AND QT_VERSION_MAJOR EQUAL 6 AND NOT CMAKE_CROSSCOMPILING)
 	qt_generate_deploy_app_script(
 		TARGET "${APPID}"
 		OUTPUT_SCRIPT qt_deploy_script
@@ -834,6 +839,17 @@ if(WIN32)
   # Native CNG wincrypto has no external OpenSSL DLL dependencies.
   install(TARGETS MatterLeastLauncher RUNTIME DESTINATION "." COMPONENT Runtime)
   install(TARGETS MatterLeastUpdater RUNTIME DESTINATION "bin" COMPONENT Runtime)
+  if(CMAKE_CROSSCOMPILING)
+    if(NOT MINGW OR NOT QT_VERSION_MAJOR EQUAL 6 OR NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
+      message(FATAL_ERROR "Windows cross deployment requires the Qt 6 MinGW x86-64 SDK")
+    endif()
+    find_program(_ml_deploy_python NAMES python3 REQUIRED)
+    find_program(_ml_deploy_objdump NAMES x86_64-w64-mingw32-objdump REQUIRED)
+    get_filename_component(_ml_cross_qt_prefix "${Qt6_DIR}/../../.." ABSOLUTE)
+    configure_file(cmake/WindowsCrossDeploy.cmake.in
+      "${CMAKE_CURRENT_BINARY_DIR}/WindowsCrossDeploy.cmake" @ONLY)
+    install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/WindowsCrossDeploy.cmake" COMPONENT Runtime)
+  endif()
   configure_file(cmake/WindowsVersionedInstall.cmake.in
     "${CMAKE_CURRENT_BINARY_DIR}/WindowsVersionedInstall.cmake" @ONLY)
   install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/WindowsVersionedInstall.cmake"

@@ -5,6 +5,13 @@ on:
       - 'packaging/windows-cross/**'
       - '.github/workflows/windows-cross-poc.yml'
       - 'dependencies.lock.json'
+      - 'CMakeLists.txt'
+      - 'cmake/Windows*Install.cmake.in'
+      - 'cmake/WindowsCrossDeploy.cmake.in'
+      - 'cmake/MatterLeastPerUserNsis.cmake'
+      - 'scripts/make-windows-update-manifest.py'
+      - 'scripts/sign-update-manifest.sh'
+      - 'tests/test_windows_cross_deploy.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +27,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Verify cross deployment helpers
+        run: |
+          python3 -m unittest discover -s tests -p test_windows_cross_deploy.py -v
+          python3 -m unittest discover -s tests -p test_windows_update_manifest.py -v
       - name: Authenticate to the SDK registry
         uses: docker/login-action@v3
         with:
@@ -36,7 +47,7 @@ jobs:
           BASE_IMAGE: ${{ steps.sdk.outputs.image }}
         run: |
           bash packaging/windows-cross/build-image.sh "$BASE_IMAGE" matterleast-cross:poc
-      - name: Compile and sign with no network access
+      - name: Compile, package and sign with no network access
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/windows-cross-poc"
@@ -44,6 +55,9 @@ jobs:
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$work/keys/private.pem"
           openssl pkey -in "$work/keys/private.pem" -pubout -out "$work/keys/public.pem"
           docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -e WINDOWS_PACKAGE=1 \
+            -e WINDOWS_UPDATE_SIGNING_KEY_FILE=/keys/private.pem \
+            -e WINDOWS_UPDATE_PACKAGE_URL=https://updates.example.test/packages/matterleast-9.9-windows-x64-portable.zip \
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" \
             --mount "type=bind,source=$work/build,target=/build" \
             --mount "type=bind,source=$work/keys,target=/keys,readonly" \
@@ -75,3 +89,57 @@ jobs:
               x86_64-w64-mingw32-objdump -f "$plugin" | grep -F "file format pei-x86-64"
               openssl dgst -sha256 -verify /keys/public.pem -signature "$plugin.sig" "$plugin"
             '
+
+      - name: Verify redistributable artifacts
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/windows-cross-poc"
+          out="$work/build/packages"
+          zip="$out/matterleast-9.9-windows-x64-portable.zip"
+          unzip -tq "$zip"
+          unzip -q "$zip" -d "$work/unpacked"
+          runtime="$work/unpacked/MatterLeast/versions/v9.9/MatterLeast"
+          for path in bin/matterleast.exe bin/MatterLeastUpdater.exe bin/Qt6Core.dll bin/Qt6Widgets.dll bin/Qt6Network.dll bin/Qt6Multimedia.dll plugins/platforms/qwindows.dll plugins/sqldrivers/qsqlite.dll plugins/tls/qschannelbackend.dll; do
+            test -s "$runtime/$path"
+          done
+          plugin=$(find "$runtime/bin/plugins" -name "*matterleast-seasonal-snow.dll" -print -quit)
+          test -n "$plugin"
+          openssl dgst -sha256 -verify "$work/keys/public.pem" -signature "$plugin.sig" "$plugin"
+          openssl dgst -sha256 -verify "$work/keys/public.pem" -signature "$out/windows-x64.json.sig" "$out/windows-x64.json"
+          python3 - "$out" <<'PYCODE'
+          import hashlib, json, pathlib, sys
+          out = pathlib.Path(sys.argv[1])
+          package = json.loads((out / "windows-x64.json").read_text())["package"]
+          archive = out / "matterleast-9.9-windows-x64-portable.zip"
+          assert package["url"] == "https://updates.example.test/packages/" + archive.name
+          assert package["size"] == archive.stat().st_size
+          with archive.open("rb") as f:
+              assert package["sha256"] == hashlib.file_digest(f, "sha256").hexdigest()
+          assert len(list(out.glob("*.exe"))) == 1
+          PYCODE
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-cross-packages
+          path: |
+            ${{ runner.temp }}/windows-cross-poc/build/packages/*.zip
+            ${{ runner.temp }}/windows-cross-poc/build/packages/*.exe
+            ${{ runner.temp }}/windows-cross-poc/build/packages/windows-x64.json
+            ${{ runner.temp }}/windows-cross-poc/build/packages/windows-x64.json.sig
+          if-no-files-found: error
+          compression-level: 0
+
+  windows-smoke:
+    needs: offline-build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows-cross-packages
+          path: packages
+      - name: Test portable and NSIS startup on Windows
+        shell: pwsh
+        run: ./packaging/windows-cross/smoke.ps1 -Packages packages
