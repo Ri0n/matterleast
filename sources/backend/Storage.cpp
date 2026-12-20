@@ -352,13 +352,18 @@ bool Storage::restoreSidebarCatalog(const QJsonObject& catalog)
     for (const auto& row : channelData) {
         const auto data = row.toObject();
         const auto type = BackendChannel::getChannelType(data);
-        if (type == BackendChannel::directChannel)
-            userIds.remove(data.value("name").toString());
-        if (type == BackendChannel::unknown
-            || ((type == BackendChannel::publicChannel || type == BackendChannel::privateChannel)
-                && !teamIds.contains(data.value("team_id").toString()))
-            || (type == BackendChannel::directChannel && data.value("name").toString().isEmpty()))
+        const auto teamId = data.value("team_id").toString();
+        // DMs and groups are owned outside the team. An unexpected team
+        // pointer here would dangle if that team disappeared on refresh.
+        const bool standalone = type == BackendChannel::directChannel || type == BackendChannel::groupChannel;
+        if (type == BackendChannel::unknown || (standalone ? !teamId.isEmpty() : !teamIds.contains(teamId)))
             return false;
+        if (type == BackendChannel::directChannel) {
+            const auto peer = data.value("name").toString();
+            if (peer.isEmpty() || peer.contains(QLatin1String("__")))
+                return false;
+            userIds.remove(peer);
+        }
     }
     if (!userIds.isEmpty())
         return false;

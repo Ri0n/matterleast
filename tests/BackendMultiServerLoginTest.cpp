@@ -1667,6 +1667,13 @@ private slots:
         const auto cachePath = QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation))
             .filePath(QStringLiteral("sidebar-accounts/") + QString::fromLatin1(key) + QStringLiteral(".json"));
         QTRY_VERIFY(QFile::exists(cachePath));
+        QFile cache(cachePath);
+        QVERIFY(cache.open(QIODevice::ReadOnly));
+        const auto bytes = cache.readAll();
+        cache.close();
+        QVERIFY(!bytes.contains("snapshot-token"));
+        auto snapshot = QJsonDocument::fromJson(bytes).object();
+        QVERIFY(!snapshot.value("identity").toString().isEmpty());
 
         // Another client marked the last message unread while this one was closed.
         server.ownMemberships.replace(0, QJsonObject{{"channel_id", channelId}, {"last_viewed_at", 1000},
@@ -1771,6 +1778,32 @@ private slots:
         QVERIFY(restored.requestLogout(*account->backend()));
         QTRY_VERIFY(!account->backend());
         QVERIFY(account->storage()->channels.isEmpty());
+        QVERIFY(!QFile::exists(cachePath));
+
+        // A valid catalog copied from a different identity must be ignored,
+        // even if the local account ID and file name happen to match.
+        snapshot.insert("identity", QStringLiteral("different-scope"));
+        QVERIFY(cache.open(QIODevice::WriteOnly));
+        const auto foreign = QJsonDocument(snapshot).toJson(QJsonDocument::Compact);
+        QCOMPARE(cache.write(foreign), qint64(foreign.size()));
+        cache.close();
+        AccountManager cold;
+        QVERIFY(cold.load(layout));
+        auto* fresh = cold.account(accountId);
+        QVERIFY(fresh);
+        bool accepted = false;
+        fresh->login(login, {}, [&](bool ok, const QString&) {
+            QVERIFY(ok);
+            QVERIFY(fresh->storage()->teams.empty());
+            QVERIFY(fresh->storage()->channels.isEmpty());
+            QVERIFY(!fresh->storage()->getUserById(peerId));
+            accepted = true;
+        }, Account::TokenPersistence::AlreadyStored);
+        QTRY_VERIFY(accepted);
+        QTRY_VERIFY(fresh->backend()->accountCatalogReady());
+        QVERIFY(fresh->storage()->getChannelById(channelId));
+        QVERIFY(cold.requestLogout(*fresh->backend()));
+        QTRY_VERIFY(!fresh->backend());
         QVERIFY(!QFile::exists(cachePath));
     }
 

@@ -28,6 +28,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
+#include <mutex>
 #include <utility>
 
 namespace Mattermost {
@@ -85,9 +86,21 @@ struct Account::SidebarCache {
             const auto bytes = file.read(MaxSidebarCacheBytes + 1);
             if (bytes.size() > MaxSidebarCacheBytes)
                 return;
-            seed = QJsonDocument::fromJson(bytes).object();
+            auto parsed = QJsonDocument::fromJson(bytes).object();
             digest = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
+            std::lock_guard lock(seedMutex);
+            if (!seedConsumed)
+                seed = std::move(parsed);
         }));
+    }
+
+    QJsonObject takeSeed()
+    {
+        // The lock only protects the handoff. If authentication beats disk
+        // I/O, continue with the live bootstrap and discard any late seed.
+        std::lock_guard lock(seedMutex);
+        seedConsumed = true;
+        return std::exchange(seed, QJsonObject{});
     }
 
     void save(const QJsonObject& snapshot)
@@ -115,8 +128,11 @@ struct Account::SidebarCache {
 
     const QString path;
     QByteArray digest;
+    std::mutex seedMutex;
+    bool seedConsumed = false;
     QJsonObject seed;
     QThreadPool io;
+    bool captured = false; // Account thread only.
 };
 
 Account::Account(const QString& id, AccountManager& manager)
@@ -760,8 +776,7 @@ void Account::loadSidebarCache(const QString& identity)
     }
     if (!_storage->teams.empty() || !_storage->channels.isEmpty())
         return;
-    _sidebarCache->io.waitForDone();
-    const auto snapshot = std::exchange(_sidebarCache->seed, QJsonObject{});
+    const auto snapshot = _sidebarCache->takeSeed();
     if (snapshot.value("version").toInt() != 1
         || snapshot.value("identity").toString() != scope || !snapshot.value("sidebar").isObject())
         return;
@@ -779,8 +794,11 @@ void Account::flushSidebarCache()
 
 void Account::scheduleSidebarCache()
 {
-    if (!_sidebarCacheIdentity.isEmpty() && backend() && !_sidebarCacheTimer.isActive())
-        _sidebarCacheTimer.start(5000);
+    if (!_sidebarCacheIdentity.isEmpty() && backend() && !_sidebarCacheTimer.isActive()) {
+        // Capture the initial labels promptly, then bound the cost of taking
+        // a full snapshot in busy workspaces. Suspension flushes pending work.
+        _sidebarCacheTimer.start(_sidebarCache->captured ? 60000 : 5000);
+    }
 }
 
 void Account::saveSidebarCache()
@@ -794,6 +812,7 @@ void Account::saveSidebarCache()
         return;
     _sidebarCache->save({{"version", 1}, {"identity", _sidebarCacheIdentity},
                           {"catalog", _storage->sidebarCatalog()}, {"sidebar", sidebar}});
+    _sidebarCache->captured = true;
 }
 
 void Account::clearSidebarCache()
