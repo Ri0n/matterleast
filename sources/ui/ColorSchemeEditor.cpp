@@ -3,6 +3,7 @@
 #include "ChatWallpaper.h"
 #include "graphics/AppearancePalette.h"
 #include "options/AppearanceCatalog.h"
+#include "options/AppearanceScheme.h"
 #include "options/ApplicationSettings.h"
 #include "ApplicationAppearance.h"
 #include "settings-form/SettingsForm.h"
@@ -403,6 +404,8 @@ private:
         const auto entry = catalog_.entry(id);
         loadedEntry_ = entry;
         palette_ = entry.isEmpty() ? AppearancePalette::builtinForScheme(id) : AppearancePalette::fromEntry(entry);
+        if (AppearanceScheme::desktopChatUsesBase(id, catalog_))
+            palette_.chat.background = palette_.surface;
         const QSignalBlocker opacityBlock(opacity_), darkBlock(dark_);
         opacity_->setValue(qRound(palette_.chat.patternOpacity * 100));
         dark_->setChecked(catalog_.dark(id));

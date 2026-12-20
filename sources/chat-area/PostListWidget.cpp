@@ -52,6 +52,7 @@ PostListWidget::PostListWidget(QWidget* parent)
     setLineWidth(0);
     setMidLineWidth(0);
     setViewportMargins(0, 0, 0, 0);
+    viewport()->setBackgroundRole(QPalette::Base);
 
     setMaterializationLimit(200);
     setRequestBlockSize(10);
@@ -272,7 +273,8 @@ void PostListWidget::refreshChatWallpaper()
     const QString scheme = effectiveApplicationColorScheme();
     const bool manual = AppearanceScheme::isManualScheme(scheme);
     const auto colors = AppearancePalette::forScheme(scheme);
-    chatBackground_ = manual ? colors.chat.background : QColor();
+    chatBackground_ = AppearanceScheme::desktopChatUsesBase(scheme, AppearanceCatalog::current())
+        ? QColor() : colors.chat.background;
     if (bubbleTheme_) {
         const auto mode = MLOptions::instance()->value<QString>(
             CHAT_BUBBLE_WALLPAPER_MODE, QString::fromLatin1(CHAT_BUBBLE_WALLPAPER_MODE_DEFAULT));

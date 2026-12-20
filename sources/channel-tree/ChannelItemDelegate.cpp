@@ -51,7 +51,7 @@ QColor blend(const QColor& base, const QColor& ink, int percent)
 void drawChannelBadge(QPainter& painter, const QRect& rect, const QIcon& icon,
                       const QPalette& palette, bool selected, bool muted, bool unread)
 {
-    const QColor background = palette.color(selected ? QPalette::Highlight : QPalette::Base);
+    const QColor background = palette.color(selected ? QPalette::Highlight : QPalette::Window);
     const QColor foreground = palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
     // On a selection, deepen the accent behind light ink (and vice versa).
     const QColor tint = selected ? (foreground.lightness() > 127 ? QColor(Qt::black) : QColor(Qt::white))
@@ -411,7 +411,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
             if (!compact) {
                 const auto* style = content.widget ? content.widget->style() : QApplication::style();
                 if (server && !selected) {
-                    painter->fillRect(content.rect, content.palette.brush(QPalette::Base));
+                    painter->fillRect(content.rect, content.palette.brush(QPalette::Window));
                     auto tint = content.palette.color(QPalette::Highlight);
                     tint.setAlphaF(0.18f);
                     painter->fillRect(content.rect, tint);
@@ -601,7 +601,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
                                    StatusSize);
             const QColor badgeBackground = selected
                 ? content.palette.color(QPalette::Highlight)
-                : content.palette.color(QPalette::Base);
+                : content.palette.color(QPalette::Window);
             AvatarUtils::drawStatusBadge(painter, statusRect, status, badgeBackground);
         }
 

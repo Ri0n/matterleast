@@ -72,7 +72,7 @@ private:
 
         QImage image(option.rect.size(), QImage::Format_ARGB32_Premultiplied);
         if (background.isValid())
-            option.palette.setColor(QPalette::Base, background);
+            option.palette.setColor(QPalette::Window, background);
         image.fill(background.isValid() ? background : QColor(Qt::transparent));
         QPainter painter(&image);
         ChannelItemDelegate delegate;
@@ -185,7 +185,7 @@ private slots:
                     option.state = QStyle::State_Enabled;
                     if (state == 3) option.state |= QStyle::State_Selected;
                     QImage image(option.rect.size(), QImage::Format_ARGB32_Premultiplied);
-                    image.fill(option.palette.color(QPalette::Base));
+                    image.fill(option.palette.color(QPalette::Window));
                     QPainter painter(&image);
                     delegate.paint(&painter, option, model.index(0, 0));
                     painter.end();

@@ -26,6 +26,9 @@
 #include "backend/types/BackendChannel.h"
 #include "backend/Account.h"
 #include "backend/emoji/EmojiRegistry.h"
+#include "channel-tree/SidebarTreeView.h"
+#include "chat-area/ChatLogWidget.h"
+#include "chat-area/outgoing-post/MessageTextEditWidget.h"
 #include "post-collection/PostCollectionView.h"
 #include "chat-area/post/PostAuthorRunPolicy.h"
 #include "chat-area/post/PostTimestampPresentation.h"
@@ -752,6 +755,50 @@ private slots:
         palette.setColor(QPalette::Window, QColor("#334455"));
         botWidget.setPalette(palette);
         QTRY_COMPARE(botWidget.findChildren<QWidget*>(cardName).size(), 1);
+    }
+
+    void desktopBackgroundsFollowPaletteChanges()
+    {
+        auto* options = MLOptions::instance();
+        auto* scheme = options->optionObject<QString>(APPEARANCE_SCHEME, QStringLiteral("default"));
+        auto* catalog = options->optionObject<QString>(APPEARANCE_CUSTOM_SCHEMES);
+        auto* mode = options->optionObject<QString>(CHAT_BUBBLE_WALLPAPER_MODE, QStringLiteral("pattern"));
+        const auto savedScheme = scheme->value(), savedCatalog = catalog->value(), savedMode = mode->value();
+        const auto restore = qScopeGuard([&] {
+            scheme->setValue(savedScheme);
+            catalog->setValue(savedCatalog);
+            mode->setValue(savedMode);
+        });
+        catalog->setValue(QString());
+        mode->setValue(QStringLiteral("solid"));
+        SidebarTreeView sidebar;
+        MessageTextEditWidget composer;
+        ChatLogWidget chat;
+        sidebar.show();
+        chat.show();
+        const auto center = [](QWidget* viewport) {
+            const auto image = viewport->grab().toImage();
+            return image.pixelColor(image.rect().center());
+        };
+        for (const auto* name : {"light", "default", "twilight", "dark"}) {
+            const auto id = QString::fromLatin1(name);
+            scheme->setValue(id);
+            const auto colors = AppearancePalette::builtinForScheme(id);
+            const auto palette = colors.widgetPalette();
+            sidebar.setPalette(palette);
+            chat.setPalette(palette);
+            QCOMPARE(center(sidebar.viewport()), palette.color(composer.viewport()->backgroundRole()));
+            QCOMPARE(center(chat.viewport()), id == QLatin1String("twilight")
+                ? colors.chat.background : palette.color(QPalette::Base));
+        }
+        auto edited = AppearancePalette::builtinForScheme(QStringLiteral("dark"));
+        edited.chat.background = QColor("#563412");
+        AppearanceCatalog overrides;
+        QVERIFY(overrides.setEntry(QStringLiteral("dark"), edited.toEntry(QStringLiteral("Test"), true)));
+        catalog->setValue(overrides.toJson());
+        QCOMPARE(center(chat.viewport()), edited.chat.background);
+        catalog->setValue(QString());
+        QCOMPARE(center(chat.viewport()), edited.surface);
     }
 
     void bubbleWallpaperChangesLiveAndFallsBack()

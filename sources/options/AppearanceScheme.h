@@ -20,6 +20,15 @@ inline bool isManualScheme(const QString& scheme)
         || AppearanceCatalog::current().contains(scheme);
 }
 
+// Native and unedited Light/Dark follow the viewport's Base brush. The
+// editor can have a staged catalog different from the active one.
+inline bool desktopChatUsesBase(const QString& scheme, const AppearanceCatalog& catalog)
+{
+    return !catalog.contains(scheme)
+        || ((scheme == QLatin1String("light") || scheme == QLatin1String("dark"))
+            && catalog.entry(scheme).isEmpty());
+}
+
 inline bool isDarkScheme(const QString& scheme)
 {
     if (scheme == QLatin1String("builtin-light"))
