@@ -45,6 +45,7 @@ public:
     void setContextFetchPerSide(int count) { contextFetchPerSide = count; }
     void openPost(const QString& postId);
     void openPostInTab(const QString& postId);
+    void openThreadRootInChannel(QString channelId, QString rootId, bool inTab);
     void openThread(const QString& channelId, const QString& rootId);
     void openThreadInTab(const QString& channelId, const QString& rootId);
     void openThreadAtLastViewed(const QString& channelId,
@@ -87,8 +88,10 @@ private:
     BackendChannel* findChannel(const QString& teamName,
                                 const QString& channelName) const;
     BackendChannel* findPostChannel(const QString& postId) const;
+    enum class PostTarget { Automatic, ParentChannel };
     void openPostInChannel(BackendChannel& channel, const QString& postId,
-                           quint64 navigationGeneration, bool inTab);
+                           quint64 navigationGeneration, bool inTab,
+                           PostTarget destination = PostTarget::Automatic);
     void presentPost(const QString& channelId,
                      const QString& postId,
                      const QString& rootId,

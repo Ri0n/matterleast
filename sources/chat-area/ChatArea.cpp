@@ -217,7 +217,7 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
     ui->titleLabel->installEventFilter(this);
     connect(ui->titleLabel, &QLabel::linkActivated, this,
             [this](const QString&) {
-        navigation().openPost(this->root_id);
+        navigation().openThreadRootInChannel(this->channel.id, this->root_id, false);
     });
 
     // The parent channel topic/header is useful on the channel itself, but
@@ -298,7 +298,7 @@ bool ChatArea::eventFilter(QObject* watched, QEvent* event)
                 // text interaction cannot partially handle it as a left-link
                 // activation or leave selection/focus state behind.
                 if (type == QEvent::MouseButtonRelease && !root_id.isEmpty()) {
-                    navigation().openPostInTab(root_id);
+                    navigation().openThreadRootInChannel(channel.id, root_id, true);
                 }
                 event->accept();
                 return true;

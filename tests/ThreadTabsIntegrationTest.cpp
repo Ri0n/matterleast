@@ -3641,6 +3641,50 @@ private slots:
                  QCoreApplication::translate("Mattermost::ChannelTree", "Unread: %1").arg(3));
     }
 
+    void threadHeaderTargetsParentTimeline()
+    {
+        Server server;
+        server.channelRootCount = 12;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("thread-header"));
+        auto& account = fixture.account;
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        QVERIFY(AccountTestSession::seedLoginUser(backend, {{"id", "user"}, {"username", "tester"}}));
+        auto* channel = backend.getStorage().addGroupChannel(
+            QJsonObject{{"id", "channel"}, {"type", "G"}});
+        QVERIFY(channel);
+        const QString id = channelPostId(6);
+        auto root = channelPost(6);
+        root.insert("reply_count", 3);
+        QVERIFY(channel->addPost(root));
+        ChatArea thread(&account, *channel, id, nullptr);
+        auto* title = thread.findChild<QLabel*>(QStringLiteral("titleLabel"));
+        QVERIFY(title);
+        auto& navigation = account.navigation();
+        QSignalSpy requests(&navigation, &AppNavigationService::channelRequested);
+        QSignalSpy tabs(&navigation, &AppNavigationService::tabRequested);
+
+        // A regular permalink to the same root still opens its thread.
+        navigation.openPost(id);
+        QTRY_COMPARE(requests.size(), 1);
+        QCOMPARE(requests.takeFirst().at(2).toString(), id);
+
+        title->linkActivated(id);
+        QTRY_COMPARE(requests.size(), 1);
+        QCOMPARE(requests.first().at(0).toString(), channel->id);
+        QCOMPARE(requests.first().at(1).toString(), id);
+        QVERIFY(requests.first().at(2).toString().isEmpty());
+        QVERIFY(requests.first().at(3).toStringList().contains(channelPostId(5)));
+        QVERIFY(requests.first().at(3).toStringList().contains(channelPostId(7)));
+
+        QTest::mouseClick(title, Qt::MiddleButton);
+        QTRY_COMPARE(tabs.size(), 1);
+        QCOMPARE(tabs.first().at(0).toString(), channel->id);
+        QVERIFY(tabs.first().at(1).toString().isEmpty());
+        QCOMPARE(tabs.first().at(2).toString(), id);
+    }
+
     void unreadBoundaryResetsWhenThreadIsReentered()
     {
         SingleAccountTestSession fixture(QStringLiteral("fixture-account"));

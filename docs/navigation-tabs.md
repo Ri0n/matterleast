@@ -133,8 +133,10 @@ is the browser-like modifier for opening the semantic target in a tab without
 changing the sidebar selection first. This applies to channel/conversation rows,
 Following/Attention channel or thread rows, internal Mattermost links in
 message text, and the parent-chat link in a thread header. A middle click on the
-thread header opens its root post in a tab through `openPostInTab()`, while the
-ordinary left-click path remains `openPost()`. Permalinks still pass through
+thread header opens the root in a parent-channel tab. Left click targets the
+same post in the parent timeline through normal channel navigation. Both use
+`openThreadRootInChannel()` so the reply count cannot redirect the highlight
+back into the thread. Permalinks still pass through
 `AppNavigationService` so cold-post
 resolution and reply-root loading happen before the tab is presented.
 

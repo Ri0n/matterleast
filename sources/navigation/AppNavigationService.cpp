@@ -654,6 +654,17 @@ void AppNavigationService::openPostInTab(const QString& postId)
     openPostImpl(postId, true);
 }
 
+void AppNavigationService::openThreadRootInChannel(QString channelId, QString rootId, bool inTab)
+{
+    const auto generation = beginNavigation();
+    auto* channel = storage.getChannelById(channelId);
+    if (!channel || rootId.isEmpty()) {
+        emit navigationFailed(tr("Could not resolve the message."));
+        return;
+    }
+    openPostInChannel(*channel, rootId, generation, inTab, PostTarget::ParentChannel);
+}
+
 void AppNavigationService::openPostImpl(const QString& postId, bool inTab)
 {
     const quint64 navigationGeneration = beginNavigation();
@@ -833,7 +844,8 @@ void AppNavigationService::presentPost(
 void AppNavigationService::openPostInChannel(BackendChannel& channel,
                                              const QString& postId,
                                              quint64 navigationGeneration,
-                                             bool inTab)
+                                             bool inTab,
+                                             PostTarget destination)
 {
     if (!navigationRequests.isCurrent(navigationGeneration)) {
         return;
@@ -845,19 +857,21 @@ void AppNavigationService::openPostInChannel(BackendChannel& channel,
         }
         const QString channelId = channel.id;
         QPointer<AppNavigationService> guard(this);
-        backend->ensureChannelMembership(channel, [guard, navigationGeneration, channelId, postId, inTab](bool ok) {
+        backend->ensureChannelMembership(channel,
+            [guard, navigationGeneration, channelId, postId, inTab, destination](bool ok) {
             if (!guard || !guard->isNavigationCurrent(navigationGeneration))
                 return;
             auto* current = ok ? guard->storage.getChannelById(channelId) : nullptr;
             if (current)
-                guard->openPostInChannel(*current, postId, navigationGeneration, inTab);
+                guard->openPostInChannel(*current, postId, navigationGeneration, inTab, destination);
             else
                 emit guard->navigationFailed(guard->tr("Could not load the channel."));
         });
         return;
     }
     if (BackendPost* cached = channel.postIdToPost.value(postId, nullptr)) {
-        if (cached->root_id.isEmpty() && cached->reply_count > 0) {
+        if (destination == PostTarget::Automatic
+            && cached->root_id.isEmpty() && cached->reply_count > 0) {
             presentPost(channel.id, postId, postId, {}, false, false, inTab);
             return;
         }
@@ -924,7 +938,7 @@ void AppNavigationService::openPostInChannel(BackendChannel& channel,
     const QString channelId = channel.id;
     repository.loadChannelAround(
         channel, postId,
-        [guard, channelId, postId, navigationGeneration, inTab](
+        [guard, channelId, postId, navigationGeneration, inTab, destination](
             const PostRepository::Context& context) {
             if (!guard || !guard->navigationRequests.isCurrent(navigationGeneration))
                 return;
@@ -933,6 +947,11 @@ void AppNavigationService::openPostInChannel(BackendChannel& channel,
                 return;
             }
 
+            if (destination == PostTarget::ParentChannel) {
+                guard->presentPost(channelId, postId, {}, context.postIds,
+                                   context.reachedOldest, context.reachedNewest, inTab);
+                return;
+            }
             QString rootId;
             if (BackendChannel* currentChannel =
                     guard->storage.getChannelById(channelId)) {
