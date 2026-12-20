@@ -4033,14 +4033,42 @@ ListModel {
                 app.exit(1);
                 return;
             }
-            other->storage()->addTeam(QJsonObject{{"id", "same-team"}, {"name", "team"}, {"display_name", "Team A"}});
             storage.addTeam(QJsonObject{{"id", "same-team"}, {"name", "team"}, {"display_name", "Team B"}});
-            // Make the merged conversation list longer than the viewport.
+            // B is ready before the selected A. A pending login must not
+            // expose a temporary B page or reset the scroll twice.
+            {
+                QTcpServer slowLogin;
+                if (!slowLogin.listen(QHostAddress::LocalHost)) { app.exit(1); return; }
+                Mattermost::BackendLoginData credentials;
+                credentials.domain = QStringLiteral("http://127.0.0.1:%1/").arg(slowLogin.serverPort());
+                credentials.username = QStringLiteral("smoke-login");
+                credentials.token = QStringLiteral("pending-token");
+                other->login(credentials, {}, {}, Mattermost::Account::TokenPersistence::AlreadyStored, true);
+                controller.openWorkspace(QStringLiteral("vab"), QStringLiteral("a"));
+                if (!other->loginInProgress() || controller.accountId() != QStringLiteral("a")
+                    || !controller.sidebarTeamTitle().isEmpty() || controller.sidebar()->rowCount() != 0) {
+                    qWarning("Merged sidebar smoke: pending account showed another account's page");
+                    app.exit(1);
+                    return;
+                }
+                other->cancelLogin();
+                if (!waitFor([&] { return controller.sidebarTeamTitle().contains(QStringLiteral("Team B")); })) {
+                    qWarning("Merged sidebar smoke: login cancellation did not release fallback");
+                    app.exit(1);
+                    return;
+                }
+            }
+            other->storage()->addTeam(QJsonObject{{"id", "same-team"}, {"name", "team"}, {"display_name", "Team A"}});
+            // Use a real account catalog so subsequent refreshes can revoke
+            // one of the recent conversations while the view is scrolled.
+            QJsonArray scrollCatalog;
             for (int i = 0; i < 36; ++i) {
                 const auto id = QStringLiteral("scroll-smoke-%1").arg(i);
-                storage.addGroupChannel(QJsonObject{{"id", id}, {"type", "G"},
-                    {"name", id}, {"display_name", QStringLiteral("smoke-user, ") + id}});
+                scrollCatalog.append(QJsonObject{{"id", id}, {"type", "G"},
+                    {"name", id}, {"display_name", QStringLiteral("smoke-user, ") + id},
+                    {"last_post_at", i == 0 ? 10000 : 0}});
             }
+            storage.reconcileOwnChannels(scrollCatalog);
             // Group channel admission requires the owning account's self
             // profile, including when the fixture has no live transport.
             if (!other->storage()->loginUser)
@@ -4054,6 +4082,7 @@ ListModel {
                 app.exit(1);
                 return;
             }
+            account->conversations().synchronizeChannelActivity();
             statusPeer->props.customStatus.emoji = QStringLiteral("smoke_sidebar_status");
             statusPeer->props.customStatus.text = QStringLiteral("Status B");
             QTemporaryDir statusEmojiDir;
@@ -4226,9 +4255,72 @@ ListModel {
                 app.exit(1);
                 return;
             }
+            const auto visibleChannelRow = [&]() -> QQuickItem* {
+                for (int row = mergedTree->property("topRow").toInt();
+                     row <= mergedTree->property("bottomRow").toInt(); ++row) {
+                    QQuickItem* item = nullptr;
+                    if (!QMetaObject::invokeMethod(mergedTree, "itemAtCell", Q_RETURN_ARG(QQuickItem*, item),
+                            Q_ARG(QPoint, QPoint(0, row))) || !item
+                        || item->property("kind").toInt() != Channel || item->property("pooled").toBool())
+                        continue;
+                    const auto y = item->mapToItem(mergedTree, QPointF(0, item->height() / 2)).y();
+                    if (y > 90 && y < mergedTree->height() - 30)
+                        return item;
+                }
+                return nullptr;
+            };
+            const QPointer<QQuickItem> retainedTree(mergedTree);
+            {
+                // The manager delivers catalog and membership updates on the
+                // controller's deferred refresh path, including for merged DMs.
+                const auto refresh = [&] {
+                    storage.reconcileOwnChannels(scrollCatalog);
+                    account->conversations().synchronizeChannelActivity();
+                };
+                const QPointer<QQuickItem> delegate(visibleChannelRow());
+                const auto offset = mergedTree->property("contentY").toReal()
+                    - mergedTree->property("originY").toReal();
+                const auto rows = mergedTree->property("rows").toInt();
+                const auto count = sidebar->rowCount(sharedDms);
+                const QPersistentModelIndex last(sidebar->index(count - 1, 0, sharedDms));
+                const auto lastId = last.data(ChannelIdRole).toString();
+                QSignalSpy resets(sidebar, &QAbstractItemModel::modelReset);
+                QSignalSpy layouts(sidebar, &QAbstractItemModel::layoutChanged);
+                QSignalSpy moves(sidebar, &QAbstractItemModel::rowsMoved);
+                QSignalSpy inserts(sidebar, &QAbstractItemModel::rowsInserted);
+                QSignalSpy removes(sidebar, &QAbstractItemModel::rowsRemoved);
+                QSignalSpy updates(sidebar, &QAbstractItemModel::dataChanged);
+                refresh();
+                QTest::qWait(80); // Let the coalesced refresh and next layout run.
+                if (!retainedTree || !delegate || visibleChannelRow() != delegate.data()
+                    || qAbs(mergedTree->property("contentY").toReal()
+                            - mergedTree->property("originY").toReal() - offset) >= 2
+                    || !resets.isEmpty() || !layouts.isEmpty() || !moves.isEmpty()
+                    || !inserts.isEmpty() || !removes.isEmpty() || !updates.isEmpty()) {
+                    qWarning() << "Merged sidebar smoke: identical snapshot disturbed the scrolled tree"
+                               << resets.count() << layouts.count() << moves.count()
+                               << inserts.count() << removes.count() << updates.count();
+                    app.exit(1);
+                    return;
+                }
+                // Losing a recent GM must not shift every surviving row via
+                // individual moves. The proxy reports those as layout changes.
+                scrollCatalog.removeFirst();
+                refresh();
+                if (!waitFor([&] { return retainedTree && mergedTree->property("rows").toInt() == rows - 1; })
+                    || !QMetaObject::invokeMethod(mergedTree, "forceLayout")
+                    || !last.isValid() || lastId.isEmpty() || last.data(ChannelIdRole).toString() != lastId
+                    || last.row() != count - 2 || removes.count() != 1 || !inserts.isEmpty()
+                    || !resets.isEmpty() || !layouts.isEmpty() || !moves.isEmpty()) {
+                    qWarning() << "Merged sidebar smoke: single disappearance disturbed retained rows"
+                               << last.row() << count << removes.count() << inserts.count()
+                               << resets.count() << layouts.count() << moves.count();
+                    app.exit(1);
+                    return;
+                }
+            }
             // Opening a conversation must retain the production sidebar
             // object and its position, not recreate the TreeView at row zero.
-            const QPointer<QQuickItem> retainedTree(mergedTree);
             const auto scrollBeforeChat = mergedTree->property("contentY").toReal()
                 - mergedTree->property("originY").toReal();
             controller.openChannel(QStringLiteral("scroll-smoke-a"));
@@ -4254,20 +4346,6 @@ ListModel {
             }
             // Exercise real touch admission and the confirmed-tap surface in
             // the same retained, scrollable production tree.
-            const auto visibleChannelRow = [&]() -> QQuickItem* {
-                for (int row = mergedTree->property("topRow").toInt();
-                     row <= mergedTree->property("bottomRow").toInt(); ++row) {
-                    QQuickItem* item = nullptr;
-                    if (!QMetaObject::invokeMethod(mergedTree, "itemAtCell", Q_RETURN_ARG(QQuickItem*, item),
-                            Q_ARG(QPoint, QPoint(0, row))) || !item
-                        || item->property("kind").toInt() != Channel || item->property("pooled").toBool())
-                        continue;
-                    const auto y = item->mapToItem(mergedTree, QPointF(0, item->height() / 2)).y();
-                    if (y > 90 && y < mergedTree->height() - 30)
-                        return item;
-                }
-                return nullptr;
-            };
             const auto touchPoint = [](QQuickItem* item) {
                 return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
             };

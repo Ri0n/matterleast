@@ -76,7 +76,7 @@ QString BackendUser::getDisplayName () const
 
 #define CHECK_AND_UPDATE_PROPERTY(prop) \
 	if (this->prop != other.prop) {\
-		ss << "\t" << #prop ": '" << this->prop << "' -> '" << other.prop << "'\n";\
+		if (!hydrating) ss << "\t" << #prop ": '" << this->prop << "' -> '" << other.prop << "'\n";\
 		this->prop = other.prop;\
 	}\
 
@@ -89,7 +89,9 @@ static std::ostream& operator<< (std::ostream& os, const QString& qstr)
 void BackendUser::updateFrom (const BackendUser& other, QString& resultString)
 {
     const auto previousPictureVersion = last_picture_update;
-    if (cachedSidebarProfile) {
+    // Avoid formatting missing fields as edits and logging full profiles at startup.
+    const bool hydrating = cachedSidebarProfile;
+    if (hydrating) {
         // Unlike an ordinary incremental update, the disk seed deliberately
         // lacks non-sidebar profile fields. Fill those on the first real reply.
         create_at = other.create_at;
@@ -125,7 +127,8 @@ void BackendUser::updateFrom (const BackendUser& other, QString& resultString)
 	props.updateFrom (other.props, ss);
     if (customChanged) emit onCustomStatusChanged();
 
-	resultString += QString::fromStdString (ss.str());
+    if (!hydrating)
+        resultString += QString::fromStdString(ss.str());
     if (previousPictureVersion != last_picture_update) emit onPictureVersionChanged();
 }
 

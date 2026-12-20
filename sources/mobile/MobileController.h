@@ -50,12 +50,13 @@ class MobileSidebarProxy final : public QSortFilterProxyModel
 public:
     using TeamKey = QPair<QString, QString>;
     const TeamKey& selectedTeam() const { return _selectedTeam; }
-    void selectTeam(const TeamKey& team);
+    void selectTeam(const TeamKey& team, bool waitingForTeam);
     void refreshCollapsedFilter(bool searchActive);
 protected:
     bool filterAcceptsRow(int row, const QModelIndex& parent) const override;
 private:
     TeamKey _selectedTeam;
+    bool _waitingForTeam = false;
     bool _searchActive = false;
 };
 
@@ -530,6 +531,7 @@ private:
     bool _serverEditOwnsAttempt = false;
     SidebarTreeModel _sidebarModel;
     MobileSidebarProxy _sidebarProxy;
+    QTimer _initialTeamWait;
     QPersistentModelIndex _announcedTeamRoot;
     QString _announcedTeamTitle;
     int _announcedTeamCount = 0;

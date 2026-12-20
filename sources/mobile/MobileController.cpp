@@ -197,6 +197,11 @@ MobileController::MobileController(AccountManager& manager)
         });
     _sidebarProxy.setSourceModel(&_sidebarModel);
     _sidebarProxy.setFilterRole(SidebarItem::ConversationSearchExcludedRole);
+    // A saved login can retry indefinitely offline. Bound the wait for a
+    // preferred team without delaying a successful response or a login error.
+    _initialTeamWait.setSingleShot(true);
+    _initialTeamWait.setInterval(500);
+    connect(&_initialTeamWait, &QTimer::timeout, this, &MobileController::synchronizeSidebarTeam);
     connect(MLOptions::instance()->optionObject<bool>(SHOW_UNREAD_IN_COLLAPSED, false),
             &MLOptionObject::changed, this, [this] {
         _sidebarProxy.refreshCollapsedFilter(!_conversationSearch.isEmpty());
@@ -1318,6 +1323,9 @@ void MobileController::bindAccount(Account* account)
     _accountContext = nullptr;
     _account = account;
     _composerTeamContext.clear();
+    _initialTeamWait.stop();
+    if (account && account->storage()->teams.empty())
+        _initialTeamWait.start();
     ++_emojiRevision;
     if (account) {
         account->navigation().setContextFetchPerSide(MobileContextPerSide);
@@ -1463,14 +1471,15 @@ void MobileController::scheduleChannels(ChannelRefresh scope)
     });
 }
 
-void MobileSidebarProxy::selectTeam(const TeamKey& team)
+void MobileSidebarProxy::selectTeam(const TeamKey& team, bool waitingForTeam)
 {
-    if (_selectedTeam == team)
+    if (_selectedTeam == team && _waitingForTeam == waitingForTeam)
         return;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
     beginFilterChange();
 #endif
     _selectedTeam = team;
+    _waitingForTeam = waitingForTeam;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
     endFilterChange(Direction::Rows);
 #else
@@ -1493,6 +1502,8 @@ void MobileSidebarProxy::refreshCollapsedFilter(bool searchActive)
 
 bool MobileSidebarProxy::filterAcceptsRow(int row, const QModelIndex& parent) const
 {
+    if (_waitingForTeam && !parent.isValid())
+        return false;
     const auto index = sourceModel()->index(row, 0, parent);
     if (index.data(SidebarItem::ConversationSearchExcludedRole).toBool())
         return false;
@@ -1572,6 +1583,7 @@ void MobileController::synchronizeSidebarTeam()
 {
     const auto keys = sidebarTeamKeys();
     MobileSidebarProxy::TeamKey desired{accountId(), _composerTeamContext};
+    bool waitingForTeam = false;
     if (!keys.contains(desired)) {
         const auto current = _sidebarProxy.selectedTeam();
         if (current.first == accountId() && keys.contains(current))
@@ -1580,12 +1592,24 @@ void MobileController::synchronizeSidebarTeam()
             const auto first = std::find_if(keys.cbegin(), keys.cend(), [this](const auto& key) {
                 return key.first == accountId();
             });
-            desired = first != keys.cend() ? *first
-                : keys.isEmpty() ? MobileSidebarProxy::TeamKey{} : keys.first();
+            // Accounts authenticate in parallel. Don't briefly display the
+            // fastest server's team and shared DMs above the selected page.
+            // A failed login emits stateChanged and enables fallback again.
+            if (first != keys.cend()) {
+                desired = *first;
+            } else {
+                const auto* session = _account ? _account->backend() : nullptr;
+                waitingForTeam = _initialTeamWait.isActive() && _visibleAccountIds.size() > 1
+                    && !keys.contains(current) && _account && (_account->loginInProgress()
+                        || (session && !session->accountCatalogReady()));
+                desired = keys.isEmpty() || waitingForTeam ? MobileSidebarProxy::TeamKey{} : keys.first();
+            }
         }
     }
+    if (!desired.first.isEmpty())
+        _initialTeamWait.stop();
     const bool changed = _sidebarProxy.selectedTeam() != desired;
-    _sidebarProxy.selectTeam(desired);
+    _sidebarProxy.selectTeam(desired, waitingForTeam);
     if (desired.first == accountId() && !_channel)
         _composerTeamContext = desired.second;
     // Quick cancels a tap or drag on a team change. An identical snapshot
