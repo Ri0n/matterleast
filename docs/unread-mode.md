@@ -143,7 +143,9 @@ ChannelTree owns indentation at startup and on preference changes (compact
 8 px, expanded 0 px). The main window form must not override it.
 Channel and thread symbols use a 36 px circular background and a device-scale
 mask tinted once. Colors come from the row palette, including selection.
-Direct avatars and compact rows do not get a badge. The second
+Direct avatars and compact rows do not get a channel badge. In both modes,
+clip avatars to a circle from the first paint. Presence controls only the
+status indicator. The second
 line is always populated. Thread rows keep their prefix and channel title on
 the first line and show the root snippet below. The combined display label
 remains available for compact mode and filtering. Channels prefer the first

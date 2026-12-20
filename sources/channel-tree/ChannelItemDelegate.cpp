@@ -572,18 +572,19 @@ void ChannelItemDelegate::paint(QPainter* painter,
             ? (AvatarSize - SavedSearchIconSize) / 2 : 0;
         const QRect glyphRect = iconRect.adjusted(inset, inset, -inset, -inset);
 
-        const QString status = type == BackendChannel::directChannel
+        const bool avatar = !thread && type == BackendChannel::directChannel;
+        const QString status = avatar
             ? index.data(SidebarItem::PresenceRole).toString()
             : QString();
 
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing, true);
-        if (!status.isEmpty()) {
+        if (avatar) {
             QPainterPath clip;
             clip.addEllipse(iconRect);
             painter->setClipPath(clip);
         }
-        if (expanded && (thread || type != BackendChannel::directChannel)) {
+        if (expanded && !avatar) {
             drawChannelBadge(*painter, iconRect, icon, content.palette, selected, muted, unread || thread);
         } else {
             if (channel && type != BackendChannel::directChannel)
