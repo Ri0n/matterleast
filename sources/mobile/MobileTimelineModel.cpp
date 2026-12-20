@@ -115,6 +115,8 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
     _readingUpwards = false;
     _motion = {};
     _thumbDragging = false;
+    _readRoots.clear();
+    _threadRootId.clear();
     _serverUnreadCount = 0;
     _firstUnreadId.clear();
     _entryReadThroughId.clear();
@@ -314,12 +316,14 @@ void MobileTimelineModel::jumpToEnd()
 
 quint64 MobileTimelineModel::unreadCount() const
 {
-    return _source ? _source->unreadCountAfter(_serverUnreadCount, _observedReadId) : 0;
+    return _source ? _source->unreadCountAfter(_serverUnreadCount, _observedReadId, _readRoots) : 0;
 }
 
-void MobileTimelineModel::setUnreadState(quint64 count, const QString& firstUnreadId, const QString& readThroughId)
+void MobileTimelineModel::setUnreadState(quint64 count, const QString& firstUnreadId, const QString& readThroughId,
+                                         const QHash<QString, quint64>& readRoots)
 {
-    const bool changed = _serverUnreadCount != count || _firstUnreadId != firstUnreadId;
+    const bool changed = _serverUnreadCount != count || _firstUnreadId != firstUnreadId || _readRoots != readRoots;
+    _readRoots = readRoots;
     _serverUnreadCount = count;
     _firstUnreadId = firstUnreadId;
     _entryReadThroughId = readThroughId;
@@ -339,7 +343,7 @@ bool MobileTimelineModel::captureUnreadEntryBoundary()
         _unreadBoundaryEntryPending = false;
         return false;
     }
-    const int index = _source->firstUnreadIndex(count, _entryReadThroughId, _firstUnreadId);
+    const int index = _source->firstUnreadIndex(count, _entryReadThroughId, _firstUnreadId, _readRoots);
     if (index < 0 || !_source->isAuthoritativeRow(index))
         return false;
     const auto id = _source->postIdAt(index);
@@ -373,7 +377,8 @@ void MobileTimelineModel::jumpToUnreadOrEnd()
 {
     cancelViewportRestore();
     if (_source && !_unreadEdgeShortcut.shouldJumpToEnd(_manualUnreadGate.active())) {
-        const int target = _source->firstUnreadIndex(unreadCount(), _observedReadId, _firstUnreadId);
+        const int target = _source->firstUnreadIndex(_source->unreadCountAfter(_serverUnreadCount, _observedReadId),
+            _observedReadId, _firstUnreadId, _readRoots);
         if (target >= 0 && target < _geometry.size()) {
             const qint64 top = _geometry.prefixHeight(target);
             const qint64 bottom = _geometry.prefixHeight(target + 1);
@@ -450,6 +455,14 @@ void MobileTimelineModel::observeVisibleEdges(bool active)
     }
     if (!newest)
         return;
+    // The newest row can be a reply, including when scrolling back to the root.
+    if (!_threadRootId.isEmpty()) {
+        const int row = _source->indexOfPost(_threadRootId);
+        if (row >= 0 && _source->isAuthoritativeRow(row)
+            && _source->isPostPositionAuthoritative(_threadRootId)
+            && lowerEdgeVisible(_threadRootId, row))
+            emit visibleRootObserved(_threadRootId);
+    }
     if (_readReceipts) {
         for (int row : indices) {
             if (!_source->isAuthoritativeRow(row)) continue;
@@ -461,7 +474,8 @@ void MobileTimelineModel::observeVisibleEdges(bool active)
     }
     // Inspect the unread boundary before advancing the observed high-water
     // mark. Only a real, measured lower edge can arm the next-click shortcut.
-    const int firstUnread = _source->firstUnreadIndex(unreadCount(), _observedReadId, _firstUnreadId);
+    const int firstUnread = _source->firstUnreadIndex(_source->unreadCountAfter(_serverUnreadCount, _observedReadId),
+            _observedReadId, _firstUnreadId, _readRoots);
     _unreadEdgeShortcut.observeFirstUnread(
         firstUnread >= 0 && firstUnread <= index
             && _source->isAuthoritativeRow(firstUnread)

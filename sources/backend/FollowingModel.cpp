@@ -1,6 +1,7 @@
 #include "FollowingModel.h"
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 #include <QDateTime>
@@ -59,9 +60,9 @@ void FollowingModel::setBackend(Backend* backend)
             [this, backend] { detachBackend(*backend); });
     connect(backend, &Backend::onNewPost, context,
             [this](BackendChannel& channel, const BackendPost& post) {
-        noteIncomingPost(channel, post);
-        syncConversations();
-        emit changed();
+        // ConversationsManager publishes the channel counters separately.
+        if (noteIncomingPost(channel, post))
+            emit changed(channel.id);
 
         if (!post.root_id.isEmpty() || post.currentUserMentioned) {
             scheduleThreadRefresh();
@@ -70,37 +71,10 @@ void FollowingModel::setBackend(Backend* backend)
 
     connect(backend, &Backend::onChannelViewed, context,
             [this](const BackendChannel& channel) {
-        const QString key = manualUnreadKey(channel.id, QString());
-        manualUnreadMarkers_.remove(key);
-        manualAttentionKeys_.remove(key);
-        clearSyntheticMentions(channel.id);
-        syncConversations();
-        emit changed();
-
-        // Channel read/view state is already represented by ConversationsManager and
-        // synthetic root mentions are reconciled locally above. A channel view
-        // does not change followed-thread membership, so refreshing the CRT
-        // snapshot here would turn every channel acknowledgement into two
-        // unnecessary HTTP requests (followed + unread).
+        channelViewed(channel.id, std::numeric_limits<quint64>::max());
     });
-
-    connect(&conversations_, &ConversationsManager::explicitChannelReadAcknowledged, context,
-            [this](const QString& channelId, quint64 viewedAt) {
-        const auto key = manualUnreadKey(channelId, QString());
-        const auto marker = manualUnreadMarkers_.constFind(key);
-        if (marker == manualUnreadMarkers_.cend() || marker->createAt <= viewedAt) {
-            manualUnreadMarkers_.remove(key);
-            manualAttentionKeys_.remove(key);
-        }
-        for (auto it = entries_.begin(); it != entries_.end();) {
-            if (it->synthetic && it->channelId == channelId && it->lastReplyAt <= viewedAt)
-                it = entries_.erase(it);
-            else
-                ++it;
-        }
-        syncConversations();
-        emit changed();
-    });
+    connect(&conversations_, &ConversationsManager::explicitChannelReadAcknowledged,
+            context, [this](const QString& id, quint64 viewedAt) { channelViewed(id, viewedAt); });
 
     connect(backend, &Backend::onWebSocketConnect, context,
             [this] { scheduleThreadRefresh(); });
@@ -112,23 +86,29 @@ void FollowingModel::setBackend(Backend* backend)
             [this] { noteThreadUpdated(); });
 
     auto& sidebar = conversations_;
-    connect(&sidebar, &ConversationsManager::channelActivityChanged, context,
-            [this](const QString&) { refresh(); });
-    connect(&sidebar, &ConversationsManager::channelActivityReset,
-            context, [this] { refresh(); });
+    const auto update = [this](const QString& id) {
+        if (syncConversation(id))
+            emit changed(id);
+    };
+    connect(&sidebar, &ConversationsManager::channelActivityChanged, context, update);
+    connect(&sidebar, &ConversationsManager::channelMutedChanged, context, update);
+    connect(&sidebar, &ConversationsManager::channelActivityReset, context, [this] {
+        syncConversations();
+        emit changed({});
+    });
 
     auto& followService = ThreadFollowService::instance(*backend_);
     connect(&followService, &ThreadFollowService::followingChanged, context,
             [this](const QString&, const QString& threadId, bool following) {
         if (!following) {
-            for (auto it = entries_.begin(); it != entries_.end();) {
+            for (auto it = entries_.begin(); it != entries_.end(); ++it) {
                 if (it->isThread() && it->threadId == threadId) {
-                    it = entries_.erase(it);
-                } else {
-                    ++it;
+                    const auto id = it->channelId;
+                    entries_.erase(it);
+                    emit changed(id);
+                    break;
                 }
             }
-            emit changed();
         }
         scheduleThreadRefresh();
     });
@@ -161,7 +141,7 @@ void FollowingModel::clear()
     manualAttentionKeys_.clear();
     entries_.clear();
     initialized_ = false;
-    emit changed();
+    emit changed({});
 }
 
 void FollowingModel::reconcileCatalog()
@@ -181,7 +161,7 @@ void FollowingModel::reconcileCatalog()
             guard->initialized_ = true;
             guard->seedCachedMentions();
         }
-        emit guard->changed();
+        emit guard->changed({});
         guard->scheduleThreadRefresh();
     };
     if (!backend_->loggedIn())
@@ -248,93 +228,112 @@ FollowingModel::Entry* FollowingModel::findThreadMutable(const QString& threadId
     return nullptr;
 }
 
-void FollowingModel::refresh()
-{
-    syncConversations();
-    emit changed();
-}
-
 void FollowingModel::syncConversations()
 {
     if (!backend_ || !catalogReady_)
         return;
+    // Only the initial catalog and an account-wide reset can invalidate every row.
     QVector<Entry> next;
-    next.reserve(entries_.size() + storage_.channels.size());
-
-    // Thread membership comes from CRT and is preserved until the next shared
-    // thread snapshot. DM/GM entries are ephemeral Following rows: once they are
-    // read (or muted), discard the entry and its local resume cursor together.
-    for (const Entry& entry : std::as_const(entries_)) {
-        if (entry.isThread()) {
+    next.reserve(entries_.size());
+    QHash<QString, const Entry*> previous;
+    for (const auto& entry : std::as_const(entries_)) {
+        if (entry.isThread())
             next.push_back(entry);
-        }
+        else
+            previous.insert(entry.channelId, &entry);
     }
-
-    auto& sidebar = conversations_;
-    for (auto it = storage_.channels.cbegin();
-         it != storage_.channels.cend(); ++it) {
-        BackendChannel* channel = it.value();
-        if (!channel) {
+    for (const auto* channel : std::as_const(storage_.channels)) {
+        if (!channel)
             continue;
-        }
-
-        const QString manualKey = manualUnreadKey(channel->id, QString());
-        const bool serverUnread = sidebar.isChannelUnread(*channel);
-        const bool mentioned = sidebar.hasUnreadMention(channel->id);
-        // Reading consumes the marker; channel acknowledgement consumes the
-        // remaining unread state. Once both happened, the manual projection
-        // must not depend on a later channel_viewed WebSocket echo to disappear.
-        if (!manualUnreadMarkers_.contains(manualKey) && !serverUnread && !mentioned) {
-            manualAttentionKeys_.remove(manualKey);
-        }
-        const bool manualAttention = manualAttentionKeys_.contains(manualKey);
-        const bool conversation = channel->type == BackendChannel::directChannel
-            || channel->type == BackendChannel::groupChannel;
-        // Public/private channels need an explicit per-post mention or
-        // manual attention identity. A bare mention counter has no post ID,
-        // and using its first unread channel post as an Attention target can
-        // navigate to an unrelated, unmentioned message.
-        if (!conversation && !manualAttention) {
-            continue;
-        }
-
-        const bool muted = sidebar.isChannelMuted(*channel);
-        if (!manualAttention && (muted || (!serverUnread && !mentioned))) {
-            continue;
-        }
-
-        Entry entry;
-        if (const Entry* old = findEntry(channel->id)) {
-            entry = *old;
-        }
-        const bool wasAttention = entry.requiresAttention();
-        entry.kind = Kind::Conversation;
-        entry.channelId = channel->id;
-        entry.threadId.clear();
-        entry.teamId.clear();
-        entry.unread = serverUnread || manualAttention;
-        entry.mentioned = mentioned;
-        entry.muted = manualAttention ? false : muted;
-        entry.unreadReplies = 0;
-        entry.unreadMentions = 0;
-        entry.synthetic = false;
-        entry.urgent = false;
-        entry.lastReplyAt = sidebar.channelActivityTime(*channel);
-        if (entry.lastReplyAt == 0) {
-            entry.lastReplyAt = channel->last_post_at;
-        }
-        const auto manualIt = manualUnreadMarkers_.constFind(manualKey);
-        if (manualIt != manualUnreadMarkers_.cend()) {
-            entry.resumeState = ResumeState::FirstUnread;
-            entry.firstUnreadPostId = manualIt->postId;
-            entry.readThroughPostId.clear();
-            entry.readThroughCreateAt = 0;
-        }
-        noteAttentionTransition(entry, wasAttention);
-        next.push_back(std::move(entry));
+        const auto* old = previous.value(channel->id);
+        Entry entry = old ? *old : Entry{};
+        if (projectConversation(*channel, entry))
+            next.push_back(std::move(entry));
     }
-
     entries_ = std::move(next);
+}
+
+bool FollowingModel::syncConversation(const QString& channelId)
+{
+    if (!backend_ || !catalogReady_ || channelId.isEmpty())
+        return false;
+    const auto* channel = storage_.getChannelById(channelId);
+    auto it = std::find_if(entries_.begin(), entries_.end(), [&](const Entry& row) {
+        return !row.isThread() && row.channelId == channelId;
+    });
+    Entry next = it == entries_.end() ? Entry{} : *it;
+    if (!channel || !projectConversation(*channel, next)) {
+        if (it == entries_.end())
+            return false;
+        entries_.erase(it);
+    } else if (it == entries_.end()) {
+        entries_.push_back(std::move(next));
+    } else {
+        // A server echo often confirms the already visible local projection.
+        if (it->unread == next.unread && it->mentioned == next.mentioned
+            && it->muted == next.muted && it->lastReplyAt == next.lastReplyAt
+            && it->attentionSince == next.attentionSince && it->resumeState == next.resumeState
+            && it->firstUnreadPostId == next.firstUnreadPostId
+            && it->readThroughPostId == next.readThroughPostId
+            && it->readThroughCreateAt == next.readThroughCreateAt)
+            return false;
+        *it = std::move(next);
+    }
+    return true;
+}
+
+bool FollowingModel::projectConversation(const BackendChannel& channel, Entry& entry)
+{
+    const QString manualKey = manualUnreadKey(channel.id, QString());
+    const bool serverUnread = conversations_.isChannelUnread(channel);
+    const bool mentioned = conversations_.hasUnreadMention(channel.id);
+    // Reading consumes the marker; channel acknowledgement consumes the
+    // remaining unread state. Once both happened, the manual projection
+    // must not depend on a later channel_viewed WebSocket echo to disappear.
+    if (!manualUnreadMarkers_.contains(manualKey) && !serverUnread && !mentioned) {
+        manualAttentionKeys_.remove(manualKey);
+    }
+    const bool manualAttention = manualAttentionKeys_.contains(manualKey);
+    const bool conversation = channel.type == BackendChannel::directChannel
+        || channel.type == BackendChannel::groupChannel;
+    // Public/private channels need an explicit per-post mention or
+    // manual attention identity. A bare mention counter has no post ID,
+    // and using its first unread channel post as an Attention target can
+    // navigate to an unrelated, unmentioned message.
+    if (!conversation && !manualAttention) {
+        return false;
+    }
+
+    const bool muted = conversations_.isChannelMuted(channel);
+    if (!manualAttention && (muted || (!serverUnread && !mentioned))) {
+        return false;
+    }
+
+    const bool wasAttention = entry.requiresAttention();
+    entry.kind = Kind::Conversation;
+    entry.channelId = channel.id;
+    entry.threadId.clear();
+    entry.teamId.clear();
+    entry.unread = serverUnread || manualAttention;
+    entry.mentioned = mentioned;
+    entry.muted = manualAttention ? false : muted;
+    entry.unreadReplies = 0;
+    entry.unreadMentions = 0;
+    entry.synthetic = false;
+    entry.urgent = false;
+    entry.lastReplyAt = conversations_.channelActivityTime(channel);
+    if (entry.lastReplyAt == 0) {
+        entry.lastReplyAt = channel.last_post_at;
+    }
+    const auto manualIt = manualUnreadMarkers_.constFind(manualKey);
+    if (manualIt != manualUnreadMarkers_.cend()) {
+        entry.resumeState = ResumeState::FirstUnread;
+        entry.firstUnreadPostId = manualIt->postId;
+        entry.readThroughPostId.clear();
+        entry.readThroughCreateAt = 0;
+    }
+    noteAttentionTransition(entry, wasAttention);
+    return true;
 }
 
 void FollowingModel::noteAttentionTransition(Entry& entry, bool wasAttention)
@@ -349,56 +348,58 @@ void FollowingModel::noteAttentionTransition(Entry& entry, bool wasAttention)
     }
 }
 
-void FollowingModel::noteIncomingPost(BackendChannel& channel,
+bool FollowingModel::noteIncomingPost(BackendChannel& channel,
                                       const BackendPost& post)
 {
     if (!backend_ || post.id.isEmpty()) {
-        return;
+        return false;
     }
 
+    bool updated = false;
     if (!post.isOwnPost()) {
         const bool rootUnreadConversation =
             conversations_.usesRootUnreadCounts(channel);
         if ((!rootUnreadConversation || post.root_id.isEmpty())) {
             if (Entry* conversation = findEntryMutable(channel.id, QString())) {
-                noteIncomingForResume(*conversation, post);
+                updated = noteIncomingForResume(*conversation, post);
             }
         }
         if (!post.root_id.isEmpty()) {
             if (Entry* thread = findThreadMutable(post.root_id)) {
-                noteIncomingForResume(*thread, post);
+                updated = noteIncomingForResume(*thread, post) || updated;
             }
         }
     }
 
-    noteSyntheticMention(channel, post);
+    return noteSyntheticMention(channel, post) || updated;
 }
 
-void FollowingModel::noteIncomingForResume(Entry& entry, const BackendPost& post)
+bool FollowingModel::noteIncomingForResume(Entry& entry, const BackendPost& post)
 {
     if (entry.resumeState != ResumeState::AtEnd) {
-        return;
+        return false;
     }
     if (!entry.readThroughPostId.isEmpty()
         && !isAfter(post.create_at, post.id,
                     entry.readThroughCreateAt, entry.readThroughPostId)) {
-        return;
+        return false;
     }
 
     entry.resumeState = ResumeState::FirstUnread;
     entry.firstUnreadPostId = post.id;
+    return true;
 }
 
-void FollowingModel::noteSyntheticMention(BackendChannel& channel,
+bool FollowingModel::noteSyntheticMention(BackendChannel& channel,
                                            const BackendPost& post)
 {
     if (!backend_ || !post.currentUserMentioned || post.isOwnPost()
         || !post.root_id.isEmpty()) {
-        return;
+        return false;
     }
     if (channel.type == BackendChannel::directChannel
         || channel.type == BackendChannel::groupChannel) {
-        return;
+        return false;
     }
 
     // A cached/late posted event for a post already behind the server read
@@ -406,12 +407,12 @@ void FollowingModel::noteSyntheticMention(BackendChannel& channel,
     const uint64_t viewedAt =
         conversations_.channelLastViewedTime(channel.id);
     if (viewedAt != 0 && post.create_at <= viewedAt) {
-        return;
+        return false;
     }
 
     Entry* existing = findThreadMutable(post.id);
     if (existing && !existing->synthetic) {
-        return;
+        return false;
     }
 
     if (!existing) {
@@ -433,6 +434,7 @@ void FollowingModel::noteSyntheticMention(BackendChannel& channel,
     existing->mentioned = true;
     existing->muted = conversations_.isChannelMuted(channel);
     noteAttentionTransition(*existing, wasAttention);
+    return true;
 }
 
 void FollowingModel::acknowledgeVisibleSyntheticMention(
@@ -448,21 +450,28 @@ void FollowingModel::acknowledgeVisibleSyntheticMention(
         if (it->synthetic && it->isThread()
             && it->channelId == channelId && it->threadId == postId) {
             entries_.erase(it);
-            emit changed();
+            emit changed(channelId);
             return;
         }
     }
 }
 
-void FollowingModel::clearSyntheticMentions(const QString& channelId)
+void FollowingModel::channelViewed(const QString& channelId, quint64 viewedAt)
 {
-    for (auto it = entries_.begin(); it != entries_.end();) {
-        if (it->isThread() && it->synthetic && it->channelId == channelId) {
-            it = entries_.erase(it);
-        } else {
-            ++it;
-        }
+    // A delayed explicit acknowledgement must leave newer markers intact.
+    const auto key = manualUnreadKey(channelId, {});
+    const auto marker = manualUnreadMarkers_.constFind(key);
+    if (marker == manualUnreadMarkers_.cend() || marker->createAt <= viewedAt) {
+        manualUnreadMarkers_.remove(key);
+        manualAttentionKeys_.remove(key);
     }
+    const auto before = entries_.size();
+    entries_.erase(std::remove_if(entries_.begin(), entries_.end(), [&](const Entry& row) {
+        return row.synthetic && row.channelId == channelId && row.lastReplyAt <= viewedAt;
+    }), entries_.end());
+    const bool removed = entries_.size() != before;
+    if (syncConversation(channelId) || removed)
+        emit changed(channelId);
 }
 
 void FollowingModel::markPostUnread(const QString& channelId,
@@ -480,8 +489,8 @@ void FollowingModel::markPostUnread(const QString& channelId,
     manualAttentionKeys_.insert(key);
 
     if (threadId.isEmpty()) {
-        syncConversations();
-        emit changed();
+        if (syncConversation(channelId))
+            emit changed(channelId);
         return;
     }
 
@@ -509,7 +518,7 @@ void FollowingModel::markPostUnread(const QString& channelId,
     entry->lastReplyAt = std::max(entry->lastReplyAt, createAt);
     entry->muted = false;
     noteAttentionTransition(*entry, wasAttention);
-    emit changed();
+    emit changed(channelId);
 }
 
 void FollowingModel::scheduleThreadRefresh()
@@ -556,7 +565,7 @@ void FollowingModel::refreshThreads()
             guard->threadRefreshInFlight_ = false;
             if (success && !guard->threadSnapshotDirty_) {
                 guard->applyThreadSnapshot(std::move(threads));
-                emit guard->changed();
+                emit guard->changed({});
             } else {
                 // Keep the previous authoritative snapshot if a realtime
                 // mutation occurred during the request or the request failed.
@@ -853,7 +862,7 @@ void FollowingModel::reconcileReadCheckpoint(ConversationsManager& conversations
         return;
     }
 
-    refresh();
+    // The checkpoint response already published channelActivityChanged.
     const auto tailAt = conversations.usesRootUnreadCounts(channel)
         ? channel.last_root_post_at : channel.last_post_at;
     if (observedAuthoritativeTailAt && tailAt <= observedAuthoritativeTailAt)
@@ -924,8 +933,8 @@ void FollowingModel::observeReadThrough(const QString& channelId,
             || isAfter(post.create_at, post.id, manualIt->createAt, manualIt->postId));
     const auto publishMarkerConsumption = [&] {
         if (consumedManualMarker) {
-            if (threadId.isEmpty()) syncConversations();
-            emit changed();
+            if (threadId.isEmpty()) syncConversation(channelId);
+            emit changed(channelId);
         }
     };
     if (consumedManualMarker) {
@@ -977,7 +986,7 @@ void FollowingModel::observeReadThrough(const QString& channelId,
         || oldFirstUnread != entry->firstUnreadPostId
         || oldReadThrough != entry->readThroughPostId
         || oldReadThroughCreateAt != entry->readThroughCreateAt) {
-        emit changed();
+        emit changed(channelId);
     }
 }
 
@@ -1012,7 +1021,7 @@ void FollowingModel::markThreadRead(const QString& teamId,
         // small clock skew resurrect a tail that was already visibly consumed.
         entry->readAcknowledgementAt = explicitRead ? entry->lastReplyAt
             : (entry->readThroughCreateAt != 0 ? entry->readThroughCreateAt : entry->lastReplyAt);
-        emit changed();
+        emit changed(entry->channelId);
     }
 
     QPointer<FollowingModel> guard(this);
@@ -1042,7 +1051,7 @@ void FollowingModel::markThreadRead(const QString& teamId,
                             entry->firstUnreadPostId.clear();
                             entry->readThroughPostId.clear();
                             entry->readThroughCreateAt = 0;
-                            emit guard->changed();
+                            emit guard->changed(entry->channelId);
                         }
                     }
                 }

@@ -103,20 +103,24 @@ stale, for example:
 - completion/failure of an explicit CRT read acknowledgement that needs server
   reconciliation.
 
-Ordinary channel acknowledgement is deliberately different. `Backend::onChannelViewed`
-updates channel unread state through `SidebarService`; `FollowingModel` can also
-remove synthetic root-mention entries and resynchronize DM/GM conversation rows
-entirely from local state. Viewing a channel does **not** change followed-thread
-membership and must not schedule a full CRT snapshot refresh merely because the
-channel became read.
+## Channel-scoped activity
 
-```text
-channel viewed
-    -> clear synthetic mentions for that channel
-    -> sync local DM/GM conversation projection
-    -> emit changed
-    -> no queryFollowingThreads()
-```
+A local view, a partial checkpoint, its server echo and manual read actions affect one
+channel. ConversationsManager updates its unread candidate index before notifying
+observers. Activity and the tray resolve those IDs against current storage and apply
+the normal read, mute and membership rules. Ordinary category membership is indexed
+when categories change. Direct lists still apply their history limit and search rules.
+
+FollowingModel updates only that channel’s conversation row. A channel acknowledgement
+can also remove its synthetic mentions through the acknowledged boundary. It preserves
+other conversations, manual markers newer than the explicit acknowledgement, and real
+followed threads. A channel view does not request a CRT snapshot.
+
+A nonempty channel ID on FollowingModel::changed scopes the notification to that channel.
+Account catalog initialization and resets can rebuild all conversation rows. A full
+thread snapshot replaces the thread projection independently. Both use an empty ID.
+The Channels tree updates existing occurrences. A DM/GM can also displace a conversation
+at the visible list limit, so the direct directory may need reconciliation.
 
 If a future event handler schedules a refresh, it should be because the thread
 snapshot itself may have changed, not as a generic way to make the sidebar catch
@@ -320,3 +324,9 @@ or this contract must be deliberately changed in the same PR.
 ## Explicit Activity bulk read
 
 The confirmed double-check action is an explicit exception to viewport-only reading. Both frontends dispatch through `SidebarQueueSources` using a fresh unread projection for the active View and source filters, independent of temporary text search and retained selection. Channels are deduplicated per account and use the same batch endpoint as category read. A synthetic root mention is acknowledged through its parent channel; real CRT threads use their known server reply watermark separately. Disconnected sessions are not written to. An older batch response must not consume newer channel activity. Partial failures are reported; the ordinary viewport-read policy remains unchanged. CI and real-server verification pending.
+
+## Individual roots read in a thread
+
+With CRT root counters, an authoritative foreign root whose lower edge is visible in its active thread discounts one parent unread by ID. Replies, navigation and offscreen roots provide no such evidence. The account tracker keeps these IDs locally for the membership epoch. It does not send a parent view, advance the parent cursor or infer mention ownership from aggregate counts. A new session can therefore show the server count again.
+
+Keep the original contiguous span for locating the first unread. Skip known read IDs only after locating that boundary. A viewport cursor, membership advance or partial checkpoint covering a root must not deduct it twice. Explicit unread resets and full channel reads supersede the local exceptions. Legacy all-post counting is unchanged.

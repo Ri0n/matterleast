@@ -134,7 +134,7 @@ private:
     void scheduleReadCursorUpdate();
     void updateReadCursorFromVisibility();
     void refreshUnreadEdgeBadge();
-    uint64_t unreadEdgeCount() const;
+    uint64_t unreadEdgeCount(bool span = false) const;
     int firstUnreadEdgeIndex() const;
     bool navigateToUnreadEdge();
     void finalizeUnreadEdgeTarget();

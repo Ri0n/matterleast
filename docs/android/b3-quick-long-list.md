@@ -12,6 +12,18 @@ B3.1 minimal generic list demo with synthetic sparse and huge range, engine pari
 
 Quick reports read observations only from current resident delegates with a fresh measured height and matching applied position. LongListCore::visibility supplies the lower-edge rule; AbstractPostSource selects the newest authoritative post, and ManualUnreadVisibilityGate protects remote manual-unread rewinds. Inactive/hidden/background/moving views and open popups suppress observations. MobileController forwards accepted observations to the existing FollowingModel::observeVisiblePost, with the exact source tail and session eligibility. This adds full channel acknowledgement and local partial progress through existing shared policies; server partial checkpoints, passive bookmark restore, and full generic list extraction are still open. Headless timeline tests exercise inactive views, oversized rows, rematerialization and manual-unread gating. CI and device validation pending.
 
+### Stationary read observation
+
+Restarting the 120 ms timer on every model update could indefinitely defer
+both the local unread count and the final channel read. QuickLongList now
+coalesces notifications without moving an existing deadline. Motion, a
+pending scroll sample, thumb dragging or loss of eligibility cancels it.
+Main.qml supplies foreground and popup eligibility. MobileTimelineModel
+still requires measured authoritative lower edges. An isolated Qt Quick
+run with updates every 40 ms reproduced starvation and sampled after the
+change. Quick smoke and the model test passed in CI. Physical Android
+verification is pending.
+
 ## Resume and read checkpoints (next B3 slice)
 
 Use the existing ViewNavigationSession location and semantic viewport anchor (post ID and fraction, never an absolute history index). On re-entry restore the current or most recent matching back-history location, load a bounded channel context through PostRepository when the post is cold, and adopt it through ChannelPostSource. Suppress reads until the target has a current measured authoritative position or the user explicitly scrolls/jumps. A transport-only suspension preserves the Account-owned source, leases, geometry and draft; logout/expiry/membership removal still destroy it synchronously. Partial checkpoints use FollowingModel's existing channel checkpoint API, require an authoritative concrete next post, debounce new observations and fence completion by channel context/generation. No retry loop. Full tail repair uses the shared reconciliation. Device/CI validation pending. Automatic cold-start opening of the last conversation (rather than selected profile), complete multi-account merged projection, generic adapter extraction and thread/queue parity remain open.
@@ -132,14 +144,4 @@ existing relative coordinate correction and semantic/tail precedence. The
 MobileTimelineTest regression covers late measurement and reversal. Qt CI and
 physical-device verification are pending.
 
-### Stationary read observation
-
-Restarting the 120 ms timer on every model update could indefinitely defer
-both the local unread count and the final channel read. QuickLongList now
-coalesces notifications without moving an existing deadline. Motion, a
-pending scroll sample, thumb dragging or loss of eligibility cancels it.
-Main.qml supplies foreground and popup eligibility. MobileTimelineModel
-still requires measured authoritative lower edges. An isolated Qt Quick
-run with updates every 40 ms reproduced starvation and sampled after the
-change. Quick smoke and the model test cover scheduling and scroll progress
-respectively. Full CI and physical Android verification are pending.
+A newer reply can mask a visible root in the monotonic cursor. Sample the exact thread root after the manual gate even when the newest row has not advanced. The controller validates active source identity before forwarding the observation. Keep the original channel span for navigation. MobileTimelineTest covers measurement and earlier unread positioning. Qt CI passed. Device checks are pending.

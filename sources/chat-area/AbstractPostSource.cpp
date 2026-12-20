@@ -33,22 +33,38 @@ void AbstractPostSource::scheduleRecovery()
     });
 }
 
-quint64 AbstractPostSource::unreadCountAfter(quint64 serverCount,
-                                            const QString& observedPostId) const
+quint64 AbstractPostSource::unreadCountAfter(quint64 serverCount, const QString& observedPostId,
+                                            const QHash<QString, quint64>& readRoots) const
 {
-    if (!serverCount || observedPostId.isEmpty())
-        return serverCount;
-    const int index = indexOfPost(observedPostId);
+    if (!serverCount)
+        return 0;
+    const int index = observedPostId.isEmpty() ? -1 : indexOfPost(observedPostId);
+    const BackendPost* observed = nullptr;
     if (index >= 0 && isAuthoritativeRow(index)) {
         const int remaining = std::max(0, authoritativeItemCount() - index - 1);
-        return std::min(serverCount, static_cast<quint64>(remaining));
+        serverCount = std::min(serverCount, static_cast<quint64>(remaining));
+        observed = postAt(index);
+    }
+    // Never deduct a root already covered by the viewport cursor.
+    for (auto it = readRoots.cbegin(); serverCount && it != readRoots.cend(); ++it) {
+        if (!observed || it.value() > observed->create_at
+            || (it.value() == observed->create_at && it.key() > observed->id))
+            --serverCount;
     }
     return serverCount;
 }
 
 int AbstractPostSource::firstUnreadIndex(quint64 unreadCount, const QString& observedPostId,
-                                         const QString& firstUnreadPostId) const
+                                         const QString& firstUnreadPostId,
+                                         const QHash<QString, quint64>& readRoots) const
 {
+    // Locate the start using the full contiguous span, then skip only known reads.
+    if (!readRoots.isEmpty()) {
+        int row = firstUnreadIndex(unreadCount, observedPostId, firstUnreadPostId);
+        while (row >= 0 && row < authoritativeItemCount() && readRoots.contains(postIdAt(row)))
+            ++row;
+        return row < authoritativeItemCount() ? row : -1;
+    }
     const int count = authoritativeItemCount();
     if (!unreadCount || count <= 0)
         return -1;

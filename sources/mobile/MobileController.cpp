@@ -229,12 +229,33 @@ MobileController::MobileController(AccountManager& manager)
         });
     connect(&_sidebar, &SidebarChannelSources::teamLeft, this,
         [catalogChanged](const QString& id, const QString&) { catalogChanged(id); });
-    connect(&_sidebar, &SidebarChannelSources::directConversationsChanged, this, catalogChanged);
+    connect(&_sidebar, &SidebarChannelSources::directConversationsChanged, this,
+        [this](const QString& id) {
+            if (_visibleAccountIds.contains(id))
+                scheduleChannels(ChannelRefresh::Directs);
+        });
     connect(&_sidebar, &SidebarChannelSources::conversationSearchChanged, this, catalogChanged);
+    // bindActivity updates unread and mention roles on each occurrence.
+    // Only a post can change the order of a recent category.
     connect(&_sidebar, &SidebarChannelSources::channelActivityChanged, this,
-        [this, catalogChanged](const QString& id, const QString&) {
-            catalogChanged(id);
-            scheduleQueueRefresh();
+        [this] { scheduleQueueRefresh(); });
+    connect(&_sidebar, &SidebarChannelSources::channelPostActivity, this,
+        [this](const QString& id, const QString& channelId) {
+            auto* owner = _sidebar.account(id);
+            if (!owner || _pendingChannelRefresh == ChannelRefresh::Catalog)
+                return;
+            const auto rows = _sidebarModel.channelRows().value({id, channelId});
+            for (const auto* row : rows) {
+                const auto* parent = row->parentNode();
+                if (!parent || parent->data(SidebarItem::KindRole).toInt() != SidebarItem::Category)
+                    continue;
+                const auto* state = owner->conversations().teamState(row->data(SidebarItem::TeamIdRole).toString());
+                const auto* category = state ? state->category(parent->data(SidebarItem::IdRole).toString()) : nullptr;
+                if (category && category->effectiveSorting() == QLatin1String("recent")) {
+                    scheduleChannels();
+                    return;
+                }
+            }
         });
     connect(&_sidebar, &SidebarChannelSources::channelActivityReset, this,
         [this, catalogChanged](const QString& id) {
@@ -855,10 +876,11 @@ void MobileController::refreshUnreadEdge()
             return;
         const auto* entry = _account->following().findEntry(_channel->id, root);
         const quint64 count = root.isEmpty()
-            ? _account->conversations().channelUnreadMessageCount(*_channel, true)
+            ? _account->conversations().channelUnreadSpan(*_channel, true)
             : quint64(entry ? qMax(0, entry->unreadReplies) : 0);
         model.setUnreadState(count, entry ? entry->firstUnreadPostId : QString(),
-            entry && entry->hasLocalProgress() ? entry->readThroughPostId : QString());
+            entry && entry->hasLocalProgress() ? entry->readThroughPostId : QString(),
+            root.isEmpty() ? _account->conversations().readRoots(_channel->id) : QHash<QString, quint64>{});
     };
     refresh(_channelTimeline, {});
     refresh(_threadTimeline, _rootId);
@@ -1409,14 +1431,22 @@ void MobileController::selectAccount(const QString& id)
         _manager.restoreAccount(id);
 }
 
-void MobileController::scheduleChannels()
+void MobileController::scheduleChannels(ChannelRefresh scope)
 {
-    if (_channelsScheduled)
+    if (_pendingChannelRefresh != ChannelRefresh::None) {
+        if (scope == ChannelRefresh::Catalog)
+            _pendingChannelRefresh = scope;
         return;
-    _channelsScheduled = true;
+    }
+    _pendingChannelRefresh = scope;
     QTimer::singleShot(0, this, [this] {
-        _channelsScheduled = false;
-        refreshChannels();
+        const auto pending = std::exchange(_pendingChannelRefresh, ChannelRefresh::None);
+        if (pending == ChannelRefresh::Catalog || !_conversationSearch.isEmpty())
+            refreshChannels();
+        else if (_sharedConversations)
+            refreshMergedDirects();
+        else if (_visibleAccountIds.size() == 1)
+            _sidebar.reconcileDirectCategories(_visibleAccountIds.first(), _sidebarModel, _channel.data());
     });
 }
 
@@ -1691,6 +1721,18 @@ bool MobileController::bindVisibleAccount(const QString& id)
     return _account == owner;
 }
 
+void MobileController::refreshMergedDirects()
+{
+    bool alphabetical = false;
+    for (const auto& view : _manager.layout().views) {
+        if (view.id == _manager.activeViewId()) {
+            alphabetical = view.directMessagesSorting == QLatin1String("alpha");
+            break;
+        }
+    }
+    _sidebar.reconcileMerged(*_sharedConversations, _visibleAccountIds, alphabetical, _channel.data());
+}
+
 void MobileController::refreshChannels()
 {
     syncVisibleAccounts();
@@ -1747,14 +1789,7 @@ void MobileController::refreshChannels()
     if (_sharedConversations) {
         _sharedConversations->setData(SidebarItem::CategoryCollapsedRole,
             SidebarChannelSources::branchCollapsed(&_manager, *_sharedConversations));
-        bool alphabetical = false;
-        for (const auto& view : _manager.layout().views) {
-            if (view.id == _manager.activeViewId()) {
-                alphabetical = view.directMessagesSorting == QLatin1String("alpha");
-                break;
-            }
-        }
-        _sidebar.reconcileMerged(*_sharedConversations, _visibleAccountIds, alphabetical, _channel.data());
+        refreshMergedDirects();
     }
 
     // The shared directory projection admits old DM/GM matches beyond the
@@ -2558,6 +2593,19 @@ void MobileController::openConversation(const QString& id, const QString& rootId
         [this] { refreshTimelineContent(); ++_emojiRevision; emit emojisChanged(); });
     connect(channel, &BackendChannel::onPinnedPostsReceived, _channelContext,
         [this] { refreshTimelineContent(); });
+    if (!_rootId.isEmpty()) {
+        model.setThreadRootId(_rootId);
+        connect(&model, &MobileTimelineModel::visibleRootObserved, _channelContext,
+            [this, source](const QString& id) {
+                if (!_applicationActive || !canSend() || !source || activeTimeline().source() != source
+                    || id != _rootId)
+                    return;
+                const int row = source->indexOfPost(id);
+                const auto* post = row >= 0 ? source->postAt(row) : nullptr;
+                if (post && post->id == id)
+                    _account->conversations().observeThreadRoot(*_channel, *post);
+            });
+    }
     connect(&model, &MobileTimelineModel::visiblePostObserved, _channelContext,
         [this, source](const QString& postId, bool tail) {
             if (!_applicationActive || !canSend() || !source || activeTimeline().source() != source)
@@ -2595,7 +2643,10 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     connect(&conversations, &ConversationsManager::channelMutedChanged, _channelContext,
         [this, id](const QString& changed, bool) { if (changed == id) emit channelChanged(); });
     connect(&_account->following(), &FollowingModel::changed, _channelContext,
-        [this] { refreshUnreadEdge(); });
+        [this, id](const QString& changed) {
+            if (changed.isEmpty() || changed == id)
+                refreshUnreadEdge();
+        });
     refreshUnreadEdge();
     setStatus({});
     bindThreadFollow();

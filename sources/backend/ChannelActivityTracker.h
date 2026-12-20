@@ -15,7 +15,18 @@ namespace Mattermost {
 class ChannelActivityTracker
 {
 public:
+    using ReadRoots = QHash<QString, quint64>;
     struct Entry {
+        ReadRoots readRoots;
+        void pruneRoots()
+        {
+            for (auto it = readRoots.begin(); it != readRoots.end();) {
+                if (it.value() <= lastViewedAt)
+                    it = readRoots.erase(it);
+                else
+                    ++it;
+            }
+        }
         uint64_t lastViewedAt = 0;
         // Confirmed membership/acknowledgement cursor, never a locally
         // optimistic mark-as-viewed or a recent-channel preference.
@@ -54,6 +65,8 @@ public:
         bool tracked = false;
     };
 
+    bool recordReadRoot(const QString& channelId, const QString& id, quint64 createdAt);
+    ReadRoots readRoots(const QString& channelId) const;
     void clear();
     /** Keep the visible state until the first membership snapshot of a new session. */
     void beginMembershipEpoch();
@@ -79,7 +92,7 @@ public:
     void markUnread(const QString& channelId, uint64_t lastViewedAt,
                     uint64_t readMessageCount, uint64_t readRootMessageCount,
                     bool hasReadRootMessageCount, uint64_t mentionCount,
-                    uint64_t rootMentionCount, bool hasRootMentionCount);
+                    uint64_t rootMentionCount, bool hasRootMentionCount, bool checkpoint = false);
     void setRecencyTimes(const QString& channelId, uint64_t approximateViewAt,
                          uint64_t openTimeAt);
     void setOpenTime(const QString& channelId, uint64_t openTimeAt);

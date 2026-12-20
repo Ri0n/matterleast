@@ -141,6 +141,7 @@ private:
 	void refreshSidebarViews ();
     void applySidebarSearch();
 	void refreshChannelUnreadFilter ();
+    void applyChannelUnreadFilter(const QString& accountId, const QString& channelId);
 	void applySidebarTextFilter(SidebarTreeView* tree) const;
 	void openDirectMessageSearch ();
     void openMessageSearch();

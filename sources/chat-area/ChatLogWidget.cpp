@@ -240,9 +240,10 @@ void ChatLogWidget::configure(Account& account, ChatArea& chatAreaInstance)
         manualUnreadGate_.markUnread(
             postId, isPostLowerEdgeVisible(postId));
     });
-    connect(following_.data(),
-            &FollowingModel::changed, this,
-            &ChatLogWidget::refreshUnreadEdgeBadge);
+    connect(following_.data(), &FollowingModel::changed, this, [this](const QString& id) {
+        if (id.isEmpty() || (chatArea && chatArea->getChannel().id == id))
+            refreshUnreadEdgeBadge();
+    });
     refreshUnreadEdgeBadge();
 }
 
@@ -707,7 +708,7 @@ bool ChatLogWidget::event(QEvent* event)
     return PostListWidget::event(event);
 }
 
-uint64_t ChatLogWidget::unreadEdgeCount() const
+uint64_t ChatLogWidget::unreadEdgeCount(bool span) const
 {
     if (!following_ || !conversations_ || !chatArea || !postSource) {
         return 0;
@@ -718,9 +719,11 @@ uint64_t ChatLogWidget::unreadEdgeCount() const
             channelId, chatArea->isThread ? chatArea->root_id : QString());
     uint64_t count = chatArea->isThread
         ? (entry ? static_cast<uint64_t>(std::max(0, entry->unreadReplies)) : 0)
-        : conversations_->channelUnreadMessageCount(
+        : conversations_->channelUnreadSpan(
               chatArea->getChannel(), true);
 
+    if (!span && !chatArea->isThread)
+        return postSource->unreadCountAfter(count, observedReadPostId_, conversations_->readRoots(channelId));
     return postSource->unreadCountAfter(count, observedReadPostId_);
 }
 
@@ -745,7 +748,9 @@ int ChatLogWidget::firstUnreadEdgeIndex() const
             firstUnreadPostId = entry->firstUnreadPostId;
         }
     }
-    return postSource->firstUnreadIndex(unreadEdgeCount(), observedReadPostId_, firstUnreadPostId);
+    const auto roots = chatArea && !chatArea->isThread && conversations_
+        ? conversations_->readRoots(chatArea->getChannel().id) : QHash<QString, quint64>{};
+    return postSource->firstUnreadIndex(unreadEdgeCount(true), observedReadPostId_, firstUnreadPostId, roots);
 }
 
 bool ChatLogWidget::navigateToUnreadEdge()
@@ -958,13 +963,14 @@ void ChatLogWidget::captureUnreadEntryBoundary()
             || readThrough.isEmpty())) {
         readThrough = entry->readThroughPostId;
     }
-    const auto count = postSource->unreadCountAfter(unreadEdgeCount(), readThrough);
+    const auto count = postSource->unreadCountAfter(unreadEdgeCount(true), readThrough);
     if (!count) {
         unreadBoundaryEntryPending_ = false;
         return;
     }
     const int index = postSource->firstUnreadIndex(
-        count, readThrough, entry ? entry->firstUnreadPostId : QString());
+        count, readThrough, entry ? entry->firstUnreadPostId : QString(),
+        chatArea->isThread ? QHash<QString, quint64>{} : conversations_->readRoots(chatArea->getChannel().id));
     if (index < 0 || !postSource->isAuthoritativeRow(index))
         return;
     const auto postId = postSource->postIdAt(index);
@@ -1115,6 +1121,17 @@ void ChatLogWidget::updateReadCursorFromVisibility()
 
     if (!readPost || readIndex < 0) {
         return;
+    }
+
+    if (chatArea->isThread && conversations_ && !chatArea->root_id.isEmpty()) {
+        const auto& id = chatArea->root_id;
+        const int row = postSource->indexOfPost(id);
+        if (row >= 0 && postSource->isAuthoritativeRow(row)
+            && postSource->isPostPositionAuthoritative(id)
+            && itemVisibility(row).testFlag(ItemVisibility::Bottom)) {
+            if (const auto* root = postSource->postAt(row); root && root->id == id)
+                conversations_->observeThreadRoot(chatArea->getChannel(), *root);
+        }
     }
 
     // Mention receipts require evidence for each actual post, not merely

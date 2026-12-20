@@ -33,7 +33,7 @@ private:
                              bool unread = false, int destination = 0,
                              const QColor& iconColor = {}, bool selected = false,
                              bool muted = false, bool mentioned = false,
-                             const QColor& background = {})
+                             const QColor& background = {}, bool compact = true)
     {
         QStandardItemModel model;
         auto* item = new QStandardItem(QStringLiteral("conversation"));
@@ -59,7 +59,7 @@ private:
         QStyleOptionViewItem option;
         option.initFrom(&view);
         option.widget = &view;
-        option.rect = QRect(0, 0, 240, 32);
+        option.rect = QRect(0, 0, 240, compact ? 32 : 56);
         option.state = QStyle::State_Enabled;
         if (selected)
             option.state |= QStyle::State_Selected;
@@ -76,6 +76,7 @@ private:
         image.fill(background.isValid() ? background : QColor(Qt::transparent));
         QPainter painter(&image);
         ChannelItemDelegate delegate;
+        delegate.compact = compact;
         delegate.paint(&painter, option, model.index(0, 0));
         painter.end();
         return image;
@@ -588,15 +589,24 @@ private slots:
                  64);
     }
 
-    void rendersPresenceForDirectMessage()
+    void directAvatarIsRoundBeforePresenceArrives()
     {
-        const auto withPresence = renderItem(SidebarItem::Channel,
-                                             BackendChannel::directChannel,
-                                             QStringLiteral("online"));
-        const auto withoutPresence = renderItem(SidebarItem::Channel,
-                                                BackendChannel::directChannel,
-                                                QString());
-        QVERIFY(withPresence != withoutPresence);
+        for (bool compact : {true, false}) {
+            const auto render = [compact](const QString& status) {
+                return renderItem(SidebarItem::Channel, BackendChannel::directChannel, status,
+                                  false, 0, Qt::red, false, false, false, Qt::white, compact);
+            };
+            const auto pending = render({});
+            const auto online = render(QStringLiteral("online"));
+            const int extent = compact ? 24 : 36;
+            const int top = pending.rect().center().y() - extent / 2;
+            QCOMPARE(pending.pixelColor(9, top + 1), pending.pixelColor(6, top + 1));
+            QCOMPARE(pending.pixelColor(8 + extent / 2, top + extent / 2), QColor(Qt::red));
+            // The presence badge changes only the bottom right.
+            const QRect upper(8, top, extent, extent / 2);
+            QCOMPARE(pending.copy(upper), online.copy(upper));
+            QVERIFY(online != pending);
+        }
     }
 
     void rendersVirtualDestinationAsConversationRow()

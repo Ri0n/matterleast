@@ -36,6 +36,7 @@ void AccountTrayBadgeMonitor::watch(Account& account)
     };
     auto& following = account.following();
     connect(&following, &FollowingModel::changed, context, changed);
+    connect(&account.conversations(), &ConversationsManager::channelActivityChanged, context, changed);
     connect(&account.conversations(), &ConversationsManager::categoriesChanged,
             context, changed);
     connect(&owner, &Backend::onAllTeamChannelsPopulated, context, changed);
@@ -81,7 +82,8 @@ void AccountTrayBadgeMonitor::refresh(Account& account, Backend& owner)
     bool unreadChannel = false;
     if (count == 0) {
         auto& sidebar = account.conversations();
-        for (const auto* channel : owner.getStorage().channels) {
+        for (const auto& id : sidebar.unreadCandidates()) {
+            const auto* channel = owner.getStorage().getChannelById(id);
             if (!channel || channel->delete_at != 0) continue;
             const bool publicOrPrivate = channel->type == BackendChannel::publicChannel
                 || channel->type == BackendChannel::privateChannel;

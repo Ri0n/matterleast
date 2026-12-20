@@ -105,6 +105,9 @@ Plugin menu descriptors, invocation and activation are separated from the deskto
 4. Tests: real core authentication/network/cache/emoji metadata/attachments under QCoreApplication, fake platform adapters, plugin disabled/enabled integration and existing SDK package smoke at milestone (not every PR).
 
 ### A4 — sidebar model and actions (high-risk milestone)
+
+[Scoped read updates](android/a4-sidebar.md) reuse the shared activity roles for ordinary channel reads in Quick. Category ordering still belongs to ConversationsManager. Isolated scheduler and proxy checks passed. Full application CI and device checks of recent sorting and direct-list updates remain pending.
+
 1. Introduce a real hierarchical QAbstractItemModel (working name ConversationTreeModel) for current active view, with stable semantic account/team/category/channel identity and incremental row insert/move/remove/dataChanged. Reuse ConversationsManager, existing sorting policies, WorkspaceLayout and FollowingModel. Distinguish semantic identity from QModelIndex and presentation occurrences; do not conflate same IDs across accounts. No model reset/recreation for ordinary changes, no periodic rebuild.
 2. Preserve one-visible-account tree exactly; multiple visible accounts group team/category channels by account, merge DM/GM by existing sort policy, preserve preferences, category manual ordering, favorites, mute, unread, filters, team context, virtual destinations and DnD operations. Data roles include IDs, kind, display name, unread/attention counts, status, avatar/emoji reference, category flags and action availability; theme color/icon drawing stays outside.
 3. Move server/category/channel/search commands and validations out of item widgets. Desktop QTreeView and delegates consume common model; preserve expansion/selection, tooltips, hover, right/middle click, drag auto-scroll and no accidental open. Keep a temporary adapter only if bounded to a documented removal PR, not a second live tree.
@@ -162,6 +165,7 @@ The remaining implementation sequence and acceptance evidence are maintained in 
 ### B3 — virtualized timeline and basic messaging
 - Generic QuickLongList wraps the shared A6 engine; choose ListView-compatible or custom lightweight viewport only after prototype proves single geometry ownership, sparse history, variable delegate height, prepend/anchor/seek/tail behavior. Reuse model/source adapter; no Flickable+Repeater of all posts, no duplicate history or fetching from delegate construction. Delegate recycling safe by identity. Report true viewport visibility; hidden/suspended app never acknowledges incidental reads.
 - Text/markdown/links/mentions/emoji, reply/thread, editing/deletion, reactions, unread separator, outbox/delivery/retry, draft persistence, local/server history. Test scroll/read/seek semantics against desktop and shared fixture, including keyboard resizing and long messages. Optimize after profiling real device.
+- [Stationary read observation](android/b3-quick-long-list.md#stationary-read-observation) coalesces model updates without restarting the 120 ms timer. Quick smoke and timeline tests passed. Physical Android verification is pending.
 
 ### B4 — attachments, media and composer
 - Incoming media slice: shared Justified Layout (#475), mobile mixed image/video tiles, swipe gallery and Qt Multimedia transport adapted from AnyKeep. Video is downloaded to a private page-owned temporary file; progressive playback, other file actions, outgoing attachments and device validation remain pending.
@@ -449,6 +453,4 @@ Start with thread tab pinning and bare-URL punctuation regression fixes; these a
 
 - [B3 directional reflow](android/b3-quick-long-list.md) uses shared measurement anchors and bounds preview demand to the active viewport plus a directional lead during movement. Device validation pending.
 
-B3 read observation now coalesces stationary model updates in QuickLongList
-without restarting the timer. The isolated Qt Quick regression passed.
-See [B3](android/b3-quick-long-list.md) for scope and remaining verification.
+B3 thread reading uses independent lower-edge evidence for the root. The shared account tracker owns session-local parent count adjustments. See [read projections](read-tracking/projections-and-acknowledgement.md). Timeline tests passed in CI. Physical Android verification is pending.
