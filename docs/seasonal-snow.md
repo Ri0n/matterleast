@@ -37,11 +37,15 @@ and remains clickable. Its tooltip describes the next action. Outside the
 season or without an available profile, the hat is hidden.
 
 The decoration is a static, mask-shaped button painted by the plugin. On a
-48-pixel avatar it fits in a 48 × 23 logical-pixel rectangle, extending 8
-pixels above and 15 pixels onto the avatar. It does not resize the 68-pixel
-header or consume layout space. The sidebar's left margin is 6 pixels;
-clicks outside the hat's visible outline still reach the avatar and its
-presence badge. It has no animation timer, and is destroyed when its anchor
+48-pixel avatar it fits in a 70 × 29 logical-pixel rectangle, extending 10
+pixels above and 19 pixels onto the avatar. The white brim follows both
+sides of the circle, the red fabric ends behind the brim and the pom-pom
+hangs entirely to the right. The plugin requests up to 16 logical pixels
+of right overhang from the host so it does not obscure the profile text.
+The request is released on hide or unload. It does not resize the 68-pixel
+header or the avatar. The sidebar's left margin remains 6 pixels; clicks
+outside the hat's visible outline still reach the avatar and its presence
+badge. It has no animation timer, and is destroyed when its anchor
 or plugin is removed.
 
 ## Presentation

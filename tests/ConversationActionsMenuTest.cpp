@@ -33,6 +33,7 @@
 #include "backend/types/BackendChannel.h"
 #include "ui/ConversationActionsMenu.h"
 #include "navigation/AppNavigationService.h"
+#include "plugins/api/ProfileAvatarOverlayInterface.h"
 
 using namespace Mattermost;
 
@@ -660,6 +661,23 @@ private slots:
             QCOMPARE(header->minimumHeight(), 68);
             QCOMPARE(header->maximumHeight(), 68);
             QCOMPARE(avatar->minimumSize(), QSize(48, 48));
+            QCOMPARE(avatar->maximumSize(), QSize(48, 48));
+
+            // Only the host reserves the largest requested right overhang.
+            // Clearing a decoration's entry restores ordinary spacing.
+            auto* profileLayout = header->findChild<QLayout*>(QStringLiteral("verticalLayout"));
+            QVERIFY(profileLayout);
+            const auto originalMargins = profileLayout->contentsMargins();
+            constexpr auto overhangProperty = MatterLeast::PluginApi::ProfileAvatarRightOverhangProperty;
+            QVariantMap requests{{QStringLiteral("probe.A"), 16}, {QStringLiteral("probe.B"), 6}};
+            avatar->setProperty(overhangProperty, requests);
+            QCOMPARE(profileLayout->contentsMargins().left(), originalMargins.left() + 16);
+            requests.remove(QStringLiteral("probe.A"));
+            avatar->setProperty(overhangProperty, requests);
+            QCOMPARE(profileLayout->contentsMargins().left(), originalMargins.left() + 6);
+            avatar->setProperty(overhangProperty, QVariant());
+            QCOMPARE(profileLayout->contentsMargins(), originalMargins);
+            QCOMPARE(header->minimumHeight(), 68);
             QCOMPARE(avatar->maximumSize(), QSize(48, 48));
             auto* sidebar = window.findChild<QMenu*>(QStringLiteral("sidebarMainMenu"));
             QVERIFY(sidebar);

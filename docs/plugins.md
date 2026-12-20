@@ -77,7 +77,7 @@ Each capability has its own IID and version, for example:
 
 Do not mutate an incompatible published interface in place. Introduce a new IID/version and let the core support old and new versions in parallel while compatibility is required.
 
-The CMake package currently reports plugin API version `1.1.0`. This is deliberately not the same version namespace as the MatterLeast application release.
+The CMake package currently reports plugin API version `1.2.0`. This is deliberately not the same version namespace as the MatterLeast application release.
 
 The ABI guarantee is intentionally scoped to these interfaces and the compatible Qt/toolchain ABI used to build the plugin. It is not an ABI guarantee for MatterLeast internals.
 
@@ -210,6 +210,14 @@ avatar as a `QWidget*`, with the sidebar header as its parent. A plugin may
 create a sibling decoration within the header's existing bounds, but must
 not alter the avatar, its layout, or its profile/presence interactions.
 Interactive decorations must restrict hit testing to their visible shape.
+Since SDK 1.2, a decoration that extends to the right of the avatar can
+request space using the `ProfileAvatarRightOverhangProperty` dynamic
+property on the avatar. Its `QVariantMap` contains plugin IDs and requested
+right overhangs in logical pixels. The host adds the largest non-negative
+request (bounded by the avatar width) to the profile text layout's existing
+left margin. Each plugin updates or removes only its own entry when its
+decoration moves, hides or is destroyed. No permanent gap or direct plugin
+layout manipulation is needed; the existing interface IID is unchanged.
 The host disables the avatar when no profile is available and reattaches
 newly enabled plugins to the existing avatar. Plugins must clean up their
 own widgets and event filters before unload, including when the anchor is

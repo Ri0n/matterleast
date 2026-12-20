@@ -6,6 +6,12 @@ class QWidget;
 
 namespace MatterLeast::PluginApi {
 
+// Optional QWidget dynamic property (SDK 1.2). The avatar holds a
+// QVariantMap of plugin IDs to requested right overhang in logical pixels.
+// Only the host adjusts layout; each plugin removes its own entry whenever
+// its decoration is hidden or destroyed. The host uses the largest request.
+inline constexpr char ProfileAvatarRightOverhangProperty[] = "matterleastProfileAvatarRightOverhang";
+
 /**
  * Optional desktop extension for decorations of the user's own sidebar avatar.
  *
@@ -14,6 +20,8 @@ namespace MatterLeast::PluginApi {
  * The avatar is disabled when no profile is available. Do not change the
  * avatar, its layout or its ordinary profile/presence interaction. Keep any
  * interactive decoration within the header and handle input only on its shape.
+ * A decoration extending to the right may request space from the host via
+ * ProfileAvatarRightOverhangProperty; do not change the layout directly.
  *
  * Like MainWindowOverlayInterface, the plugin owns its decoration and must
  * remove event filters and destroy plugin widgets in disable(), before unload.

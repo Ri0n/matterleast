@@ -301,13 +301,30 @@ private slots:
         QCOMPARE(header.findChildren<QAbstractButton*>(QStringLiteral("seasonalSnowHat")).size(), 1);
         QCOMPARE(header.height(), 68);
         QCOMPARE(avatar.geometry(), QRect(6, 10, 48, 48));
-        QCOMPARE(hat->geometry(), QRect(6, 2, 48, 23));
+        QCOMPARE(hat->geometry(), QRect(0, 0, 70, 29));
+        const auto overhang = [&avatar] {
+            return avatar.property(MatterLeast::PluginApi::ProfileAvatarRightOverhangProperty)
+                .toMap().value(QStringLiteral("io.github.Ri0n.MatterLeast.SeasonalSnow")).toInt();
+        };
+        QCOMPARE(overhang(), 16);
         QVERIFY(header.rect().contains(hat->geometry()));
         QVERIFY(!hat->mask().isEmpty());
         QCOMPARE(header.childAt(avatar.geometry().center()), static_cast<QWidget*>(&avatar));
         QCOMPARE(header.childAt(avatar.geometry().bottomRight()), static_cast<QWidget*>(&avatar));
-        QCOMPARE(header.childAt(avatar.geometry().topRight() + QPoint(0, 2)), static_cast<QWidget*>(&avatar));
-        const auto hatHit = hat->geometry().topLeft() + QPoint(18, 5);
+        // The mask follows the full-width brim and the pom-pom outside
+        // the circle, with transparent corners and no fabric beneath it.
+        const auto hatHit = hat->geometry().topLeft() + QPoint(23, 7);
+        QCOMPARE(header.childAt(QPoint(9, 22)), static_cast<QWidget*>(hat));
+        QCOMPARE(header.childAt(QPoint(53, 24)), static_cast<QWidget*>(hat));
+        QCOMPARE(header.childAt(QPoint(63, 22)), static_cast<QWidget*>(hat));
+        QVERIFY(!hat->mask().contains(QPoint(28, 26)));
+        QVERIFY(!hat->mask().contains(QPoint(0, 0)));
+        const auto hatImage = hat->grab().toImage();
+        for (const auto& point : {QPoint(9, 22), QPoint(53, 24), QPoint(63, 22)}) {
+            const auto color = hatImage.pixelColor(qRound(point.x() * hatImage.devicePixelRatio()),
+                                                   qRound(point.y() * hatImage.devicePixelRatio()));
+            QVERIFY(color.red() > 180 && color.green() > 180 && color.blue() > 180);
+        }
         QCOMPARE(header.childAt(hatHit), static_cast<QWidget*>(hat));
         QSignalSpy profileClicks(&avatar, &QPushButton::clicked);
         QTest::mouseClick(&avatar, Qt::LeftButton, Qt::NoModifier, avatar.rect().center());
@@ -317,16 +334,21 @@ private slots:
         // The decoration follows changes to the anchor, not the profile text,
         // and disappears whenever there is no usable own avatar.
         avatar.move(12, 10);
-        QCOMPARE(hat->geometry(), QRect(12, 2, 48, 23));
+        QCOMPARE(hat->geometry(), QRect(6, 0, 70, 29));
+        QCOMPARE(overhang(), 16);
         avatar.move(6, 10);
         avatar.setEnabled(false);
         QVERIFY(!hat->isVisible());
+        QCOMPARE(overhang(), 0);
         avatar.setEnabled(true);
         QTRY_VERIFY(hat->isVisible());
+        QCOMPARE(overhang(), 16);
         avatar.hide();
         QVERIFY(!hat->isVisible());
+        QCOMPARE(overhang(), 0);
         avatar.show();
         QTRY_VERIFY(hat->isVisible());
+        QCOMPARE(overhang(), 16);
 
         QWidget secondWindow;
         secondWindow.resize(640, 480);
@@ -433,6 +455,7 @@ private slots:
         const auto pausedActions = menu->headerMenuActions(sidebar);
         QCOMPARE(pausedActions.size(), 1);
         QVERIFY(hat->isVisible());
+        QCOMPARE(overhang(), 16);
         QCOMPARE(hat->toolTip(), QStringLiteral("Turn on snow"));
         QCOMPARE(pausedActions.first().value(QStringLiteral("text")).toString(),
                  QStringLiteral("Turn on snow"));
@@ -450,7 +473,7 @@ private slots:
         QVERIFY(!frames->isActive());
         // Clicking the hat resumes exactly the effect controlled by the menu.
         QTRY_VERIFY(hat->isVisible());
-        QTest::mouseClick(hat, Qt::LeftButton, Qt::NoModifier, QPoint(18, 5));
+        QTest::mouseClick(hat, Qt::LeftButton, Qt::NoModifier, QPoint(63, 22));
         QTRY_VERIFY(frames->isActive() && secondFrames->isActive() && thirdFrames->isActive());
         QCOMPARE(hat->toolTip(), QStringLiteral("Turn off snow"));
         QCOMPARE(menu->headerMenuActions(sidebar).first().value(QStringLiteral("text")).toString(),
@@ -503,11 +526,13 @@ private slots:
             qunsetenv("MATTERLEAST_SNOW_PREVIEW");
             calendarTimer->start(1);
             QTRY_VERIFY(!hat->isVisible() && !frames->isActive());
+            QCOMPARE(overhang(), 0);
             QVERIFY(menu->headerMenuActions(sidebar).isEmpty());
             QVERIFY(!frames->isActive());
             qputenv("MATTERLEAST_SNOW_PREVIEW", "1");
             calendarTimer->start(1);
             QTRY_VERIFY(hat->isVisible() && frames->isActive());
+            QCOMPARE(overhang(), 16);
         }
 
         // The decoration is a sibling and must also disappear if its avatar
@@ -523,6 +548,7 @@ private slots:
         const QPointer<QAbstractButton> hatGuard(hat);
         QVERIFY(plugin->disable());
         QVERIFY(hatGuard.isNull());
+        QCOMPARE(overhang(), 0);
         QVERIFY(!calendarTimer->isActive());
         QVERIFY(menu->headerMenuActions(sidebar).isEmpty());
         QVERIFY(!snowSurface());

@@ -8,12 +8,16 @@
 #include <QPointer>
 #include <QRegion>
 #include <QTransform>
+#include <QVariant>
+
+#include "plugins/api/ProfileAvatarOverlayInterface.h"
 
 namespace MatterLeast::SeasonalSnow {
 
 // A static, clickable decoration, not part of the animated snow surface.
 // It is a sibling of the avatar so that the few pixels above the avatar
-// can be used without changing the header layout or clipping the cap.
+// and beside the avatar can be used without clipping the cap. The host
+// reserves just the visible right overhang next to the profile text.
 class SnowHat final : public QAbstractButton
 {
 public:
@@ -35,6 +39,7 @@ public:
             _avatar->removeEventFilter(this);
         if (parentWidget())
             parentWidget()->removeEventFilter(this);
+        requestRightOverhang(0);
     }
 
     void setSeasonState(bool available, bool running, const QString& actionText)
@@ -54,6 +59,7 @@ protected:
             switch (event->type()) {
             case QEvent::Hide:
                 hide();
+                requestRightOverhang(0);
                 break;
             case QEvent::Show:
             case QEvent::Move:
@@ -72,61 +78,64 @@ protected:
     {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        p.scale(width() / ArtworkWidth, height() / ArtworkHeight);
+        p.setWorldTransform(_artworkTransform);
 
-        QLinearGradient red(12, 1, 29, 17);
-        red.setColorAt(0, _running ? QColor(246, 67, 64) : QColor(184, 120, 122));
-        red.setColorAt(0.55, _running ? QColor(214, 32, 40) : QColor(152, 88, 95));
-        red.setColorAt(1, _running ? QColor(145, 14, 32) : QColor(98, 60, 70));
+        QLinearGradient red(20, 2, 29, 24);
+        red.setColorAt(0, _running ? QColor(242, 70, 73) : QColor(184, 120, 122));
+        red.setColorAt(1, _running ? QColor(184, 23, 44) : QColor(98, 60, 70));
         p.fillPath(cap(), red);
 
-        // A soft fold follows the bent tip toward the pom-pom.
-        QPainterPath fold;
-        fold.moveTo(26, 4);
-        fold.cubicTo(32, 4, 34, 10, 39, 13);
-        p.setPen(QPen(_running ? QColor(126, 10, 22, 100) : QColor(80, 45, 55, 85),
-                      1.1, Qt::SolidLine, Qt::RoundCap));
-        p.drawPath(fold);
+        QPainterPath highlight;
+        highlight.moveTo(33, 3.7);
+        highlight.cubicTo(41, 5, 47, 8, 52, 13);
+        p.setPen(QPen(_running ? QColor(255, 121, 117, 115) : QColor(214, 162, 163, 85),
+                      1.2, Qt::SolidLine, Qt::RoundCap));
+        p.drawPath(highlight);
 
-        QLinearGradient fur(12, 10, 12, 22);
-        fur.setColorAt(0, QColor(255, 255, 253));
-        fur.setColorAt(0.55, QColor(249, 249, 246));
-        fur.setColorAt(1, QColor(198, 204, 211));
+        QLinearGradient fur(0, 13, 0, 28);
+        fur.setColorAt(0, QColor(255, 255, 255));
+        fur.setColorAt(1, QColor(220, 225, 229));
         p.fillPath(brim(), fur);
 
-        QRadialGradient fluff(QPointF(42, 15), 7);
-        fluff.setColorAt(0, QColor(255, 255, 253));
-        fluff.setColorAt(0.65, QColor(245, 246, 242));
-        fluff.setColorAt(1, QColor(188, 197, 205));
+        QLinearGradient fluff(0, 16, 0, 28);
+        fluff.setColorAt(0, QColor(255, 255, 255));
+        fluff.setColorAt(1, QColor(220, 225, 229));
         p.fillPath(pom(), fluff);
     }
 
 private:
-    static constexpr qreal ArtworkWidth = 48.0;
-    static constexpr qreal ArtworkHeight = 23.0;
+    // Artwork coordinates are defined relative to a 48px circular avatar
+    // at (6, 10), with the pom-pom entirely to its right.
+    static constexpr qreal ArtworkWidth = 70.0;
+    static constexpr qreal ArtworkHeight = 29.0;
 
     static QPainterPath cap()
     {
         QPainterPath path;
-        path.moveTo(3.5, 15);
-        path.cubicTo(5.5, 6, 12, 1, 22, 1);
-        path.cubicTo(32, 0.5, 39, 5.5, 42.5, 13);
-        path.cubicTo(43.5, 15.5, 42.5, 16, 40, 17);
-        path.cubicTo(36, 13.5, 33, 9.5, 29.5, 9);
-        path.cubicTo(32.5, 12, 34, 15, 34, 19);
+        path.moveTo(8.9, 20.5);
+        path.cubicTo(10.5, 8.5, 17.8, 1.5, 28, 1.7);
+        path.cubicTo(37, 1.3, 44.8, 4.7, 52.1, 10.8);
+        path.cubicTo(56.3, 14.6, 58.4, 17.4, 62.8, 20.6);
+        path.lineTo(59.4, 23.3);
+        path.cubicTo(54.8, 20.8, 50.1, 15.3, 44.3, 12.4);
+        path.cubicTo(48.8, 16.2, 51.8, 18.7, 53.2, 23);
+        path.cubicTo(40.7, 19.1, 20.4, 14.5, 8.9, 20.5);
         path.closeSubpath();
         return path;
     }
 
     static QPainterPath brim()
     {
+        // Both ends wrap the circular avatar; the lower edge completely
+        // covers the bottom of the red fabric (except for the bent tip).
         QPainterPath path;
-        path.moveTo(2, 14.5);
-        path.cubicTo(5, 10, 13, 10, 21, 11.5);
-        path.cubicTo(28, 12, 34, 14.5, 35.8, 17);
-        path.cubicTo(37.2, 19, 35, 22, 32.5, 21.7);
-        path.cubicTo(23, 18, 13, 16.5, 5.2, 19.5);
-        path.cubicTo(2.6, 20.5, 0.7, 18, 2, 14.5);
+        path.moveTo(9.5, 16.8);
+        path.cubicTo(19, 12.8, 32, 13.1, 43, 16);
+        path.cubicTo(48, 17.5, 52.8, 19.4, 54.5, 21.2);
+        path.cubicTo(56.5, 23, 55, 27, 52.4, 26.7);
+        path.cubicTo(42, 22.7, 17, 18.2, 9.2, 25.2);
+        path.cubicTo(6.6, 26.4, 5.6, 23.3, 6.5, 20.8);
+        path.cubicTo(7, 18.7, 8.1, 17.4, 9.5, 16.8);
         path.closeSubpath();
         return path;
     }
@@ -134,15 +143,32 @@ private:
     static QPainterPath pom()
     {
         QPainterPath path;
-        path.moveTo(42, 12.2);
-        path.cubicTo(43.6, 11.5, 45, 12.6, 45.5, 13.5);
-        path.cubicTo(47.6, 14.5, 47.5, 16.6, 46.7, 17.6);
-        path.cubicTo(46.8, 19.4, 44.8, 21, 43, 20.4);
-        path.cubicTo(41.3, 21.2, 39.6, 19.7, 39.4, 18.4);
-        path.cubicTo(37.9, 17, 38.4, 15.2, 39.5, 14.1);
-        path.cubicTo(39.8, 12.7, 41, 12.4, 42, 12.2);
+        path.moveTo(62, 16.3);
+        path.cubicTo(64, 15.6, 66, 17, 66.8, 18.5);
+        path.cubicTo(69, 19.5, 69.2, 22, 68, 23.3);
+        path.cubicTo(68.2, 26, 65.7, 27.3, 63.9, 26.7);
+        path.cubicTo(62.4, 28.2, 59.5, 26.5, 59.2, 24.9);
+        path.cubicTo(57, 23.8, 56.8, 21.5, 58.4, 19.8);
+        path.cubicTo(58.8, 17.8, 60.5, 16.2, 62, 16.3);
         path.closeSubpath();
         return path;
+    }
+
+    void requestRightOverhang(int pixels)
+    {
+        if (!_avatar)
+            return;
+        constexpr auto property = PluginApi::ProfileAvatarRightOverhangProperty;
+        const auto key = QStringLiteral("io.github.Ri0n.MatterLeast.SeasonalSnow");
+        auto requests = _avatar->property(property).toMap();
+        if (pixels > 0) {
+            if (requests.value(key).toInt() == pixels)
+                return;
+            requests.insert(key, pixels);
+        } else if (!requests.remove(key)) {
+            return;
+        }
+        _avatar->setProperty(property, requests.isEmpty() ? QVariant() : QVariant(requests));
     }
 
     void refreshPlacement()
@@ -150,37 +176,41 @@ private:
         if (!_available || !_avatar || !_avatar->isVisible() || !_avatar->isEnabled()
             || _avatar->parentWidget() != parentWidget()) {
             hide();
+            requestRightOverhang(0);
             return;
         }
         const auto avatar = _avatar->geometry();
-        // At the normal 48x48 avatar in a 68px header, extend up by 8px
-        // (leaving 2px above the cap), and pull it down 15px onto the circle.
-        const int overhang = qMin(qRound(avatar.height() / 6.0),
-                                 qMax(0, avatar.top() - parentWidget()->rect().top()));
-        const int overlap = qRound(avatar.height() * 0.31);
-        const QRect bounds(avatar.left(), avatar.top() - overhang,
-                           avatar.width(), overhang + overlap);
+        const qreal sx = avatar.width() / 48.0;
+        const qreal sy = avatar.height() / 48.0;
+        const QRect bounds(avatar.left() - qRound(6 * sx), avatar.top() - qRound(10 * sy),
+                           qRound(ArtworkWidth * sx), qRound(ArtworkHeight * sy));
         const auto placement = bounds.intersected(parentWidget()->rect());
         if (placement.width() < 12 || placement.height() < 8) {
             hide();
+            requestRightOverhang(0);
             return;
         }
-        if (geometry() != placement || mask().isEmpty()) {
+
+        // Clip at the header boundary rather than squeeze the artwork:
+        // the brim must stay aligned with the avatar's circle.
+        QTransform transform;
+        transform.translate(bounds.left() - placement.left(), bounds.top() - placement.top());
+        transform.scale(bounds.width() / ArtworkWidth, bounds.height() / ArtworkHeight);
+        if (geometry() != placement || _artworkTransform != transform || mask().isEmpty()) {
+            _artworkTransform = transform;
             setGeometry(placement);
-            const auto scale = QTransform::fromScale(width() / ArtworkWidth,
-                                                      height() / ArtworkHeight);
-            const auto shape = scale.map(cap().united(brim()).united(pom()));
-            // Include the antialiased edges while leaving transparent corners
-            // click-through to the actual avatar or its parent.
+            const auto shape = transform.map(cap().united(brim()).united(pom()));
             QPainterPathStroker fringe;
             fringe.setWidth(2.0);
             const auto hit = shape.united(fringe.createStroke(shape));
             setMask(QRegion(hit.toFillPolygon().toPolygon()).intersected(QRegion(rect())));
         }
+        requestRightOverhang(qMax(0, placement.right() - avatar.right()));
         show();
         raise();
     }
 
+    QTransform _artworkTransform;
     QPointer<QWidget> _avatar;
     bool _available = false;
     bool _running = true;

@@ -4,6 +4,7 @@
 
 class QAction;
 class QMenu;
+class QLayout;
 class QWidget;
 
 namespace Mattermost {
@@ -15,7 +16,7 @@ namespace DesktopPlugins {
 // Window destruction disconnects the presentation from the runtime.
 void attachMainWindow(PluginManager& manager, QWidget& window);
 // Bind the stable own-profile avatar to enabled desktop decorations.
-void attachProfileAvatar(QWidget& avatar);
+void attachProfileAvatar(QWidget& avatar, QLayout& profileTextLayout);
 // Install desktop-only hosts before the runtime loads native plugins.
 void installWindowVisibilityHost(PluginManager& manager);
 // Rebuild just the plugin-owned actions before each popup. The menu owns all
