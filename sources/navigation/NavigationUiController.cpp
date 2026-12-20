@@ -2535,6 +2535,17 @@ void NavigationUiController::presentChannel(ChatArea* area)
     syncSplitterEdgeGutters();
 }
 
+ChatArea* NavigationUiController::visibleParentForDock(ChatArea* thread) const
+{
+    if (!thread || pendingHistoryThread || !threadStack || threadStack->isHidden()
+        || threadStack->currentWidget() != thread
+        || (navigationSurfaceStack && navigationSurfaceStack->currentWidget() != mainStack))
+        return nullptr;
+    auto* parent = currentChannelPage();
+    return parent && !parent->isThread && parent->account() == thread->account()
+            && &parent->getChannel() == &thread->getChannel() ? parent : nullptr;
+}
+
 void NavigationUiController::presentThread(ChatArea* area)
 {
     if (!area || !area->isThread) {

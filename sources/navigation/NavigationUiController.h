@@ -62,6 +62,7 @@ public:
     ChatArea* activateChannel(Account& account, BackendChannel& channel);
     void presentChannel(ChatArea* area);
     void presentThread(ChatArea* area);
+    ChatArea* visibleParentForDock(ChatArea* thread) const;
     void editScheduledPost(Account& account, const QJsonObject& post);
     /** Choose the parent channel tab for an ordinary contextual thread click. */
     void selectContextualThreadTab(Account& account, const QString& channelId,

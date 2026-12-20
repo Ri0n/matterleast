@@ -1910,6 +1910,23 @@ private slots:
             MLOptions::instance()->value<QByteArray>(sessionKey(serverBaseUrl(server)))).object();
         QCOMPARE(saved.value("tabs").toArray().at(0).toObject()
                      .value("anchor").toObject().value("post").toString(), targetId);
+
+        // Reuse the measured parent timeline. Both a normal dock opening and
+        // an explicit root jump must move the channel away from its live edge.
+        for (bool explicitRoot : {false, true}) {
+            log->scrollToEnd();
+            QTRY_VERIFY(log->isAtEnd());
+            window.beginSemanticNavigation();
+            window.openChannelPostForBackend(backend, QStringLiteral("channel"),
+                explicitRoot ? targetId : QString(), targetId, {}, false, true, !explicitRoot);
+            QTRY_VERIFY(ui.findThread(QStringLiteral("channel"), targetId));
+            QTRY_VERIFY(log->findPost(targetId)
+                && log->captureSemanticAnchorFraction(
+                    log->source()->indexOfPost(targetId),
+                    LongListWidget::SemanticAnchorPoint::ItemCenter, fraction)
+                && qAbs(fraction) < 0.07);
+            QVERIFY(!log->isAtEnd());
+        }
     }
 
     void sidebarSwitchAfterScrollingToNewestOverridesRestoredBookmark()

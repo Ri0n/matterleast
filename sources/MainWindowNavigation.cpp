@@ -9,6 +9,7 @@
 
 #include "backend/Backend.h"
 #include "backend/Account.h"
+#include "backend/PostRepository.h"
 #include "backend/types/BackendChannel.h"
 #include "channel-tree/ChannelTree.h"
 #include "chat-area/ChatArea.h"
@@ -93,6 +94,45 @@ void MainWindow::openChannelPost(const QString& channelId,
     if (!backendOrNull()) return;
     openChannelPostForBackend(backendInstance(), channelId, postId, rootId, contextPostIds,
                               reachedOldest, reachedNewest, preserveIfOpen);
+}
+
+void MainWindow::revealDockRoot(ChatArea* thread, quint64 navigationGeneration)
+{
+    auto* parent = NavigationUiController::instance(*this).visibleParentForDock(thread);
+    if (!parent) return;
+
+    const QString rootId = thread->root_id;
+    parent->preparePostNavigation();
+    const auto current = [window = QPointer<MainWindow>(this), navigationGeneration,
+                          dock = QPointer<ChatArea>(thread),
+                          page = QPointer<ChatArea>(parent)] {
+        return window && page && dock
+            && window->semanticNavigationGeneration == navigationGeneration
+            && NavigationUiController::instance(*window).visibleParentForDock(dock) == page;
+    };
+    // Let the splitter settle and the channel install its source first.
+    const auto reveal = [current, parent, rootId] {
+        if (!current()) return;
+        if (parent->lockNavigationToPost(rootId, 0)) {
+            parent->highlightPostWhenReady(rootId, {}, false);
+            return;
+        }
+        parent->account()->posts().loadChannelAround(parent->getChannel(), rootId,
+            [current, parent, rootId](const PostRepository::Context& context) {
+                if (current() && context.success
+                    && parent->ensurePinnedPostVisible(rootId, context.postIds,
+                                                       context.reachedOldest, context.reachedNewest)
+                    && parent->lockNavigationToPost(rootId, 0))
+                    parent->highlightPostWhenReady(rootId, {}, false);
+            }, true);
+    };
+    if (parent->getChannel().postIdToPost.contains(rootId)) {
+        QTimer::singleShot(0, parent, reveal);
+    } else {
+        parent->account()->posts().loadPost(rootId, [reveal](const PostRepository::PostResult& result) {
+            if (result.success) reveal();
+        });
+    }
 }
 
 void MainWindow::openChannelPostForBackend(Backend& source, const QString& channelId,
@@ -189,12 +229,17 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
             }
         }
 
-        if (postId.isEmpty()) {
+        // Only a dock beside its own channel can delegate the root jump.
+        // Explicit replies keep their thread-local position and highlight.
+        const bool rootTarget = postId == rootId && !independentThread
+            && centralArea && !centralArea->isThread && &centralArea->getChannel() == channel;
+        if (postId.isEmpty() || rootTarget) {
             navigationUi.presentThread(threadArea);
-            if (created || !preserveIfOpen) {
+            if (created || (!preserveIfOpen && !rootTarget)) {
                 threadArea->goToNewest();
             }
             threadArea->refreshReadState();
+            revealDockRoot(threadArea, navigationGeneration);
             return;
         }
 
