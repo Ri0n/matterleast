@@ -8,6 +8,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  packages: read
+concurrency:
+  group: windows-cross-poc-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   offline-build:
     runs-on: ubuntu-24.04
@@ -16,9 +20,17 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # Tested Qt 6.12.1 MinGW x64 SDK (ci-toolkit Windows cross-compilation).
-      - uses: Ri0n/ci-toolkit/actions/setup-windows-cross@7763a7be703df10b6012d475491114264ce893ce
+      - name: Authenticate to the SDK registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # Immutable Qt 6.12.1 MinGW x64 SDK, published by ci-toolkit run 50672457580.
+      - uses: Ri0n/ci-toolkit/actions/setup-windows-cross@16dc2a8d766359925f236fb5aa861ea06c33d59c
         id: sdk
+        with:
+          image-ref: ghcr.io/rion/ci-toolkit-windows-cross-qt6@sha256:64f6089f4c9d3dcc46c007e83d91333c0cabbcf27354a15f0bbb0a36b26d205d
       - name: Build derived dependency image
         env:
           BASE_IMAGE: ${{ steps.sdk.outputs.image }}
@@ -49,6 +61,15 @@ jobs:
               for name in matterleast MatterLeastLauncher MatterLeastUpdater; do
                 x86_64-w64-mingw32-objdump -f "/build/$name.exe" | grep -F "file format pei-x86-64"
               done
+              test ! -d /build/_deps/matterleast_qca-build
+              test ! -d /build/_deps/matterleast_qtkeychain-build
+              grep -Fq /opt/matterleast-sdk/qca/lib/libqca3-qt6.a /build/build.ninja
+              grep -Fq /opt/matterleast-sdk/qca/lib/qca3-qt6/crypto/libqca-wincrypto.a /build/build.ninja
+              grep -Fq /opt/matterleast-sdk/qtkeychain/lib/libqt6keychain.a /build/build.ninja
+              if x86_64-w64-mingw32-objdump -p /build/matterleast.exe | grep -Ei "DLL Name:.*(qca|keychain).*\\.dll"; then
+                echo "Expected statically linked QCA and QtKeychain" >&2
+                exit 1
+              fi
               plugin=$(find /build/plugins -maxdepth 1 -name "*matterleast-seasonal-snow.dll" -print -quit)
               test -n "$plugin"
               x86_64-w64-mingw32-objdump -f "$plugin" | grep -F "file format pei-x86-64"

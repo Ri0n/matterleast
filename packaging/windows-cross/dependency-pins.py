@@ -16,4 +16,9 @@ if not match:
 pins["qite"] = match.group(1)
 if any(not re.fullmatch(r"[0-9a-f]{40}", value) for value in pins.values()):
     sys.exit("All dependency revisions must be exact Git commits")
+for name in ("qca", "qtkeychain"):
+    version = lock[name]["tag"].removeprefix("v")
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        sys.exit(f"Invalid {name} release version")
+    pins[name + "_version"] = version
 print(json.dumps(pins, sort_keys=True))

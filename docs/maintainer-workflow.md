@@ -268,9 +268,11 @@ null-path failure without forcing another full native compilation.
 ### Offline Windows cross-compilation (experimental)
 
 The [PoC SDK](../packaging/windows-cross/README.md) extends the reviewed
-ci-toolkit Qt/MinGW image with source-pinned QCA, QtKeychain and Qite. Only
-image preparation uses network access; the application checkout, build output
-and signing inputs are external mounts. The CI proof runs with networking
+ci-toolkit Qt/MinGW image pinned by GHCR digest, with source-pinned static QCA
+and WinCrypto and QtKeychain installed as CMake SDKs, and Qite sources.
+Only image preparation uses network access; the application checkout, build
+output and signing inputs are external mounts. Explicit SDK selection checks
+Qt and dependencies.lock.json revisions and must not fall back to rebuilding. The CI proof runs with networking
 disabled and verifies the target PE files and a detached plugin signature.
 It is not a replacement for native Windows release packaging until the
 cross-deployment runtime closure, installer and update smoke are verified.

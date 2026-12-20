@@ -12,14 +12,15 @@ if [[ "$actual_pins" != "$(cat "$sdk/pins.json")" ]]; then
 fi
 mkdir -p "$build"
 export WINDOWS_SOURCE_DIR="$src" WINDOWS_BUILD_DIR="$build"
-# Use the already-supported bundled QCA/WinCrypto and QtKeychain paths. This
-# keeps their usual static linking and provider selection unchanged.
+# Consume the exact installed SDKs; never recompile their sources here.
+export WINDOWS_EXTRA_ROOTS="$sdk/qca;$sdk/qtkeychain${WINDOWS_EXTRA_ROOTS:+;$WINDOWS_EXTRA_ROOTS}"
 bash /opt/ci-toolkit/windows/configure.sh \
     -DQT_6=ON -DBUILD_TESTING=OFF -DBUILD_MULTIMEDIA=ON \
-    -DMATTERLEAST_BUNDLED_QCA=ON -DMATTERLEAST_USE_KEYCHAIN=ON \
     "$@" \
+    -DMATTERLEAST_BUNDLED_QCA=OFF -DMATTERLEAST_USE_KEYCHAIN=ON \
+    "-DMATTERLEAST_QCA_SDK_ROOT=$sdk/qca" \
+    "-DMATTERLEAST_QTKEYCHAIN_SDK_ROOT=$sdk/qtkeychain" \
+    -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON \
     -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
-    "-DFETCHCONTENT_SOURCE_DIR_MATTERLEAST_QCA=$sdk/sources/qca" \
-    "-DFETCHCONTENT_SOURCE_DIR_MATTERLEAST_QTKEYCHAIN=$sdk/sources/qtkeychain" \
     "-DFETCHCONTENT_SOURCE_DIR_MATTERLEAST_QITE=$sdk/sources/qite"
 cmake --build "$build" --parallel "${BUILD_JOBS:-4}"

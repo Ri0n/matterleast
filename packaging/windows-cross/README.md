@@ -1,20 +1,25 @@
 # Offline Windows cross-build PoC
 
 This experimental SDK extends the tested `ci-toolkit` Windows x64 Qt 6.12.1
-MinGW image; it adds the locked source revisions of QCA (the existing static
-WinCrypto provider), QtKeychain and Qite, and the host OpenSSL signing CLI.
+MinGW image; it **prebuilds and installs static QCA with WinCrypto and
+QtKeychain**, adds the pinned Qite sources, and supplies the host OpenSSL signing CLI.
+The application build links the installed CMake targets; it never compiles QCA
+or QtKeychain again. QCA 3.5.2's SDK-only install rule is extended to export
+the existing WinCrypto static target alongside the core.
 It does not import MSVC binaries. Only the image preparation needs Internet
 access. The final build uses a mounted MatterLeast checkout and an independent
 build directory. Rebuild the image if any of the dependency commits change;
 the entry point rejects mismatched pins before running CMake.
 
-Build the base using the `docker/windows` recipe of the reviewed `ci-toolkit`
-commit used by `windows-cross-poc.yml`, or load the identical base image from
-an internal registry. Then, from the MatterLeast checkout:
+Use the published immutable Linux/amd64 base in `windows-cross-poc.yml`
+(the CI action checks the digest's Qt/compiler configuration), or load the
+identical image from an internal registry. Authenticate on the host first if
+the package is private. Then, from the MatterLeast checkout:
 
 ```sh
-bash packaging/windows-cross/build-image.sh \
-  ci-toolkit-windows-cross-qt6:local matterleast-cross:poc
+base='ghcr.io/rion/ci-toolkit-windows-cross-qt6@sha256:64f6089f4c9d3dcc46c007e83d91333c0cabbcf27354a15f0bbb0a36b26d205d'
+docker pull --platform linux/amd64 "$base"
+bash packaging/windows-cross/build-image.sh "$base" matterleast-cross:poc
 mkdir -p build-windows
 # /path/to/keys holds PEM files provided by the organization; never bake
 # them or the application's source checkout into the container image.
@@ -48,7 +53,9 @@ will need configurable package URLs when cross-package deployment is added.
 
 The PoC's CI deliberately runs the app build with Docker `--network none` and
 read-only source/keys, builds the application, launcher, updater and snow plugin,
-checks PE x86-64 architecture, and verifies the plugin's detached signature
+checks PE x86-64 architecture, verifies the installed QCA/WinCrypto and
+QtKeychain static archives were linked without any bundled recompilation, and
+verifies the plugin's detached signature
 with a disposable RSA key. This first stage does not yet produce a redistributable
 Windows package: Qt's existing native deployment uses `windeployqt`, and the
 cross-built SDK must still prove a complete runtime DLL/plugin closure,

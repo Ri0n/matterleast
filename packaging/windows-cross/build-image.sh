@@ -7,5 +7,5 @@ source_dir=$(cd "$here/../.." && pwd)
 context=$(mktemp -d)
 trap 'rm -rf "$context"' EXIT
 python3 "$here/dependency-pins.py" "$source_dir" > "$context/pins.json"
-cp "$here"/{Dockerfile,prepare-dependencies.sh,build.sh,dependency-pins.py} "$context/"
+cp "$here"/{Dockerfile,prepare-dependencies.sh,build-dependencies.sh,build.sh,dependency-pins.py} "$context/"
 docker build --pull=false --build-arg "BASE_IMAGE=$1" -t "$2" "$context"
