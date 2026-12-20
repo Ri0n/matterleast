@@ -2845,10 +2845,25 @@ private slots:
                 button->setPalette(lavender);
             }
         }
+        auto* header = window.findChild<QWidget*>(QStringLiteral("lefttop_frame"));
+        QVERIFY(header);
+        auto* menu = header->findChild<QToolButton*>(QStringLiteral("toolButton"));
+        auto* search = header->findChild<QToolButton*>(QStringLiteral("searchButton"));
+        QVERIFY(menu && search);
+        // Simulate a menu-indicator stylesheet retaining the previous palette.
+        menu->setPalette(lavender);
         for (const auto& scheme : {QStringLiteral("forest"), QStringLiteral("twilight"),
                                    QStringLiteral("lavender")}) {
             const auto expected = AppearancePalette::forScheme(scheme).widgetPalette();
             QApplication::setPalette(expected);
+            const auto checkHeaderIcon = [&](QToolButton* button, const QString& path) {
+                const auto icon = IconUtils::tintedSymbolicIcon(path, expected.color(QPalette::ButtonText));
+                const auto size = button->iconSize();
+                QVERIFY(!icon.isNull());
+                QTRY_COMPARE(button->icon().pixmap(size).toImage(), icon.pixmap(size).toImage());
+            };
+            checkHeaderIcon(menu, QStringLiteral(":/icons/burger"));
+            checkHeaderIcon(search, QStringLiteral(":/icons/search"));
             for (auto* area : {tabbed, docked}) {
                 auto* divider = area->findChild<QWidget*>(QStringLiteral("chatHeaderDivider"));
                 QVERIFY(divider);

@@ -106,11 +106,9 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
 	LOG_DEBUG("MainWindow create start");
 
 	ui->setupUi(this);
-	ui->toolButton->installEventFilter(this);
-    ui->searchButton->installEventFilter(this);
 	setupChannelTabs();
-	refreshMenuButtonIcon();
-    refreshSearchButtonIcon();
+    ui->lefttop_frame->installEventFilter(this);
+    refreshSidebarHeaderIcons();
     connect(ui->searchButton, &QToolButton::clicked,
             this, &MainWindow::openMessageSearch);
     connect(ui->channelList, &ChannelTree::virtualDestinationRequestedForAccount,
@@ -1513,10 +1511,8 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
     if (event && (event->type() == QEvent::PaletteChange
                   || event->type() == QEvent::ApplicationPaletteChange
                   || event->type() == QEvent::StyleChange)) {
-		if (watched == ui->toolButton) {
-			refreshMenuButtonIcon();
-        } else if (watched == ui->searchButton) {
-            refreshSearchButtonIcon();
+        if (watched == ui->lefttop_frame) {
+            refreshSidebarHeaderIcons();
         } else if (unreadFilterButton
                    && (watched == unreadFilterButton
                        || watched == unreadFilterButton->parentWidget())) {
@@ -1528,27 +1524,16 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 	return QMainWindow::eventFilter(watched, event);
 }
 
-void MainWindow::refreshMenuButtonIcon()
+void MainWindow::refreshSidebarHeaderIcons()
 {
-	if (!ui || !ui->toolButton) {
-		return;
-	}
-	ui->toolButton->setIcon(IconUtils::tintedSymbolicIcon(
-		QStringLiteral(":/icons/burger"),
-		ui->toolButton->palette().color(QPalette::ButtonText)));
+    // The menu-indicator stylesheet can leave the menu button on the old
+    // palette. Both glyphs belong to the same unstyled header.
+    const QColor tint = ui->lefttop_frame->palette().color(QPalette::ButtonText);
+    ui->toolButton->setIcon(IconUtils::tintedSymbolicIcon(QStringLiteral(":/icons/burger"), tint));
+    ui->searchButton->setIcon(IconUtils::tintedSymbolicIcon(QStringLiteral(":/icons/search"), tint));
     if (QMenu* menu = ui->toolButton->menu()) {
         IconUtils::refreshMenuActionIcons(*menu);
     }
-}
-
-void MainWindow::refreshSearchButtonIcon()
-{
-    if (!ui || !ui->searchButton) {
-        return;
-    }
-    ui->searchButton->setIcon(IconUtils::tintedSymbolicIcon(
-        QStringLiteral(":/icons/search"),
-        ui->searchButton->palette().color(QPalette::ButtonText)));
 }
 
 void MainWindow::refreshUnreadFilterIcon()
@@ -1600,8 +1585,7 @@ void MainWindow::changeEvent(QEvent* event)
         // Refresh after Qt finishes propagating the new palette to child
         // buttons. IconUtils produces tinted QPixmaps, not live SVG icons.
         QTimer::singleShot(0, this, [this] {
-            refreshMenuButtonIcon();
-            refreshSearchButtonIcon();
+            refreshSidebarHeaderIcons();
             refreshUnreadFilterIcon();
             // The mute glyph is supplied by the current Qt style, just like
             // the sidebar row indicator. Re-resolve it on style changes.

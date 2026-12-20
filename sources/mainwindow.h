@@ -151,8 +151,7 @@ private:
     void showCollectionPage(PostCollectionView* page);
     void openDraftForBackend(Backend& source, const QString& channelId,
                              const QString& rootId, const QString& draftKey);
-	void refreshMenuButtonIcon ();
-    void refreshSearchButtonIcon();
+    void refreshSidebarHeaderIcons();
 	void refreshUnreadFilterIcon ();
     void restoreSidebarState();
 private:
