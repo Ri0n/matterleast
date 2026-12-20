@@ -185,7 +185,7 @@ public:
     Q_INVOKABLE QVariantList pickerAccounts() const;
     Q_INVOKABLE void openConversationPicker(const QString& account);
     Q_INVOKABLE void openInvitePicker();
-    QAbstractItemModel* queue() { return &_queueModel; }
+    QAbstractItemModel* queue() { return &_queueProxy; }
     int queueMode() const { return _queueMode; }
     QVariantMap pendingQueueEntry() const;
     uint unreadQueueCount() const { return _unreadQueueCount; }
@@ -549,6 +549,7 @@ private:
     MobileUserPicker _userPicker;
     UserGroupsModel _userGroups;
     SidebarTreeModel _queueModel;
+    QSortFilterProxyModel _queueProxy;
     SidebarQueueSources _queueSources;
     UnreadViewFilters _unreadFilters;
     int _queueMode = 0;

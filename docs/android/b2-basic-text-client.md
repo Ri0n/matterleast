@@ -16,6 +16,25 @@ Status: initial Android text client accepted and merged in #473; B2/B3 parity wo
 
 - Iteration: 640×640 periodic scatter (irregular placement and scales, wrapped edge motifs), avatar outer margin/gap 3 dp. Sidebar search delegates to the shared ConversationsManager and filters the shared search-excluded role without changing server order. Category collapse uses the same shared backend operation on mobile and desktop, with failure rollback. Added visible DM/personal avatars and presence, favorite marker and mention dot. Still missing merged multi-account navigation, queue pages and full interaction parity.
 
+## Sidebar header
+
+The original Channels-only visibility check hid both actions on Activity.
+Both tabs now share the sidebar menu and the search field. Back clears
+search before navigating, and switching tabs clears the departing filter.
+The team title and team gestures stay on Channels. When creating a channel
+from Activity, the user chooses the team if several are available.
+
+Channels keeps directory search and temporary branch expansion. On Activity,
+MobileController uses a case-insensitive literal filter over the existing
+queue labels, including thread snippets. Only matching rows can be opened.
+Typing leaves the hidden tree, the unread count and the scope of Mark all
+as read unchanged. The menu's Search messages action still opens the
+separate message search page.
+
+Isolated Qt 6.8.2 checks passed for the header controls and live label
+filtering. Quick smoke covers the menu, search scope, Back and tab changes.
+Full integration and Android keyboard behavior still need verification.
+
 ## Android dependencies in Qt Creator
 
 Configure the Android kit with its Qt installation, SDK and NDK. Android CMake builds enable saved sessions by default and fetch the locked QtKeychain source when an Android system package is unavailable. Desktop package builds still require system QtKeychain by default. `MATTERLEAST_USE_KEYCHAIN=OFF` explicitly disables saved sessions, and `MATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON` requires the matching system package.
@@ -111,8 +130,6 @@ All four workflows passed at 2ed4136; maintainer verified real-device sign-in, c
 - Composer can insert an already imported image at the selected UTF-16 range using the shared LocalAttachmentMarkdown marker. The current draft path/ordinal and message are revalidated, and no local filesystem path enters the Markdown. Existing outbox resolution and removal/reindexing are reused; preview still uses a safe alt label for local draft images. The Quick smoke inserts and removes an inline attachment in the real offline editor, rejects stale text/path, and verifies received inline media does not duplicate in the gallery. Strip image objects even before rich fragment serialization (including complex table selection).
 
 - Draft preview uses the same parsed rich-text/image projection with the shared local marker grammar and a separate ordinal allowlist. The controller resolves only the current draft's exact path/index/context; stale paths and arbitrary URLs fail. MobileAttachmentImage reuses its bounded raster decoder on an asynchronous local QFile stream, rejects SVG by actual format, and generation-fences result delivery. The preview invalidates when attachment order/context changes. Local preview and remote images share the decoder without exposing filesystem paths in wire Markdown. Device rendering and memory acceptance pending.
-
-- Device UI feedback: move Search messages, New conversation and Browse public channels from three full-width rows into the existing header hamburger button, with a dedicated Channels menu using the chat menu's geometry and styling. Keep the channel-name filter and Channels/Unread/Attention controls unchanged; preserve the existing Channels-only action scope and shared controller callbacks. Quick smoke checks menu count, channel filter, search routing and Back. CI/device visual verification pending.
 
 - Composer visual feedback: reuse the desktop's paperclip, emoji, microphone, link and list SVGs plus the existing eye glyph directly from `img/`. Main composer actions and formatting toolbar share a flat QML action style: no persistent button backgrounds, transient rounded press feedback, accent for checked formatting/preview and disabled icon tint. Maintain touch targets (44–48 dp main row) and keep the previously accepted send arrow; no new SVG or platform emoji microphone. Preserve all callbacks and desktop behavior. Smoke checks shared resource paths and flat idle backgrounds; CI/device verification pending.
 

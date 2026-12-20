@@ -96,8 +96,11 @@ ApplicationWindow {
     onCollectionVisibleChanged: if (!collectionVisible && controller)
         controller.collection.cancelDraftRemovals()
     readonly property bool channelActionsVisible: catalogReady && !loginVisible && !chatVisible
-        && !collectionVisible && controller.accountId.length > 0 && controller.queueMode === 0
-    readonly property bool teamTitleVisible: channelActionsVisible && controller.sidebarTeamTitle.length > 0
+        && !collectionVisible && controller.accountId.length > 0
+    readonly property bool activityTab: controller.queueMode === 1
+    readonly property bool teamTitleVisible: channelActionsVisible && !activityTab
+        && controller.sidebarTeamTitle.length > 0
+    onActivityTabChanged: closeChannelSearch()
     property bool channelSearchActive: false
     function openChannelSearch() {
         if (!channelActionsVisible || channelSearchActive)
@@ -1344,6 +1347,7 @@ ApplicationWindow {
                     TextField {
                         id: channelSearchField
                         objectName: "conversationSearch"
+                        readonly property string treeFilter: window.activityTab ? "" : text.trim()
                         anchors.left: backButton.right
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
@@ -2262,14 +2266,14 @@ ApplicationWindow {
             Label {
                 Layout.fillWidth: true
                 Layout.margins: 12
-                visible: window.controller.queueMode === 0 && window.controller.sidebarEmpty
+                visible: !window.activityTab && window.controller.sidebarEmpty
                 text: qsTr("Waiting for conversations. If needed, sign in again.")
                 wrapMode: Text.WordWrap
             }
             Button {
                 Layout.alignment: Qt.AlignHCenter
                 text: qsTr("Sign in again")
-                visible: window.controller.queueMode === 0 && window.controller.sidebarEmpty
+                visible: !window.activityTab && window.controller.sidebarEmpty
                 onClicked: window.showLogin = true
             }
             Label {
@@ -2288,7 +2292,7 @@ ApplicationWindow {
                 flickDeceleration: MobileTheme.flickDeceleration
                 flickableDirection: Flickable.VerticalFlick
                 synchronousDrag: true
-                visible: window.controller.queueMode === 0
+                visible: !window.activityTab
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
@@ -2655,9 +2659,9 @@ ApplicationWindow {
                             return
                         if (section) {
                             const partial = kind === 2 && MobileAppearance.showUnreadInCollapsed
-                                && !channelSearchField.text.trim().length
+                                && !channelSearchField.treeFilter.length
                             const next = partial ? !!categoryCollapsed : !expanded
-                            if (!channelSearchField.text.trim().length)
+                            if (!channelSearchField.treeFilter.length)
                                 window.controller.setCategoryCollapsed(tree.index(row, 0), !next)
                             if (next || partial)
                                 tree.expand(row)
@@ -2897,7 +2901,7 @@ ApplicationWindow {
                         if (!tree || !channelSearchField || !section || !hasChildren
                                 || pooled || row < 0 || row >= tree.rows)
                             return
-                        const shouldExpand = channelSearchField.text.trim().length > 0
+                        const shouldExpand = channelSearchField.treeFilter.length > 0
                                              || !categoryCollapsed
                                              || (kind === 2 && MobileAppearance.showUnreadInCollapsed)
                         if (shouldExpand !== expanded) {
@@ -2938,7 +2942,7 @@ ApplicationWindow {
                     Connections {
                         target: channelSearchField
                         enabled: entry.section && entry.hasChildren
-                        function onTextChanged() { entry.scheduleBranchSynchronization() }
+                        function onTreeFilterChanged() { entry.scheduleBranchSynchronization() }
                     }
                 }
                 ScrollBar.vertical: ScrollBar {}
@@ -2962,7 +2966,7 @@ ApplicationWindow {
                 objectName: "mobileQueuePage"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                visible: window.controller.queueMode !== 0
+                visible: window.activityTab
                 controller: window.controller
             }
         }

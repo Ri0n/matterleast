@@ -2564,7 +2564,43 @@ ListModel {
                 app.exit(1);
                 return;
             }
+            auto* headerActions = window->findChild<QQuickItem*>(QStringLiteral("headerActionsButton"));
+            auto* channelMenu = window->findChild<QObject*>(QStringLiteral("channelActionsMenu"));
+            auto* filter = window->findChild<QQuickItem*>(QStringLiteral("conversationSearch"));
+            auto* filterButton = window->findChild<QQuickItem*>(QStringLiteral("channelSearchButton"));
+            if (!headerActions || !headerActions->isVisible() || !channelMenu
+                || !QMetaObject::invokeMethod(headerActions, "clicked")
+                || !waitFor([&] { return topBackLayer() == channelMenu; })
+                || !pressBack() || !waitFor([&] { return topBackLayer() == nullptr; })) {
+                qWarning("Activity header smoke: cannot open and dismiss the sidebar menu");
+                app.exit(1);
+                return;
+            }
+            const auto activityUnread = controller.unreadQueueCount();
+            const int activityRows = controller.queue()->rowCount();
+            if (!filter || !filterButton || !filterButton->isVisible()
+                || !QMetaObject::invokeMethod(filterButton, "clicked")
+                || !waitFor([&] { return filter->hasActiveFocus(); })
+                || headerActions->isVisible() || filterButton->isVisible()
+                || !filter->setProperty("text", QStringLiteral("  MISSING-ACTIVITY  "))
+                || controller.queue()->rowCount() != 1
+                || controller.queue()->index(0, 0).data(Mattermost::SidebarItem::ThreadIdRole).toString() != missingThread
+                || !filter->setProperty("text", QStringLiteral("no-match-in-activity"))
+                || controller.queue()->rowCount() != 0
+                || controller.unreadQueueCount() != activityUnread || account->conversations().conversationSearchActive()) {
+                qWarning("Activity header smoke: search must filter only the displayed queue");
+                app.exit(1);
+                return;
+            }
             QSignalSpy failedQueueEntry(&controller, &Mattermost::MobileController::pendingQueueEntryChanged);
+            controller.activateQueueEntry(QStringLiteral("b"), missingChannel, missingThread);
+            if (!failedQueueEntry.isEmpty() || !pressBack() || filter->isVisible()
+                || !headerActions->isVisible() || !filterButton->isVisible()
+                || controller.queueMode() != 1 || controller.queue()->rowCount() != activityRows) {
+                qWarning("Activity header smoke: hidden entry activated or Back failed to restore the list");
+                app.exit(1);
+                return;
+            }
             controller.activateQueueEntry(QStringLiteral("b"), missingChannel, missingThread);
             if (failedQueueEntry.size() != 2 || !controller.pendingQueueEntry().isEmpty()
                 || !controller.channelId().isEmpty() || controller.status().isEmpty()) {
@@ -2574,12 +2610,8 @@ ListModel {
             }
             controller.setQueueMode(0);
             // Channel actions and the on-demand filter share the header.
-            auto* headerActions = window->findChild<QQuickItem*>(QStringLiteral("headerActionsButton"));
-            auto* channelMenu = window->findChild<QObject*>(QStringLiteral("channelActionsMenu"));
             auto* searchAction = window->findChild<QObject*>(QStringLiteral("searchMessagesAction"));
             auto* channelPage = loader->property("item").value<QObject*>();
-            auto* filter = window->findChild<QQuickItem*>(QStringLiteral("conversationSearch"));
-            auto* filterButton = window->findChild<QQuickItem*>(QStringLiteral("channelSearchButton"));
             auto* backButton = window->findChild<QQuickItem*>(QStringLiteral("headerBackButton"));
             auto* navigationTitle = window->findChild<QQuickItem*>(QStringLiteral("mobileNavigationTitle"));
             auto* channelTree = channelPage ? channelPage->findChild<QQuickItem*>(QStringLiteral("mobileChannelTree")) : nullptr;
@@ -2812,13 +2844,18 @@ ListModel {
             }
             controller.setQueueMode(1);
             if (filter->isVisible() || !filter->property("text").toString().isEmpty()
-                || filterButton->isVisible()) {
-                qWarning("Channel filter smoke: leaving Channels must reset search");
+                || !filterButton->isVisible() || !headerActions->isVisible()
+                || account->conversations().conversationSearchActive()
+                || window->property("teamTitleVisible").toBool()
+                || !QMetaObject::invokeMethod(filterButton, "clicked")
+                || !filter->setProperty("text", QStringLiteral("no-match-in-activity"))) {
+                qWarning("Sidebar filter smoke: switching to Activity must reset search and keep both actions");
                 app.exit(1);
                 return;
             }
             controller.setQueueMode(0);
-            if (!headerActions->isVisible() || !filterButton->isVisible()
+            if (filter->isVisible() || !filter->property("text").toString().isEmpty()
+                || !headerActions->isVisible() || !filterButton->isVisible()
                 || !QMetaObject::invokeMethod(searchAction, "triggered")
                 || controller.collection()->property("mode").toInt() != 4
                 || headerActions->isVisible()) {

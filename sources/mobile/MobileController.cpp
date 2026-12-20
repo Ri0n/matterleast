@@ -197,6 +197,8 @@ MobileController::MobileController(AccountManager& manager)
         });
     _sidebarProxy.setSourceModel(&_sidebarModel);
     _sidebarProxy.setFilterRole(SidebarItem::ConversationSearchExcludedRole);
+    _queueProxy.setSourceModel(&_queueModel);
+    _queueProxy.setFilterCaseSensitivity(Qt::CaseInsensitive);
     // A saved login can retry indefinitely offline. Bound the wait for a
     // preferred team without delaying a successful response or a login error.
     _initialTeamWait.setSingleShot(true);
@@ -1688,6 +1690,8 @@ bool MobileController::selectSidebarTeam(const QString& account, const QString& 
 
 QVariantMap MobileController::sidebarTeamTarget() const
 {
+    if (_queueMode != 0)
+        return {};
     const auto* row = _sidebarModel.teamRows().value(_sidebarProxy.selectedTeam());
     return row ? sidebarCategoryTarget(_sidebarProxy.mapFromSource(_sidebarModel.indexForNode(row)))
         : QVariantMap{};
@@ -1877,6 +1881,11 @@ void MobileController::refreshChannels()
 void MobileController::setConversationSearch(const QString& term)
 {
     const auto normalized = term.trimmed();
+    // Activity only filters existing labels. Keep directory search and unread counts independent.
+    if (_queueMode == 1) {
+        _queueProxy.setFilterFixedString(normalized);
+        return;
+    }
     if (_conversationSearch == normalized)
         return;
     _conversationSearch = normalized;
@@ -2423,7 +2432,7 @@ void MobileController::openUserGroups(const QString& account)
 {
     auto* owner = _visibleAccountIds.contains(account) ? _manager.account(account) : nullptr;
     if (owner && owner->backend() && owner->state() == AccountConnectionState::Connected
-        && !_manager.isRetiring(owner->backend()) && !_channel && _queueMode == 0
+        && !_manager.isRetiring(owner->backend()) && !_channel
         && _collection.mode() == MobileCollectionModel::None)
         _userGroups.open(*owner);
     else
@@ -3090,6 +3099,7 @@ void MobileController::setQueueMode(int mode)
     if (_pendingNavigation.kind == NavigationTarget::Queue
         || (_pendingNavigation.kind == NavigationTarget::Link && !_pendingNavigation.id.isEmpty()))
         cancelPendingNavigation();
+    setConversationSearch({});
     _queueMode = mode;
     if (!_replayingHistory && !_channel && _collection.mode() == MobileCollectionModel::None)
         recordHistoryLocation();
@@ -3185,8 +3195,8 @@ void MobileController::activateQueueEntry(const QString& account, const QString&
         return;
     bool present = false;
     bool unread = false;
-    for (int i = 0; i < _queueModel.rowCount(); ++i) {
-        const auto index = _queueModel.index(i, 0);
+    for (int i = 0; i < _queueProxy.rowCount(); ++i) {
+        const auto index = _queueProxy.index(i, 0);
         if (index.data(SidebarItem::AccountIdRole).toString() == account
             && index.data(SidebarItem::ChannelIdRole).toString() == channel
             && index.data(SidebarItem::ThreadIdRole).toString() == thread) {
