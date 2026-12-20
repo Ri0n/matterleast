@@ -256,6 +256,13 @@ ChannelTree::ChannelTree (QWidget* parent)
         return sidebarConversationPreview(accountForId(index.data(ItemAccountIdRole).toString()),
                                     index.data(ItemIdRole).toString());
     };
+    _channelDelegate->previewEmojiRegistry = [this](const QModelIndex& index) -> EmojiRegistry* {
+        auto* account = accountForId(index.data(ItemAccountIdRole).toString());
+        return account ? &account->emojiRegistry() : nullptr;
+    };
+    connect(&_sources, &SidebarChannelSources::customEmojiAdded, this, [this] {
+        if (!_channelDelegate->compact) viewport()->update();
+    });
     _channelDelegate->branchOpen = [this](const QModelIndex& index) {
         return isExpanded(index) && !categoryIsCollapsed(itemFromIndex(index));
     };

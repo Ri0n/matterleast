@@ -50,7 +50,8 @@ constexpr int FollowingKeyRole = SidebarQueueRows::KeyRole;
 ChannelQuickList::ChannelQuickList(QWidget* parent)
     : SidebarTreeView(parent)
     , sources_(this, *sidebarModel(), [this] { refresh(); },
-               [this](const QString& id, const BackendUser& user) { updateDirectUser(id, user); })
+               [this](const QString& id, const BackendUser& user) { updateDirectUser(id, user); },
+               [this] { viewport()->update(); })
 {
     setHeaderHidden(true);
     setRootIsDecorated(false);
@@ -64,6 +65,10 @@ ChannelQuickList::ChannelQuickList(QWidget* parent)
         return sidebarConversationPreview(sources_.account(index.data(SidebarItem::AccountIdRole).toString()),
                                     index.data(SidebarItem::ChannelIdRole).toString(),
                                     index.data(SidebarItem::ThreadIdRole).toString());
+    };
+    delegate->previewEmojiRegistry = [this](const QModelIndex& index) -> EmojiRegistry* {
+        auto* account = sources_.account(index.data(SidebarItem::AccountIdRole).toString());
+        return account ? &account->emojiRegistry() : nullptr;
     };
     setItemDelegate(delegate);
     header()->setSectionResizeMode(0, QHeaderView::Stretch);

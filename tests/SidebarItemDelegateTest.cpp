@@ -10,6 +10,7 @@
 #include "AnimatedEmojiFixture.h"
 
 #include "backend/types/BackendChannel.h"
+#include "backend/emoji/EmojiRegistry.h"
 #include "channel-tree/ChannelItemDelegate.h"
 #include "channel-tree/SidebarItem.h"
 #include "channel-tree/ChannelIcons.h"
@@ -83,6 +84,93 @@ private:
     }
 
 private slots:
+    void expandedPreviewResolvesAccountScopedEmoji()
+    {
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        QImage red(16, 16, QImage::Format_RGB32);
+        QImage green(16, 16, QImage::Format_RGB32);
+        red.fill(Qt::red);
+        green.fill(Qt::green);
+        const auto redPath = cache.filePath(QStringLiteral("a.png"));
+        const auto greenPath = cache.filePath(QStringLiteral("b.png"));
+        QVERIFY(red.save(redPath));
+        QVERIFY(green.save(greenPath));
+        EmojiRegistry first, second;
+        QSignalSpy requestedFirst(&first, &EmojiRegistry::customEmojiRequested);
+        QSignalSpy requestedSecond(&second, &EmojiRegistry::customEmojiRequested);
+        const auto name = QStringLiteral("preview_fixture");
+        const auto shortcode = QStringLiteral(":preview_fixture:");
+        QStandardItemModel model;
+        for (const auto& id : {QStringLiteral("A"), QStringLiteral("B")}) {
+            auto* item = new QStandardItem(QStringLiteral("User"));
+            item->setData(SidebarItem::Channel, SidebarItem::KindRole);
+            item->setData(BackendChannel::directChannel, SidebarItem::ChannelTypeRole);
+            item->setData(id, SidebarItem::AccountIdRole);
+            model.appendRow(item);
+        }
+        QListView view;
+        view.setModel(&model);
+        ChannelItemDelegate delegate;
+        delegate.compact = false;
+        QString preview = shortcode;
+        delegate.conversationPreview = [&](const QModelIndex&) { return preview; };
+        delegate.previewEmojiRegistry = [&](const QModelIndex& index) {
+            return index.data(SidebarItem::AccountIdRole).toString() == QStringLiteral("A")
+                ? &first : &second;
+        };
+        QStyleOptionViewItem option;
+        option.initFrom(&view);
+        option.widget = &view;
+        option.rect = QRect(0, 0, 240, 56);
+        option.state = QStyle::State_Enabled;
+        option.palette.setColor(QPalette::Window, Qt::white);
+        option.palette.setColor(QPalette::Text, Qt::black);
+        const auto render = [&](int row) {
+            QImage image(option.rect.size(), QImage::Format_RGB32);
+            image.fill(Qt::white);
+            QPainter painter(&image);
+            delegate.paint(&painter, option, model.index(row, 0));
+            painter.end();
+            return image;
+        };
+        const auto colored = [](const QImage& image, bool red) {
+            int count = 0;
+            for (int y = 20; y < image.height(); ++y)
+                for (int x = 48; x < image.width(); ++x) {
+                    const auto color = image.pixelColor(x, y);
+                    if (red ? color.red() > color.green() + 70
+                            : color.green() > color.red() + 70)
+                        ++count;
+                }
+            return count;
+        };
+        const auto unresolved = render(0);
+        QCOMPARE(requestedFirst.size(), 1);
+        QCOMPARE(requestedFirst.first().first().toString(), name);
+        QCOMPARE(requestedSecond.size(), 0);
+        QCOMPARE(colored(unresolved, true), 0);
+        first.addCustomEmoji(name, redPath);
+        second.addCustomEmoji(name, greenPath);
+        QVERIFY(colored(render(0), true) > 0);
+        QVERIFY(colored(render(1), false) > 0);
+        QCOMPARE(colored(render(0), false), 0);
+        QCOMPARE(colored(render(1), true), 0);
+        QCOMPARE(requestedSecond.size(), 0);
+
+        // Unknown, protected and off-preview tokens stay literal.
+        preview = QStringLiteral("`:protected_fixture:`");
+        render(0);
+        QCOMPARE(requestedFirst.size(), 1);
+        preview = QStringLiteral(":smile:");
+        render(0);
+        QCOMPARE(requestedFirst.size(), 1); // Built-ins never need the server.
+        preview = QStringLiteral(":compact_fixture:");
+        delegate.compact = true;
+        render(0);
+        QCOMPARE(requestedFirst.size(), 1);
+    }
+
     void expandedRowsReserveTwoLinesOnlyForConversations()
     {
         QStandardItemModel model;

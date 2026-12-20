@@ -23,6 +23,7 @@
 #include "Settings.h"
 #include "options/MLOptions.h"
 #include "backend/emoji/EmojiRegistry.h"
+#include "backend/emoji/EmojiMessagePolicy.h"
 
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
 #include <QRegularExpression>
@@ -882,7 +883,6 @@ bool customEmojiImageFormat(const Emoji& emoji, QTextImageFormat& imageFormat)
 void replaceEmojisInDocument(QTextDocument& document, EmojiRegistry* registry,
                              const QString& source)
 {
-    static const QRegularExpression emojiExpression(QStringLiteral(R"(:([^:\s]+):)"));
     QList<EmojiReplacement> replacements;
     const bool renderClassic = MLOptions::instance()->optionObject<bool>(
         EMOJI_RENDER_CLASSIC, EMOJI_RENDER_CLASSIC_DEFAULT)->value().toBool();
@@ -897,7 +897,7 @@ void replaceEmojisInDocument(QTextDocument& document, EmojiRegistry* registry,
             continue;
         const QString blockText = block.text();
         const int firstReplacement = int(replacements.size());
-        QRegularExpressionMatchIterator matches = emojiExpression.globalMatch(blockText);
+        QRegularExpressionMatchIterator matches = namedEmojiExpression().globalMatch(blockText);
         while (matches.hasNext()) {
             const QRegularExpressionMatch match = matches.next();
             if (rangeAlreadyFormattedAsLinkOrCode(document, block.position() + int(match.capturedStart()),

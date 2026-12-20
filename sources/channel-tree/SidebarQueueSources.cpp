@@ -47,7 +47,8 @@ void SidebarQueueSources::saveUnreadFilters(const UnreadViewFilters& filters)
 }
 
 SidebarQueueSources::SidebarQueueSources(QObject* parent, SidebarTreeModel& model,
-                    std::function<void()> changed, UserChanged userChanged)
+                    std::function<void()> changed, UserChanged userChanged,
+                    std::function<void()> previewEmojiChanged)
     : QObject(parent), sources_(this), model_(model), changed_(std::move(changed))
 {
     sources_.bindUserData(model_);
@@ -84,7 +85,7 @@ SidebarQueueSources::SidebarQueueSources(QObject* parent, SidebarTreeModel& mode
     connect(&sources_, &SidebarChannelSources::userAvatarChanged, this, notify);
     connect(&sources_, &SidebarChannelSources::userCustomStatusChanged, this, notify);
     connect(&sources_, &SidebarChannelSources::customEmojiAdded, this,
-        [this, notify](const QString& id, const QString& name) {
+        [this, notify, previewEmojiChanged = std::move(previewEmojiChanged)](const QString& id, const QString& name) {
             auto* owner = account(id);
             if (!owner)
                 return;
@@ -92,6 +93,8 @@ SidebarQueueSources::SidebarQueueSources(QObject* parent, SidebarTreeModel& mode
                 if (const auto* user = owner->storage()->getUserById(userId);
                     user && UserCustomStatus::name(*user) == name)
                     notify(id, userId);
+            if (previewEmojiChanged)
+                previewEmojiChanged();
         });
 }
 

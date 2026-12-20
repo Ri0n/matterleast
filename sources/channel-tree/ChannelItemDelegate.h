@@ -12,6 +12,8 @@ class QAbstractItemView;
 
 namespace Mattermost {
 
+class EmojiRegistry;
+
 class ChannelItemDelegate : public QStyledItemDelegate
 {
     Q_OBJECT
@@ -21,6 +23,7 @@ public:
     bool compact = true;
     std::function<bool(const QModelIndex&)> branchOpen;
     std::function<QString(const QModelIndex&)> conversationPreview;
+    std::function<EmojiRegistry*(const QModelIndex&)> previewEmojiRegistry;
 
     // Desktop-only, per-view transient state. The shared model never stores
     // pixel extents, animation progress or pointer hover.

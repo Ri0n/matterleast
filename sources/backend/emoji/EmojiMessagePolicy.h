@@ -2,10 +2,17 @@
 #pragma once
 
 #include <QTextBoundaryFinder>
+#include <QRegularExpression>
 #include "EmojiInfo.h"
 #include "EmojiRegistry.h"
 
 namespace Mattermost {
+inline const QRegularExpression& namedEmojiExpression()
+{
+    static const QRegularExpression expression(QStringLiteral(R"(:([^:\s]+):)"));
+    return expression;
+}
+
 inline bool isEmojiOnlyMessage(const QString& message, EmojiRegistry* registry)
 {
     if (message.trimmed().isEmpty()) {

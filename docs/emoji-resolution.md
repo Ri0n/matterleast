@@ -43,6 +43,14 @@ requests before a replacement can subscribe. Completion emits
 `customEmojiAdded` only to UI bound to the same registry. Picker, status
 editor, profile and reaction presentation consume the account catalog.
 
+Desktop expanded sidebar conversation previews resolve named emoji during
+visible-row painting against the row's account registry, using the common
+message shortcode pattern. Unknown names remain literal until resolved;
+registry completion repaints the viewport without altering the semantic
+model or row geometry. Only registry-owned local emoji images are rendered
+in these single-line previews (no message history or Markdown image fetch).
+The compact Channels/Activity mode does not fetch preview emoji.
+
 Consumers that retain presentation/search state refresh on
 `EmojiRegistry::customEmojiAdded`. The picker updates its searchable/custom
 views and post widgets re-render matching unresolved reaction names. The

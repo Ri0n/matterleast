@@ -417,9 +417,6 @@ add_executable(sidebar-item-delegate-test
     SidebarItemDelegateTest.cpp
     "${CMAKE_SOURCE_DIR}/resource.qrc"
     "${CMAKE_SOURCE_DIR}/sources/channel-tree/ChannelItemDelegate.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/options/AppearanceCatalog.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/options/MLOptions.cpp"
-    "${CMAKE_SOURCE_DIR}/sources/options/MLOptions.h"
     "${CMAKE_SOURCE_DIR}/sources/ui/IconUtils.cpp"
     "${CMAKE_SOURCE_DIR}/sources/ui/TrayBadgePainter.cpp"
 )
@@ -431,6 +428,7 @@ target_include_directories(sidebar-item-delegate-test
 
 target_link_libraries(sidebar-item-delegate-test
     PRIVATE
+        matterleast-core
         matterleast-qite
         Qt${QT_VERSION_MAJOR}::Test
         Qt${QT_VERSION_MAJOR}::Widgets

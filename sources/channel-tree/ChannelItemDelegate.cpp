@@ -4,6 +4,15 @@
 #include <QAbstractItemView>
 #include <QScrollBar>
 #include <QFontMetrics>
+#include <QAbstractTextDocumentLayout>
+#include <QFileInfo>
+#include <QImageReader>
+#include <QPixmapCache>
+#include <QTextBlock>
+#include <QTextCursor>
+#include <QTextDocument>
+#include <QTextImageFormat>
+#include <QTextLayout>
 #include <QHash>
 #include <QMouseEvent>
 #include <QPainter>
@@ -19,6 +28,10 @@
 #include "graphics/AppearancePalette.h"
 #include "SidebarItem.h"
 #include "backend/types/BackendChannel.h"
+#include "backend/emoji/EmojiMessagePolicy.h"
+#include "backend/emoji/ClassicSmiley.h"
+#include "ui/EmojiRaster.h"
+#include "ui/EmojiFont.h"
 #include "ui/AvatarUtils.h"
 #include "ui/IconUtils.h"
 
@@ -92,6 +105,120 @@ QFont secondaryFont(QFont font)
     else if (font.pointSizeF() > 0)
         font.setPointSizeF(font.pointSizeF() * 0.92);
     return font;
+}
+
+// Render only registry-owned emoji resources, never Markdown images or
+// attachments. The bounded Qt pixmap cache avoids decoding the same custom
+// emoji on every sidebar paint (including while the snow overlay animates).
+QPixmap previewEmojiPixmap(const QString& source, int extent)
+{
+    const auto path = EmojiRaster::sourcePath(source);
+    const QFileInfo info(path);
+    if ((!info.isAbsolute() && !path.startsWith(QStringLiteral(":/")))
+        || !info.exists() || path.contains(QStringLiteral("://")))
+        return {};
+    const auto key = QStringLiteral("sidebar-emoji:%1:%2:%3:%4")
+        .arg(path).arg(extent).arg(info.size()).arg(info.lastModified().toMSecsSinceEpoch());
+    QPixmap pixmap;
+    if (QPixmapCache::find(key, &pixmap))
+        return pixmap;
+    QImageReader reader(path);
+    reader.setDecideFormatFromContent(true);
+    const auto image = reader.read();
+    if (!image.isNull()) {
+        pixmap = QPixmap::fromImage(image.scaled(extent, extent, Qt::KeepAspectRatio,
+                                                Qt::SmoothTransformation));
+        QPixmapCache::insert(key, pixmap);
+    }
+    return pixmap;
+}
+
+void drawConversationPreview(QPainter& painter, const QRect& rect, const QString& text,
+                             EmojiRegistry* registry)
+{
+    const QFontMetrics metrics(painter.font());
+    const auto plain = [&] {
+        painter.drawText(rect, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+                         metrics.elidedText(text, Qt::ElideRight, rect.width()));
+    };
+    if (!text.contains(QLatin1Char(':')) || rect.isEmpty()) {
+        plain();
+        return;
+    }
+
+    auto matches = namedEmojiExpression().globalMatch(text);
+    if (!matches.hasNext()) {
+        plain();
+        return;
+    }
+    // The source is still literal preview text, not HTML or a full Markdown
+    // document. Keep links, code and unknown shortcodes as text.
+    QTextDocument document;
+    document.setDocumentMargin(0);
+    document.setDefaultFont(painter.font());
+    QTextOption option;
+    option.setWrapMode(QTextOption::NoWrap);
+    document.setDefaultTextOption(option);
+    QTextCursor cursor(&document);
+    int previous = 0;
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        const int start = int(match.capturedStart());
+        const int end = int(match.capturedEnd());
+        if ((start > 0 && text.at(start - 1) == QLatin1Char('\\'))
+            || ClassicSmiley::protectedContext(text, start))
+            continue;
+        const int tokenStart = text.lastIndexOf(QLatin1Char(' '), start) + 1;
+        if (text.mid(tokenStart, end - tokenStart).contains(QStringLiteral("://")))
+            continue;
+        const auto emoji = registry ? registry->resolveByName(match.captured(1))
+                                    : EmojiInfo::resolveBuiltInByName(match.captured(1));
+        if (!emoji)
+            continue;
+        const auto source = EmojiRegistry::presentationImagePath(*emoji);
+        const auto pixmap = source.isEmpty() ? QPixmap() : previewEmojiPixmap(source, metrics.ascent());
+        if ((!source.isEmpty() && pixmap.isNull()) || emoji->unicodeString.isEmpty())
+            continue;
+        cursor.insertText(text.mid(previous, start - previous));
+        if (!pixmap.isNull()) {
+            QTextImageFormat format;
+            format.setName(source);
+            format.setWidth(pixmap.width());
+            format.setHeight(pixmap.height());
+            document.addResource(QTextDocument::ImageResource, QUrl(source), pixmap.toImage());
+            cursor.insertImage(format);
+        } else {
+            QTextCharFormat format;
+            format.setFont(EmojiFont::applySystemEmojiFamily(painter.font()));
+            cursor.insertText(emoji->unicodeString, format);
+        }
+        cursor.setCharFormat(QTextCharFormat());
+        previous = end;
+    }
+    if (!previous) {
+        plain();
+        return;
+    }
+    cursor.insertText(text.mid(previous));
+    // Lay out one line and elide at a cursor boundary, keeping emoji images
+    // indivisible. Clip as a final safeguard for narrow and bidi rows.
+    if (document.size().width() > rect.width()) {
+        const QTextLine line = document.begin().layout()->lineAt(0);
+        const int position = line.isValid() ? line.xToCursor(
+            qMax(0, rect.width() - metrics.horizontalAdvance(QChar(0x2026))),
+            QTextLine::CursorOnCharacter) : 0;
+        cursor.setPosition(qBound(0, position, document.characterCount() - 1));
+        cursor.movePosition(QTextCursor::End, QTextCursor::KeepAnchor);
+        cursor.removeSelectedText();
+        cursor.insertText(QString(QChar(0x2026)), QTextCharFormat());
+    }
+    painter.save();
+    painter.setClipRect(rect, Qt::IntersectClip);
+    painter.translate(rect.left(), rect.center().y() - document.size().height() / 2.0);
+    QAbstractTextDocumentLayout::PaintContext context;
+    context.palette.setColor(QPalette::Text, painter.pen().color());
+    document.documentLayout()->draw(&painter, context);
+    painter.restore();
 }
 
 bool isTeamRow(const QModelIndex& index)
@@ -654,8 +781,8 @@ void ChannelItemDelegate::paint(QPainter* painter,
         painter->save();
         painter->setFont(detailFont);
         painter->setOpacity(painter->opacity() * (selected ? 0.88 : 0.68));
-        painter->drawText(second, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
-            detailMetrics.elidedText(preview, Qt::ElideRight, second.width()));
+        drawConversationPreview(*painter, second, preview,
+                                previewEmojiRegistry ? previewEmojiRegistry(index) : nullptr);
         painter->restore();
     }
     const QPixmap statusEmoji = index.data(

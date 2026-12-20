@@ -33,7 +33,8 @@ public:
     };
 
     SidebarQueueSources(QObject* parent, SidebarTreeModel& model,
-                        std::function<void()> changed, UserChanged userChanged);
+                        std::function<void()> changed, UserChanged userChanged,
+                        std::function<void()> previewEmojiChanged = {});
 
     static UnreadViewFilters loadUnreadFilters();
     static void saveUnreadFilters(const UnreadViewFilters& filters);
