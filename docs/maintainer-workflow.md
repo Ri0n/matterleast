@@ -31,16 +31,19 @@ Commit/PR CI is primarily a compatibility gate, with these build/test targets:
   runs on a virtual KWin Wayland screen. CTest uses the offscreen plugin,
   so this check invokes the test binary directly to exercise focus return.
 - Windows 2025 with Qt 6.12.0.
-- macOS 15 (Intel) with Qt 6.12.1; native tests, launch smoke test and Intel DMG.
-- Ubuntu-hosted osxcross with matching Qt 6.12.1; ARM64 DMG build and static
-  audit using the same Intel macOS runner.
+- Ubuntu-hosted osxcross with Qt 6.12.1 for the macOS ARM64 DMG build
+  and Linux-side bundle checks.
+
+Push and pull request runs skip the native Intel job, including pushes to
+`master`. Dispatch CI manually for the full native suite and both images.
+Nightly and release packaging also run the native suite before publication.
 
 Keep full multiplatform release packaging out of commit CI. The Debian 13
 test-package job is the narrow exception because it catches package metadata
 and split-symbol regressions before a release. Changes to SDK packaging also run
 the Fedora RPM job on PRs, without invoking unrelated release builds.
 Full release packaging lives
-in `.github/workflows/packages.yml`, invoked manually or by the release workflow.
+in `.github/workflows/packages.yml`, invoked manually or by Nightly and Release.
 
 Normal releases start by creating `release/vX.Y[.Z]` at reviewed master HEAD.
 This is a temporary publication request, not a maintenance branch. The release
@@ -135,16 +138,16 @@ the existing request-count limits remain unchanged.
 
 ### macOS application bundles
 
-Both macOS DMGs target macOS 14.4 with pinned Qt 6.12.1. In commit CI
-and Packages (including nightly and stable release), the ARM64 DMG is built
-in a Linux osxcross container, followed by one native Intel macOS 15 job.
+Both macOS DMGs target macOS 14.4 with pinned Qt 6.12.1. CI and Packages
+build the ARM64 DMG in a Linux osxcross container.
 The toolkit builds the image and generates the CMake toolchain. MatterLeast
 selects the locked Qt version, QCA SDK and deployment target and handles
 bundle layout, signing and DMG verification in `.github/osxcross/`.
-That job mounts and audits the finished ARM64 image with Apple tools, then
-builds the x86_64 app, runs all native unit/integration tests and packages its
-own DMG. Both artifacts retain their standard names; there is no universal
-bundle and no routine Apple Silicon runner allocation.
+Manual CI and Packages follow this with one native Intel macOS 15 job.
+It mounts and audits the finished ARM64 image with Apple tools, builds the
+x86_64 app, runs the native unit and integration tests, checks that the
+deployed app launches and packages the Intel DMG. The two artifacts retain
+their standard names. Routine runs do not allocate Apple Silicon runners.
 
 The cross workflow `.github/workflows/macos-cross.yml` uses matching target
 Qt and Linux host Qt tools, imports the released ARM QCA SDK and shared
@@ -156,7 +159,7 @@ runtime plugins, thins binaries, rewrites rpaths and signs the relocated
 bundle with rcodesign. The pinned rcodesign verifier reports an empty CMS
 blob for an ad-hoc signature. Only its exact known report is accepted; a
 disposable signed binary copy is mutated and must fail with a code digest
-mismatch. The native Apple signature audit remains mandatory.
+mismatch. Packages still require the native Apple signature audit.
 Zapp creates the HFS+/UDIF image without a loop device or privileged container.
 
 The native Intel audit cannot execute ARM64 code. To verify the *actual cross-built*

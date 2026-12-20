@@ -1,8 +1,8 @@
 name: macOS desktop
 
 on:
-  # With regular CI this workflow is called once, on Intel. A manual
-  # dispatch can still run the complete native ARM test suite.
+  # Packages and manual CI use Intel. A standalone dispatch can also run
+  # the complete native ARM test suite.
   workflow_dispatch:
     inputs:
       version:

@@ -22,6 +22,8 @@ jobs:
 
   macos:
     name: macOS Intel tests and DMG
+    # Nightly and release packaging already run this native suite.
+    if: github.event_name == 'workflow_dispatch'
     needs: macos_arm64
     uses: ./.github/workflows/macos.yml
     with:
