@@ -150,8 +150,9 @@ mask tinted once. Colors come from the row palette, including selection.
 Direct avatars and compact rows do not get a channel badge. In both modes,
 clip avatars to a circle from the first paint. Presence controls only the
 status indicator. The second
-line is always populated. Thread rows keep their prefix and channel title on
-the first line and show the root snippet below. The combined display label
+line is always populated. Thread rows show the channel title on the first
+line and the root snippet below. In Activity, only synthetic root mentions
+and threads with unread mentions get an `@` prefix. The combined display label
 remains available for compact mode and filtering. Channels prefer the first
 unread preview or count. Read channels inspect at most 32 resident posts
 for a current root, then use local activity time, profile or channel metadata,

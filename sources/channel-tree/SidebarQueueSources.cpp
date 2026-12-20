@@ -569,12 +569,11 @@ void SidebarQueueSources::reconcile(const Projection& projection)
             item.setData(SidebarItem::ChannelTypeRole,
                           channel ? channel->type : BackendChannel::publicChannel);
             if (entry.isThread()) {
-                const QString channelName = channel ? channel->display_name : entry.channelId;
-                const QString prefix = projection.attentionMode ? QString()
-                    : (entry.synthetic || entry.unreadMentions > 0
-                        ? QStringLiteral("@ ") : QStringLiteral("\u21aa "));
-                item.setText(prefix + followingThreadLabel(channelName, entry.message));
-                item.setData(SidebarItem::ThreadTitleRole, prefix + channelName);
+                QString title = channel ? channel->display_name : entry.channelId;
+                if (!projection.attentionMode && (entry.synthetic || entry.unreadMentions > 0))
+                    title.prepend(QStringLiteral("@ "));
+                item.setText(followingThreadLabel(title, entry.message));
+                item.setData(SidebarItem::ThreadTitleRole, title);
                 item.setData(SidebarItem::ThreadSnippetRole, compactFollowingMessage(entry.message));
                 item.setData(SidebarItem::KindRole, SidebarItem::Thread);
                 item.setData(SidebarItem::IdRole, entry.threadId);
