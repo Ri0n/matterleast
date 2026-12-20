@@ -2241,7 +2241,7 @@
     <message>
         <location filename="../sources/mobile/DirectoryPopup.qml" line="79"/>
         <source>Browse public channels</source>
-        <translation>Открытые каналы</translation>
+        <translation>Каталог каналов</translation>
     </message>
     <message>
         <location filename="../sources/mobile/DirectoryPopup.qml" line="93"/>
@@ -2696,7 +2696,7 @@
     <message>
         <location filename="../sources/mobile/Main.qml" line="882"/>
         <source>Browse public channels</source>
-        <translation>Открытые каналы</translation>
+        <translation>Каталог каналов</translation>
     </message>
     <message>
         <location filename="../sources/mobile/Main.qml" line="888"/>
@@ -5264,7 +5264,7 @@
     <message>
         <location filename="../sources/mainwindow.cpp" line="1061"/>
         <source>Browse public channels</source>
-        <translation>Открытые каналы</translation>
+        <translation>Каталог каналов</translation>
     </message>
     <message>
         <location filename="../sources/mainwindow.cpp" line="1395"/>
@@ -6280,7 +6280,7 @@ Channel: %3</source>
     <message>
         <location filename="../sources/mobile/MobileDirectoryModel.cpp" line="99"/>
         <source>Public channels · %1</source>
-        <translation>Открытые каналы · %1</translation>
+        <translation>Каталог каналов · %1</translation>
     </message>
     <message>
         <location filename="../sources/mobile/MobileDirectoryModel.cpp" line="132"/>
@@ -8038,7 +8038,7 @@ Retry download</source>
     <message>
         <location filename="../sources/channel-tree-dialogs/TeamChannelsListDialog.cpp" line="252"/>
         <source>Public Channels — %1</source>
-        <translation>Открытые каналы — %1</translation>
+        <translation>Каталог каналов — %1</translation>
     </message>
     <message>
         <location filename="../sources/channel-tree-dialogs/TeamChannelsListDialog.cpp" line="254"/>
@@ -8127,7 +8127,7 @@ Retry download</source>
     <message>
         <location filename="../sources/ui/TeamSelectorLabel.cpp" line="264"/>
         <source>Browse public channels…</source>
-        <translation>Открытые каналы…</translation>
+        <translation>Каталог каналов…</translation>
     </message>
     <message>
         <location filename="../sources/ui/TeamSelectorLabel.cpp" line="270"/>
