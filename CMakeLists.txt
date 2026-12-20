@@ -1042,8 +1042,13 @@ if(WIN32)
 	# CPack serializes this value through CPackConfig.cmake before substituting it
 	# into project.nsi, so quotes required by NSIS need to survive one extra layer.
 	string(ASCII 92 34 MATTERLEAST_NSIS_QUOTE)
+	# makensis on non-Windows hosts cannot measure/trim branding text.
+	set(_ml_nsis_branding_trim "")
+	if(CMAKE_HOST_WIN32)
+		set(_ml_nsis_branding_trim "/TRIMLEFT ")
+	endif()
 	string(CONCAT CPACK_NSIS_BRANDING_TEXT_CODE
-		"BrandingText /TRIMLEFT ${MATTERLEAST_NSIS_QUOTE}${PRODUCT_NAME} ${PROJECT_VERSION}${MATTERLEAST_NSIS_QUOTE}\n"
+		"BrandingText ${_ml_nsis_branding_trim}${MATTERLEAST_NSIS_QUOTE}${PRODUCT_NAME} ${PROJECT_VERSION}${MATTERLEAST_NSIS_QUOTE}\n"
 		"VIProductVersion ${MATTERLEAST_WINDOWS_FILE_VERSION}\n"
 		"VIFileVersion ${MATTERLEAST_WINDOWS_FILE_VERSION}\n"
 		"VIAddVersionKey /LANG=1033 ${MATTERLEAST_NSIS_QUOTE}ProductName${MATTERLEAST_NSIS_QUOTE} ${MATTERLEAST_NSIS_QUOTE}${PRODUCT_NAME}${MATTERLEAST_NSIS_QUOTE}\n"

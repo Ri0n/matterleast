@@ -47,17 +47,25 @@ jobs:
           BASE_IMAGE: ${{ steps.sdk.outputs.image }}
         run: |
           bash packaging/windows-cross/build-image.sh "$BASE_IMAGE" matterleast-cross:poc
-      - name: Compile, package and sign with no network access
+      - name: Restore cross-compilation cache
+        id: ccache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/windows-cross-ccache
+          key: windows-cross-x64-${{ steps.sdk.outputs.cache-key }}-${{ hashFiles('dependencies.lock.json', 'packaging/windows-cross/Dockerfile', 'packaging/windows-cross/build-dependencies.sh', 'packaging/windows-cross/prepare-dependencies.sh') }}-${{ github.sha }}
+          restore-keys: |
+            windows-cross-x64-${{ steps.sdk.outputs.cache-key }}-${{ hashFiles('dependencies.lock.json', 'packaging/windows-cross/Dockerfile', 'packaging/windows-cross/build-dependencies.sh', 'packaging/windows-cross/prepare-dependencies.sh') }}-
+      - name: Compile and sign with no network access
+        id: compile
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/windows-cross-poc"
-          mkdir -p "$work/build" "$work/keys"
+          mkdir -p "$work/build" "$work/keys" "$RUNNER_TEMP/windows-cross-ccache"
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$work/keys/private.pem"
           openssl pkey -in "$work/keys/private.pem" -pubout -out "$work/keys/public.pem"
           docker run --rm --network none --user "$(id -u):$(id -g)" \
-            -e WINDOWS_PACKAGE=1 \
-            -e WINDOWS_UPDATE_SIGNING_KEY_FILE=/keys/private.pem \
-            -e WINDOWS_UPDATE_PACKAGE_URL=https://updates.example.test/packages/matterleast-9.9-windows-x64-portable.zip \
+            -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=2G \
+            --mount "type=bind,source=$RUNNER_TEMP/windows-cross-ccache,target=/ccache" \
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" \
             --mount "type=bind,source=$work/build,target=/build" \
             --mount "type=bind,source=$work/keys,target=/keys,readonly" \
@@ -89,6 +97,24 @@ jobs:
               x86_64-w64-mingw32-objdump -f "$plugin" | grep -F "file format pei-x86-64"
               openssl dgst -sha256 -verify /keys/public.pem -signature "$plugin.sig" "$plugin"
             '
+
+      # Save compilation results even when a later packaging step fails.
+      - uses: actions/cache/save@v5
+        if: ${{ always() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure') && steps.ccache.outputs.cache-hit != 'true' }}
+        with:
+          path: ${{ runner.temp }}/windows-cross-ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+      - name: Package and sign with no network access
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/windows-cross-poc"
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint bash \
+            -e WINDOWS_UPDATE_SIGNING_KEY_FILE=/keys/private.pem \
+            -e WINDOWS_UPDATE_PACKAGE_URL=https://updates.example.test/packages/matterleast-9.9-windows-x64-portable.zip \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" \
+            --mount "type=bind,source=$work/build,target=/build" \
+            --mount "type=bind,source=$work/keys,target=/keys,readonly" \
+            matterleast-cross:poc /src/packaging/windows-cross/package.sh /src /build
 
       - name: Verify redistributable artifacts
         run: |

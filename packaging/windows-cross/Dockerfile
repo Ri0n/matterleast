@@ -8,6 +8,6 @@ COPY prepare-dependencies.sh build-dependencies.sh /opt/matterleast-sdk/
 RUN bash /opt/matterleast-sdk/prepare-dependencies.sh \
     && bash /opt/matterleast-sdk/build-dependencies.sh
 COPY build.sh dependency-pins.py /opt/matterleast-sdk/
-ENV WINDOWS_SOURCE_DIR=/src WINDOWS_BUILD_DIR=/build HOME=/tmp CCACHE_DIR=/build/ccache
+ENV WINDOWS_SOURCE_DIR=/src WINDOWS_BUILD_DIR=/build HOME=/tmp CCACHE_DIR=/build/ccache CCACHE_COMPILERCHECK=content
 WORKDIR /build
 ENTRYPOINT ["bash", "/opt/matterleast-sdk/build.sh"]

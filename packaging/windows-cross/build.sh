@@ -24,6 +24,7 @@ bash /opt/ci-toolkit/windows/configure.sh \
     -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
     "-DFETCHCONTENT_SOURCE_DIR_MATTERLEAST_QITE=$sdk/sources/qite"
 cmake --build "$build" --parallel "${BUILD_JOBS:-4}"
+ccache --show-stats || true
 if [[ "${WINDOWS_PACKAGE:-0}" == 1 ]]; then
     bash "$src/packaging/windows-cross/package.sh" "$src" "$build"
 fi

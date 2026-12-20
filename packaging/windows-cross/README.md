@@ -20,15 +20,17 @@ the package is private. Then, from the MatterLeast checkout:
 base='ghcr.io/ri0n/ci-toolkit-windows-cross-qt6@sha256:64f6089f4c9d3dcc46c007e83d91333c0cabbcf27354a15f0bbb0a36b26d205d'
 docker pull --platform linux/amd64 "$base"
 bash packaging/windows-cross/build-image.sh "$base" matterleast-cross:poc
-mkdir -p build-windows
+mkdir -p build-windows "$HOME/.cache/matterleast-windows-ccache"
 # /path/to/keys holds PEM files provided by the organization; never bake
 # them or the application's source checkout into the container image.
 docker run --rm --network none --user "$(id -u):$(id -g)" \
   -e WINDOWS_PACKAGE=1 \
+  -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=2G \
   -e WINDOWS_UPDATE_SIGNING_KEY_FILE=/keys/update-private.pem \
   -e WINDOWS_UPDATE_PACKAGE_URL=https://updates.example.test/packages/matterleast-9.9-windows-x64-portable.zip \
   --mount "type=bind,source=$PWD,target=/src,readonly" \
   --mount "type=bind,source=$PWD/build-windows,target=/build" \
+  --mount "type=bind,source=$HOME/.cache/matterleast-windows-ccache,target=/ccache" \
   --mount "type=bind,source=/path/to/keys,target=/keys,readonly" \
   matterleast-cross:poc \
   -DMATTERLEAST_VERSION=9.9 \
@@ -49,11 +51,29 @@ private if configuring with private-key paths; do not export a CMake cache as
 an ordinary release artifact. The private keys must remain external read-only
 mounts, and only public verification keys are embedded in the binaries.
 
+## Persistent compiler cache
+
+The default `CCACHE_DIR=/build/ccache` already survives container removal
+when the build directory is mounted. For clean or concurrent build
+directories, mount a separate writable host directory (as above), or a
+Docker named volume, with `CCACHE_DIR=/ccache`. Use the same container
+source/build paths to maximize cache hits. The image hashes compiler
+contents instead of timestamps for cache compatibility across image rebuilds.
+Keep corporate compiler caches private: cached object files can contain
+compiled configuration and source-derived data. Do not distribute them with
+the SDK image or release artifacts.
+
+GitHub Actions restores and saves a separate cache keyed by the SDK and
+dependency recipe, before packaging, so a failed installer does not discard
+successful compilation work.
+
 ## Offline release packaging
 
 With `WINDOWS_PACKAGE=1`, the build additionally stages the Qt runtime with
 the Linux host's MinGW objdump/compiler tools, then uses the existing
-versioned install rules and CPack NSIS template. No Wine or Windows host
+versioned install rules and CPack NSIS template. Branding text trimming is
+only enabled on Windows hosts because Linux makensis cannot measure it.
+No Wine or Windows host
 tools are needed. Outputs are in `/build/packages/`:
 
 - `matterleast-<version>-windows-x64-portable.zip` (nightly includes its build ID).
