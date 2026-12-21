@@ -350,7 +350,7 @@ void ConversationBrowser::showHints()
         for (const auto& root : active()->visibleRoots()) hintTargets.append(QStringList{root.first});
     } else {
         const int count = terminal.size().height() - 4;
-        const int start = qMax(0, selected - count + 1);
+        const int start = sidebarStart(count);
         for (int i = start; i < rows.size() && i < start + count; ++i)
             if (rows[i].index.data(S::KindRole).toInt() == S::Channel) hintTargets.append(rows[i].path);
     }
@@ -369,7 +369,7 @@ void ConversationBrowser::typeHint(QChar key)
     } else {
         flatten();
         const int count = terminal.size().height() - 4;
-        const int start = qMax(0, selected - count + 1);
+        const int start = sidebarStart(count);
         for (int i = start; i < rows.size() && i < start + count; ++i)
             if (rows[i].path == target) {
                 selected = i;
@@ -440,6 +440,8 @@ void ConversationBrowser::text(const QString& value, bool paste)
     }
     if (help) {
         if (!paste && value == "?") key(Key::Help);
+        if (!paste && value == "j") key(Key::Down);
+        if (!paste && value == "k") key(Key::Up);
         return;
     }
     if (hints) {
@@ -481,6 +483,34 @@ void ConversationBrowser::text(const QString& value, bool paste)
     emit changed();
 }
 
+int ConversationBrowser::sidebarStart(int count)
+{
+    if (!reading) sidebarOffset = qBound(selected - count + 1, sidebarOffset, selected);
+    sidebarOffset = qBound(0, sidebarOffset, qMax(0, int(rows.size()) - count));
+    return sidebarOffset;
+}
+
+void ConversationBrowser::wheel(Key direction, int x, int y)
+{
+    if (entering || hints || !confirmation.isEmpty()) return;
+    const bool up = direction == Key::WheelUp;
+    if (help || panel != Panel::Chat) return key(up ? Key::Up : Key::Down);
+    const auto size = terminal.size();
+    if (x < 0 || x >= size.width() || y < 1 || y >= size.height() - 2) return;
+    const int side = sideWidth();
+    if (x < side || (!side && !reading)) {
+        const int count = size.height() - 4;
+        const int limit = qMax(0, int(rows.size()) - count);
+        sidebarOffset = qBound(0, sidebarStart(count) + (up ? -3 : 3), limit);
+        if (!reading && !rows.isEmpty())
+            selected = qBound(sidebarOffset, selected, sidebarOffset + count - 1);
+        emit changed();
+    } else if (reading && !editor && active()) {
+        cancelRead();
+        key(direction);
+    }
+}
+
 void ConversationBrowser::key(Key input)
 {
     if (!reading || panel != Panel::Chat) {
@@ -499,11 +529,16 @@ void ConversationBrowser::key(Key input)
     }
     if (input == Key::Help) {
         hints.reset();
+        shortcuts.reset();
         help = !help;
         emit changed();
         return;
     }
-    if (help) return;
+    if (help) {
+        shortcuts.move(input, terminal.size().height());
+        emit changed();
+        return;
+    }
     if (hints && input == Key::Backspace) {
         hints->backspace();
         emit changed();
@@ -584,29 +619,14 @@ void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
     const int w = terminal.size().width(), h = terminal.size().height(), side = sideWidth();
     const int count = h - 4;
     if (panel != Panel::Chat || entering || !confirmation.isEmpty()) return paintPanel(frame);
-    if (help) {
-        frame.append({0, 0, w, tr(" Navigation shortcuts"), Style::Title});
-        const QStringList lines{
-            tr("j/k  Down/up     h/l  Fold/open"),
-            tr("/  Ctrl+K  Ctrl+G   Find channel"),
-            tr("f  Alt+F   Pick by letter hint"),
-            tr("n  Alt+N  Alt+A   Next unread chat"),
-            tr("gg/G  Top/end    Ctrl+U/D  Page"),
-            tr("t Thread  u Unread  m Read visible"),
-            tr("i Write  D Recovered  r Retry  x Cancel")
-        };
-        for (int i = 0; i < lines.size(); ++i)
-            frame.append({1, 1 + i, w - 2, lines[i], i % 2 ? Style::Normal : Style::Accent});
-        frame.append({0, h - 1, w, tr(" Esc Back    F2 Servers    F10 Quit"), Style::Title});
-        return;
-    }
+    if (help) return shortcuts.paint(frame, terminal.size(), false);
     const QString heading = reading && thread ? tr("Thread") : reading ? tr("Channel") : tr("Channels");
     const auto badge = queue.projectUnread(filters, {}, nullptr, false).count;
     frame.append({0, 0, w, " MatterLeast   /   " + heading + tr("   Activity %1").arg(badge), Style::Title});
     if (side || !reading) {
         const int width = side ? side : w;
         frame.append({0, 1, width, searching || !search.isEmpty() ? "/ " + search : tr("Channels"), Style::Accent});
-        const int start = qMax(0, selected - count + 1);
+        const int start = sidebarStart(count);
         for (int i = start; i < rows.size() && i < start + count; ++i) {
             const auto& row = rows[i];
             const auto& idx = row.index;
@@ -652,7 +672,7 @@ void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
         if (reading) {
             for (const auto& root : active()->visibleRoots()) mark({root.first}, side + 1, root.second);
         } else {
-            const int start = qMax(0, selected - count + 1);
+            const int start = sidebarStart(count);
             for (int i = start; i < rows.size() && i < start + count; ++i)
                 mark(rows[i].path, 0, 2 + i - start);
         }

@@ -7,6 +7,10 @@ using another screen. On Servers, Enter activates the selected workspace and
 opens a connected account. F3 opens Channels for the active workspace.
 Ctrl+L resynchronizes dimensions and repaints the screen.
 
+Press F1 for grouped shortcuts. Use j/k, PgUp/PgDn or the wheel to scroll
+short windows. The channel list and conversation scroll independently under
+the pointer, without switching the open conversation.
+
 ## Daily commands
 
 Press : outside text entry for the command list, Enter to run, Esc to cancel.

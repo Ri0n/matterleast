@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include "ShortcutHelp.h"
 #include "Terminal.h"
 #include <QPointer>
 #include <QModelIndex>
@@ -49,6 +50,7 @@ private:
     std::unique_ptr<ConversationBrowser> browser;
     QVector<Row> rows;
     QVector<Retirement> retirements;
+    ShortcutHelp shortcuts;
     int selected = 0;
     Page page = Page::Servers;
     Page previous = Page::Servers;

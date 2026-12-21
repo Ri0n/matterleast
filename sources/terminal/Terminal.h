@@ -38,6 +38,7 @@ signals:
     void pasteRejected();
     void pasted(const QString& text);
     void keyPressed(Key key);
+    void wheel(Key direction, int x, int y);
     void pasteStarted();
     void focusChanged(bool focused);
     void frameWritten(quint64 ticket);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include "ShortcutHelp.h"
 #include "TimelinePane.h"
 #include "Composer.h"
 #include "application/PostCollectionModel.h"
@@ -24,6 +25,7 @@ public:
     void cancelRead(bool pause = false);
     void frameWritten(quint64 ticket, bool current);
     void key(Terminal::Key input);
+    void wheel(Terminal::Key direction, int x, int y);
     void text(const QString& text, bool paste);
     bool back();
     bool flush() { return !editor || editor->flush(); }
@@ -105,7 +107,9 @@ private:
     std::optional<LinkHints> hints;
     QVector<QStringList> hintTargets;
     bool prefixG = false, help = false;
-    int selected = 0;
+    ShortcutHelp shortcuts;
+    int selected = 0, sidebarOffset = 0;
+    int sidebarStart(int count);
     bool queued = false, searching = false, reading = false;
     std::unique_ptr<TimelinePane> channel, thread;
 };

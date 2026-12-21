@@ -93,13 +93,9 @@ void Shell::paint()
         line(6, tr("Left/Right: password or token"));
         hints = tr(" Tab Next  F4 Sign in  Esc Back  F10 Quit");
     } else if (page == Page::Help) {
-        line(1, tr("Keyboard shortcuts"), Style::Accent);
-        line(2, tr("F2 Servers  F3 Channels  Ctrl+Z Stop"));
-        line(3, tr("Up/Down Select    Enter Activate"));
-        line(4, tr("a Add server    e Sign in again"));
-        line(5, tr("c Connect    d Disconnect    l Logout"));
-        line(6, tr("Tab Next field    Ctrl+S Sign in"));
-        hints = tr(" Esc Back");
+        frame.clear();
+        shortcuts.paint(frame, terminal.size(), true);
+        return terminal.present(std::move(frame), ++ticket);
     } else if (page == Page::ConfirmHttp || page == Page::ConfirmLogout) {
         line(2, page == Page::ConfirmHttp ? fields[0] : rows.value(selected).title, Style::Warning);
         line(4, tr("Press y to confirm or Esc to cancel"));

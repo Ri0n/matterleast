@@ -361,6 +361,12 @@ def exercise_client(home, mode):
                     wait(b"FixtureTown")
                     os.write(master, b"?")
                     wait(b"Navigation shortcuts")
+                    resize(slave, 12, 52)
+                    wait(b"Scroll")
+                    os.write(master, b"\x1b[6~")
+                    wait(b"Open thread")
+                    resize(slave, 24, 110)
+                    wait(b"Write message")
                     os.write(master, b"?")
                     wait(b"FixtureTown")
                     os.write(master, b"\x07fixture\r")  # Ctrl+G
@@ -369,6 +375,13 @@ def exercise_client(home, mode):
                     wait(b"PageBeacon")
                     os.write(master, b"gg")
                     wait(b"TopBeacon")
+                    # Scrolling over a short sidebar must not move the timeline.
+                    mark = len(transcript)
+                    os.write(master, b"\x1b[<65;5;6M")
+                    time.sleep(0.3)
+                    os.write(master, b"\x0c")
+                    wait(b"TopBeacon")
+                    assert b"WheelBeacon" not in transcript[mark:]
                     os.write(master, b"\x1b[<65;60;6M")
                     wait(b"WheelBeacon")
                     os.write(master, b"G")

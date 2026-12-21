@@ -221,7 +221,9 @@ struct Terminal::State : termpaint_integration {
         } else if (e.type == TERMPAINT_EV_MOUSE && e.mouse.action == TERMPAINT_MOUSE_PRESS
                    && !e.mouse.modifier && (e.mouse.button == 4 || e.mouse.button == 5)) {
             const auto key = e.mouse.button == 4 ? Key::WheelUp : Key::WheelDown;
-            QTimer::singleShot(0, &callback, [this, key] { emit screen.keyPressed(key); });
+            QTimer::singleShot(0, &callback, [this, key, x = e.mouse.x, y = e.mouse.y] {
+                emit screen.wheel(key, x, y);
+            });
         } else if (e.type == TERMPAINT_EV_MISC) {
             const bool focused = e.misc.atom == termpaint_input_focus_in();
             if (focused || e.misc.atom == termpaint_input_focus_out())

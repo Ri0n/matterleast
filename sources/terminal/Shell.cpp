@@ -37,6 +37,15 @@ Shell::Shell(ApplicationRuntime& app, Terminal& tty)
                               && page == Page::Channels && terminal.foreground());
     }, Qt::QueuedConnection);
     connect(&tty, &Terminal::keyPressed, this, &Shell::key);
+    connect(&tty, &Terminal::wheel, this, [this](Key direction, int x, int y) {
+        if (!valid || small() || busy || !retirements.isEmpty()) return;
+        if (page == Page::Channels && browser) {
+            runtime.activity().recordInput();
+            browser->wheel(direction, x, y);
+        } else if (page == Page::Servers || page == Page::Help) {
+            key(direction == Key::WheelUp ? Key::Up : Key::Down);
+        }
+    });
     connect(&tty, &Terminal::textEntered, this, [this](const QString& s) { text(s, false); });
     connect(&tty, &Terminal::pasteStarted, this, [this] { pasteRevision = revision; });
     connect(&tty, &Terminal::pasted, this, [this](const QString& s) {
@@ -272,6 +281,11 @@ void Shell::text(const QString& value, bool paste)
         return notice({});
     }
     if (paste) return;
+    if (page == Page::Help) {
+        if (value == "j") key(Key::Down);
+        if (value == "k") key(Key::Up);
+        return;
+    }
     if (page == Page::ConfirmHttp && value == "y") return submit(true);
     if (page == Page::ConfirmLogout && value == "y") {
         auto target = logoutTarget;
@@ -364,8 +378,14 @@ void Shell::key(Key input)
         return refresh();
     }
     if (page == Page::Channels) return browser->key(input);
+    if (page == Page::Help) {
+        if (input == Key::Help) page = previous;
+        else shortcuts.move(input, terminal.size().height());
+        return refresh();
+    }
     if (input == Key::Help && (page == Page::Servers || page == Page::Login)) {
         previous = page;
+        shortcuts.reset();
         page = Page::Help;
         return refresh();
     }

@@ -174,4 +174,50 @@
     <message><source>Download unavailable</source><translation>Скачивание недоступно</translation></message>
     <message><source>Download %1 / %2 bytes</source><translation>Скачано %1 из %2 байт</translation></message>
 </context>
+<context>
+    <name>Mattermost::ShortcutHelp</name>
+    <message><source>Navigation shortcuts</source><translation>Клавиши навигации</translation></message>
+    <message><source>Keyboard shortcuts</source><translation>Горячие клавиши</translation></message>
+    <message><source>Esc  Back</source><translation>Esc  Назад</translation></message>
+    <message><source>Scroll</source><translation>Прокрутка</translation></message>
+    <message><source>Channels</source><translation>Каналы</translation></message>
+    <message><source>Down / up</source><translation>Вниз / вверх</translation></message>
+    <message><source>Fold / open</source><translation>Свернуть / открыть</translation></message>
+    <message><source>Find channel</source><translation>Найти канал</translation></message>
+    <message><source>Letter hints</source><translation>Метки перехода</translation></message>
+    <message><source>Next unread</source><translation>К непрочитанному</translation></message>
+    <message><source>Activity / attention</source><translation>Активность / внимание</translation></message>
+    <message><source>Back / forward</source><translation>Назад / вперёд</translation></message>
+    <message><source>Messages</source><translation>Сообщения</translation></message>
+    <message><source>Next / previous</source><translation>Следующее / предыдущее</translation></message>
+    <message><source>Top / end</source><translation>Начало / конец</translation></message>
+    <message><source>Scroll by page</source><translation>Листать по страницам</translation></message>
+    <message><source>Page up / down</source><translation>Страницу вверх / вниз</translation></message>
+    <message><source>Open thread</source><translation>Открыть тред</translation></message>
+    <message><source>First unread</source><translation>К непрочитанному</translation></message>
+    <message><source>Read visible</source><translation>Прочитать видимое</translation></message>
+    <message><source>Writing</source><translation>Переписка</translation></message>
+    <message><source>Write message</source><translation>Написать</translation></message>
+    <message><source>Quote</source><translation>Цитировать</translation></message>
+    <message><source>Toggle saved</source><translation>В сохранённые / убрать</translation></message>
+    <message><source>Toggle follow</source><translation>Сменить подписку</translation></message>
+    <message><source>Recovered drafts</source><translation>Вернуть черновик</translation></message>
+    <message><source>Retry sending</source><translation>Повторить отправку</translation></message>
+    <message><source>Cancel sending</source><translation>Отменить отправку</translation></message>
+    <message><source>Workspace</source><translation>Рабочее пространство</translation></message>
+    <message><source>Commands</source><translation>Команды</translation></message>
+    <message><source>Servers</source><translation>Серверы</translation></message>
+    <message><source>Redraw</source><translation>Обновить экран</translation></message>
+    <message><source>Suspend</source><translation>Приостановить</translation></message>
+    <message><source>Back</source><translation>Назад</translation></message>
+    <message><source>Quit</source><translation>Выход</translation></message>
+    <message><source>Open channels</source><translation>Открыть каналы</translation></message>
+    <message><source>Add server</source><translation>Добавить сервер</translation></message>
+    <message><source>Sign in again</source><translation>Войти заново</translation></message>
+    <message><source>Connect</source><translation>Подключиться</translation></message>
+    <message><source>Disconnect</source><translation>Отключиться</translation></message>
+    <message><source>Log out</source><translation>Выйти из аккаунта</translation></message>
+    <message><source>Sign in</source><translation>Войти</translation></message>
+    <message><source>Next field</source><translation>Следующее поле</translation></message>
+</context>
 </TS>
