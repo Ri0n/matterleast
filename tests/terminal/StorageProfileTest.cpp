@@ -6,6 +6,9 @@
 #include "options/MLOptions.h"
 #include "options/StorageProfile.h"
 
+#include "backend/PostCacheService.h"
+#include "terminal/ProfileLock.h"
+#include <cstdio>
 #include <QCryptographicHash>
 #include <QFile>
 #include <QTest>
@@ -15,6 +18,8 @@ using namespace Mattermost;
 class StorageProfileTest : public QObject
 {
     Q_OBJECT
+    ProfileLock terminalLock;
+    std::optional<QLockFile> desktopLock;
     const QString name = qEnvironmentVariable("ML_PROFILE");
     const QString action = qEnvironmentVariable("ML_ACTION");
 
@@ -28,11 +33,16 @@ private slots:
             QCoreApplication::setOrganizationName("matterleast");
             QCoreApplication::setApplicationName("MatterLeast");
             QVERIFY(!StorageProfile::current().isolated());
+            const auto root = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+            QVERIFY(QDir().mkpath(root));
+            desktopLock.emplace(QDir(root).filePath("instance.lock"));
+            QVERIFY(desktopLock->tryLock());
             QCOMPARE(StorageProfile::current().keychainService(), QStringLiteral("io.github.Ri0n.MatterLeast"));
             QCOMPARE(StorageProfile::current().keychainKey("old"), QStringLiteral("old"));
         } else {
             QVERIFY(StorageProfile::installTerminal(name));
             QVERIFY(StorageProfile::current().isolated());
+            QCOMPARE(terminalLock.acquire(), ProfileLock::Result::Acquired);
         }
         const auto identity = QCoreApplication::applicationName();
         QVERIFY(!StorageProfile::installTerminal("other"));
@@ -109,6 +119,19 @@ private slots:
             QVERIFY(marker.open(QIODevice::ReadOnly));
             QVERIFY(marker.readAll() == digest);
         }
+    }
+
+    void cleanupTestCase()
+    {
+        if (!qEnvironmentVariableIsSet("ML_HOLD_LOCK"))
+            return;
+        if (name == "default" && qEnvironmentVariableIntValue("ML_TEST_KEYRING") == 1) {
+            // Exercise real legacy cache cleanup while the other owners are alive.
+            PostCacheService cache;
+        }
+        std::puts("PROFILE_READY");
+        std::fflush(stdout);
+        QCOMPARE(std::getchar(), int('q'));
     }
 };
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "Terminal.h"
+#include "ProfileLock.h"
 #include "options/StorageProfile.h"
 #include <QCommandLineParser>
 #include <QCoreApplication>
@@ -7,6 +8,8 @@
 
 int main(int argc, char** argv)
 {
+    // Keep the lock through destruction of application-owned writers.
+    Mattermost::ProfileLock profileLock;
     QCoreApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("matterleast-tui"));
     app.setApplicationVersion(QStringLiteral(MATTERLEAST_BUILD_VERSION));
@@ -31,6 +34,16 @@ int main(int argc, char** argv)
     if (!Mattermost::Terminal::available()) {
         std::fputs("An interactive UTF-8 terminal is required.\n", stderr);
         return 3;
+    }
+    switch (profileLock.acquire()) {
+    case Mattermost::ProfileLock::Result::Busy:
+        std::fputs("This terminal profile is already in use. Choose another --profile.\n", stderr);
+        return 4;
+    case Mattermost::ProfileLock::Result::StorageError:
+        std::fputs("Cannot prepare or lock terminal profile storage.\n", stderr);
+        return 5;
+    case Mattermost::ProfileLock::Result::Acquired:
+        break;
     }
     std::fputs("Development build: account access is not implemented yet.\n", stderr);
     return 1;

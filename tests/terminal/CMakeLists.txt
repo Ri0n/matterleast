@@ -7,7 +7,8 @@ add_test(NAME terminal-pty COMMAND Python3::Interpreter
 set_tests_properties(terminal-pty PROPERTIES LABELS terminal TIMEOUT 30)
 
 add_executable(storage-profile-test StorageProfileTest.cpp)
-target_link_libraries(storage-profile-test PRIVATE matterleast-core Qt6::Test)
+target_link_libraries(storage-profile-test PRIVATE matterleast-terminal Qt6::Test)
 add_test(NAME terminal-storage COMMAND bash
-    "${CMAKE_CURRENT_SOURCE_DIR}/storage_test.sh" $<TARGET_FILE:storage-profile-test>)
+    "${CMAKE_CURRENT_SOURCE_DIR}/storage_test.sh" $<TARGET_FILE:storage-profile-test>
+    $<TARGET_FILE:Python3::Interpreter> $<TARGET_FILE:matterleast-tui>)
 set_tests_properties(terminal-storage PROPERTIES LABELS terminal TIMEOUT 90)

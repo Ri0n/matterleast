@@ -1,6 +1,6 @@
 # Linux terminal frontend
 
-The opt-in Linux client now selects isolated storage at startup (P02).
+The opt-in Linux client now selects isolated storage at startup (P03).
 Normal interactive startup still reports that account access is pending.
 The transport probe does not load an account.
 
@@ -25,7 +25,18 @@ identities. Never import or probe the desktop profile on TUI startup.
   There is no plaintext fallback.
 
 Local separation does not isolate server-side changes such as read receipts.
-Same-profile process exclusion is pending (P03).
+After validating the tty, acquire the profile's AppLocalDataLocation/instance.lock
+before any translations, runtime, cache or keyring work. Keep ProfileLock outside
+the application lifetime so its children finish under the lock. MLOptions syncs
+on each write. Exit 4 means a busy profile, 5 means a storage error. No activation
+request is sent to Widgets. Age alone never expires a lock. Qt can recover a dead
+local owner. After acquisition, the shared attachment service removes unreferenced
+managed files older than seven days, respecting drafts and the outbox.
+
+The storage test holds a simulated desktop owner and two TUI profiles concurrently.
+A fourth process runs the production CLI on a PTY. The test checks contention,
+normal release, crash recovery, cleanup boundaries and token removal. The desktop
+owner uses the desktop identity and lock convention without launching Widgets.
 
 ## Build and test
 
