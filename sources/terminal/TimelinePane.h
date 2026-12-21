@@ -24,7 +24,7 @@ public:
     void requestRead();
     void cancelRead(bool pause = false);
     void stageRead(quint64 ticket);
-    void frameWritten(quint64 ticket);
+    void frameWritten(quint64 ticket, bool current);
     Location bookmark() const;
     QString selectedKey() const { return cursor; }
     QString selectedRoot() const;
@@ -51,6 +51,7 @@ private:
     QDeadlineTimer deadline;
     QTimer retryLayout;
     quint64 staged = 0;
+    QString knownTail;
     bool presented = true;
     Location address;
     QSize viewport;

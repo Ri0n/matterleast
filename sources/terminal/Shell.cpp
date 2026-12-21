@@ -30,9 +30,9 @@ Shell::Shell(ApplicationRuntime& app, Terminal& tty)
     });
     connect(&tty, &Terminal::frameWritten, this, [this](quint64 written) {
         if (written != ticket || !browser) return;
-        if (queued || !focused || small() || page != Page::Channels || !terminal.foreground())
-            return browser->cancelRead();
-        browser->frameWritten(written);
+        // An earlier paint completion must not cancel a newer, still unbound intent.
+        browser->frameWritten(written, !queued && focused && !small()
+                              && page == Page::Channels && terminal.foreground());
     }, Qt::QueuedConnection);
     connect(&tty, &Terminal::keyPressed, this, &Shell::key);
     connect(&tty, &Terminal::textEntered, this, [this](const QString& s) { text(s, false); });

@@ -16,7 +16,7 @@ public:
     ~ConversationBrowser() override;
     void paint(Terminal::Frame& frame, quint64 ticket);
     void cancelRead(bool pause = false);
-    void frameWritten(quint64 ticket);
+    void frameWritten(quint64 ticket, bool current);
     void key(Terminal::Key input);
     void text(const QString& text, bool paste);
     bool back();

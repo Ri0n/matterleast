@@ -531,10 +531,10 @@ void ConversationBrowser::cancelRead(bool pause)
     if (active()) active()->cancelRead(pause);
 }
 
-void ConversationBrowser::frameWritten(quint64 ticket)
+void ConversationBrowser::frameWritten(quint64 ticket, bool current)
 {
     if (active() && reading && !help && !editor && !searching && !hints)
-        active()->frameWritten(ticket);
+        active()->frameWritten(ticket, current);
 }
 
 void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)

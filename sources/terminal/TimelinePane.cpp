@@ -3,7 +3,6 @@
 #include "backend/Account.h"
 #include "backend/AccountManager.h"
 #include "backend/Backend.h"
-#include "backend/ConversationsManager.h"
 #include "backend/PostRepository.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
@@ -109,6 +108,7 @@ void TimelinePane::cancelRead(bool pause)
 {
     deadline = QDeadlineTimer();
     staged = 0;
+    knownTail.clear();
     retryLayout.stop();
     if (pause) reads.pause();
 }
@@ -116,13 +116,22 @@ void TimelinePane::cancelRead(bool pause)
 void TimelinePane::requestRead()
 {
     cancelRead();
-    if (reads.enabled()) deadline = QDeadlineTimer(2000);
+    if (!reads.enabled()) return;
+    deadline = QDeadlineTimer(2000);
+    auto* source = model.source();
+    const int last = source->authoritativeItemCount() - 1;
+    if (last >= 0) knownTail = source->postIdAt(last);
 }
 
 void TimelinePane::stageRead(quint64 ticket)
 {
     // A replaced frame consumes the intent. Never pass it on to newer rows.
     if (staged || deadline.hasExpired() || !reads.enabled()) return cancelRead();
+    // Cold positions can materialize, but an already known tail must not
+    // hand its permission to a live append while we wait for measurements.
+    auto* source = model.source();
+    const int last = source->authoritativeItemCount() - 1;
+    if (!knownTail.isEmpty() && (last < 0 || source->postIdAt(last) != knownTail)) return cancelRead();
     if (visible.isEmpty() || initialUnread || !model.visibleLayoutReady()) {
         if (!retryLayout.isActive()) retryLayout.start(40);
         return;
@@ -131,10 +140,10 @@ void TimelinePane::stageRead(quint64 ticket)
     staged = ticket;
 }
 
-void TimelinePane::frameWritten(quint64 ticket)
+void TimelinePane::frameWritten(quint64 ticket, bool current)
 {
     if (!staged || staged != ticket) return;
-    const bool valid = !deadline.hasExpired() && reads.enabled() && model.visibleLayoutReady();
+    const bool valid = current && !deadline.hasExpired() && reads.enabled() && model.visibleLayoutReady();
     cancelRead();
     if (valid) model.observeVisibleEdges(true);
 }

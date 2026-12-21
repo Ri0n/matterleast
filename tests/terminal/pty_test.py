@@ -220,13 +220,13 @@ def exercise_client(home, mode):
     try:
         wait(b"Cannot load" if mode == "invalid" else b"Password")
         assert not termios.tcgetattr(slave)[3] & termios.ECHO
-        if mode in ("login", "cancel", "pending", "switch", "browse", "tall", "send", "read"):
+        if mode in ("login", "cancel", "pending", "switch", "browse", "tall", "send", "read", "open_read", "long_read"):
             server = ThreadingHTTPServer(("127.0.0.1", 0), Identity)
             server.routes = set()
-            server.unread = mode == "read"
+            server.unread = isinstance(mode, str) and mode.endswith("read")
             server.view_requests = []
-            server.tall = mode == "tall"
-            server.browse = mode in ("browse", "tall", "send", "read")
+            server.tall = mode in ("tall", "long_read")
+            server.browse = mode in ("browse", "tall", "send", "read", "open_read", "long_read")
             server.sent = []
             server.created = threading.Event()
             server.read_mark = threading.Event()
@@ -240,10 +240,29 @@ def exercise_client(home, mode):
             os.write(master, b"y")
             wait(b"Signing")
             assert server.identity.wait(4)
-            if mode in ("login", "switch", "browse", "tall", "send", "read"):
+            if mode in ("login", "switch", "browse", "tall", "send", "read", "open_read", "long_read"):
                 server.release.set()
                 wait(b"Signed in")
-                if mode == "read":
+                if mode == "open_read":
+                    os.write(master, b"\x1bOR")
+                    wait(b"FixtureTown")
+                    os.write(master, b"/fixture\r")
+                    wait(b"RootBeacon")
+                    assert server.read_mark.wait(4), "cold open did not acknowledge visible tail"
+                elif mode == "long_read":
+                    os.write(master, b"\x1bOR")
+                    wait(b"FixtureTown")
+                    # Settle the cold timeline at the end without foreground evidence.
+                    os.write(master, b"\x1b[O/fixture\rG")
+                    wait(b"TailBeacon")
+                    os.write(master, b"\x1b[Igg")
+                    wait(b"TopBeacon")
+                    os.write(master, b"m")
+                    assert not server.read_mark.wait(0.35), "top of oversized post marked read"
+                    os.write(master, b"G")
+                    wait(b"TailBeacon")
+                    assert server.read_mark.wait(4), "measured bottom did not mark read"
+                elif mode == "read":
                     os.write(master, b"\x1bOR")
                     wait(b"FixtureTown")
                     # Overlay cancels the cold-open intent before any paint.
@@ -420,7 +439,7 @@ with tempfile.TemporaryDirectory() as home:
     for mode in ("interactive", signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         exercise_client(home, mode)
 
-for mode in ("login", "cancel", "pending", "invalid", "switch", "browse", "tall", "send", "read"):
+for mode in ("login", "cancel", "pending", "invalid", "switch", "browse", "tall", "send", "read", "open_read", "long_read"):
     with tempfile.TemporaryDirectory() as home:
         config = Path(home) / "config/matterleast-tui/MatterLeastTui-default.conf"
         if mode == "invalid":
