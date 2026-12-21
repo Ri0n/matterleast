@@ -25,6 +25,7 @@
 #include <QStandardPaths>
 #include <QDebug>
 #include "Config.h"
+#include "options/StorageProfile.h"
 
 namespace Mattermost {
 
@@ -63,6 +64,12 @@ void Config::init ()
 
 QDir Config::tempDirectory ()
 {
+    if (StorageProfile::current().isolated()) {
+        const auto root = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        if (root.isEmpty())
+            qFatal("No local terminal storage directory");
+        return QDir(QDir(root).filePath(QStringLiteral("tmp")));
+    }
 	static QDir tempDir	(QStandardPaths::writableLocation(QStandardPaths::TempLocation));
 	return tempDir.filePath("qmattermost");
 }

@@ -1,4 +1,5 @@
 #include "LocalContentKeyStore.h"
+#include "options/StorageProfile.h"
 
 #include "LocalMessageCrypto.h"
 
@@ -20,7 +21,6 @@
 namespace Mattermost {
 namespace {
 
-constexpr auto KeychainService = "io.github.Ri0n.MatterLeast";
 constexpr auto ContentKeyName = "local-message-content-v1";
 
 struct PendingCallback {
@@ -50,8 +50,8 @@ public:
             return;
         }
 #ifdef MATTERLEAST_HAVE_KEYCHAIN
-        auto* job = new QKeychain::ReadPasswordJob(QString::fromLatin1(KeychainService), this);
-        job->setKey(QString::fromLatin1(ContentKeyName));
+        auto* job = new QKeychain::ReadPasswordJob(StorageProfile::current().keychainService(), this);
+        job->setKey(StorageProfile::current().keychainKey(QString::fromLatin1(ContentKeyName)));
         job->setInsecureFallback(false);
         connect(job, &QKeychain::Job::finished, this, [this](QKeychain::Job* finished) {
             if (finished->error() == QKeychain::NoError) {
@@ -64,8 +64,8 @@ public:
                     finish({});
                     return;
                 }
-                auto* write = new QKeychain::WritePasswordJob(QString::fromLatin1(KeychainService), this);
-                write->setKey(QString::fromLatin1(ContentKeyName));
+                auto* write = new QKeychain::WritePasswordJob(StorageProfile::current().keychainService(), this);
+                write->setKey(StorageProfile::current().keychainKey(QString::fromLatin1(ContentKeyName)));
                 write->setTextData(QString::fromLatin1(key.toBase64()));
                 write->setInsecureFallback(false);
                 connect(write, &QKeychain::Job::finished, this,

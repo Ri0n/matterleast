@@ -1,4 +1,5 @@
 #include "MLOptions.h"
+#include "StorageProfile.h"
 
 #include <utility>
 
@@ -33,7 +34,11 @@ void MLOptionObject::setValue(const QVariant& value)
     emit changed(value);
 }
 
-MLOptions::MLOptions() = default;
+MLOptions::MLOptions()
+{
+    if (StorageProfile::current().isolated())
+        settings.setFallbacksEnabled(false);
+}
 
 MLOptions* MLOptions::instance()
 {

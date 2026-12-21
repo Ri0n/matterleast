@@ -143,7 +143,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake ninja-build libssl-dev pkg-config \
             qt6-base-dev qt6-websockets-dev libqt6sql6-sqlite qt6-tools-dev qt6-l10n-tools \
-            qtkeychain-qt6-dev libtermpaint-dev
+            qtkeychain-qt6-dev libtermpaint-dev dbus gnome-keyring
       - name: Build and exercise the installed terminal client
         shell: bash
         run: |
@@ -163,6 +163,747 @@ jobs:
             -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Qml=ON
           cmake --build build-tui --parallel 4
           ctest --test-dir build-tui --no-tests=error --output-on-failure -L terminal
+          ML_TEST_KEYRING=1 ctest --test-dir build-tui --output-on-failure --no-tests=error -R '^terminal-storage 'headless-'
+          cmake -S . -B build-tui -DBUILD_TESTING=OFF
+          cmake --build build-tui --target matterleast-tui --parallel 4
+          cmake --install build-tui --prefix "$PWD/stage"
+          stage/bin/matterleast-tui --version
+          deps=$(ldd stage/bin/matterleast-tui)
+          echo "$deps"
+          grep -q 'libtermpaint' <<< "$deps"
+          if grep -Eq 'not found|libQt[56](Gui|Widgets|Qml|Quick|Svg|Multimedia)' <<< "$deps"; then
+            exit 1
+          fi
+
+  dependency-lock:
+    name: QCA and QtKeychain dependency lock
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate pinned dependency sources
+        run: |
+          python3 -m unittest discover -s tests -p test_dependency_lock.py -v
+          python3 -m unittest discover -s tests -p test_qca_system_selection.py -v
+          python3 -m unittest discover -s tests -p test_nsis_install_policy.py -v
+          python3 -m unittest discover -s tests -p test_windows_qt_toolchain.py -v
+
+  update-manifest:
+    name: Windows update manifest contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify stable/nightly JSON generation
+        run: |
+          python3 -m unittest discover -s tests -p test_windows_update_manifest.py -v
+          python3 -m unittest discover -s tests -p test_prune_nightly_assets.py -v
+          python3 -m unittest discover -s tests -p test_update_policy.py -v
+          python3 -m unittest discover -s tests -p test_windows_install_identity.py -v
+
+  debian13:
+    name: Qt 6.8.2 / Debian 13 — DEB
+    runs-on: ubuntu-24.04
+    env:
+      CCACHE_COMPILERCHECK: content
+    container:
+      # Match the release packaging workflow. ECR Public can reject anonymous
+      # pulls with "toomanyrequests: Data limit exceeded" before CI starts.
+      image: debian:13
+    steps:
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git ca-certificates cmake ninja-build ccache build-essential dpkg-dev fakeroot file \
+            qt6-base-dev qt6-tools-dev qt6-svg-dev qt6-multimedia-dev qt6-websockets-dev qtkeychain-qt6-dev libqt6sql6-sqlite libqt6svg6 qt6-svg-plugins libxss-dev libwayland-dev libssl-dev libhunspell-dev pkg-config
+
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
+        env: *checkoutGit
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2.24
+        with:
+          key: debian13-qt6.8.2
+          max-size: 2G
+
+      - name: Build, test and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(qmake6 -query QT_VERSION)" = 6.8.2
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo -DQT_6=ON -DBUILD_TESTING=ON -DBUILD_MULTIMEDIA=ON \
+            -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Qml=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick=ON \
+            -DMATTERLEAST_BUNDLED_QCA=ON -DWARNINGS_AS_ERRORS=ON \
+            "-DMATTERLEAST_DEBIAN_EXTRA_DEPENDS=libqt6svg6, qt6-svg-plugins"
+          cmake --build build --parallel 4
+          deps=$(ldd build/matterleast)
+          echo "$deps"
+          if grep -Eq 'libQt[56](Qml|Quick)' <<< "$deps"; then
+            echo "::error::Desktop application links QML or Quick"
+            exit 1
+          fi
+          if ! ctest --test-dir build --output-on-failure; then
+            apt-get install -y --no-install-recommends gdb
+            QT_QPA_PLATFORM=offscreen QTEST_DISABLE_STACK_DUMP=1 timeout 120s gdb --batch \
+              -ex 'set pagination off' -ex 'set disable-randomization off' -ex run \
+              -ex 'thread apply all bt full' --args ./build/tests/thread-tabs-integration-test || true
+            exit 1
+          fi
+          cpack --config build/CPackConfig.cmake -G DEB -B package
+          version=$(tr -d '[:space:]' < build/matterleast-version.txt)
+          debs=(package/matterleast_*_*.deb)
+          sdks=(package/matterleast-dev_*_*.deb)
+          test "${#debs[@]}" -eq 1 && test -f "${debs[0]}"
+          test "${#sdks[@]}" -eq 1 && test -f "${sdks[0]}"
+          deb=${debs[0]}
+          sdk=${sdks[0]}
+          bash scripts/check-plugin-sdk-package.sh deb "$sdk" build --manifest-only
+          bash scripts/check-linux-package-layout.sh deb "$deb" build
+          test "$(dpkg-deb -f "$deb" Version)" = "$version"
+          depends=$(dpkg-deb -f "$deb" Depends)
+          if grep -Eqi 'libqt[56](qml|quick)' <<< "$depends"; then
+            echo "::error::Desktop package depends on QML or Quick"
+            exit 1
+          fi
+          [[ "$depends" == *"libqt6multimedia6"* ]] || {
+            echo "::error::Debian 13 DEB does not depend on Qt 6 Multimedia"
+            exit 1
+          }
+          runtime="package/matterleast-${version}-debian-13-amd64.deb"
+          symbols="package/matterleast-${version}-debian-13-amd64-dbgsym.deb"
+          mv "$deb" "$runtime"
+          mv "$sdk" "package/matterleast-${version}-debian-13-amd64-dev.deb"
+          bash scripts/package-deb-debug.sh "$runtime" "$symbols"
+          test "$(dpkg-deb -f "$symbols" Package)" = matterleast-dbgsym
+          test "$(dpkg-deb -f "$symbols" Version)" = "$version"
+          test "$(dpkg-deb -f "$symbols" Depends)" = "matterleast (= $version)"
+          dpkg-deb --contents "$symbols" | grep -F '/usr/lib/debug/usr/bin/matterleast.debug'
+
+      - name: Profile DM window sizing under KWin Wayland
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            dbus-daemon kwin-wayland qt6-wayland libgl1-mesa-dri libegl-mesa0 fonts-dejavu-core
+          XDG_RUNTIME_DIR="$(mktemp -d)"
+          export XDG_RUNTIME_DIR LIBGL_ALWAYS_SOFTWARE=1
+          trap 'rm -rf "$XDG_RUNTIME_DIR"' EXIT
+          # Debian's kwin_wayland requests CAP_SYS_NICE, unavailable inside
+          # the container. The virtual display needs no scheduling privileges.
+          install -m 0755 /usr/bin/kwin_wayland "$XDG_RUNTIME_DIR/kwin_wayland"
+          timeout 60s dbus-run-session -- bash -eu <<'WAYLAND'
+          "$XDG_RUNTIME_DIR/kwin_wayland" --virtual --width 1920 --height 1080 \
+            --no-lockscreen --no-global-shortcuts --socket test-display &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
+          for i in {1..100}; do
+            if [[ -S "$XDG_RUNTIME_DIR/test-display" ]]; then break; fi
+            kill -0 "$pid"
+            sleep .1
+          done
+          # Only KWin needs a session bus. Keep the fixture off desktop services.
+          env -u DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY=test-display QT_QPA_PLATFORM=wayland \
+            ./build/tests/thread-tabs-integration-test profileDmRestoresWindowBeforeReplacingChannel
+          WAYLAND
+
+      - name: Upload Debian 13 test package
+        uses: actions/upload-artifact@v4
+        with:
+          name: matterleast-debian-13-amd64
+          path: |
+            package/matterleast-*-debian-13-amd64.deb
+            package/matterleast-*-debian-13-amd64-dbgsym.deb
+            package/matterleast-*-debian-13-amd64-dev.deb
+          if-no-files-found: error
+
+  ubuntu-2404:
+    name: Qt 6.4.2 + Multimedia + AI / Ubuntu 24.04
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
+        env: *checkoutGit
+
+      - name: Install system Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential gdb \
+            libqt6sql6-sqlite \
+            libqt6svg6 \
+            qt6-svg-dev \
+            libxss-dev libwayland-dev \
+            libhunspell-dev \
+            qt6-base-dev qt6-tools-dev \
+            qt6-multimedia-dev \
+            qt6-websockets-dev \
+            qtkeychain-qt6-dev \
+            libqca-qt6-dev libqca-qt6-plugins
+
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DQT_6=ON
+          -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Qml=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick=ON
+          -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON
+          -DBUILD_MULTIMEDIA=ON
+          -DBUILD_TESTING=ON
+          -DMATTERLEAST_ENABLE_AI=ON
+          -DWARNINGS_AS_ERRORS=ON
+
+      - name: Build
+        run: cmake --build build --parallel 4
+
+      - name: Verify desktop does not link QML or Quick
+        shell: bash
+        run: |
+          set -euo pipefail
+          deps=$(ldd build/matterleast)
+          echo "$deps"
+          if grep -Eq 'libQt[56](Qml|Quick)' <<< "$deps"; then
+            echo "::error::Desktop application links QML or Quick"
+            exit 1
+          fi
+
+      - name: Unit tests
+        id: unit_tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Multi-server login crash backtrace (diagnostic only)
+        if: failure() && steps.unit_tests.outcome == 'failure'
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QTEST_DISABLE_STACK_DUMP: '1'
+        run: |
+          # Keep the first CTest result authoritative; this run only collects
+          # a stack for the full fixture, including cross-test lifetime issues.
+          timeout 90s gdb --batch -ex 'set pagination off' -ex run \
+            -ex 'thread apply all bt' --args ./build/tests/backend-multi-server-login-test
+
+  ubuntu-2204:
+    name: Qt 5.15.3 + AI / Ubuntu 22.04
+    runs-on: ubuntu-22.04
+
+    steps:
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
+        env: *checkoutGit
+
+      - name: Install system Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            libqt5sql5-sqlite \
+            libqt5websockets5-dev \
+            qtbase5-dev qttools5-dev \
+            libqt5svg5-dev \
+            qtmultimedia5-dev \
+            libxss-dev libwayland-dev \
+            libhunspell-dev \
+            qtkeychain-qt5-dev \
+            libqca-qt5-2-dev libqca-qt5-2-plugins
+
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DQT_6=OFF
+          -DCMAKE_DISABLE_FIND_PACKAGE_Qt5Qml=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt5Quick=ON
+          -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON
+          -DBUILD_MULTIMEDIA=ON
+          -DMATTERLEAST_ENABLE_AI=ON
+          -DBUILD_TESTING=ON
+          -DWARNINGS_AS_ERRORS=ON
+
+      - name: Build
+        run: cmake --build build --parallel 4
+
+      - name: Verify desktop does not link QML or Quick
+        shell: bash
+        run: |
+          set -euo pipefail
+          deps=$(ldd build/matterleast)
+          echo "$deps"
+          if grep -Eq 'libQt[56](Qml|Quick)' <<< "$deps"; then
+            echo "::error::Desktop application links QML or Quick"
+            exit 1
+          fi
+
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure
+
+  windows:
+    name: Qt 6.12.0 / Windows 2025
+    runs-on: windows-2025
+
+    steps:
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
+        env: *checkoutGit
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.0'
+          modules: 'qtwebsockets'
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
+          cache: true
+
+      - name: Set up MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2.24
+        with:
+          key: windows-msvc-qt6.12.0
+          max-size: 2G
+
+      - name: Verify Windows NSIS template matches per-user policy
+        shell: pwsh
+        run: python -m unittest discover -s tests -p test_nsis_install_policy.py -v
+
+      - name: Stamp Windows CI artifact build identity
+        shell: pwsh
+        run: |
+          # CI artifacts are NOT published nightly releases. Their UTC
+          # creation time distinguishes them from older nightly pointers.
+          $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss')
+          $id = "ci-$stamp-$($env:GITHUB_SHA.Substring(0,12))"
+          "MATTERLEAST_CI_BUILD_ID=$id" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "CI build identity: $id"
+
+      - name: Configure
+        env:
+          CCACHE_COMPILERCHECK: content
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_EXE_LINKER_FLAGS_RELEASE="/DEBUG:FULL /OPT:REF /OPT:ICF"
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DQT_6=ON
+          -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Qml=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick=ON
+          -DMATTERLEAST_USE_KEYCHAIN=ON
+          -DMATTERLEAST_INSTALL_ID="$env:MATTERLEAST_CI_BUILD_ID"
+          -DBUILD_TESTING=ON
+          -DMATTERLEAST_BUNDLED_QCA=ON -DWARNINGS_AS_ERRORS=ON
+
+      - name: Build
+        env:
+          CCACHE_COMPILERCHECK: content
+        run: cmake --build build --parallel 4
+
+      - name: Thread post source integration (captured first run)
+        shell: pwsh
+        run: |
+          # Windows GUI-subsystem QtTest diagnostics are hidden by CTest.
+          # Capture the first invocation with its assertion and exit status.
+          $log = Join-Path $PWD 'thread-post-source-first-run.txt'
+          & ./build/tests/thread-post-source-integration-test.exe -o "$log,txt"
+          $testExit = $LASTEXITCODE
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Error "QtTest did not produce its thread post source log."
+            exit 1
+          }
+          exit $testExit
+
+      - name: Thread tabs integration test (captured first run)
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          # The Windows GUI-subsystem test binary does not write QtTest's
+          # console output through CTest. Capture the FIRST execution, not a
+          # repeat which can hide a first-run startup race.
+          $log = Join-Path $PWD 'thread-tabs-first-run.txt'
+          $testProcess = Start-Process -FilePath ./build/tests/thread-tabs-integration-test.exe `
+            -ArgumentList ('-v1 -o "{0},txt"' -f $log) -PassThru -NoNewWindow
+          if (-not $testProcess.WaitForExit(30000)) {
+            # Show the last entered test function even if CDB cannot attach.
+            Write-Warning 'Thread tabs integration test is still running after 30 seconds.'
+            try {
+              if (Test-Path $log) { Get-Content $log -Tail 80 -ErrorAction Stop }
+            } catch {
+              Write-Warning "Live QtTest log unavailable. Will read after exit. $_"
+            }
+            # Sample the actual first execution without suspending its threads.
+            # A killed noninvasive (-pv) debugger can leave the target suspended.
+            $cdb = (Get-Command cdb.exe -ErrorAction SilentlyContinue).Source
+            if (-not $cdb) {
+              $sdkDebugger = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64\cdb.exe'
+              if (Test-Path $sdkDebugger) { $cdb = $sdkDebugger }
+            }
+            if ($cdb -and -not $testProcess.HasExited) {
+              $stackLog = Join-Path $PWD 'thread-tabs-hang-stack.txt'
+              $stackErrors = Join-Path $PWD 'thread-tabs-hang-stack-errors.txt'
+              # Avoid slow symbol-server requests on hosted runners; the
+              # test's local linker PDB is enough to identify its call sites.
+              $symbolPath = Join-Path $PWD 'build/tests'
+              $debugger = Start-Process -FilePath $cdb -ArgumentList @(
+                '-pvr', '-p', "$($testProcess.Id)", '-netsyms', 'no',
+                '-y', ('"{0}"' -f $symbolPath), '-c', '"~* kb; q"'
+              ) -RedirectStandardOutput $stackLog -RedirectStandardError $stackErrors -PassThru -NoNewWindow
+              if (-not $debugger.WaitForExit(45000)) {
+                Write-Warning 'Noninvasive debugger did not finish its stack sample.'
+                Stop-Process -Id $debugger.Id -ErrorAction SilentlyContinue
+              }
+              if (Test-Path $stackLog) { Get-Content $stackLog }
+              if (Test-Path $stackErrors) { Get-Content $stackErrors }
+            } else {
+              Write-Warning 'CDB is unavailable or the test has already exited.'
+            }
+          }
+          # Keep the QtTest watchdog unchanged, but never wait indefinitely
+          # if it cannot terminate the hung GUI process.
+          if (-not $testProcess.WaitForExit(360000)) {
+            Write-Warning 'Thread tabs integration test exceeded the CI process deadline.'
+            Stop-Process -Id $testProcess.Id -Force -ErrorAction SilentlyContinue
+            if ($testProcess.WaitForExit(5000) -and (Test-Path $log)) {
+              Get-Content $log -ErrorAction Continue
+            }
+            exit 1
+          }
+          $testExit = $testProcess.ExitCode
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Error "QtTest did not produce its diagnostic log."
+            exit 1
+          }
+          exit $testExit
+
+      - name: Login bootstrap regression (captured first run)
+        shell: pwsh
+        run: |
+          # QtTest's GUI-mode executable produces no useful stdout on Windows.
+          # Capture the original execution, including assertion location.
+          $log = Join-Path $PWD 'login-bootstrap-first-run.txt'
+          & ./build/tests/login-bootstrap-test.exe -o "$log,txt"
+          $testExit = $LASTEXITCODE
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Error "QtTest did not produce its login bootstrap log."
+            exit 1
+          }
+          exit $testExit
+
+      - name: Update controller regression (captured first run)
+        shell: pwsh
+        run: |
+          $log = Join-Path $PWD 'windows-update-feedback-first-run.txt'
+          & ./build/tests/windows-update-feedback-test.exe -o "$log,txt"
+          $testExit = $LASTEXITCODE
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Error "QtTest did not produce an update feedback log."
+            exit 1
+          }
+          exit $testExit
+
+      - name: Hidden history regression (captured output)
+        shell: pwsh
+        run: |
+          $log = Join-Path $PWD 'windows-hidden-history.txt'
+          & ./build/tests/channel-post-source-hidden-history-test.exe -o "$log,txt"
+          $testExit = $LASTEXITCODE
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Error "QtTest did not produce a hidden history log."
+            exit 1
+          }
+          exit $testExit
+
+      - name: Channel member roles regression (captured first run)
+        shell: pwsh
+        run: |
+          # Windows GUI-subsystem QtTest executables do not print assertions
+          # via CTest. Capture the first execution and preserve its exit code.
+          $log = Join-Path $PWD 'channel-members-first-run.txt'
+          & ./build/tests/channel-member-invite-test.exe -o "$log,txt"
+          $testExit = $LASTEXITCODE
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Error "QtTest did not produce a channel members log."
+            exit 1
+          }
+          exit $testExit
+
+      - name: Channel header rich-text regression (captured first run)
+        shell: pwsh
+        run: |
+          # GUI-subsystem QtTest executables have no CTest assertion output
+          # on Windows. Capture the first run so hover/layout failures are
+          # actionable instead of reporting only "***Failed".
+          $log = Join-Path $PWD 'channel-header-first-run.txt'
+          & ./build/tests/channel-header-text-label-test.exe -o "$log,txt"
+          $testExit = $LASTEXITCODE
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Error "QtTest did not produce a channel header log."
+            exit 1
+          }
+          exit $testExit
+
+      - name: User profile mention regression (captured first run)
+        shell: pwsh
+        run: |
+          # Windows GUI-mode QtTest executables do not print failed assertions
+          # through CTest. Capture the original run and its exit code.
+          $log = Join-Path $PWD 'user-profile-recovery-first-run.txt'
+          & ./build/tests/user-profile-recovery-test.exe -o "$log,txt"
+          $testExit = $LASTEXITCODE
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Error "QtTest did not produce user profile test diagnostics."
+            exit 1
+          }
+          exit $testExit
+
+      - name: Post author and bubble layout regression (captured first run)
+        shell: pwsh
+        run: |
+          # Keep the same one-run contract as the other GUI QtTest executables.
+          $log = Join-Path $PWD 'post-author-grouping-first-run.txt'
+          & ./build/tests/post-author-grouping-test.exe -o "$log,txt"
+          $testExit = $LASTEXITCODE
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Error "QtTest did not produce post author grouping diagnostics."
+            exit 1
+          }
+          exit $testExit
+
+      - name: Application startup test (captured first run)
+        shell: pwsh
+        run: |
+          # Keep the original test result, including transient startup failures.
+          $log = Join-Path $PWD 'application-startup-first-run.txt'
+          & ./build/tests/application-startup-test.exe -o "$log,txt"
+          $testExit = $LASTEXITCODE
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Error "QtTest did not produce application startup diagnostics."
+            exit 1
+          }
+          exit $testExit
+
+      - name: Message content and code overlay regression (captured first run)
+        shell: pwsh
+        run: |
+          $log = Join-Path $PWD 'message-content-first-run.txt'
+          & ./build/tests/message-content-widget-test.exe -o "$log,txt"
+          $testExit = $LASTEXITCODE
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Error "QtTest did not produce message content diagnostics."
+            exit 1
+          }
+          exit $testExit
+
+      - name: Theme icon widgets (captured first run)
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $log = Join-Path $PWD 'theme-icon-widgets-first-run.txt'
+          & ./build/tests/theme-icon-widgets-test.exe -o "$log,txt"
+          $testExit = $LASTEXITCODE
+          if (Test-Path $log) {
+            Get-Content $log
+          } else {
+            Write-Error "QtTest did not produce theme icon diagnostics."
+            exit 1
+          }
+          exit $testExit
+
+      - name: Unit tests
+        # Tests above already ran exactly once with visible QtTest assertions.
+        run: ctest --test-dir build --verbose --output-on-failure -E "^(thread-post-source-integration-test|thread-tabs-integration-test|login-bootstrap-test|windows-update-feedback-test|channel-post-source-hidden-history-test|channel-member-invite-test|channel-header-text-label-test|user-profile-recovery-test|post-author-grouping-test|application-startup-test|message-content-widget-test|theme-icon-widgets-test)$"
+
+      - name: Multi-server login test diagnostics
+        if: failure()
+        shell: pwsh
+        run: |
+          $log = 'build/tests/backend-multi-server-login-test.txt'
+          if (Test-Path $log) {
+            Get-Content $log
+          }
+
+      - name: Build portable Windows ZIP for PR testing
+        shell: pwsh
+        run: |
+          cmake --install build --prefix stage
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = (Get-Content build/matterleast-version.txt -Raw).Trim()
+          $installId = (Get-Content build/matterleast-install-id.txt -Raw).Trim()
+          if ($installId -ne $env:MATTERLEAST_CI_BUILD_ID) {
+            throw "CI package identity is not the compiled buildId"
+          }
+          $runtime = "stage/versions/$installId/MatterLeast"
+          foreach ($p in @(
+              "stage/MatterLeastLauncher.exe",
+              "$runtime/bin/matterleast.exe",
+              "$runtime/bin/MatterLeastUpdater.exe",
+              "$runtime/bin/Qt6Core.dll",
+              "$runtime/plugins/platforms/qwindows.dll")) {
+            if (-not (Test-Path $p)) { throw "Versioned deployment missing $p" }
+          }
+          # The bundled Windows provider is now native CNG/wincrypto.
+          # A reintroduced libssl/libcrypto import would break portable builds.
+          $exe = Join-Path $runtime "bin/matterleast.exe"
+          $imports = & dumpbin.exe /DEPENDENTS "$exe" | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "dumpbin failed" }
+          if ($imports -match '(?im)^\s*Qt6(?:Qml|Quick)[\w.-]*\.dll\s*$') {
+            throw "Desktop executable imports QML or Quick"
+          }
+          if (Get-ChildItem $runtime -Recurse -File | Where-Object { $_.Name -match '^Qt6(?:Qml|Quick).*\.dll$' }) {
+            throw "Desktop deployment includes QML or Quick libraries"
+          }
+          if ($imports -match '(?im)^\s*(?:libssl|libcrypto|libtls|ssleay|libeay)[\w.-]*\.dll\s*$') {
+            throw "Windows CNG build unexpectedly imports OpenSSL DLLs"
+          }
+
+          # The update ZIP contract requires exactly one MatterLeast/
+          # root, not the CI-only stage/ name. Match packages.yml verbatim.
+          $portable = Join-Path $env:RUNNER_TEMP "MatterLeast"
+          New-Item -ItemType Directory -Force -Path $portable | Out-Null
+          Copy-Item (Join-Path (Resolve-Path stage) "*") $portable -Recurse -Force
+          New-Item -ItemType Directory -Force package | Out-Null
+          $zip = "package/matterleast-$version-windows-x64-portable.zip"
+          Compress-Archive -Path $portable -DestinationPath $zip -CompressionLevel Optimal
+          if (-not (Test-Path $zip)) { throw "Portable archive not created" }
+          # Catch incompatible directory layouts before publishing an artifact
+          # that the updater's ZIP safety audit would necessarily reject.
+          $contents = @(tar -tf $zip)
+          if ($LASTEXITCODE -ne 0) { throw "Cannot enumerate ZIP contents" }
+          foreach ($entry in @(
+              "MatterLeast/MatterLeastLauncher.exe",
+              "MatterLeast/versions/$installId/MatterLeast/bin/matterleast.exe",
+              "MatterLeast/versions/$installId/MatterLeast/bin/MatterLeastUpdater.exe")) {
+            if ($contents -notcontains $entry) {
+              throw "Update ZIP is missing required entry $entry"
+            }
+          }
+          if ($contents | Where-Object { $_ -notmatch '^MatterLeast/' }) {
+            throw "Update ZIP must contain only paths below MatterLeast/"
+          }
+
+      - name: Package and inspect per-user NSIS installer on Windows
+        shell: pwsh
+        run: |
+          $nsisDir = "${env:ProgramFiles(x86)}\NSIS"
+          $makensis = Join-Path $nsisDir "makensis.exe"
+          if (-not (Test-Path $makensis)) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $makensis)) {
+              throw "NSIS is unavailable for installer contract testing"
+            }
+          }
+          $nsisDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $env:PATH = "$nsisDir;$env:PATH"
+          cpack --config build/CPackConfig.cmake -G NSIS -B package
+          if ($LASTEXITCODE -ne 0) { throw "NSIS packaging failed" }
+          $nsi = Get-ChildItem package -Filter project.nsi -Recurse -File |
+            Select-Object -First 1
+          if (-not $nsi) { throw "Generated NSIS project.nsi not found" }
+          $body = Get-Content -LiteralPath $nsi.FullName -Raw
+          foreach ($line in @(
+            'InstallDir "$LOCALAPPDATA\Programs\MatterLeast"',
+            'RequestExecutionLevel user',
+            'SetShellVarContext current')) {
+            if (-not $body.Contains($line)) {
+              throw "NSIS install script missing per-user contract: $line"
+            }
+          }
+          if (-not ($body -match 'Section\s+/o\s+"Development"')) {
+            throw "Development component must be unchecked by default in NSIS"
+          }
+          if ($body.Contains('StrCpy $INSTDIR "$DOCUMENTS') -or
+              $body.Contains('SetShellVarContext all') -or
+              $body.Contains('RequestExecutionLevel admin')) {
+            throw "NSIS installer would use Documents, all-users shortcuts, or require elevation"
+          }
+          if (-not (Get-ChildItem package -File -Filter "*.exe" |
+                Select-Object -First 1)) { throw "NSIS installer missing" }
+
+      - name: Upload installer for PR testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: matterleast-windows-x64-installer-pr
+          path: package/*.exe
+          if-no-files-found: error
+
+      - name: Upload portable ZIP for PR testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: matterleast-windows-x64-portable
+          path: package/matterleast-*-windows-x64-portable.zip
+          if-no-files-found: error
+
+  signed-plugins:
+    name: RSA/SHA256 signed plugins + updates / ${{ matrix.qca }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        qca: [system-qca2, bundled-qca3]
+    steps:
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
+        env: *checkoutGit
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential ninja-build qt6-base-dev qt6-tools-dev qt6-svg-dev \
+            qt6-websockets-dev libqca-qt6-dev libqca-qt6-plugins libxss-dev libwayland-dev libssl-dev openssl libhunspell-dev pkg-config
+      - name: Configure ephemeral corporate signing policy
+        shell: bash
+        env:
+          QCA_BUNDLED: ${{ matrix.qca == 'bundled-qca3' && 'ON' || 'OFF' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/matterleast-signing"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
+            -out "$RUNNER_TEMP/matterleast-signing/private.pem"
+          openssl pkey -in "$RUNNER_TEMP/matterleast-signing/private.pem" \
+            -pubout -out "$RUNNER_TEMP/matterleast-signing/public.pem"
+          cmake -S . -B build-trusted -G Ninja -DQT_6=ON \
+            -DMATTERLEAST_USE_KEYCHAIN=OFF \
+            -DBUILD_TESTING=ON -DMATTERLEAST_BUNDLED_QCA="$QCA_BUNDLED" -DWARNINGS_AS_ERRORS=ON \
+            -DMATTERLEAST_PLUGIN_VERIFY_KEY_FILE="$RUNNER_TEMP/matterleast-signing/public.pem" \
+            -DMATTERLEAST_PLUGIN_SIGNING_KEY_FILE="$RUNNER_TEMP/matterleast-signing/private.pem" \
+            '-DMATTERLEAST_UPDATE_MANIFEST_URL=https://updates.example.test/{channel}/windows-x64.json'
+      - name: Verify signed plugins and update manifests (QCA RSA/SHA256)
+        run: |
+          set -euo pipefail
+          printf '%s\n' '{"schema":1,"channel":"stable","platform":"windows-x64"}' \
+            > "$RUNNER_TEMP/matterleast-signing/windows-x64.json"
+          bash scripts/sign-update-manifest.sh \
+            "$RUNNER_TEMP/matterleast-signing/windows-x64.json" \
+            "$RUNNER_TEMP/matterleast-signing/private.pem"
+          cmake --build build-trusted \
+            --target trusted-plugin-load-test update-trust-policy-test --parallel 4
+          MATTERLEAST_SIGNED_UPDATE_TEST_PATH="$RUNNER_TEMP/matterleast-signing/windows-x64.json" \
+            ctest --test-dir build-trusted \
+              -R '^(trusted-plugin-load-test|update-trust-policy-test)$' \
+              --output-on-failure
+
           ctest --test-dir build-tui --output-on-failure -L 'headless-'
           cmake -S . -B build-tui -DBUILD_TESTING=OFF
           cmake --build build-tui --target matterleast-tui --parallel 4

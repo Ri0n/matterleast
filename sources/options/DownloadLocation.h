@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include "StorageProfile.h"
 #include <QDir>
 #include <QStandardPaths>
 
@@ -8,6 +9,6 @@ inline QString defaultDownloadLocation()
 {
     const auto downloads = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
     return QDir(downloads.isEmpty() ? QDir::homePath() : downloads)
-        .filePath(QStringLiteral("Matterleast"));
+        .filePath(StorageProfile::current().downloadFolder());
 }
 }

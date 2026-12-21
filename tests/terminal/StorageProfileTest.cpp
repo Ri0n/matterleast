@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: MIT
+#include "backend/LocalContentKeyStore.h"
+#include "backend/SessionTokenStore.h"
+#include "config/Config.h"
+#include "options/DownloadLocation.h"
+#include "options/MLOptions.h"
+#include "options/StorageProfile.h"
+
+#include <QCryptographicHash>
+#include <QFile>
+#include <QTest>
+
+using namespace Mattermost;
+
+class StorageProfileTest : public QObject
+{
+    Q_OBJECT
+    const QString name = qEnvironmentVariable("ML_PROFILE");
+    const QString action = qEnvironmentVariable("ML_ACTION");
+
+private slots:
+    void initTestCase()
+    {
+        QVERIFY(name == "desktop" || name == "default" || name == "lab-a");
+        QVERIFY(action == "write" || action == "read" || action == "remove");
+        QVERIFY(QFile::exists(QDir::home().filePath(".config/matterleast-tui.conf")));
+        if (name == "desktop") {
+            QCoreApplication::setOrganizationName("matterleast");
+            QCoreApplication::setApplicationName("MatterLeast");
+            QVERIFY(!StorageProfile::current().isolated());
+            QCOMPARE(StorageProfile::current().keychainService(), QStringLiteral("io.github.Ri0n.MatterLeast"));
+            QCOMPARE(StorageProfile::current().keychainKey("old"), QStringLiteral("old"));
+        } else {
+            QVERIFY(StorageProfile::installTerminal(name));
+            QVERIFY(StorageProfile::current().isolated());
+        }
+        const auto identity = QCoreApplication::applicationName();
+        QVERIFY(!StorageProfile::installTerminal("other"));
+        QCOMPARE(QCoreApplication::applicationName(), identity);
+    }
+
+    void files()
+    {
+        auto* options = MLOptions::instance();
+        QVERIFY(!options->contains("test/fallback"));
+        const QString option = QStringLiteral("test/probe");
+        if (action == "write") {
+            QVERIFY(!options->contains(option));
+            options->setValue(option, name);
+            QVERIFY(options->persistenceHealthy());
+        }
+        QCOMPARE(options->value<QString>(option), name);
+
+        QStringList paths { Config::tempDirectory().absolutePath(), defaultDownloadLocation(),
+            QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation),
+            QStandardPaths::writableLocation(QStandardPaths::AppDataLocation),
+            QStandardPaths::writableLocation(QStandardPaths::CacheLocation) };
+        paths.removeDuplicates();
+        for (const auto& path : paths) {
+            QVERIFY(path.startsWith(QDir::homePath() + '/') || path.startsWith(QDir::tempPath() + '/'));
+            QFile marker(QDir(path).filePath("sentinel"));
+            if (action == "write") {
+                QVERIFY(QDir().mkpath(path));
+                QVERIFY(marker.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+                QCOMPARE(marker.write(name.toUtf8()), name.size());
+                marker.close();
+            }
+            QVERIFY(marker.open(QIODevice::ReadOnly));
+            QCOMPARE(marker.readAll(), name.toUtf8());
+        }
+    }
+
+    void keyring()
+    {
+        if (qEnvironmentVariableIntValue("ML_TEST_KEYRING") != 1)
+            QSKIP("Requires an isolated Secret Service session");
+        QObject context;
+        const QString server = QStringLiteral("https://example.invalid/");
+        const QString user = QStringLiteral("synthetic");
+        if (action == "write") {
+            bool written = false;
+            SessionTokenStore::write(&context, server, user, name, [&](bool ok) { written = ok; });
+            QTRY_VERIFY_WITH_TIMEOUT(written, 10000);
+        } else if (action == "remove") {
+            SessionTokenStore::remove(&context, server, user);
+        }
+        bool done = false;
+        bool matched = false;
+        using Status = SessionTokenStore::ReadStatus;
+        SessionTokenStore::read(&context, server, user, [&](Status status, const QString& token) {
+            matched = action == "remove" ? status == Status::NotFound
+                                         : status == Status::Found && token == name;
+            done = true;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 10000);
+        QVERIFY(matched);
+
+        QByteArray digest;
+        LocalContentKeyStore::request(&context, [&](const QByteArray& key) {
+            if (key.size() == 32)
+                digest = QCryptographicHash::hash(key, QCryptographicHash::Sha256);
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(!digest.isEmpty(), 10000);
+        QFile marker(QDir::home().filePath(name));
+        if (action == "write") {
+            QVERIFY(marker.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+            QCOMPARE(marker.write(digest), digest.size());
+        } else {
+            QVERIFY(marker.open(QIODevice::ReadOnly));
+            QVERIFY(marker.readAll() == digest);
+        }
+    }
+};
+
+QTEST_GUILESS_MAIN(StorageProfileTest)
+#include "StorageProfileTest.moc"

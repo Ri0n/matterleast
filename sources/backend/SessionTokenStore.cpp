@@ -1,4 +1,5 @@
 #include "SessionTokenStore.h"
+#include "options/StorageProfile.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -23,7 +24,6 @@
 namespace Mattermost {
 namespace {
 std::unique_ptr<QHash<QString, QString>> testTokens;
-constexpr auto KeychainService = "io.github.Ri0n.MatterLeast";
 #ifdef MATTERLEAST_HAVE_KEYCHAIN
 // libsecret/QtKeychain can still deliver the completion after the requesting
 // Account has been destroyed. A job must not be owned by that short-lived
@@ -38,13 +38,10 @@ QObject* keychainJobParent()
 void readKey(QObject* context, const QString& entryKey,
              SessionTokenStore::ReadCallback callback)
 {
-    auto* job = new QKeychain::ReadPasswordJob(QString::fromLatin1(KeychainService),
+    auto* job = new QKeychain::ReadPasswordJob(StorageProfile::current().keychainService(),
                                                keychainJobParent());
     job->setKey(entryKey);
     job->setInsecureFallback(false);
-    // Log only a short digest prefix, never token, login or server URL.
-    qInfo().noquote() << "MatterLeast keyring lookup: service" << KeychainService
-                      << "key-prefix" << entryKey.left(27);
     QObject::connect(job, &QKeychain::Job::finished, context,
                      [callback = std::move(callback)](QKeychain::Job* finished) {
         if (!callback) return;
@@ -66,7 +63,7 @@ void readKey(QObject* context, const QString& entryKey,
 
 void removeKey(const QString& entryKey)
 {
-    auto* job = new QKeychain::DeletePasswordJob(QString::fromLatin1(KeychainService),
+    auto* job = new QKeychain::DeletePasswordJob(StorageProfile::current().keychainService(),
                                                  keychainJobParent());
     job->setKey(entryKey);
     job->setInsecureFallback(false);
@@ -84,9 +81,9 @@ QString legacyKeyFor(const QString& server, const QString& username)
     QByteArray material = oldOrigin.toUtf8();
     material.append(char(0));
     material.append(username.trimmed().toUtf8());
-    return QStringLiteral("login-token-v1-")
+    return StorageProfile::current().keychainKey(QStringLiteral("login-token-v1-")
         + QString::fromLatin1(
-            QCryptographicHash::hash(material, QCryptographicHash::Sha256).toHex());
+            QCryptographicHash::hash(material, QCryptographicHash::Sha256).toHex()));
 }
 }
 
@@ -170,7 +167,7 @@ void SessionTokenStore::write(QObject* context, const QString& server,
         return;
     }
 #ifdef MATTERLEAST_HAVE_KEYCHAIN
-    auto* job = new QKeychain::WritePasswordJob(QString::fromLatin1(KeychainService),
+    auto* job = new QKeychain::WritePasswordJob(StorageProfile::current().keychainService(),
                                                 keychainJobParent());
     job->setKey(keyFor(server, username));
     job->setTextData(token);

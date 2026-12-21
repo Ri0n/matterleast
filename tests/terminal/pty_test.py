@@ -85,7 +85,11 @@ def exercise(terminate):
         os.close(slave)
 
 
-for args, expected in ((["--help"], 0), (["--version"], 0), (["--bad"], 2), ([], 3)):
+for args, expected in ((["--help"], 0), (["--version"], 0), (["--bad"], 2), ([], 3),
+                       (["--profile", "lab-a_2"], 3), (["--profile", "a" * 32], 3),
+                       (["--profile", "a" * 33], 2), (["--profile", "../desktop"], 2),
+                       (["--profile", "Upper"], 2), (["--profile="], 2),
+                       (["--profile=a", "--profile=b"], 2)):
     run = subprocess.run([client, *args], input=b"", capture_output=True, env=env, timeout=2)
     assert run.returncode == expected and b"\x1b" not in run.stdout + run.stderr, run
 exercise(False)
