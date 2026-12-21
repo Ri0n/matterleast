@@ -93,6 +93,8 @@ public:
     bool beginScheduledEdit(const QJsonObject& post);
     bool isScheduledEditing() const { return !scheduledEdit_.isEmpty(); }
     QDateTime scheduledEditTime() const;
+    bool hasLocalEscapeAction() const;
+    bool isRecordingVoiceMessage() const;
 
 public slots:
 	void onAttachButtonClick ();

@@ -823,7 +823,10 @@ void MessageTextEditWidget::keyPressEvent(QKeyEvent* event)
                 break;
             case Qt::Key_Escape:
                 emit escapePressed();
-                break;
+                InteractiveTextEdit::keyPressEvent(event);
+                // Do not propagate the same Escape after canceling an editor action.
+                event->accept();
+                return;
             default:
                 break;
             }

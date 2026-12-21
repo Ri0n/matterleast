@@ -33,6 +33,16 @@ shortcuts. They are created in `setupTabShortcuts()` once the tab bar exists.
   seeds the move from just before the first entry when going forward and from the
   first entry when going backward, rather than restarting from `0`.
 
+## Close thread with Escape
+
+Escape closes the visible right-hand thread, including when focus is in the
+main channel or sidebar. If focus is in a thread tab, that tab closes instead;
+a detached thread closes only its own window. When only a central thread tab
+is shown, Escape closes that tab. Closing uses the thread header's close action
+and preserves drafts. With no visible thread, Escape retains its existing
+behavior. Popups, modal dialogs, inline Find, link hints and active composer
+operations (completion, recording, editing or quoted reply) take precedence.
+
 ## Find shortcut
 
 The main window picks the visible conversation that owns keyboard focus. If focus

@@ -45,6 +45,7 @@
 #include <QUrlQuery>
 
 #include "backend/Backend.h"
+#include "backend/PostProps.h"
 #include "backend/Account.h"
 #include "backend/PendingPostService.h"
 #include "AccountTestSession.h"
@@ -2643,6 +2644,96 @@ private slots:
         QCOMPARE(option->value(), saved);
         settings.applyNewSettings();
         QCOMPARE(binding->key(), QKeySequence(QStringLiteral("F9")));
+    }
+
+    void escapeClosesVisibleThreadWithoutDiscardingDrafts()
+    {
+        Server server;
+        server.startupChannels = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), QByteArray());
+        SingleAccountTestSession fixture(QStringLiteral("escape-thread-fixture"));
+        auto& [manager, account, backendSession, backend] = fixture;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        QVERIFY(AccountTestSession::seedLoginUser(backend, QJsonObject{{"id", "user"}, {"username", "tester"}}));
+
+        QSystemTrayIcon tray;
+        MainWindow window(nullptr, tray);
+        QVERIFY(attachSnapshotFixture(window, account));
+        window.resize(1100, 700);
+        window.show();
+        window.activateWindow();
+        QTRY_VERIFY(window.isActiveWindow());
+        QTRY_VERIFY(backend.getStorage().getChannelById("channel"));
+        auto* channel = backend.getStorage().getChannelById("channel");
+        auto& navigation = NavigationUiController::instance(window);
+        auto& routes = account.navigation();
+        routes.openChannel(channel->id);
+        auto* tree = window.findChild<ChannelTree*>(QStringLiteral("channelList"));
+        QVERIFY(tree);
+        QTRY_VERIFY(tree->getCurrentPage());
+        auto* channelArea = tree->getCurrentPage();
+        auto* channelComposer = channelArea->findChild<OutgoingPostCreator*>();
+        QVERIFY(channelComposer);
+
+        const auto root = rootId(101);
+        routes.openThread(channel->id, root);
+        QTRY_VERIFY(navigation.findThread(channel->id, root));
+        auto* thread = navigation.findThread(channel->id, root);
+        auto* composer = thread->findChild<OutgoingPostCreator*>();
+        QVERIFY(composer);
+        QTRY_VERIFY(channel->postIdToPost.contains(root));
+        composer->setPlainText(QStringLiteral("Thread draft"));
+        composer->setProperty(PostProps::ReplyToPostId, root);
+        composer->setFocus();
+        QTRY_VERIFY(composer->hasFocus());
+        QTest::keyClick(composer, Qt::Key_Escape);
+        QVERIFY(composer->property(PostProps::ReplyToPostId).toString().isEmpty());
+        QCOMPARE(composer->toPlainText(), QStringLiteral("Thread draft"));
+        QCOMPARE(navigation.findThread(channel->id, root), thread);
+
+        // Escape in the main composer closes the dock, not either draft.
+        channelComposer->setPlainText(QStringLiteral("Channel draft"));
+        channelComposer->setFocus();
+        QTRY_VERIFY(channelComposer->hasFocus());
+        QTest::keyClick(channelComposer, Qt::Key_Escape);
+        QTRY_VERIFY(!navigation.findThread(channel->id, root));
+        QCOMPARE(channelComposer->toPlainText(), QStringLiteral("Channel draft"));
+
+        routes.openThread(channel->id, root);
+        QTRY_VERIFY(navigation.findThread(channel->id, root));
+        thread = navigation.findThread(channel->id, root);
+        composer = thread->findChild<OutgoingPostCreator*>();
+        QVERIFY(composer);
+        QTRY_COMPARE(composer->toPlainText(), QStringLiteral("Thread draft"));
+        auto* log = thread->findChild<ChatLogWidget*>();
+        QVERIFY(log);
+        QTest::keyClick(log, Qt::Key_Escape);
+        QTRY_VERIFY(!navigation.findThread(channel->id, root));
+
+        // A thread tab uses the existing close-tab path, leaving the channel.
+        routes.openThreadInTab(channel->id, root);
+        QTRY_VERIFY(navigation.findThread(channel->id, root));
+        thread = navigation.findThread(channel->id, root);
+        QVERIFY(thread->property("threadTabbed").toBool());
+        composer = thread->findChild<OutgoingPostCreator*>();
+        QVERIFY(composer);
+        composer->setFocus();
+        QTRY_VERIFY(composer->hasFocus());
+        QTest::keyClick(composer, Qt::Key_Escape);
+        QTRY_VERIFY(!navigation.findThread(channel->id, root));
+        QTRY_VERIFY(channelArea->isVisible());
+
+        // Detached threads close their own window, not the main channel.
+        auto* detached = new ChatArea(&account, *channel, rootId(102), nullptr);
+        detached->setProperty("threadDetached", true);
+        navigation.presentThread(detached);
+        QTRY_VERIFY(detached->isVisible());
+        auto* detachedComposer = detached->findChild<OutgoingPostCreator*>();
+        QVERIFY(detachedComposer);
+        QTest::keyClick(detachedComposer, Qt::Key_Escape);
+        QTRY_VERIFY(!navigation.findThread(channel->id, rootId(102)));
+        QVERIFY(window.isVisible() && channelArea->isVisible());
     }
 
     void findShortcutUsesFocusedConversationAndSearchesOlderReplies()

@@ -120,6 +120,8 @@ private:
     void setupThreadPane();
     void setupTabShortcuts();
     void closeThreadView(ChatArea* area);
+    void closeThreadFromUi(ChatArea* area);
+    ChatArea* escapeThread(QWidget* target) const;
     void closeThreadDockIfDifferent(const QString& accountId, const QString& channelId,
                                     bool force = false);
     ChatArea* centralTabArea() const;
@@ -201,6 +203,7 @@ private:
     QToolButton* backButton = nullptr;
     QToolButton* forwardButton = nullptr;
 
+    QSet<ChatArea*> threadCloseOwners;
     QPointer<ChatArea> activeArea;
     Location currentLocation;
     // The QtCore session owns Back/Forward; no second Widgets history stacks.

@@ -11,6 +11,7 @@
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QKeySequence>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMenu>
 #include <QMouseEvent>
@@ -42,6 +43,7 @@
 #include "channel-tree/ChannelTree.h"
 #include "chat-area/ChatArea.h"
 #include "chat-area/ChatLogWidget.h"
+#include "chat-area/outgoing-post/OutgoingPostCreator.h"
 #include "chat-area/post/PostWidget.h"
 #include "mainwindow.h"
 #include "options/MLOptions.h"
@@ -1995,28 +1997,12 @@ void NavigationUiController::ensureThreadButton(ChatArea* area)
         closeButton->setAccessibleName(label);
         addHeaderButton(closeButton);
 
+        threadCloseOwners.insert(area);
+        connect(area, &QObject::destroyed, this, [this, area] {
+            threadCloseOwners.remove(area);
+        });
         connect(closeButton, &QToolButton::clicked, this, [this, area] {
-            if (!area) {
-                return;
-            }
-
-            if (area->property("threadTabbed").toBool()) {
-                const int index = tabIndexForThread(area);
-                if (index >= 0) {
-                    closeTab(index);
-                    return;
-                }
-            }
-
-            const bool wasActive = activeArea == area;
-            closeThreadView(area);
-            if (wasActive) {
-                QTimer::singleShot(0, this, [this] {
-                    if (channelTree) {
-                        recordArea(currentChannelPage());
-                    }
-                });
-            }
+            closeThreadFromUi(area);
         });
     }
 
@@ -2478,6 +2464,47 @@ void NavigationUiController::closeThreadDockIfDifferent(const QString& accountId
     scheduleSessionSave();
 }
 
+void NavigationUiController::closeThreadFromUi(ChatArea* area)
+{
+    if (!area) return;
+    if (area->property("threadTabbed").toBool()) {
+        const int index = tabIndexForThread(area);
+        if (index >= 0) {
+            closeTab(index);
+            return;
+        }
+    }
+
+    const bool wasActive = activeArea == area;
+    closeThreadView(area);
+    if (wasActive) {
+        QTimer::singleShot(0, this, [this] {
+            if (channelTree) recordArea(currentChannelPage());
+        });
+    }
+}
+
+ChatArea* NavigationUiController::escapeThread(QWidget* target) const
+{
+    if (!target) return nullptr;
+    if (target->window() != &window) {
+        auto* detached = qobject_cast<ChatArea*>(target->window());
+        return detached && threadCloseOwners.contains(detached)
+            && detached->isThread && detached->isVisible()
+            && detached->property("threadDetached").toBool() ? detached : nullptr;
+    }
+
+    auto* central = centralTabArea();
+    const bool visibleThreadTab = central && central->isThread && central->isVisible();
+    if (visibleThreadTab && (central == target || central->isAncestorOf(target)))
+        return central;
+    if (threadStack && threadStack->isVisible()) {
+        auto* docked = qobject_cast<ChatArea*>(threadStack->currentWidget());
+        if (docked && docked->isThread && docked->isVisible()) return docked;
+    }
+    return visibleThreadTab ? central : nullptr;
+}
+
 void NavigationUiController::closeThreadView(ChatArea* area)
 {
     const bool current = threadStack && threadStack->currentWidget() == area;
@@ -2621,6 +2648,44 @@ bool NavigationUiController::eventFilter(QObject* watched, QEvent* event)
 {
     if (shuttingDown)
         return QObject::eventFilter(watched, event);
+    // Search/hints have their own scoped shortcuts. Native popups and modal
+    // dialogs must keep Escape, and an active editor operation takes priority.
+    if (event && event->type() == QEvent::KeyPress
+        && !QApplication::activePopupWidget() && !QApplication::activeModalWidget()) {
+        auto* key = static_cast<QKeyEvent*>(event);
+        auto* target = qobject_cast<QWidget*>(watched);
+        if (key->key() == Qt::Key_Escape && key->modifiers() == Qt::NoModifier) {
+            if (auto* thread = escapeThread(target)) {
+                for (auto* parent = target; parent; parent = parent->parentWidget()) {
+                    if (auto* editor = qobject_cast<OutgoingPostCreator*>(parent)) {
+                        if (editor->hasLocalEscapeAction()) return false;
+                        break;
+                    }
+                    if (auto* area = qobject_cast<ChatArea*>(parent)) {
+                        if (auto* editor = area->findChild<OutgoingPostCreator*>()) {
+                            if (target->objectName() == QStringLiteral("sendButton")
+                                && editor->isRecordingVoiceMessage()) return false;
+                        }
+                        break;
+                    }
+                }
+                if (!key->isAutoRepeat()) {
+                    const QPointer<ChatArea> guard(thread);
+                    QTimer::singleShot(0, this, [this, guard] {
+                        if (!shuttingDown && guard && guard->isVisible())
+                            closeThreadFromUi(guard);
+                    });
+                }
+                key->accept();
+                return true;
+            }
+            // Holding Escape after the thread closes must not clear a draft.
+            if (target && target->window() == &window && key->isAutoRepeat()) {
+                key->accept();
+                return true;
+            }
+        }
+    }
     if (pendingShrink && watched == &window && event && event->type() == QEvent::Resize) {
         const auto shrink = *pendingShrink;
         pendingShrink.reset();

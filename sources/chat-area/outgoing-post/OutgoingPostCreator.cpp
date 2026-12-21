@@ -792,6 +792,22 @@ void OutgoingPostCreator::setEditingVisual(bool editing)
 	updateSendButtonState();
 }
 
+bool OutgoingPostCreator::isRecordingVoiceMessage() const
+{
+#ifdef MATTERLEAST_VOICE_RECORDING
+    return voiceRecorder_ && voiceRecorder_->active();
+#else
+    return false;
+#endif
+}
+
+bool OutgoingPostCreator::hasLocalEscapeAction() const
+{
+    return completionPopupVisible() || isRecordingVoiceMessage()
+        || outgoingPostData || isEditingPost()
+        || !property(PostProps::ReplyToPostId).toString().isEmpty();
+}
+
 bool OutgoingPostCreator::isEditingPost() const
 {
 	return isScheduledEditing() || postToEdit
