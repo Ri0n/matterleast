@@ -813,6 +813,11 @@ int NavigationUiController::appendNavigationTab(const Location& location,
     const auto* entry = tabModel.at(index);
     const QString title = entry ? entry->title : tabTitle(location);
     if (index >= oldCount) {
+        // Adding the first tab emits currentChanged synchronously. Callers
+        // select/activate the model entry themselves, with the appropriate
+        // bookmark or explicit target. Do not navigate to its default edge
+        // while that entry is still being created.
+        QSignalBlocker blocker(navigationTabs);
         navigationTabs->addTab(title);
     }
     setNavigationTabTitle(index, title);
