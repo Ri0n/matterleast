@@ -204,6 +204,7 @@ private:
     AppNavigationService& navigation() const;
     EmojiRegistry& emojiRegistry() const;
 	void setupHeaderUi();
+	void updateHeaderTitleFont();
     void rebuildHeaderActions();
     void setTeamContextId(const QString& teamId);
     void bindSession(Backend* session);

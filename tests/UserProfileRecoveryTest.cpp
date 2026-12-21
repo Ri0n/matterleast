@@ -630,6 +630,30 @@ private slots:
         QCOMPARE(label->text(), QStringLiteral("Updated Author"));
     }
 
+    void chatHeaderTracksInterfaceFont()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("header-font"));
+        QVERIFY(AccountTestSession::seedLoginUser(fixture.backend, {{"id", "local-user"}, {"username", "local"}}));
+        auto* channel = fixture.backend.getStorage().addGroupChannel(
+            QJsonObject{{"id", "channel-a"}, {"type", "G"}, {"display_name", "Channel A"}});
+        QVERIFY(channel);
+        ChatArea area(&fixture.account, *channel, QString(), false);
+        auto* title = area.findChild<QLabel*>(QStringLiteral("titleLabel"));
+        QVERIFY(title);
+        QVERIFY(title->font().bold());
+        for (const int points : {9, 15, 9}) {
+            QFont interfaceFont = area.font();
+            interfaceFont.setPointSize(points);
+            area.setFont(interfaceFont);
+            QCOMPARE(title->font().pointSize(), points + 2);
+            QVERIFY(title->font().bold());
+        }
+        QFont pixels = area.font();
+        pixels.setPixelSize(14);
+        area.setFont(pixels);
+        QCOMPARE(title->font().pixelSize(), 17);
+    }
+
     void directChatSubscribesToLatePeerPresence()
     {
         SingleAccountTestSession fixture(QStringLiteral("fixture-account"));

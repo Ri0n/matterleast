@@ -383,8 +383,21 @@ void ChatArea::retireThreadSource()
     account_.retainThreadPostSource(channel, *source);
 }
 
+void ChatArea::updateHeaderTitleFont()
+{
+    // Start from the interface font on each preview, including rollback.
+    QFont title = font();
+    title.setBold(true);
+    if (title.pointSizeF() > 0)
+        title.setPointSizeF(title.pointSizeF() + 2.0);
+    else if (title.pixelSize() > 0)
+        title.setPixelSize(title.pixelSize() + 3);
+    ui->titleLabel->setFont(title);
+}
+
 void ChatArea::setupHeaderUi()
 {
+    updateHeaderTitleFont();
     auto* divider = new QWidget(this);
     divider->setObjectName(QStringLiteral("chatHeaderDivider"));
     divider->setFixedHeight(1);
