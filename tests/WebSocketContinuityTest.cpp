@@ -67,9 +67,12 @@ private slots:
 
         Backend backend;
         WebSocketEventHandler handler(backend);
-        WebSocketConnector connector(handler);
+        qint64 now = 1000;
+        WebSocketConnector connector(handler, [&now] { return now; });
+        QSignalSpy disconnected(&connector, &WebSocketConnector::onDisconnect);
+        int pings = 0;
+        bool answerPings = true;
         QSignalSpy connected(&connector, &WebSocketConnector::onConnect);
-        QSignalSpy resumed(&connector, &WebSocketConnector::resumeProbeConfirmed);
         QVector<QWebSocket*> sockets;
         QHash<QWebSocket*, int> authenticationSequences;
 
@@ -87,6 +90,8 @@ private slots:
                     if (action == QLatin1String("authentication_challenge")) {
                         authenticationSequences.insert(socket, seq);
                     } else if (action == QLatin1String("ping")) {
+                        ++pings;
+                        if (!answerPings) return;
                         socket->sendTextMessage(QString::fromUtf8(
                             QJsonDocument(QJsonObject{
                                 {QStringLiteral("seq_reply"), seq}
@@ -121,6 +126,7 @@ private slots:
         QTRY_COMPARE(sockets.size(), 1);
         QWebSocket* first = sockets[0];
         QTRY_VERIFY(authenticationSequences.contains(first));
+        QTRY_COMPARE(pings, 1);
         hello(first, QStringLiteral("stream-a"), 0);
         // Cookie-authenticated servers can emit hello without sending a
         // separate authentication_challenge acknowledgement.
@@ -130,35 +136,43 @@ private slots:
         QCOMPARE(connected.at(0).at(0).toBool(), false);
         QCOMPARE(connected.at(0).at(1).toBool(), false);
 
-        // Network hints may replace the wake probe. Only its latest reply
-        // may request presence, without starting a second handshake.
-        QCOMPARE(resumed.size(), 0);
-        connector.probeNow(true);
+        // The remote end stays open throughout a simulated three-hour sleep.
+        // A probe must expire the old stream before it can send another ping.
+        now += 3 * 60 * 60 * 1000;
         connector.probeNow();
-        QCOMPARE(resumed.size(), 0);
-        QTRY_COMPARE(resumed.size(), 1);
-        QCOMPARE(connected.size(), 1);
-        connector.probeNow();
-
-        first->close();
         QTRY_VERIFY(connector.connectionState()
                     == WebSocketConnector::ConnectionState::WaitingForReconnect);
+        QCOMPARE(disconnected.size(), 1);
+        QCOMPARE(pings, 1);
+        QCOMPARE(connector.connectionId(), QStringLiteral("stream-a"));
         connector.reconnectNow();
         QTRY_COMPARE(sockets.size(), 2);
         QWebSocket* second = sockets[1];
         QTRY_VERIFY(authenticationSequences.contains(second));
         // The same stream and contiguous sequence permit lossless replay.
+        QTRY_COMPARE(pings, 2);
         hello(second, QStringLiteral("stream-a"), 1);
         QTRY_COMPARE(connected.size(), 2);
         acceptAuth(second);
         QCOMPARE(connected.size(), 2);
         QCOMPARE(connected.at(1).at(0).toBool(), true);
         QCOMPARE(connected.at(1).at(1).toBool(), false);
-        QCOMPARE(resumed.size(), 1);
 
-        second->close();
+        // On a young connection, hints share the original reply deadline.
+        answerPings = false;
+        now += 15000;
+        connector.probeNow();
+        QTRY_COMPARE(pings, 3);
+        now += WebSocketConnector::HeartbeatReplyTimeoutMs - 1;
+        connector.probeNow();
+        QCOMPARE(connector.connectionState(), WebSocketConnector::ConnectionState::Connected);
+        ++now;
+        connector.probeNow();
         QTRY_VERIFY(connector.connectionState()
                     == WebSocketConnector::ConnectionState::WaitingForReconnect);
+        QCOMPARE(disconnected.size(), 2);
+        QCOMPARE(pings, 3);
+        answerPings = true;
         connector.reconnectNow();
         QTRY_COMPARE(sockets.size(), 3);
         QWebSocket* third = sockets[2];

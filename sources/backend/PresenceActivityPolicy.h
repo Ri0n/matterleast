@@ -20,13 +20,6 @@ public:
     static constexpr qint64 InactiveThresholdMs = 60 * 1000;
     static constexpr qint64 ActiveUpdateIntervalMs = 60 * 1000;
 
-    // Wall time includes suspend even on platforms where the monotonic
-    // clock pauses. Idle input alone never creates a sampling gap.
-    static bool missedSamples(qint64 previousWallMs, qint64 wallMs)
-    {
-        return previousWallMs > 0 && wallMs - previousWallMs >= 15000;
-    }
-
     bool shouldSendActive(qint64 nowMs, qint64 idleMs, bool connected)
     {
         if (!connected) {

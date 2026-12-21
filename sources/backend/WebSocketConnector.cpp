@@ -27,6 +27,8 @@
 
 #include <algorithm>
 #include <iostream>
+#include <utility>
+#include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
@@ -47,7 +49,6 @@ namespace Mattermost {
 namespace {
 
 constexpr int HeartbeatIntervalMs = 30000;
-constexpr int HeartbeatReplyTimeoutMs = 10000;
 constexpr int ConnectionAttemptTimeoutMs = 15000;
 constexpr char BrowserUserAgent[] =
     "Mozilla/5.0 (X11; Linux x86_64; rv:149.0) Gecko/20100101 Firefox/149.0";
@@ -221,6 +222,8 @@ bool printEvent (const QString& name)
 } // namespace
 
 struct WebSocketConnector::Private {
+    std::function<qint64()> wallClockMs;
+    qint64 lastPingMs = -1;
 	QWebSocket webSocket;
 	QNetworkAccessManager configNetworkManager;
 	QString token;
@@ -237,7 +240,6 @@ struct WebSocketConnector::Private {
 	int pendingPingSequence = 0;
 	int pendingAuthenticationSequence = 0;
 	bool waitingForPong = false;
-    bool resumeProbePending = false;
 	bool hasReconnect = false;
 	bool resumeFailed = false;
 	bool helloReceived = false;
@@ -252,10 +254,12 @@ struct WebSocketConnector::Private {
     int typingMaxMembers = 1000;
 };
 
-WebSocketConnector::WebSocketConnector (WebSocketEventHandler& eventHandler)
+WebSocketConnector::WebSocketConnector(WebSocketEventHandler& eventHandler,
+                                       std::function<qint64()> wallClockMs)
 :eventHandler (eventHandler)
 ,d (std::make_unique<Private>())
 {
+    d->wallClockMs = wallClockMs ? std::move(wallClockMs) : &QDateTime::currentMSecsSinceEpoch;
 	auto errorHandler = [this] (QAbstractSocket::SocketError error) {
 		LOG_DEBUG ("WebSocket error " << error << " " << d->webSocket.errorString());
 		if (!d->suppressReconnect && !d->token.isEmpty()
@@ -320,6 +324,7 @@ WebSocketConnector::WebSocketConnector (WebSocketEventHandler& eventHandler)
 	connect (&d->heartbeatTimer, &QTimer::timeout, this, &WebSocketConnector::sendPing);
 
 	d->heartbeatReplyTimer.setSingleShot(true);
+    d->heartbeatReplyTimer.setTimerType(Qt::PreciseTimer);
 	connect(&d->heartbeatReplyTimer, &QTimer::timeout, this, [this] {
 		if (!d->waitingForPong) {
 			return;
@@ -442,16 +447,12 @@ void WebSocketConnector::reconnectNow()
     });
 }
 
-void WebSocketConnector::probeNow(bool afterSuspend)
+void WebSocketConnector::probeNow()
 {
     if (d->connectionState != ConnectionState::Connected
         || d->webSocket.state() != QAbstractSocket::ConnectedState)
         return;
-    // A network hint can supersede the wake ping before its reply arrives.
-    d->resumeProbePending |= afterSuspend;
-    d->heartbeatReplyTimer.stop();
-    d->waitingForPong = false;
-    d->pendingPingSequence = 0;
+    // Network change bursts must not keep extending a pending ping's deadline.
     sendPing();
 }
 
@@ -726,10 +727,26 @@ void WebSocketConnector::startHeartbeat ()
 void WebSocketConnector::stopHeartbeat ()
 {
 	d->heartbeatTimer.stop ();
-    d->resumeProbePending = false;
+    d->lastPingMs = -1;
 	d->heartbeatReplyTimer.stop();
 	d->waitingForPong = false;
 	d->pendingPingSequence = 0;
+}
+
+bool WebSocketConnector::expireHeartbeat(qint64 now)
+{
+    // A queued reply or network hint can arrive before an overdue timer.
+    // Check the previous deadline before accepting a reply or sending a ping.
+    const int deadlineMs = d->waitingForPong ? HeartbeatReplyTimeoutMs
+                                             : HeartbeatIntervalMs + HeartbeatReplyTimeoutMs;
+    if (d->lastPingMs < 0 || now - d->lastPingMs < deadlineMs)
+        return false;
+
+    LOG_DEBUG("WebSocket heartbeat overdue after " << (now - d->lastPingMs)
+              << " ms. Reconnecting");
+    // Keep the stream id and sequence for normal replay/gap recovery.
+    d->webSocket.abort();
+    return true;
 }
 
 void WebSocketConnector::sendPing ()
@@ -738,10 +755,13 @@ void WebSocketConnector::sendPing ()
 		return;
 	}
 
-	if (d->waitingForPong) {
-		return;
-	}
+    const auto now = d->wallClockMs();
+    if (expireHeartbeat(now))
+        return;
+    if (d->waitingForPong)
+        return;
 
+    d->lastPingMs = now;
 	const int sequence = d->responseSequence++;
 	d->pendingPingSequence = sequence;
 	d->waitingForPong = true;
@@ -796,16 +816,11 @@ void WebSocketConnector::onNewPacket (const QString& string)
 	if (!seqReply.isUndefined()) {
 		const int replySequence = seqReply.toInt ();
 		if (d->waitingForPong && replySequence == d->pendingPingSequence) {
+            if (expireHeartbeat(d->wallClockMs()))
+                return;
             d->heartbeatReplyTimer.stop();
             d->waitingForPong = false;
             d->pendingPingSequence = 0;
-            if (d->resumeProbePending) {
-                d->resumeProbePending = false;
-                if (!jsonObject.contains(QStringLiteral("error"))) {
-                    emit resumeProbeConfirmed();
-                    return;
-                }
-            }
 		}
 
 		const bool actionFailed = jsonObject.contains(QStringLiteral("error"));

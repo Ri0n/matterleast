@@ -50,11 +50,17 @@ qint64 UserActivityMonitor::idleTimeMs() const
 
 void UserActivityMonitor::sample()
 {
+    // Desktop only. A suspend can pause the monotonic clock and delivers
+    // no missed timer ticks. Feed one hint into the normal account recovery
+    // path before sampling activity, without treating a wake as user input.
+    if (_idleTimeProvider) {
+        const auto wallMs = QDateTime::currentMSecsSinceEpoch();
+        const auto previous = std::exchange(_lastSampleWallMs, wallMs);
+        if (previous && wallMs - previous >= WebSocketConnector::HeartbeatReplyTimeoutMs)
+            _runtime->accounts().onNetworkChanged();
+    }
     const qint64 now = _clock.elapsed();
     const qint64 idle = idleTimeMs();
-    const qint64 wallMs = _idleTimeProvider ? QDateTime::currentMSecsSinceEpoch() : 0;
-    const bool resumed = PresenceActivityPolicy::missedSamples(_lastSampleWallMs, wallMs);
-    _lastSampleWallMs = wallMs;
     // Query actual input/idle only once per process. Each session has its
     // own 60-second WS heartbeat cadence and connection-recovery state;
     // selecting a different workspace must not make a background account
@@ -62,8 +68,6 @@ void UserActivityMonitor::sample()
     for (Backend* backend : _runtime->accounts().registeredBackends()) {
         const bool connected = backend->webSocketConnectionState()
             == WebSocketConnector::ConnectionState::Connected;
-        if (resumed && connected)
-            backend->probeWebSocketConnection(true);
         if (_accountPolicies[backend].shouldSendActive(now, idle, connected))
             backend->reportUserActivity(true);
     }

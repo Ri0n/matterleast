@@ -317,6 +317,24 @@ uses bundled assets and DTLS fingerprint verification; its trust settings are
 unchanged. TURN over TLS, external browsers, and other independent TLS stacks
 are outside this option's scope.
 
+## WebSocket health after suspend
+
+A desktop sampling gap of at least one heartbeat reply timeout triggers the
+same account-level connectivity hint as a network change. This reuses the
+existing one-second timer and includes accounts already waiting for retry.
+An idle user with a running event loop does not trigger the hint.
+
+The connector checks wall time before sending a ping or accepting its reply.
+The deadline is 10 seconds for an outstanding ping, or one full interval
+plus the reply timeout (30 + 10 seconds) from the previous answered ping's
+send time. Repeated hints cannot extend it. A stalled event loop or a large
+forward clock adjustment can also expire the transport.
+
+Expiry aborts only the socket, retaining the stream ID and sequence. Normal
+reconnect verifies replay or recovers the catalog, restores the session's
+HTTP transports and refreshes presence through UserProfileService. No
+separate status query runs on wake or on a successful ping.
+
 ## WebSocket reconnect pacing
 
 Backend owns the per-account retry timer (1.5, 4, 15, 30, 60 and then

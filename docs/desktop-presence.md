@@ -16,12 +16,6 @@ The optional desktop-only Wayland build dependency is libwayland-client plus way
 
 CMake warns when the optional XScreenSaver or Wayland protocol dependencies are missing. Runtime diagnostics report the Qt platform/session on Linux and each observed native idle source or local Qt-input fallback at most once per attached provider. Wayland can initially report local fallback while waiting for compositor evidence; a subsequent native-source message confirms that global idle readings became available. These diagnostics do not change the provider selection, retry behavior or presence policy.
 
-## DM presence after suspend
-
-The desktop monitor compares wall-clock timestamps between timer ticks. A gap of at least 15 seconds (including a suspended or stalled event loop) triggers a WebSocket probe for each still-connected account. The gap is independent of input idle time and never counts as evidence of activity. A forward wall-clock adjustment can also trigger a probe.
-
-Only a matching successful ping reply requests the batched status snapshot for known DM peers. Ordinary pings do not poll statuses. A disconnect discards the pending probe and leaves the normal reconnect recovery in charge. A newer status event takes precedence over the snapshot through the existing per-user revision check.
-
 ## Verification
 
 The existing presence policy test exercises initial unknown state, an initially idle seat, compositor activity without application input, idle threshold, resumption and watch replacement. It does not emulate a compositor or DBus server. Physical acceptance: keep MatterLeast connected on one monitor, work in another application on the other monitor for several minutes, then stop all input long enough for the server's Away interval, resume, and repeat with a manually selected status. Test both native Wayland and XWayland, KWin/wlroots and GNOME where available. Confirm that minimizing MatterLeast does not stop global observations.

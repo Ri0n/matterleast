@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <QObject>
 #include <QJsonObject>
@@ -46,7 +47,9 @@ public:
     };
     Q_ENUM(ConnectionState)
 
-	WebSocketConnector (WebSocketEventHandler& eventHandler);
+    static constexpr int HeartbeatReplyTimeoutMs = 10000;
+    explicit WebSocketConnector(WebSocketEventHandler& eventHandler,
+                                std::function<qint64()> wallClockMs = {});
 	~WebSocketConnector () override;
 public:
 	void open (const QString& urlString, const QString& authToken);
@@ -57,7 +60,7 @@ public:
     QString connectionId() const;
     QString serverVersion() const;
     void reconnectNow();
-    void probeNow(bool afterSuspend = false);
+    void probeNow();
     // Official desktop presence request; manual is always false for activity.
     void reportUserActivity(bool active);
     bool sendUserTyping(const QString& channelId, const QString& parentId);
@@ -67,7 +70,6 @@ public:
     int typingIntervalMs() const;
     int typingMaximumMembers() const;
 signals:
-    void resumeProbeConfirmed();
 	void onConnect (bool isReconnect, bool needsHttpResync);
 	void onDisconnect ();
     void connectionStateChanged(ConnectionState state);
@@ -83,6 +85,7 @@ private:
 	void startHeartbeat ();
 	void stopHeartbeat ();
 	void sendPing ();
+    bool expireHeartbeat(qint64 now);
 	QUrl socketUrl () const;
 public:
 	WebSocketEventHandler& eventHandler;
