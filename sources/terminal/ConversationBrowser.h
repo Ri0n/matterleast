@@ -2,10 +2,16 @@
 #pragma once
 #include "TimelinePane.h"
 #include "Composer.h"
+#include "application/PostCollectionModel.h"
+#include "application/ThreadFollowModel.h"
+#include "application/ThreadSearch.h"
+#include "backend/UserDiscovery.h"
+#include "channel-tree/SidebarQueueSources.h"
 #include "channel-tree/ChannelProjection.h"
 #include <QPersistentModelIndex>
 #include "navigation/LinkHints.h"
 
+class QNetworkReply;
 namespace Mattermost {
 
 class ConversationBrowser final : public QObject
@@ -35,6 +41,37 @@ private:
         QStringList path;
         int depth;
     };
+    enum class Panel { Chat, Activity, Attention, Collection, People, Views };
+    struct Choice { QString key, label; Location target; bool draft = false; };
+    void setupCommands();
+    void rebuildChoices();
+    void closePanel();
+    void panelKey(Key input);
+    void panelText(const QString& value, bool paste);
+    void paintPanel(Terminal::Frame& frame);
+    void runCommand(const QString& line);
+    void bindFollow();
+    void fetchFile(int index);
+    void confirm();
+    void selectChoice();
+    void focusMatch(const QString& id);
+    Account* commandAccount() const;
+    Panel panel = Panel::Chat;
+    SidebarTreeModel queueModel;
+    SidebarQueueSources queue;
+    UnreadViewFilters filters;
+    ThreadFollowModel follow;
+    PostCollectionModel collection;
+    QPointer<Account> panelOwner;
+    std::unique_ptr<UserDiscovery> people;
+    std::unique_ptr<ThreadSearch> matches;
+    QSet<QString> participants;
+    QVector<Choice> choices;
+    QString prompt, confirmation, confirmedKey, viewEditId;
+    quint64 confirmedRevision = 0, panelGeneration = 0;
+    int choice = 0;
+    bool entering = false, creating = false;
+    QPointer<QNetworkReply> download;
     void schedule();
     void reconcile();
     void flatten();

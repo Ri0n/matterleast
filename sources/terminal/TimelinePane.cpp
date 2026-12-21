@@ -49,6 +49,9 @@ QStringList formatPost(Terminal& tty, const QVariantMap& post, int width)
 bool TimelinePane::bind(AccountManager& manager, Account& owner, BackendChannel& channel, const Location& target, QSize size)
 {
     account = &owner;
+    animation.setTimerType(Qt::PreciseTimer);
+    animation.setInterval(16);
+    connect(&animation, &QTimer::timeout, this, &TimelinePane::advanceMotion);
     address = target;
     viewport = size;
     model.setEstimatedItemHeight(3);
@@ -138,7 +141,10 @@ void TimelinePane::cancelRead(bool pause)
     staged = 0;
     knownTail.clear();
     retryLayout.stop();
-    if (pause) reads.pause();
+    if (pause) {
+        stopMotion();
+        reads.pause();
+    }
 }
 
 void TimelinePane::requestRead()
@@ -160,6 +166,7 @@ void TimelinePane::stageRead(quint64 ticket)
     auto* source = model.source();
     const int last = source->authoritativeItemCount() - 1;
     if (!knownTail.isEmpty() && (last < 0 || source->postIdAt(last) != knownTail)) return cancelRead();
+    if (animation.isActive()) return;
     if (visible.isEmpty() || initialUnread || !model.visibleLayoutReady()) {
         if (!retryLayout.isActive()) retryLayout.start(40);
         return;
@@ -223,6 +230,7 @@ QString TimelinePane::selectedRoot() const
 void TimelinePane::paint(Terminal& tty, Terminal::Frame& frame, int x, int width, int height)
 {
     if (viewport != QSize(width, height)) {
+        stopMotion();
         viewport = QSize(width, height);
         model.setViewport(model.viewportOffset(), height, width);
     }
@@ -277,8 +285,30 @@ void TimelinePane::paint(Terminal& tty, Terminal::Frame& frame, int x, int width
     }
 }
 
+void TimelinePane::stopMotion()
+{
+    animation.stop();
+    momentum.stop();
+    model.updateMotion(0, 0);
+}
+
+void TimelinePane::advanceMotion()
+{
+    const auto progress = double(elapsed.elapsed()) / ScrollMomentum::DurationMs;
+    const auto step = momentum.advance(progress);
+    if (step) {
+        model.updateMotion(step * 1000.0 / animation.interval(), 0);
+        model.setViewport(model.viewportOffset() + step, viewport.height(), viewport.width());
+    }
+    if (progress >= 1) {
+        stopMotion();
+        emit changed();
+    }
+}
+
 void TimelinePane::jumpToUnread()
 {
+    stopMotion();
     initialUnread = false;
     cursor.clear();
     model.jumpToUnreadOrEnd();
@@ -289,6 +319,7 @@ void TimelinePane::scroll(Terminal::Key key)
     using Key = Terminal::Key;
     initialUnread = false;
     model.cancelViewportRestore();
+    if (key == Key::Home || key == Key::End) stopMotion();
     if (key == Key::Home) {
         cursor.clear();
         model.setViewport(0, viewport.height(), viewport.width());
@@ -299,12 +330,13 @@ void TimelinePane::scroll(Terminal::Key key)
         cursor.clear();
         return model.jumpToEnd();
     }
-    const bool up = key == Key::Up || key == Key::Earlier;
+    const bool wheel = key == Key::WheelUp || key == Key::WheelDown;
+    const bool up = key == Key::Up || key == Key::Earlier || key == Key::WheelUp;
     const bool page = key == Key::Earlier || key == Key::Later;
     const int height = viewport.height();
-    int delta = page ? height - 1 : 1;
+    int delta = page ? height - 1 : wheel ? 3 : 1;
     if (up) delta = -delta;
-    if (!page) {
+    if (!page && !wheel) {
         for (int i = 0; i < visible.size(); ++i) {
             const auto& row = visible[i];
             if (row.key != cursor) continue;
@@ -320,7 +352,12 @@ void TimelinePane::scroll(Terminal::Key key)
         }
     } else cursor.clear();
     if (up && model.viewportOffset() <= 0 && model.canLoadEarlier()) model.loadEarlier();
-    if (delta) model.setViewport(model.viewportOffset() + delta, height, viewport.width());
+    if (!delta) return;
+    const int low = -int(qMin<qreal>(height * 3, model.viewportOffset()));
+    const int high = int(qBound<qreal>(0, model.extent() - height - model.viewportOffset(), height * 3));
+    if (!momentum.impulse(delta, low, high)) return stopMotion();
+    elapsed.restart();
+    animation.start();
 }
 
 } // namespace Mattermost

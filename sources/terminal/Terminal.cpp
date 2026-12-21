@@ -186,6 +186,10 @@ struct Terminal::State : termpaint_integration {
                 QTimer::singleShot(0, &callback, [this, key] {
                     emit screen.keyPressed(key == "f" ? Key::Hints : Key::NextUnread);
                 });
+        } else if (e.type == TERMPAINT_EV_MOUSE && e.mouse.action == TERMPAINT_MOUSE_PRESS
+                   && !e.mouse.modifier && (e.mouse.button == 4 || e.mouse.button == 5)) {
+            const auto key = e.mouse.button == 4 ? Key::WheelUp : Key::WheelDown;
+            QTimer::singleShot(0, &callback, [this, key] { emit screen.keyPressed(key); });
         } else if (e.type == TERMPAINT_EV_MISC) {
             const bool focused = e.misc.atom == termpaint_input_focus_in();
             if (focused || e.misc.atom == termpaint_input_focus_out())
@@ -278,6 +282,8 @@ struct Terminal::State : termpaint_integration {
         termpaint_terminal_setup_fullscreen(terminal, extent.width(), extent.height(), "");
         termpaint_terminal_set_cursor_visible(terminal, false);
         termpaint_terminal_request_focus_change_reports(terminal, true);
+        if (!qEnvironmentVariableIsSet("MATTERLEAST_NO_MOUSE"))
+            termpaint_terminal_set_mouse_mode(terminal, TERMPAINT_MOUSE_MODE_CLICKS);
         termpaint_terminal_handle_paste(terminal, true);
         termpaint_terminal_request_tagged_paste(terminal, true);
         QObject::connect(&callback, &QTimer::timeout, &screen, [this] {

@@ -8,6 +8,13 @@
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
 #include <QTextBoundaryFinder>
+#include <QThread>
+#include <QFileInfo>
+#include "backend/Backend.h"
+#include "backend/PostLengthPolicy.h"
+#include "backend/PostCreateService.h"
+#include "chat-area/QuotedReplyFormat.h"
+#include "chat-area/outgoing-post/MentionAutocomplete.h"
 
 namespace Mattermost {
 namespace {
@@ -24,6 +31,8 @@ Composer::Composer(AccountManager& registry, Account& account, const QString& ch
 {
     auto& drafts = account.drafts();
     session.bind(drafts, channel, root);
+    if (auto* room = account.storage()->getChannelById(channel))
+        completion = new ComposerAutocomplete(account, *room, {}, [this] { emit changed(); }, this);
     reload();
     if (recovered) nextDraft();
     timer.setSingleShot(true);
@@ -32,6 +41,111 @@ Composer::Composer(AccountManager& registry, Account& account, const QString& ch
     connect(&drafts, &DraftService::draftsChanged, this, &Composer::reconcile);
     connect(&drafts, &DraftService::draftChanged, this, &Composer::reconcile);
     connect(&drafts, &DraftService::localStoreReady, this, &Composer::reconcile);
+}
+
+Composer::~Composer()
+{
+    if (importing) importing->store(false);
+}
+
+void Composer::selectDraft(const QString& key)
+{
+    if (session.selectDraft(key)) reload();
+    else error = tr("Draft unavailable");
+}
+
+void Composer::quote(const QString& key)
+{
+    base.replyToPostId = key;
+    edited = true;
+    // Preserve the unmodified snapshot for comparison until the quote is installed.
+    auto draft = base;
+    base = session.snapshot();
+    if (session.update(draft)) reload();
+}
+
+void Composer::beginEdit(const BackendPost& post)
+{
+    editId = post.id;
+    original = post.message;
+    editFiles = PostCreateService::captureEdit(post, {}).fileIds;
+    buffer = QuotedReplyFormat::stripFallback(original);
+    cursor = buffer.size();
+}
+
+void Composer::sendEdit(BackendChannel& room)
+{
+    const auto* post = room.postIdToPost.value(editId, nullptr);
+    if (!post || !post->isOwnPost() || post->message != original || post->channel_id != base.channelId
+        || (base.rootId.isEmpty() ? !post->root_id.isEmpty() : post->id != base.rootId && post->root_id != base.rootId)
+        || PostCreateService::captureEdit(*post, {}).fileIds != editFiles) {
+        error = tr("Original message changed");
+        return;
+    }
+    const auto request = PostCreateService::captureEdit(*post, buffer);
+    error = PostLengthPolicy::deliveryError(request.wireMessage, owner->conversations().maxPostSize());
+    if (!error.isEmpty()) return;
+    busy = true;
+    owner->backend()->postCreator().editPost(request, [guard = QPointer<Composer>(this)](BackendPost* result) {
+        if (!guard) return;
+        guard->busy = false;
+        if (result && result->id == guard->editId) emit guard->queued();
+        else {
+            guard->error = tr("Edit failed. Retry or Esc.");
+            emit guard->changed();
+        }
+    });
+}
+
+void Composer::complete()
+{
+    if (!completion) return;
+    completionStart = cursor;
+    while (completionStart > 0 && !buffer.at(completionStart - 1).isSpace()) --completionStart;
+    trigger.clear();
+    if (completionStart < cursor && QStringLiteral("@~:").contains(buffer.at(completionStart))) {
+        trigger = buffer.mid(completionStart, 1);
+        completion->setQuery(trigger, buffer.mid(completionStart + 1, cursor - completionStart - 1));
+    } else completion->clear();
+}
+
+void Composer::attach(const QString& source, bool pasted)
+{
+    if (importing || !owner || !save()) return;
+    if (base.attachmentPaths.size() >= PostLengthPolicy::MaxAttachments
+        || (!pasted && (!QFileInfo(source).isFile() || !QFileInfo(source).isReadable()))) {
+        error = tr("Unreadable file or too many attachments");
+        return;
+    }
+    const auto limits = owner->storage()->attachmentLimits();
+    struct Import {
+        QString path, error;
+        ~Import() { if (!path.isEmpty()) AttachmentUploadService::removeManagedLocalFile(path); }
+    };
+    const auto result = std::make_shared<Import>();
+    importing = std::make_shared<std::atomic_bool>(true);
+    auto* worker = QThread::create([result, source, pasted, limits, running = importing] {
+        result->path = pasted ? AttachmentUploadService::storePastedText(source, result->error, limits)
+            : AttachmentUploadService::importLocalFile(source, result->error, [running] { return running->load(); }, limits);
+    });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    connect(worker, &QThread::finished, this, [this, result, key = session.key()] {
+        const bool active = importing && importing->load();
+        importing.reset();
+        if (!active || !owner || !session.active() || session.key() != key) return;
+        if (result->path.isEmpty()) error = result->error.isEmpty() ? tr("Import failed") : result->error;
+        else if (save()) {
+            auto draft = base;
+            draft.attachmentPaths.append(result->path);
+            if (session.update(draft)) {
+                result->path.clear();
+                base = session.snapshot();
+                edited = true;
+            } else error = tr("Could not attach file");
+        }
+        emit changed();
+    });
+    worker->start();
 }
 
 void Composer::reload()
@@ -46,7 +160,7 @@ void Composer::reload()
 
 void Composer::reconcile()
 {
-    if (busy || session.updating() || !session.active()) return;
+    if (!editId.isEmpty() || busy || session.updating() || !session.active()) return;
     const auto latest = session.snapshot();
     if (same(base, latest)) {
         if (conflict) {
@@ -69,6 +183,7 @@ bool Composer::save(bool keepMine)
 {
     timer.stop();
     if (busy || !session.active()) return false;
+    if (!editId.isEmpty()) return true;
     if (!keepMine) reconcile();
     if (conflict || !edited) return !conflict;
     auto entry = base;
@@ -93,8 +208,9 @@ bool Composer::save(bool keepMine)
 
 bool Composer::flush()
 {
+    if (importing) importing->store(false);
     if (!save()) return false;
-    session.flush();
+    if (editId.isEmpty()) session.flush();
     return true;
 }
 
@@ -113,8 +229,11 @@ void Composer::nextDraft()
     if (keys.isEmpty()) error = tr("No recovered messages");
 }
 
-void Composer::insert(const QString& value)
+void Composer::insert(const QString& value, bool paste)
 {
+    if (paste && editId.isEmpty() && owner && !busy && !conflict
+        && !PostLengthPolicy::deliveryError(buffer + value, owner->conversations().maxPostSize()).isEmpty())
+        return attach(value, true);
     if (busy || conflict) return;
     error.clear();
     if (buffer.size() + value.size() > 262144) {
@@ -125,7 +244,12 @@ void Composer::insert(const QString& value)
     cursor += value.size();
     ++revision;
     edited = true;
-    timer.start(250);
+    if (editId.isEmpty()) timer.start(250);
+    if (owner && owner->backend() && !manager.isRetiring(owner->backend())) {
+        if (auto* room = owner->storage()->getChannelById(base.channelId))
+            owner->backend()->publishUserTyping(room->id, base.rootId, room->member_count);
+    }
+    complete();
 }
 
 void Composer::key(Terminal::Key input)
@@ -143,7 +267,20 @@ void Composer::key(Terminal::Key input)
         return;
     }
     if (input == Key::Submit) return send();
-    if (input == Key::Tab) return nextDraft();
+    if (input == Key::Tab) {
+        if (completion && !trigger.isEmpty()) {
+            const auto options = completion->candidates(trigger);
+            if (!options.isEmpty()) {
+                const auto token = options.first().insertText;
+                buffer.remove(completionStart, cursor - completionStart);
+                cursor = completionStart;
+                insert(token + " ");
+            }
+            return;
+        }
+        if (editId.isEmpty() && !importing) nextDraft();
+        return;
+    }
     if (input == Key::Enter) return insert("\n");
     if (input == Key::Home) cursor = 0;
     if (input == Key::End) cursor = buffer.size();
@@ -161,11 +298,12 @@ void Composer::key(Terminal::Key input)
         const int next = boundary.toNextBoundary();
         if (next >= 0) cursor = next;
     }
+    complete();
 }
 
 void Composer::send()
 {
-    if (!save()) return;
+    if (importing || !save()) return;
     if (!owner || manager.account(owner->id()) != owner.data()
         || owner->state() != AccountConnectionState::Connected || !owner->backend()
         || manager.isRetiring(owner->backend()) || !owner->storage()) {
@@ -185,6 +323,7 @@ void Composer::send()
             return;
         }
     }
+    if (!editId.isEmpty()) return sendEdit(*room);
     error = ComposerDraftSession::deliveryError(*room, base.message, base.replyToPostId,
                                                 owner->conversations().maxPostSize());
     if (!error.isEmpty()) return;
@@ -223,6 +362,12 @@ void Composer::paint(Terminal& terminal, Terminal::Frame& frame, int x, int widt
     if (base.isRecovered()) info.prepend(tr("Delivery unknown! "));
     if (!base.replyToPostId.isEmpty()) info.prepend(tr("Quote "));
     if (!base.attachmentPaths.isEmpty()) info.prepend(tr("%1 files ").arg(base.attachmentPaths.size()));
+    if (!editId.isEmpty()) info = tr("Edit message   Esc Cancel");
+    if (!trigger.isEmpty() && completion) {
+        const auto options = completion->candidates(trigger);
+        if (!options.isEmpty()) info = tr("Tab %1").arg(options.first().displayText);
+    }
+    if (importing) info = tr("Importing file   Esc Cancel");
     if (!error.isEmpty()) info = error;
     if (conflict) info = tr("Other draft: ") + remote.message;
     frame.append({x, bottom - height, width, tr("INSERT  ") + info, Style::Warning});

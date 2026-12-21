@@ -18,7 +18,10 @@ using Sources = SidebarChannelSources;
 
 ConversationBrowser::ConversationBrowser(AccountManager& registry, Terminal& tty)
     : manager(registry), terminal(tty), viewId(registry.activeViewId())
+    , queue(nullptr, queueModel, [this] { schedule(); }, [this](const QString&, const BackendUser&) { schedule(); })
+    , filters(SidebarQueueSources::loadUnreadFilters())
 {
+    setupCommands();
     sources.bindActivity(model);
     connect(&manager, &AccountManager::layoutChanged, this, &ConversationBrowser::schedule);
     connect(&manager, &AccountManager::activeViewChanged, this, [this] {
@@ -71,7 +74,9 @@ void ConversationBrowser::schedule()
 void ConversationBrowser::reconcile()
 {
     ChannelProjection projection{manager, model, sources, accounts, shared, search};
-    projection.sync(true, tr("Direct Messages"));
+    const auto owners = projection.sync(true, tr("Direct Messages"));
+    if (queue.accounts() != owners) queue.setAccounts(owners);
+    rebuildChoices();
     BackendChannel* current = nullptr;
     if (active()) {
         const auto address = active()->location();
@@ -153,6 +158,9 @@ void ConversationBrowser::save()
 
 void ConversationBrowser::clear()
 {
+    closePanel();
+    matches.reset();
+    follow.clear();
     flush();
     editor.reset();
     hints.reset();
@@ -168,6 +176,10 @@ void ConversationBrowser::retire(Account* owner)
         save();
         clear();
     }
+    if (panelOwner == owner) closePanel();
+    auto owners = queue.accounts();
+    owners.remove(owner->id());
+    queue.setAccounts(owners);
     sources.detach(owner->id(), true);
     schedule();
 }
@@ -223,6 +235,8 @@ bool ConversationBrowser::open(Location target, bool replay)
     thread = std::move(replies);
     if (next) channel = std::move(next);
     channel->setActive(!thread);
+    matches.reset();
+    bindFollow();
     if (auto* session = manager.viewSession(viewId); session && !replay) session->recordVisit(target);
     reading = true;
     active()->requestRead();
@@ -250,6 +264,8 @@ void ConversationBrowser::parent()
 {
     save();
     thread.reset();
+    matches.reset();
+    follow.clear();
     channel->setActive(true);
     channel->requestRead();
     if (auto* session = manager.viewSession(viewId)) session->returnTo(channel->bookmark());
@@ -260,7 +276,10 @@ bool ConversationBrowser::back()
     status.clear();
     cancelId.clear();
     prefixG = false;
-    if (editor) {
+    if (!confirmation.isEmpty()) confirmation.clear();
+    else if (entering) { entering = false; prompt.clear(); }
+    else if (panel != Panel::Chat) closePanel();
+    else if (editor) {
         if (flush()) editor.reset();
     } else if (help) help = false;
     else if (hints) hints.reset();
@@ -406,10 +425,11 @@ void ConversationBrowser::pendingAction(bool retry)
 
 void ConversationBrowser::text(const QString& value, bool paste)
 {
+    if (entering || !confirmation.isEmpty() || panel != Panel::Chat) return panelText(value, paste);
     if (paste || value != "x") cancelId.clear();
     if (editor) {
         status.clear();
-        editor->insert(value);
+        editor->insert(value, paste);
         emit changed();
         return;
     }
@@ -421,7 +441,16 @@ void ConversationBrowser::text(const QString& value, bool paste)
         if (!paste && value.size() == 1) typeHint(value.front());
     } else if (searching) {
         if (!value.contains('\n') && search.size() + value.size() <= 128) filter(search + value);
-    } else if (!paste && reading && (value == "i" || value == "D")) compose(value == "D");
+    } else if (!paste && value == ":") {
+        entering = true;
+        prompt.clear();
+        status.clear();
+    } else if (!paste && value == "a") runCommand("activity");
+    else if (!paste && value == "A") runCommand("attention");
+    else if (!paste && reading && value == "q") runCommand("quote");
+    else if (!paste && reading && value == "s") runCommand("save");
+    else if (!paste && reading && value == "F") runCommand("follow");
+    else if (!paste && reading && (value == "i" || value == "D")) compose(value == "D");
     else if (!paste && reading && (value == "r" || value == "x")) pendingAction(value == "r");
     else if (!paste && value == "g" && !prefixG) {
         prefixG = true;
@@ -449,6 +478,11 @@ void ConversationBrowser::text(const QString& value, bool paste)
 
 void ConversationBrowser::key(Key input)
 {
+    if (!reading || panel != Panel::Chat) {
+        if (input == Key::WheelUp) input = Key::Up;
+        if (input == Key::WheelDown) input = Key::Down;
+    }
+    if (entering || !confirmation.isEmpty() || panel != Panel::Chat) return panelKey(input);
     if (!editor && input == Key::Submit) return;
     status.clear();
     prefixG = false;
@@ -489,7 +523,7 @@ void ConversationBrowser::key(Key input)
             if (id.isEmpty() || !open(target)) status = tr("Thread unavailable");
         } else if (input == Key::Tab) reading = false;
         else if (input == Key::Up || input == Key::Down || input == Key::Earlier
-                 || input == Key::Later || input == Key::End || input == Key::Home) {
+                 || input == Key::WheelUp || input == Key::WheelDown || input == Key::Later || input == Key::End || input == Key::Home) {
             active()->scroll(input);
             active()->requestRead();
         }
@@ -533,7 +567,8 @@ void ConversationBrowser::cancelRead(bool pause)
 
 void ConversationBrowser::frameWritten(quint64 ticket, bool current)
 {
-    if (active() && reading && !help && !editor && !searching && !hints)
+    if (panel == Panel::Chat && !entering && confirmation.isEmpty()
+        && active() && reading && !help && !editor && !searching && !hints)
         active()->frameWritten(ticket, current);
 }
 
@@ -543,6 +578,7 @@ void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
     flatten();
     const int w = terminal.size().width(), h = terminal.size().height(), side = sideWidth();
     const int count = h - 4;
+    if (panel != Panel::Chat || entering || !confirmation.isEmpty()) return paintPanel(frame);
     if (help) {
         frame.append({0, 0, w, tr(" Navigation shortcuts"), Style::Title});
         const QStringList lines{
@@ -560,7 +596,8 @@ void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
         return;
     }
     const QString heading = reading && thread ? tr("Thread") : reading ? tr("Channel") : tr("Channels");
-    frame.append({0, 0, w, " MatterLeast   /   " + heading, Style::Title});
+    const auto badge = queue.projectUnread(filters, {}, nullptr, false).count;
+    frame.append({0, 0, w, " MatterLeast   /   " + heading + tr("   Activity %1").arg(badge), Style::Title});
     if (side || !reading) {
         const int width = side ? side : w;
         frame.append({0, 1, width, searching || !search.isEmpty() ? "/ " + search : tr("Channels"), Style::Accent});
@@ -614,9 +651,15 @@ void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
                 mark(rows[i].path, 0, 2 + i - start);
         }
     }
-    frame.append({0, h - 2, w, hints ? tr("Hints: type label or Esc") : status, Style::Warning});
-    frame.append({0, h - 1, w, reading ? tr(" i Write  j/k Move  f Hints  t Thread  Esc Back  ? Help  gg/G Edges  F7/F8 History")
-                                        : tr(" / Filter  f Hints  n Unread  ? Help  Enter Open  F2 Servers  F10 Quit"), Style::Title});
+    auto notice = status;
+    if (notice.isEmpty() && reading && active()) {
+        const auto names = active()->typing();
+        if (!names.isEmpty()) notice = tr("Typing %1").arg(names);
+        else if (thread && follow.known()) notice = follow.following() ? tr("Following   F Unfollow") : tr("F Follow");
+    }
+    frame.append({0, h - 2, w, hints ? tr("Hints: type label or Esc") : notice, Style::Warning});
+    frame.append({0, h - 1, w, reading ? tr(" i Write  : Commands  a Activity  q Quote  t Thread  Esc Back  ? Help  gg/G Edges  F7/F8 History")
+                                        : tr(" / Filter  : Commands  a Activity  n Unread  ? Help  Enter Open  F2 Servers  F10 Quit"), Style::Title});
 }
 
 } // namespace Mattermost

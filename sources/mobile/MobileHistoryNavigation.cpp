@@ -29,15 +29,15 @@ Location MobileController::currentHistoryLocation() const
         location.rootId = _rootId;
     } else {
         switch (_collection.mode()) {
-        case MobileCollectionModel::Saved: location.kind = Location::Kind::Saved; break;
-        case MobileCollectionModel::Drafts: location.kind = Location::Kind::Drafts; break;
-        case MobileCollectionModel::RecentMentions: location.kind = Location::Kind::RecentMentions; break;
-        case MobileCollectionModel::Search:
+        case PostCollectionModel::Saved: location.kind = Location::Kind::Saved; break;
+        case PostCollectionModel::Drafts: location.kind = Location::Kind::Drafts; break;
+        case PostCollectionModel::RecentMentions: location.kind = Location::Kind::RecentMentions; break;
+        case PostCollectionModel::Search:
             location.kind = Location::Kind::Search;
             location.searchTerms = _collection.searchTerms();
             location.searchTeamId = _collection.searchTeamId();
             break;
-        case MobileCollectionModel::Pinned:
+        case PostCollectionModel::Pinned:
             location.kind = Location::Kind::Pinned;
             location.channelId = _collection.pinnedChannelId();
             break;
@@ -166,11 +166,11 @@ QString MobileController::historySwipeTitle(bool forward) const
             return keys.size() > 1 && position >= 0
                 ? title + QStringLiteral("  ·  %1/%2").arg(position + 1).arg(keys.size()) : title;
         }
-        case Location::Kind::Saved: return MobileCollectionModel::titleForMode(MobileCollectionModel::Saved);
-        case Location::Kind::Drafts: return MobileCollectionModel::titleForMode(MobileCollectionModel::Drafts);
-        case Location::Kind::RecentMentions: return MobileCollectionModel::titleForMode(MobileCollectionModel::RecentMentions);
-        case Location::Kind::Search: return MobileCollectionModel::titleForMode(MobileCollectionModel::Search);
-        case Location::Kind::Pinned: return MobileCollectionModel::titleForMode(MobileCollectionModel::Pinned);
+        case Location::Kind::Saved: return PostCollectionModel::titleForMode(PostCollectionModel::Saved);
+        case Location::Kind::Drafts: return PostCollectionModel::titleForMode(PostCollectionModel::Drafts);
+        case Location::Kind::RecentMentions: return PostCollectionModel::titleForMode(PostCollectionModel::RecentMentions);
+        case Location::Kind::Search: return PostCollectionModel::titleForMode(PostCollectionModel::Search);
+        case Location::Kind::Pinned: return PostCollectionModel::titleForMode(PostCollectionModel::Pinned);
         }
     }
     return {};
@@ -213,13 +213,13 @@ bool MobileController::presentHistoryLocation(const Location& location)
         else
             return false;
         break;
-    case Location::Kind::Saved: _collection.open(*_account, MobileCollectionModel::Saved); break;
-    case Location::Kind::Drafts: _collection.open(*_account, MobileCollectionModel::Drafts); break;
-    case Location::Kind::RecentMentions: _collection.open(*_account, MobileCollectionModel::RecentMentions); break;
+    case Location::Kind::Saved: _collection.open(*_account, PostCollectionModel::Saved); break;
+    case Location::Kind::Drafts: _collection.open(*_account, PostCollectionModel::Drafts); break;
+    case Location::Kind::RecentMentions: _collection.open(*_account, PostCollectionModel::RecentMentions); break;
     case Location::Kind::Search:
         if (!location.searchTeamId.isEmpty() && !_account->storage()->getTeamById(location.searchTeamId))
             return false;
-        _collection.open(*_account, MobileCollectionModel::Search, location.searchTerms, location.searchTeamId);
+        _collection.open(*_account, PostCollectionModel::Search, location.searchTerms, location.searchTeamId);
         break;
     default: return false;
     }
@@ -280,13 +280,13 @@ void MobileController::back()
     // a thread. Ordinary chat-to-chat navigation retains parent Back behavior;
     // chronological chat switching is available via title swipes.
     if (session && !_draftSession.recovered()
-        && (_channel || _collection.mode() != MobileCollectionModel::None)
+        && (_channel || _collection.mode() != PostCollectionModel::None)
         && session->currentLocation().sameDestination(currentHistoryLocation())) {
         const auto snapshot = session->snapshot();
         if (!snapshot.back.isEmpty()) {
             const auto& previous = snapshot.back.last();
             const bool thread = _channel && !_rootId.isEmpty();
-            if (thread || !previous.isChat() || _collection.mode() == MobileCollectionModel::Search) {
+            if (thread || !previous.isChat() || _collection.mode() == PostCollectionModel::Search) {
                 if (historyBack())
                     return;
                 // Do not open an unrelated parent if a recorded predecessor
@@ -304,7 +304,7 @@ void MobileController::back()
         openChannel(channelId());
     else if (_channelContext)
         closeChannel();
-    else if (_collection.mode() != MobileCollectionModel::None) {
+    else if (_collection.mode() != PostCollectionModel::None) {
         const auto returnChannel = _collection.pinnedChannelId();
         closeCollection();
         if (!returnChannel.isEmpty())

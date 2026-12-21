@@ -53,6 +53,11 @@ private:
     QPointer<Account> account;
     QSet<QString> visibleAuthors;
     TimelineModel model;
+    ScrollMomentum momentum;
+    QTimer animation;
+    QElapsedTimer elapsed;
+    void stopMotion();
+    void advanceMotion();
     TimelineReadBinding reads;
     QDeadlineTimer deadline;
     QTimer retryLayout;
