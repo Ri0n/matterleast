@@ -312,12 +312,53 @@ jobs:
             ./build/tests/thread-tabs-integration-test profileDmRestoresWindowBeforeReplacingChannel
           WAYLAND
 
+      - name: Build and test the separate terminal package
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get install -y --no-install-recommends libtermpaint-dev
+          cmake -S . -B tui-deb -G Ninja -DCMAKE_BUILD_TYPE=Release -DQT_6=ON \
+            -DMATTERLEAST_BUILD_TUI=ON -DBUILD_TESTING=OFF -DMATTERLEAST_BUNDLED_QCA=ON \
+            -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Gui=ON
+          cmake --build tui-deb --target matterleast-tui --parallel 4
+          cmake --install tui-deb --prefix "$PWD/tui-stage"
+          tui=./package/matterleast-tui-debian-13-amd64.deb
+          bash scripts/package-tui-deb.sh tui-stage/bin/matterleast-tui "$tui"
+          desktop=(./package/matterleast-[0-9]*-debian-13-amd64.deb)
+          test "${#desktop[@]}" -eq 1
+          export HOME="$(mktemp -d)"
+          mkdir -p "$HOME/.config"
+          touch "$HOME/.config/profile-sentinel"
+          for first in "$tui" "${desktop[0]}"; do
+            apt-get install -y --no-install-recommends "$first"
+            apt-get install -y --no-install-recommends "$tui" "${desktop[0]}"
+            dpkg -i "$tui"
+            /usr/bin/matterleast-tui --no-color --diagnostics
+            test -x /usr/bin/matterleast
+            if [[ "$first" == "$tui" ]]; then
+              dpkg -r matterleast
+              /usr/bin/matterleast-tui --version
+              dpkg -r matterleast-tui
+            else
+              dpkg -r matterleast-tui
+              test -x /usr/bin/matterleast
+              dpkg -r matterleast
+            fi
+            test -e "$HOME/.config/profile-sentinel"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matterleast-tui-debian-13-amd64
+          path: package/matterleast-tui-debian-13-amd64.deb
+          if-no-files-found: error
+
       - name: Upload Debian 13 test package
         uses: actions/upload-artifact@v4
         with:
           name: matterleast-debian-13-amd64
           path: |
-            package/matterleast-*-debian-13-amd64.deb
+            package/matterleast-[0-9]*-debian-13-amd64.deb
             package/matterleast-*-debian-13-amd64-dbgsym.deb
             package/matterleast-*-debian-13-amd64-dev.deb
           if-no-files-found: error

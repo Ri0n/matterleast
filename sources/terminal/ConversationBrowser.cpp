@@ -17,9 +17,9 @@ namespace S = SidebarItem;
 using Sources = SidebarChannelSources;
 
 ConversationBrowser::ConversationBrowser(AccountManager& registry, Terminal& tty)
-    : manager(registry), terminal(tty), viewId(registry.activeViewId())
-    , queue(nullptr, queueModel, [this] { schedule(); }, [this](const QString&, const BackendUser&) { schedule(); })
+    : queue(nullptr, queueModel, [this] { schedule(); }, [this](const QString&, const BackendUser&) { schedule(); })
     , filters(SidebarQueueSources::loadUnreadFilters())
+    , manager(registry), terminal(tty), viewId(registry.activeViewId())
 {
     setupCommands();
     sources.bindActivity(model);

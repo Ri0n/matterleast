@@ -23,10 +23,14 @@ function(matterleast_configure_translations target)
         endif()
         set(_relative "${_language}/LC_MESSAGES/matterleast.qm")
         set(_qm "${_root}/${_relative}")
+        set(_inputs "${_ts}")
+        if(MATTERLEAST_BUILD_TUI AND EXISTS "${CMAKE_SOURCE_DIR}/translations/terminal/${_language}.ts")
+            list(APPEND _inputs "${CMAKE_SOURCE_DIR}/translations/terminal/${_language}.ts")
+        endif()
         add_custom_command(OUTPUT "${_qm}"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${_root}/${_language}/LC_MESSAGES"
-            COMMAND Qt${QT_VERSION_MAJOR}::lrelease -nounfinished "${_ts}" -qm "${_qm}"
-            DEPENDS "${_ts}" Qt${QT_VERSION_MAJOR}::lrelease
+            COMMAND Qt${QT_VERSION_MAJOR}::lrelease -nounfinished ${_inputs} -qm "${_qm}"
+            DEPENDS ${_inputs} Qt${QT_VERSION_MAJOR}::lrelease
             VERBATIM)
         list(APPEND _qms "${_qm}")
         if(_external)

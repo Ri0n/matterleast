@@ -6,6 +6,8 @@
 #include <QCoreApplication>
 #include "Shell.h"
 #include "application/ApplicationTranslations.h"
+#include <QLocale>
+#include <memory>
 #include "application/ApplicationRuntime.h"
 #include "crypto/CryptoInitializer.h"
 #include <QSocketNotifier>
@@ -45,6 +47,10 @@ int main(int argc, char** argv)
         QStringLiteral("Isolated local storage name (default: default)."), QStringLiteral("name"),
         QStringLiteral("default"));
     parser.addOption(profile);
+    QCommandLineOption language(QStringLiteral("language"), QStringLiteral("UI language (en or ru)"), QStringLiteral("code"));
+    parser.addOption(language);
+    parser.addOption(QCommandLineOption(QStringLiteral("no-color"), QStringLiteral("Disable terminal colors")));
+    parser.addOption(QCommandLineOption(QStringLiteral("diagnostics"), QStringLiteral("Report terminal capabilities and exit")));
     parser.addHelpOption();
     parser.addVersionOption();
     if (!parser.parse(app.arguments()) || !parser.positionalArguments().isEmpty()) {
@@ -56,6 +62,15 @@ int main(int argc, char** argv)
     if (parser.values(profile).size() > 1 || !Mattermost::StorageProfile::installTerminal(parser.value(profile))) {
         std::fputs("Invalid --profile. Use 1-32 lowercase letters, digits, '_' or '-', starting with a letter or digit.\n", stderr);
         return 2;
+    }
+    const auto lang = parser.value(language);
+    if (!lang.isEmpty() && lang != "en" && lang != "ru") return 2;
+    if (parser.isSet("no-color")) qputenv("NO_COLOR", "1");
+    if (parser.isSet("diagnostics")) {
+        std::printf("Qt %s   UTF-8 tty %s   colors %s   mouse %s\n", qVersion(),
+            Mattermost::Terminal::available() ? "yes" : "no", qEnvironmentVariableIsSet("NO_COLOR") ? "off" : "auto",
+            qEnvironmentVariableIsSet("MATTERLEAST_NO_MOUSE") ? "off" : "on");
+        return 0;
     }
     if (!Mattermost::Terminal::available()) {
         std::fputs("An interactive UTF-8 terminal is required.\n", stderr);
@@ -75,7 +90,9 @@ int main(int argc, char** argv)
     // Qt diagnostics can contain untrusted text. Never interleave them with the TTY.
     qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString&) {});
     using namespace Mattermost;
-    ApplicationTranslations translations;
+    std::unique_ptr<ApplicationTranslations> translations;
+    if (lang.isEmpty()) translations = std::make_unique<ApplicationTranslations>();
+    else translations = std::make_unique<ApplicationTranslations>(QLocale::system(), lang);
     initializeCrypto();
     ApplicationRuntime runtime;
     runtime.initialize();
