@@ -135,7 +135,7 @@ private:
     bool _recoveryInFlight = false;
     bool _recoveryPending = false;
     bool beforeRequestInFlight = false;
-    bool startupTailSatisfied = false;
+    bool startupTailHandled = false;
     bool startupValidationDeferred = false;
     int tailPageRequests = 0;
 

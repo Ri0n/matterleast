@@ -204,7 +204,7 @@ public:
 
 	//get first unread post in a channel (/users/{user_id}/channels/{channel_id}/posts/unread)
     void retrieveChannelUnreadPost(BackendChannel& channel,
-                                   std::function<void(const QString&)> responseHandler,
+                                   std::function<void(const QString&, const QJsonObject&)> responseHandler,
                                    bool rootsOnly = false,
                                    std::function<QHash<QString, quint64>()> readRoots = {});
 

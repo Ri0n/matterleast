@@ -859,10 +859,51 @@ void PostRepository::loadChannelCursor(BackendChannel& channel,
         });
 }
 
+PostRepository::UnreadPostIngest PostRepository::prepareUnreadPostIngest(BackendChannel& channel)
+{
+    return [guard = QPointer<PostRepository>(this), channelGuard = QPointer<BackendChannel>(&channel),
+            generation = sessionGeneration, account = currentCacheAccount(),
+            observation = nextObservationSequence()](const QString& postId, const QJsonObject& post) {
+        if (!guard || guard->shuttingDown || !guard->backend || guard->sessionGeneration != generation
+            || !channelGuard || guard->storage.getChannelById(channelGuard->id) != channelGuard.data()
+            || guard->storage.channelMembershipUnconfirmed(channelGuard->id)
+            || guard->postRecoveryFence > observation
+            || guard->residentObservations.value(postId).sequence > observation)
+            return false;
+
+        const auto currentAccount = guard->currentCacheAccount();
+        if (account.server != currentAccount.server || account.userId != currentAccount.userId)
+            return false;
+
+        // An ID or a partial PostList entry is enough to resolve a cursor, but
+        // cannot replace GET /posts/{id}, particularly for root thread promotion.
+        const auto rootId = post.value(QStringLiteral("root_id"));
+        const auto replies = post.value(QStringLiteral("reply_count")).toInt(-1);
+        const auto created = post.value(QStringLiteral("create_at")).toVariant().toULongLong();
+        const auto updated = post.value(QStringLiteral("update_at")).toVariant().toULongLong();
+        if (postId.isEmpty() || post.value(QStringLiteral("id")).toString() != postId
+            || post.value(QStringLiteral("channel_id")).toString() != channelGuard->id
+            || post.value(QStringLiteral("user_id")).toString().isEmpty()
+            || !post.value(QStringLiteral("message")).isString()
+            || !created || !updated || post.value(QStringLiteral("delete_at")).toVariant().toULongLong()
+            || !rootId.isString() || (rootId.toString().isEmpty() && replies < 0))
+            return false;
+        const auto* resident = channelGuard->postIdToPost.value(postId, nullptr);
+        if (resident && (resident->isDeleted || resident->create_at != created
+                         || resident->update_at > updated || resident->root_id != rootId.toString()))
+            return false;
+
+        const QJsonObject posts{{postId, post}};
+        guard->cachePosts(account, posts, observation);
+        guard->ingest(*channelGuard, posts, observation, true);
+        return channelGuard && channelGuard->postIdToPost.contains(postId);
+    };
+}
+
 void PostRepository::loadChannelAround(BackendChannel& channel,
                                        const QString& postId,
                                        ContextCallback callback,
-                                       bool forceContext, int perSide)
+                                       bool forceContext, int perSide, bool targetAlreadyFetched)
 {
     if (postId.isEmpty()) {
         if (callback) {
@@ -890,7 +931,8 @@ void PostRepository::loadChannelAround(BackendChannel& channel,
         QPointer<PostRepository> guard(this);
         QPointer<BackendChannel> channelGuard(&channel);
         loadChannelPage(channel, 0, limit,
-            [guard, channelGuard, postId, limit, callback = std::move(callback)](const Page& page) mutable {
+            [guard, channelGuard, postId, limit, targetAlreadyFetched,
+             callback = std::move(callback)](const Page& page) mutable {
                 if (!guard || !channelGuard) {
                     if (callback) callback(Context{});
                     return;
@@ -903,16 +945,18 @@ void PostRepository::loadChannelAround(BackendChannel& channel,
                     context.success = true;
                     if (callback) callback(context);
                 } else {
-                    guard->loadChannelAroundCursor(*channelGuard, postId, limit, std::move(callback));
+                    guard->loadChannelAroundCursor(*channelGuard, postId, limit, std::move(callback),
+                                                   targetAlreadyFetched);
                 }
             });
         return;
     }
-    loadChannelAroundCursor(channel, postId, limit, std::move(callback));
+    loadChannelAroundCursor(channel, postId, limit, std::move(callback), targetAlreadyFetched);
 }
 
 void PostRepository::loadChannelAroundCursor(BackendChannel& channel, const QString& postId,
-                                             int perSide, ContextCallback callback)
+                                             int perSide, ContextCallback callback,
+                                             bool targetAlreadyFetched)
 {
     auto state = std::make_shared<AroundState>();
     state->channel = &channel;
@@ -961,6 +1005,10 @@ void PostRepository::loadChannelAroundCursor(BackendChannel& channel, const QStr
         },
         true);
 
+    if (targetAlreadyFetched && state->channel && state->channel->postIdToPost.contains(postId)) {
+        finishPart(true);
+        return;
+    }
     loadPost(postId,
         [finishPart](const PostResult& result) {
             finishPart(result.success);

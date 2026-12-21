@@ -12,6 +12,18 @@
 
 namespace Mattermost {
 
+void ChatArea::positionChannelPost(const ChannelPostTarget& target)
+{
+    preparePostNavigation();
+    if (!target.contextPostIds.isEmpty()
+        && !ensurePinnedPostVisible(target.postId, target.contextPostIds,
+                                    target.reachedOldest, target.reachedNewest)) {
+        return;
+    }
+    if (lockNavigationToPost(target.postId, 0))
+        highlightPostWhenReady(target.postId, {}, target.focusPost);
+}
+
 bool ChatArea::ensurePostVisible(const QString& postId)
 {
     if (postId.isEmpty() || !ui || !ui->listWidget) {

@@ -10,6 +10,7 @@ namespace Mattermost {
 
 class Account;
 class BackendChannel;
+struct ChannelPostTarget;
 class ChatArea;
 
 // The central channel surface owns its pages independently of any sidebar
@@ -24,7 +25,7 @@ public:
     ChatArea* currentPage() const;
     ChatArea* pageFor(const BackendChannel& channel) const;
     ChatArea* activate(Account& account, BackendChannel& channel,
-                       const QString& teamId);
+                       const QString& teamId, const ChannelPostTarget* target = nullptr);
 
 signals:
     void channelAboutToActivate(const QString& accountId, const QString& channelId);

@@ -6,6 +6,7 @@
 #include "backend/Account.h"
 #include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
+#include "backend/PostRepository.h"
 #include "backend/Storage.h"
 #include "navigation/AppNavigationService.h"
 
@@ -113,17 +114,20 @@ void openFollowingConversation(Account& owner, Backend* session,
         return;
     sessionGuard->retrieveChannelUnreadPost(*channelGuard,
         [accountGuard, sessionGuard, channelGuard, channelId, fromFollowing, rootsOnly, request,
-         stillSelected = std::move(stillSelected)](const QString& postId) {
-            if (!accountGuard || !sessionGuard || !channelGuard
-                || accountGuard->backend() != sessionGuard.data()
-                || !accountGuard->navigation().isNavigationCurrent(request)
-                || !stillSelected || !stillSelected())
+         ingestTarget = owner.posts().prepareUnreadPostIngest(*channelGuard),
+         stillSelected = std::move(stillSelected)](const QString& postId, const QJsonObject& post) {
+            const auto isCurrent = [&] {
+                return accountGuard && sessionGuard && channelGuard
+                    && accountGuard->backend() == sessionGuard.data()
+                    && accountGuard->navigation().isNavigationCurrent(request)
+                    && accountGuard->storage()->getChannelById(channelId) == channelGuard.data()
+                    && stillSelected && stillSelected();
+            };
+            if (!isCurrent())
                 return;
 
             auto& owner = *accountGuard;
-            const auto* channel = owner.storage()->getChannelById(channelId);
-            if (channel != channelGuard.data())
-                return;
+            const auto* channel = channelGuard.data();
             const auto* entry = fromFollowing ? owner.following().findEntry(channelId) : nullptr;
             if (fromFollowing && (!entry || entry->resumeState == FollowingModel::ResumeState::AtEnd)) {
                 owner.navigation().openChannel(channelId);
@@ -147,9 +151,17 @@ void openFollowingConversation(Account& owner, Backend* session,
             const bool compatible = rootsOnly
                 || isConversationTargetCompatible(currentRootsOnly, cached != nullptr,
                                                    cached ? cached->root_id : QString());
+            std::uint64_t createAt = cached ? cached->create_at : 0;
+            if (!cached && post.value(QStringLiteral("id")).toString() == postId
+                && post.value(QStringLiteral("channel_id")).toString() == channelId)
+                createAt = post.value(QStringLiteral("create_at")).toVariant().toULongLong();
             if (!postId.isEmpty() && compatible && !currentReads.contains(postId)
-                && (!entry || !isStaleConversationResumeTarget(*entry, *channel, postId))) {
-                owner.navigation().openUnreadConversationPost(postId);
+                && (!entry || !isStaleConversationResumeTarget(*entry, postId, createAt))) {
+                // Keep discarded navigation responses out of both caches. Ingest
+                // can publish body/metadata changes and trigger a new selection.
+                const bool targetAlreadyFetched = ingestTarget(postId, post);
+                if (isCurrent())
+                    owner.navigation().openUnreadConversationPost(postId, targetAlreadyFetched);
                 return;
             }
 

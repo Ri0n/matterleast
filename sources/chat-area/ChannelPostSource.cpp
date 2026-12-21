@@ -182,9 +182,8 @@ bool ChannelPostSource::adoptNavigationContext(const QString& targetPostId,
         return false;
     }
 
-    // Determine exact placement from the entire fetched context before slicing
-    // it for the first paint. An authoritative overlap 16..30 rows away from the
-    // target is still valuable even though only 15 rows per side are rendered.
+    // Determine exact placement from the entire fetched context, including
+    // authoritative overlaps beyond the immediate target neighbourhood.
     const int validCount = static_cast<int>(validIds.size());
     const int logicalCount = static_cast<int>(postIds.size());
     bool fullExact = false;
@@ -224,11 +223,11 @@ bool ChannelPostSource::adoptNavigationContext(const QString& targetPostId,
         }
     }
 
-    // A semantic jump needs only the immediate neighbourhood. PostRepository may
-    // have fetched a larger compatibility window, but publishing more than
-    // 15 + target + 15 makes the initial materialization unnecessarily noisy.
-    const int selectedFirst = std::max(0, targetOffset - 15);
-    const int selectedLast = std::min(validCount - 1, targetOffset + 15);
+    // Keep the complete bounded server window if it has exact coordinates.
+    // Dropping its edges would make viewport demand fetch those posts again.
+    // Limit only provisional islands until an authoritative overlap is known.
+    const int selectedFirst = fullExact ? 0 : std::max(0, targetOffset - 15);
+    const int selectedLast = fullExact ? validCount - 1 : std::min(validCount - 1, targetOffset + 15);
     const QStringList selected = validIds.mid(selectedFirst,
                                               selectedLast - selectedFirst + 1);
     const bool selectedReachedOldest = reachedOldest && selectedFirst == 0;
@@ -237,8 +236,10 @@ bool ChannelPostSource::adoptNavigationContext(const QString& targetPostId,
     const bool placed = placeNavigationContext(targetPostId, selected,
                                   selectedReachedOldest, selectedReachedNewest,
                                   exactSelectedFirst);
-    if (placed && selectedReachedNewest && isAuthoritativePost(targetPostId))
-        startupTailSatisfied = true;
+    // A semantic window replaces the default startup request, even when
+    // far from newest. Normal viewport demand still loads either edge.
+    if (placed)
+        startupTailHandled = true;
     return placed;
 }
 
@@ -818,7 +819,7 @@ void ChannelPostSource::requestRange(int first,
                 }
                 --guard->tailPageRequests;
                 if (result.success) {
-                    guard->startupTailSatisfied = true;
+                    guard->startupTailHandled = true;
                     if (result.postIds.empty()) {
                         guard->reconcileRootCount(0);
                     } else {
@@ -1917,12 +1918,12 @@ void ChannelPostSource::hydrateCachedTail()
 
     PostRepository& repository = repository_;
     repository.recordChannelOpened(channel.id);
-    if (startupTailSatisfied) return;
+    if (startupTailHandled) return;
     QPointer<ChannelPostSource> guard(this);
     repository.loadCachedChannelTail(
         channel, ServerPageSize,
         [guard](const PostRepository::Page& result) {
-            if (!guard || guard->startupTailSatisfied) {
+            if (!guard || guard->startupTailHandled) {
                 return;
             }
             if (!result.success || result.postIds.isEmpty()
@@ -2080,7 +2081,7 @@ void ChannelPostSource::resyncAfterCursor(const QString& cursor)
 
 void ChannelPostSource::validateStartupTail()
 {
-    if (startupTailSatisfied)
+    if (startupTailHandled)
         return;
     if (tailPageRequests) {
         startupValidationDeferred = true;
@@ -2100,7 +2101,7 @@ void ChannelPostSource::validateCachedTail()
             if (!guard || !result.success) {
                 return;
             }
-            guard->startupTailSatisfied = true;
+            guard->startupTailHandled = true;
             if (result.postIds.isEmpty()) {
                 guard->reconcileRootCount(0);
                 return;

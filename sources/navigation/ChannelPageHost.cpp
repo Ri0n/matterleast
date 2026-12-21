@@ -33,7 +33,7 @@ ChatArea* ChannelPageHost::pageFor(const BackendChannel& channel) const
 }
 
 ChatArea* ChannelPageHost::activate(Account& account, BackendChannel& channel,
-                                   const QString& teamId)
+                                   const QString& teamId, const ChannelPostTarget* target)
 {
     // Never accept a channel belonging to another account.
     if (&channel.storage != account.storage()
@@ -66,7 +66,7 @@ ChatArea* ChannelPageHost::activate(Account& account, BackendChannel& channel,
     if (previous && previous != page)
         previous->onDeactivate();
     _stack.setCurrentWidget(page);
-    page->onActivate();
+    page->onActivate(target);
     emit channelActivated();
     return page;
 }

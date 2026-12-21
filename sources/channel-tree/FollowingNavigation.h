@@ -16,26 +16,18 @@ namespace Mattermost {
  * channel-view acknowledgement reaches it. Navigation must not use such a
  * stale fallback to move a Following/Attention conversation backwards.
  *
- * An uncached target cannot be ordered without fetching its post metadata, so
- * it is not rejected here. The normal navigation resolver may still load it.
+ * Use the resident timestamp or the matching /unread payload before admitting
+ * a new body. A bare ID cannot be ordered without resolving its metadata.
  */
 inline bool isStaleConversationResumeTarget(const FollowingModel::Entry& entry,
-                                            const BackendChannel& channel,
-                                            const QString& postId)
+                                            const QString& postId,
+                                            std::uint64_t createAt)
 {
-    if (!entry.hasLocalProgress() || postId.isEmpty()) {
+    if (!entry.hasLocalProgress() || postId.isEmpty() || !createAt)
         return false;
-    }
-
-    const BackendPost* candidate = channel.postIdToPost.value(postId, nullptr);
-    if (!candidate) {
-        return false;
-    }
-
-    if (candidate->create_at != entry.readThroughCreateAt) {
-        return candidate->create_at < entry.readThroughCreateAt;
-    }
-    return candidate->id <= entry.readThroughPostId;
+    if (createAt != entry.readThroughCreateAt)
+        return createAt < entry.readThroughCreateAt;
+    return postId <= entry.readThroughPostId;
 }
 
 /**

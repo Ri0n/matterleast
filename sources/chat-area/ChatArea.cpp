@@ -789,7 +789,7 @@ void ChatArea::updateUsersButton()
     ui->usersButton->setAccessibleName(tooltip);
 }
 
-void ChatArea::setupPostSource()
+void ChatArea::setupPostSource(const ChannelPostTarget* target)
 {
     if (!postSource) {
         postSource = account_.createPostSource(channel, root_id, *this);
@@ -802,6 +802,11 @@ void ChatArea::setupPostSource()
         source->setRecoveryDemand(session() && isVisible());
     }
     ui->listWidget->setSource(postSource);
+
+    if (target) {
+        positionChannelPost(*target);
+        return;
+    }
 
     // setSource()/setItemCount() queues LongList's first synchronize() for the
     // next event-loop turn. Establish this chat's semantic starting viewport
@@ -866,9 +871,11 @@ void ChatArea::scheduleStoredPosition()
     });
 }
 
-void ChatArea::init()
+void ChatArea::init(const ChannelPostTarget* target)
 {
     if (initialized) {
+        if (target)
+            positionChannelPost(*target);
         return;
     }
 
@@ -876,7 +883,7 @@ void ChatArea::init()
         channelMemberCount = channel.member_count;
     }
 
-    setupPostSource();
+    setupPostSource(target);
 
     // The semantic source object remains alive while a channel page is inactive,
     // but ChatLogWidget detaches from it so all concrete PostWidgets and their
@@ -969,6 +976,7 @@ void ChatArea::init()
     }
 
     initialized = true;
+    if (target) return;
     if (!isThread && !storedViewportPostId.isEmpty()) {
         scheduleStoredPosition();
     } else {
@@ -1155,7 +1163,7 @@ void ChatArea::setSessionViewVisible(Backend* transport, bool visible)
     account_.posts().setChannelUpdatesRequested(*this, channel, transport && visible);
 }
 
-void ChatArea::onActivate()
+void ChatArea::onActivate(const ChannelPostTarget* target)
 {
 
     // Pinned is an inspection mode, not durable channel state. Entering a chat
@@ -1164,7 +1172,7 @@ void ChatArea::onActivate()
         showPinnedPosts(false);
     }
 
-    init();
+    init(target);
     if (isVisible()) {
         setSessionViewVisible(session(), true);
     }

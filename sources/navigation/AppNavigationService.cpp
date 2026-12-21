@@ -653,11 +653,15 @@ void AppNavigationService::openPost(const QString& postId)
     openPostImpl(postId, false);
 }
 
-void AppNavigationService::openUnreadConversationPost(const QString& postId)
+void AppNavigationService::openUnreadConversationPost(const QString& postId, bool targetAlreadyFetched)
 {
     const bool openThread = MLOptions::instance()->value<bool>(
         OPEN_UNREAD_CONVERSATION_THREAD, OPEN_UNREAD_CONVERSATION_THREAD_DEFAULT);
-    openPostImpl(postId, false, openThread ? PostTarget::Automatic : PostTarget::ReplyThreadOnly);
+    // A docked thread still needs the first unread root as the initial
+    // position of its parent. Resolve that window before showing either pane.
+    const auto destination = !openThread ? PostTarget::ReplyThreadOnly
+        : backend && presentationOwner ? PostTarget::UnreadAutomatic : PostTarget::Automatic;
+    openPostImpl(postId, false, destination, targetAlreadyFetched);
 }
 
 void AppNavigationService::openPostInTab(const QString& postId)
@@ -677,7 +681,7 @@ void AppNavigationService::openThreadRootInChannel(QString channelId, QString ro
 }
 
 void AppNavigationService::openPostImpl(const QString& postId, bool inTab,
-                                        PostTarget destination)
+                                        PostTarget destination, bool targetAlreadyFetched)
 {
     const quint64 navigationGeneration = beginNavigation();
     if (postId.isEmpty()) {
@@ -686,7 +690,7 @@ void AppNavigationService::openPostImpl(const QString& postId, bool inTab,
     }
 
     if (BackendChannel* channel = findPostChannel(postId)) {
-        openPostInChannel(*channel, postId, navigationGeneration, inTab, destination);
+        openPostInChannel(*channel, postId, navigationGeneration, inTab, destination, targetAlreadyFetched);
         return;
     }
 
@@ -709,7 +713,7 @@ void AppNavigationService::openPostImpl(const QString& postId, bool inTab,
                 return;
             }
             guard->openPostInChannel(
-                *channel, postId, navigationGeneration, inTab, destination);
+                *channel, postId, navigationGeneration, inTab, destination, true);
         },
         backend.data());
     resolver->start();
@@ -857,7 +861,7 @@ void AppNavigationService::openPostInChannel(BackendChannel& channel,
                                              const QString& postId,
                                              quint64 navigationGeneration,
                                              bool inTab,
-                                             PostTarget destination)
+                                             PostTarget destination, bool targetAlreadyFetched)
 {
     if (!navigationRequests.isCurrent(navigationGeneration)) {
         return;
@@ -969,19 +973,22 @@ void AppNavigationService::openPostInChannel(BackendChannel& channel,
                     guard->storage.getChannelById(channelId)) {
                 if (BackendPost* target =
                         currentChannel->postIdToPost.value(postId, nullptr)) {
-                    rootId = destination == PostTarget::Automatic
+                    rootId = (destination == PostTarget::Automatic
+                              || destination == PostTarget::UnreadAutomatic)
                             && target->root_id.isEmpty() && target->reply_count > 0
                         ? target->id : target->root_id;
                 }
             }
 
+            const bool channelTarget = rootId.isEmpty()
+                || (destination == PostTarget::UnreadAutomatic && rootId == postId);
             guard->presentPost(channelId, postId, rootId,
-                               rootId.isEmpty() ? context.postIds : QStringList(),
-                               rootId.isEmpty() && context.reachedOldest,
-                               rootId.isEmpty() && context.reachedNewest,
+                               channelTarget ? context.postIds : QStringList(),
+                               channelTarget && context.reachedOldest,
+                               channelTarget && context.reachedNewest,
                                inTab);
         },
-        true, contextFetchPerSide);
+        true, contextFetchPerSide, targetAlreadyFetched);
 }
 
 } // namespace Mattermost

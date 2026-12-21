@@ -181,16 +181,24 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
     // Contextual navigation first chooses the thread's parent channel tab,
     // irrespective of whether the active tab is pinned. Explicit thread-only
     // tabs (middle click / move to tab) and detached windows stay independent.
+    const ChannelPostTarget target{postId, contextPostIds, reachedOldest, reachedNewest,
+                                   rootId.isEmpty()};
     if (!rootId.isEmpty()) {
-        navigationUi.selectContextualThreadTab(*account, channelId, rootId);
+        const bool parentTarget = revealRootInParent && postId == rootId && !contextPostIds.isEmpty();
+        navigationUi.selectContextualThreadTab(*account, channelId, rootId, parentTarget);
         const bool independentThread =
             navigationUi.hasIndependentThreadPresentation(*account, channelId, rootId);
         ChatArea* centralArea = ui->channelList->getCurrentPage();
         if (!independentThread
             && (!centralArea
                 || navigationUi.shouldOpenParentChannelForThread(*account, channelId))) {
-            centralArea = navigationUi.activateChannel(*account, *channel);
+            centralArea = navigationUi.activateChannel(*account, *channel,
+                                                       parentTarget ? &target : nullptr);
             if (!centralArea) return;
+            // Only the thread history entry needs to wait. The parent already
+            // owns the target and must not request or reveal it again.
+            if (parentTarget)
+                revealRootInParent = false;
 
             // ChannelTree records the newly activated main-channel location on
             // the next event-loop turn. Let that settle before presenting the
@@ -245,7 +253,9 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
                 threadArea->goToNewest();
             }
             threadArea->refreshReadState();
-            if (revealRootInParent)
+            if (rootTarget && parentTarget)
+                centralArea->positionChannelPost(target);
+            else if (revealRootInParent)
                 revealDockRoot(threadArea, navigationGeneration);
             return;
         }
@@ -272,55 +282,12 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
         return;
     }
 
-    ChatArea* area = navigationUi.activateChannel(*account, *channel);
+    ChatArea* area = navigationUi.activateChannel(*account, *channel,
+                                                   postId.isEmpty() ? nullptr : &target);
     if (!area) return;
     navigationUi.presentChannel(area);
-
-    if (postId.isEmpty()) {
-        // Re-evaluate the already visible viewport for repeated Following/
-        // Attention activation. This does not mark the channel by navigation;
-        // ChatLogWidget still requires a concrete post lower edge in view.
+    if (postId.isEmpty())
         area->refreshReadState();
-        return;
-    }
-
-    // Channel activation may synchronously init the ChatArea and queue
-    // its weak default "show newest" position. Invalidate that intent now,
-    // before this function queues the actual semantic navigation work.
-    area->preparePostNavigation();
-    auto readHold = area->holdReadObservation();
-
-    // A freshly opened lazy ChatArea installs its ChannelPostSource on the next
-    // event-loop turn. Publish the already-fetched permalink context before
-    // asking ChatLogWidget to establish the one semantic viewport lock.
-    QPointer<ChatArea> areaGuard(area);
-    QPointer<MainWindow> windowGuard(this);
-    QTimer::singleShot(0, area,
-        [areaGuard, windowGuard, postId, contextPostIds, reachedOldest, reachedNewest,
-         navigationGeneration, readHold] {
-            (void)readHold;
-            if (!areaGuard || !windowGuard
-                || navigationGeneration != windowGuard->semanticNavigationGeneration) {
-                return;
-            }
-
-            if (!contextPostIds.isEmpty()
-                && !areaGuard->ensurePinnedPostVisible(postId, contextPostIds,
-                                                       reachedOldest, reachedNewest)) {
-                qCDebug(lcNavigationJump).nospace()
-                    << "JUMP_APPLY post=" << postId << " contextReady=false";
-                return;
-            }
-
-            const bool navigationReady = areaGuard->lockNavigationToPost(postId, 0);
-            qCDebug(lcNavigationJump).nospace()
-                << "JUMP_APPLY post=" << postId
-                << " contextReady=" << navigationReady;
-            if (!navigationReady) {
-                return;
-            }
-            areaGuard->highlightPostWhenReady(postId);
-        });
 }
 
 } // namespace Mattermost

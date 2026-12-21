@@ -37,15 +37,17 @@ For the underlying virtualized list and thread source contracts, also see
 
 ## One read rule for every scrolling mechanism
 
-During queued semantic post navigation a newly activated Widgets timeline may
-temporarily lay out the newest edge before the requested post is positioned.
-The navigation callbacks carry a scoped `ChatArea::ReadObservationHold` across
-that interval (including parent-root navigation for a dock). A pending measured
-viewport lock also defers new observations. Releasing the final hold schedules
-a geometry re-evaluation; positioning a concrete target likewise schedules a
-check. A canceled callback drops its hold without leaving the timeline
-permanently suspended. This is not a separate unread cursor and does not
-acknowledge anything simply because a destination was selected.
+An explicit channel post is supplied to the Widgets page at activation.
+The page installs the resolved window and locks the post before the first
+list synchronization. It skips the bookmark, newest positioning and startup
+tail validation. If Activity opens a dock for this root, the parent uses the
+same window. A complete target body from the unread response also replaces
+the separate target fetch after session, selection and freshness checks.
+
+A pending measured viewport lock defers read observations until geometry
+settles. Asynchronous thread jumps and unresolved dock roots retain a scoped
+`ChatArea::ReadObservationHold` until their callbacks complete or are
+cancelled. Releasing the last hold schedules a fresh viewport check.
 
 `ChatLogWidget::updateReadCursorFromVisibility()` is the canonical place where
 visible timeline geometry becomes read progress. It is scheduled after viewport,

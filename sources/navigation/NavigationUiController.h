@@ -27,6 +27,7 @@ namespace Mattermost {
 class Account;
 class Backend;
 class BackendChannel;
+struct ChannelPostTarget;
 class ChatArea;
 class ChannelTree;
 class MainWindow;
@@ -59,14 +60,15 @@ public:
                                const QString& rootId) const;
     bool isConversationVisible(const Backend& source, const QString& channelId,
                                const QString& rootId) const;
-    ChatArea* activateChannel(Account& account, BackendChannel& channel);
+    ChatArea* activateChannel(Account& account, BackendChannel& channel,
+                              const ChannelPostTarget* target = nullptr);
     void presentChannel(ChatArea* area);
     void presentThread(ChatArea* area);
     ChatArea* visibleParentForDock(ChatArea* thread) const;
     void editScheduledPost(Account& account, const QJsonObject& post);
     /** Choose the parent channel tab for an ordinary contextual thread click. */
     void selectContextualThreadTab(Account& account, const QString& channelId,
-                                   const QString& rootId);
+                                   const QString& rootId, bool explicitParentPost = false);
     /** Thread-only tabs and detached windows must stay independent. */
     bool hasIndependentThreadPresentation(Account& account, const QString& channelId,
                                           const QString& rootId) const;

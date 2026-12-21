@@ -1694,7 +1694,8 @@ void Backend::retrieveChannelOlderPosts (BackendChannel& channel, int perPage)
 }
 
 void Backend::retrieveChannelUnreadPost(
-    BackendChannel& channel, std::function<void(const QString&)> responseHandler,
+    BackendChannel& channel,
+    std::function<void(const QString&, const QJsonObject&)> responseHandler,
     bool rootsOnly, std::function<QHash<QString, quint64>()> readRoots)
 {
     // Reading a root in a thread leaves the server's channel cursor intact.
@@ -1713,13 +1714,16 @@ void Backend::retrieveChannelUnreadPost(
     const QString channelId = channel.id;
     httpConnector.get(request, HttpResponseCallback(
         [ownerGuard, channelGuard, channelId, responseHandler = std::move(responseHandler),
-         rootsOnly, readRoots = std::move(readRoots)](const QJsonDocument& doc) {
+         rootsOnly, readRoots = std::move(readRoots)](
+            const QJsonDocument& doc, const QNetworkReply& reply) {
             if (!ownerGuard)
                 return;
-            if (!channelGuard
+            const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (reply.error() != QNetworkReply::NoError || status < 200 || status >= 300
+                || !channelGuard
                 || ownerGuard->getStorage().getChannelById(channelId) != channelGuard.data()) {
                 if (responseHandler)
-                    responseHandler({});
+                    responseHandler({}, {});
                 return;
             }
 
@@ -1729,8 +1733,10 @@ void Backend::retrieveChannelUnreadPost(
             const auto* user = ownerGuard->getStorage().loginUser;
             const QString firstUnreadPost = selectChannelUnreadPostId(doc.object(), rootsOnly, excluded,
                 user && !excluded.isEmpty() ? user->id : QString());
-            if (responseHandler)
-                responseHandler(firstUnreadPost);
+            if (responseHandler) {
+                const auto posts = doc.object().value(QStringLiteral("posts")).toObject();
+                responseHandler(firstUnreadPost, posts.value(firstUnreadPost).toObject());
+            }
             if (!firstUnreadPost.isEmpty() && ownerGuard && channelGuard
                 && ownerGuard->getStorage().getChannelById(channelId) == channelGuard.data())
                 emit ownerGuard->onUnreadPostsAtStartup(*channelGuard.data());

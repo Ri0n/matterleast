@@ -73,6 +73,15 @@ class TypingIndicatorToast;
 class ThreadFindBar;
 class ViewChannelMembersListDialog;
 
+// Supplied synchronously when an explicit post supersedes the default viewport.
+struct ChannelPostTarget {
+    QString postId;
+    QStringList contextPostIds;
+    bool reachedOldest;
+    bool reachedNewest;
+    bool focusPost;
+};
+
 class ChatArea: public QWidget {
 	Q_OBJECT
 public:
@@ -148,7 +157,8 @@ public:
 	                                    std::function<void()> onPresented = {},
                                         bool focusPost = true);
 
-	void onActivate ();
+	void positionChannelPost(const ChannelPostTarget& target);
+    void onActivate(const ChannelPostTarget* target = nullptr);
 	void onDeactivate ();
 	void onMainWindowActivate ();
     /** Animate visible unread posts on an explicit Attention reactivation. */
@@ -221,7 +231,7 @@ private:
 	void setUserAvatar (const BackendUser& user);
 	void updatePinnedPostsButton ();
 	void updateThreadWindowTitle ();
-	void setupPostSource();
+	void setupPostSource(const ChannelPostTarget* target);
 	void scheduleNewestPosition();
 	void scheduleStoredPosition();
 
@@ -265,7 +275,7 @@ public:
 	Ui::ChatArea* ui;
 	BackendChannel& channel;
 	QString lastReadPostId;
-	void init();
+	void init(const ChannelPostTarget* target = nullptr);
 	void deinit();
 
 	bool isThread;

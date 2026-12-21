@@ -122,6 +122,10 @@ public:
      */
     bool ingestFetchedPost(const QJsonObject& postObject);
 
+    /** Capture the observation at /unread dispatch. Invoke only for the selected target. */
+    using UnreadPostIngest = std::function<bool(const QString&, const QJsonObject&)>;
+    UnreadPostIngest prepareUnreadPostIngest(BackendChannel& channel);
+
     /** Fetch the logged-in user's saved/flagged posts, preserving collection order. */
     void loadFlaggedPosts(int page, int perPage, CollectionCallback callback);
 
@@ -165,11 +169,15 @@ public:
                           int perPage,
                           PageCallback callback);
 
-    /** Load a bounded channel context around a semantic target post. */
+    /**
+     * Load a bounded channel context around a semantic target post. Only a
+     * server snapshot fetched by this navigation can replace the target GET.
+     */
     void loadChannelAround(BackendChannel& channel,
                            const QString& postId,
                            ContextCallback callback,
-                           bool forceContext = false, int perSide = 0);
+                           bool forceContext = false, int perSide = 0,
+                           bool targetAlreadyFetched = false);
 
     /**
      * Fetch a thread page in the forward/down direction. Mattermost treats
@@ -281,7 +289,7 @@ private:
     void coalescedGet(const QString& path, JsonCallback callback);
 
     void loadChannelAroundCursor(BackendChannel& channel, const QString& postId,
-                                 int perSide, ContextCallback callback);
+                                 int perSide, ContextCallback callback, bool targetAlreadyFetched);
     void loadChannelCursor(BackendChannel& channel,
                            const QString& direction,
                            const QString& cursorPostId,

@@ -1127,13 +1127,14 @@ void ChannelTree::activateConversation(const QString& channelId, const QString& 
 }
 
 ChatArea* ChannelTree::activateConversation(Account& account, BackendChannel& channel,
-                                            const QString& teamId)
+                                            const QString& teamId, const ChannelPostTarget* target)
 {
     if (!_channelPages) {
         emit conversationOpenRequested(account.id(), channel.id);
         return nullptr;
     }
-    QPointer<ChatArea> page = _channelPages->activate(account, channel, teamContextFor(channel, teamId));
+    QPointer<ChatArea> page = _channelPages->activate(
+        account, channel, teamContextFor(channel, teamId), target);
     if (page)
         emit channelActivated();
     return page.data();
