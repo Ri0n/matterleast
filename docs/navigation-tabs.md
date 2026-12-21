@@ -114,9 +114,11 @@ presentation policy. When enabled:
 `NavigationUiController` owns presentation/lifetime operations.
 `MainWindow::openChannelPost` owns the asynchronous parent-channel navigation
 and retains the semantic destination until the channel is ready.
-Opening a dock beside its own parent timeline centres and flashes the root
-there without taking keyboard focus from the thread. A root permalink uses
-the same placement. Explicit replies remain thread targets. History replay,
+Opening a dock from the sidebar beside its own parent timeline centres and
+flashes the root there without taking keyboard focus from the thread. A root
+permalink uses the same placement. Activating a message or its reply summary
+in the parent timeline instead opens the dock without seeking or flashing
+that timeline. Explicit replies remain thread targets. History replay,
 independent threads and unrelated central conversations keep their viewports.
 
 The Widgets controller uses exactly the same `ViewNavigationSession::Location`

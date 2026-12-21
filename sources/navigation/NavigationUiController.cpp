@@ -1359,7 +1359,9 @@ void NavigationUiController::recordArea(ChatArea* area)
                 recordArea(area);
                 return;
             }
-            owner.navigation().openThread(channelId, rootId);
+            // The root was activated in its own timeline. Do not seek or
+            // flash that timeline when only the thread pane should open.
+            owner.navigation().openThread(channelId, rootId, false);
         });
         area->setProperty("headerNavigationConnected", true);
     }

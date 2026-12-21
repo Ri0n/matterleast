@@ -102,7 +102,8 @@ public:
                                    const QString& postId, const QString& rootId,
                                    const QStringList& contextPostIds,
                                    bool reachedOldest, bool reachedNewest,
-                                   bool preserveIfOpen);
+                                   bool preserveIfOpen,
+                                   bool revealRootInParent = true);
     void openMessageSearchInChannel(const QString& channelId);
     void openMessageSearchForBackend(Backend& source, const QString& channelId,
                                      const QString& hashtag = {});

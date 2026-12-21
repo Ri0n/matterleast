@@ -46,7 +46,8 @@ public:
     void openPost(const QString& postId);
     void openPostInTab(const QString& postId);
     void openThreadRootInChannel(QString channelId, QString rootId, bool inTab);
-    void openThread(const QString& channelId, const QString& rootId);
+    void openThread(const QString& channelId, const QString& rootId,
+                    bool revealRootInParent = true);
     void openThreadInTab(const QString& channelId, const QString& rootId);
     void openThreadAtLastViewed(const QString& channelId,
                                 const QString& rootId,
@@ -71,7 +72,8 @@ signals:
                           const QStringList& contextPostIds,
                           bool reachedOldest,
                           bool reachedNewest,
-                          bool preserveIfOpen);
+                          bool preserveIfOpen,
+                          bool revealRootInParent = true);
     void tabRequested(const QString& channelId,
                       const QString& rootId,
                       const QString& postId,

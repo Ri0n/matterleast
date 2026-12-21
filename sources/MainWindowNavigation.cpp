@@ -139,7 +139,7 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
                                            const QString& postId, const QString& rootId,
                                            const QStringList& contextPostIds,
                                            bool reachedOldest, bool reachedNewest,
-                                           bool preserveIfOpen)
+                                           bool preserveIfOpen, bool revealRootInParent)
 {
     auto* account = navigationAccountForBackend(source);
     if (!account) return;
@@ -197,11 +197,11 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
             QPointer<MainWindow> guard(this);
             QTimer::singleShot(0, this,
                 [guard, sourceGuard, channelId, postId, rootId, contextPostIds,
-                 reachedOldest, reachedNewest, preserveIfOpen, navigationGeneration] {
+                 reachedOldest, reachedNewest, preserveIfOpen, revealRootInParent, navigationGeneration] {
                     if (guard && sourceGuard && navigationGeneration == guard->semanticNavigationGeneration) {
                         guard->openChannelPostForBackend(*sourceGuard, channelId, postId, rootId,
                                                contextPostIds, reachedOldest,
-                                               reachedNewest, preserveIfOpen);
+                                               reachedNewest, preserveIfOpen, revealRootInParent);
                     }
                 });
             return;
@@ -239,7 +239,8 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
                 threadArea->goToNewest();
             }
             threadArea->refreshReadState();
-            revealDockRoot(threadArea, navigationGeneration);
+            if (revealRootInParent)
+                revealDockRoot(threadArea, navigationGeneration);
             return;
         }
 

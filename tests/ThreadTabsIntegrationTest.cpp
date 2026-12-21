@@ -1961,6 +1961,24 @@ private slots:
         QCOMPARE(saved.value("tabs").toArray().at(0).toObject()
                      .value("anchor").toObject().value("post").toString(), targetId);
 
+        // A message click is not a jump to its root. Keep an off-centre
+        // position within the visible timeline and do not start a highlight.
+        const ChatLogWidget::SemanticViewportBookmark clickedPosition {
+            targetId, LongListWidget::SemanticAnchorPoint::ItemCenter, -0.3};
+        QVERIFY(log->restoreSemanticViewportBookmark(clickedPosition));
+        QTRY_VERIFY(semanticBookmarkRestored(log, clickedPosition));
+        QVERIFY(!log->findPost(targetId)->findChild<QVariantAnimation*>(
+            QString(), Qt::FindDirectChildrenOnly));
+        log->findPost(targetId)->activateDefault();
+        QTRY_VERIFY(ui.findThread(QStringLiteral("channel"), targetId));
+        // The unwanted reveal is scheduled after presenting the dock.
+        QTest::qWait(150);
+        QVERIFY(semanticBookmarkRestored(log, clickedPosition));
+        QVERIFY(!log->findPost(targetId)->findChild<QVariantAnimation*>(
+            QString(), Qt::FindDirectChildrenOnly));
+        emit tree->getCurrentPage()->threadToggleRequested(targetId);
+        QTRY_VERIFY(!ui.findThread(QStringLiteral("channel"), targetId));
+
         // Reuse the measured parent timeline. Both a normal dock opening and
         // an explicit root jump must move the channel away from its live edge.
         for (bool explicitRoot : {false, true}) {

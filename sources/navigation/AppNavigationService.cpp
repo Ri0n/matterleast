@@ -430,7 +430,8 @@ void AppNavigationService::openChannelInTab(const QString& channelId)
                       false, false);
 }
 
-void AppNavigationService::openThread(const QString& channelId, const QString& rootId)
+void AppNavigationService::openThread(const QString& channelId, const QString& rootId,
+                                      bool revealRootInParent)
 {
     beginNavigation();
     if (channelId.isEmpty() || rootId.isEmpty()
@@ -439,8 +440,9 @@ void AppNavigationService::openThread(const QString& channelId, const QString& r
         return;
     }
 
-    // A root-message click means "present this thread", not "reset its
-    // viewport". Reuse a tabbed representation first; otherwise
+    // Thread activation preserves an existing thread viewport. A click in
+    // the parent timeline also opts out of revealing the root there.
+    // Reuse a tabbed representation first; otherwise
     // MainWindow/NavigationUiController decide whether that means creating a
     // docked thread, revealing an existing docked one, or raising a detached
     // window. New threads still start at the newest edge.
@@ -449,7 +451,7 @@ void AppNavigationService::openThread(const QString& channelId, const QString& r
     }
 
     emit channelRequested(channelId, QString(), rootId, QStringList(),
-                          false, true, true);
+                          false, true, true, revealRootInParent);
 }
 
 void AppNavigationService::openThreadInTab(const QString& channelId,
