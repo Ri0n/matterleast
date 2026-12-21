@@ -4,6 +4,7 @@
 #include <memory>
 #include <vector>
 
+#include <QDateTime>
 #include <QHash>
 #include <QJsonObject>
 #include <QList>
@@ -134,7 +135,7 @@ public:
 
     bool matchesConfirmation(const QString& id, const BackendPost& post) const;
     // Keep the user and timestamp prefix, with independent entropy per send.
-    QString newPendingPostId();
+    QString newPendingPostId(qint64 now = QDateTime::currentMSecsSinceEpoch());
 
     static constexpr int MaxAttempts = 6;
     static constexpr int MaxInterveningPosts = 3;

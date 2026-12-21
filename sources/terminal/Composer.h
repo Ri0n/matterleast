@@ -18,14 +18,13 @@ public:
     void key(Terminal::Key input);
     bool flush();
     void paint(Terminal& terminal, Terminal::Frame& frame, int x, int width, int height);
-    bool conflicted() const { return conflict; }
 signals:
     void changed();
     void queued();
 private:
     void reload();
     void reconcile();
-    bool save();
+    bool save(bool keepMine = false);
     void send();
     void nextDraft();
     AccountManager& manager;

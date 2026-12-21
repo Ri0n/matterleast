@@ -273,7 +273,7 @@ def exercise_client(home, mode):
                     wait(b"Channel")
                     os.write(master, b"i")
                     wait(b"ChannelDraft")
-                    os.write(master, b"\x13")
+                    os.write(master, b"\x13\x13")
                     wait(b"Queued")
                     assert server.created.wait(4)
                     first, second = server.sent
@@ -281,6 +281,25 @@ def exercise_client(home, mode):
                     assert first["message"] == "jki\nReply" and second["message"] == "ChannelDraft"
                     assert first["channel_id"] == second["channel_id"] == "c" * 26
                     assert first["pending_post_id"] != second["pending_post_id"]
+                    # Both ACKs must retire their files. Block the private outbox
+                    # directory in this disposable profile to fail admission.
+                    outbox, = (p for p in Path(home).rglob("outbox") if p.is_dir())
+                    deadline = time.monotonic() + 4
+                    while any(outbox.iterdir()) and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    outbox.rmdir()
+                    outbox.touch()
+                    os.write(master, b"iKeepThisDraft\x1bOS")
+                    wait(b"could not be queued")
+                    assert len(server.sent) == 2
+                    outbox.unlink()
+                    os.write(master, b"\x1b")
+                    wait(b"\x1b[5n")
+                    wait(b"Write")
+                    os.write(master, b"i")
+                    wait(b"KeepThisDraft")
+                    os.write(master, b"\x1b[21~")
+                    wait(b"Unsaved local drafts")
                     assert not server.read_mark.is_set()
                 elif mode == "browse":
                     os.write(master, b"\x1bOR")

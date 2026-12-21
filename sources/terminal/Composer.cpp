@@ -48,7 +48,14 @@ void Composer::reconcile()
 {
     if (busy || session.updating() || !session.active()) return;
     const auto latest = session.snapshot();
-    if (same(base, latest)) return;
+    if (same(base, latest)) {
+        if (conflict) {
+            conflict = false;
+            timer.start(250);
+            emit changed();
+        }
+        return;
+    }
     if (!edited) reload();
     else {
         timer.stop();
@@ -58,11 +65,11 @@ void Composer::reconcile()
     emit changed();
 }
 
-bool Composer::save()
+bool Composer::save(bool keepMine)
 {
     timer.stop();
     if (busy || !session.active()) return false;
-    reconcile();
+    if (!keepMine) reconcile();
     if (conflict || !edited) return !conflict;
     auto entry = base;
     entry.message = buffer;
@@ -75,7 +82,8 @@ bool Composer::save()
         return false;
     }
     const auto latest = session.snapshot();
-    if (latest.message != buffer) {
+    if (latest.message != buffer || latest.attachmentPaths != entry.attachmentPaths
+        || latest.replyToPostId != entry.replyToPostId) {
         reconcile();
         return false;
     }
@@ -92,11 +100,13 @@ bool Composer::flush()
 
 void Composer::nextDraft()
 {
-    if (!owner || !flush()) return;
+    if (!owner || !save()) return;
+    if (edited) session.flush();
     QStringList keys;
     for (const auto& draft : owner->drafts().drafts())
         if (draft.isRecovered() && draft.channelId == base.channelId && draft.rootId == base.rootId)
             keys.append(draft.key());
+    keys.sort();
     const int index = keys.indexOf(session.key()) + 1;
     if (index >= keys.size() || !session.selectDraft(keys[index], true)) session.selectOrdinary();
     reload();
@@ -127,9 +137,9 @@ void Composer::key(Terminal::Key input)
         if (input != Key::Back && input != Key::Forward) return;
         if (!same(remote, session.snapshot())) return reconcile();
         if (input == Key::Forward) return reload();
-        base = remote;
+        // The user confirmed this exact competing version. Keep our quote and files too.
         conflict = false;
-        save();
+        save(true);
         return;
     }
     if (input == Key::Submit) return send();

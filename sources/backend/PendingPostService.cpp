@@ -327,11 +327,11 @@ QString PendingPostService::enqueue(BackendChannel& channel,
     return id;
 }
 
-QString PendingPostService::newPendingPostId()
+QString PendingPostService::newPendingPostId(qint64 now)
 {
     if (!backend || !storage.loginUser)
         return {};
-    lastPendingPostTime_ = qMax(QDateTime::currentMSecsSinceEpoch(), lastPendingPostTime_ + 1);
+    lastPendingPostTime_ = qMax(now, lastPendingPostTime_ + 1);
     return storage.loginUser->id + QLatin1Char(':') + QString::number(lastPendingPostTime_)
         + QLatin1Char(':') + QUuid::createUuid().toString(QUuid::Id128);
 }
@@ -637,6 +637,10 @@ void PendingPostService::attempt(const QString& pendingPostId)
             return;
         }
 
+        if (result.httpStatus >= 200 && result.httpStatus < 300) {
+            service->fail(*current, service->tr("Missing server confirmation, delivery unknown"));
+            return;
+        }
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         const bool attemptsRemaining =
             current->attemptCount < MaxAttempts;

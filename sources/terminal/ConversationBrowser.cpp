@@ -259,6 +259,7 @@ void ConversationBrowser::parent()
 bool ConversationBrowser::back()
 {
     status.clear();
+    cancelId.clear();
     prefixG = false;
     if (editor) {
         if (flush()) editor.reset();
@@ -446,6 +447,7 @@ void ConversationBrowser::text(const QString& value, bool paste)
 
 void ConversationBrowser::key(Key input)
 {
+    if (!editor && input == Key::Submit) return;
     status.clear();
     prefixG = false;
     cancelId.clear();
