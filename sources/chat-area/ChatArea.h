@@ -157,7 +157,8 @@ public:
 	                                    std::function<void()> onPresented = {},
                                         bool focusPost = true);
 
-	void positionChannelPost(const ChannelPostTarget& target);
+    bool hasChannelPostPosition(const QString& postId) const;
+    void positionChannelPost(const ChannelPostTarget& target);
     void onActivate(const ChannelPostTarget* target = nullptr);
 	void onDeactivate ();
 	void onMainWindowActivate ();

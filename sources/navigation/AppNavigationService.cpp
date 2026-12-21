@@ -303,7 +303,8 @@ void AppNavigationService::detachBackend(Backend& session)
         setBackend(nullptr);
 }
 
-bool AppNavigationService::bindPresentation(QObject& owner, ExistingDestinationActivator activate)
+bool AppNavigationService::bindPresentation(QObject& owner, ExistingDestinationActivator activate,
+                                             UnreadContextRequired needsContext)
 {
     if (presentationOwner == &owner)
         return false;
@@ -312,10 +313,12 @@ bool AppNavigationService::bindPresentation(QObject& owner, ExistingDestinationA
         unbindPresentation(*presentationOwner);
     presentationOwner = &owner;
     existingDestinationActivator = std::move(activate);
+    unreadContextRequired = std::move(needsContext);
     presentationDestroyed = connect(&owner, &QObject::destroyed, this, [this] {
         cancelPendingNavigation();
         presentationOwner.clear();
         existingDestinationActivator = {};
+        unreadContextRequired = {};
     });
     return true;
 }
@@ -329,6 +332,7 @@ void AppNavigationService::unbindPresentation(QObject& owner)
     disconnect(presentationDestroyed);
     presentationOwner.clear();
     existingDestinationActivator = {};
+    unreadContextRequired = {};
 }
 
 quint64 AppNavigationService::beginNavigation()
@@ -660,7 +664,7 @@ void AppNavigationService::openUnreadConversationPost(const QString& postId, boo
     // A docked thread still needs the first unread root as the initial
     // position of its parent. Resolve that window before showing either pane.
     const auto destination = !openThread ? PostTarget::ReplyThreadOnly
-        : backend && presentationOwner ? PostTarget::UnreadAutomatic : PostTarget::Automatic;
+        : (backend && unreadContextRequired ? PostTarget::UnreadAutomatic : PostTarget::Automatic);
     openPostImpl(postId, false, destination, targetAlreadyFetched);
 }
 
@@ -886,6 +890,17 @@ void AppNavigationService::openPostInChannel(BackendChannel& channel,
         return;
     }
     if (BackendPost* cached = channel.postIdToPost.value(postId, nullptr)) {
+        if (unreadContextRequired && cached->root_id.isEmpty()
+            && (destination == PostTarget::UnreadAutomatic || destination == PostTarget::ReplyThreadOnly)) {
+            const QString rootId = destination == PostTarget::UnreadAutomatic && cached->reply_count > 0
+                ? postId : QString();
+            if (!unreadContextRequired(channel, postId, rootId)) {
+                // The retained page owns the exact row, or only an independent
+                // thread is needed. Leave any missing neighbours to the viewport.
+                presentPost(channel.id, postId, rootId, {postId}, false, false, inTab);
+                return;
+            }
+        }
         if (destination == PostTarget::Automatic
             && cached->root_id.isEmpty() && cached->reply_count > 0) {
             presentPost(channel.id, postId, postId, {}, false, false, inTab);

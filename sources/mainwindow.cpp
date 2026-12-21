@@ -290,6 +290,10 @@ void MainWindow::observeAccount(Account& account)
         [this, owner](const QString& channelId, const QString& rootId, bool restoreBookmark) {
             return owner && NavigationUiController::instance(*this).activateExistingTab(
                 *owner, channelId, rootId, restoreBookmark);
+        },
+        [this, owner](const BackendChannel& channel, const QString& postId, const QString& rootId) {
+            return owner && NavigationUiController::instance(*this).needsUnreadChannelContext(
+                *owner, channel, postId, rootId);
         });
     connect(&service, &AppNavigationService::navigationStarted, context,
             [this, owner] {

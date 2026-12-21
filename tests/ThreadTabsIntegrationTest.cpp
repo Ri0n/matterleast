@@ -1307,7 +1307,15 @@ private slots:
         QCOMPARE(server.channelTailRequests, 0);
         QCOMPARE(server.unreadPostRequests.size(), 1);
         QCOMPARE(server.postLookups.count(server.unreadRootTarget), 0);
-        QVERIFY(server.channelContextRequests.count(server.unreadRootTarget) <= 2);
+        QCOMPARE(server.channelContextRequests.count(server.unreadRootTarget), 2);
+
+        // An already mapped, resident root can be presented synchronously.
+        // A second context request would wait on the HTTP fixture again.
+        QSignalSpy repeated(&account.navigation(), &AppNavigationService::channelRequested);
+        account.navigation().openUnreadConversationPost(server.unreadRootTarget);
+        QCOMPARE(repeated.count(), 1);
+        QCOMPARE(repeated.first().at(1).toString(), server.unreadRootTarget);
+        QVERIFY(!sawTail);
 
         // A deliberate jump to the live edge still acknowledges the channel.
         log->scrollToEnd();
@@ -1316,6 +1324,7 @@ private slots:
         QTRY_VERIFY(sawTail);
         QTRY_VERIFY(!sidebar.isChannelUnread(*channel));
         QTRY_COMPARE(server.channelViewRequests, 1);
+        QCOMPARE(server.channelContextRequests.count(server.unreadRootTarget), 2);
         QCOMPARE(server.channelTailRequests, 0);
         QCOMPARE(server.postLookups.count(server.unreadRootTarget), 0);
     }

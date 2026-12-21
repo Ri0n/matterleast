@@ -62,6 +62,8 @@ public:
                                const QString& rootId) const;
     ChatArea* activateChannel(Account& account, BackendChannel& channel,
                               const ChannelPostTarget* target = nullptr);
+    bool needsUnreadChannelContext(Account& account, const BackendChannel& channel,
+                                   const QString& postId, const QString& rootId) const;
     void presentChannel(ChatArea* area);
     void presentThread(ChatArea* area);
     ChatArea* visibleParentForDock(ChatArea* thread) const;

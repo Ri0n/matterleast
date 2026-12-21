@@ -2528,6 +2528,24 @@ void NavigationUiController::closeThreadView(ChatArea* area)
         syncSplitterEdgeGutters();
 }
 
+bool NavigationUiController::needsUnreadChannelContext(
+    Account& account, const BackendChannel& channel, const QString& postId, const QString& rootId) const
+{
+    if (!mainStack || !canPresentAccount(account))
+        return false;
+    const auto& pages = ChannelPageHost::instance(*mainStack);
+    auto* page = pages.pageFor(channel);
+    if (!rootId.isEmpty()) {
+        if (hasIndependentThreadPresentation(account, channel.id, rootId)
+            || tabModel.findDestination(channel.id, rootId, account.id()) >= 0)
+            return false;
+        if (pages.currentPage() && pages.currentPage() != page
+            && !shouldOpenParentChannelForThread(account, channel.id))
+            return false;
+    }
+    return !page || !page->hasChannelPostPosition(postId);
+}
+
 ChatArea* NavigationUiController::activateChannel(Account& account, BackendChannel& channel,
                                                    const ChannelPostTarget* target)
 {

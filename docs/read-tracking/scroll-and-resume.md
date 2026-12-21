@@ -41,7 +41,9 @@ An explicit channel post is supplied to the Widgets page at activation.
 The page installs the resolved window and locks the post before the first
 list synchronization. It skips the bookmark, newest positioning and startup
 tail validation. If Activity opens a dock for this root, the parent uses the
-same window. A complete target body from the unread response also replaces
+same window. If the retained page still has the confirmed position and
+message, it reuses that row and lets the viewport request any missing
+neighbours. A complete target body from the unread response also replaces
 the separate target fetch after session, selection and freshness checks.
 
 A pending measured viewport lock defers read observations until geometry

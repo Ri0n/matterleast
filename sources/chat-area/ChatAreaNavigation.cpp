@@ -12,10 +12,19 @@
 
 namespace Mattermost {
 
+bool ChatArea::hasChannelPostPosition(const QString& postId) const
+{
+    if (isThread || !postSource || !postSource->isPostPositionAuthoritative(postId))
+        return false;
+    const int row = postSource->indexOfPost(postId);
+    return row >= 0 && postSource->isAvailable(row);
+}
+
 void ChatArea::positionChannelPost(const ChannelPostTarget& target)
 {
     preparePostNavigation();
     if (!target.contextPostIds.isEmpty()
+        && !(target.contextPostIds.size() == 1 && hasChannelPostPosition(target.postId))
         && !ensurePinnedPostVisible(target.postId, target.contextPostIds,
                                     target.reachedOldest, target.reachedNewest)) {
         return;

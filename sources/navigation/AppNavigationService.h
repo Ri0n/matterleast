@@ -30,8 +30,11 @@ public:
     void detachBackend(Backend& session);
     using ExistingDestinationActivator =
         std::function<bool(const QString&, const QString&, bool)>;
+    using UnreadContextRequired =
+        std::function<bool(const BackendChannel&, const QString&, const QString&)>;
     // One optional frontend binding per account; the owner is weakly held.
-    bool bindPresentation(QObject& owner, ExistingDestinationActivator activate);
+    bool bindPresentation(QObject& owner, ExistingDestinationActivator activate,
+                          UnreadContextRequired needsContext = {});
     void unbindPresentation(QObject& owner);
     void cancelPendingNavigation() { navigationRequests.begin(); }
     quint64 beginNavigation();
@@ -114,6 +117,7 @@ private:
     QMetaObject::Connection sessionEndingConnection;
     QPointer<QObject> presentationOwner;
     ExistingDestinationActivator existingDestinationActivator;
+    UnreadContextRequired unreadContextRequired;
     QMetaObject::Connection presentationDestroyed;
     NavigationRequestGate navigationRequests;
     int contextFetchPerSide = 0;
