@@ -48,7 +48,8 @@ add_executable(update-download-probe
     TrustPolicySmoke.cpp
     "${REPO_ROOT}/sources/update/WindowsUpdateController.cpp"
     "${REPO_ROOT}/sources/update/WindowsZipInstaller.cpp"
-    "${REPO_ROOT}/sources/options/MLOptions.cpp")
+    "${REPO_ROOT}/sources/options/MLOptions.cpp"
+    "${REPO_ROOT}/sources/options/StorageProfile.cpp")
 target_include_directories(update-download-probe PRIVATE "${REPO_ROOT}/sources")
 target_link_libraries(update-download-probe PRIVATE Qt6::Core Qt6::Network matterleast-miniz)
 
@@ -86,7 +87,8 @@ add_executable(update-signed-probe
     "${REPO_ROOT}/sources/update/WindowsZipInstaller.cpp"
     "${REPO_ROOT}/sources/crypto/RsaSha256Verifier.cpp"
     "${REPO_ROOT}/sources/crypto/CryptoInitializer.cpp"
-    "${REPO_ROOT}/sources/options/MLOptions.cpp")
+    "${REPO_ROOT}/sources/options/MLOptions.cpp"
+    "${REPO_ROOT}/sources/options/StorageProfile.cpp")
 target_include_directories(update-signed-probe PRIVATE "${REPO_ROOT}/sources")
 target_compile_definitions(update-signed-probe PRIVATE QCA_STATIC MATTERLEAST_STATIC_QCA_WINCRYPTO)
 target_link_libraries(update-signed-probe PRIVATE
