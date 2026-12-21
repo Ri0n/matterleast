@@ -127,6 +127,11 @@ where the normal read-tracking rules take over.
 
 ## Message search
 
+Focus alone must preserve an empty sidebar cursor. When the focused composer is hidden,
+Qt may transfer focus to the tree while the central stack is still switching to Search.
+Automatically choosing the first row here would open Personal inside that same switch,
+leaving two live pages visible. Clicks and keyboard navigation still select rows normally.
+
 Message search reuses the same collection/navigation model as Saved and Recent Mentions. The difference
 is lifetime and producer, not row semantics. A magnifier beside the sidebar menu opens the transient
 Search page; queries are sent to Mattermost's search endpoint with the server-side search syntax kept

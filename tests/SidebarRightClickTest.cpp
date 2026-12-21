@@ -195,8 +195,17 @@ private slots:
                                           QStringLiteral("other"));
 
             view->show();
-            view->setCurrentItem(active);
+            view->setCurrentItem(nullptr);
             QSignalSpy selectionChanges(view->selectionModel(), &QItemSelectionModel::currentChanged);
+            QFocusEvent focus(QEvent::FocusIn, Qt::TabFocusReason);
+            QApplication::sendEvent(view, &focus);
+            QVERIFY(!view->currentItem());
+            QCOMPARE(selectionChanges.size(), 0);
+
+            QTest::keyClick(view, Qt::Key_Down);
+            QCOMPARE(view->currentItem(), active);
+            QCOMPARE(selectionChanges.size(), 1);
+            selectionChanges.clear();
             const QRect otherRect = view->visualItemRect(other);
             QVERIFY(otherRect.isValid());
             QVERIFY(view->viewport()->rect().contains(otherRect.center()));

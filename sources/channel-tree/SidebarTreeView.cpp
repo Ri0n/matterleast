@@ -158,6 +158,16 @@ QList<SidebarTreeNode*> SidebarTreeView::allItems() const
     return result;
 }
 
+void SidebarTreeView::focusInEvent(QFocusEvent* event)
+{
+    // Hiding a focused composer can give the sidebar focus mid-page switch.
+    // Explicitly tell the view that an empty cursor is intentional. Otherwise
+    // Qt can pick the first row and currentItemChanged opens it synchronously.
+    if (!currentIndex().isValid())
+        setCurrentIndex(QModelIndex());
+    QTreeView::focusInEvent(event);
+}
+
 void SidebarTreeView::currentChanged(const QModelIndex& current, const QModelIndex& previous)
 {
     QTreeView::currentChanged(current, previous);

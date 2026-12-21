@@ -2965,6 +2965,65 @@ private slots:
         QVERIFY(window.isVisible() && channelArea->isVisible());
     }
 
+    void searchButtonLeavesOnlySearchVisibleWhenClosingDm()
+    {
+        Server server;
+        server.startupChannels = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("dm-search"));
+        auto& account = fixture.account;
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(AccountTestSession::seedLoginUser(backend, {{"id", "user"}, {"username", "tester"}}));
+        QSystemTrayIcon tray;
+        MainWindow window(nullptr, tray);
+        QVERIFY(attachSnapshotFixture(window, account));
+        window.resize(960, 600);
+        window.show();
+        window.activateWindow();
+        QTRY_VERIFY(window.isActiveWindow());
+        auto* tree = window.findChild<ChannelTree*>("channelList");
+        auto* stack = window.findChild<QStackedWidget*>("chatAreaStackedWidget");
+        auto* button = window.findChild<QToolButton*>("searchButton");
+        QVERIFY(tree && stack && button);
+        window.showChannelsSidebar();
+        QTRY_VERIFY(tree->isVisible() && button->isEnabled());
+        QTRY_VERIFY(account.conversations().teamState("team")
+                    && account.conversations().teamState("team")->category("dm"));
+        QVERIFY(storage.addDirectChannel({{"id", "personal"}, {"name", "user__user"}, {"type", "D"}}));
+        QVERIFY(storage.addUser({{"id", "peer"}, {"username", "peer"}}));
+        auto* dm = storage.addDirectChannel({{"id", "dm-a"}, {"name", "peer__user"}, {"type", "D"}});
+        QVERIFY(dm);
+        tree->openChannel(dm->id);
+        QTRY_VERIFY(tree->getCurrentPage() && &tree->getCurrentPage()->getChannel() == dm);
+        auto* area = tree->getCurrentPage();
+        auto* composer = area->findChild<OutgoingPostCreator*>();
+        auto* log = area->findChild<ChatLogWidget*>();
+        QVERIFY(composer && log && log->source());
+
+        // Force the focus path that otherwise depends on the platform and tab order.
+        button->setFocusPolicy(Qt::TabFocus);
+        QWidget::setTabOrder(composer, tree);
+        composer->setFocus();
+        QTRY_VERIFY(composer->hasFocus());
+        QSignalSpy activations(&ChannelPageHost::instance(*stack), &ChannelPageHost::channelActivated);
+        QTest::mouseClick(button, Qt::LeftButton);
+        auto* search = qobject_cast<PostCollectionView*>(stack->currentWidget());
+        QVERIFY(search && search->viewMode() == PostCollectionView::Mode::Search);
+        auto* input = search->findChild<QTextEdit*>("messageSearchEdit");
+        QVERIFY(input);
+        window.resize(1080, 680);
+        QTRY_VERIFY(input->isVisible() && input->hasFocus());
+        QCOMPARE(activations.size(), 0);
+        QVERIFY(!tree->currentItem());
+        QVERIFY(area->isHidden() && !log->source());
+        // A nested activation can leave Personal visible even when the original
+        // DM is hidden and currentWidget() correctly reports Search.
+        for (int i = 0; i < stack->count(); ++i)
+            QCOMPARE(stack->widget(i)->isVisible(), stack->widget(i) == search);
+    }
+
     void findShortcutUsesFocusedConversationAndSearchesOlderReplies()
     {
         Server server;
