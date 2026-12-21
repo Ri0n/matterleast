@@ -104,8 +104,8 @@ void MainWindow::refreshProfileHeader()
     const BackendUser* user = source ? source->getStorage().loginUser : nullptr;
     if (!user) return;
     auto* avatar = ui->usericon_label;
-    const int size = qBound(24, MLOptions::instance()->value<int>(PROFILE_AVATAR_SIZE, 48), 48);
-    avatar->setFixedSize(size, size);
+    const int avatarExtent = qBound(24, MLOptions::instance()->value<int>(PROFILE_AVATAR_SIZE, 48), 48);
+    avatar->setFixedSize(avatarExtent, avatarExtent);
     avatar->setStatus(user->status);
     const QPixmap pixmap = avatarPixmap(user->avatar);
     if (!pixmap.isNull() || user->avatar.isNull())
@@ -128,7 +128,7 @@ void MainWindow::refreshProfileHeader()
         timer->stop();
         const auto deadline = QDateTime::fromString(custom.expiresAt, Qt::ISODate);
         if (deadline.isValid() && !custom.expiresAt.startsWith(QStringLiteral("0001-01-01")))
-            timer->start(int(qBound<qint64>(1, QDateTime::currentDateTime().msecsTo(deadline), 86400000)));
+            timer->start(int(qBound(qint64(1), QDateTime::currentDateTime().msecsTo(deadline), qint64(86400000))));
     }
     // A narrow sidebar may clip the rich-text label; retain the full status.
     ui->statusLabel->setToolTip(custom.text.isEmpty() ? QString()
