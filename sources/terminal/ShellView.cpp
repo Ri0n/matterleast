@@ -52,8 +52,8 @@ void Shell::paint()
         return;
     }
     if (page == Page::Channels) {
-        browser->paint(frame);
-        terminal.present(std::move(frame), ++ticket);
+        browser->paint(frame, ++ticket);
+        terminal.present(std::move(frame), ticket);
         return;
     }
     const bool wide = w >= 100 && h >= 18;

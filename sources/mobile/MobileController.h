@@ -22,6 +22,7 @@
 #include "notifications/NotificationTarget.h"
 
 #include "chat-area/TimelineModel.h"
+#include "chat-area/TimelineReadBinding.h"
 #include "MobileCollectionModel.h"
 #include "MobileDirectoryModel.h"
 #include "MobileUserPicker.h"
@@ -492,14 +493,11 @@ private:
     void scheduleChannels(ChannelRefresh scope = ChannelRefresh::Catalog);
     void refreshMergedDirects();
     void refreshChannels();
-    void refreshUnreadEdge();
     QString favoriteTeamContext() const;
     void bindThreadFollow();
     void restoreViewportBookmark(const NavigationTabsModel::ViewportAnchor& anchor);
     bool restoreChannelContext(NavigationTabsModel::ViewportAnchor anchor,
                                const QStringList& ids, bool oldest, bool newest);
-    void flushReadCheckpoint();
-    void resetReadCheckpoint();
     void clearSidebar();
     void syncVisibleAccounts();
     QList<MobileSidebarProxy::TeamKey> sidebarTeamKeys() const;
@@ -613,10 +611,7 @@ private:
     qint64 _voiceElapsed = 0;
     bool _voicePermissionPending = false;
     quint64 _voicePermissionGeneration = 0;
-    QTimer _readCheckpointTimer;
-    quint64 _readCheckpointGeneration = 0;
-    quint64 _readCheckpointSentAt = 0;
-    bool _readCheckpointInFlight = false;
+    TimelineReadBinding _reads;
     quint64 _restoreGeneration = 0;
     quint64 _navigationGeneration = 0;
     quint64 _avatarRevision = 0;

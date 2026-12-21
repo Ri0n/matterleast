@@ -495,6 +495,21 @@ unsigned TimelineModel::measuredVisibility(const QString& key, int index) const
         ? LongListCore::visibility(top - _offset, _geometry.value(index), _height) : 0;
 }
 
+bool TimelineModel::visibleLayoutReady() const
+{
+    if (!_source || _height <= 0 || _width <= 0 || layoutPending() || _restoreAnchor
+        || thumbDragging() || !seekTargetMeasured() || _geometry.size() != _source->itemCount())
+        return false;
+    const auto range = _geometry.visibleRange(_offset, _height);
+    if (!range.isValid() || range.count() > _rows.size()) return false;
+    for (int i = range.first; i <= range.last; ++i) {
+        const auto key = _source->postIdAt(i);
+        if (key.isEmpty() || _source->indexOfPost(key) != i || !measuredVisibility(key, i))
+            return false;
+    }
+    return true;
+}
+
 void TimelineModel::observeVisibleEdges(bool active)
 {
     if (!active || !_source || _height <= 0 || _restoreAnchor || thumbDragging() || !seekTargetMeasured())

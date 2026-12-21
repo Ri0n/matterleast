@@ -15,6 +15,7 @@ public:
     ~Terminal() override;
     static bool available();
     bool start();
+    bool foreground() const;
     void resize();
     QSize size() const;
     void stop();

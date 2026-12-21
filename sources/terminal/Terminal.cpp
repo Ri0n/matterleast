@@ -309,6 +309,12 @@ bool Terminal::available()
         && qgetenv("TERM") != "dumb" && QByteArray(nl_langinfo(CODESET)).toUpper() == "UTF-8";
 }
 
+bool Terminal::foreground() const
+{
+    return state && !state->broken && ::tcgetpgrp(state->fd) == ::getpgrp()
+        && dimensions(state->fd) == state->extent;
+}
+
 bool Terminal::start()
 {
     if (state) return false;

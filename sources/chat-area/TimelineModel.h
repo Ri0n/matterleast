@@ -73,6 +73,8 @@ public:
     quint64 observedAuthoritativeTailAt() const;
     Q_INVOKABLE void jumpToEnd();
     Q_INVOKABLE void jumpToUnreadOrEnd();
+    // A frame-based frontend must never observe a partially rendered viewport.
+    bool visibleLayoutReady() const;
     Q_INVOKABLE void observeVisibleEdges(bool active);
     Q_INVOKABLE void loadEarlier();
     Q_INVOKABLE void retryDemand();

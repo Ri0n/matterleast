@@ -80,9 +80,6 @@ void ConversationBrowser::reconcile()
         if (!current || current->delete_at || owner->storage()->channelMembershipUnconfirmed(address.channelId)) {
             clear();
             current = nullptr;
-        } else {
-            channel->updateUnread(*owner, *current);
-            if (thread) thread->updateUnread(*owner, *current);
         }
     }
     if (!accounts.isEmpty()) projection.reconcile(current, {});
@@ -200,7 +197,7 @@ bool ConversationBrowser::open(Location target, bool replay)
     save();
     const auto make = [&](const Location& address) -> std::unique_ptr<TimelinePane> {
         auto pane = std::make_unique<TimelinePane>();
-        if (!pane->bind(*owner, *room, address, viewport())) return {};
+        if (!pane->bind(manager, *owner, *room, address, viewport())) return {};
         connect(pane.get(), &TimelinePane::changed, this, &ConversationBrowser::changed);
         connect(pane.get(), &TimelinePane::invalidated, this, &ConversationBrowser::clear);
         return pane;
@@ -228,6 +225,7 @@ bool ConversationBrowser::open(Location target, bool replay)
     channel->setActive(!thread);
     if (auto* session = manager.viewSession(viewId); session && !replay) session->recordVisit(target);
     reading = true;
+    active()->requestRead();
     searching = false;
     status.clear();
     schedule();
@@ -253,6 +251,7 @@ void ConversationBrowser::parent()
     save();
     thread.reset();
     channel->setActive(true);
+    channel->requestRead();
     if (auto* session = manager.viewSession(viewId)) session->returnTo(channel->bookmark());
 }
 
@@ -438,7 +437,10 @@ void ConversationBrowser::text(const QString& value, bool paste)
     else if (!paste && value == "?") key(Key::Help);
     else if (!paste && value == "f") key(Key::Hints);
     else if (!paste && value == "n") key(Key::NextUnread);
-    else if (!paste && reading && (value == "u" || value == "U")) active()->jumpToUnread();
+    else if (!paste && reading && (value == "u" || value == "U" || value == "m")) {
+        if (value != "m") active()->jumpToUnread();
+        active()->requestRead();
+    }
     else if (!paste && reading && (value == "t" || value == "T")) key(Key::Enter);
     else if (!paste && value == "/") key(Key::Search);
     prefixG = false;
@@ -487,7 +489,10 @@ void ConversationBrowser::key(Key input)
             if (id.isEmpty() || !open(target)) status = tr("Thread unavailable");
         } else if (input == Key::Tab) reading = false;
         else if (input == Key::Up || input == Key::Down || input == Key::Earlier
-                 || input == Key::Later || input == Key::End || input == Key::Home) active()->scroll(input);
+                 || input == Key::Later || input == Key::End || input == Key::Home) {
+            active()->scroll(input);
+            active()->requestRead();
+        }
     } else if (input == Key::Backspace && searching) {
         QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, search);
         finder.toEnd();
@@ -521,7 +526,18 @@ QSize ConversationBrowser::viewport() const
     return {terminal.size().width() - sideWidth() - 3, terminal.size().height() - 4};
 }
 
-void ConversationBrowser::paint(Terminal::Frame& frame)
+void ConversationBrowser::cancelRead(bool pause)
+{
+    if (active()) active()->cancelRead(pause);
+}
+
+void ConversationBrowser::frameWritten(quint64 ticket)
+{
+    if (active() && reading && !help && !editor && !searching && !hints)
+        active()->frameWritten(ticket);
+}
+
+void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
 {
     using Style = Terminal::Style;
     flatten();
@@ -535,7 +551,7 @@ void ConversationBrowser::paint(Terminal::Frame& frame)
             tr("f  Alt+F   Pick by letter hint"),
             tr("n  Alt+N  Alt+A   Next unread chat"),
             tr("gg/G  Top/end    Ctrl+U/D  Page"),
-            tr("t  Thread    u  Unread or latest"),
+            tr("t Thread  u Unread  m Read visible"),
             tr("i Write  D Recovered  r Retry  x Cancel")
         };
         for (int i = 0; i < lines.size(); ++i)
@@ -574,6 +590,8 @@ void ConversationBrowser::paint(Terminal::Frame& frame)
             frame.append({side + 1, 1, w - side - 1, owner->record()->name + " / " + room->display_name, Style::Accent});
             const int height = editor ? qBound(3, h / 3, 10) : 0;
             active()->paint(terminal, frame, side + 2, viewport().width(), count - height);
+            if (reading && !editor && !hints && !searching && terminal.foreground())
+                active()->stageRead(ticket);
             if (editor) {
                 editor->paint(terminal, frame, side + 2, viewport().width(), height);
                 frame.append({0, h - 2, w, status, Style::Warning});

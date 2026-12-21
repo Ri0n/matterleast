@@ -2,8 +2,20 @@
 
 Run `matterleast-tui` in a foreground UTF-8 terminal. The Linux client uses
 ApplicationRuntime and the shared workspace tree for server management.
-F3 opens the Channels screen for the active workspace. Reading is local only.
-Sending is explicit. Reading does not advance read markers.
+F3 opens the Channels screen for the active workspace. Sending is explicit.
+
+## Reading
+
+Opening a conversation, moving through messages or pressing m allows one
+observation of the visible timeline. Use m to read in place. The terminal
+waits up to two seconds for measured rows and a completed foreground write.
+Only messages with a visible lower edge contribute evidence. A newer frame,
+focus change, overlay, resize or suspension can cancel the observation.
+The shared read tracker decides between partial progress and a full read.
+
+An incoming post, restored focus, typing or a passive redraw gives no new
+permission. This is intentional for SSH and detached tmux sessions. A terminal
+write cannot prove that someone is watching an attached display.
 
 ## Writing and delivery
 

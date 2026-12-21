@@ -18,10 +18,22 @@ namespace Mattermost {
 Shell::Shell(ApplicationRuntime& app, Terminal& tty)
     : runtime(app), terminal(tty)
 {
-    connect(&tty, &Terminal::resized, this, [this] { ++revision; refresh(); });
-    connect(&tty, &Terminal::focusChanged, this, [this](bool focused) {
-        if (!focused) runtime.activity().forgetInput();
+    connect(&tty, &Terminal::resized, this, [this] {
+        if (browser) browser->cancelRead();
+        ++revision;
+        refresh();
     });
+    connect(&tty, &Terminal::focusChanged, this, [this](bool focus) {
+        focused = focus;
+        if (browser) browser->cancelRead(true);
+        if (!focus) runtime.activity().forgetInput();
+    });
+    connect(&tty, &Terminal::frameWritten, this, [this](quint64 written) {
+        if (written != ticket || !browser) return;
+        if (queued || !focused || small() || page != Page::Channels || !terminal.foreground())
+            return browser->cancelRead();
+        browser->frameWritten(written);
+    }, Qt::QueuedConnection);
     connect(&tty, &Terminal::keyPressed, this, &Shell::key);
     connect(&tty, &Terminal::textEntered, this, [this](const QString& s) { text(s, false); });
     connect(&tty, &Terminal::pasteStarted, this, [this] { pasteRevision = revision; });
@@ -215,6 +227,7 @@ void Shell::submit(bool allowHttp)
 
 void Shell::text(const QString& value, bool paste)
 {
+    if (browser) browser->cancelRead();
     runtime.activity().recordInput();
     if (!valid || busy || small() || !retirements.isEmpty()) return;
     awaitingStorage.clear();
@@ -273,8 +286,15 @@ void Shell::flushDraft()
     if (browser) browser->flush();
 }
 
+void Shell::suspend()
+{
+    if (browser) browser->cancelRead(true);
+    flushDraft();
+}
+
 void Shell::key(Key input)
 {
+    if (browser) browser->cancelRead();
     runtime.activity().recordInput();
     ++revision;
     if (input == Key::Quit) {

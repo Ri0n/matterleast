@@ -639,6 +639,28 @@ private slots:
         }
     }
 
+    void frameRequiresCompleteCurrentMeasurements()
+    {
+        Storage storage;
+        TimelineModel model;
+        model.setSource(new Source(storage, 2));
+        model.setViewport(0, 410, 360);
+        QTRY_COMPARE(model.rowCount(), 2);
+        QVERIFY(!model.visibleLayoutReady());
+        model.measure(QStringLiteral("0"), 60, 360);
+        QVERIFY(!model.visibleLayoutReady());
+        model.measure(QStringLiteral("1"), 65, 360);
+        QTRY_VERIFY(model.visibleLayoutReady());
+        model.queueMeasurement(QStringLiteral("1"), model.index(1).data(TimelineModel::RevisionRole).toString(),
+                               100, 360);
+        QVERIFY(!model.visibleLayoutReady());
+        QTRY_VERIFY(model.visibleLayoutReady());
+        model.setViewport(0, 410, 300);
+        QVERIFY(!model.visibleLayoutReady());
+        model.setSource(nullptr);
+        QVERIFY(!model.visibleLayoutReady());
+    }
+
     void readTailRequiresResidentMeasuredLowerEdge()
     {
         Storage storage;

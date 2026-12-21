@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "TimelinePane.h"
 #include "backend/Account.h"
+#include "backend/AccountManager.h"
+#include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
-#include "backend/FollowingModel.h"
 #include "backend/PostRepository.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
@@ -45,7 +46,7 @@ QStringList formatPost(Terminal& tty, const QVariantMap& post, int width)
 }
 }
 
-bool TimelinePane::bind(Account& owner, BackendChannel& channel, const Location& target, QSize size)
+bool TimelinePane::bind(AccountManager& manager, Account& owner, BackendChannel& channel, const Location& target, QSize size)
 {
     address = target;
     viewport = size;
@@ -55,8 +56,18 @@ bool TimelinePane::bind(Account& owner, BackendChannel& channel, const Location&
     if (!source) return false;
     const auto* user = owner.storage()->loginUser;
     model.setSource(source, &owner.posts(), user ? user->id : QString(), owner.storage());
-    model.setThreadRootId(target.rootId);
-    updateUnread(owner, channel);
+    reads.bind(owner, channel, model, target.rootId, [this, &owner, &manager, &channel] {
+        return presented && owner.state() == AccountConnectionState::Connected && owner.backend()
+            && !manager.isRetiring(owner.backend()) && owner.storage() && !channel.delete_at
+            && owner.storage()->getChannelById(address.channelId) == &channel
+            && !owner.storage()->channelMembershipUnconfirmed(address.channelId);
+    });
+    if (auto* backend = owner.backend()) model.bindReadReceipts(&backend->readReceipts());
+    retryLayout.setSingleShot(true);
+    connect(&retryLayout, &QTimer::timeout, this, &TimelinePane::changed);
+    connect(this, &TimelinePane::changed, this, [this] { if (staged) cancelRead(); });
+    connect(&owner, &Account::stateChanged, this, [this] { cancelRead(true); reads.reset(); });
+    connect(&owner, &Account::sessionChanged, this, [this] { cancelRead(true); reads.reset(); });
     if (target.viewportAnchor) {
         model.resolveBookmark(channel, *target.viewportAnchor, 10, [] { return true; }, [this] {
             restoreFailed = true;
@@ -89,18 +100,43 @@ bool TimelinePane::bind(Account& owner, BackendChannel& channel, const Location&
 
 void TimelinePane::setActive(bool active)
 {
+    presented = active;
+    if (!active) cancelRead(true);
     if (model.source()) model.source()->authoritativeSource()->setRecoveryDemand(active);
 }
 
-void TimelinePane::updateUnread(Account& owner, BackendChannel& channel)
+void TimelinePane::cancelRead(bool pause)
 {
-    const auto* entry = owner.following().findEntry(channel.id, address.rootId);
-    const bool parent = address.rootId.isEmpty();
-    const auto count = parent ? owner.conversations().channelUnreadSpan(channel, true)
-                              : quint64(entry ? qMax(0, entry->unreadReplies) : 0);
-    model.setUnreadState(count, entry ? entry->firstUnreadPostId : QString(),
-        entry && entry->hasLocalProgress() ? entry->readThroughPostId : QString(),
-        parent ? owner.conversations().readRoots(channel.id) : QHash<QString, quint64>{});
+    deadline = QDeadlineTimer();
+    staged = 0;
+    retryLayout.stop();
+    if (pause) reads.pause();
+}
+
+void TimelinePane::requestRead()
+{
+    cancelRead();
+    if (reads.enabled()) deadline = QDeadlineTimer(2000);
+}
+
+void TimelinePane::stageRead(quint64 ticket)
+{
+    // A replaced frame consumes the intent. Never pass it on to newer rows.
+    if (staged || deadline.hasExpired() || !reads.enabled()) return cancelRead();
+    if (visible.isEmpty() || initialUnread || !model.visibleLayoutReady()) {
+        if (!retryLayout.isActive()) retryLayout.start(40);
+        return;
+    }
+    retryLayout.stop();
+    staged = ticket;
+}
+
+void TimelinePane::frameWritten(quint64 ticket)
+{
+    if (!staged || staged != ticket) return;
+    const bool valid = !deadline.hasExpired() && reads.enabled() && model.visibleLayoutReady();
+    cancelRead();
+    if (valid) model.observeVisibleEdges(true);
 }
 
 TimelinePane::Location TimelinePane::bookmark() const

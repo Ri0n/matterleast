@@ -72,6 +72,7 @@ protected:
     bool restoreSeekAnchor();
     bool resolveSeekTarget(int index, quint64 generation);
     bool seekTargetMeasured() const;
+    bool layoutPending() const { return _refreshScheduled || _measurementScheduled; }
     bool measurementsPending() const { return _measurementScheduled; }
     virtual void demandCoordinatesChanged() {}
     virtual void seekStarted() {}

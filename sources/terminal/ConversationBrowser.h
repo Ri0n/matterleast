@@ -14,7 +14,9 @@ class ConversationBrowser final : public QObject
 public:
     ConversationBrowser(AccountManager& manager, Terminal& terminal);
     ~ConversationBrowser() override;
-    void paint(Terminal::Frame& frame);
+    void paint(Terminal::Frame& frame, quint64 ticket);
+    void cancelRead(bool pause = false);
+    void frameWritten(quint64 ticket);
     void key(Terminal::Key input);
     void text(const QString& text, bool paste);
     bool back();

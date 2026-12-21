@@ -19,6 +19,7 @@ public:
     bool start();
     void refresh();
     void flushDraft();
+    void suspend();
 
 private:
     using Key = Terminal::Key;
@@ -54,6 +55,7 @@ private:
     QString editingId, awaitingStorage;
     QPointer<Account> attempt;
     QPointer<Backend> logoutTarget;
+    bool focused = true;
     quint64 quitRevision = 0;
     quint64 generation = 0, revision = 0, pasteRevision = 0, ticket = 0;
     int field = 0;

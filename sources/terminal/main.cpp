@@ -89,7 +89,7 @@ int main(int argc, char** argv)
             case SIGWINCH: term.resize(); break;
             case SIGTSTP:
                 runtime.activity().forgetInput();
-                shell.flushDraft();
+                shell.suspend();
                 term.stop();
                 ::raise(SIGSTOP);
                 break;

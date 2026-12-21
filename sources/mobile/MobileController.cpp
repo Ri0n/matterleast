@@ -169,9 +169,6 @@ MobileController::MobileController(AccountManager& manager)
     };
     connect(&_directory, &MobileDirectoryModel::channelSelected, this, openDiscovered);
     connect(&_userPicker, &MobileUserPicker::channelSelected, this, openDiscovered);
-    _readCheckpointTimer.setSingleShot(true);
-    _readCheckpointTimer.setInterval(1000);
-    connect(&_readCheckpointTimer, &QTimer::timeout, this, &MobileController::flushReadCheckpoint);
     if (!_manager.registerRetirementParticipant(*this))
         qFatal("Cannot register mobile session retirement participant");
     connect(&_manager, &AccountManager::sessionRetirementRequested, this,
@@ -179,7 +176,7 @@ MobileController::MobileController(AccountManager& manager)
             if (backend) clearSessionNotification(*backend);
             if (_account == account) {
                 cancelVoice();
-                resetReadCheckpoint();
+                _reads.reset();
                 if (!_manager.retainsAccountData(*account))
                     closeChannel(false);
                 else {
@@ -884,25 +881,6 @@ void MobileController::refreshTimelineContent()
     if (_threadTimeline.source()) _threadTimeline.contentChanged();
 }
 
-void MobileController::refreshUnreadEdge()
-{
-    if (!_account || !_channel)
-        return;
-    const auto refresh = [this](TimelineModel& model, const QString& root) {
-        if (!model.source())
-            return;
-        const auto* entry = _account->following().findEntry(_channel->id, root);
-        const quint64 count = root.isEmpty()
-            ? _account->conversations().channelUnreadSpan(*_channel, true)
-            : quint64(entry ? qMax(0, entry->unreadReplies) : 0);
-        model.setUnreadState(count, entry ? entry->firstUnreadPostId : QString(),
-            entry && entry->hasLocalProgress() ? entry->readThroughPostId : QString(),
-            root.isEmpty() ? _account->conversations().readRoots(_channel->id) : QHash<QString, quint64>{});
-    };
-    refresh(_channelTimeline, {});
-    refresh(_threadTimeline, _rootId);
-}
-
 QString MobileController::server() const
 {
     return _account && _account->record() ? _account->record()->serverBaseUrl : QString();
@@ -1404,7 +1382,7 @@ void MobileController::bindAccount(Account* account)
             closePostThreadFollow();
             bindServerUi();
             bindThreadFollow();
-            resetReadCheckpoint();
+            _reads.reset();
             if (session) {
                 // Both live sources must recover after transport replacement.
                 for (auto* model : {&_channelTimeline, &_threadTimeline}) {
@@ -1412,7 +1390,7 @@ void MobileController::bindAccount(Account* account)
                     model->retryDemand();
                     model->resetReadObservation({}, true);
                 }
-                refreshUnreadEdge();
+                _reads.refresh();
                 if (activeTimeline().source())
                     activeTimeline().source()->authoritativeSource()->setTypingRequested(_applicationActive);
                 if (const auto anchor = activeTimeline().pendingViewportBookmark())
@@ -2555,61 +2533,10 @@ void MobileController::openConversation(const QString& id, const QString& rootId
         [this] { refreshTimelineContent(); ++_emojiRevision; emit emojisChanged(); });
     connect(channel, &BackendChannel::onPinnedPostsReceived, _channelContext,
         [this] { refreshTimelineContent(); });
-    if (!_rootId.isEmpty()) {
-        model.setThreadRootId(_rootId);
-        connect(&model, &TimelineModel::visibleRootObserved, _channelContext,
-            [this, source](const QString& id) {
-                if (!_applicationActive || !canSend() || !source || activeTimeline().source() != source
-                    || id != _rootId)
-                    return;
-                const int row = source->indexOfPost(id);
-                const auto* post = row >= 0 ? source->postAt(row) : nullptr;
-                if (post && post->id == id)
-                    _account->conversations().observeThreadRoot(*_channel, *post);
-            });
-    }
-    connect(&model, &TimelineModel::visiblePostObserved, _channelContext,
-        [this, source](const QString& postId, bool tail) {
-            if (!_applicationActive || !canSend() || !source || activeTimeline().source() != source)
-                return;
-            const int index = source->indexOfPost(postId);
-            if (index < 0 || !source->isAuthoritativeRow(index)
-                || !source->isPostPositionAuthoritative(postId))
-                return;
-            const auto* post = source->postAt(index);
-            if (!post)
-                return;
-            // The shared account model, not the Quick view, decides whether
-            // the channel/CRT unread domain can be acknowledged.
-            _account->following().observeVisiblePost(_account->conversations(),
-                *_channel, _rootId, *post, tail && index == source->authoritativeItemCount() - 1, true);
-            if (tail)
-                _readCheckpointTimer.stop();
-            else if (!_readCheckpointInFlight && activeTimeline().unreadCount())
-                _readCheckpointTimer.start();
-        });
-    auto& conversations = _account->conversations();
-    connect(&conversations, &ConversationsManager::channelActivityChanged, _channelContext,
-        [this, id](const QString& changed) { if (changed == id) refreshUnreadEdge(); });
-    connect(&conversations, &ConversationsManager::channelActivityReset, _channelContext,
-        [this] { refreshUnreadEdge(); });
-    connect(&conversations, &ConversationsManager::channelUnreadRewound, _channelContext,
-        [this, id](const QString& changed, const QString& postId) {
-            if (changed == id && _channelTimeline.source()) {
-                if (_rootId.isEmpty())
-                    resetReadCheckpoint();
-                _channelTimeline.resetReadObservation(postId);
-                refreshUnreadEdge();
-            }
-        });
-    connect(&conversations, &ConversationsManager::channelMutedChanged, _channelContext,
+    _reads.bind(*_account, *channel, model, _rootId, [this] { return _applicationActive && canSend(); },
+                _rootId.isEmpty() ? nullptr : &_channelTimeline);
+    connect(&_account->conversations(), &ConversationsManager::channelMutedChanged, _channelContext,
         [this, id](const QString& changed, bool) { if (changed == id) emit channelChanged(); });
-    connect(&_account->following(), &FollowingModel::changed, _channelContext,
-        [this, id](const QString& changed) {
-            if (changed.isEmpty() || changed == id)
-                refreshUnreadEdge();
-        });
-    refreshUnreadEdge();
     setStatus({});
     bindThreadFollow();
     // The retained parent already owns its actual scroll position, measured
@@ -2624,9 +2551,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     } else if (!reusingParent && bookmark) {
         restoreViewportBookmark(*bookmark);
     }
-    if (reusingParent && canSend() && model.unreadCount()
-        && model.readCheckpoint(true).timestamp > _readCheckpointSentAt)
-        _readCheckpointTimer.start();
+    if (reusingParent) _reads.resume();
     refreshComposerQuote();
     if (_account && _account->backend())
         _account->backend()->postCreator().ensureScheduledSummary();
@@ -2648,7 +2573,7 @@ void MobileController::checkpointForSuspend()
     clearNotification();
     // Persist the last legitimate reading position and ordinary draft.
     // Recovered drafts are local-only; this never opens or reads a post.
-    _readCheckpointTimer.stop();
+    _reads.pause();
     if (activeTimeline().source())
         activeTimeline().source()->authoritativeSource()->setTypingRequested(false);
     if (_voice && _voice->active())
@@ -2675,10 +2600,8 @@ void MobileController::setApplicationActive(bool active)
     _manager.onNetworkChanged();
     if (activeTimeline().source())
         activeTimeline().source()->authoritativeSource()->setTypingRequested(_applicationActive);
-    refreshUnreadEdge();
-    if (canSend() && !_readCheckpointInFlight && activeTimeline().unreadCount()
-        && activeTimeline().readCheckpoint(_rootId.isEmpty()).timestamp > _readCheckpointSentAt)
-        _readCheckpointTimer.start();
+    _reads.refresh();
+    _reads.resume();
     emit typingChanged();
 }
 
@@ -2735,48 +2658,6 @@ void MobileController::restoreViewportBookmark(const NavigationTabsModel::Viewpo
         });
 }
 
-void MobileController::resetReadCheckpoint()
-{
-    _readCheckpointTimer.stop();
-    ++_readCheckpointGeneration;
-    _readCheckpointInFlight = false;
-    _readCheckpointSentAt = 0;
-}
-
-void MobileController::flushReadCheckpoint()
-{
-    if (!_applicationActive || !canSend() || _readCheckpointInFlight || !activeTimeline().unreadCount())
-        return;
-    const auto checkpoint = activeTimeline().readCheckpoint(_rootId.isEmpty());
-    if (!checkpoint.timestamp || checkpoint.timestamp <= _readCheckpointSentAt)
-        return;
-    const auto generation = ++_readCheckpointGeneration;
-    _readCheckpointInFlight = true;
-    const QPointer<MobileController> guard(this);
-    const QPointer<QObject> context(_channelContext);
-    const bool started = _account->following().checkpointReadThrough(
-        _account->conversations(), channelId(), _rootId, checkpoint.timestamp, checkpoint.nextPostId,
-        [guard, context, generation, timestamp = checkpoint.timestamp](bool success) {
-            if (!guard || !context || guard->_readCheckpointGeneration != generation
-                || !guard->_readCheckpointInFlight)
-                return;
-            guard->_readCheckpointInFlight = false;
-            if (!success || !guard->canSend())
-                return; // Retry only on new read evidence, not in a network loop.
-            guard->_readCheckpointSentAt = timestamp;
-            guard->_account->following().reconcileReadCheckpoint(
-                guard->_account->conversations(), *guard->_channel, guard->_rootId,
-                guard->activeTimeline().observedAuthoritativeTailAt());
-            guard->refreshUnreadEdge();
-            if (guard->_applicationActive
-                && guard->activeTimeline().readCheckpoint(guard->_rootId.isEmpty()).timestamp > timestamp
-                && guard->activeTimeline().unreadCount())
-                guard->_readCheckpointTimer.start();
-        });
-    if (!started && _readCheckpointGeneration == generation)
-        _readCheckpointInFlight = false;
-}
-
 void MobileController::closeChannel(bool flush, bool retainParent)
 {
     cancelPendingNavigation();
@@ -2793,7 +2674,7 @@ void MobileController::closeChannel(bool flush, bool retainParent)
     if (flush)
         saveViewportBookmark();
     cancelViewportRestore();
-    resetReadCheckpoint();
+    _reads.clear();
     abandonForward(_forwardContext);
     ++_navigationGeneration;
     _profileModel.cancelConversation();
@@ -4758,9 +4639,9 @@ bool MobileController::performPostAction(const QString& key, const QString& cont
         return beginPostEdit(*post);
     } else if (action == QLatin1String("unread")) {
         // Install the visibility gate before the REST/WS response can arrive.
-        resetReadCheckpoint();
+        _reads.reset();
         activeTimeline().resetReadObservation(key, false, false);
-        const auto generation = _readCheckpointGeneration;
+        const auto generation = _reads.generation();
         const QPointer<MobileController> guard(this);
         const QPointer<QObject> channelContext(_channelContext);
         _account->following().requestMarkUnread(_account->conversations(), *_channel,
@@ -4768,11 +4649,11 @@ bool MobileController::performPostAction(const QString& key, const QString& cont
             [guard, channelContext, generation](bool success) {
                 if (!guard || !channelContext)
                     return;
-                if (!success && guard->_readCheckpointGeneration == generation) {
+                if (!success && guard->_reads.generation() == generation) {
                     guard->activeTimeline().resetReadObservation();
                     guard->setStatus(tr("Could not mark message as unread."));
                 }
-                guard->refreshUnreadEdge();
+                guard->_reads.refresh();
             });
     } else {
         return false;
