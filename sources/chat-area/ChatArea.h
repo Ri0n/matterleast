@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -156,6 +157,12 @@ public:
 
 	/** Re-evaluate read progress from the current concrete timeline viewport. */
 	void refreshReadState ();
+    // Keep queued navigation's intermediate viewport from acknowledging reads.
+    // Copy the hold into asynchronous positioning callbacks; dropping the last
+    // copy schedules a fresh geometry observation.
+    class ReadObservationHold;
+    std::shared_ptr<ReadObservationHold> holdReadObservation();
+    bool readObservationHeld() const { return readObservationHolds_ != 0; }
     // Preserve the source chain of an open semantic destination.
 
 signals:
@@ -223,6 +230,7 @@ private:
 	QString parentPostId;
 	QString storedViewportPostId;
 	std::uint64_t viewportNavigationGeneration = 0;
+    unsigned readObservationHolds_ = 0;
 	AbstractPostSource* postSource = nullptr; // QObject child; owned by ChatArea
 	QTimer* loadingDelayTimer = nullptr;
 	ThemeIconButton* threadFollowButton = nullptr;

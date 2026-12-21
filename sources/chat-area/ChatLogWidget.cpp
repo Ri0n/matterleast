@@ -157,6 +157,7 @@ ChatLogWidget::ChatLogWidget(QWidget* parent)
         navigationLogicalIndex = -1;
         navigationLockPending = false;
         navigationRecenterPending = false;
+        scheduleReadCursorUpdate();
     });
 
     // LongListWidget owns the lock lifetime and recognizes all real user scroll
@@ -1043,6 +1044,8 @@ void ChatLogWidget::updateReadCursorFromVisibility()
     captureUnreadEntryBoundary();
     if (!following_ || !conversations_ || !chatArea || !postSource || !chatArea->isVisible()
         || !chatArea->isActiveWindow()
+        || chatArea->readObservationHeld()
+        || navigationLockPending || navigationRecenterPending
         || !chatArea->property("sessionBookmark").toString().isEmpty()) {
         return;
     }

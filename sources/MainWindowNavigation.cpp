@@ -103,6 +103,7 @@ void MainWindow::revealDockRoot(ChatArea* thread, quint64 navigationGeneration)
 
     const QString rootId = thread->root_id;
     parent->preparePostNavigation();
+    auto readHold = parent->holdReadObservation();
     const auto current = [window = QPointer<MainWindow>(this), navigationGeneration,
                           dock = QPointer<ChatArea>(thread),
                           page = QPointer<ChatArea>(parent)] {
@@ -111,14 +112,16 @@ void MainWindow::revealDockRoot(ChatArea* thread, quint64 navigationGeneration)
             && NavigationUiController::instance(*window).visibleParentForDock(dock) == page;
     };
     // Let the splitter settle and the channel install its source first.
-    const auto reveal = [current, parent, rootId] {
+    const auto reveal = [current, parent, rootId, readHold] {
+        (void)readHold;
         if (!current()) return;
         if (parent->lockNavigationToPost(rootId, 0)) {
             parent->highlightPostWhenReady(rootId, {}, false);
             return;
         }
         parent->account()->posts().loadChannelAround(parent->getChannel(), rootId,
-            [current, parent, rootId](const PostRepository::Context& context) {
+            [current, parent, rootId, readHold](const PostRepository::Context& context) {
+                (void)readHold;
                 if (current() && context.success
                     && parent->ensurePinnedPostVisible(rootId, context.postIds,
                                                        context.reachedOldest, context.reachedNewest)
@@ -194,10 +197,13 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
             // thread, otherwise its delayed history update can arrive after the
             // thread record and make the parent channel look like the active
             // semantic destination.
+            auto readHold = revealRootInParent && (postId.isEmpty() || postId == rootId)
+                ? centralArea->holdReadObservation() : nullptr;
             QPointer<MainWindow> guard(this);
             QTimer::singleShot(0, this,
-                [guard, sourceGuard, channelId, postId, rootId, contextPostIds,
+                [guard, sourceGuard, channelId, postId, rootId, contextPostIds, readHold,
                  reachedOldest, reachedNewest, preserveIfOpen, revealRootInParent, navigationGeneration] {
+                    (void)readHold;
                     if (guard && sourceGuard && navigationGeneration == guard->semanticNavigationGeneration) {
                         guard->openChannelPostForBackend(*sourceGuard, channelId, postId, rootId,
                                                contextPostIds, reachedOldest,
@@ -248,12 +254,14 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
         // target and may reposition an existing thread. Callers that truly want
         // presentation-only behaviour can still opt into preserveIfOpen above.
         threadArea->preparePostNavigation();
+        auto readHold = threadArea->holdReadObservation();
         navigationUi.presentThread(threadArea);
 
         QPointer<ChatArea> threadGuard(threadArea);
         QPointer<MainWindow> windowGuard(this);
         QTimer::singleShot(0, threadArea,
-            [threadGuard, windowGuard, postId, navigationGeneration] {
+            [threadGuard, windowGuard, postId, navigationGeneration, readHold] {
+                (void)readHold;
                 if (!threadGuard || !windowGuard
                     || navigationGeneration != windowGuard->semanticNavigationGeneration
                     || !threadGuard->lockNavigationToPost(postId, 0)) {
@@ -280,6 +288,7 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
     // its weak default "show newest" position. Invalidate that intent now,
     // before this function queues the actual semantic navigation work.
     area->preparePostNavigation();
+    auto readHold = area->holdReadObservation();
 
     // A freshly opened lazy ChatArea installs its ChannelPostSource on the next
     // event-loop turn. Publish the already-fetched permalink context before
@@ -288,7 +297,8 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
     QPointer<MainWindow> windowGuard(this);
     QTimer::singleShot(0, area,
         [areaGuard, windowGuard, postId, contextPostIds, reachedOldest, reachedNewest,
-         navigationGeneration] {
+         navigationGeneration, readHold] {
+            (void)readHold;
             if (!areaGuard || !windowGuard
                 || navigationGeneration != windowGuard->semanticNavigationGeneration) {
                 return;

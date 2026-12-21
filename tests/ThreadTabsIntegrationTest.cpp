@@ -1196,6 +1196,67 @@ private slots:
         QCOMPARE(navigation.first().at(2).toString(), rootId(97));
     }
 
+    void deferredUnreadNavigationDoesNotAcknowledgeTemporaryTail()
+    {
+        Server server;
+        server.channelRootCount = 48;
+        server.unreadRootTarget = channelPostId(31);
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("deferred-unread-navigation"));
+        auto& account = fixture.account;
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(AccountTestSession::seedLoginUser(backend,
+                                                 {{"id", "user"}, {"username", "reader"}}));
+        QVERIFY(storage.addUser({{"id", "peer"}, {"username", "sender"}}));
+        auto* channel = storage.addGroupChannel({
+            {"id", "channel"}, {"type", "G"},
+            {"total_msg_count", 48}, {"total_msg_count_root", 48},
+            {"last_post_at", channelPost(48).value("create_at")},
+            {"last_root_post_at", channelPost(48).value("create_at")}});
+        QVERIFY(channel);
+        auto& sidebar = account.conversations();
+        sidebar.applyServerPostUnread(channel->id, {
+            {"msg_count", 30}, {"msg_count_root", 30},
+            {"last_viewed_at", channelPost(30).value("create_at")}});
+        QCOMPARE(sidebar.channelUnreadSpan(*channel, true), quint64(18));
+
+        // Make the intermediate newest viewport concrete before the deferred
+        // semantic jump. This deterministically exercises the race that an
+        // Activity channel entry can otherwise hit between two queued events.
+        ChatArea area(&account, *channel, QString(), true);
+        auto hold = area.holdReadObservation();
+        area.preparePostNavigation();
+        area.resize(850, 420);
+        area.show();
+        area.activateWindow();
+        QTRY_VERIFY(area.isActiveWindow());
+        auto* log = area.findChild<ChatLogWidget*>(QStringLiteral("listWidget"));
+        QVERIFY(log);
+        log->scrollToEnd();
+        QTRY_VERIFY(log->source() && log->findPost(channelPostId(48))
+                    && log->itemVisibility(log->source()->indexOfPost(channelPostId(48)))
+                           .testFlag(LongListWidget::ItemVisibility::Bottom));
+        log->refreshReadState();
+        QTest::qWait(100);
+        QCOMPARE(sidebar.channelUnreadSpan(*channel, true), quint64(18));
+        QVERIFY(sidebar.isChannelUnread(*channel));
+
+        QVERIFY(area.lockNavigationToPost(server.unreadRootTarget, 0));
+        hold.reset();
+        QTRY_VERIFY(log->findPost(server.unreadRootTarget) && !log->isAtEnd());
+        QTRY_VERIFY(!log->itemVisibility(log->source()->indexOfPost(channelPostId(48)))
+                        .testFlag(LongListWidget::ItemVisibility::Bottom));
+        log->refreshReadState();
+        QTest::qWait(100);
+        QVERIFY(sidebar.isChannelUnread(*channel));
+
+        // A real lower-edge observation of the final post still acknowledges.
+        log->scrollToEnd();
+        QTRY_VERIFY(!sidebar.isChannelUnread(*channel));
+    }
+
     void repositoryShutdownReleasesCallbackOwnedLeases()
     {
         Server server;
