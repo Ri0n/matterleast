@@ -2,7 +2,8 @@
 
 Run `matterleast-tui` in a foreground UTF-8 terminal. The Linux client uses
 ApplicationRuntime and the shared workspace tree for server management.
-Channels and message history are not yet available.
+F3 opens the Channels screen for the active workspace. Reading is local only.
+The terminal does not yet submit messages or advance read markers.
 
 ## Keyboard
 
@@ -17,6 +18,20 @@ Channels and message history are not yet available.
 * Ctrl+Z suspends. Return with fg. F10 or Ctrl+C quits. Login secrets are
   discarded when a form is cancelled. Without a usable keyring expect to sign
   in again after restart. Never provide credentials in command-line arguments.
+
+## Channels and timelines
+
+* F3 opens the active view's channels and direct conversations. Use the arrow
+  keys to select or collapse branches. Enter expands a group or opens a channel.
+  Use / or Ctrl+K to filter, Backspace to edit and Esc to clear.
+* Up and Down select posts and scroll inside tall posts. PgUp and PgDn move
+  by a screen, End jumps to the latest message, u jumps to unread or the end.
+  Enter or t opens a thread on a resident root. Escape returns to its parent.
+  Tab switches between list and timeline, F7/F8 navigate the view history.
+* F2 returns to Servers. Channel navigation uses the shared account projection
+  and post sources. Geometry uses terminal cells and revision-checked batched
+  measurements. Opening a thread keeps the parent pane and its position.
+  File names are text only. No media viewer or automatic previews.
 
 ## Local profiles
 
