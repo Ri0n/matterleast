@@ -258,7 +258,8 @@ reserved when either thread state or reactions are absent. The row itself is
 hidden when both are absent. With the optional stacked layout, reactions sit
 above the thread row, and the reply-count chip leads the participant avatars.
 Changing the option reorders the existing chip and avatars without fetching
-or rebuilding the participant list.
+or rebuilding the participant list. The reply-count chip uses the same padded
+icon box and count metrics as reaction chips, so matching counts align.
 
 Explicit presentation separators (for example a future source-level unread
 marker) are boundaries by definition and must never be bridged by a grouping

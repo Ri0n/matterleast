@@ -75,6 +75,7 @@ private slots:
             {"participants", QJsonArray{"user-a", "user-b"}}});
         QVERIFY(root);
         root->addReaction(QStringLiteral("user-a"), QStringLiteral("eyes"));
+        root->addReaction(QStringLiteral("user-b"), QStringLiteral("eyes"));
 
         ChatArea area(&account, *channel, QString(), false);
         PostWidget widget(account, *root, nullptr, &area);
@@ -100,6 +101,13 @@ private slots:
         widget.show();
         QApplication::processEvents();
         QVERIFY(reactions->mapToGlobal(QPoint()).y() < summary->mapToGlobal(QPoint()).y());
+        auto* reactionChip = reactions->findChild<PostReaction*>();
+        auto* reactionIcon = reactionChip ? reactionChip->findChild<QLabel*>("emoji") : nullptr;
+        auto* threadIcon = chip->findChild<QLabel*>("threadSummaryIcon");
+        QVERIFY(reactionIcon && threadIcon);
+        QCOMPARE(threadIcon->size(), reactionIcon->size());
+        QCOMPARE(chip->sizeHint().width(), reactionChip->sizeHint().width());
+        QCOMPARE(chip->height(), reactionChip->height());
 
         // Live participant updates must preserve the chosen order.
         summary->refresh();

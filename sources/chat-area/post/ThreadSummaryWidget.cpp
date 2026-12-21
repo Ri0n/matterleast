@@ -185,8 +185,8 @@ void ThreadSummaryWidget::applyPresentationFont()
     }
 
     chip->setFont(font());
-    const int extent = ReactionChipStyle::iconExtent(font());
-    chipIcon->setFixedSize(extent, extent);
+    const int boxExtent = ReactionChipStyle::iconBoxExtent(font());
+    chipIcon->setFixedSize(boxExtent, boxExtent);
     chipCount->setFont(ReactionChipStyle::countFont(font()));
     chipCount->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
     ReactionChipStyle::updateMetrics(chip, chipLayout, font());
@@ -205,9 +205,10 @@ void ThreadSummaryWidget::refreshTheme()
     chipCount->setPalette(currentPalette);
 
     const QColor iconColor = currentPalette.color(QPalette::WindowText);
+    const int extent = ReactionChipStyle::iconExtent(font());
     chipIcon->setPixmap(IconUtils::tintedSymbolicIcon(
         QStringLiteral(":/icons/message-balloon"), iconColor)
-                            .pixmap(chipIcon->width(), chipIcon->height()));
+                            .pixmap(extent, extent));
     chipIcon->update();
     chipCount->update();
 }
