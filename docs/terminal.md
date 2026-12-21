@@ -23,7 +23,14 @@ The terminal does not yet submit messages or advance read markers.
 
 * F3 opens the active view's channels and direct conversations. Use the arrow
   keys to select or collapse branches. Enter expands a group or opens a channel.
-  Use / or Ctrl+K to filter, Backspace to edit and Esc to clear.
+  Use /, Ctrl+G or Ctrl+K to filter, Backspace to edit and Esc to clear.
+* j/k or Ctrl+N/P move down/up. In the channel list h/l collapse/expand or
+  open a channel. gg goes to the top of loaded history, G to the end.
+  Ctrl+U/D page up/down. Letter commands are inactive during text entry.
+* f or Alt+F labels visible channels or thread roots with the desktop hint
+  alphabet. Type the label (Russian layout also supported) or Esc to cancel.
+  n, Alt+N and Alt+A jump to another unread channel in the active view,
+  preferring mentions and direct conversations. Collapsed groups stay closed.
 * Up and Down select posts and scroll inside tall posts. PgUp and PgDn move
   by a screen, End jumps to the latest message, u jumps to unread or the end.
   Enter or t opens a thread on a resident root. Escape returns to its parent.

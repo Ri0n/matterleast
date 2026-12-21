@@ -3,6 +3,7 @@
 #include "TimelinePane.h"
 #include "channel-tree/ChannelProjection.h"
 #include <QPersistentModelIndex>
+#include "navigation/LinkHints.h"
 
 namespace Mattermost {
 
@@ -34,6 +35,9 @@ private:
     void flatten();
     void append(SidebarTreeNode& parent, const QStringList& path, int depth);
     void activate();
+    void nextUnread();
+    void showHints();
+    void typeHint(QChar key);
     void navigate(bool forward);
     bool open(Location target, bool replay = false);
     void save();
@@ -52,6 +56,9 @@ private:
     SidebarChannelSources sources;
     SidebarTreeNode* shared = nullptr;
     QVector<Row> rows;
+    std::optional<LinkHints> hints;
+    QVector<QStringList> hintTargets;
+    bool prefixG = false;
     int selected = 0;
     bool queued = false, searching = false, reading = false;
     std::unique_ptr<TimelinePane> channel, thread;

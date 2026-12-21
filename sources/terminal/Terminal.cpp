@@ -180,6 +180,12 @@ struct Terminal::State : termpaint_integration {
         } else if (e.type == TERMPAINT_EV_CHAR && e.c.modifier == TERMPAINT_MOD_CTRL) {
             const auto key = QString::fromUtf8(e.c.string, e.c.length);
             QTimer::singleShot(0, &callback, [this, key] { emit screen.controlPressed(key); });
+        } else if (e.type == TERMPAINT_EV_CHAR && e.c.modifier == TERMPAINT_MOD_ALT) {
+            const auto key = QString::fromUtf8(e.c.string, e.c.length);
+            if (key == "n" || key == "a" || key == "f")
+                QTimer::singleShot(0, &callback, [this, key] {
+                    emit screen.keyPressed(key == "f" ? Key::Hints : Key::NextUnread);
+                });
         } else if (e.type == TERMPAINT_EV_MISC) {
             const bool focused = e.misc.atom == termpaint_input_focus_in();
             if (focused || e.misc.atom == termpaint_input_focus_out())
@@ -206,6 +212,7 @@ struct Terminal::State : termpaint_integration {
             else if (atom == termpaint_input_f8()) key = Key::Forward;
             else if (atom == termpaint_input_page_up()) key = Key::Earlier;
             else if (atom == termpaint_input_page_down()) key = Key::Later;
+            else if (atom == termpaint_input_home()) key = Key::Home;
             else if (atom == termpaint_input_end()) key = Key::End;
             else if (atom == termpaint_input_f4()) key = Key::Submit;
             else if (atom == termpaint_input_f10()) key = Key::Quit;

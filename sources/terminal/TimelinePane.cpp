@@ -113,6 +113,30 @@ TimelinePane::Location TimelinePane::bookmark() const
     return result;
 }
 
+QVector<QPair<QString, int>> TimelinePane::visibleRoots() const
+{
+    QVector<QPair<QString, int>> roots;
+    if (!address.rootId.isEmpty() || !model.source()) return roots;
+    for (const auto& row : visible) {
+        const int i = model.source()->indexOfPost(row.key);
+        if (i < 0 || !model.source()->isAuthoritativeRow(i)) continue;
+        const auto* post = model.source()->postAt(i);
+        if (post && !post->hidden && !post->isDeleted && post->root_id.isEmpty())
+            roots.append(qMakePair(row.key, 2 + qMax(0, row.top)));
+    }
+    return roots;
+}
+
+bool TimelinePane::selectRoot(const QString& key)
+{
+    for (const auto& root : visibleRoots())
+        if (root.first == key) {
+            cursor = key;
+            return true;
+        }
+    return false;
+}
+
 QString TimelinePane::selectedRoot() const
 {
     if (!address.rootId.isEmpty() || cursor.isEmpty() || !model.source()) return {};
@@ -181,6 +205,12 @@ void TimelinePane::scroll(Terminal::Key key)
     using Key = Terminal::Key;
     initialUnread = false;
     model.cancelViewportRestore();
+    if (key == Key::Home) {
+        cursor.clear();
+        model.setViewport(0, viewport.height(), viewport.width());
+        if (model.canLoadEarlier()) model.loadEarlier();
+        return;
+    }
     if (key == Key::End) {
         cursor.clear();
         return model.jumpToEnd();

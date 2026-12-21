@@ -32,7 +32,13 @@ Shell::Shell(ApplicationRuntime& app, Terminal& tty)
     connect(&tty, &Terminal::controlPressed, this, [this](const QString& c) {
         if (c == "c") key(Key::Quit);
         if (c == "z") ::raise(SIGTSTP);
-        if (c == "k") key(Key::Search);
+        if (c == "k" || c == "g") key(Key::Search);
+        if (page == Page::Channels || page == Page::Servers) {
+            if (c == "n") key(Key::Down);
+            if (c == "p") key(Key::Up);
+            if (c == "d") key(Key::Later);
+            if (c == "u") key(Key::Earlier);
+        }
         if (c == "s") key(Key::Submit);
     });
 }
@@ -228,6 +234,9 @@ void Shell::text(const QString& value, bool paste)
         return;
     }
     if (page != Page::Servers) return;
+    if (value == "j") return key(Key::Down);
+    if (value == "k") return key(Key::Up);
+    if (value == "/") return key(Key::Search);
     if (value == "a") return edit({});
     if (rows.isEmpty()) return;
     auto& manager = runtime.accounts();
@@ -274,11 +283,11 @@ void Shell::key(Key input)
     }
     if (small() || busy || !retirements.isEmpty()) return;
     if (input == Key::Servers) return cancel();
-    if ((input == Key::Channels || input == Key::Search) && page == Page::Servers) {
+    if ((input == Key::Channels || input == Key::Search || input == Key::NextUnread) && page == Page::Servers) {
         browser = std::make_unique<ConversationBrowser>(runtime.accounts(), terminal);
         connect(browser.get(), &ConversationBrowser::changed, this, &Shell::refresh);
         page = Page::Channels;
-        if (input == Key::Search) browser->key(input);
+        if (input != Key::Channels) browser->key(input);
         return refresh();
     }
     if (page == Page::Channels) return browser->key(input);

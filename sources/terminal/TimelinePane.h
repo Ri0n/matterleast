@@ -21,6 +21,8 @@ public:
     void updateUnread(Account& owner, BackendChannel& channel);
     Location bookmark() const;
     QString selectedRoot() const;
+    QVector<QPair<QString, int>> visibleRoots() const;
+    bool selectRoot(const QString& key);
     const Location& location() const { return address; }
 
 signals:

@@ -18,7 +18,7 @@ public:
     void resize();
     QSize size() const;
     void stop();
-    enum class Key { Escape, Tab, Enter, Backspace, Up, Down, Left, Right, Help, Servers, Channels, Search, Earlier, Later, End, Back, Forward, Submit, Quit };
+    enum class Key { Escape, Tab, Enter, Backspace, Up, Down, Left, Right, Help, Servers, Channels, Search, Hints, NextUnread, Home, Earlier, Later, End, Back, Forward, Submit, Quit };
     enum class Style { Normal, Title, Selected, Accent, Warning };
     struct Span {
         int x, y, columns;

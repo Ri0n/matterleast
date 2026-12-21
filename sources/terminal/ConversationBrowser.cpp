@@ -154,6 +154,7 @@ void ConversationBrowser::save()
 
 void ConversationBrowser::clear()
 {
+    hints.reset();
     thread.reset();
     channel.reset();
     reading = false;
@@ -254,7 +255,9 @@ void ConversationBrowser::parent()
 bool ConversationBrowser::back()
 {
     status.clear();
-    if (reading && thread) parent();
+    prefixG = false;
+    if (hints) hints.reset();
+    else if (reading && thread) parent();
     else if (reading) reading = false;
     else if (searching || !search.isEmpty()) {
         searching = false;
@@ -264,20 +267,131 @@ bool ConversationBrowser::back()
     return true;
 }
 
+void ConversationBrowser::nextUnread()
+{
+    if (searching || !search.isEmpty()) {
+        searching = false;
+        filter({});
+    }
+    // Walk the full tree, including collapsed categories. Do not open a
+    // duplicate occurrence of the current conversation.
+    QVector<QPersistentModelIndex> targets;
+    const auto collect = [&](auto&& self, SidebarTreeNode* node) -> void {
+        for (int i = 0; i < node->childCount(); ++i) {
+            auto* child = node->childNode(i);
+            if (child->data(S::KindRole).toInt() == S::Channel)
+                targets.append(model.indexForNode(child));
+            else self(self, child);
+        }
+    };
+    collect(collect, model.rootNode());
+    const auto here = active() ? active()->location() : Location{};
+    int start = 0;
+    const auto same = [&](const QModelIndex& row) {
+        return row.data(S::AccountIdRole).toString() == here.accountId
+            && row.data(S::IdRole).toString() == here.channelId;
+    };
+    for (int i = 0; i < targets.size(); ++i)
+        if (same(targets[i])) { start = i + 1; break; }
+    QModelIndex best;
+    for (int i = 0; i < targets.size(); ++i) {
+        const auto& row = targets[(start + i) % targets.size()];
+        const auto type = row.data(S::ChannelTypeRole).toInt();
+        const bool mention = row.data(S::MentionedRole).toBool();
+        if (same(row) || (!mention && (!row.data(S::UnreadRole).toBool() || row.data(S::MutedRole).toBool())))
+            continue;
+        if (!best.isValid()) best = row;
+        if (mention || type == BackendChannel::directChannel || type == BackendChannel::groupChannel) {
+            best = row;
+            break;
+        }
+    }
+    if (!best.isValid()) {
+        status = tr("No other unread channels");
+        return;
+    }
+    Location target;
+    target.accountId = best.data(S::AccountIdRole).toString();
+    target.channelId = best.data(S::IdRole).toString();
+    target.teamContextId = best.data(S::TeamIdRole).toString();
+    if (!open(target)) status = tr("Channel unavailable");
+}
+
+void ConversationBrowser::showHints()
+{
+    hintTargets.clear();
+    if (reading) {
+        for (const auto& root : active()->visibleRoots()) hintTargets.append(QStringList{root.first});
+    } else {
+        const int count = terminal.size().height() - 4;
+        const int start = qMax(0, selected - count + 1);
+        for (int i = start; i < rows.size() && i < start + count; ++i)
+            if (rows[i].index.data(S::KindRole).toInt() == S::Channel) hintTargets.append(rows[i].path);
+    }
+    if (hintTargets.isEmpty()) status = tr("No visible targets");
+    else hints.emplace(int(hintTargets.size()));
+}
+
+void ConversationBrowser::typeHint(QChar key)
+{
+    const auto index = hints->type(key.unicode());
+    if (index < 0) return;
+    hints.reset();
+    const auto& target = hintTargets[index];
+    if (reading) {
+        if (active()->selectRoot(target.first())) return this->key(Key::Enter);
+    } else {
+        flatten();
+        const int count = terminal.size().height() - 4;
+        const int start = qMax(0, selected - count + 1);
+        for (int i = start; i < rows.size() && i < start + count; ++i)
+            if (rows[i].path == target) {
+                selected = i;
+                return activate();
+            }
+    }
+    status = tr("Target changed");
+}
+
 void ConversationBrowser::text(const QString& value, bool paste)
 {
-    if (searching) {
+    if (hints) {
+        if (!paste && value.size() == 1) typeHint(value.front());
+    } else if (searching) {
         if (!value.contains('\n') && search.size() + value.size() <= 128) filter(search + value);
-    } else if (!paste && reading && (value == "u" || value == "U")) active()->jumpToUnread();
+    } else if (!paste && value == "g" && !prefixG) {
+        prefixG = true;
+        status = tr("g: press g again for top");
+        emit changed();
+        return;
+    } else if (!paste && value == "g" && prefixG) key(Key::Home);
+    else if (!paste && value == "G") key(Key::End);
+    else if (!paste && value == "j") key(Key::Down);
+    else if (!paste && value == "k") key(Key::Up);
+    else if (!paste && value == "h") key(reading ? Key::Tab : Key::Left);
+    else if (!paste && value == "l") key(reading ? Key::Enter : Key::Right);
+    else if (!paste && value == "f") key(Key::Hints);
+    else if (!paste && value == "n") key(Key::NextUnread);
+    else if (!paste && reading && (value == "u" || value == "U")) active()->jumpToUnread();
     else if (!paste && reading && (value == "t" || value == "T")) key(Key::Enter);
-    else if (!paste && !reading && value == "/") key(Key::Search);
+    else if (!paste && value == "/") key(Key::Search);
+    prefixG = false;
     emit changed();
 }
 
 void ConversationBrowser::key(Key input)
 {
     status.clear();
-    if (input == Key::Search) {
+    prefixG = false;
+    if (hints && input == Key::Backspace) {
+        hints->backspace();
+        emit changed();
+        return;
+    }
+    hints.reset();
+    if (input == Key::Hints && !searching) showHints();
+    else if (input == Key::NextUnread) nextUnread();
+    else if (input == Key::Search) {
         reading = false;
         if (!searching) beforeSearch = rows.value(selected).path;
         searching = true;
@@ -293,7 +407,7 @@ void ConversationBrowser::key(Key input)
             if (id.isEmpty() || !open(target)) status = tr("Thread unavailable");
         } else if (input == Key::Tab) reading = false;
         else if (input == Key::Up || input == Key::Down || input == Key::Earlier
-                 || input == Key::Later || input == Key::End) active()->scroll(input);
+                 || input == Key::Later || input == Key::End || input == Key::Home) active()->scroll(input);
     } else if (input == Key::Backspace && searching) {
         QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, search);
         finder.toEnd();
@@ -303,6 +417,9 @@ void ConversationBrowser::key(Key input)
         reading = true;
         searching = false;
     } else if (input == Key::Enter) activate();
+    else if (input == Key::Home) selected = 0;
+    else if (input == Key::End) selected = qMax(0, int(rows.size()) - 1);
+    else if (input == Key::Right && rows.value(selected).index.data(S::KindRole).toInt() == S::Channel) activate();
     else if (input == Key::Down && selected + 1 < rows.size()) ++selected;
     else if (input == Key::Up && selected > 0) --selected;
     else if ((input == Key::Left || input == Key::Right) && !rows.isEmpty()) {
@@ -357,9 +474,24 @@ void ConversationBrowser::paint(Terminal::Frame& frame)
             active()->paint(terminal, frame, side + 2, viewport().width(), count);
         }
     }
-    frame.append({0, h - 2, w, status, Style::Warning});
-    frame.append({0, h - 1, w, reading ? tr(" Up/Down  PgUp/PgDn  End  u Unread  t Thread  Esc Back  F7/F8 History")
-                                        : tr(" / Filter  Enter Open  F2 Servers  F10 Quit"), Style::Title});
+    if (hints) {
+        auto mark = [&](const QStringList& path, int x, int y) {
+            const int i = hintTargets.indexOf(path);
+            if (i < 0 || !hints->matches(i)) return;
+            const auto label = QString::fromStdString(hints->label(i));
+            frame.append({x, y, int(label.size()) + 2, "[" + label + "]", Style::Selected});
+        };
+        if (reading) {
+            for (const auto& root : active()->visibleRoots()) mark({root.first}, side + 1, root.second);
+        } else {
+            const int start = qMax(0, selected - count + 1);
+            for (int i = start; i < rows.size() && i < start + count; ++i)
+                mark(rows[i].path, 0, 2 + i - start);
+        }
+    }
+    frame.append({0, h - 2, w, hints ? tr("Hints: type label or Esc") : status, Style::Warning});
+    frame.append({0, h - 1, w, reading ? tr(" j/k Move  f Hints  t Thread  Esc Back  gg/G Edges  F7/F8 History")
+                                        : tr(" / Filter  f Hints  n Unread  Enter Open  F2 Servers  F10 Quit"), Style::Title});
 }
 
 } // namespace Mattermost
