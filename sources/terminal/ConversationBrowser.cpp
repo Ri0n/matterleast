@@ -387,6 +387,11 @@ void ConversationBrowser::compose(bool recovered)
     status.clear();
     editor = std::make_unique<Composer>(manager, *owner, address.channelId, address.rootId, recovered);
     connect(editor.get(), &Composer::changed, this, &ConversationBrowser::changed);
+    connect(editor.get(), &Composer::editApplied, this, [this] {
+        editor.release()->deleteLater();
+        status = tr("Message edited");
+        emit changed();
+    });
     connect(editor.get(), &Composer::queued, this, [this] {
         editor.release()->deleteLater();
         if (active()) active()->scroll(Key::End);

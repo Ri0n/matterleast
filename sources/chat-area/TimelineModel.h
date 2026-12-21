@@ -54,6 +54,7 @@ public:
     void bindReadReceipts(ReadReceiptService* service);
     static QVariantMap postPayload(const BackendPost& post, const QString& loginUserId = {},
                                    const Storage* storage = nullptr);
+    std::optional<qint64> offsetToReveal(const QString& key) const;
     AbstractPostSource* source() const { return _source.data(); }
     std::optional<NavigationTabsModel::ViewportAnchor> viewportBookmark() const;
     std::optional<NavigationTabsModel::ViewportAnchor> pendingViewportBookmark() const { return _restoreAnchor; }

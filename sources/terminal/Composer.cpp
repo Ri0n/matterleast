@@ -10,6 +10,7 @@
 #include <QTextBoundaryFinder>
 #include <QThread>
 #include <QFileInfo>
+#include <QDateTime>
 #include "widgets/TextCompletionRange.h"
 #include "backend/Backend.h"
 #include "backend/PostLengthPolicy.h"
@@ -90,7 +91,7 @@ void Composer::sendEdit(BackendChannel& room)
     owner->backend()->postCreator().editPost(request, [guard = QPointer<Composer>(this)](BackendPost* result) {
         if (!guard) return;
         guard->busy = false;
-        if (result && result->id == guard->editId) emit guard->queued();
+        if (result && result->id == guard->editId) emit guard->editApplied();
         else {
             guard->error = tr("Edit failed. Retry or Esc.");
             emit guard->changed();
@@ -127,8 +128,19 @@ void Composer::attach(const QString& source, bool pasted)
     const auto result = std::make_shared<Import>();
     importing = std::make_shared<std::atomic_bool>(true);
     auto* worker = QThread::create([result, source, pasted, limits, running = importing] {
+        const QFileInfo before(source);
+        const auto size = pasted ? 0 : before.size();
+        const auto modified = pasted ? QDateTime{} : before.lastModified();
         result->path = pasted ? AttachmentUploadService::storePastedText(source, result->error, limits)
             : AttachmentUploadService::importLocalFile(source, result->error, [running] { return running->load(); }, limits);
+        if (!pasted && !result->path.isEmpty()) {
+            const QFileInfo after(source);
+            if (!after.isFile() || size != after.size() || modified != after.lastModified()) {
+                AttachmentUploadService::removeManagedLocalFile(result->path);
+                result->path.clear();
+                result->error = tr("File changed during import");
+            }
+        }
     });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
     connect(worker, &QThread::finished, this, [this, result, key = session.key()] {

@@ -282,7 +282,7 @@ void TimelinePane::paint(Terminal& tty, Terminal::Frame& frame, int x, int width
         frame.append({x, 2, width, tr("No messages in view"), Terminal::Style::Accent});
         return;
     }
-    if (std::none_of(visible.cbegin(), visible.cend(), [this](const Visible& v) { return v.key == cursor; }))
+    if (!animation.isActive() && std::none_of(visible.cbegin(), visible.cend(), [this](const Visible& v) { return v.key == cursor; }))
         cursor = model.atTail() ? visible.last().key : visible.first().key;
     for (const auto& v : std::as_const(visible)) {
         const auto& lines = cache[v.key].lines;
@@ -347,18 +347,26 @@ void TimelinePane::scroll(Terminal::Key key)
     int delta = page ? height - 1 : wheel ? 3 : 1;
     if (up) delta = -delta;
     if (!page && !wheel) {
-        for (int i = 0; i < visible.size(); ++i) {
-            const auto& row = visible[i];
-            if (row.key != cursor) continue;
-            if ((up && row.top < 0) || (!up && row.bottom > height)) break;
-            const int next = i + (up ? -1 : 1);
-            if (next >= 0 && next < visible.size()) {
-                const auto& target = visible[next];
-                cursor = target.key;
-                delta = up ? qMin(0, qMax(target.top, target.bottom - height))
-                           : qMax(0, qMin(target.top, target.bottom - height));
-            } else cursor.clear();
-            break;
+        // The painted rows are only a window. Navigate by stable source key,
+        // including when the next header is several screens away.
+        auto* source = model.source();
+        const int current = source ? source->indexOfPost(cursor) : -1;
+        const int next = current + (up ? -1 : 1);
+        if (current >= 0 && next >= 0 && next < source->itemCount()) {
+            const auto key = source->postIdAt(next);
+            if (!key.isEmpty()) {
+                if (const auto destination = model.offsetToReveal(key)) {
+                    stopMotion();
+                    cursor = key;
+                    const auto distance = *destination - qRound64(model.viewportOffset());
+                    if (qAbs(distance) > height * 3) {
+                        // Skip the middle of a very long post, animate the last screen.
+                        const int tail = distance < 0 ? -height : height;
+                        model.setViewport(*destination - tail, height, viewport.width());
+                        delta = tail;
+                    } else delta = int(distance);
+                }
+            }
         }
     } else cursor.clear();
     if (up && model.viewportOffset() <= 0 && model.canLoadEarlier()) model.loadEarlier();

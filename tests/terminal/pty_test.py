@@ -131,6 +131,11 @@ def fixture(path, tall, unread):
         post["message"] = "\n".join(["TopBeacon"] + [{19: "WheelBeacon", 170: "PageBeacon"}.get(i, f"Line {i}") for i in range(198)] + ["TailBeacon"])
     if path.endswith("/posts/" + root):
         return post
+    if path.endswith("/posts") and tall == "neighbors":
+        before = dict(post, id="b" * 26, message="BeforeBeacon", create_at=now-1, reply_count=0)
+        after = dict(post, id="a" * 26, message="AfterBeacon", create_at=now+1, reply_count=0)
+        return {"order": [after["id"], root, before["id"]],
+                "posts": {before["id"]: before, root: post, after["id"]: after}}
     if path.endswith("/posts"):
         return {"order": [root], "posts": {root: post}}
     if path.endswith("/thread"):
@@ -161,6 +166,13 @@ class Identity(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps({"file_infos": [{"id": "f" * 26}]}).encode())
+        elif self.path == "/api/v4/drafts":
+            draft = dict(json.loads(content), update_at=int(time.time() * 1000), user_id="synthetic-user")
+            self.server.drafts[draft["root_id"]] = draft
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(draft).encode())
         elif self.path == "/api/v4/posts":
             post = json.loads(content)
             self.server.sent.append(post)
@@ -187,7 +199,11 @@ class Identity(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.routes.add(self.path.split("?")[0])
-        body = json.dumps(fixture(self.path.split("?")[0], self.server.tall, self.server.unread) if self.server.browse else []).encode()
+        path = self.path.split("?")[0]
+        rows = fixture(path, self.server.tall, self.server.unread) if self.server.browse else []
+        if path.endswith("/drafts"):
+            rows = list(self.server.drafts.values())
+        body = json.dumps(rows).encode()
         if self.path == "/api/v4/users/me":
             self.server.identity.set()
             self.server.release.wait(8)
@@ -241,13 +257,14 @@ def exercise_client(home, mode):
     try:
         wait("Пароль".encode() if mode == "russian" else b"Cannot load" if mode == "invalid" else b"Password")
         assert not termios.tcgetattr(slave)[3] & termios.ECHO
-        if mode in ("login", "cancel", "pending", "switch", "browse", "tall", "send", "read", "open_read", "long_read", "files"):
+        if mode in ("login", "cancel", "pending", "switch", "browse", "tall", "send", "read", "open_read", "long_read", "neighbors", "files"):
             server = ThreadingHTTPServer(("127.0.0.1", 0), Identity)
             server.routes = set()
             server.unread = isinstance(mode, str) and mode.endswith("read")
             server.view_requests = []
-            server.tall = mode in ("tall", "long_read")
-            server.browse = mode in ("browse", "tall", "send", "read", "open_read", "long_read", "files")
+            server.tall = mode if mode in ("tall", "long_read", "neighbors") else None
+            server.drafts = {}
+            server.browse = mode in ("browse", "tall", "send", "read", "open_read", "long_read", "neighbors", "files")
             server.sent = []
             server.created = threading.Event()
             server.read_mark = threading.Event()
@@ -261,7 +278,7 @@ def exercise_client(home, mode):
             os.write(master, b"y")
             wait(b"Signing")
             assert server.identity.wait(4)
-            if mode in ("login", "switch", "browse", "tall", "send", "read", "open_read", "long_read", "files"):
+            if mode in ("login", "switch", "browse", "tall", "send", "read", "open_read", "long_read", "neighbors", "files"):
                 server.release.set()
                 wait(b"Signed in")
                 if mode == "open_read":
@@ -324,6 +341,21 @@ def exercise_client(home, mode):
                     assert server.read_mark.wait(4), "missing visible read"
                     assert server.view_requests == [("/api/v4/channels/members/me/view",
                         {"channel_id": "c" * 26, "collapsed_threads_supported": True})]
+                elif mode == "neighbors":
+                    os.write(master, b"\x1bOR")
+                    wait(b"FixtureTown")
+                    os.write(master, b"/fixture\r")
+                    wait(b"AfterBeacon")
+                    os.write(master, b"gg")
+                    wait(b"BeforeBeacon")
+                    os.write(master, b"\x1b[B\x0c")
+                    wait(b"TopBeacon")
+                    os.write(master, b"\x1b[B")
+                    wait(b"AfterBeacon")
+                    os.write(master, b"k")
+                    wait(b"TopBeacon")
+                    os.write(master, b"j")
+                    wait(b"AfterBeacon")
                 elif mode == "tall":
                     os.write(master, b"\x1bOR")
                     wait(b"FixtureTown")
@@ -498,7 +530,7 @@ with tempfile.TemporaryDirectory() as home:
     for mode in ("russian", "interactive", signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         exercise_client(home, mode)
 
-for mode in ("login", "cancel", "pending", "invalid", "switch", "browse", "tall", "send", "read", "open_read", "long_read", "files"):
+for mode in ("login", "cancel", "pending", "invalid", "switch", "browse", "tall", "send", "read", "open_read", "long_read", "neighbors", "files"):
     with tempfile.TemporaryDirectory() as home:
         config = Path(home) / "config/matterleast-tui/MatterLeastTui-default.conf"
         if mode == "invalid":

@@ -181,6 +181,16 @@ int TimelineModel::logicalCount() const
     return _source ? _source->itemCount() : 0;
 }
 
+std::optional<qint64> TimelineModel::offsetToReveal(const QString& key) const
+{
+    const int index = logicalIndex(key);
+    if (index < 0 || index >= _geometry.size() || _height <= 0) return {};
+    const auto top = _geometry.prefixHeight(index);
+    // Always expose the header of a post taller than the viewport.
+    const auto minimum = top + qMin(_height, _geometry.value(index)) - _height;
+    return qBound<qint64>(0, qBound(minimum, _offset, top), _geometry.maximumOffset(_height));
+}
+
 int TimelineModel::logicalIndex(const QString& key) const
 {
     return _source ? _source->indexOfPost(key) : -1;

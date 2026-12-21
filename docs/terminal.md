@@ -89,7 +89,8 @@ write cannot prove that someone is watching an attached display.
 * F3 opens the active view's channels and direct conversations. Use the arrow
   keys to select or collapse branches. Enter expands a group or opens a channel.
   Use /, Ctrl+G or Ctrl+K to filter, Backspace to edit and Esc to clear.
-* j/k or Ctrl+N/P move down/up. In the channel list h/l collapse/expand or
+* Down/Up and j/k select adjacent messages even across a multi-screen post.
+  Use the wheel or PgUp/PgDn to read inside a long post. Ctrl+N/P also move down/up. In the channel list h/l collapse/expand or
   open a channel. gg goes to the top of loaded history, G to the end.
   Ctrl+U/D page up/down. Letter commands are inactive during text entry.
 * f or Alt+F labels visible channels or thread roots with the desktop hint

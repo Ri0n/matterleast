@@ -30,6 +30,7 @@ public:
 signals:
     void changed();
     void queued();
+    void editApplied();
 private:
     void reload();
     void reconcile();

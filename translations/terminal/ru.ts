@@ -75,6 +75,7 @@
     <message><source>Original message changed</source><translation>Исходное сообщение изменилось</translation></message>
     <message><source>Edit failed. Retry or Esc.</source><translation>Ошибка правки. Повторите или нажмите Esc</translation></message>
     <message><source>Unreadable file or too many attachments</source><translation>Файл недоступен или слишком много вложений</translation></message>
+    <message><source>File changed during import</source><translation>Файл изменился во время импорта</translation></message>
     <message><source>Import failed</source><translation>Ошибка импорта</translation></message>
     <message><source>Could not attach file</source><translation>Не удалось приложить файл</translation></message>
     <message><source>Cannot save draft</source><translation>Ошибка сохранения черновика</translation></message>
@@ -109,6 +110,7 @@
     <message><source>No other unread channels</source><translation>Других непрочитанных каналов нет</translation></message>
     <message><source>No visible targets</source><translation>Нет доступных целей</translation></message>
     <message><source>Target changed</source><translation>Цель изменилась</translation></message>
+    <message><source>Message edited</source><translation>Сообщение изменено</translation></message>
     <message><source>Queued</source><translation>В очереди</translation></message>
     <message><source>No actionable pending message</source><translation>Нет выбранного сообщения в очереди</translation></message>
     <message><source>Press x again to cancel locally. Delivery may still occur.</source><translation>Ещё раз x для отмены. Доставка всё ещё возможна.</translation></message>

@@ -174,7 +174,10 @@ class DependencyLockContract(unittest.TestCase):
                         "qtkeychain-qt6-devel"):
             self.assertIn(package, packages)
         linux_packages = packages.split("  windows:\n", 1)[0]
-        self.assertEqual(linux_packages.count("-DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON"), 4)
+        self.assertEqual(linux_packages.count("-DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON"), 5)
+        terminal = linux_packages.split("- name: Package Debian 13 terminal client", 1)[1].split("- name:", 1)[0]
+        self.assertIn("-DMATTERLEAST_BUILD_TUI=ON", terminal)
+        self.assertIn("-DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON", terminal)
         self.assertIn('dpkg-deb --contents "$deb"', packages)
         self.assertIn('rpm -qpl "$rpm_file"', packages)
         self.assertIn('find AppDir -iname', packages)
