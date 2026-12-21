@@ -58,7 +58,7 @@ private:
     QVector<Row> rows;
     std::optional<LinkHints> hints;
     QVector<QStringList> hintTargets;
-    bool prefixG = false;
+    bool prefixG = false, help = false;
     int selected = 0;
     bool queued = false, searching = false, reading = false;
     std::unique_ptr<TimelinePane> channel, thread;

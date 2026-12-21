@@ -101,7 +101,7 @@ exercise(False)
 exercise(True)
 
 
-def fixture(path):
+def fixture(path, tall):
     team, channel, root, reply = (letter * 26 for letter in "tcrp")
     user = "synthetic-user"
     now = 1700000000000
@@ -119,6 +119,8 @@ def fixture(path):
                 "display_name": "Channels", "type": "channels", "channel_ids": [channel]}]}
     post = {"id": root, "channel_id": channel, "user_id": user, "create_at": now, "update_at": now,
             "reply_count": 1, "message": "RootBeacon\n" + "wide 界 " * 15 + "\x1b]52;c;test\x07"}
+    if tall:
+        post["message"] = "\n".join(["TopBeacon"] + [f"Line {i}" for i in range(198)] + ["TailBeacon"])
     if path.endswith("/posts/" + root):
         return post
     if path.endswith("/posts"):
@@ -151,7 +153,7 @@ class Identity(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.routes.add(self.path.split("?")[0])
-        body = json.dumps(fixture(self.path.split("?")[0]) if self.server.browse else []).encode()
+        body = json.dumps(fixture(self.path.split("?")[0], self.server.tall) if self.server.browse else []).encode()
         if self.path == "/api/v4/users/me":
             self.server.identity.set()
             self.server.release.wait(8)
@@ -201,10 +203,11 @@ def exercise_client(home, mode):
     try:
         wait(b"Cannot load" if mode == "invalid" else b"Password")
         assert not termios.tcgetattr(slave)[3] & termios.ECHO
-        if mode in ("login", "cancel", "pending", "switch", "browse"):
+        if mode in ("login", "cancel", "pending", "switch", "browse", "tall"):
             server = ThreadingHTTPServer(("127.0.0.1", 0), Identity)
             server.routes = set()
-            server.browse = mode == "browse"
+            server.tall = mode == "tall"
+            server.browse = mode in ("browse", "tall")
             server.read_mark = threading.Event()
             server.identity = threading.Event()
             server.release = threading.Event()
@@ -216,10 +219,24 @@ def exercise_client(home, mode):
             os.write(master, b"y")
             wait(b"Signing")
             assert server.identity.wait(4)
-            if mode in ("login", "switch", "browse"):
+            if mode in ("login", "switch", "browse", "tall"):
                 server.release.set()
                 wait(b"Signed in")
-                if mode == "browse":
+                if mode == "tall":
+                    os.write(master, b"\x1bOR")
+                    wait(b"FixtureTown")
+                    os.write(master, b"?")
+                    wait(b"Navigation shortcuts")
+                    os.write(master, b"?")
+                    wait(b"FixtureTown")
+                    os.write(master, b"\x07fixture\r")  # Ctrl+G
+                    wait(b"TailBeacon")
+                    os.write(master, b"gg")
+                    wait(b"TopBeacon")
+                    os.write(master, b"G")
+                    wait(b"TailBeacon")
+                    assert not server.read_mark.is_set()
+                elif mode == "browse":
                     os.write(master, b"\x1bOR")
                     wait(b"FixtureTown")
                     os.write(master, b"/fixture\r")
@@ -312,7 +329,7 @@ with tempfile.TemporaryDirectory() as home:
     for mode in ("interactive", signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         exercise_client(home, mode)
 
-for mode in ("login", "cancel", "pending", "invalid", "switch", "browse"):
+for mode in ("login", "cancel", "pending", "invalid", "switch", "browse", "tall"):
     with tempfile.TemporaryDirectory() as home:
         config = Path(home) / "config/matterleast-tui/MatterLeastTui-default.conf"
         if mode == "invalid":

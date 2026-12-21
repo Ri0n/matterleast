@@ -256,7 +256,8 @@ bool ConversationBrowser::back()
 {
     status.clear();
     prefixG = false;
-    if (hints) hints.reset();
+    if (help) help = false;
+    else if (hints) hints.reset();
     else if (reading && thread) parent();
     else if (reading) reading = false;
     else if (searching || !search.isEmpty()) {
@@ -355,6 +356,10 @@ void ConversationBrowser::typeHint(QChar key)
 
 void ConversationBrowser::text(const QString& value, bool paste)
 {
+    if (help) {
+        if (!paste && value == "?") key(Key::Help);
+        return;
+    }
     if (hints) {
         if (!paste && value.size() == 1) typeHint(value.front());
     } else if (searching) {
@@ -370,6 +375,7 @@ void ConversationBrowser::text(const QString& value, bool paste)
     else if (!paste && value == "k") key(Key::Up);
     else if (!paste && value == "h") key(reading ? Key::Tab : Key::Left);
     else if (!paste && value == "l") key(reading ? Key::Enter : Key::Right);
+    else if (!paste && value == "?") key(Key::Help);
     else if (!paste && value == "f") key(Key::Hints);
     else if (!paste && value == "n") key(Key::NextUnread);
     else if (!paste && reading && (value == "u" || value == "U")) active()->jumpToUnread();
@@ -383,6 +389,13 @@ void ConversationBrowser::key(Key input)
 {
     status.clear();
     prefixG = false;
+    if (input == Key::Help) {
+        hints.reset();
+        help = !help;
+        emit changed();
+        return;
+    }
+    if (help) return;
     if (hints && input == Key::Backspace) {
         hints->backspace();
         emit changed();
@@ -447,6 +460,22 @@ void ConversationBrowser::paint(Terminal::Frame& frame)
     flatten();
     const int w = terminal.size().width(), h = terminal.size().height(), side = sideWidth();
     const int count = h - 4;
+    if (help) {
+        frame.append({0, 0, w, tr(" Navigation shortcuts"), Style::Title});
+        const QStringList lines{
+            tr("j/k  Down/up     h/l  Fold/open"),
+            tr("/  Ctrl+K  Ctrl+G   Find channel"),
+            tr("f  Alt+F   Pick by letter hint"),
+            tr("n  Alt+N  Alt+A   Next unread chat"),
+            tr("gg/G  Top/end    Ctrl+U/D  Page"),
+            tr("t  Thread    u  Unread or latest"),
+            tr("Tab  Focus     F7/F8  Back/forward")
+        };
+        for (int i = 0; i < lines.size(); ++i)
+            frame.append({1, 1 + i, w - 2, lines[i], i % 2 ? Style::Normal : Style::Accent});
+        frame.append({0, h - 1, w, tr(" Esc Back    F2 Servers    F10 Quit"), Style::Title});
+        return;
+    }
     const QString heading = reading && thread ? tr("Thread") : reading ? tr("Channel") : tr("Channels");
     frame.append({0, 0, w, " MatterLeast   /   " + heading, Style::Title});
     if (side || !reading) {
@@ -459,9 +488,14 @@ void ConversationBrowser::paint(Terminal::Frame& frame)
             const bool branch = idx.data(S::KindRole).toInt() != S::Channel;
             QString label(row.depth * 2, ' ');
             if (branch) label += idx.data(S::CategoryCollapsedRole).toBool() ? "+ " : "- ";
-            else label += idx.data(S::UnreadRole).toInt() ? "* " : "# ";
+            else if (idx.data(S::MentionedRole).toBool()) label += "@ ";
+            else if (idx.data(S::MutedRole).toBool()) label += "~ ";
+            else label += idx.data(S::UnreadRole).toBool() ? "* " : "# ";
+            const bool current = !branch && active()
+                && active()->location().accountId == idx.data(S::AccountIdRole).toString()
+                && active()->location().channelId == idx.data(S::IdRole).toString();
             label += idx.data().toString();
-            frame.append({0, 2 + i - start, width, label, i == selected ? Style::Selected : Style::Normal});
+            frame.append({0, 2 + i - start, width, label, i == selected && !reading ? Style::Selected : current ? Style::Accent : Style::Normal});
         }
         if (rows.isEmpty()) frame.append({0, 2, width, search.isEmpty() ? tr("No channels") : tr("No matches")});
     }
@@ -490,8 +524,8 @@ void ConversationBrowser::paint(Terminal::Frame& frame)
         }
     }
     frame.append({0, h - 2, w, hints ? tr("Hints: type label or Esc") : status, Style::Warning});
-    frame.append({0, h - 1, w, reading ? tr(" j/k Move  f Hints  t Thread  Esc Back  gg/G Edges  F7/F8 History")
-                                        : tr(" / Filter  f Hints  n Unread  Enter Open  F2 Servers  F10 Quit"), Style::Title});
+    frame.append({0, h - 1, w, reading ? tr(" j/k Move  f Hints  t Thread  Esc Back  ? Help  gg/G Edges  F7/F8 History")
+                                        : tr(" / Filter  f Hints  n Unread  ? Help  Enter Open  F2 Servers  F10 Quit"), Style::Title});
 }
 
 } // namespace Mattermost

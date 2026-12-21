@@ -21,6 +21,7 @@ The terminal does not yet submit messages or advance read markers.
 
 ## Channels and timelines
 
+* F1 or ? shows channel and history shortcuts. Esc closes the help screen.
 * F3 opens the active view's channels and direct conversations. Use the arrow
   keys to select or collapse branches. Enter expands a group or opens a channel.
   Use /, Ctrl+G or Ctrl+K to filter, Backspace to edit and Esc to clear.
