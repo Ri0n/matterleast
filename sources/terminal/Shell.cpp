@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "Shell.h"
+#include "ConversationBrowser.h"
 #include "application/ApplicationRuntime.h"
 #include "backend/Account.h"
 #include "backend/Backend.h"
@@ -31,6 +32,7 @@ Shell::Shell(ApplicationRuntime& app, Terminal& tty)
     connect(&tty, &Terminal::controlPressed, this, [this](const QString& c) {
         if (c == "c") key(Key::Quit);
         if (c == "z") ::raise(SIGTSTP);
+        if (c == "k") key(Key::Search);
         if (c == "s") key(Key::Submit);
     });
 }
@@ -40,6 +42,7 @@ bool Shell::start()
     auto& manager = runtime.accounts();
     if (!manager.registerRetirementParticipant(*this)) return false;
     connect(&manager, &AccountManager::sessionRetirementRequested, this, [this](Account* a, Backend* b) {
+        if (browser) browser->retire(a);
         retirements.append(Retirement{a, b});
         if (logoutTarget == b) {
             page = Page::Servers;
@@ -134,6 +137,7 @@ void Shell::edit(const QString& id)
 
 void Shell::cancel()
 {
+    browser.reset();
     ++generation;
     ++revision;
     fields[2].clear();
@@ -208,6 +212,7 @@ void Shell::text(const QString& value, bool paste)
     if (!valid || busy || small() || !retirements.isEmpty()) return;
     awaitingStorage.clear();
     ++revision;
+    if (page == Page::Channels) return browser->text(value, paste);
     if (page == Page::Login) {
         if (fields[field].size() + value.size() > 8192 || value.contains('\n') || value.contains('\r'))
             return notice(tr("Use a single line, up to 8192 characters"));
@@ -261,6 +266,7 @@ void Shell::key(Key input)
     if (!valid) return;
     awaitingStorage.clear();
     if (input == Key::Escape) {
+        if (page == Page::Channels && browser->back()) return;
         if (page == Page::Help) page = previous;
         else if (page == Page::ConfirmHttp) page = Page::Login;
         else return cancel();
@@ -268,6 +274,14 @@ void Shell::key(Key input)
     }
     if (small() || busy || !retirements.isEmpty()) return;
     if (input == Key::Servers) return cancel();
+    if ((input == Key::Channels || input == Key::Search) && page == Page::Servers) {
+        browser = std::make_unique<ConversationBrowser>(runtime.accounts(), terminal);
+        connect(browser.get(), &ConversationBrowser::changed, this, &Shell::refresh);
+        page = Page::Channels;
+        if (input == Key::Search) browser->key(input);
+        return refresh();
+    }
+    if (page == Page::Channels) return browser->key(input);
     if (input == Key::Help && (page == Page::Servers || page == Page::Login)) {
         previous = page;
         page = Page::Help;

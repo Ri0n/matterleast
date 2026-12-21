@@ -4,6 +4,7 @@
 #include <QSize>
 #include <memory>
 #include <QVector>
+#include <QStringList>
 
 namespace Mattermost {
 class Terminal final : public QObject
@@ -17,7 +18,7 @@ public:
     void resize();
     QSize size() const;
     void stop();
-    enum class Key { Escape, Tab, Enter, Backspace, Up, Down, Left, Right, Help, Servers, Submit, Quit };
+    enum class Key { Escape, Tab, Enter, Backspace, Up, Down, Left, Right, Help, Servers, Channels, Search, Earlier, Later, End, Back, Forward, Submit, Quit };
     enum class Style { Normal, Title, Selected, Accent, Warning };
     struct Span {
         int x, y, columns;
@@ -26,6 +27,7 @@ public:
         bool tail = false;
     };
     using Frame = QVector<Span>;
+    QStringList wrap(const QString& text, int columns) const;
     void present(Frame frame, quint64 ticket = 0);
 
 signals:

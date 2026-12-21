@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "Shell.h"
+#include "ConversationBrowser.h"
 #include "application/ApplicationRuntime.h"
 #include "backend/Account.h"
 
@@ -50,6 +51,11 @@ void Shell::paint()
         terminal.present({{0, 0, w, tr("Resize to 40x10 | F10 quit"), Style::Warning}}, ++ticket);
         return;
     }
+    if (page == Page::Channels) {
+        browser->paint(frame);
+        terminal.present(std::move(frame), ++ticket);
+        return;
+    }
     const bool wide = w >= 100 && h >= 18;
     const int side = wide ? qBound(24, w / 4, 38) : 0;
     const int x = wide ? side + 2 : 1;
@@ -57,7 +63,7 @@ void Shell::paint()
         frame.append({x, y, w - x - 1, s, style});
     };
     frame.append({0, 0, w, QStringLiteral(" MatterLeast   /   ") + tr("Servers"), Style::Title});
-    QString hints = tr(" F1 Help  a Add  Enter Open  F10 Quit");
+    QString hints = tr(" F3 Channels  a Add  F1 Help  F10 Quit");
     if (wide || page == Page::Servers) {
         const int width = wide ? side : w;
         const int count = h - 6;
@@ -88,7 +94,7 @@ void Shell::paint()
         hints = tr(" Tab Next  F4 Sign in  Esc Back  F10 Quit");
     } else if (page == Page::Help) {
         line(1, tr("Keyboard shortcuts"), Style::Accent);
-        line(2, tr("F2 Servers    F10 Quit    Ctrl+Z Stop"));
+        line(2, tr("F2 Servers  F3 Channels  Ctrl+Z Stop"));
         line(3, tr("Up/Down Select    Enter Activate"));
         line(4, tr("a Add server    e Sign in again"));
         line(5, tr("c Connect    d Disconnect    l Logout"));

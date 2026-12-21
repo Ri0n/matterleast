@@ -199,7 +199,7 @@ def exercise_client(home, mode):
                     wait(b"Password")
             elif mode == "cancel":
                 os.write(master, b"\x1b")
-                wait(b"Enter")
+                wait(b"F3 Channels")
                 server.release.set()
             os.write(master, b"\x1b[21~")
         elif mode == "invalid":
@@ -227,7 +227,7 @@ def exercise_client(home, mode):
             child.send_signal(signal.SIGCONT)
             wait(b"Password")
             os.write(master, b"\x1b")
-            wait(b"Enter")
+            wait(b"F3 Channels")
             os.write(master, b"\x1bOP")
             wait(b"shortcuts")
             os.write(master, b"\x1b[21~")

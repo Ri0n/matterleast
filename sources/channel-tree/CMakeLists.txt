@@ -7,6 +7,7 @@ target_sources(matterleast-models PRIVATE
 
 if(TARGET matterleast-core)
     target_sources(matterleast-core PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/ChannelProjection.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/FollowingNavigation.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/SidebarChannelSources.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/SidebarQueueSources.cpp")

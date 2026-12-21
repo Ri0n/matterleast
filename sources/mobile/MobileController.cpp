@@ -3,6 +3,7 @@
 #include "MobileController.h"
 
 #include "channel-tree/SidebarItem.h"
+#include "channel-tree/ChannelProjection.h"
 #include "channel-tree/FollowingNavigation.h"
 #include <QTimer>
 #include <QElapsedTimer>
@@ -1709,55 +1710,13 @@ void MobileController::clearSidebar()
 
 void MobileController::syncVisibleAccounts()
 {
-    QStringList desired;
-    QHash<QString, QString> labels;
-    SidebarQueueSources::Accounts accounts;
-    if (_account) {
-        for (const auto& view : _manager.layout().views) {
-            if (view.id != _manager.activeViewId())
-                continue;
-            for (const auto& id : view.accountIds) {
-                auto* owner = _manager.account(id);
-                const auto* record = _manager.layout().account(id);
-                if (!owner || !record)
-                    continue;
-                desired.append(id);
-                labels.insert(id, record->name);
-                accounts.insert(id, owner);
-            }
-            break;
-        }
-    }
-    for (const auto& id : _sidebar.ids()) {
-        if (accounts.value(id) != _sidebar.account(id) || !accounts.contains(id)) {
-            if (auto* owner = _sidebar.account(id))
-                owner->conversations().setConversationSearchTerm({});
-            _sidebar.detach(id, false);
-        }
-    }
-    for (auto it = accounts.cbegin(); it != accounts.cend(); ++it) {
-        _sidebar.watchAccount(*it.value());
-        it.value()->conversations().setConversationSearchTerm(_conversationSearch);
-    }
+    const auto accounts = ChannelProjection{_manager, _sidebarModel, _sidebar, _visibleAccountIds, _sharedConversations, _conversationSearch}
+        .sync(_account != nullptr, tr("Direct Messages"));
     if (_queueSources.accounts() != accounts) {
         _queueSources.setAccounts(accounts);
         scheduleQueueRefresh();
     }
-    if (desired != _visibleAccountIds) {
-        const auto previous = _sidebarModel.teamRows().keys();
-        for (const auto& key : previous) {
-            if (desired.contains(key.first))
-                continue;
-            // The node detaches itself, including when its parent is the invisible root.
-            delete _sidebarModel.teamRows().value(key);
-        }
-        _visibleAccountIds = desired;
-        const auto roots = reconcileSidebarAccountRoots(_sidebarModel, desired, labels, tr("Direct Messages"));
-        _sharedConversations = roots.sharedConversations;
-    } else {
-        updateSidebarAccountLabels(_sidebarModel, labels);
-    }
-    if (desired.isEmpty()) {
+    if (_visibleAccountIds.isEmpty()) {
         _conversationSearch.clear();
         clearSidebar();
     }
@@ -1776,14 +1735,8 @@ bool MobileController::bindVisibleAccount(const QString& id)
 
 void MobileController::refreshMergedDirects()
 {
-    bool alphabetical = false;
-    for (const auto& view : _manager.layout().views) {
-        if (view.id == _manager.activeViewId()) {
-            alphabetical = view.directMessagesSorting == QLatin1String("alpha");
-            break;
-        }
-    }
-    _sidebar.reconcileMerged(*_sharedConversations, _visibleAccountIds, alphabetical, _channel.data());
+    ChannelProjection{_manager, _sidebarModel, _sidebar, _visibleAccountIds, _sharedConversations, _conversationSearch}
+        .merged(_channel.data());
 }
 
 void MobileController::refreshChannels()
@@ -1795,82 +1748,12 @@ void MobileController::refreshChannels()
             emit channelsChanged();
         return;
     }
-    const auto previous = _sidebarModel.teamRows().keys();
-    for (const auto& key : previous) {
-        auto* owner = _sidebar.account(key.first);
-        const auto* team = owner ? owner->storage()->getTeamById(key.second) : nullptr;
-        if (team && !team->delete_at)
-            continue;
-        delete _sidebarModel.teamRows().value(key);
-    }
-    const SidebarTeamState emptyState;
-    const bool merged = _visibleAccountIds.size() > 1;
-    for (const auto& id : _visibleAccountIds) {
-        auto* owner = _sidebar.account(id);
-        if (!owner)
-            continue;
-        auto& storage = *owner->storage();
-        for (auto& entry : storage.teams) {
-            auto& team = entry.second;
-            if (team.delete_at)
-                continue;
-            auto* row = ensureSidebarTeam(_sidebarModel, id, team.id, team.display_name).first;
-            if (!row)
-                continue;
-            _sidebar.observeTeam(id, team);
-            const auto* state = owner->conversations().teamState(team.id);
-            _sidebar.reconcileTeam(id, *row, state ? *state : emptyState, merged, _channel.data(),
-                {{SidebarItem::PersonalDestination, tr("Personal")},
-                 {SidebarItem::SavedDestination, tr("Saved")},
-                 {SidebarItem::DraftsDestination, tr("Drafts")},
-                 {SidebarItem::RecentMentionsDestination, tr("Recent Mentions")}}, &_manager);
-        }
-    }
-    for (auto* team : _sidebarModel.teamRows())
-        team->setData(SidebarItem::CategoryCollapsedRole,
-            SidebarChannelSources::branchCollapsed(&_manager, *team));
-    for (const auto& id : _visibleAccountIds)
-        if (auto* root = sidebarAccountRoot(_sidebarModel, id))
-            root->setData(SidebarItem::CategoryCollapsedRole,
-                SidebarChannelSources::branchCollapsed(&_manager, *root));
-    if (_sharedConversations) {
-        _sharedConversations->setData(SidebarItem::CategoryCollapsedRole,
-            SidebarChannelSources::branchCollapsed(&_manager, *_sharedConversations));
-        refreshMergedDirects();
-    }
-
-    // The shared directory projection admits old DM/GM matches beyond the
-    // normal sidebar limit. Like Widgets, also filter every visible occurrence
-    // (ordinary channels, favorites, custom categories and local destinations).
-    // Keep team/account roots addressable for Quick's selected-team rootIndex.
-    const bool searching = !_conversationSearch.isEmpty();
-    const auto filterRows = [&](auto&& self, SidebarTreeNode& row) -> bool {
-        const auto kind = row.data(SidebarItem::KindRole).toInt();
-        bool matches = !searching;
-        if (kind == SidebarItem::Channel) {
-            if (searching) {
-                const auto* owner = _sidebar.account(row.data(SidebarItem::AccountIdRole).toString());
-                const auto* channel = owner
-                    ? owner->storage()->getChannelById(row.data(SidebarItem::IdRole).toString()) : nullptr;
-                const auto* user = channel && channel->type == BackendChannel::directChannel
-                    ? owner->storage()->getUserById(channel->name) : nullptr;
-                matches = matchesConversationSearch(_conversationSearch, row.text(),
-                    user ? user->getDisplayName() : QString(),
-                    user ? user->username : QString(), user ? user->email : QString());
-            }
-        } else if (kind == SidebarItem::VirtualDestination) {
-            matches = !searching || row.text().contains(_conversationSearch, Qt::CaseInsensitive);
-        } else {
-            for (int i = 0; i < row.childCount(); ++i)
-                matches = self(self, *row.childNode(i)) || matches;
-            if (kind == SidebarItem::Team || kind == SidebarItem::AccountRoot)
-                matches = true;
-        }
-        row.setData(SidebarItem::ConversationSearchExcludedRole, !matches);
-        return matches;
-    };
-    for (int i = 0; i < _sidebarModel.rootNode()->childCount(); ++i)
-        filterRows(filterRows, *_sidebarModel.rootNode()->childNode(i));
+    ChannelProjection{_manager, _sidebarModel, _sidebar, _visibleAccountIds, _sharedConversations, _conversationSearch}
+        .reconcile(_channel.data(), {
+            {SidebarItem::PersonalDestination, tr("Personal")},
+            {SidebarItem::SavedDestination, tr("Saved")},
+            {SidebarItem::DraftsDestination, tr("Drafts")},
+            {SidebarItem::RecentMentionsDestination, tr("Recent Mentions")}});
 
     if (MLOptions::instance()->value<bool>(SHOW_UNREAD_IN_COLLAPSED, false))
         _sidebarProxy.refreshCollapsedFilter(!_conversationSearch.isEmpty());

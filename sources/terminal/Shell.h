@@ -7,6 +7,7 @@
 namespace Mattermost {
 class ApplicationRuntime;
 class Account;
+class ConversationBrowser;
 class Backend;
 
 class Shell final : public QObject
@@ -26,7 +27,7 @@ private:
         bool active;
     };
     struct Retirement { QPointer<Account> owner; QPointer<Backend> backend; };
-    enum class Page { Servers, Login, Help, ConfirmHttp, ConfirmLogout };
+    enum class Page { Servers, Channels, Login, Help, ConfirmHttp, ConfirmLogout };
     void paint();
     void rebuild();
     void appendRows(const QModelIndex& parent, int depth);
@@ -41,6 +42,7 @@ private:
 
     ApplicationRuntime& runtime;
     Terminal& terminal;
+    std::unique_ptr<ConversationBrowser> browser;
     QVector<Row> rows;
     QVector<Retirement> retirements;
     int selected = 0;

@@ -89,14 +89,11 @@ struct Terminal::State : termpaint_integration {
         return true;
     }
 
-    void paint(const Span& span)
+    static QStringList layout(termpaint_surface* surface, QString text, int room,
+                              bool tail, bool wrap, int& used)
     {
-        if (span.x < 0 || span.y < 0 || span.y >= extent.height()) return;
-        const int room = qMin(span.columns, extent.width() - span.x);
-        if (room <= 0) return;
-        auto* surface = termpaint_terminal_get_surface(terminal);
         auto* measure = termpaint_text_measurement_new(surface);
-        auto text = span.text;
+        QStringList lines;
         for (auto& c : text) {
             const auto u = c.unicode();
             if (c.category() == QChar::Other_Control || u == 0x061c || u == 0x200e || u == 0x200f
@@ -104,27 +101,44 @@ struct Terminal::State : termpaint_integration {
                 c = QChar::ReplacementCharacter;
         }
         QTextBoundaryFinder boundaries(QTextBoundaryFinder::Grapheme, text);
-        if (span.tail) boundaries.toEnd();
-        int used = 0;
+        if (tail) boundaries.toEnd();
+        used = 0;
         QString visible;
         while (true) {
             const auto from = boundaries.position();
-            const auto to = span.tail ? boundaries.toPreviousBoundary() : boundaries.toNextBoundary();
+            const auto to = tail ? boundaries.toPreviousBoundary() : boundaries.toNextBoundary();
             if (to < 0) break;
             auto cluster = text.mid(qMin(from, to), qAbs(to - from));
             termpaint_text_measurement_reset(measure);
             termpaint_text_measurement_feed_utf16(measure, cluster.utf16(), int(cluster.size()), true);
             int width = termpaint_text_measurement_last_width(measure);
-            if (width < 1 || width > 2 || cluster.size() > 32) {
+            if (width < 1 || width > qMin(2, room) || cluster.size() > 32) {
                 cluster = QStringLiteral("?");
                 width = 1;
             }
-            if (width + used > room) break;
+            if (width + used > room) {
+                if (!wrap) break;
+                lines.append(visible);
+                visible.clear();
+                used = 0;
+            }
             used += width;
-            if (span.tail) visible.prepend(cluster);
+            if (tail) visible.prepend(cluster);
             else visible.append(cluster);
         }
         termpaint_text_measurement_free(measure);
+        lines.append(visible);
+        return lines;
+    }
+
+    void paint(const Span& span)
+    {
+        if (span.x < 0 || span.y < 0 || span.y >= extent.height()) return;
+        const int room = qMin(span.columns, extent.width() - span.x);
+        if (room <= 0) return;
+        auto* surface = termpaint_terminal_get_surface(terminal);
+        int used = 0;
+        auto visible = layout(surface, span.text, room, span.tail, false, used).first();
         unsigned fg = TERMPAINT_DEFAULT_COLOR, bg = TERMPAINT_DEFAULT_COLOR;
         switch (span.style) {
         case Style::Title: fg = TERMPAINT_COLOR_WHITE; bg = TERMPAINT_COLOR_BLUE; break;
@@ -187,6 +201,12 @@ struct Terminal::State : termpaint_integration {
             else if (atom == termpaint_input_arrow_right()) key = Key::Right;
             else if (atom == termpaint_input_f1()) key = Key::Help;
             else if (atom == termpaint_input_f2()) key = Key::Servers;
+            else if (atom == termpaint_input_f3()) key = Key::Channels;
+            else if (atom == termpaint_input_f7()) key = Key::Back;
+            else if (atom == termpaint_input_f8()) key = Key::Forward;
+            else if (atom == termpaint_input_page_up()) key = Key::Earlier;
+            else if (atom == termpaint_input_page_down()) key = Key::Later;
+            else if (atom == termpaint_input_end()) key = Key::End;
             else if (atom == termpaint_input_f4()) key = Key::Submit;
             else if (atom == termpaint_input_f10()) key = Key::Quit;
             else return;
@@ -301,6 +321,18 @@ void Terminal::resize()
     state->extent = next;
     termpaint_surface_resize(termpaint_terminal_get_surface(state->terminal), next.width(), next.height());
     emit resized();
+}
+
+QStringList Terminal::wrap(const QString& text, int columns) const
+{
+    QStringList lines;
+    if (!state || columns < 1) return lines;
+    auto* surface = termpaint_terminal_get_surface(state->terminal);
+    for (const auto& line : text.split('\n')) {
+        int used = 0;
+        lines += State::layout(surface, line, columns, false, true, used);
+    }
+    return lines;
 }
 
 void Terminal::stop() { state.reset(); }

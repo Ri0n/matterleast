@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: MIT
+#include "TimelinePane.h"
+#include "backend/Account.h"
+#include "backend/ConversationsManager.h"
+#include "backend/FollowingModel.h"
+#include "backend/PostRepository.h"
+#include "backend/Storage.h"
+#include "backend/types/BackendChannel.h"
+#include "backend/types/BackendPost.h"
+#include "backend/types/BackendUser.h"
+#include "chat-area/OutboxPostSource.h"
+#include <QSet>
+#include <algorithm>
+#include <utility>
+
+namespace Mattermost {
+namespace {
+QStringList formatPost(Terminal& tty, const QVariantMap& post, int width)
+{
+    if (post.isEmpty()) return {QStringLiteral("...")};
+    QString header = post.value("timestamp").toString() + "  " + post.value("author").toString();
+    if (post.value("edited").toBool()) header += QObject::tr(" (edited)");
+    if (post.value("unreadBoundary").toBool()) header.prepend(QObject::tr("Unread | "));
+    QStringList lines{header};
+    auto quote = post.value("quote").toMap();
+    if (!quote.isEmpty()) lines.append("> " + quote.value("text").toString());
+    const auto message = post.value("message").toString();
+    if (!message.isEmpty()) lines += tty.wrap(message, width);
+    for (const auto* group : {"media", "attachments"}) {
+        const auto files = post.value(group).toList();
+        for (const auto& file : files) lines.append("+ " + file.toMap().value("name").toString());
+    }
+    QStringList footer;
+    const auto reactions = post.value("reactions").toList();
+    for (const auto& value : reactions) {
+        const auto item = value.toMap();
+        footer.append(":" + item.value("name").toString() + ": " + item.value("count").toString());
+    }
+    if (post.value("replyCount").toInt() > 0)
+        footer.append(QObject::tr("Replies %1").arg(post.value("replyCount").toInt()));
+    if (!post.value("delivery").toString().isEmpty()) footer.append(post.value("delivery").toString());
+    if (!footer.isEmpty()) lines += tty.wrap(footer.join("  "), width);
+    lines.append(QString());
+    return lines;
+}
+}
+
+bool TimelinePane::bind(Account& owner, BackendChannel& channel, const Location& target, QSize size)
+{
+    address = target;
+    viewport = size;
+    model.setEstimatedItemHeight(3);
+    model.setViewport(0, size.height(), size.width());
+    auto* source = owner.createPostSource(channel, target.rootId, model);
+    if (!source) return false;
+    const auto* user = owner.storage()->loginUser;
+    model.setSource(source, &owner.posts(), user ? user->id : QString(), owner.storage());
+    model.setThreadRootId(target.rootId);
+    updateUnread(owner, channel);
+    if (target.viewportAnchor) model.beginViewportRestore(*target.viewportAnchor);
+    else if (model.unreadCount()) initialUnread = true;
+    else model.jumpToEnd();
+
+    connect(&model, &TimelineModel::dataChanged, this, &TimelinePane::changed);
+    connect(&model, &TimelineModel::rowsInserted, this, &TimelinePane::changed);
+    connect(&model, &TimelineModel::rowsRemoved, this, &TimelinePane::changed);
+    connect(&model, &TimelineModel::rowsMoved, this, &TimelinePane::changed);
+    connect(&model, &TimelineModel::modelReset, this, &TimelinePane::changed);
+    connect(&model, &TimelineModel::extentChanged, this, &TimelinePane::changed);
+    connect(&model, &TimelineModel::viewportOffsetChanged, this, &TimelinePane::changed);
+    connect(&model, &TimelineModel::residentMeasurementChanged, this, &TimelinePane::changed);
+    connect(&channel, &BackendChannel::onPostEdited, &model, &TimelineModel::contentChanged);
+    connect(&channel, &BackendChannel::onPostDeleted, &model, &TimelineModel::contentChanged);
+    connect(&channel, &BackendChannel::onPostReactionUpdated, &model, &TimelineModel::contentChanged);
+    connect(&channel, &BackendChannel::onThreadSummaryChanged, &model, &TimelineModel::contentChanged);
+    connect(&channel, &BackendChannel::onLeave, this, &TimelinePane::invalidated);
+    connect(&channel, &QObject::destroyed, this, &TimelinePane::invalidated);
+    connect(&owner, &Account::retainedDataClearing, this, &TimelinePane::invalidated);
+    if (auto* outbox = qobject_cast<OutboxPostSource*>(source))
+        connect(outbox, &OutboxPostSource::pendingPromoted, this,
+                [this](int, const QString& old, const QString& id) { if (cursor == old) cursor = id; });
+    return true;
+}
+
+void TimelinePane::setActive(bool active)
+{
+    if (model.source()) model.source()->authoritativeSource()->setRecoveryDemand(active);
+}
+
+void TimelinePane::updateUnread(Account& owner, BackendChannel& channel)
+{
+    const auto* entry = owner.following().findEntry(channel.id, address.rootId);
+    const bool parent = address.rootId.isEmpty();
+    const auto count = parent ? owner.conversations().channelUnreadSpan(channel, true)
+                              : quint64(entry ? qMax(0, entry->unreadReplies) : 0);
+    model.setUnreadState(count, entry ? entry->firstUnreadPostId : QString(),
+        entry && entry->hasLocalProgress() ? entry->readThroughPostId : QString(),
+        parent ? owner.conversations().readRoots(channel.id) : QHash<QString, quint64>{});
+}
+
+TimelinePane::Location TimelinePane::bookmark() const
+{
+    auto result = address;
+    result.viewportAnchor = model.viewportBookmark();
+    if (result.viewportAnchor) result.postId = result.viewportAnchor->postId;
+    return result;
+}
+
+QString TimelinePane::selectedRoot() const
+{
+    if (!address.rootId.isEmpty() || cursor.isEmpty() || !model.source()) return {};
+    const int i = model.source()->indexOfPost(cursor);
+    if (i < 0 || !model.source()->isAuthoritativeRow(i)) return {};
+    const auto* post = model.source()->postAt(i);
+    return post && !post->hidden && !post->isDeleted && post->root_id.isEmpty()
+        && post->channel_id == address.channelId ? post->id : QString();
+}
+
+void TimelinePane::paint(Terminal& tty, Terminal::Frame& frame, int x, int width, int height)
+{
+    if (viewport != QSize(width, height)) {
+        viewport = QSize(width, height);
+        model.setViewport(model.viewportOffset(), height, width);
+    }
+    if (initialUnread && model.rowCount()) jumpToUnread();
+    visible.clear();
+    QSet<QString> keep;
+    for (int i = 0; i < model.rowCount(); ++i) {
+        const auto row = model.index(i);
+        const auto key = row.data(TimelineModel::KeyRole).toString();
+        const auto rev = row.data(TimelineModel::RevisionRole).toString();
+        const int y = qRound(row.data(TimelineModel::TopRole).toReal() - model.viewportOffset());
+        keep.insert(key);
+        auto& layout = cache[key];
+        if (layout.revision != rev || layout.width != width) {
+            layout = {rev, formatPost(tty, row.data(TimelineModel::PayloadRole).toMap(), width), width};
+            model.queueMeasurement(key, rev, layout.lines.size(), width);
+        }
+        const int bottom = y + int(layout.lines.size());
+        if (bottom > 0 && y < height) visible.append(Visible{key, y, bottom});
+    }
+    for (auto it = cache.begin(); it != cache.end();)
+        if (!keep.contains(it.key())) it = cache.erase(it); else ++it;
+    if (visible.isEmpty()) {
+        frame.append({x, 2, width, tr("No messages in view"), Terminal::Style::Accent});
+        return;
+    }
+    if (std::none_of(visible.cbegin(), visible.cend(), [this](const Visible& v) { return v.key == cursor; }))
+        cursor = model.atTail() ? visible.last().key : visible.first().key;
+    for (const auto& v : std::as_const(visible)) {
+        const auto& lines = cache[v.key].lines;
+        for (int i = qMax(0, -v.top); i < lines.size() && v.top + i < height; ++i) {
+            const int y = 2 + v.top + i;
+            if (v.key == cursor) frame.append({x - 1, y, 1, QStringLiteral("▌"), Terminal::Style::Accent});
+            frame.append({x, y, width, lines[i], i ? Terminal::Style::Normal :
+                          v.key == cursor ? Terminal::Style::Selected : Terminal::Style::Accent});
+        }
+    }
+}
+
+void TimelinePane::jumpToUnread()
+{
+    initialUnread = false;
+    cursor.clear();
+    model.jumpToUnreadOrEnd();
+}
+
+void TimelinePane::scroll(Terminal::Key key)
+{
+    using Key = Terminal::Key;
+    initialUnread = false;
+    model.cancelViewportRestore();
+    if (key == Key::End) {
+        cursor.clear();
+        return model.jumpToEnd();
+    }
+    const bool up = key == Key::Up || key == Key::Earlier;
+    const bool page = key == Key::Earlier || key == Key::Later;
+    const int height = viewport.height();
+    int delta = page ? height - 1 : 1;
+    if (up) delta = -delta;
+    if (!page) {
+        for (int i = 0; i < visible.size(); ++i) {
+            const auto& row = visible[i];
+            if (row.key != cursor) continue;
+            if ((up && row.top < 0) || (!up && row.bottom > height)) break;
+            const int next = i + (up ? -1 : 1);
+            if (next >= 0 && next < visible.size()) {
+                const auto& target = visible[next];
+                cursor = target.key;
+                delta = up ? qMin(0, qMax(target.top, target.bottom - height))
+                           : qMax(0, qMin(target.top, target.bottom - height));
+            } else cursor.clear();
+            break;
+        }
+    } else cursor.clear();
+    if (up && model.viewportOffset() <= 0) model.loadEarlier();
+    if (delta) model.setViewport(model.viewportOffset() + delta, height, viewport.width());
+}
+
+} // namespace Mattermost
