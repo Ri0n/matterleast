@@ -375,6 +375,11 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
                 emit onFlaggedPostChanged(id, flagged);
         }
     });
+    connect(&webSocketConnector, &WebSocketConnector::resumeProbeConfirmed, this, [this] {
+        if (!isLoggedIn || _sessionEndingNotified || _gapRecoveryPending)
+            return;
+        UserProfileService::instance(*this).ensureStatuses(storage.directChannelsByUser.keys());
+    });
     connect(&webSocketConnector, &WebSocketConnector::onConnect, this,
             [this](bool isReconnect, bool needsHttpResync) {
         if (!isLoggedIn)
@@ -773,9 +778,9 @@ void Backend::retryWebSocketConnectionNow()
     webSocketConnector.reconnectNow();
 }
 
-void Backend::probeWebSocketConnection()
+void Backend::probeWebSocketConnection(bool afterSuspend)
 {
-    webSocketConnector.probeNow();
+    webSocketConnector.probeNow(afterSuspend);
 }
 
 void Backend::reconcileAfterReliableReplay()

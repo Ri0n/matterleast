@@ -69,6 +69,7 @@ private slots:
         WebSocketEventHandler handler(backend);
         WebSocketConnector connector(handler);
         QSignalSpy connected(&connector, &WebSocketConnector::onConnect);
+        QSignalSpy resumed(&connector, &WebSocketConnector::resumeProbeConfirmed);
         QVector<QWebSocket*> sockets;
         QHash<QWebSocket*, int> authenticationSequences;
 
@@ -129,6 +130,16 @@ private slots:
         QCOMPARE(connected.at(0).at(0).toBool(), false);
         QCOMPARE(connected.at(0).at(1).toBool(), false);
 
+        // Network hints may replace the wake probe. Only its latest reply
+        // may request presence, without starting a second handshake.
+        QCOMPARE(resumed.size(), 0);
+        connector.probeNow(true);
+        connector.probeNow();
+        QCOMPARE(resumed.size(), 0);
+        QTRY_COMPARE(resumed.size(), 1);
+        QCOMPARE(connected.size(), 1);
+        connector.probeNow();
+
         first->close();
         QTRY_VERIFY(connector.connectionState()
                     == WebSocketConnector::ConnectionState::WaitingForReconnect);
@@ -143,6 +154,7 @@ private slots:
         QCOMPARE(connected.size(), 2);
         QCOMPARE(connected.at(1).at(0).toBool(), true);
         QCOMPARE(connected.at(1).at(1).toBool(), false);
+        QCOMPARE(resumed.size(), 1);
 
         second->close();
         QTRY_VERIFY(connector.connectionState()

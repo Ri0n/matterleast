@@ -37,6 +37,7 @@ private:
     QHash<Backend*, PresenceActivityPolicy> _accountPolicies;
     QTimer _sampleTimer;
     QElapsedTimer _clock;
+    qint64 _lastSampleWallMs = 0;
     qint64 _lastInputMs = -1;
     IdleTimeProvider _idleTimeProvider;
 };

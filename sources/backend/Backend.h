@@ -342,7 +342,7 @@ public:
 
     WebSocketConnector::ConnectionState webSocketConnectionState() const;
     void retryWebSocketConnectionNow();
-    void probeWebSocketConnection();
+    void probeWebSocketConnection(bool afterSuspend = false);
     // Platform connectivity hints are not proof that the server is reachable.
     void onNetworkChanged();
     // Refresh HTTP-backed projections only after the connection controller has

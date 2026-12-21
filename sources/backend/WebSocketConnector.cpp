@@ -237,6 +237,7 @@ struct WebSocketConnector::Private {
 	int pendingPingSequence = 0;
 	int pendingAuthenticationSequence = 0;
 	bool waitingForPong = false;
+    bool resumeProbePending = false;
 	bool hasReconnect = false;
 	bool resumeFailed = false;
 	bool helloReceived = false;
@@ -441,11 +442,13 @@ void WebSocketConnector::reconnectNow()
     });
 }
 
-void WebSocketConnector::probeNow()
+void WebSocketConnector::probeNow(bool afterSuspend)
 {
     if (d->connectionState != ConnectionState::Connected
         || d->webSocket.state() != QAbstractSocket::ConnectedState)
         return;
+    // A network hint can supersede the wake ping before its reply arrives.
+    d->resumeProbePending |= afterSuspend;
     d->heartbeatReplyTimer.stop();
     d->waitingForPong = false;
     d->pendingPingSequence = 0;
@@ -723,6 +726,7 @@ void WebSocketConnector::startHeartbeat ()
 void WebSocketConnector::stopHeartbeat ()
 {
 	d->heartbeatTimer.stop ();
+    d->resumeProbePending = false;
 	d->heartbeatReplyTimer.stop();
 	d->waitingForPong = false;
 	d->pendingPingSequence = 0;
@@ -792,9 +796,16 @@ void WebSocketConnector::onNewPacket (const QString& string)
 	if (!seqReply.isUndefined()) {
 		const int replySequence = seqReply.toInt ();
 		if (d->waitingForPong && replySequence == d->pendingPingSequence) {
-			d->heartbeatReplyTimer.stop();
-		d->waitingForPong = false;
-			d->pendingPingSequence = 0;
+            d->heartbeatReplyTimer.stop();
+            d->waitingForPong = false;
+            d->pendingPingSequence = 0;
+            if (d->resumeProbePending) {
+                d->resumeProbePending = false;
+                if (!jsonObject.contains(QStringLiteral("error"))) {
+                    emit resumeProbeConfirmed();
+                    return;
+                }
+            }
 		}
 
 		const bool actionFailed = jsonObject.contains(QStringLiteral("error"));

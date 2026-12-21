@@ -23,6 +23,15 @@ private slots:
         QCOMPARE(idle.size(), 2);
     }
 
+    void samplingGapRequiresMissingTimerTicks()
+    {
+        QVERIFY(!PresenceActivityPolicy::missedSamples(0, 90000));
+        QVERIFY(!PresenceActivityPolicy::missedSamples(90000, 91000));
+        QVERIFY(!PresenceActivityPolicy::missedSamples(90000, 30000));
+        QVERIFY(PresenceActivityPolicy::missedSamples(90000, 150000));
+        QVERIFY(!PresenceActivityPolicy::missedSamples(150000, 151000));
+    }
+
     void sendsOncePerMinuteWhileActive()
     {
         PresenceActivityPolicy policy;

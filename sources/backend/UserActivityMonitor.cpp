@@ -1,6 +1,7 @@
 #include "UserActivityMonitor.h"
 
 #include <utility>
+#include <QDateTime>
 
 #include "application/ApplicationRuntime.h"
 #include "Backend.h"
@@ -35,6 +36,7 @@ void UserActivityMonitor::forgetInput()
 void UserActivityMonitor::setIdleTimeProvider(IdleTimeProvider provider)
 {
     _idleTimeProvider = std::move(provider);
+    _lastSampleWallMs = 0;
 }
 
 qint64 UserActivityMonitor::idleTimeMs() const
@@ -50,6 +52,9 @@ void UserActivityMonitor::sample()
 {
     const qint64 now = _clock.elapsed();
     const qint64 idle = idleTimeMs();
+    const qint64 wallMs = _idleTimeProvider ? QDateTime::currentMSecsSinceEpoch() : 0;
+    const bool resumed = PresenceActivityPolicy::missedSamples(_lastSampleWallMs, wallMs);
+    _lastSampleWallMs = wallMs;
     // Query actual input/idle only once per process. Each session has its
     // own 60-second WS heartbeat cadence and connection-recovery state;
     // selecting a different workspace must not make a background account
@@ -57,6 +62,8 @@ void UserActivityMonitor::sample()
     for (Backend* backend : _runtime->accounts().registeredBackends()) {
         const bool connected = backend->webSocketConnectionState()
             == WebSocketConnector::ConnectionState::Connected;
+        if (resumed && connected)
+            backend->probeWebSocketConnection(true);
         if (_accountPolicies[backend].shouldSendActive(now, idle, connected))
             backend->reportUserActivity(true);
     }
