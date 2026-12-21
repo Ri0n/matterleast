@@ -63,6 +63,8 @@ anchored to the reply-count chip when visible or otherwise to the message body
 (including roots without replies). Type the letters on the yellow badge to
 activate the same link or thread action as a click.
 Backspace removes the last letter. Escape cancels without closing the chat.
+I (Ш on the Russian layout) exits hint mode and focuses that conversation's
+composer without typing the key or altering its draft.
 The Keyboard shortcuts settings page can change or clear this binding.
 The shortcut uses the Find focus policy, including detached threads. Keyboard
 focus stays with the editor. Up/Down, PgUp/PgDn and the mouse wheel scroll

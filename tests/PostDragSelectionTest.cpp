@@ -5,6 +5,8 @@
 #include <QJsonDocument>
 #include <QDialogButtonBox>
 #include <QLabel>
+#include <QKeyEvent>
+#include <QTextEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
@@ -294,6 +296,41 @@ private slots:
         QTest::keyClick(thread.area.get(), Qt::Key_A);
         QCOMPARE(activated.count(), 1);
         QVERIFY(!activated.first().first().toUrl().isEmpty());
+    }
+
+    void linkHintsIFocusesComposer()
+    {
+        Thread thread;
+        openThread(thread, QStringLiteral("A synthetic message"), false);
+        if (QTest::currentTestFailed()) return;
+        auto* composer = thread.area->findChild<QTextEdit*>(QStringLiteral("outgoingPostCreator"));
+        QVERIFY(composer);
+        thread.area->activateWindow();
+        composer->setPlainText(QStringLiteral("Draft"));
+        thread.log->setFocus();
+        QTRY_VERIFY(thread.log->hasFocus());
+        const auto overlay = [&] {
+            return thread.log->findChild<QWidget*>(QStringLiteral("linkHintOverlay"));
+        };
+
+        thread.area->openLinkHints();
+        QVERIFY(overlay() && overlay()->isVisible());
+        QTest::keyPress(thread.log, Qt::Key_I);
+        QVERIFY(thread.log->hasFocus());
+        QTest::keyRelease(thread.log, Qt::Key_I);
+        QTRY_VERIFY(composer->hasFocus());
+        QCOMPARE(composer->toPlainText(), QStringLiteral("Draft"));
+        QTRY_VERIFY(!overlay() || !overlay()->isVisible());
+
+        thread.log->setFocus();
+        QTRY_VERIFY(thread.log->hasFocus());
+        thread.area->openLinkHints();
+        QKeyEvent press(QEvent::KeyPress, 0x0428, Qt::NoModifier, QStringLiteral("ш"));
+        QKeyEvent release(QEvent::KeyRelease, 0x0428, Qt::NoModifier);
+        QApplication::sendEvent(thread.log, &press);
+        QApplication::sendEvent(thread.log, &release);
+        QTRY_VERIFY(composer->hasFocus());
+        QCOMPARE(composer->toPlainText(), QStringLiteral("Draft"));
     }
 
     void linkHintsActivateExistingAndNewThreads()

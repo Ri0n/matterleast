@@ -100,8 +100,8 @@ QVector<Target> visibleTargets(ChatLogWidget& log)
 
 class HintOverlay final : public QWidget {
 public:
-    explicit HintOverlay(ChatLogWidget& chatLog)
-        : QWidget(chatLog.viewport()), log(&chatLog), hints(0)
+    HintOverlay(ChatLogWidget& chatLog, QWidget* editor)
+        : QWidget(chatLog.viewport()), log(&chatLog), composer(editor), hints(0)
     {
         setObjectName(QStringLiteral("linkHintOverlay"));
         setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -195,12 +195,33 @@ private:
             }
             return false;
         }
-        if (type != QEvent::ShortcutOverride && type != QEvent::KeyPress) return false;
+        if (type != QEvent::ShortcutOverride && type != QEvent::KeyPress
+            && type != QEvent::KeyRelease) return false;
         auto* widget = qobject_cast<QWidget*>(object);
         if (!widget || widget->window() != window() || !isVisible()) return false;
         auto* key = static_cast<QKeyEvent*>(event);
         if (type == QEvent::ShortcutOverride) {
             key->accept();
+            return true;
+        }
+        if (type == QEvent::KeyRelease) {
+            if (composerFocusKey == key->key()) {
+                if (!key->isAutoRepeat()) {
+                    dismiss();
+                    if (composer && composer->isVisible())
+                        composer->setFocus(Qt::ShortcutFocusReason);
+                }
+                return true;
+            }
+            return false;
+        }
+        // I is not a hint-code letter. Its physical Russian-layout
+        // counterpart is Ш. Focus on release so a held key cannot type it
+        // into the message after leaving hint mode.
+        if (!(key->modifiers() & (Qt::ControlModifier | Qt::MetaModifier | Qt::AltModifier))
+            && (key->key() == Qt::Key_I
+                || key->text().compare(QStringLiteral("ш"), Qt::CaseInsensitive) == 0)) {
+            if (!key->isAutoRepeat()) composerFocusKey = key->key();
             return true;
         }
         if (key->modifiers() == Qt::NoModifier && log
@@ -285,12 +306,14 @@ private:
     }
 
     QPointer<ChatLogWidget> log;
+    QPointer<QWidget> composer;
     QVector<Target> targets;
     QVector<QMetaObject::Connection> documentConnections;
     LinkHints hints;
     QTimer refreshTimer;
     bool forwardingKey = false;
     bool dismissed = false;
+    int composerFocusKey = -1;
 };
 } // namespace
 
@@ -301,7 +324,7 @@ void ChatArea::openLinkHints()
     if (auto* overlay = log.findChild<QWidget*>(QStringLiteral("linkHintOverlay"))) {
         if (overlay->isVisible()) return;
     }
-    new HintOverlay(log);
+    new HintOverlay(log, ui->outgoingPostCreator);
 }
 
 } // namespace Mattermost
