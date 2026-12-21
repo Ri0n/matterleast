@@ -131,7 +131,7 @@ jobs:
           . /etc/os-release
           test "$VERSION_ID" = "26.10"
 
-      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
         id: version
         with:
           version: "${{ inputs.version }}"
@@ -302,7 +302,7 @@ jobs:
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
             gstreamer1.0-nice libx11-dev libxrandr-dev
 
-      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
         id: version
         with:
           version: "${{ inputs.version }}"
@@ -405,7 +405,7 @@ jobs:
     timeout-minutes: 90
 
     steps:
-      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
         id: version
         with:
           version: "${{ inputs.version }}"
@@ -671,7 +671,7 @@ jobs:
             hunspell-devel
           dnf clean all
 
-      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
         id: version
         with:
           version: "${{ inputs.version }}"
@@ -782,7 +782,7 @@ jobs:
         shell: pwsh
 
     steps:
-      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
         id: version
         with:
           version: "${{ inputs.version }}"

@@ -37,7 +37,7 @@ jobs:
       CCACHE_COMPILERCHECK: content
       CCACHE_BASEDIR: ${{ github.workspace }}
     steps:
-      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
       - uses: jurplel/install-qt-action@v4
         with:
           version: '6.12.1'
@@ -77,7 +77,7 @@ jobs:
       CCACHE_DIR: ${{ github.workspace }}/.ios/ccache
       CCACHE_MAXSIZE: 1G
     steps:
-      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
         id: version
         with:
           persist-credentials: false
