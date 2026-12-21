@@ -8,7 +8,7 @@ function(matterleast_configure_translations target)
     set(_qms)
     set(_qrc "<RCC>\n  <qresource prefix=\"/matterleast/locale\">\n")
     set(_external FALSE)
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT MATTERLEAST_BUILD_QUICK_FRONTEND)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT MATTERLEAST_BUILD_QUICK_FRONTEND AND NOT MATTERLEAST_BUILD_TUI)
         set(_external TRUE)
         file(RELATIVE_PATH _locale_from_bin
             "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LOCALEDIR}")

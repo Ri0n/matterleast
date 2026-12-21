@@ -6,6 +6,7 @@ This directory is the durable engineering context for MatterLeast. It is intenti
 
 | If you are changing… | Start with… | Load deeper only when… |
 | --- | --- | --- |
+| Linux terminal frontend, PTY and non-graphical build | [Terminal frontend](terminal.md) | terminal integration, supported modes and boundaries |
 | Corporate Android push delivery and server plugin | [Corporate push plan](android/corporate-push.md) | runtime Firebase feasibility, server hooks, deployment and acceptance |
 | Android port, frontend-independent models/controllers, headless build | [Android architecture and implementation plan](android-architecture-plan.md) | follow the integration branch milestones and relevant existing subsystem contracts |
 | virtualized message list, viewport stability, anchors, scrolling | [LongListWidget architecture](long-list-architecture.md) | geometry, seek, materialization or source-boundary details are involved |

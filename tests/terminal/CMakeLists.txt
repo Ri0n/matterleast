@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_executable(terminal-probe TerminalProbe.cpp)
+target_link_libraries(terminal-probe PRIVATE matterleast-terminal)
+add_test(NAME terminal-pty COMMAND Python3::Interpreter
+    "${CMAKE_CURRENT_SOURCE_DIR}/pty_test.py" $<TARGET_FILE:terminal-probe> $<TARGET_FILE:matterleast-tui>)
+set_tests_properties(terminal-pty PROPERTIES LABELS terminal TIMEOUT 30)

@@ -133,6 +133,40 @@ jobs:
           # This scenario constructs the real runtime without touching a user keyring.
           build-runtime/tests/runtime/application-startup-test runtimeOwnsServicesAndPreservesPluginLookup
 
+  terminal:
+    name: Linux terminal / Qt 6
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
+      - name: Install terminal dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build libssl-dev pkg-config \
+            qt6-base-dev qt6-websockets-dev libqt6sql6-sqlite qt6-tools-dev qt6-l10n-tools \
+            qtkeychain-qt6-dev libtermpaint-dev
+      - name: Build and exercise the installed terminal client
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset DISPLAY WAYLAND_DISPLAY QT_QPA_PLATFORM
+          cmake -S . -B build-tui -G Ninja -DMATTERLEAST_BUILD_TUI=ON -DBUILD_TESTING=ON \
+            -DMATTERLEAST_BUNDLED_QCA=ON -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Gui=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Widgets=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Qml=ON
+          cmake --build build-tui --parallel 4
+          ctest --test-dir build-tui --no-tests=error --output-on-failure -L terminal
+          ctest --test-dir build-tui --output-on-failure -L 'headless-'
+          cmake -S . -B build-tui -DBUILD_TESTING=OFF
+          cmake --build build-tui --target matterleast-tui --parallel 4
+          cmake --install build-tui --prefix "$PWD/stage"
+          stage/bin/matterleast-tui --version
+          deps=$(ldd stage/bin/matterleast-tui)
+          echo "$deps"
+          grep -q 'libtermpaint' <<< "$deps"
+          if grep -Eq 'not found|libQt[56](Gui|Widgets|Qml|Quick|Svg|Multimedia)' <<< "$deps"; then
+            exit 1
+          fi
+
   dependency-lock:
     name: QCA and QtKeychain dependency lock
     runs-on: ubuntu-latest

@@ -151,6 +151,7 @@ set(DESKTOP_ID "io.github.Ri0n.MatterLeast")
 option(QT_6 "Prefer Qt6" ON)
 option(BUILD_MULTIMEDIA "Enable Multimedia" OFF)
 
+option(MATTERLEAST_BUILD_TUI "Build the interactive Linux terminal frontend" OFF)
 option(MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY
     "Build only the extracted QtCore libraries and their tests (not a client)" OFF)
 option(MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY
@@ -173,8 +174,14 @@ endif()
 if(ANDROID AND NOT MATTERLEAST_BUILD_QUICK_FRONTEND)
     message(FATAL_ERROR "Android requires the Qt Quick frontend")
 endif()
+if(MATTERLEAST_BUILD_TUI)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR MATTERLEAST_BUILD_QUICK_FRONTEND
+       OR MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY OR MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
+        message(FATAL_ERROR "The terminal frontend requires a separate Linux build")
+    endif()
+endif()
 set(MATTERLEAST_WITHOUT_WIDGETS OFF)
-if(MATTERLEAST_BUILD_QUICK_FRONTEND OR MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
+if(MATTERLEAST_BUILD_TUI OR MATTERLEAST_BUILD_QUICK_FRONTEND OR MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
     set(MATTERLEAST_WITHOUT_WIDGETS ON)
 endif()
 # These switches control optional desktop-only implementations. Qt Quick
@@ -208,6 +215,9 @@ else()
     set(QT_VERSION_MAJOR 5)
 endif()
 
+if(MATTERLEAST_BUILD_TUI AND NOT QT_VERSION_MAJOR EQUAL 6)
+    message(FATAL_ERROR "The terminal frontend requires Qt 6")
+endif()
 find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Core REQUIRED)
 if(MATTERLEAST_BUILD_QUICK_FRONTEND)
     if(NOT QT_VERSION_MAJOR EQUAL 6)
@@ -294,6 +304,9 @@ option(MATTERLEAST_ENABLE_NATIVE_PLUGINS "Allow loading native MatterLeast plugi
 # Optional Linux audio Calls module. The main MatterLeast target never links
 # against GStreamer; enable only when packaging the separate Calls plugin.
 option(MATTERLEAST_BUILD_CALLS_GSTREAMER "Build optional GStreamer Calls plugin" OFF)
+if(MATTERLEAST_BUILD_TUI AND MATTERLEAST_BUILD_CALLS_GSTREAMER)
+    message(FATAL_ERROR "The terminal frontend does not support the Calls plugin")
+endif()
 if(MATTERLEAST_BUILD_CALLS_GSTREAMER
    AND (NOT CMAKE_SYSTEM_NAME STREQUAL "Linux"
         OR NOT MATTERLEAST_ENABLE_NATIVE_PLUGINS))
@@ -600,7 +613,13 @@ if(MATTERLEAST_BUILD_QUICK_FRONTEND)
     return()
 endif()
 
-if(MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
+if(MATTERLEAST_BUILD_TUI OR MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY)
+    if(MATTERLEAST_BUILD_TUI)
+        add_subdirectory(sources/terminal)
+        if(BUILD_TESTING)
+            add_subdirectory(tests/terminal)
+        endif()
+    endif()
     if(BUILD_TESTING)
         add_subdirectory(tests/headless-models "${CMAKE_CURRENT_BINARY_DIR}/tests")
         add_subdirectory(tests/headless-runtime "${CMAKE_CURRENT_BINARY_DIR}/tests/runtime")
