@@ -3825,6 +3825,64 @@ ListModel {
                 app.exit(1);
                 return;
             }
+            // A normal channel-list activation is a new visit, not a
+            // Forward gesture. The most recently closed chat is nevertheless
+            // in Forward, and must win over an older matching Back entry.
+            {
+                auto* session = runtime.accounts().viewSession(runtime.accounts().activeViewId());
+                if (!session) { app.exit(1); return; }
+                auto snapshot = session->snapshot();
+                auto* timeline = qobject_cast<Mattermost::MobileTimelineModel*>(controller.channelTimeline());
+                if (!timeline || snapshot.forward.isEmpty()
+                    || snapshot.forward.last().channelId != QStringLiteral("smoke-one")) {
+                    qWarning("Channel resume smoke: missing forward chat location");
+                    app.exit(1);
+                    return;
+                }
+                auto older = snapshot.forward.last();
+                older.postId = QStringLiteral("retained-timeline-4");
+                older.viewportAnchor = Mattermost::NavigationTabsModel::ViewportAnchor{older.postId, false, 0};
+                snapshot.back.append(older);
+                auto& latest = snapshot.forward.last();
+                latest.postId = QStringLiteral("retained-timeline-7");
+                latest.viewportAnchor = Mattermost::NavigationTabsModel::ViewportAnchor{latest.postId, false, 0};
+                const auto latestPost = latest.postId;
+                if (!session->restoreSnapshot(snapshot)) {
+                    qWarning("Channel resume smoke: could not seed earlier channel visits");
+                    app.exit(1);
+                    return;
+                }
+                controller.openChannel(QStringLiteral("smoke-one"));
+                if (controller.channelId() != QStringLiteral("smoke-one")
+                    || !session->currentLocation().viewportAnchor
+                    || session->currentLocation().viewportAnchor->postId != latestPost
+                    || controller.canHistoryForward()) {
+                    qWarning("Channel resume smoke: sidebar reopen used a stale bookmark");
+                    app.exit(1);
+                    return;
+                }
+                // User reaches the end, goes Back, then taps the channel
+                // again. The newer empty anchor in Forward must override
+                // the older concrete anchor in Back.
+                timeline->jumpToEnd();
+                if (!waitFor([&] { return timeline->atTail() && !timeline->restoringViewport(); })
+                    || !pressBack() || !controller.channelId().isEmpty()
+                    || session->snapshot().forward.isEmpty()
+                    || session->snapshot().forward.last().channelId != QStringLiteral("smoke-one")
+                    || session->snapshot().forward.last().viewportAnchor) {
+                    qWarning("Channel resume smoke: Back did not save the explicit tail");
+                    app.exit(1);
+                    return;
+                }
+                controller.openChannel(QStringLiteral("smoke-one"));
+                if (session->currentLocation().viewportAnchor
+                    || !waitFor([&] { return timeline->atTail() && !timeline->restoringViewport(); })
+                    || !pressBack() || !controller.channelId().isEmpty()) {
+                    qWarning("Channel resume smoke: reopening from the list jumped away from the newest posts");
+                    app.exit(1);
+                    return;
+                }
+            }
             controller.openChannel(QStringLiteral("smoke-two"));
             if (!verifyEditor(QStringLiteral("smoke-two"), QStringLiteral("second draft"))
                 || controller.canHistoryForward()

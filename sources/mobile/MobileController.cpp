@@ -2590,8 +2590,14 @@ void MobileController::openConversation(const QString& id, const QString& rootId
         if (snapshot.current.sameDestination(location)) {
             bookmark = snapshot.current.viewportAnchor;
         } else {
-            for (auto it = snapshot.back.crbegin(); it != snapshot.back.crend(); ++it) {
-                if (it->sameDestination(location)) {
+            // Back to the channel list moves the just-closed conversation
+            // into Forward. Resolve its bookmark before recordVisit branches
+            // the history. An empty anchor is an explicit sticky-tail position,
+            // not a reason to fall back to an older visit.
+            for (const auto* history : {&snapshot.forward, &snapshot.back}) {
+                const auto it = std::find_if(history->crbegin(), history->crend(),
+                    [&location](const auto& entry) { return entry.sameDestination(location); });
+                if (it != history->crend()) {
                     bookmark = it->viewportAnchor;
                     break;
                 }
