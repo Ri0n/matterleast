@@ -174,7 +174,10 @@ struct Terminal::State : termpaint_integration {
     void event(const termpaint_event& e)
     {
         // Copy borrowed bytes before returning to the decoder. Deliver outside its stack.
-        if (e.type == TERMPAINT_EV_CHAR && !e.c.modifier) {
+        // CSI u and modifyOtherKeys can supply a printable character AND
+        // Shift. Keep the decoded glyph, including layout-specific punctuation.
+        constexpr int textModifiers = TERMPAINT_MOD_SHIFT | TERMPAINT_MOD_ALTGR;
+        if (e.type == TERMPAINT_EV_CHAR && !(e.c.modifier & ~textModifiers)) {
             const auto value = QString::fromUtf8(e.c.string, e.c.length);
             QTimer::singleShot(0, &callback, [this, value] { emit screen.textEntered(value); });
         } else if (e.type == TERMPAINT_EV_CHAR && e.c.modifier == TERMPAINT_MOD_CTRL) {
@@ -190,12 +193,13 @@ struct Terminal::State : termpaint_integration {
             const bool focused = e.misc.atom == termpaint_input_focus_in();
             if (focused || e.misc.atom == termpaint_input_focus_out())
                 QTimer::singleShot(0, &callback, [this, focused] { emit screen.focusChanged(focused); });
-        } else if (e.type == TERMPAINT_EV_KEY && !e.key.modifier) {
+        } else if (e.type == TERMPAINT_EV_KEY && !(e.key.modifier & ~textModifiers)) {
             const auto atom = e.key.atom;
             if (atom == termpaint_input_space()) {
                 QTimer::singleShot(0, &callback, [this] { emit screen.textEntered(QStringLiteral(" ")); });
                 return;
             }
+            if (e.key.modifier) return;
             Key key;
             if (atom == termpaint_input_escape()) key = Key::Escape;
             else if (atom == termpaint_input_tab()) key = Key::Tab;

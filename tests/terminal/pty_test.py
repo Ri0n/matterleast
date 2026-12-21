@@ -152,7 +152,10 @@ class Identity(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(json.dumps(result).encode())
             self.server.created.set()
-        elif self.path == "/api/v4/users/login" and b"private-test-value" in content:
+        elif self.path == "/api/v4/users/login":
+            data = json.loads(content)
+            self.server.exact_credentials = (data.get("login_id") == "SeCond"
+                                             and data.get("password") == "private-test-valueJK!Я")
             self.send_response(200)
             self.send_header("Token", "second-session")
             self.end_headers()
@@ -324,10 +327,14 @@ def exercise_client(home, mode):
                 elif mode == "switch":
                     os.write(master, b"a")
                     wait(b"Password")
-                    os.write(master, url + b"\rsecond\rprivate-test-value\r")
+                    # Plain uppercase, CSI u Shift+S, xterm Shift+K, shifted
+                    # punctuation and UTF-8 must all reach the form as text.
+                    os.write(master, url + b"\r\x1b[83;2ueCond\rprivate-test-valueJ"
+                             + b"\x1b[27;2;75~\x1b[33;2u" + "Я\r".encode())
                     wait(b"unencrypted")
                     os.write(master, b"y")
                     wait(b"Signed in")
+                    assert server.exact_credentials
                     os.write(master, b"\x1b[A\r")
                     wait(b"Active")
                     assert b"synthetic" in transcript and b"second" in transcript
