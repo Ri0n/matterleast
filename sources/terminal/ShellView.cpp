@@ -107,7 +107,11 @@ void Shell::paint()
     } else if (!rows.isEmpty()) {
         const auto row = rows[selected];
         auto* item = runtime.accounts().account(row.account);
-        if (wide) line(2, row.title, Style::Accent);
+        if (wide) {
+            line(2, row.title, Style::Accent);
+            line(3, tr("Enter or F3   Open channels"), Style::Selected);
+        }
+        hints = tr(" Enter Channels  F3 Channels  a Add  F1 Help  F10 Quit");
         if (item && item->record()) {
             line(wide ? 4 : h - 4, item->record()->serverBaseUrl);
             line(wide ? 5 : h - 3, item->record()->loginName + "   " + row.status, Style::Accent);

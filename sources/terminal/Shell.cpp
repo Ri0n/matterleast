@@ -18,6 +18,7 @@ namespace Mattermost {
 Shell::Shell(ApplicationRuntime& app, Terminal& tty)
     : runtime(app), terminal(tty)
 {
+    connect(&tty, &Terminal::repaintRequested, this, &Shell::refresh);
     connect(&tty, &Terminal::resized, this, [this] {
         if (browser) browser->cancelRead();
         ++revision;
@@ -27,6 +28,7 @@ Shell::Shell(ApplicationRuntime& app, Terminal& tty)
         focused = focus;
         if (browser) browser->cancelRead(true);
         if (!focus) runtime.activity().forgetInput();
+        else terminal.redraw();
     });
     connect(&tty, &Terminal::frameWritten, this, [this](quint64 written) {
         if (written != ticket || !browser) return;
@@ -43,6 +45,7 @@ Shell::Shell(ApplicationRuntime& app, Terminal& tty)
     });
     connect(&tty, &Terminal::pasteRejected, this, [this] { notice(tr("Paste too large")); });
     connect(&tty, &Terminal::controlPressed, this, [this](const QString& c) {
+        if (c == "l") return terminal.redraw();
         if (c == "c") key(Key::Quit);
         if (c == "z") ::raise(SIGTSTP);
         if (c == "k" || c == "g") key(Key::Search);
@@ -72,6 +75,7 @@ bool Shell::start()
     connect(&manager, &AccountManager::layoutChanged, this, &Shell::rebuild);
     connect(&manager, &AccountManager::activeViewChanged, this, &Shell::rebuild);
     connect(&manager, &AccountManager::accountConnected, this, &Shell::rebuild);
+    connect(&manager, &AccountManager::accountConnected, this, &Shell::openRestoredWorkspace, Qt::QueuedConnection);
     connect(&manager, &AccountManager::credentialsStored, this,
             [this](const QString& server, const QString& login) {
         if (awaitingStorage.isEmpty() || page != Page::Servers) return;
@@ -90,7 +94,7 @@ bool Shell::start()
     auto& startup = runtime.startup();
     connect(&startup, &ApplicationStartup::catalogLoaded, this, [this](bool ok) {
         valid = ok;
-        if (ok) rebuild();
+        if (ok) { rebuild(); QTimer::singleShot(0, this, &Shell::openRestoredWorkspace); }
         else notice(tr("Cannot load account catalog"));
     });
     connect(&startup, &ApplicationStartup::migrationFailed, this, [this](ApplicationStartup::MigrationError e) {
@@ -225,8 +229,33 @@ void Shell::submit(bool allowHttp)
     });
 }
 
+void Shell::openChannels()
+{
+    initialScreen = false;
+    browser = std::make_unique<ConversationBrowser>(runtime.accounts(), terminal);
+    connect(browser.get(), &ConversationBrowser::changed, this, &Shell::refresh);
+    page = Page::Channels;
+    refresh();
+}
+
+void Shell::openRestoredWorkspace()
+{
+    if (!initialScreen || page != Page::Servers || busy || !valid) return;
+    const auto& manager = runtime.accounts();
+    const auto* view = manager.viewSession(manager.activeViewId());
+    if (!view) return;
+    for (const auto& entry : manager.layout().views) {
+        if (entry.id != manager.activeViewId()) continue;
+        for (const auto& id : entry.accountIds) {
+            auto* owner = manager.account(id);
+            if (owner && owner->state() == AccountConnectionState::Connected) return openChannels();
+        }
+    }
+}
+
 void Shell::text(const QString& value, bool paste)
 {
+    initialScreen = false;
     if (browser) browser->cancelRead();
     runtime.activity().recordInput();
     if (!valid || busy || small() || !retirements.isEmpty()) return;
@@ -294,6 +323,7 @@ void Shell::suspend()
 
 void Shell::key(Key input)
 {
+    initialScreen = false;
     if (browser) browser->cancelRead();
     runtime.activity().recordInput();
     ++revision;
@@ -326,9 +356,7 @@ void Shell::key(Key input)
         return cancel();
     }
     if ((input == Key::Channels || input == Key::Search || input == Key::NextUnread) && page == Page::Servers) {
-        browser = std::make_unique<ConversationBrowser>(runtime.accounts(), terminal);
-        connect(browser.get(), &ConversationBrowser::changed, this, &Shell::refresh);
-        page = Page::Channels;
+        openChannels();
         if (input != Key::Channels) browser->key(input);
         return refresh();
     }
@@ -365,6 +393,8 @@ void Shell::key(Key input)
         if (row.view.isEmpty()) return notice(tr("Choose a view or account"));
         if (!runtime.accounts().activateView(row.view, row.account))
             return notice(tr("Cannot activate this view"));
+        auto* owner = runtime.accounts().account(row.account);
+        if (!owner || owner->state() == AccountConnectionState::Connected) return openChannels();
         return notice(tr("Active: %1").arg(row.title));
     }
     notice({});

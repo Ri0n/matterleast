@@ -101,7 +101,7 @@ exercise(False)
 exercise(True)
 
 
-def fixture(path, tall):
+def fixture(path, tall, unread):
     team, channel, root, reply = (letter * 26 for letter in "tcrp")
     user = "synthetic-user"
     now = 1700000000000
@@ -111,6 +111,9 @@ def fixture(path, tall):
         return [{"id": channel, "team_id": team, "name": "fixturetown", "type": "O",
                  "display_name": "FixtureTown", "last_post_at": now, "total_msg_count": 2,
                  "total_msg_count_root": 1}]
+    if unread and path.endswith("/channel_members"):
+        return [{"channel_id": channel, "user_id": user, "msg_count": 1,
+                 "msg_count_root": 0, "mention_count": 1, "last_viewed_at": now - 100}]
     if path.endswith("/channel_members"):
         return [{"channel_id": channel, "user_id": user, "msg_count": 2,
                  "msg_count_root": 1, "last_viewed_at": now + 1}]
@@ -119,6 +122,8 @@ def fixture(path, tall):
                 "display_name": "Channels", "type": "channels", "channel_ids": [channel]}]}
     post = {"id": root, "channel_id": channel, "user_id": user, "create_at": now, "update_at": now,
             "reply_count": 1, "message": "RootBeacon\n" + "wide 界 " * 15 + "\x1b]52;c;test\x07"}
+    if unread:
+        post["user_id"] = "fixture-peer"
     if tall:
         post["message"] = "\n".join(["TopBeacon"] + [f"Line {i}" for i in range(198)] + ["TailBeacon"])
     if path.endswith("/posts/" + root):
@@ -140,6 +145,7 @@ class Identity(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         content = self.rfile.read(length)
         if "/channels/members/" in self.path or self.path.endswith("/view"):
+            self.server.view_requests.append((self.path, json.loads(content)))
             self.server.read_mark.set()
         if self.path == "/api/v4/users/ids" and "fixture-peer" in json.loads(content):
             self.send_response(200)
@@ -172,7 +178,7 @@ class Identity(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.routes.add(self.path.split("?")[0])
-        body = json.dumps(fixture(self.path.split("?")[0], self.server.tall) if self.server.browse else []).encode()
+        body = json.dumps(fixture(self.path.split("?")[0], self.server.tall, self.server.unread) if self.server.browse else []).encode()
         if self.path == "/api/v4/users/me":
             self.server.identity.set()
             self.server.release.wait(8)
@@ -223,11 +229,13 @@ def exercise_client(home, mode):
     try:
         wait("Пароль".encode() if mode == "russian" else b"Cannot load" if mode == "invalid" else b"Password")
         assert not termios.tcgetattr(slave)[3] & termios.ECHO
-        if mode in ("login", "cancel", "pending", "switch", "browse", "tall", "send"):
+        if mode in ("login", "cancel", "pending", "switch", "browse", "tall", "send", "read", "open_read", "long_read"):
             server = ThreadingHTTPServer(("127.0.0.1", 0), Identity)
             server.routes = set()
-            server.tall = mode == "tall"
-            server.browse = mode in ("browse", "tall", "send")
+            server.unread = isinstance(mode, str) and mode.endswith("read")
+            server.view_requests = []
+            server.tall = mode in ("tall", "long_read")
+            server.browse = mode in ("browse", "tall", "send", "read", "open_read", "long_read")
             server.sent = []
             server.created = threading.Event()
             server.read_mark = threading.Event()
@@ -241,10 +249,10 @@ def exercise_client(home, mode):
             os.write(master, b"y")
             wait(b"Signing")
             assert server.identity.wait(4)
-            if mode in ("login", "switch", "browse", "tall", "send"):
+            if mode in ("login", "switch", "browse", "tall", "send", "read", "open_read", "long_read"):
                 server.release.set()
                 wait(b"Signed in")
-                if mode == "tall":
+                if mode == "open_read":
                     os.write(master, b"\x1bOR")
                     wait(b"FixtureTown")
                     os.write(master, b"/fixture\r")
@@ -390,7 +398,7 @@ def exercise_client(home, mode):
                     wait(b"Signed in")
                     assert server.exact_credentials
                     os.write(master, b"\x1b[A\r")
-                    wait(b"Active")
+                    wait(b"Channels")
                     assert b"synthetic" in transcript and b"second" in transcript
                 else:
                     os.write(master, b"d")
@@ -427,6 +435,8 @@ def exercise_client(home, mode):
             child.send_signal(signal.SIGCONT)
             wait(b"Password")
             os.write(master, b"\x1b")
+            wait(b"F3 Channels")
+            os.write(master, b"\x0c")
             wait(b"F3 Channels")
             os.write(master, b"\x1bOP")
             wait(b"shortcuts")

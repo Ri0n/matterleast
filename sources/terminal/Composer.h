@@ -40,7 +40,7 @@ private:
     ComposerAutocomplete* completion = nullptr;
     QString trigger, editId, original;
     QList<QString> editFiles;
-    int completionStart = 0;
+    int completionStart = 0, completionEnd = 0;
     std::shared_ptr<std::atomic_bool> importing;
     void nextDraft();
     AccountManager& manager;

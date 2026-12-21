@@ -31,6 +31,8 @@ private:
     struct Retirement { QPointer<Account> owner; QPointer<Backend> backend; };
     enum class Page { Servers, Channels, Login, Help, ConfirmHttp, ConfirmLogout };
     void paint();
+    void openChannels();
+    void openRestoredWorkspace();
     void rebuild();
     void appendRows(const QModelIndex& parent, int depth);
     void key(Key input);
@@ -55,7 +57,7 @@ private:
     QString editingId, awaitingStorage;
     QPointer<Account> attempt;
     QPointer<Backend> logoutTarget;
-    bool focused = true;
+    bool focused = true, initialScreen = true;
     quint64 quitRevision = 0;
     quint64 generation = 0, revision = 0, pasteRevision = 0, ticket = 0;
     int field = 0;

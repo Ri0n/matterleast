@@ -10,6 +10,7 @@
 #include <QTextBoundaryFinder>
 #include <QThread>
 #include <QFileInfo>
+#include "widgets/TextCompletionRange.h"
 #include "backend/Backend.h"
 #include "backend/PostLengthPolicy.h"
 #include "backend/PostCreateService.h"
@@ -100,13 +101,14 @@ void Composer::sendEdit(BackendChannel& room)
 void Composer::complete()
 {
     if (!completion) return;
-    completionStart = cursor;
-    while (completionStart > 0 && !buffer.at(completionStart - 1).isSpace()) --completionStart;
+    const QStringList triggers{"@", "~", ":"};
+    const auto range = textCompletionRange(buffer, cursor, triggers);
     trigger.clear();
-    if (completionStart < cursor && QStringLiteral("@~:").contains(buffer.at(completionStart))) {
-        trigger = buffer.mid(completionStart, 1);
-        completion->setQuery(trigger, buffer.mid(completionStart + 1, cursor - completionStart - 1));
-    } else completion->clear();
+    if (!range.valid()) return completion->clear();
+    trigger = triggers.at(range.ruleIndex);
+    completionStart = range.queryStart;
+    completionEnd = range.queryEnd;
+    completion->setQuery(trigger, range.query);
 }
 
 void Composer::attach(const QString& source, bool pasted)
@@ -151,6 +153,8 @@ void Composer::attach(const QString& source, bool pasted)
 void Composer::reload()
 {
     timer.stop();
+    trigger.clear();
+    if (completion) completion->clear();
     base = session.snapshot();
     buffer = base.message;
     cursor = buffer.size();
@@ -272,9 +276,9 @@ void Composer::key(Terminal::Key input)
             const auto options = completion->candidates(trigger);
             if (!options.isEmpty()) {
                 const auto token = options.first().insertText;
-                buffer.remove(completionStart, cursor - completionStart);
+                buffer.remove(completionStart, completionEnd - completionStart);
                 cursor = completionStart;
-                insert(token + " ");
+                insert(trigger == ":" ? token : token + " ");
             }
             return;
         }

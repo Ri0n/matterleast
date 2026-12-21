@@ -17,6 +17,7 @@ public:
     bool start();
     bool foreground() const;
     void resize();
+    void redraw();
     QSize size() const;
     void stop();
     enum class Key { Escape, Tab, Enter, Backspace, Up, Down, Left, Right, Help, Servers, Channels, Search, Hints, NextUnread, Home, Earlier, Later, WheelUp, WheelDown, End, Back, Forward, Submit, Quit };
@@ -41,6 +42,7 @@ signals:
     void focusChanged(bool focused);
     void frameWritten(quint64 ticket);
     void resized();
+    void repaintRequested();
     void failed();
 
 private:

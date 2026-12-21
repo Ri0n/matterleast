@@ -1,4 +1,3 @@
-}
 // SPDX-License-Identifier: MIT
 #include "Terminal.h"
 
@@ -47,7 +46,7 @@ struct Terminal::State : termpaint_integration {
     Frame pending;
     quint64 nextTicket = 0, writingTicket = 0;
     bool writing = false;
-    bool dirty = false;
+    bool dirty = false, fullPaint = true;
 
     ~State()
     {
@@ -163,7 +162,7 @@ struct Terminal::State : termpaint_integration {
             auto* surface = termpaint_terminal_get_surface(terminal);
             termpaint_surface_clear(surface, TERMPAINT_DEFAULT_COLOR, TERMPAINT_DEFAULT_COLOR);
             for (const auto& span : std::as_const(pending)) paint(span);
-            termpaint_terminal_flush(terminal, false);
+            termpaint_terminal_flush(terminal, std::exchange(fullPaint, false));
         }
         if (!drain()) return fail();
         writer->setEnabled(!output.isEmpty() || dirty);
@@ -321,27 +320,10 @@ bool Terminal::available()
         && qgetenv("TERM") != "dumb" && QByteArray(nl_langinfo(CODESET)).toUpper() == "UTF-8";
 }
 
-QStringList Terminal::wrap(const QString& text, int columns) const
+bool Terminal::foreground() const
 {
-    QStringList lines;
-    if (!state || columns < 1) return lines;
-    auto* surface = termpaint_terminal_get_surface(state->terminal);
-    for (const auto& line : text.split('\n')) {
-        int used = 0;
-        lines += State::layout(surface, line, columns, false, true, used);
-    }
-    return lines;
-}
-
-void Terminal::stop() { state.reset(); }
-
-void Terminal::present(Frame frame, quint64 ticket)
-{
-    if (!state) return;
-    state->pending = std::move(frame);
-    state->nextTicket = ticket;
-    state->dirty = true;
-    state->pump();
+    return state && !state->broken && ::tcgetpgrp(state->fd) == ::getpgrp()
+        && dimensions(state->fd) == state->extent;
 }
 
 bool Terminal::start()
@@ -350,6 +332,8 @@ bool Terminal::start()
     auto next = std::make_unique<State>(*this);
     if (!next->open()) return false;
     state = std::move(next);
+    // A PTY can finish negotiating its dimensions after the initial open.
+    QTimer::singleShot(180, &state->callback, [this] { redraw(); });
     return true;
 }
 
@@ -360,9 +344,18 @@ void Terminal::resize()
     if (!state) return;
     const auto next = dimensions(state->fd);
     if (!next.isValid() || next == state->extent) return;
+    state->fullPaint = true;
     state->extent = next;
     termpaint_surface_resize(termpaint_terminal_get_surface(state->terminal), next.width(), next.height());
     emit resized();
+}
+
+void Terminal::redraw()
+{
+    if (!state) return;
+    state->fullPaint = true;
+    resize();
+    emit repaintRequested();
 }
 
 QStringList Terminal::wrap(const QString& text, int columns) const
