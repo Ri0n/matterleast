@@ -11,7 +11,25 @@ access. The final build uses a mounted MatterLeast checkout and an independent
 build directory. Rebuild the image if any of the dependency commits change;
 the entry point rejects mismatched pins before running CMake.
 
-Use the published immutable Linux/amd64 base in `windows-cross-poc.yml`
+### Obtain the complete SDK
+
+The [Publish Windows cross SDK workflow](../../.github/workflows/windows-cross-publish.yml)
+on `master` verifies the derived image in an offline application build, then
+tests both distributions on Windows before promoting the same registry manifest
+to a `verified-...` tag in `ghcr.io/ri0n/matterleast-windows-cross-sdk`.
+Use the digest from the successful workflow's job summary, not a candidate tag.
+No rebuilding is necessary when consuming a published SDK. If Qite's CMake pin
+changes without another SDK recipe change, manually run the publication workflow
+on master. The SDK entry point checks dependency pins against the mounted source.
+
+```sh
+# Set sdk to the complete SDK reference (including @sha256:...) from the successful run.
+: "${sdk:?Set sdk to the verified image digest from CI}"
+docker pull --platform linux/amd64 "$sdk"
+docker tag "$sdk" matterleast-cross:poc
+```
+
+If you need to build the SDK locally instead, use the published immutable Linux/amd64 base in `windows-cross-poc.yml`
 (the CI action checks the digest's Qt/compiler configuration), or load the
 identical image from an internal registry. Authenticate on the host first if
 the package is private. Then, from the MatterLeast checkout:
@@ -20,6 +38,13 @@ the package is private. Then, from the MatterLeast checkout:
 base='ghcr.io/ri0n/ci-toolkit-windows-cross-multimedia-qt6@sha256:5e32bddaf5e6418693132142435ebceda3397bc3dfa145b73935f2143470dafd'
 docker pull --platform linux/amd64 "$base"
 bash packaging/windows-cross/build-image.sh "$base" matterleast-cross:poc
+```
+
+### Compile and package offline
+
+Once the complete SDK is loaded under `matterleast-cross:poc` (either pulled or built):
+
+```sh
 mkdir -p build-windows "$HOME/.cache/matterleast-windows-ccache"
 # /path/to/keys holds PEM files provided by the organization; never bake
 # them or the application's source checkout into the container image.
@@ -109,8 +134,7 @@ their own DLLs and the native media backend disabled. The probe is a separate
 CI artifact, not part of the release packages.
 Full native update/channel promotion and feature parity are separate gates.
 
-After CI and packaging verification, publish an authorized SDK image by digest
-and mirror that digest into the internal registry; alternatively transfer it
+Mirror a verified SDK image by digest into the internal registry; alternatively transfer it
 using `docker save` and `docker load`. Image layers must not contain corporate
 source, secret keys, configuration or endpoints. Review the base Qt/toolchain
 redistribution terms prior to registry publication.

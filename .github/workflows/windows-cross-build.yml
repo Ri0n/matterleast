@@ -1,0 +1,254 @@
+name: Verify Windows cross-build SDK
+on:
+  workflow_call:
+    inputs:
+      publish:
+        description: Stage and promote the verified SDK from master
+        type: boolean
+        default: false
+jobs:
+  offline-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    outputs:
+      candidate: ${{ steps.candidate.outputs.image }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify cross deployment helpers
+        run: |
+          python3 -m unittest discover -s tests -p test_windows_cross_deploy.py -v
+          python3 -m unittest discover -s tests -p test_windows_update_manifest.py -v
+      - name: Authenticate to the SDK registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # Immutable Qt 6.12.1 / FFmpeg 9.0.3 MinGW x64 SDK, published by ci-toolkit run 50687539396.
+      - uses: Ri0n/ci-toolkit/actions/setup-windows-cross@16dc2a8d766359925f236fb5aa861ea06c33d59c
+        id: sdk
+        with:
+          image-ref: ghcr.io/ri0n/ci-toolkit-windows-cross-multimedia-qt6@sha256:5e32bddaf5e6418693132142435ebceda3397bc3dfa145b73935f2143470dafd
+      - name: Require FFmpeg-enabled Qt SDK
+        env:
+          IMAGE: ${{ steps.sdk.outputs.image }}
+        run: |
+          set -euo pipefail
+          test "$(docker image inspect --format '{{index .Config.Labels "io.github.rion.ci-toolkit.windows-cross.multimedia-ffmpeg-version"}}' "$IMAGE")" = 9.0.3
+      - name: Build derived dependency image
+        env:
+          BASE_IMAGE: ${{ steps.sdk.outputs.image }}
+        run: |
+          bash packaging/windows-cross/build-image.sh "$BASE_IMAGE" matterleast-cross:poc
+      - name: Restore cross-compilation cache
+        id: ccache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/windows-cross-ccache
+          key: windows-cross-x64-${{ steps.sdk.outputs.cache-key }}-${{ hashFiles('dependencies.lock.json', 'packaging/windows-cross/Dockerfile', 'packaging/windows-cross/build-dependencies.sh', 'packaging/windows-cross/prepare-dependencies.sh') }}-${{ github.sha }}
+          restore-keys: |
+            windows-cross-x64-${{ steps.sdk.outputs.cache-key }}-${{ hashFiles('dependencies.lock.json', 'packaging/windows-cross/Dockerfile', 'packaging/windows-cross/build-dependencies.sh', 'packaging/windows-cross/prepare-dependencies.sh') }}-
+      - name: Compile and sign with no network access
+        id: compile
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/windows-cross-poc"
+          mkdir -p "$work/build" "$work/keys" "$RUNNER_TEMP/windows-cross-ccache"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$work/keys/private.pem"
+          openssl pkey -in "$work/keys/private.pem" -pubout -out "$work/keys/public.pem"
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=2G \
+            --mount "type=bind,source=$RUNNER_TEMP/windows-cross-ccache,target=/ccache" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" \
+            --mount "type=bind,source=$work/build,target=/build" \
+            --mount "type=bind,source=$work/keys,target=/keys,readonly" \
+            matterleast-cross:poc \
+            -DMATTERLEAST_VERSION=9.9 \
+            -DMATTERLEAST_ENABLE_AI=ON \
+            -DMATTERLEAST_PLUGIN_VERIFY_KEY_FILE=/keys/public.pem \
+            -DMATTERLEAST_PLUGIN_SIGNING_KEY_FILE=/keys/private.pem \
+            -DMATTERLEAST_UPDATE_VERIFY_KEY_FILE=/keys/public.pem \
+            '-DMATTERLEAST_UPDATE_MANIFEST_URL=https://updates.example.test/{channel}/windows-x64.json'
+          docker run --rm --network none --entrypoint bash \
+            --mount "type=bind,source=$work/build,target=/build,readonly" \
+            --mount "type=bind,source=$work/keys,target=/keys,readonly" \
+            matterleast-cross:poc -euc '
+              for name in matterleast MatterLeastLauncher MatterLeastUpdater; do
+                x86_64-w64-mingw32-objdump -f "/build/$name.exe" | grep -F "file format pei-x86-64"
+              done
+              test ! -d /build/_deps/matterleast_qca-build
+              test ! -d /build/_deps/matterleast_qtkeychain-build
+              grep -Fq /opt/matterleast-sdk/qca/lib/libqca3-qt6.a /build/build.ninja
+              grep -Fq /opt/matterleast-sdk/qca/lib/qca3-qt6/crypto/libqca-wincrypto.a /build/build.ninja
+              grep -Fq /opt/matterleast-sdk/qtkeychain/lib/libqt6keychain.a /build/build.ninja
+              if x86_64-w64-mingw32-objdump -p /build/matterleast.exe | grep -Ei "DLL Name:.*(qca|keychain).*\\.dll"; then
+                echo "Expected statically linked QCA and QtKeychain" >&2
+                exit 1
+              fi
+              plugin=$(find /build/plugins -maxdepth 1 -name "*matterleast-seasonal-snow.dll" -print -quit)
+              test -n "$plugin"
+              x86_64-w64-mingw32-objdump -f "$plugin" | grep -F "file format pei-x86-64"
+              openssl dgst -sha256 -verify /keys/public.pem -signature "$plugin.sig" "$plugin"
+            '
+
+      # Save compilation results even when a later packaging step fails.
+      - uses: actions/cache/save@v5
+        if: ${{ always() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure') && steps.ccache.outputs.cache-hit != 'true' }}
+        with:
+          path: ${{ runner.temp }}/windows-cross-ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+      - name: Package and sign with no network access
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/windows-cross-poc"
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint bash \
+            -e WINDOWS_UPDATE_SIGNING_KEY_FILE=/keys/private.pem \
+            -e WINDOWS_UPDATE_PACKAGE_URL=https://updates.example.test/packages/matterleast-9.9-windows-x64-portable.zip \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" \
+            --mount "type=bind,source=$work/build,target=/build" \
+            --mount "type=bind,source=$work/keys,target=/keys,readonly" \
+            matterleast-cross:poc /src/packaging/windows-cross/package.sh /src /build
+
+      - name: Check out the tested SDK decoder probe
+        uses: actions/checkout@v7
+        with:
+          repository: Ri0n/ci-toolkit
+          ref: e4deaabf5183d4d8d8c30ece33d0eb64bbcaaa31
+          path: .ci-toolkit-windows-smoke
+          persist-credentials: false
+      - name: Build decoder probe with no network access
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/windows-cross-poc"
+          mkdir -p "$work/probe"
+          docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint bash \
+            -e WINDOWS_SOURCE_DIR=/probe -e WINDOWS_BUILD_DIR=/build \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/.ci-toolkit-windows-smoke/tests/windows-multimedia,target=/probe,readonly" \
+            --mount "type=bind,source=$work/probe,target=/build" \
+            matterleast-cross:poc -euc '
+              bash /opt/ci-toolkit/windows/configure.sh
+              cmake --build /build --parallel 4
+            '
+      - name: Verify redistributable artifacts
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/windows-cross-poc"
+          out="$work/build/packages"
+          zip="$out/matterleast-9.9-windows-x64-portable.zip"
+          unzip -tq "$zip"
+          unzip -q "$zip" -d "$work/unpacked"
+          runtime="$work/unpacked/MatterLeast/versions/v9.9/MatterLeast"
+          for path in bin/matterleast.exe bin/MatterLeastUpdater.exe bin/Qt6Core.dll bin/Qt6Widgets.dll bin/Qt6Network.dll bin/Qt6Multimedia.dll plugins/platforms/qwindows.dll plugins/sqldrivers/qsqlite.dll plugins/tls/qschannelbackend.dll \
+              plugins/multimedia/ffmpegmediaplugin.dll bin/avcodec-63.dll bin/avformat-63.dll \
+              bin/avutil-61.dll bin/swscale-10.dll bin/swresample-7.dll \
+              share/licenses/ffmpeg/COPYING.LGPLv2.1 share/licenses/ffmpeg/LICENSE.md \
+              share/licenses/ffmpeg/SOURCE.txt; do
+            test -s "$runtime/$path"
+          done
+          plugin=$(find "$runtime/bin/plugins" -name "*matterleast-seasonal-snow.dll" -print -quit)
+          test -n "$plugin"
+          openssl dgst -sha256 -verify "$work/keys/public.pem" -signature "$plugin.sig" "$plugin"
+          openssl dgst -sha256 -verify "$work/keys/public.pem" -signature "$out/windows-x64.json.sig" "$out/windows-x64.json"
+          python3 - "$out" <<'PYCODE'
+          import hashlib, json, pathlib, sys
+          out = pathlib.Path(sys.argv[1])
+          package = json.loads((out / "windows-x64.json").read_text())["package"]
+          archive = out / "matterleast-9.9-windows-x64-portable.zip"
+          assert package["url"] == "https://updates.example.test/packages/" + archive.name
+          assert package["size"] == archive.stat().st_size
+          with archive.open("rb") as f:
+              assert package["sha256"] == hashlib.file_digest(f, "sha256").hexdigest()
+          assert len(list(out.glob("*.exe"))) == 1
+          PYCODE
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-cross-packages
+          path: |
+            ${{ runner.temp }}/windows-cross-poc/build/packages/*.zip
+            ${{ runner.temp }}/windows-cross-poc/build/packages/*.exe
+            ${{ runner.temp }}/windows-cross-poc/build/packages/windows-x64.json
+            ${{ runner.temp }}/windows-cross-poc/build/packages/windows-x64.json.sig
+          if-no-files-found: error
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-cross-decoder-probe
+          path: ${{ runner.temp }}/windows-cross-poc/probe/ffmpeg_smoke.exe
+          if-no-files-found: error
+          compression-level: 0
+
+      # Publish only the dependency image, never the mounted source, keys, cache
+      # or build directory. The final tag is created only after Windows smoke.
+      - name: Stage the tested SDK image by digest
+        if: ${{ inputs.publish && github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+        id: candidate
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          repo="ghcr.io/${OWNER,,}/matterleast-windows-cross-sdk"
+          tag="$repo:candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker tag matterleast-cross:poc "$tag"
+          docker push "$tag" | tee "$RUNNER_TEMP/sdk-push.log"
+          digest=$(awk '$2 == "digest:" {print $3}' "$RUNNER_TEMP/sdk-push.log" | tail -n1)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "image=$repo@$digest" >> "$GITHUB_OUTPUT"
+
+  windows-smoke:
+    needs: offline-build
+    runs-on: windows-2025
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows-cross-packages
+          path: packages
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows-cross-decoder-probe
+          path: probe
+      - name: Test portable and NSIS startup and FFmpeg decoding on Windows
+        shell: pwsh
+        run: ./packaging/windows-cross/smoke.ps1 -Packages packages -DecoderProbe probe/ffmpeg_smoke.exe
+
+  publish-sdk:
+    if: ${{ inputs.publish && github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    needs: [offline-build, windows-smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Authenticate to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Promote exactly the tested SDK
+        env:
+          IMAGE: ${{ needs.offline-build.outputs.candidate }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          repo="ghcr.io/${OWNER,,}/matterleast-windows-cross-sdk"
+          digest="${IMAGE#"$repo@"}"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          tag="$repo:verified-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          # Copy the registry manifest, not a new build or local image.
+          docker buildx imagetools create --prefer-index=false --tag "$tag" "$IMAGE"
+          actual=$(docker buildx imagetools inspect "$tag" | awk '$1 == "Digest:" {print $2; exit}')
+          test "$actual" = "$digest"
+          {
+            echo '### Verified Windows cross SDK'
+            printf '\nImage: `%s`\n\n' "$IMAGE"
+            printf 'Verified tag: `%s`\n\n' "$tag"
+            printf '\x60\x60\x60sh\ndocker pull --platform linux/amd64 "%s"\n\x60\x60\x60\n' "$IMAGE"
+          } >> "$GITHUB_STEP_SUMMARY"
