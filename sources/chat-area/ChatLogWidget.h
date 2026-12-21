@@ -199,7 +199,6 @@ private:
 
     // A deferred widget seek can be cancelled without losing the arrow state.
     UnreadEdgeShortcut unreadEdgeShortcut_;
-    int previousScrollValue_ = 0;
     UnreadEdgeShortcut::Target pendingUnread_;
     quint64 sourceRevision_ = 0;
     bool navigationFinalizePending_ = false;

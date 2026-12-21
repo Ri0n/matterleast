@@ -158,7 +158,8 @@ screen position is preserved; the item is **not** centered again. Logical insert
 automatically shift its index as part of the same structural transaction.
 
 A direct wheel, scrollbar action or thumb drag immediately gives authority back to the user and
-releases the persistent lock. A positive quiet period may also release it; zero means that only user
+releases the persistent lock. The upward-input signal is emitted only by those user-input
+paths, not by a falling scrollbar value during alignment or geometry reconciliation. A positive quiet period may also release it; zero means that only user
 intent or explicit teardown releases it.
 
 ## Wheel and scrollbar scrolling

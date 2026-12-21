@@ -77,13 +77,10 @@ ChatLogWidget::ChatLogWidget(QWidget* parent)
     readProgressTimer_->setInterval(1500);
     connect(readProgressTimer_, &QTimer::timeout,
             this, &ChatLogWidget::flushReadProgress);
-    previousScrollValue_ = verticalScrollBar()->value();
-    connect(verticalScrollBar(), &QScrollBar::valueChanged,
-            this, [this](int value) {
-        if (value < previousScrollValue_) {
-            unreadEdgeShortcut_.reset();
-        }
-        previousScrollValue_ = value;
+    // Layout, deferred materialization and navigation can move the scrollbar
+    // backwards without any upward user scroll. Preserve the arrow sequence.
+    connect(this, &LongListWidget::userScrolledUp, this, [this] {
+        unreadEdgeShortcut_.reset();
     });
 
     connect(this, &LongListWidget::rangeRequested, this,
@@ -151,8 +148,6 @@ ChatLogWidget::ChatLogWidget(QWidget* parent)
     // LongListWidget releases it and the viewportLockReleased handler below
     // clears the same semantic state.
     connect(this, &LongListWidget::userScrollStarted, this, [this] {
-        // Layout may have adjusted the scrollbar with signals blocked.
-        previousScrollValue_ = verticalScrollBar()->value();
         pendingUnread_ = {};
         if (!navigationLockPending) {
             return;

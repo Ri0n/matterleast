@@ -45,6 +45,11 @@ public:
         const int index = id.toInt(&ok);
         return ok && index >= 0 && index < itemCount() ? index : -1;
     }
+    QString provisionalId;
+    bool isPostPositionAuthoritative(const QString& id) const override
+    {
+        return id != provisionalId && AbstractPostSource::isPostPositionAuthoritative(id);
+    }
     struct Request {
         int first, last;
         RequestReason reason;
@@ -551,10 +556,12 @@ private slots:
         QTest::addColumn<bool>("measuredBefore");
         QTest::addColumn<bool>("scrollUp");
         QTest::addColumn<bool>("manual");
-        QTest::newRow("already-measured") << true << false << false;
-        QTest::newRow("late-measurement") << false << false << false;
-        QTest::newRow("up-cancels") << false << true << false;
-        QTest::newRow("manual-unread") << true << false << true;
+        QTest::addColumn<bool>("provisional");
+        QTest::newRow("already-measured") << true << false << false << false;
+        QTest::newRow("late-measurement") << false << false << false << false;
+        QTest::newRow("up-cancels") << false << true << false << false;
+        QTest::newRow("manual-unread") << true << false << true << false;
+        QTest::newRow("provisional-position") << true << false << false << true;
     }
 
     void oversizedUnreadArrowSkipsOnlyOnRepeat()
@@ -562,6 +569,7 @@ private slots:
         QFETCH(bool, measuredBefore);
         QFETCH(bool, scrollUp);
         QFETCH(bool, manual);
+        QFETCH(bool, provisional);
         Storage storage;
         MobileTimelineModel model;
         auto* source = new Source(storage, 100);
@@ -569,6 +577,8 @@ private slots:
         model.setViewport(0, 410, 360);
         model.setViewport(78 * 82, 410, 360);
         const auto first = QStringLiteral("80");
+        if (provisional)
+            source->provisionalId = first;
         model.setUnreadState(20, first);
         QTRY_VERIFY([&] {
             for (int i = 0; i < model.rowCount(); ++i)

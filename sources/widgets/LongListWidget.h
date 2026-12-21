@@ -262,6 +262,8 @@ signals:
 
     /** Direct user scrolling took ownership of the viewport. */
     void userScrollStarted();
+    /** Upward user input, never a programmatic scroll or geometry correction. */
+    void userScrolledUp();
 
     /** Emitted when a viewport lock is released by timeout, user input or caller. */
     void viewportLockReleased();

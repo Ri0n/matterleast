@@ -45,9 +45,11 @@ public:
                                    Row row, int viewportHeight, bool manualUnread)
     {
         const bool repeat = jump_.id.isEmpty() ? jump_.index == target.index : jump_.id == target.id;
+        // The real measured body and semantic ID prove that the user
+        // reached the target. Its absolute ordinal may still be provisional
+        // in a sparse channel; jumping to the end is not a read observation.
         const bool sameTallPost = repeat && row.bodyVisible && row.measuredHeight > viewportHeight
-            && !target.id.isEmpty() && source.isAuthoritativeRow(target.index)
-            && source.isPostPositionAuthoritative(target.id);
+            && !target.id.isEmpty() && source.isAuthoritativeRow(target.index);
         if (!manualUnread && (consumed_ || sameTallPost))
             return std::nullopt;
         jump_ = target;

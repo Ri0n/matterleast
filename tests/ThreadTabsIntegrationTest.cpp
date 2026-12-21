@@ -193,9 +193,12 @@ public:
     bool crtMentionFixture = false;
     bool unreadReplyFixture = false;
     QString unreadRootTarget;
+    bool tallChannelPosts = false;
     QJsonObject channelFixturePost(int index) const
     {
         auto object = channelPost(index);
+        if (tallChannelPosts && (index == 2 || index == 3))
+            object.insert("message", QStringLiteral("Line A\n\n").repeated(80));
         if (!unreadRootTarget.isEmpty()) {
             object.insert("user_id", "peer");
             if (index == 6 || index == 8) {
@@ -3920,6 +3923,72 @@ private slots:
         QVERIFY(clickArrow());
         QTRY_VERIFY(list->isAtEnd());
         QTRY_VERIFY(list->itemVisibility(3).testFlag(LongListWidget::ItemVisibility::Bottom));
+    }
+
+    void repeatedUnreadArrowInChannelSurvivesProgrammaticScrollCorrection()
+    {
+        Server server;
+        server.channelRootCount = 4;
+        server.tallChannelPosts = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("unread-channel-arrow"));
+        auto& account = fixture.account;
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(AccountTestSession::seedLoginUser(backend, {{"id", "reader"}, {"username", "reader"}}));
+        QVERIFY(storage.addUser({{"id", "user"}, {"username", "sender"}}));
+        auto* channel = storage.addGroupChannel({
+            {"id", "channel"}, {"type", "G"},
+            {"total_msg_count", 4}, {"total_msg_count_root", 4},
+            {"last_post_at", channelPost(4).value("create_at")},
+            {"last_root_post_at", channelPost(4).value("create_at")}});
+        QVERIFY(channel);
+        account.conversations().applyServerPostUnread(channel->id, {
+            {"msg_count", 1}, {"msg_count_root", 1},
+            {"last_viewed_at", channelPost(1).value("create_at")}});
+        QCOMPARE(account.conversations().channelUnreadSpan(*channel, true), quint64(3));
+
+        ChatArea area(&account, *channel, QString(), nullptr);
+        area.preparePostNavigation();
+        // The test examines scrolling, not read acknowledgement.
+        area.setProperty("sessionBookmark", QStringLiteral("test-bookmark"));
+        area.resize(850, 650);
+        area.show();
+        auto* list = area.findChild<ChatLogWidget*>(QStringLiteral("listWidget"));
+        QVERIFY(list);
+        QTRY_COMPARE(list->itemCount(), 4);
+        list->scrollToIndex(0, LongListWidget::Alignment::Top);
+        const QString firstId = channelPostId(2);
+        QTRY_VERIFY(list->findPost(firstId)
+            && list->findPost(firstId)->height() > list->viewport()->height());
+        const int row = list->source()->indexOfPost(firstId);
+        QVERIFY(row >= 0);
+        const auto clickArrow = [list] {
+            OverlayScrollToEndEvent request;
+            QCoreApplication::sendEvent(list, &request);
+            return request.isAccepted();
+        };
+        const auto atUnreadStart = [list, firstId] {
+            auto* widget = list->findPost(firstId);
+            return list->hasViewportLock() && widget && widget->y() == 0;
+        };
+        QVERIFY(clickArrow());
+        QTRY_VERIFY(atUnreadStart());
+        QVERIFY(!list->itemVisibility(row).testFlag(LongListWidget::ItemVisibility::Bottom));
+
+        // Programmatic anchor corrections can decrease the scrollbar value
+        // even when the user never scrolled upwards. The unread row is still
+        // the same tall post and must not trap the next arrow click.
+        list->scrollToIndex(row, LongListWidget::Alignment::Bottom);
+        const int correctedValue = list->verticalScrollBar()->value();
+        list->scrollToIndex(row, LongListWidget::Alignment::Top);
+        QVERIFY(list->verticalScrollBar()->value() < correctedValue);
+        QTRY_VERIFY(atUnreadStart());
+        QVERIFY(clickArrow());
+        QTRY_VERIFY(list->isAtEnd());
+        QTRY_VERIFY(list->itemVisibility(3).testFlag(LongListWidget::ItemVisibility::Bottom));
+        QCOMPARE(account.conversations().channelUnreadSpan(*channel, true), quint64(3));
     }
 
     void threadTimelineHasDaySeparatorsAndRetainsRelativeTimestamps()

@@ -163,12 +163,17 @@ jump to the end while that same measured post is visible. Only the arrow
 uses this navigation state. It never advances the read cursor, sends a receipt
 or changes the unread count.
 
-An upward scroll or a reset of read observation clears both paths. A blocked
-manual-unread gate prevents skipping the boundary. An unmeasured estimate
-cannot trigger the oversized shortcut. An earlier upward gesture must not
-pull a newly measured tall row to its bottom. MobileTimelineTest covers late
-measurement and a one-pixel upward scroll. ThreadTabsIntegrationTest exercises
-the overlay event and scrollbar with a tall reply.
+Actual upward user scrolling or a reset of read observation clears both
+paths. Widgets consume LongListWidget's upward-input signal, not raw scrollbar
+value changes: geometry correction, programmatic alignment or source remapping
+can decrease that value without user input. A blocked manual-unread gate
+prevents skipping the boundary. An unmeasured estimate cannot trigger the
+oversized shortcut, but a measured, visible server post with the same semantic
+ID may do so even while its absolute history position is provisional. This
+does not relax the authoritative-position requirement for read observations.
+MobileTimelineTest covers late measurement, provisional positions and a
+one-pixel upward scroll. ThreadTabsIntegrationTest exercises a tall reply and
+multiple tall unread channel roots, including a programmatic upward correction.
 
 ### Desktop unread entry boundary
 

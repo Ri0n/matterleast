@@ -1565,6 +1565,8 @@ void LongListWidget::noteScrollDirection(int delta)
 {
     if (!delta) return;
     readingUpwards = delta < 0;
+    if (readingUpwards)
+        emit userScrolledUp();
     viewport()->setProperty("longListScrollDirection", readingUpwards ? -1 : 1);
     scrollIdle.start();
 }
@@ -1655,6 +1657,11 @@ void LongListWidget::onSliderMoved(int value)
     if (target < 0) {
         return;
     }
+
+    // A thumb/groove move is also direct user input. Compare its requested
+    // value before Qt copies sliderPosition to the scrollbar value.
+    if (value < verticalScrollBar()->value())
+        emit userScrolledUp();
 
     // sliderMoved()/actionTriggered(SliderMove) can arrive before Qt copies the
     // new sliderPosition into value. Test availability against the requested
