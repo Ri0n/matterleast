@@ -5,6 +5,7 @@
 #include <QAction>
 #include <QComboBox>
 #include <QKeySequenceEdit>
+#include <QKeyEvent>
 #include "ui/ShortcutBindings.h"
 #include <QTimer>
 #include <QMenu>
@@ -2692,12 +2693,38 @@ private slots:
         QCOMPARE(composer->toPlainText(), QStringLiteral("Thread draft"));
         QCOMPARE(navigation.findThread(channel->id, root), thread);
 
-        // Escape in the main composer closes the dock, not either draft.
+        // The first idle Escape focuses the relevant timeline; Return
+        // restores focus only after release and must not submit the draft.
+        auto* channelLog = channelArea->findChild<ChatLogWidget*>();
+        QVERIFY(channelLog);
         channelComposer->setPlainText(QStringLiteral("Channel draft"));
         channelComposer->setFocus();
         QTRY_VERIFY(channelComposer->hasFocus());
         QTest::keyClick(channelComposer, Qt::Key_Escape);
+        QTRY_VERIFY(channelLog->hasFocus());
+        QCOMPARE(navigation.findThread(channel->id, root), thread);
+        QCOMPARE(channelComposer->toPlainText(), QStringLiteral("Channel draft"));
+        QTest::keyPress(channelLog, Qt::Key_Return);
+        QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier,
+                         QStringLiteral("\r"), true);
+        QApplication::sendEvent(channelLog, &repeat);
+        QVERIFY(channelLog->hasFocus());
+        QTest::keyRelease(channelLog, Qt::Key_Return);
+        QTRY_VERIFY(channelComposer->hasFocus());
+        QCOMPARE(channelComposer->toPlainText(), QStringLiteral("Channel draft"));
+        QTest::keyClick(channelComposer, Qt::Key_Escape);
+        QTRY_VERIFY(channelLog->hasFocus());
+        QTest::keyClick(channelLog, Qt::Key_Escape);
         QTRY_VERIFY(!navigation.findThread(channel->id, root));
+        QCOMPARE(channelComposer->toPlainText(), QStringLiteral("Channel draft"));
+
+        // Reading mode is available even when no thread is visible.
+        channelComposer->setFocus();
+        QTRY_VERIFY(channelComposer->hasFocus());
+        QTest::keyClick(channelComposer, Qt::Key_Escape);
+        QTRY_VERIFY(channelLog->hasFocus());
+        QTest::keyClick(channelLog, Qt::Key_Return);
+        QTRY_VERIFY(channelComposer->hasFocus());
         QCOMPARE(channelComposer->toPlainText(), QStringLiteral("Channel draft"));
 
         routes.openThread(channel->id, root);
@@ -2721,6 +2748,11 @@ private slots:
         composer->setFocus();
         QTRY_VERIFY(composer->hasFocus());
         QTest::keyClick(composer, Qt::Key_Escape);
+        auto* tabLog = thread->findChild<ChatLogWidget*>();
+        QVERIFY(tabLog);
+        QTRY_VERIFY(tabLog->hasFocus());
+        QCOMPARE(navigation.findThread(channel->id, root), thread);
+        QTest::keyClick(tabLog, Qt::Key_Escape);
         QTRY_VERIFY(!navigation.findThread(channel->id, root));
         QTRY_VERIFY(channelArea->isVisible());
 
@@ -2732,6 +2764,10 @@ private slots:
         auto* detachedComposer = detached->findChild<OutgoingPostCreator*>();
         QVERIFY(detachedComposer);
         QTest::keyClick(detachedComposer, Qt::Key_Escape);
+        QCOMPARE(navigation.findThread(channel->id, rootId(102)), detached);
+        auto* detachedLog = detached->findChild<ChatLogWidget*>();
+        QVERIFY(detachedLog);
+        QTest::keyClick(detachedLog, Qt::Key_Escape);
         QTRY_VERIFY(!navigation.findThread(channel->id, rootId(102)));
         QVERIFY(window.isVisible() && channelArea->isVisible());
     }

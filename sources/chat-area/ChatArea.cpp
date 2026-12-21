@@ -32,6 +32,7 @@
 #include <QLocale>
 #include <QMargins>
 #include <QMouseEvent>
+#include <QKeyEvent>
 #include <QPointer>
 #include <QResizeEvent>
 #include <QScrollBar>
@@ -276,6 +277,34 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
 
 bool ChatArea::eventFilter(QObject* watched, QEvent* event)
 {
+    if (ui && watched == ui->listWidget && event) {
+        if (event->type() == QEvent::FocusOut) {
+            focusComposerOnReturnRelease_ = false;
+        } else if (event->type() == QEvent::KeyPress
+                   || event->type() == QEvent::KeyRelease) {
+            auto* key = static_cast<QKeyEvent*>(event);
+            const bool plainReturn = (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)
+                && !(key->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier
+                                         | Qt::AltModifier | Qt::MetaModifier));
+            if (plainReturn && ui->listWidget->hasFocus()
+                && !ui->listWidget->isMessageSelectionMode()) {
+                // Move focus on release, not press. A held Return must never
+                // auto-repeat into the editor and send an existing draft.
+                if (!key->isAutoRepeat()) {
+                    if (event->type() == QEvent::KeyPress) {
+                        focusComposerOnReturnRelease_ = true;
+                    } else if (focusComposerOnReturnRelease_) {
+                        focusComposerOnReturnRelease_ = false;
+                        focusComposer();
+                    }
+                }
+                key->accept();
+                return true;
+            }
+            if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)
+                focusComposerOnReturnRelease_ = false;
+        }
+    }
     if (ui && ui->listWidget && event
         && watched == ui->listWidget->viewport()) {
         if (event->type() == QEvent::Resize) {
@@ -318,6 +347,7 @@ ChatArea::~ChatArea()
     auto* list = ui->listWidget;
     disconnect(list, nullptr, this, nullptr);
     disconnect(list->verticalScrollBar(), nullptr, this, nullptr);
+    list->removeEventFilter(this);
     list->viewport()->removeEventFilter(this);
     if (postSource)
         disconnect(postSource->authoritativeSource(), nullptr, this, nullptr);

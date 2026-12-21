@@ -2657,10 +2657,9 @@ bool NavigationUiController::eventFilter(QObject* watched, QEvent* event)
         if (key->key() == Qt::Key_Escape && key->modifiers() == Qt::NoModifier) {
             if (auto* thread = escapeThread(target)) {
                 for (auto* parent = target; parent; parent = parent->parentWidget()) {
-                    if (auto* editor = qobject_cast<OutgoingPostCreator*>(parent)) {
-                        if (editor->hasLocalEscapeAction()) return false;
-                        break;
-                    }
+                    // The focused composer handles Escape first, including
+                    // the idle transition to the timeline without losing drafts.
+                    if (qobject_cast<OutgoingPostCreator*>(parent)) return false;
                     if (auto* area = qobject_cast<ChatArea*>(parent)) {
                         if (auto* editor = area->findChild<OutgoingPostCreator*>()) {
                             if (target->objectName() == QStringLiteral("sendButton")

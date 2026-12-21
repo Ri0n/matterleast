@@ -246,6 +246,7 @@ private:
     QGraphicsOpacityEffect* _typingOpacity = nullptr;
     QPropertyAnimation* _typingFade = nullptr;
     bool _typingVisibleDesired = false;
+    bool focusComposerOnReturnRelease_ = false;
 
     Account& account_;
     QPointer<Backend> session_;

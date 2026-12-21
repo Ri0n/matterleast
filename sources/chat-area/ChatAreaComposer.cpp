@@ -71,6 +71,7 @@ constexpr int ActionIconExtent = 24;
 
 void ChatArea::setupComposerUi()
 {
+    ui->listWidget->installEventFilter(this);
     const auto bindTip = [](QWidget* button, Shortcuts::Command command) {
         auto refresh = [button, command] {
             const auto key = Shortcuts::sequence(command).toString(QKeySequence::NativeText);
