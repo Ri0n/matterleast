@@ -10,6 +10,9 @@ import sys
 import termios
 import time
 import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 probe, client = sys.argv[1:]
 env = dict(os.environ, TERM="xterm-256color", LC_ALL="C.UTF-8")
@@ -97,6 +100,28 @@ exercise(False)
 exercise(True)
 
 
+class Identity(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        body = b"[]"
+        if self.path == "/api/v4/users/me":
+            self.server.identity.set()
+            self.server.release.wait(8)
+            body = b'{"id":"synthetic-user","username":"synthetic"}'
+        elif "/config/client" in self.path:
+            body = b"{}"
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+
 def exercise_client(home, mode):
     master, slave = pty.openpty()
     before = termios.tcgetattr(slave)
@@ -107,6 +132,7 @@ def exercise_client(home, mode):
     child = subprocess.Popen([client], stdin=slave, stdout=slave, stderr=subprocess.PIPE,
                              env=local, preexec_fn=controlling_tty)
     transcript = bytearray()
+    server = None
 
     def wait(marker):
         offset = len(transcript)
@@ -126,9 +152,35 @@ def exercise_client(home, mode):
         raise AssertionError((mode, marker, child.poll(), len(transcript)))
 
     try:
-        wait(b"Password")
+        wait(b"Cannot load" if mode == "invalid" else b"Password")
         assert not termios.tcgetattr(slave)[3] & termios.ECHO
-        if mode == "interactive":
+        if mode in ("login", "cancel", "pending"):
+            server = ThreadingHTTPServer(("127.0.0.1", 0), Identity)
+            server.identity = threading.Event()
+            server.release = threading.Event()
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            url = f"http://127.0.0.1:{server.server_port}".encode()
+            os.write(master, url + b"\rsynthetic\r\x1b[Cprivate-test-value\r")
+            wait(b"unencrypted")
+            assert not server.identity.is_set()
+            os.write(master, b"y")
+            wait(b"Signing")
+            assert server.identity.wait(4)
+            if mode == "login":
+                server.release.set()
+                wait(b"Signed in")
+                os.write(master, b"d")
+                time.sleep(.2)
+                os.write(master, b"e")
+                wait(b"Password")
+            elif mode == "cancel":
+                os.write(master, b"\x1b")
+                wait(b"Enter")
+                server.release.set()
+            os.write(master, b"\x1b[21~")
+        elif mode == "invalid":
+            os.write(master, b"\x1b[21~")
+        elif mode == "interactive":
             os.write(master, b"http://example.invalid\rsynthetic\r")
             os.write(master, b"\x1b[200~private-test-value\x1b[201~")
             wait(b"********")
@@ -168,8 +220,24 @@ def exercise_client(home, mode):
             child.wait()
         os.close(master)
         os.close(slave)
+        if server:
+            server.release.set()
+            server.shutdown()
+            server.server_close()
 
 
 with tempfile.TemporaryDirectory() as home:
     for mode in ("interactive", signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         exercise_client(home, mode)
+
+for mode in ("login", "cancel", "pending", "invalid"):
+    with tempfile.TemporaryDirectory() as home:
+        config = Path(home) / "config/matterleast-tui/MatterLeastTui-default.conf"
+        if mode == "invalid":
+            config.parent.mkdir(parents=True)
+            config.write_bytes(b"[workspaces]\nlayout=@ByteArray(broken)\n")
+        exercise_client(home, mode)
+        if mode == "invalid":
+            assert b"@ByteArray(broken)" in config.read_bytes()
+        if config.exists():
+            assert b"private-test-value" not in config.read_bytes()

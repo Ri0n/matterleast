@@ -1,8 +1,22 @@
 # Linux terminal frontend
 
-The opt-in Linux client now selects isolated storage at startup (P03).
-Normal interactive startup still reports that account access is pending.
-The transport probe does not load an account.
+Run `matterleast-tui` in a foreground UTF-8 terminal. The Linux client uses
+ApplicationRuntime and the shared workspace tree for server management.
+Channels and message history are not yet available.
+
+## Keyboard
+
+* The first launch opens Add account. Use Tab or Enter to advance, Up to go back,
+  Backspace to erase a grapheme, Left/Right to switch password and personal token
+  modes (clears the secret), F4 or Ctrl+S to sign in. Enter on the secret submits.
+  Server names default to HTTPS. HTTP requires a separate y confirmation.
+* F1 shows shortcuts. F2 or Escape returns to Servers. Up/Down selects a row.
+  Enter activates a view or account. The active view is marked with an asterisk.
+* Use a to add, e to authenticate a disconnected account, c to retry a saved
+  session, d to disconnect, l then y to log out. Closing the client preserves sessions.
+* Ctrl+Z suspends. Return with fg. F10 or Ctrl+C quits. Login secrets are
+  discarded when a form is cancelled. Without a usable keyring expect to sign
+  in again after restart. Never provide credentials in command-line arguments.
 
 ## Local profiles
 
@@ -59,12 +73,13 @@ Quick, headless-only modes and Calls cannot be combined with this option.
 QtKeychain remains supported without a display.
 
 The driver uses one Qt event loop, a separately opened foreground tty, nonblocking
-writes and one pending replacement label. Only trusted test labels are rendered.
-The probe exercises decoder callbacks, fragmented input, paste, backpressure,
-resize, Escape and SIGTERM with a real PTY. Signal handling is probe-local until
-the production shell owns shutdown. The production entry point must not enter
-raw mode before it can handle termination and suspension. SSH, tmux, real account
-startup and job control remain unverified.
+writes and one pending replacement frame. All spans pass through control character
+filtering and grapheme clipping measured against the Termpaint surface. At 100x18
+or larger the server list stays visible. Below 40x10 resize or quit.
+The Linux signal descriptor handles resize, suspend, resume and termination.
+Qt logs are suppressed to keep them off the terminal. The PTY suite exercises
+the transport and the application. Real SSH, tmux and live deployment tests
+remain pending.
 
 The initial [Ubuntu 24.04 probe](https://github.com/Ri0n/matterleast/actions/runs/50856850110/job/156967949070)
 passed with Termpaint 0.3.0-3 and Qt 6. The installed binary linked Termpaint
