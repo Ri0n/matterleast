@@ -166,6 +166,26 @@ QString formatCollapsedTopic(QTextDocument& document, const QString& text,
     document.setDefaultFont(font);
     document.setDocumentMargin(0);
     document.setHtml(html);
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+    // Reset heading metrics only in the collapsed copy, preserving links and emphasis.
+    for (auto block = document.begin(); block.isValid(); block = block.next()) {
+        auto format = block.blockFormat();
+        if (!format.headingLevel()) continue;
+        QTextCursor cursor(block);
+        format.setHeadingLevel(0);
+        format.setTopMargin(0);
+        format.setBottomMargin(0);
+        cursor.setBlockFormat(format);
+        cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+        QTextCharFormat compact;
+        compact.setProperty(QTextFormat::FontSizeAdjustment, 0);
+        if (font.pointSizeF() > 0)
+            compact.setFontPointSize(font.pointSizeF());
+        else if (font.pixelSize() > 0)
+            compact.setProperty(QTextFormat::FontPixelSize, font.pixelSize());
+        cursor.mergeCharFormat(compact);
+    }
+#endif
 
     const QString plainText = document.toPlainText();
     if (!plainText.isEmpty()) {

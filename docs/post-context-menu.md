@@ -10,6 +10,12 @@ Consequences:
 - Application event filters run before object event filters, so installing a filter on a child does not get ahead of the router.
 - All per-target items must be resolved inside `PostWidget::showPostContextMenu(globalPos)` from the click point.
 
+## Keyboard actions
+
+While the post menu is open, E edits, R replies, F forwards, L copies the message link,
+U marks unread, S toggles saved state and P toggles pinning. Only enabled actions
+offered by this menu participate. Letter shortcuts do not belong to the composer.
+
 ## Target resolution
 
 `showPostContextMenu` uses `childAt(mapFromGlobal(globalPos))`, the same widget Qt chose as the event receiver:

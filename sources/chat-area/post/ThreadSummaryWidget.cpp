@@ -87,7 +87,7 @@ ThreadSummaryWidget::ThreadSummaryWidget(Backend* backend, BackendChannel& chann
     chipCount->setAlignment(Qt::AlignCenter);
     chipCount->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     chipCount->setAttribute(Qt::WA_TransparentForMouseEvents, true);
-    chipLayout->addWidget(chipCount, 0, Qt::AlignBottom);
+    chipLayout->addWidget(chipCount, 0, Qt::AlignVCenter);
 
     applyPresentationFont();
 

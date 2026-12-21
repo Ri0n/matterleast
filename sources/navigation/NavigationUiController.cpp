@@ -2682,6 +2682,16 @@ bool NavigationUiController::eventFilter(QObject* watched, QEvent* event)
         auto* key = static_cast<QKeyEvent*>(event);
         auto* target = qobject_cast<QWidget*>(watched);
         if (key->key() == Qt::Key_Escape && key->modifiers() == Qt::NoModifier) {
+            auto* collection = mainStack
+                ? qobject_cast<PostCollectionView*>(mainStack->currentWidget()) : nullptr;
+            if (collection && collection->isVisible() && target && target->window() == collection->window()
+                && collection->viewMode() == PostCollectionView::Mode::Search) {
+                if (!key->isAutoRepeat()) {
+                    if (historySession()->canGoBack()) goBack();
+                    else showEmptyConversation();
+                }
+                return true;
+            }
             if (auto* thread = escapeThread(target)) {
                 for (auto* parent = target; parent; parent = parent->parentWidget()) {
                     // The focused composer handles Escape first, including

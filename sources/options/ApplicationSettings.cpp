@@ -118,12 +118,13 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
              {"choices", QVariantList{
                 QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Light"))}, {"value", QStringLiteral("light")}},
                 QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Dark"))}, {"value", QStringLiteral("dark")}},
-                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Auto"))}, {"value", QStringLiteral("default")}}}}});
+                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Auto"))}, {"value", QStringLiteral("default")}},
+                QVariantMap{{"title", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Server"))}, {"value", QStringLiteral("server")}}}}});
         const auto addSystemScheme = [&](const char* key, const char* title, const char* objectName, bool dark) {
             add(key, title, "choice", QStringLiteral(""),
                  {{"objectName", QString::fromLatin1(objectName)}, {"preview", true},
                   {"enabledKey", QString::fromLatin1(APPEARANCE_DESKTOP_MODE)},
-                  {"enabledValues", QVariantList{QStringLiteral("default"), dark ? QStringLiteral("dark") : QStringLiteral("light")}},
+                  {"enabledValues", QVariantList{QStringLiteral("default"), QStringLiteral("server"), dark ? QStringLiteral("dark") : QStringLiteral("light")}},
                   {"forcedDefaultTitle", tr(QT_TRANSLATE_NOOP("ApplicationSettings", "Built-in (automatic)"))},
                   {"choices", schemeLists.value(key)}});
         };
@@ -146,6 +147,14 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
              {"choices", QVariantList{
                 QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Modern")}, {"value", QStringLiteral("modern")}},
                 QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Bubble")}, {"value", QStringLiteral("bubble")}}}}});
+        integer(CHAT_AVATAR_SIZE, QT_TRANSLATE_NOOP("ApplicationSettings", "Chat avatar size (0 to hide)"),
+            48, 0, 48, " px", {{"preview", true}});
+        integer(PROFILE_AVATAR_SIZE, QT_TRANSLATE_NOOP("ApplicationSettings", "Profile avatar size"),
+            48, 24, 48, " px", {{"preview", true}});
+        add(CHAT_STACK_REACTIONS, QT_TRANSLATE_NOOP("ApplicationSettings", "Show reactions above thread replies"),
+            "boolean", false, {{"preview", true}});
+        add(CHAT_SMOOTH_SCROLL, QT_TRANSLATE_NOOP("ApplicationSettings", "Smooth scrolling"),
+            "boolean", true, {{"preview", true}});
         integer(CHAT_BUBBLE_COLUMNS, QT_TRANSLATE_NOOP("ApplicationSettings", "Maximum bubble width"),
             CHAT_BUBBLE_COLUMNS_DEFAULT, CHAT_BUBBLE_COLUMNS_MIN, CHAT_BUBBLE_COLUMNS_MAX,
             QT_TRANSLATE_NOOP("ApplicationSettings", " characters"),
@@ -167,6 +176,22 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
              {"fileFilter", QCoreApplication::translate("ApplicationSettings", "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)")},
              {"description", QCoreApplication::translate("ApplicationSettings", "The image fills the chat area without stretching. If the file is unavailable or cannot be loaded, the default pattern is used.")},
              {"enabledKey", QString::fromLatin1(CHAT_BUBBLE_WALLPAPER_MODE)}, {"enabledValue", QStringLiteral("image")},
+             {"hideWhenDisabled", true}});
+        add(CHAT_MODERN_WALLPAPER_MODE, QT_TRANSLATE_NOOP("ApplicationSettings", "Chat background"), "choice",
+            QStringLiteral("solid"),
+            {{"objectName", "modernWallpaperMode"}, {"preview", true},
+             {"enabledKey", QString::fromLatin1(CHAT_THEME)}, {"enabledValue", QStringLiteral("modern")},
+             {"hideWhenDisabled", true}, {"choices", QVariantList{
+                QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Default pattern")}, {"value", QStringLiteral("pattern")}},
+                QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Solid color")}, {"value", QStringLiteral("solid")}},
+                QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Custom image")}, {"value", QStringLiteral("image")}}}}});
+        add(CHAT_MODERN_WALLPAPER_FILE, QT_TRANSLATE_NOOP("ApplicationSettings", "Background image"), "string",
+            QString(), {{"objectName", "modernWallpaperFile"}, {"preview", true},
+             {"browse", "file"}, {"readOnly", true},
+             {"placeholder", QCoreApplication::translate("ApplicationSettings", "Choose an image")},
+             {"fileFilter", QCoreApplication::translate("ApplicationSettings", "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)")},
+             {"description", QCoreApplication::translate("ApplicationSettings", "The image fills the chat area without stretching. If the file is unavailable or cannot be loaded, the default pattern is used.")},
+             {"enabledKey", QString::fromLatin1(CHAT_MODERN_WALLPAPER_MODE)}, {"enabledValue", QStringLiteral("image")},
              {"hideWhenDisabled", true}});
     }
     QVariantMap bubbleAlignment{{"objectName", "bubbleAllowTrailing"}, {"preview", true}};

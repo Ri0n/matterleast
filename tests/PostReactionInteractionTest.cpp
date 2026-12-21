@@ -404,6 +404,14 @@ private slots:
                  "Reaction list must not retain the legacy 27px height cap");
     }
 
+    void smallFontsKeepReactionsLegible()
+    {
+        QFont font;
+        font.setPixelSize(8);
+        QVERIFY(ReactionChipStyle::iconExtent(font) >= 16);
+        QVERIFY(ReactionChipStyle::chipHeight(font) >= 24);
+    }
+
     void reactionEventsAreIdempotentAndUseUserIds()
     {
         Backend backend;

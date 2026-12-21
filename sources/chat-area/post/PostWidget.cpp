@@ -52,6 +52,8 @@
 #include <QLoggingCategory>
 #include <QLocale>
 #include <QMenu>
+#include <QKeyEvent>
+#include <QHash>
 #include <QMessageBox>
 #include <QVersionNumber>
 #include "backend/PostCreateService.h"
@@ -134,6 +136,37 @@ Q_LOGGING_CATEGORY(bubbleGeometryLog, "mattermost.chat.bubble", QtWarningMsg)
 
 
 namespace {
+class PostActionMenu final : public QMenu
+{
+public:
+    using QMenu::QMenu;
+
+    void bind(QAction* action, int key)
+    {
+        actionsByKey.insert(key, action);
+        action->setShortcutContext(Qt::WidgetShortcut);
+        action->setAutoRepeat(false);
+        action->setShortcut(QKeySequence(key));
+    }
+
+protected:
+    void keyPressEvent(QKeyEvent* event) override
+    {
+        QPointer<QAction> action = actionsByKey.value(event->key());
+        if (event->modifiers() != Qt::NoModifier || !action || !action->isEnabled() || !action->isVisible()) {
+            QMenu::keyPressEvent(event);
+            return;
+        }
+        event->accept();
+        if (event->isAutoRepeat()) return;
+        close();
+        if (action) action->trigger();
+    }
+
+private:
+    QHash<int, QAction*> actionsByKey;
+};
+
 
 QString savedPostIconPath(bool saved)
 {
@@ -668,6 +701,21 @@ PostWidget::PostWidget(Account& account,
         CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
     connect(theme, &MLOptionObject::changed, presentationConnections_,
             [this](const QVariant& value) { applyChatTheme(value.toString()); });
+    const auto resizeAvatar = [this] {
+        const int size = qBound(0, MLOptions::instance()->value<int>(CHAT_AVATAR_SIZE, 48), 48);
+        ui->authorAvatar->setFixedSize(size, authorRunContinuation_ ? 0 : size);
+        ui->authorAvatar->setVisible(size > 0);
+        updateAuthorAvatar();
+        emit dimensionsChanged();
+    };
+    connect(MLOptions::instance()->optionObject<int>(CHAT_AVATAR_SIZE, 48),
+            &MLOptionObject::changed, presentationConnections_, resizeAvatar);
+    resizeAvatar();
+    connect(MLOptions::instance()->optionObject<bool>(CHAT_STACK_REACTIONS, false),
+            &MLOptionObject::changed, presentationConnections_, [this] {
+        updateEngagementRow();
+        emit dimensionsChanged();
+    });
     auto* columns = MLOptions::instance()->optionObject<int>(
         CHAT_BUBBLE_COLUMNS, CHAT_BUBBLE_COLUMNS_DEFAULT);
     connect(columns, &MLOptionObject::changed, presentationConnections_, [this] {
@@ -1334,7 +1382,7 @@ void PostWidget::setAuthorRunContinuation(bool continuation)
 
     // Keep the avatar gutter width stable so body text never jumps horizontally,
     // but collapse all repeated author-header height for continuation rows.
-    ui->authorAvatar->setFixedHeight(continuation ? 0 : 48);
+    ui->authorAvatar->setFixedHeight(continuation ? 0 : ui->authorAvatar->width());
     ui->authorName->setVisible(!continuation);
     updateAuthorStatusEmoji();
     ui->time->setVisible(!continuation);
@@ -2040,7 +2088,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
     setProperty("_mmqt_contextMenuActive", true);
     update();
 
-    QMenu menu(this);
+    PostActionMenu menu(this);
     const auto icon = [](const QString& path) { return IconUtils::symbolicIcon(path); };
     // PostContextMenuRouter delivers every descendant's ContextMenu here, so
     // image targets are resolved from the original click point.
@@ -2192,6 +2240,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
             });
         }
         QAction* replyAction = menu.addAction(icon(QStringLiteral(":/icons/reply")), tr("Reply"));
+        menu.bind(replyAction, Qt::Key_R);
         connect(replyAction, &QAction::triggered, this, &PostWidget::beginQuotedReply);
         menu.addSeparator();
     }
@@ -2199,6 +2248,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
     if (post.isOwnPost()) {
         if (parentChatArea) {
             QAction* editAction = menu.addAction(icon(QStringLiteral(":/icons/edit")), tr("Edit"));
+            menu.bind(editAction, Qt::Key_E);
             connect(editAction, &QAction::triggered, this, [this] {
                 parentChatArea->editPost(post);
             });
@@ -2226,6 +2276,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
             QIcon::fromTheme(QStringLiteral("mail-forward"),
                              icon(QStringLiteral(":/icons/link"))),
             tr("Forward"));
+        menu.bind(forwardAction, Qt::Key_F);
         connect(forwardAction, &QAction::triggered, this, [this] {
             if (!session()) return;
             auto* dialog = new ForwardPostDialog(*session(), post, window(),
@@ -2236,6 +2287,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
 
     QAction* copyMessageLinkAction = menu.addAction(icon(QStringLiteral(":/icons/link")),
                                                     tr("Copy message link"));
+    menu.bind(copyMessageLinkAction, Qt::Key_L);
     connect(copyMessageLinkAction, &QAction::triggered, this, [this] {
         if (!session()) return;
         const QString link = PostPermalinkService::redirectPermalink(*session(), post.id);
@@ -2261,6 +2313,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
 
     QAction* unreadAction = menu.addAction(icon(QStringLiteral(":/icons/unread")),
                                            tr("Mark as unread"));
+    menu.bind(unreadAction, Qt::Key_U);
     connect(unreadAction, &QAction::triggered, this, [this] {
         emit markUnreadRequested(post.id);
     });
@@ -2271,6 +2324,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
     QAction* saveAction = menu.addAction(
         icon(savedPostIconPath(saved)),
         saved ? tr("Remove from saved") : tr("Save message"));
+    menu.bind(saveAction, Qt::Key_S);
     connect(saveAction, &QAction::triggered, this, [this, saved] {
         if (session() && !post.isDeleted) {
             session()->setPostSaved(post.id, !saved);
@@ -2298,6 +2352,7 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
     QAction* pinAction = menu.addAction(
         icon(QStringLiteral(":/icons/pin")),
         pinned ? tr("Unpin message") : tr("Pin message"));
+    menu.bind(pinAction, Qt::Key_P);
     connect(pinAction, &QAction::triggered, this, [this, pinned] {
         if (session() && !post.isDeleted) {
             session()->setPostPinned(post.id, post.channel_id, !pinned);
@@ -2710,7 +2765,7 @@ void PostWidget::updateAuthorStatusEmoji()
 void PostWidget::updateAuthorAvatar()
 {
     if (!presentationActive()) return;
-    if (authorRunContinuation_) {
+    if (authorRunContinuation_ || !ui->authorAvatar->width()) {
         ui->authorAvatar->clear();
         return;
     }
@@ -2724,7 +2779,8 @@ void PostWidget::updateAuthorAvatar()
 	if (pixmap.isNull())
 	    return; // A cache miss is not an avatar removal.
 	ui->authorAvatar->setPixmap(
-		AvatarUtils::withStatus(pixmap, 48, post.author->status, 12,
+		AvatarUtils::withStatus(pixmap, ui->authorAvatar->width(), post.author->status,
+                                ui->authorAvatar->width() / 4,
 		                        palette().color(QPalette::Window)));
 }
 
@@ -3049,7 +3105,9 @@ void PostWidget::updateEngagementRowMetrics()
     // distinct without turning them back into separate rows.
     const int gap = qMax(
         1, qRound(QFontMetrics(chatFont_).height() * 1.5));
-    engagementLayout_->setSpacing(gap);
+    const bool stacked = MLOptions::instance()->value<bool>(CHAT_STACK_REACTIONS, false);
+    engagementLayout_->setDirection(stacked ? QBoxLayout::BottomToTop : QBoxLayout::LeftToRight);
+    engagementLayout_->setSpacing(stacked ? 4 : gap);
 }
 
 void PostWidget::updateEngagementRow()

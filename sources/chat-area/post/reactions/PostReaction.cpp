@@ -186,7 +186,10 @@ void PostReaction::applyPresentationFont()
 
     // Preserve the normal chat font size for Unicode emoji. Only swap in the
     // platform emoji family where older Qt versions need it.
-    const QFont reactionFont = EmojiFont::applySystemEmojiFamily(font());
+    QFont reactionFont = EmojiFont::applySystemEmojiFamily(font());
+    if (QFontMetricsF(reactionFont).height() < 16)
+        reactionFont.setPixelSize(16);
+    ui_->count->setAlignment(Qt::AlignCenter);
     ui_->emoji->setFont(reactionFont);
     ui_->emoji->setFixedSize(boxExtent, boxExtent);
 

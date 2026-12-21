@@ -80,7 +80,7 @@
      </property>
     </widget>
    </item>
-   <item alignment="Qt::AlignBottom">
+   <item alignment="Qt::AlignVCenter">
     <widget class="QLabel" name="count">
      <property name="maximumSize">
       <size>

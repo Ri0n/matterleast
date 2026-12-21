@@ -77,7 +77,11 @@ public:
         connect(nextButton, &QPushButton::clicked, this, &ThreadFindBar::next);
         connect(previousButton, &QPushButton::clicked, &search, &ThreadSearch::previous);
         connect(closeButton, &QPushButton::clicked, this, &ThreadFindBar::dismiss);
-        auto* escape = new QShortcut(QKeySequence(Qt::Key_Escape), this);
+        auto* escape = new QShortcut(QKeySequence(Qt::Key_Escape), &area);
+        escape->setEnabled(false);
+        escape->setAutoRepeat(false);
+        escapeShortcut = escape;
+        connect(this, &QObject::destroyed, escape, &QObject::deleteLater);
         escape->setContext(Qt::WidgetWithChildrenShortcut);
         connect(escape, &QShortcut::activated, this, &ThreadFindBar::dismiss);
         connect(&search, &ThreadSearch::changed, this, [this] { refresh(); });
@@ -94,13 +98,22 @@ public:
     }
 
 protected:
+    void showEvent(QShowEvent* event) override
+    {
+        QWidget::showEvent(event);
+        escapeShortcut->setEnabled(true);
+    }
+
     void hideEvent(QHideEvent* event) override
     {
         QWidget::hideEvent(event);
+        escapeShortcut->setEnabled(false);
         reset();
     }
 
 private:
+    QShortcut* escapeShortcut = nullptr;
+
     void dismiss()
     {
         hide();

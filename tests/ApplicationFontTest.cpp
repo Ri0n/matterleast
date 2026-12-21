@@ -1,4 +1,6 @@
 #include <QtTest>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QLabel>
 #include <QGroupBox>
 #include <QComboBox>
@@ -41,6 +43,21 @@ class ApplicationFontTest final : public QObject
     QFont systemFont;
 
 private slots:
+    void serverThemeUsesOnlyGlobalBackground()
+    {
+        QJsonObject preference{{"category", "theme"}, {"name", ""},
+                               {"value", "{\"centerChannelBg\":\"#101820\"}"}};
+        QCOMPARE(serverAppearanceMode({preference}), QStringLiteral("dark"));
+        preference["value"] = QStringLiteral("{\"centerChannelBg\":\"#fafafa\"}");
+        QCOMPARE(serverAppearanceMode({preference}), QStringLiteral("light"));
+        preference["name"] = QStringLiteral("team");
+        QCOMPARE(serverAppearanceMode({preference}), QStringLiteral("default"));
+        preference["name"] = QString();
+        preference["value"] = QStringLiteral("invalid");
+        QCOMPARE(serverAppearanceMode({preference}), QStringLiteral("default"));
+        QCOMPARE(serverAppearanceMode({}), QStringLiteral("default"));
+    }
+
     void appearancePaletteRoundTrip()
     {
         for (const auto& id : AppearanceCatalog::builtinIds()) {
@@ -226,7 +243,9 @@ private slots:
         tabs->setCurrentIndex(2);
         auto* modeCombo = tabs->widget(2)->findChild<QComboBox*>(QStringLiteral("bubbleWallpaperMode"));
         auto* imageEdit = tabs->widget(2)->findChild<QLineEdit*>(QStringLiteral("bubbleWallpaperFile"));
-        QVERIFY(modeCombo && imageEdit);
+        auto* modern = tabs->widget(2)->findChild<QComboBox*>(QStringLiteral("modernWallpaperMode"));
+        QVERIFY(modeCombo && imageEdit && modern);
+        QVERIFY(modern->isVisibleTo(editor.get()));
         QVERIFY(imageEdit->isReadOnly());
         QVERIFY(!form->enabled(mode));
         QVERIFY(!modeCombo->isVisibleTo(editor.get()));
@@ -277,7 +296,7 @@ private slots:
         auto* light = page->findChild<QComboBox*>(QStringLiteral("systemLightScheme"));
         auto* dark = page->findChild<QComboBox*>(QStringLiteral("systemDarkScheme"));
         QVERIFY(mode && light && dark);
-        QCOMPARE(mode->findChildren<QRadioButton*>().size(), 3);
+        QCOMPARE(mode->findChildren<QRadioButton*>().size(), 4);
         QVERIFY(light->isEnabled());
         QVERIFY(light->currentData().toString().isEmpty());
         QVERIFY(!page->findChild<QComboBox*>(QStringLiteral("appearanceColorScheme")));
@@ -445,6 +464,8 @@ private slots:
         QVERIFY(!darkCombo->isEnabled());
         QVERIFY(lightCombo->isVisibleTo(editor.get()));
         QVERIFY(darkCombo->isVisibleTo(editor.get()));
+        QVERIFY(form->setValue(schemeKey, QStringLiteral("server")));
+        QVERIFY(lightCombo->isEnabled() && darkCombo->isEnabled());
         QVERIFY(form->setValue(schemeKey, system));
         QVERIFY(lightCombo->isEnabled());
         QVERIFY(darkCombo->isEnabled());

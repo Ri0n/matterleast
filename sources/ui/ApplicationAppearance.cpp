@@ -7,6 +7,9 @@
 
 #include <QApplication>
 #include <QEvent>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QScopedValueRollback>
 #include <QStyle>
 #include <QStyleHints>
@@ -14,6 +17,7 @@
 
 namespace Mattermost {
 namespace {
+constexpr char ServerModeProperty[] = "_matterleast_serverColorMode";
 constexpr char EffectiveSchemeProperty[] = "_matterleast_effectiveColorScheme";
 
 class ApplicationAppearance final : public QObject
@@ -45,6 +49,10 @@ public:
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override
     {
+        if (watched == &app_ && event->type() == QEvent::DynamicPropertyChange
+            && static_cast<QDynamicPropertyChangeEvent*>(event)->propertyName() == ServerModeProperty
+            && MLOptions::instance()->value<QString>(APPEARANCE_DESKTOP_MODE) == QLatin1String("server"))
+            scheduleApply();
         if (!applying_) {
             if (watched == &app_ && event->type() == QEvent::ApplicationPaletteChange) {
                 // Only an unmodified palette is evidence of the system mode.
@@ -85,7 +93,9 @@ private:
         const auto read = [options](const char* key) {
             return options->value<QString>(key, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
         };
-        const QString requested = read(APPEARANCE_DESKTOP_MODE);
+        QString requested = read(APPEARANCE_DESKTOP_MODE);
+        if (requested == QLatin1String("server"))
+            requested = app_.property(ServerModeProperty).toString();
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
         // Observe the OS hint; never force it to the application's own mode.
         const auto systemScheme = app_.styleHints()->colorScheme();
@@ -116,6 +126,26 @@ private:
     bool pending_ = false;
 };
 } // namespace
+
+QString serverAppearanceMode(const QJsonArray& preferences)
+{
+    for (const auto& item : preferences) {
+        const auto preference = item.toObject();
+        if (preference.value("category").toString() != QLatin1String("theme")
+            || !preference.value("name").toString().isEmpty())
+            continue;
+        const auto theme = QJsonDocument::fromJson(preference.value("value").toString().toUtf8()).object();
+        const QColor background(theme.value("centerChannelBg").toString());
+        if (background.isValid())
+            return qGray(background.rgb()) < 128 ? QStringLiteral("dark") : QStringLiteral("light");
+    }
+    return QStringLiteral("default");
+}
+
+void updateServerAppearance(const QJsonArray& preferences)
+{
+    if (qApp) qApp->setProperty(ServerModeProperty, serverAppearanceMode(preferences));
+}
 
 void initializeApplicationAppearance(QApplication& app)
 {

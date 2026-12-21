@@ -1,4 +1,6 @@
 #include "LongListWidget.h"
+#include <QScreen>
+#include <QWindow>
 
 #include <algorithm>
 #include <climits>
@@ -71,11 +73,12 @@ LongListWidget::LongListWidget(QWidget* parent)
     });
 
     // Apply relative increments so a layout correction during a fling is retained.
-    momentumAnimation.setDuration(ScrollMomentum::DurationMs);
-    momentumAnimation.setStartValue(0.0);
-    momentumAnimation.setEndValue(1.0);
-    connect(&momentumAnimation, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
-        const int step = momentum.advance(value.toReal());
+    momentumAnimation.setTimerType(Qt::PreciseTimer);
+    connect(&momentumAnimation, &QTimer::timeout, this, [this] {
+        const auto elapsed = ScrollMomentum::nowMs() - momentumStart;
+        const int step = momentum.advance(double(elapsed) / ScrollMomentum::DurationMs);
+        if (elapsed >= ScrollMomentum::DurationMs)
+            momentumAnimation.stop();
         if (!step) return;
         auto* bar = verticalScrollBar();
         noteScrollDirection(step);
@@ -925,7 +928,7 @@ void LongListWidget::scrollToEndAnimated(int durationMs)
 
     QScrollBar* bar = verticalScrollBar();
     const qint64 distance = maximumContentOffset() - contentOffset();
-    if (durationMs <= 0 || distance <= 0) {
+    if (!smoothScrolling || durationMs <= 0 || distance <= 0) {
         scrollToEnd();
         return;
     }
@@ -1113,8 +1116,23 @@ ScrollMomentum::Plan LongListWidget::scrollPlan() const
     return momentum.plan(viewport()->height(), visibleRange().count());
 }
 
+void LongListWidget::setSmoothScrollingEnabled(bool enabled)
+{
+    if (smoothScrolling == enabled) return;
+    smoothScrolling = enabled;
+    if (!enabled) stopScrollAnimation();
+}
+
 void LongListWidget::animateScrollStep(int delta)
 {
+    if (!smoothScrolling) {
+        noteUserScrollStarted();
+        noteScrollDirection(delta);
+        userScrollApplying = true;
+        verticalScrollBar()->setValue(verticalScrollBar()->value() + delta);
+        userScrollApplying = false;
+        return;
+    }
     const auto previous = scrollPlan();
     noteUserScrollStarted(true);
     auto* bar = verticalScrollBar();
@@ -1122,7 +1140,11 @@ void LongListWidget::animateScrollStep(int delta)
         const auto next = scrollPlan();
         if (next.screens > 1 && (next.direction != previous.direction || next.screens > previous.screens))
             scheduleSync(RequestReason::Scroll);
-        momentumAnimation.start();
+        auto* handle = window()->windowHandle();
+        auto* display = handle ? handle->screen() : nullptr;
+        const qreal hz = display ? display->refreshRate() : 0;
+        momentumStart = ScrollMomentum::nowMs();
+        momentumAnimation.start(qMax(1, qRound(1000.0 / (hz > 1 ? hz : 60.0))));
     }
 }
 

@@ -67,6 +67,15 @@ PostListWidget::PostListWidget(QWidget* parent)
     viewport()->installEventFilter(this);
     auto* theme = MLOptions::instance()->optionObject<QString>(CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
     connect(theme, &MLOptionObject::changed, this, [this] { refreshChatWallpaper(); });
+    auto* smooth = MLOptions::instance()->optionObject<bool>(CHAT_SMOOTH_SCROLL, true);
+    const auto applyScrolling = [this] {
+        setSmoothScrollingEnabled(MLOptions::instance()->value<bool>(CHAT_SMOOTH_SCROLL, true));
+    };
+    connect(smooth, &MLOptionObject::changed, this, applyScrolling);
+    applyScrolling();
+    for (auto* option : {MLOptions::instance()->optionObject<QString>(CHAT_MODERN_WALLPAPER_MODE, QStringLiteral("solid")),
+                         MLOptions::instance()->optionObject<QString>(CHAT_MODERN_WALLPAPER_FILE)})
+        connect(option, &MLOptionObject::changed, this, [this] { refreshChatWallpaper(); });
     auto* wallpaperMode = MLOptions::instance()->optionObject<QString>(
         CHAT_BUBBLE_WALLPAPER_MODE, QString::fromLatin1(CHAT_BUBBLE_WALLPAPER_MODE_DEFAULT));
     auto* wallpaperFile = MLOptions::instance()->optionObject<QString>(CHAT_BUBBLE_WALLPAPER_FILE);
@@ -275,11 +284,13 @@ void PostListWidget::refreshChatWallpaper()
     const auto colors = AppearancePalette::forScheme(scheme);
     chatBackground_ = AppearanceScheme::desktopChatUsesBase(scheme, AppearanceCatalog::current())
         ? QColor() : colors.chat.background;
-    if (bubbleTheme_) {
-        const auto mode = MLOptions::instance()->value<QString>(
-            CHAT_BUBBLE_WALLPAPER_MODE, QString::fromLatin1(CHAT_BUBBLE_WALLPAPER_MODE_DEFAULT));
+    {
+        const auto mode = bubbleTheme_
+            ? MLOptions::instance()->value<QString>(CHAT_BUBBLE_WALLPAPER_MODE,
+                                                    QString::fromLatin1(CHAT_BUBBLE_WALLPAPER_MODE_DEFAULT))
+            : MLOptions::instance()->value<QString>(CHAT_MODERN_WALLPAPER_MODE, QStringLiteral("solid"));
         if (mode == QLatin1String("image")) {
-            chatWallpaper_ = customChatWallpaper(MLOptions::instance()->value<QString>(CHAT_BUBBLE_WALLPAPER_FILE));
+            chatWallpaper_ = customChatWallpaper(MLOptions::instance()->value<QString>(bubbleTheme_ ? CHAT_BUBBLE_WALLPAPER_FILE : CHAT_MODERN_WALLPAPER_FILE));
             customWallpaper_ = !chatWallpaper_.isNull();
         }
         if (mode != QLatin1String("solid") && !customWallpaper_) {

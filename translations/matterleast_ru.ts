@@ -852,6 +852,26 @@
         <source>The system controls notification sounds on this platform.</source>
         <translation>На этой платформе звуки уведомлений управляются системой.</translation>
     </message>
+    <message>
+        <source>Server</source>
+        <translation>Сервер</translation>
+    </message>
+    <message>
+        <source>Chat avatar size (0 to hide)</source>
+        <translation>Размер аватаров в чате (0 — скрыть)</translation>
+    </message>
+    <message>
+        <source>Profile avatar size</source>
+        <translation>Размер аватара профиля</translation>
+    </message>
+    <message>
+        <source>Show reactions above thread replies</source>
+        <translation>Показывать реакции над кнопкой треда</translation>
+    </message>
+    <message>
+        <source>Smooth scrolling</source>
+        <translation>Плавная прокрутка</translation>
+    </message>
 </context>
 <context>
     <name>AttachedBinaryFile</name>

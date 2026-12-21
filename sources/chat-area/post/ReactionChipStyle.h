@@ -10,7 +10,7 @@
 
 namespace Mattermost::ReactionChipStyle {
 
-constexpr int Height = 22;
+constexpr int Height = 24;
 constexpr int BorderWidth = 1;
 constexpr int TopMargin = 0;
 constexpr int BottomMargin = 0;
@@ -23,7 +23,7 @@ inline int iconExtent(const QFont& chatFont)
 {
     // Reactions should read like normal inline text, not like enlarged emoji.
     // Use the actual chat-font line height as the visual emoji/image extent.
-    return std::max(1, qRound(QFontMetricsF(chatFont).height()));
+    return std::max(16, qRound(QFontMetricsF(chatFont).height()));
 }
 
 inline int iconBoxExtent(const QFont& chatFont)

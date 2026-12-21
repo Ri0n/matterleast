@@ -2,6 +2,10 @@
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
 #include "backend/Account.h"
+#include "backend/types/UserCustomStatus.h"
+#include "options/MLOptions.h"
+#include "Settings.h"
+#include <QTimer>
 #include "backend/emoji/EmojiInfo.h"
 
 #include <QActionGroup>
@@ -65,6 +69,13 @@ void MainWindow::setProfileBackend(Backend* source)
     auto* context = _profileSubscriptions;
     auto* user = source->getStorage().loginUser;
     const auto refresh = [this] { refreshProfileHeader(); };
+    connect(user, &BackendUser::onCustomStatusChanged, context, refresh);
+    connect(MLOptions::instance()->optionObject<int>(PROFILE_AVATAR_SIZE, 48),
+            &MLOptionObject::changed, context, refresh);
+    auto* expiry = new QTimer(context);
+    expiry->setSingleShot(true);
+    expiry->setTimerType(Qt::PreciseTimer);
+    connect(expiry, &QTimer::timeout, context, refresh);
     connect(user, &BackendUser::onStatusChanged, context, refresh);
     connect(user, &BackendUser::onAvatarChanged, context, refresh);
     connect(source, &Backend::onOwnCustomStatusChanged, context, refresh);
@@ -93,6 +104,8 @@ void MainWindow::refreshProfileHeader()
     const BackendUser* user = source ? source->getStorage().loginUser : nullptr;
     if (!user) return;
     auto* avatar = ui->usericon_label;
+    const int size = qBound(24, MLOptions::instance()->value<int>(PROFILE_AVATAR_SIZE, 48), 48);
+    avatar->setFixedSize(size, size);
     avatar->setStatus(user->status);
     const QPixmap pixmap = avatarPixmap(user->avatar);
     if (!pixmap.isNull() || user->avatar.isNull())
@@ -108,7 +121,15 @@ void MainWindow::refreshProfileHeader()
     avatar->setToolTip(identity.join(QLatin1Char('\n')));
 
     HoverEmoji::clear(ui->statusLabel);
-    const auto& custom = user->props.customStatus;
+    auto custom = user->props.customStatus;
+    if (UserCustomStatus::isExpired(*user))
+        custom = {};
+    if (auto* timer = _profileSubscriptions ? _profileSubscriptions->findChild<QTimer*>() : nullptr) {
+        timer->stop();
+        const auto deadline = QDateTime::fromString(custom.expiresAt, Qt::ISODate);
+        if (deadline.isValid() && !custom.expiresAt.startsWith(QStringLiteral("0001-01-01")))
+            timer->start(int(qBound<qint64>(1, QDateTime::currentDateTime().msecsTo(deadline), 86400000)));
+    }
     // A narrow sidebar may clip the rich-text label; retain the full status.
     ui->statusLabel->setToolTip(custom.text.isEmpty() ? QString()
         : QStringLiteral("<qt>%1</qt>").arg(custom.text.toHtmlEscaped()));

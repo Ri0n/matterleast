@@ -267,6 +267,13 @@ private slots:
         QTest::qWait(250);
         QCOMPARE(bar->value(), reversal + page);
 
+        list.setSmoothScrollingEnabled(false);
+        press(Qt::Key_PageUp);
+        QCOMPARE(bar->value(), reversal);
+        list.scrollToEndAnimated();
+        QCOMPARE(bar->value(), bar->maximum());
+        list.setSmoothScrollingEnabled(true);
+
         // Explicit navigation supersedes all pending keyboard movement.
         press(Qt::Key_PageUp);
         list.scrollToEnd();

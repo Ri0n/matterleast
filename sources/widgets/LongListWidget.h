@@ -205,6 +205,7 @@ public:
     }
 
     void scrollToIndex(int index, Alignment alignment = Alignment::EnsureVisible);
+    void setSmoothScrollingEnabled(bool enabled);
     void scrollToEnd();
     void scrollToEndAnimated(int durationMs = 180);
 
@@ -418,7 +419,9 @@ private:
     QTimer seekTimer;
     QTimer viewportLockTimer;
     QVariantAnimation scrollAnimation;
-    QVariantAnimation momentumAnimation;
+    bool smoothScrolling = true;
+    QTimer momentumAnimation;
+    ScrollMomentum::Time momentumStart = 0;
     ScrollMomentum momentum;
     ScrollMomentum::Time lastPixelTime = 0;
     ScrollMomentum::Time requestStarted = 0;

@@ -66,6 +66,7 @@
 #include "login/LoginDialog.h"
 #include "mainwindow.h"
 #include "backend/Backend.h"
+#include "backend/UserPreferencesSync.h"
 #include "backend/AttachmentUploadService.h"
 #include "backend/AccountManager.h"
 #include "plugins/PluginManagerDesktop.h"
@@ -303,6 +304,21 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
                 TeamSelectorLabel::activateTeam(mainWindow.get(), channel->team->id, owner->id());
         }
         owner->navigation().openPost(target.postId);
+    });
+
+    // Follow only the selected account. Reuse the normal preference stream.
+    connect(&runtime.accounts(), &AccountManager::activeBackendChanged, this, [](Backend* source) {
+        updateServerAppearance(source ? source->preferences().snapshot() : QJsonArray());
+    });
+    connect(&runtime.accounts(), &AccountManager::accountRegistered, this, [this](Backend* source) {
+        const auto refresh = [this, source] {
+            if (source == runtime.accounts().activeBackend())
+                updateServerAppearance(source->preferences().snapshot());
+        };
+        auto& preferences = source->preferences();
+        connect(&preferences, &UserPreferencesSync::snapshotReceived, this, refresh);
+        connect(&preferences, &UserPreferencesSync::changed, this, refresh);
+        refresh();
     });
 
     // The domain owns all network lifetimes; one permanent Widgets surface
