@@ -615,6 +615,7 @@ void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
                 && active()->location().accountId == idx.data(S::AccountIdRole).toString()
                 && active()->location().channelId == idx.data(S::IdRole).toString();
             label += idx.data().toString();
+            if (i == selected && !reading) label.prepend("> ");
             frame.append({0, 2 + i - start, width, label, i == selected && !reading ? Style::Selected : current ? Style::Accent : Style::Normal});
         }
         if (rows.isEmpty()) frame.append({0, 2, width, search.isEmpty() ? tr("No channels") : tr("No matches")});

@@ -386,11 +386,28 @@ jobs:
           echo "path=$output" >> "$GITHUB_OUTPUT"
           echo "symbols=$symbols" >> "$GITHUB_OUTPUT"
 
+      - name: Package Debian 13 terminal client
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(tr -d '[:space:]' < build/matterleast-version.txt)
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get install -y --no-install-recommends libtermpaint-dev
+          cmake -S . -B tui-deb -G Ninja -DCMAKE_BUILD_TYPE=Release -DQT_6=ON \
+            -DMATTERLEAST_BUILD_TUI=ON -DBUILD_TESTING=OFF -DMATTERLEAST_BUNDLED_QCA=ON \
+            -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Gui=ON
+          cmake --build tui-deb --target matterleast-tui --parallel 4
+          cmake --install tui-deb --prefix "$PWD/tui-stage"
+          tui=./package/matterleast-${version}-tui-debian-13-amd64.deb
+          bash scripts/package-tui-deb.sh tui-stage/bin/matterleast-tui "$tui"
+          test "$(dpkg-deb -f "$tui" Version)" = "$version"
+
       - name: Upload Debian 13 DEB
         uses: actions/upload-artifact@v7
         with:
           name: matterleast-deb-debian-13-amd64
           path: |
+            package/matterleast-*-tui-debian-13-amd64.deb
             ${{ steps.package.outputs.path }}
             ${{ steps.package.outputs.symbols }}
             ${{ steps.package.outputs.sdk }}

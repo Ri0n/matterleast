@@ -29,7 +29,10 @@ QStringList formatPost(Terminal& tty, const QVariantMap& post, int width)
     if (!message.isEmpty()) lines += tty.wrap(message, width);
     for (const auto* group : {"media", "attachments"}) {
         const auto files = post.value(group).toList();
-        for (const auto& file : files) lines.append("+ " + file.toMap().value("name").toString());
+        for (const auto& file : files) {
+            const auto data = file.toMap();
+            lines.append("+ " + data.value("fileNumber").toString() + " " + data.value("name").toString());
+        }
     }
     QStringList footer;
     const auto reactions = post.value("reactions").toList();
@@ -127,12 +130,18 @@ QString TimelinePane::typing() const
     return model.source() ? model.source()->authoritativeSource()->typingUsers().join(", ") : QString();
 }
 
-void TimelinePane::rewind(const QString& id, bool failed)
+quint64 TimelinePane::rewind(const QString& id, bool failed)
 {
     cancelRead(true);
     reads.reset();
     model.resetReadObservation(failed ? QString() : id, false, failed);
     reads.refresh();
+    return ++readGeneration;
+}
+
+void TimelinePane::rewindFailed(const QString& id, quint64 request)
+{
+    if (request == readGeneration) rewind(id, true);
 }
 
 void TimelinePane::cancelRead(bool pause)
@@ -151,6 +160,7 @@ void TimelinePane::requestRead()
 {
     cancelRead();
     if (!reads.enabled()) return;
+    ++readGeneration;
     deadline = QDeadlineTimer(2000);
     auto* source = model.source();
     const int last = source->authoritativeItemCount() - 1;

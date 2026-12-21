@@ -35,7 +35,7 @@ def exercise(terminate):
     before = termios.tcgetattr(slave)
     flags = fcntl.fcntl(slave, fcntl.F_GETFL)
     resize(slave, 24, 80)
-    child = subprocess.Popen([probe], stdin=slave, stdout=slave, stderr=subprocess.PIPE,
+    child = subprocess.Popen([probe], stdin=slave, stdout=slave, stderr=slave if terminate else subprocess.PIPE,
                              env=env, preexec_fn=controlling_tty)
 
     def wait_for(marker):
@@ -44,6 +44,7 @@ def exercise(terminate):
         while time.monotonic() < deadline:
             if select.select([master], [], [], 0.05)[0]:
                 data.extend(os.read(master, 16384))
+                assert b"Stray" not in data
                 if b"\x1b[5n" in data:
                     os.write(master, b"\x1b[0n")
                     data[:] = data.replace(b"\x1b[5n", b"")
@@ -54,7 +55,7 @@ def exercise(terminate):
                     return
                 break
         raise AssertionError((marker, child.poll(), data[-250:],
-                              child.stderr.read() if child.poll() is not None else b""))
+                              child.stderr.read() if child.stderr and child.poll() is not None else b""))
 
     try:
         wait_for(b"Ready")
@@ -80,6 +81,8 @@ def exercise(terminate):
             os.write(master, b"\x1b")
         wait_for(None)
         assert child.wait(timeout=2) == 0
+        if child.stderr:
+            assert b"StrayErr" in child.stderr.read()
         assert termios.tcgetattr(slave) == before
         assert fcntl.fcntl(slave, fcntl.F_GETFL) == flags
     finally:
@@ -125,7 +128,7 @@ def fixture(path, tall, unread):
     if unread:
         post["user_id"] = "fixture-peer"
     if tall:
-        post["message"] = "\n".join(["TopBeacon"] + [f"Line {i}" for i in range(198)] + ["TailBeacon"])
+        post["message"] = "\n".join(["TopBeacon"] + [{19: "WheelBeacon", 170: "PageBeacon"}.get(i, f"Line {i}") for i in range(198)] + ["TailBeacon"])
     if path.endswith("/posts/" + root):
         return post
     if path.endswith("/posts"):
@@ -152,6 +155,12 @@ class Identity(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(b'[{"id":"fixture-peer","username":"AuthorBeacon","first_name":"AuthorBeacon"}]')
+        elif self.path == "/api/v4/files":
+            self.server.uploaded = b"fixture-bytes" in content and b"c" * 26 in content
+            self.send_response(201)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"file_infos": [{"id": "f" * 26}]}).encode())
         elif self.path == "/api/v4/posts":
             post = json.loads(content)
             self.server.sent.append(post)
@@ -223,19 +232,22 @@ def exercise_client(home, mode):
                 if not marker:
                     return
                 break
-        raise AssertionError((mode, marker, child.poll(), len(transcript),
+        seen = [hint for hint in (b"Thread", b"Channel", b"INSERT", b"Draft", b"Memory", b"Reply",
+                                  b"Write", b"Queued", b"Files", b"commands", b"Import", b"failed")
+                if hint in transcript[offset:]]
+        raise AssertionError((mode, marker, child.poll(), len(transcript), seen,
                               sorted(server.routes) if server and server.browse else []))
 
     try:
         wait("Пароль".encode() if mode == "russian" else b"Cannot load" if mode == "invalid" else b"Password")
         assert not termios.tcgetattr(slave)[3] & termios.ECHO
-        if mode in ("login", "cancel", "pending", "switch", "browse", "tall", "send", "read", "open_read", "long_read"):
+        if mode in ("login", "cancel", "pending", "switch", "browse", "tall", "send", "read", "open_read", "long_read", "files"):
             server = ThreadingHTTPServer(("127.0.0.1", 0), Identity)
             server.routes = set()
             server.unread = isinstance(mode, str) and mode.endswith("read")
             server.view_requests = []
             server.tall = mode in ("tall", "long_read")
-            server.browse = mode in ("browse", "tall", "send", "read", "open_read", "long_read")
+            server.browse = mode in ("browse", "tall", "send", "read", "open_read", "long_read", "files")
             server.sent = []
             server.created = threading.Event()
             server.read_mark = threading.Event()
@@ -249,7 +261,7 @@ def exercise_client(home, mode):
             os.write(master, b"y")
             wait(b"Signing")
             assert server.identity.wait(4)
-            if mode in ("login", "switch", "browse", "tall", "send", "read", "open_read", "long_read"):
+            if mode in ("login", "switch", "browse", "tall", "send", "read", "open_read", "long_read", "files"):
                 server.release.set()
                 wait(b"Signed in")
                 if mode == "open_read":
@@ -260,6 +272,27 @@ def exercise_client(home, mode):
                     if b"AuthorBeacon" not in transcript:
                         wait(b"AuthorBeacon")
                     assert server.read_mark.wait(4), "cold open did not acknowledge visible tail"
+                elif mode == "files":
+                    os.write(master, b"\x1bOR")
+                    wait(b"FixtureTown")
+                    os.write(master, b"/fixture\r")
+                    wait(b"RootBeacon")
+                    os.write(master, b"a")
+                    wait(b"1 Threads")
+                    os.write(master, b"\x1b")
+                    wait(b"\x1b[5n")
+                    wait(b"RootBeacon")
+                    sample = Path(home) / "tiny fixture.txt"
+                    sample.write_bytes(b"fixture-bytes")
+                    os.write(master, b":attach " + os.fsencode(sample) + b"\r")
+                    wait(b"1 files")
+                    sample.unlink()
+                    assert not hasattr(server, "uploaded")
+                    os.write(master, b"WithFile\x1bOS")
+                    wait(b"Queued")
+                    assert server.created.wait(4)
+                    assert server.uploaded and server.sent[0]["file_ids"] == ["f" * 26]
+                    assert server.sent[0]["message"] == "WithFile"
                 elif mode == "long_read":
                     os.write(master, b"\x1bOR")
                     wait(b"FixtureTown")
@@ -301,11 +334,11 @@ def exercise_client(home, mode):
                     os.write(master, b"\x07fixture\r")  # Ctrl+G
                     wait(b"TailBeacon")
                     os.write(master, b"\x1b[5~")
-                    wait(b"Line 17")
+                    wait(b"PageBeacon")
                     os.write(master, b"gg")
                     wait(b"TopBeacon")
                     os.write(master, b"\x1b[<65;60;6M")
-                    wait(b"Line 2")
+                    wait(b"WheelBeacon")
                     os.write(master, b"G")
                     wait(b"TailBeacon")
                     assert not server.read_mark.is_set()
@@ -336,7 +369,7 @@ def exercise_client(home, mode):
                     os.write(master, b"\x1b")
                     wait(b"\x1b[5n")
                     wait(b"Channel")
-                    os.write(master, b"i")
+                    os.write(master, b"i\x0c")
                     wait(b"ChannelDraft")
                     os.write(master, b"\x13\x13")
                     wait(b"Queued")
@@ -465,7 +498,7 @@ with tempfile.TemporaryDirectory() as home:
     for mode in ("russian", "interactive", signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         exercise_client(home, mode)
 
-for mode in ("login", "cancel", "pending", "invalid", "switch", "browse", "tall", "send", "read", "open_read", "long_read"):
+for mode in ("login", "cancel", "pending", "invalid", "switch", "browse", "tall", "send", "read", "open_read", "long_read", "files"):
     with tempfile.TemporaryDirectory() as home:
         config = Path(home) / "config/matterleast-tui/MatterLeastTui-default.conf"
         if mode == "invalid":

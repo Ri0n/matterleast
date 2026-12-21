@@ -30,7 +30,8 @@ public:
     QString selectedKey() const { return cursor; }
     const BackendPost* post(const QString& key) const { return model.actionablePost(key, address.channelId); }
     QString typing() const;
-    void rewind(const QString& id, bool failed = false);
+    quint64 rewind(const QString& id, bool failed = false);
+    void rewindFailed(const QString& id, quint64 request);
     QString selectedRoot() const;
     QVector<QPair<QString, int>> visibleRoots() const;
     bool selectRoot(const QString& key);
@@ -59,6 +60,7 @@ private:
     void stopMotion();
     void advanceMotion();
     TimelineReadBinding reads;
+    quint64 readGeneration = 0;
     QDeadlineTimer deadline;
     QTimer retryLayout;
     quint64 staged = 0;

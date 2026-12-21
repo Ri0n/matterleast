@@ -1,4 +1,7 @@
 #include <QtTest>
+#include <iostream>
+#include <sstream>
+#include <QScopeGuard>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPointer>
@@ -127,10 +130,15 @@ private slots:
         QWebSocket* first = sockets[0];
         QTRY_VERIFY(authenticationSequences.contains(first));
         QTRY_COMPARE(pings, 1);
-        hello(first, QStringLiteral("stream-a"), 0);
-        // Cookie-authenticated servers can emit hello without sending a
-        // separate authentication_challenge acknowledgement.
-        QTRY_COMPARE(connected.size(), 1);
+        {
+            std::ostringstream output;
+            auto* previous = std::cout.rdbuf(output.rdbuf());
+            const auto restore = qScopeGuard([previous] { std::cout.rdbuf(previous); });
+            hello(first, QStringLiteral("stream-a"), 0);
+            // Cookie authentication may complete without a challenge reply.
+            QTRY_COMPARE(connected.size(), 1);
+            QVERIFY(output.str().empty());
+        }
         acceptAuth(first);
         QCOMPARE(connected.size(), 1);
         QCOMPARE(connected.at(0).at(0).toBool(), false);

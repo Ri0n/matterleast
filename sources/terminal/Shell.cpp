@@ -75,7 +75,10 @@ bool Shell::start()
     connect(&manager, &AccountManager::layoutChanged, this, &Shell::rebuild);
     connect(&manager, &AccountManager::activeViewChanged, this, &Shell::rebuild);
     connect(&manager, &AccountManager::accountConnected, this, &Shell::rebuild);
-    connect(&manager, &AccountManager::accountConnected, this, &Shell::openRestoredWorkspace, Qt::QueuedConnection);
+    connect(&manager, &AccountManager::accountConnected, this, [this] {
+        openRestoredWorkspace();
+        terminal.redraw();
+    }, Qt::QueuedConnection);
     connect(&manager, &AccountManager::credentialsStored, this,
             [this](const QString& server, const QString& login) {
         if (awaitingStorage.isEmpty() || page != Page::Servers) return;

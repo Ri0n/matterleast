@@ -2,7 +2,43 @@
 
 Run `matterleast-tui` in a foreground UTF-8 terminal. The Linux client uses
 ApplicationRuntime and the shared workspace tree for server management.
-F3 opens the Channels screen for the active workspace. Sending is explicit.
+A restored connection opens Channels automatically unless you already started
+using another screen. On Servers, Enter activates the selected workspace and
+opens a connected account. F3 opens Channels for the active workspace.
+Ctrl+L resynchronizes dimensions and repaints the screen.
+
+## Daily commands
+
+Press : outside text entry for the command list, Enter to run, Esc to cancel.
+Commands use the open conversation or the server selected in the channel list.
+No command invokes a shell.
+
+| Input | Action |
+| --- | --- |
+| a or `:activity`, A or `:attention` | Open the active view's cross-server queue. In Activity, 1/2/3 toggle threads, channels and muted entries. X then y marks the filtered set read. |
+| `:views` | Enter toggles an account in the current view. F2 selects another view. |
+| `:saved`, `:drafts`, `:mentions`, `:pinned` | Open a collection. Select a row with j/k, open with Enter or load another page with n. |
+| `:search words`, `:here words` | Search this account or the open channel. |
+| `:find words`, `:next`, `:prev` | Find messages in a thread and navigate matches. |
+| `:dm words` | Find people, filter with /, select participants with Space and open a DM or group with Enter. |
+| q or `:quote`, s or `:save` | Quote the selected message in this conversation or toggle saved state. |
+| F or `:follow`, `:unread` | Toggle following the open thread or mark from the current message unread. |
+| `:react name`, `:pin` | Toggle an emoji reaction or pin. The server decides whether the action is allowed. |
+| `:edit`, `:delete` | Edit your message separately from drafts, or request deletion after confirmation with y. |
+| `:attach /path/to/file` | Import a regular file on the client host into this draft. Esc during import cancels. Sending remains explicit. |
+| `:get 1`, `:cancel` | Download a numbered attachment to the host Downloads directory or abort the transfer. |
+
+Tab accepts the suggested @user, ~channel or :emoji completion. Pasted text
+that exceeds the post limit is imported as a text attachment. Typing and
+author lookup use the current account. No avatars or media previews are
+required for author names.
+
+The wheel moves three terminal rows per notch. Page keys and keyboard
+movement use the same short deceleration curve. Set
+`MATTERLEAST_NO_MOUSE=1` to leave the mouse to the terminal. Use
+`--no-color` or `NO_COLOR=1` for monochrome, `--language ru` or
+`--language en` to override the system language, and `--diagnostics`
+to report basic terminal capabilities without opening a profile. Sending is explicit.
 
 ## Reading
 
@@ -40,7 +76,7 @@ write cannot prove that someone is watching an attached display.
   modes (clears the secret), F4 or Ctrl+S to sign in. Enter on the secret submits.
   Server names default to HTTPS. HTTP requires a separate y confirmation.
 * F1 shows shortcuts. F2 or Escape returns to Servers. Up/Down selects a row.
-  Enter activates a view or account. The active view is marked with an asterisk.
+  Enter activates a view or opens a connected account. The active view is marked with an asterisk.
 * Use a to add, e to authenticate a disconnected account, c to retry a saved
   session, d to disconnect, l then y to log out. Closing the client preserves sessions.
 * Ctrl+Z suspends. Return with fg. F10 or Ctrl+C quits. Login secrets are
@@ -119,6 +155,10 @@ token deletion and content key persistence with an isolated D-Bus session,
 install dbus and gnome-keyring and run
 `ML_TEST_KEYRING=1 ctest --test-dir build-tui -R '^terminal-storage$' --output-on-failure`.
 
+The Debian 13 amd64 release package is `matterleast-<version>-tui-debian-13-amd64.deb`.
+Install with `sudo apt install ./matterleast-*-tui-debian-13-amd64.deb` and launch
+`matterleast-tui`. The package can coexist with the desktop client.
+
 The client uses the runtime-only dependency boundary and embedded translations.
 Quick, headless-only modes and Calls cannot be combined with this option.
 QtKeychain remains supported without a display.
@@ -128,9 +168,10 @@ writes and one pending replacement frame. All spans pass through control charact
 filtering and grapheme clipping measured against the Termpaint surface. At 100x18
 or larger the server list stays visible. Below 40x10 resize or quit.
 The Linux signal descriptor handles resize, suspend, resume and termination.
-Qt logs are suppressed to keep them off the terminal. The PTY suite exercises
-the transport and the application. Real SSH, tmux and live deployment tests
-remain pending.
+Qt logs are suppressed. While the screen is active, stdout and stderr pointing
+at the same TTY are isolated from the renderer. Redirected stderr is preserved. The PTY suite exercises
+the transport and the application. CI also checks initial layout and redraw with detached tmux.
+Interactive SSH and live deployment tests remain pending.
 
 The initial [Ubuntu 24.04 probe](https://github.com/Ri0n/matterleast/actions/runs/50856850110/job/156967949070)
 passed with Termpaint 0.3.0-3 and Qt 6. The installed binary linked Termpaint

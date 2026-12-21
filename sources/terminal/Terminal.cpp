@@ -8,6 +8,7 @@
 #include <termpaint.h>
 #include <utility>
 #include <cerrno>
+#include <cstdio>
 #include <fcntl.h>
 #include <langinfo.h>
 #include <poll.h>
@@ -48,6 +49,31 @@ struct Terminal::State : termpaint_integration {
     bool writing = false;
     bool dirty = false, fullPaint = true;
 
+    // Only the dedicated terminal descriptor may move the cursor. Leave
+    // diagnostics redirected by the caller (e.g. stderr to a file) intact.
+    int savedOut = -1, savedErr = -1;
+    bool isolate(int stream, int& backup)
+    {
+        struct stat tty{}, dest{};
+        if (!::isatty(stream) || ::fstat(stream, &dest) || ::fstat(fd, &tty)
+            || tty.st_rdev != dest.st_rdev) return true;
+        backup = ::fcntl(stream, F_DUPFD_CLOEXEC, 3);
+        if (backup < 0) return false;
+        const int sink = ::open("/dev/null", O_WRONLY | O_CLOEXEC);
+        if (sink < 0) return false;
+        const int result = ::dup2(sink, stream);
+        ::close(sink);
+        return result >= 0;
+    }
+
+    static void restore(FILE* stream, int backup)
+    {
+        if (backup < 0) return;
+        std::fflush(stream);
+        while (::dup2(backup, ::fileno(stream)) < 0 && errno == EINTR) {}
+        ::close(backup);
+    }
+
     ~State()
     {
         callback.stop();
@@ -65,6 +91,8 @@ struct Terminal::State : termpaint_integration {
             while (::tcsetattr(fd, TCSANOW, &saved) == -1 && errno == EINTR) {}
         }
         if (fd >= 0) ::close(fd);
+        restore(stdout, savedOut);
+        restore(stderr, savedErr);
     }
 
     void fail()
@@ -263,6 +291,9 @@ struct Terminal::State : termpaint_integration {
             || ::tcgetpgrp(fd) != ::getpgrp() || ::tcgetattr(fd, &saved)) return false;
         extent = dimensions(fd);
         if (!extent.isValid()) return false;
+        std::fflush(stdout);
+        std::fflush(stderr);
+        if (!isolate(STDOUT_FILENO, savedOut) || !isolate(STDERR_FILENO, savedErr)) return false;
         auto mode = saved;
         ::cfmakeraw(&mode);
         if (::tcsetattr(fd, TCSANOW, &mode)) return false;
@@ -332,8 +363,6 @@ bool Terminal::start()
     auto next = std::make_unique<State>(*this);
     if (!next->open()) return false;
     state = std::move(next);
-    // A PTY can finish negotiating its dimensions after the initial open.
-    QTimer::singleShot(180, &state->callback, [this] { redraw(); });
     return true;
 }
 

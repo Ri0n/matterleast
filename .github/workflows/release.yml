@@ -147,6 +147,7 @@ jobs:
             "matterleast-${VERSION}-ubuntu-26.10-amd64-calls-gstreamer.deb"
             "matterleast-${VERSION}-ubuntu-26.10-amd64-calls-gstreamer-dbgsym.deb"
             "matterleast-${VERSION}-debian-13-amd64.deb"
+            "matterleast-${VERSION}-tui-debian-13-amd64.deb"
             "matterleast-${VERSION}-debian-13-amd64-dbgsym.deb"
             "matterleast-${VERSION}-debian-13-amd64-dev.deb"
             "matterleast-${VERSION}-debian-13-amd64-calls-gstreamer.deb"

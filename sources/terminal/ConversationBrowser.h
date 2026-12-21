@@ -67,7 +67,7 @@ private:
     std::unique_ptr<ThreadSearch> matches;
     QSet<QString> participants;
     QVector<Choice> choices;
-    QString prompt, confirmation, confirmedKey, viewEditId;
+    QString prompt, confirmation, confirmedKey;
     quint64 confirmedRevision = 0, panelGeneration = 0;
     int choice = 0;
     bool entering = false, creating = false;

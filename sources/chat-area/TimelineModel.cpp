@@ -692,12 +692,14 @@ QVariantMap TimelineModel::postPayload(const BackendPost& body, const QString& l
     QVariantList media;
     QVariantList attachments;
     if (!post->isDeleted) {
+        int fileNumber = 0;
         for (const auto& file : post->files) {
             const auto kind = file.mediaKind();
             const bool video = kind == BackendFile::MediaKind::Video;
             const bool image = !video && file.mimeType.startsWith(QLatin1String("image/"), Qt::CaseInsensitive);
             const bool audio = kind == BackendFile::MediaKind::Audio;
-            QVariantMap item{{QStringLiteral("id"), file.id}, {QStringLiteral("name"), file.name},
+            QVariantMap item{{QStringLiteral("fileNumber"), ++fileNumber},
+                             {QStringLiteral("id"), file.id}, {QStringLiteral("name"), file.name},
                              {QStringLiteral("size"), qulonglong(file.size)},
                              {QStringLiteral("mimeType"), file.mimeType},
                              {QStringLiteral("audio"), audio}};

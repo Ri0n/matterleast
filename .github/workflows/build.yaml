@@ -143,7 +143,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake ninja-build libssl-dev pkg-config \
             qt6-base-dev qt6-websockets-dev libqt6sql6-sqlite qt6-tools-dev qt6-l10n-tools \
-            qtkeychain-qt6-dev libtermpaint-dev dbus gnome-keyring
+            qtkeychain-qt6-dev libtermpaint-dev dbus gnome-keyring tmux
       - name: Build and exercise the installed terminal client
         shell: bash
         run: |
@@ -169,6 +169,7 @@ jobs:
           cmake --build build-tui --target matterleast-tui --parallel 4
           cmake --install build-tui --prefix "$PWD/stage"
           stage/bin/matterleast-tui --version
+          bash scripts/test-tui-tmux.sh "$PWD/stage/bin/matterleast-tui"
           deps=$(ldd stage/bin/matterleast-tui)
           echo "$deps"
           grep -q 'libtermpaint' <<< "$deps"

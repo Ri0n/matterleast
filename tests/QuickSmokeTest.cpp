@@ -3904,7 +3904,7 @@ ListModel {
                 return;
             }
             controller.openHashtagSearch(QStringLiteral("mattermost-hashtag:/testing"));
-            auto* searchCollection = qobject_cast<Mattermost::MobileCollectionModel*>(controller.collection());
+            auto* searchCollection = qobject_cast<Mattermost::PostCollectionModel*>(controller.collection());
             if (!searchCollection || searchCollection->searchTerms() != QStringLiteral("#testing")
                 || searchCollection->property("mode").toInt() != 4) {
                 qWarning("History smoke: hashtag must open a prefilled search");
@@ -4562,7 +4562,7 @@ ListModel {
                 app.exit(1);
                 return;
             }
-            auto* draftCollection = qobject_cast<Mattermost::MobileCollectionModel*>(controller.collection());
+            auto* draftCollection = qobject_cast<Mattermost::PostCollectionModel*>(controller.collection());
             const QString deletionKey = deletionDraft.key();
             const auto secondChannel = QStringLiteral("draft-delete-second");
             other->drafts().updateDraft(secondChannel, {}, QStringLiteral("Second discard"), {});

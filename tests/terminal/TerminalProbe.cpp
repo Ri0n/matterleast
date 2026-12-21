@@ -4,6 +4,7 @@
 #include <QSocketNotifier>
 #include <QTimer>
 #include <csignal>
+#include <cstdio>
 #include <sys/signalfd.h>
 #include <unistd.h>
 
@@ -50,6 +51,11 @@ int main(int argc, char** argv)
         if (term.size() == QSize(91, 27)) draw(QStringLiteral("Resized"));
     });
     if (!term.start()) return 3;
+    std::fputs("StrayOut\n", stdout);
+    std::fflush(stdout);
+    std::fputs("StrayErr\n", stderr);
     draw(QStringLiteral("Ready"));
-    return app.exec();
+    const int result = app.exec();
+    term.stop();
+    return ::isatty(STDOUT_FILENO) ? result : 8;
 }

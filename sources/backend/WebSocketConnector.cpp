@@ -26,7 +26,6 @@
 #include "CallsMessagePack.h"
 
 #include <algorithm>
-#include <iostream>
 #include <utility>
 #include <QDateTime>
 #include <QJsonDocument>
@@ -126,9 +125,6 @@ void handler (WebSocketConnector& conn, const QJsonObject& data, const QJsonObje
 }
 
 const QMap<QString, void(*)(WebSocketConnector&, const QJsonObject&, const QJsonObject&)> eventHandlers {
-	{"hello", [] (WebSocketConnector&, const QJsonObject&, const QJsonObject&) {
-		std::cout << "Hello" << std::endl;
-	}},
 	{"channel_viewed",		handler<ChannelViewedEvent>},
     {"multiple_channels_viewed", handler<MultipleChannelsViewedEvent>},
     {"post_unread", [] (WebSocketConnector& conn,
@@ -916,7 +912,9 @@ void WebSocketConnector::onNewPacket (const QString& string)
         setServerVersion(jsonObject.value(QStringLiteral("data")).toObject()
                              .value(QStringLiteral("server_version")).toString());
     notifyReadyIfVerified();
-    if (!d->authenticated && eventName != QLatin1String("hello")) {
+    // The handshake is complete. There is no application event to dispatch.
+    if (eventName == QLatin1String("hello")) return;
+    if (!d->authenticated) {
         d->resumeFailed = true;
         return;
     }

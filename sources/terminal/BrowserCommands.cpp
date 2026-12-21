@@ -278,7 +278,8 @@ void ConversationBrowser::bindFollow()
 
 void ConversationBrowser::focusMatch(const QString& id)
 {
-    if (!thread || id.isEmpty()) return;
+    if (!thread || !reading || editor || entering || panel != Panel::Chat
+        || !confirmation.isEmpty() || id.isEmpty()) return;
     auto target = thread->location();
     target.postId = id;
     target.viewportAnchor = NavigationTabsModel::ViewportAnchor{id, false, 0.5};
@@ -374,10 +375,10 @@ void ConversationBrowser::runCommand(const QString& line)
     }
     if (op == "unread") {
         const QPointer<TimelinePane> pane(active());
-        pane->rewind(key);
+        const auto request = pane->rewind(key);
         account->following().requestMarkUnread(account->conversations(), *room, target.rootId,
-            key, post->create_at, target.teamContextId, [pane, key](bool ok) {
-                if (pane && !ok) pane->rewind(key, true);
+            key, post->create_at, target.teamContextId, [pane, key, request](bool ok) {
+                if (pane && !ok) pane->rewindFailed(key, request);
             });
         return;
     }
