@@ -95,7 +95,7 @@ void Shell::paint()
         line(6, tr("Tab Next field    Ctrl+S Sign in"));
         hints = tr(" Esc Back");
     } else if (page == Page::ConfirmHttp || page == Page::ConfirmLogout) {
-        line(2, page == Page::ConfirmHttp ? fields[0] : tr("Confirm logout"), Style::Warning);
+        line(2, page == Page::ConfirmHttp ? fields[0] : rows.value(selected).title, Style::Warning);
         line(4, tr("Press y to confirm or Esc to cancel"));
         hints = tr(" Esc Cancel");
     } else if (!rows.isEmpty()) {

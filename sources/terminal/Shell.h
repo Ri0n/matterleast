@@ -48,7 +48,7 @@ private:
     Page previous = Page::Servers;
     QString message;
     QString fields[3];
-    QString editingId;
+    QString editingId, awaitingStorage;
     QPointer<Account> attempt;
     QPointer<Backend> logoutTarget;
     quint64 generation = 0, revision = 0, pasteRevision = 0, ticket = 0;

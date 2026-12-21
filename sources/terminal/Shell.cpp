@@ -50,6 +50,16 @@ bool Shell::start()
     connect(&manager, &AccountManager::layoutChanged, this, &Shell::rebuild);
     connect(&manager, &AccountManager::activeViewChanged, this, &Shell::rebuild);
     connect(&manager, &AccountManager::accountConnected, this, &Shell::rebuild);
+    connect(&manager, &AccountManager::credentialsStored, this,
+            [this](const QString& server, const QString& login) {
+        if (awaitingStorage.isEmpty() || page != Page::Servers) return;
+        const auto* account = runtime.accounts().account(awaitingStorage);
+        const auto* record = account ? account->record() : nullptr;
+        if (record && record->serverBaseUrl == server && record->loginName == login) {
+            awaitingStorage.clear();
+            notice(tr("Signed in. Credentials saved"));
+        }
+    });
     auto* tree = manager.workspaceTreeModel();
     connect(tree, &QAbstractItemModel::dataChanged, this, &Shell::rebuild);
     connect(tree, &QAbstractItemModel::rowsInserted, this, &Shell::rebuild);
@@ -110,11 +120,12 @@ void Shell::edit(const QString& id)
     auto* item = runtime.accounts().account(id);
     if (!id.isEmpty() && (!item || !item->record() || item->backend() || item->loginInProgress()))
         return notice(tr("Disconnect before signing in again"));
+    awaitingStorage.clear();
     editingId = id;
     fields[0] = item ? item->record()->serverBaseUrl : QString();
     fields[1] = item ? item->record()->loginName : QString();
     fields[2].clear();
-    field = item ? 2 : 0;
+    field = item && item->record()->hasConnectionIdentity() ? 2 : 0;
     token = false;
     page = Page::Login;
     ++revision;
@@ -186,6 +197,7 @@ void Shell::submit(bool allowHttp)
         for (int i = 0; i < self->rows.size(); ++i)
             if (self->rows[i].account == id && self->rows[i].view == accounts.activeViewId())
                 self->selected = i;
+        if (ok) self->awaitingStorage = id;
         self->notice(ok ? tr("Signed in. Keyring save not verified") : tr("Existing account selected"));
     });
 }
@@ -194,9 +206,9 @@ void Shell::text(const QString& value, bool paste)
 {
     runtime.activity().recordInput();
     if (!valid || busy || small() || !retirements.isEmpty()) return;
+    awaitingStorage.clear();
     ++revision;
     if (page == Page::Login) {
-        if (!editingId.isEmpty() && field == 0) return;
         if (fields[field].size() + value.size() > 8192 || value.contains('\n') || value.contains('\r'))
             return notice(tr("Use a single line, up to 8192 characters"));
         fields[field] += value;
@@ -217,10 +229,24 @@ void Shell::text(const QString& value, bool paste)
     const auto id = rows[selected].account;
     auto* item = manager.account(id);
     if (!item) return;
-    if (value == "e") return edit(id);
-    if (value == "c") manager.restoreAccount(id);
-    if (value == "d" && !manager.disconnectAccount(id)) notice(tr("Cannot disconnect"));
-    if (value == "l" && item->backend()) {
+    if (value == "e") {
+        if (!manager.layout().activeProfileAccountIds().contains(id))
+            return notice(tr("Activate this view first"));
+        return edit(id);
+    }
+    if (value == "c") {
+        if (item->backend() || item->loginInProgress()) return notice(tr("Already connected or connecting"));
+        if (!item->record() || !item->record()->hasConnectionIdentity()) return edit(id);
+        if (!manager.layout().activeProfileAccountIds().contains(id))
+            return notice(tr("Activate this view first"));
+        manager.restoreAccount(id);
+    }
+    if (value == "d") {
+        if (!manager.disconnectAccount(id)) return notice(tr("Cannot disconnect"));
+        return notice(tr("Disconnected"));
+    }
+    if (value == "l") {
+        if (!item->backend()) return notice(tr("No connected session"));
         logoutTarget = item->backend();
         page = Page::ConfirmLogout;
         notice(tr("Sign out of the selected account?"));
@@ -233,6 +259,7 @@ void Shell::key(Key input)
     ++revision;
     if (input == Key::Quit) return QCoreApplication::quit();
     if (!valid) return;
+    awaitingStorage.clear();
     if (input == Key::Escape) {
         if (page == Page::Help) page = previous;
         else if (page == Page::ConfirmHttp) page = Page::Login;
@@ -247,7 +274,8 @@ void Shell::key(Key input)
         return refresh();
     }
     if (page == Page::Login) {
-        const int first = editingId.isEmpty() ? 0 : 1;
+        const auto* account = runtime.accounts().account(editingId);
+        const int first = account && account->record() && account->record()->hasConnectionIdentity() ? 1 : 0;
         if (input == Key::Submit || (input == Key::Enter && field == 2)) return submit();
         if (input == Key::Tab || input == Key::Down || input == Key::Enter)
             field = field == 2 ? first : field + 1;
@@ -256,7 +284,7 @@ void Shell::key(Key input)
             token = !token;
             fields[2].clear();
         }
-        if (input == Key::Backspace) {
+        if (input == Key::Backspace && field >= first) {
             QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, fields[field]);
             finder.toEnd();
             const auto pos = finder.toPreviousBoundary();
@@ -272,6 +300,7 @@ void Shell::key(Key input)
         if (row.view.isEmpty()) return notice(tr("Choose a view or account"));
         if (!runtime.accounts().activateView(row.view, row.account))
             return notice(tr("Cannot activate this view"));
+        return notice(tr("Active: %1").arg(row.title));
     }
     notice({});
 }

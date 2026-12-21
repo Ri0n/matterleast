@@ -104,6 +104,19 @@ class Identity(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        content = self.rfile.read(length)
+        if self.path == "/api/v4/users/login" and b"private-test-value" in content:
+            self.send_response(200)
+            self.send_header("Token", "second-session")
+            self.end_headers()
+            self.wfile.write(b'{"id":"second-user","username":"second"}')
+        else:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"[]")
+
     def do_GET(self):
         body = b"[]"
         if self.path == "/api/v4/users/me":
@@ -154,7 +167,7 @@ def exercise_client(home, mode):
     try:
         wait(b"Cannot load" if mode == "invalid" else b"Password")
         assert not termios.tcgetattr(slave)[3] & termios.ECHO
-        if mode in ("login", "cancel", "pending"):
+        if mode in ("login", "cancel", "pending", "switch"):
             server = ThreadingHTTPServer(("127.0.0.1", 0), Identity)
             server.identity = threading.Event()
             server.release = threading.Event()
@@ -166,13 +179,24 @@ def exercise_client(home, mode):
             os.write(master, b"y")
             wait(b"Signing")
             assert server.identity.wait(4)
-            if mode == "login":
+            if mode in ("login", "switch"):
                 server.release.set()
                 wait(b"Signed in")
-                os.write(master, b"d")
-                time.sleep(.2)
-                os.write(master, b"e")
-                wait(b"Password")
+                if mode == "switch":
+                    os.write(master, b"a")
+                    wait(b"Password")
+                    os.write(master, url + b"\rsecond\rprivate-test-value\r")
+                    wait(b"unencrypted")
+                    os.write(master, b"y")
+                    wait(b"Signed in")
+                    os.write(master, b"\x1b[A\r")
+                    wait(b"Active")
+                    assert b"synthetic" in transcript and b"second" in transcript
+                else:
+                    os.write(master, b"d")
+                    wait(b"Dis")
+                    os.write(master, b"e")
+                    wait(b"Password")
             elif mode == "cancel":
                 os.write(master, b"\x1b")
                 wait(b"Enter")
@@ -211,7 +235,8 @@ def exercise_client(home, mode):
             child.send_signal(mode)
         wait(None)
         assert child.wait(timeout=3) == 0
-        assert b"private-test-value" not in transcript + child.stderr.read()
+        output = transcript + child.stderr.read()
+        assert b"private-test-value" not in output and b"second-session" not in output
         assert termios.tcgetattr(slave) == before
         assert fcntl.fcntl(slave, fcntl.F_GETFL) == flags
     finally:
@@ -230,7 +255,7 @@ with tempfile.TemporaryDirectory() as home:
     for mode in ("interactive", signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         exercise_client(home, mode)
 
-for mode in ("login", "cancel", "pending", "invalid"):
+for mode in ("login", "cancel", "pending", "invalid", "switch"):
     with tempfile.TemporaryDirectory() as home:
         config = Path(home) / "config/matterleast-tui/MatterLeastTui-default.conf"
         if mode == "invalid":
@@ -241,3 +266,4 @@ for mode in ("login", "cancel", "pending", "invalid"):
             assert b"@ByteArray(broken)" in config.read_bytes()
         if config.exists():
             assert b"private-test-value" not in config.read_bytes()
+            assert b"second-session" not in config.read_bytes()
