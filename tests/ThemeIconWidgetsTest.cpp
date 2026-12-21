@@ -8,6 +8,8 @@
 #include <QImage>
 #include <QPainter>
 #include <QPalette>
+#include <QProxyStyle>
+#include <QStyleOptionButton>
 #include <QToolButton>
 #include <QWidget>
 
@@ -23,6 +25,28 @@
 using namespace Mattermost;
 
 namespace {
+
+// Reproduce the native macOS push-button layout margins even when CI runs
+// with the offscreen platform and a different native style.
+class NativeButtonMarginsStyle final : public QProxyStyle
+{
+public:
+    using QProxyStyle::QProxyStyle;
+
+    QRect subElementRect(SubElement element, const QStyleOption* option,
+                         const QWidget* widget = nullptr) const override
+    {
+        if (element == SE_PushButtonLayoutItem) {
+            if (const auto* button =
+                    qstyleoption_cast<const QStyleOptionButton*>(option)) {
+                if (!(button->features & QStyleOptionButton::Flat)) {
+                    return option->rect.adjusted(0, 4, 0, -8);
+                }
+            }
+        }
+        return QProxyStyle::subElementRect(element, option, widget);
+    }
+};
 
 QImage renderButton(ThemeIconButton& button)
 {
@@ -591,6 +615,55 @@ private slots:
         const QPixmap cachedAgain = cache.raster(
             QStringLiteral(":/icons/link"), logicalSize, 1.5);
         QCOMPARE(cachedAgain.cacheKey(), oneAndHalfX.cacheKey());
+    }
+
+    void formattingToolbarRowsContainFullButtonsWithNativeLayoutMargins()
+    {
+        NativeButtonMarginsStyle style(QStringLiteral("Fusion"));
+        QWidget host;
+        host.resize(600, 400);
+        QWidget toolbar(&host);
+        toolbar.setObjectName(QStringLiteral("formattingToolbar"));
+        auto* originalLayout = new QHBoxLayout(&toolbar);
+        originalLayout->setContentsMargins(0, 0, 0, 0);
+        originalLayout->setSpacing(1);
+
+        auto* bold = new ThemeIconButton(&toolbar);
+        bold->setObjectName(QStringLiteral("formatBoldButton"));
+        bold->setText(QStringLiteral("B"));
+        originalLayout->addWidget(bold);
+
+        auto* link = new ThemeIconButton(&toolbar);
+        link->setObjectName(QStringLiteral("formatLinkButton"));
+        originalLayout->addWidget(link);
+        bold->setStyle(&style);
+        link->setStyle(&style);
+
+        host.show();
+        QCoreApplication::processEvents();
+        auto* flow = toolbar.layout();
+        QVERIFY(flow->hasHeightForWidth());
+
+        // The floating/docked panel sets the toolbar height from this exact
+        // height-for-width result. Both text and SVG buttons must fit inside
+        // it, including the last row when the formatting actions wrap.
+        const int wide = bold->width() + link->width() + flow->spacing();
+        const int narrow = std::max(bold->width(), link->width());
+        for (int width : {wide, narrow}) {
+            toolbar.setFixedWidth(width);
+            toolbar.setFixedHeight(flow->heightForWidth(width));
+            flow->setGeometry(toolbar.rect());
+            QCoreApplication::processEvents();
+
+            QVERIFY(toolbar.rect().contains(bold->geometry()));
+            QVERIFY(toolbar.rect().contains(link->geometry()));
+            QVERIFY(!bold->geometry().intersects(link->geometry()));
+            const bool wrapped = width == narrow;
+            QCOMPARE(link->y() > bold->y(), wrapped);
+            QCOMPARE(toolbar.height(), wrapped
+                ? bold->height() + flow->spacing() + link->height()
+                : std::max(bold->height(), link->height()));
+        }
     }
 
     void narrowFormattingToolbarWrapsWithoutOverlap()

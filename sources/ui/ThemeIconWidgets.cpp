@@ -153,6 +153,17 @@ void syncFormattingToolbarButtonGeometry(QWidget* toolbar)
 
         syncFormattingButtonFont(button, toolbarFont);
 
+        // Our custom-painted controls use the entire QWidget rect. Native
+        // styles (notably macOS) may report a smaller push-button layout item
+        // rect, expecting the widget's native frame/shadow to extend outside
+        // it. FlowLayout would then undercount the row height and the toolbar
+        // parent would clip the glyphs. Measure and place actual widget rects.
+        if (!button->testAttribute(Qt::WA_LayoutUsesWidgetRect)) {
+            button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+            button->updateGeometry();
+            geometryChanged = true;
+        }
+
         int buttonWidth = buttonHeight;
         if (!button->text().isEmpty()) {
             const QFontMetrics buttonMetrics(button->font());

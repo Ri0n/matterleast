@@ -74,6 +74,8 @@ Formatting controls use `ThemeIconButton` for both SVG-backed actions and textua
 
 The Designer layout is only the construction-time ordering of formatting buttons. Once the toolbar is polished, those button items move into the shared height-for-width `FlowLayout`. If the composer becomes narrower than the combined fixed button widths, complete buttons wrap onto subsequent rows. They must never be squeezed into overlapping geometries or partially clipped merely to keep the toolbar on one row. Non-widget spacer items from the original horizontal layout are intentionally discarded during that transition.
 
+Formatting buttons use `Qt::WA_LayoutUsesWidgetRect` because their glyphs are custom-painted within the actual widget rectangle. Native macOS push-button layout margins otherwise make the reported layout item smaller than the painted widget, so the height-for-width panel clips the bottom of the controls (including textual glyphs). The eye and pin are flat buttons in a separate row layout and do not have those native margins. The fix is independent of device-pixel ratio; raster scaling remains unchanged.
+
 `FlowLayout` is a header-only UI utility so lightweight widget tests that compile their dependencies directly can use the same production layout behavior without duplicating a source/link dependency.
 
 ### SVG raster cache
