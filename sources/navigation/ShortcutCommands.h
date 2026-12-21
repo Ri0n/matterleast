@@ -54,7 +54,7 @@ inline constexpr Descriptor commands[] = {
     {"Help", QT_TRANSLATE_NOOP("Shortcuts", "Window"), QT_TRANSLATE_NOOP("Shortcuts", "Keyboard shortcuts"), "Ctrl+/"},
     {"Preferences", QT_TRANSLATE_NOOP("Shortcuts", "Window"), QT_TRANSLATE_NOOP("Shortcuts", "Open settings"), "Ctrl+Shift+A"},
     {"Find", QT_TRANSLATE_NOOP("Shortcuts", "Window"), QT_TRANSLATE_NOOP("Shortcuts", "Search the current conversation"), "Ctrl+F"},
-    {"Hints", QT_TRANSLATE_NOOP("Shortcuts", "Window"), QT_TRANSLATE_NOOP("Shortcuts", "Show link hints"), "Alt+F"},
+    {"Hints", QT_TRANSLATE_NOOP("Shortcuts", "Window"), QT_TRANSLATE_NOOP("Shortcuts", "Show link and thread hints"), "Alt+F"},
     {"Attach", QT_TRANSLATE_NOOP("Shortcuts", "Window"), QT_TRANSLATE_NOOP("Shortcuts", "Attach a file"), "Ctrl+U"},
     {"Quit", QT_TRANSLATE_NOOP("Shortcuts", "Window"), QT_TRANSLATE_NOOP("Shortcuts", "Quit the application"), "Ctrl+Shift+Q"},
     {"Switch", QT_TRANSLATE_NOOP("Shortcuts", "Channels"), QT_TRANSLATE_NOOP("Shortcuts", "Find a channel or link selected text"), "Ctrl+K"},

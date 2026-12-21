@@ -58,18 +58,24 @@ contain a global or implicitly selected-account Logout action.
 ## Message link hints
 
 Press Alt+F in a channel or thread to label visible links in message bodies.
-Type the letters on the yellow badge to activate the same link as a click.
+In a channel, visible interactive messages also get a thread-opening hint,
+anchored to the reply-count chip when visible or otherwise to the message body
+(including roots without replies). Type the letters on the yellow badge to
+activate the same link or thread action as a click.
 Backspace removes the last letter. Escape cancels without closing the chat.
 The Keyboard shortcuts settings page can change or clear this binding.
 The shortcut uses the Find focus policy, including detached threads. Keyboard
-focus stays with the editor. Scrolling or leaving the window cancels selection.
+focus stays with the editor. Up/Down, PgUp/PgDn and the mouse wheel scroll
+within hint mode; labels and any typed prefix reset while the viewport moves.
+An empty viewport still allows scrolling for more targets. Clicking or leaving
+the window cancels the mode.
 
 The frontend supplies an ordered snapshot of visible targets. The standalone
 navigation/LinkHints.h selector assigns prefix-free codes and matches Latin
 and Russian home-row input. A terminal frontend can supply its own visible
 targets, draw matching suffixes and dispatch the selected index. Widgets
-validates the original browser, position and href before activation. No hidden
-history is loaded to construct hints.
+validates the original visible anchor, position and href or post identity
+before activation. No hidden history is loaded to construct hints.
 
 ## Keyboard shortcut registry
 

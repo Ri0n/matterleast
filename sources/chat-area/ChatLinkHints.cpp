@@ -2,6 +2,7 @@
 #include "ChatArea.h"
 #include "ChatLogWidget.h"
 #include "navigation/LinkHints.h"
+#include "post/PostWidget.h"
 #include "ui_ChatArea.h"
 
 #include <QApplication>
@@ -9,11 +10,12 @@
 #include <QPainter>
 #include <QPointer>
 #include <QScrollBar>
+#include <QScopedValueRollback>
+#include <QTimer>
 #include <QTextBlock>
 #include <QTextBrowser>
 #include <QTextCursor>
 #include <QTextDocument>
-#include <QToolTip>
 #include <QUrl>
 #include <algorithm>
 #include <utility>
@@ -22,13 +24,15 @@ namespace Mattermost {
 namespace {
 
 struct Target {
+    QPointer<QWidget> anchor;
     QPointer<QTextBrowser> browser;
-    QString href;
+    QPointer<PostWidget> post;
+    QString identity; // Link href or the immutable post ID.
     QPoint local;
     QPoint position;
 };
 
-QVector<Target> visibleLinks(ChatLogWidget& log)
+QVector<Target> visibleTargets(ChatLogWidget& log)
 {
     QVector<Target> result;
     const auto range = log.visibleRange();
@@ -36,6 +40,24 @@ QVector<Target> visibleLinks(ChatLogWidget& log)
     for (int i = range.first; i <= range.last; ++i) {
         auto* row = log.itemWidget(i);
         if (!row || !row->isVisible()) continue;
+        if (auto* post = qobject_cast<PostWidget*>(row)) {
+            if (auto* anchor = post->threadHintAnchor()) {
+                const auto clip = anchor->visibleRegion();
+                if (anchor->isVisible() && !clip.isEmpty()) {
+                    // Anchor to an actual visible part, even on clipped rows.
+                    const auto bounds = *std::max_element(clip.begin(), clip.end(),
+                        [](const QRect& a, const QRect& b) {
+                            return qint64(a.width()) * a.height() < qint64(b.width()) * b.height();
+                        });
+                    const auto point = anchor->objectName() == QStringLiteral("postBody")
+                        ? QPoint(qMax(bounds.left(), bounds.right() - 20),
+                                 qMin(bounds.bottom(), bounds.top() + 10))
+                        : bounds.center();
+                    result.push_back({anchor, nullptr, post, post->post.id, point,
+                                      anchor->mapTo(log.viewport(), point)});
+                }
+            }
+        }
         for (auto* browser : row->findChildren<QTextBrowser*>(QStringLiteral("messageRichText"))) {
             auto* view = browser->viewport();
             const auto clip = view->visibleRegion();
@@ -61,7 +83,7 @@ QVector<Target> visibleLinks(ChatLogWidget& log)
                         if (caret.top() > view->height()) break;
                         const QPoint point = caret.center();
                         if (!clip.contains(point) || browser->anchorAt(point) != href) continue;
-                        result.push_back({browser, href, point, view->mapTo(log.viewport(), point)});
+                        result.push_back({view, browser, nullptr, href, point, view->mapTo(log.viewport(), point)});
                         previous = href;
                         break;
                     }
@@ -78,8 +100,8 @@ QVector<Target> visibleLinks(ChatLogWidget& log)
 
 class HintOverlay final : public QWidget {
 public:
-    HintOverlay(ChatLogWidget& log, QVector<Target> links)
-        : QWidget(log.viewport()), targets(std::move(links)), hints(int(targets.size()))
+    explicit HintOverlay(ChatLogWidget& chatLog)
+        : QWidget(chatLog.viewport()), log(&chatLog), hints(0)
     {
         setObjectName(QStringLiteral("linkHintOverlay"));
         setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -87,19 +109,56 @@ public:
         auto bold = font();
         bold.setBold(true);
         setFont(bold);
-        connect(log.verticalScrollBar(), &QScrollBar::valueChanged, this, &HintOverlay::dismiss);
-        for (const auto& target : targets) {
-            connect(target.browser->document(), &QTextDocument::contentsChanged,
-                    this, &HintOverlay::dismiss, Qt::UniqueConnection);
-        }
+        refreshTimer.setSingleShot(true);
+        refreshTimer.setInterval(80);
+        connect(&refreshTimer, &QTimer::timeout, this, &HintOverlay::rebuild);
+        connect(log->verticalScrollBar(), &QScrollBar::valueChanged, this, &HintOverlay::invalidate);
+        connect(log, &ChatLogWidget::visibleRangeChanged, this, &HintOverlay::invalidate);
+        connect(log, &ChatLogWidget::materializedRangeChanged, this, &HintOverlay::invalidate);
+        rebuild();
         show();
         raise();
         qApp->installEventFilter(this);
     }
 
 private:
+    void clearTargets()
+    {
+        for (const auto& connection : documentConnections) disconnect(connection);
+        documentConnections.clear();
+        targets.clear();
+        hints = LinkHints(0);
+    }
+
+    void invalidate()
+    {
+        if (dismissed) return;
+        clearTargets();
+        refreshTimer.start();
+        update();
+    }
+
+    void rebuild()
+    {
+        if (dismissed || !log) return;
+        clearTargets();
+        targets = visibleTargets(*log);
+        hints = LinkHints(int(targets.size()));
+        for (const auto& target : targets) {
+            if (target.browser) {
+                documentConnections.push_back(connect(target.browser->document(),
+                    &QTextDocument::contentsChanged, this, &HintOverlay::invalidate));
+            }
+        }
+        update();
+    }
+
     void dismiss()
     {
+        if (dismissed) return;
+        dismissed = true;
+        refreshTimer.stop();
+        clearTargets();
         qApp->removeEventFilter(this);
         hide();
         deleteLater();
@@ -107,8 +166,18 @@ private:
 
     bool eventFilter(QObject* object, QEvent* event) override
     {
+        if (forwardingKey || dismissed) return false;
         const auto type = event->type();
-        if (type == QEvent::MouseButtonPress || type == QEvent::Wheel
+        if (type == QEvent::Wheel) {
+            auto* widget = qobject_cast<QWidget*>(object);
+            if (widget && log && (widget == log || log->isAncestorOf(widget))) {
+                invalidate();
+                return false; // Let the normal list scroll path handle the wheel.
+            }
+            dismiss();
+            return false;
+        }
+        if (type == QEvent::MouseButtonPress
             || (type == QEvent::WindowDeactivate && object == window())
             || (object == parentWidget() && (type == QEvent::Resize || type == QEvent::Hide))) {
             dismiss();
@@ -118,8 +187,8 @@ private:
             auto* changed = qobject_cast<QWidget*>(object);
             if (changed && parentWidget()->isAncestorOf(changed)) {
                 for (const auto& target : targets) {
-                    if (!target.browser || changed == target.browser || changed->isAncestorOf(target.browser)) {
-                        dismiss();
+                    if (!target.anchor || changed == target.anchor || changed->isAncestorOf(target.anchor)) {
+                        invalidate();
                         break;
                     }
                 }
@@ -134,6 +203,18 @@ private:
             key->accept();
             return true;
         }
+        if (key->modifiers() == Qt::NoModifier && log
+            && (key->key() == Qt::Key_Up || key->key() == Qt::Key_Down
+                || key->key() == Qt::Key_PageUp || key->key() == Qt::Key_PageDown)) {
+            invalidate();
+            // Route through the same scroll controller as ordinary chatlog
+            // keyboard scrolling, without transferring composer focus.
+            QScopedValueRollback<bool> guard(forwardingKey, true);
+            QKeyEvent forwarded(QEvent::KeyPress, key->key(), key->modifiers(),
+                                key->text(), key->isAutoRepeat(), key->count());
+            QApplication::sendEvent(log.data(), &forwarded);
+            return true;
+        }
         if (key->isAutoRepeat()) return true;
         if (key->key() == Qt::Key_Escape) {
             dismiss();
@@ -143,6 +224,7 @@ private:
         } else if (key->modifiers() & (Qt::ControlModifier | Qt::MetaModifier | Qt::AltModifier)) {
             dismiss();
         } else {
+            if (refreshTimer.isActive()) return true;
             const auto input = key->text();
             const int selected = hints.type(input.size() == 1 ? input.at(0).unicode() : key->key());
             if (selected < 0) {
@@ -152,10 +234,17 @@ private:
             const auto target = targets.at(selected);
             dismiss();
             // Do not dispatch to a recycled, hidden or shifted message.
-            if (target.browser && target.browser->isVisible() && parentWidget()->isAncestorOf(target.browser)
-                && target.browser->viewport()->mapTo(parentWidget(), target.local) == target.position
-                && target.browser->anchorAt(target.local) == target.href)
-                target.browser->anchorClicked(QUrl(target.href));
+            if (!target.anchor || !target.anchor->isVisible()
+                || !parentWidget()->isAncestorOf(target.anchor)
+                || !target.anchor->visibleRegion().contains(target.local)
+                || target.anchor->mapTo(parentWidget(), target.local) != target.position)
+                return true;
+            if (target.browser && target.browser->anchorAt(target.local) == target.identity) {
+                target.browser->anchorClicked(QUrl(target.identity));
+            } else if (target.post && target.post->post.id == target.identity
+                       && target.post->threadHintAnchor() == target.anchor) {
+                target.post->openThreadWindow();
+            }
         }
         return true;
     }
@@ -167,6 +256,13 @@ private:
         painter.setBrush(QColor(255, 216, 64));
         painter.setPen(Qt::black);
         const auto metrics = fontMetrics();
+        if (targets.isEmpty() && !refreshTimer.isActive()) {
+            const auto text = ChatArea::tr("No visible links or threads");
+            const int w = qMin(width(), metrics.horizontalAdvance(text) + 12);
+            const QRect badge((width() - w) / 2, 4, w, metrics.height() + 4);
+            painter.drawRoundedRect(badge, 3, 3);
+            painter.drawText(badge, Qt::AlignCenter, text);
+        }
         QRegion occupied;
         for (int i = 0; i < targets.size(); ++i) {
             if (!hints.matches(i)) continue;
@@ -188,8 +284,13 @@ private:
         }
     }
 
+    QPointer<ChatLogWidget> log;
     QVector<Target> targets;
+    QVector<QMetaObject::Connection> documentConnections;
     LinkHints hints;
+    QTimer refreshTimer;
+    bool forwardingKey = false;
+    bool dismissed = false;
 };
 } // namespace
 
@@ -197,12 +298,10 @@ void ChatArea::openLinkHints()
 {
     auto& log = *ui->listWidget;
     if (!log.isVisible()) return;
-    auto links = visibleLinks(log);
-    if (links.isEmpty()) {
-        QToolTip::showText(log.mapToGlobal(log.rect().center()), tr("No visible links"), &log);
-        return;
+    if (auto* overlay = log.findChild<QWidget*>(QStringLiteral("linkHintOverlay"))) {
+        if (overlay->isVisible()) return;
     }
-    new HintOverlay(log, std::move(links));
+    new HintOverlay(log);
 }
 
 } // namespace Mattermost

@@ -3234,6 +3234,23 @@ void PostWidget::activateDefault()
         openThreadWindow();
 }
 
+QWidget* PostWidget::threadHintAnchor() const
+{
+    if (!parentChatArea || parentChatArea->isThread || post.id.isEmpty()
+        || post.isDeleted || !presentationActive() || wholeMessageSelectionMode_
+        || presentationMode_ != PresentationMode::Interactive) {
+        return nullptr;
+    }
+
+    // Prefer the persistent, clickable reply-count chip. Even a root with no
+    // replies has the usual message-click action, represented by its body.
+    if (threadSummary) {
+        auto* chip = threadSummary->openThreadControl();
+        if (chip->isVisible() && !chip->visibleRegion().isEmpty()) return chip;
+    }
+    return ui->postBody;
+}
+
 void PostWidget::openThreadWindow()
 {
     if (!parentChatArea || parentChatArea->isThread || post.id.isEmpty()

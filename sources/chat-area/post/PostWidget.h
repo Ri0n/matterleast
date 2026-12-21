@@ -117,6 +117,7 @@ public:
     QString formatForClipboardSelection (FormatType formatType) const;
     void clearTextSelection(const QWidget* receiver = nullptr);
     void activateDefault();
+    QWidget* threadHintAnchor() const;
     bool scheduledActionsEnabled() const { return scheduledActions_; }
     bool containsDefaultClick(const QPoint& position) const;
     // Comfortable timeline width including post chrome, not sidebar or window

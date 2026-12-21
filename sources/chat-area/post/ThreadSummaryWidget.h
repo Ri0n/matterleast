@@ -43,6 +43,7 @@ public:
                         QWidget* parent = nullptr, Account* account = nullptr);
     void setSession(Backend* session);
     void retirePresentation();
+    QWidget* openThreadControl() const { return chip; }
 
 signals:
     void clicked();

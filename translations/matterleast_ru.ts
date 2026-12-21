@@ -4332,8 +4332,8 @@
 <context>
     <name>Mattermost::ChatArea</name>
     <message>
-        <source>No visible links</source>
-        <translation>Нет видимых ссылок</translation>
+        <source>No visible links or threads</source>
+        <translation>Нет видимых ссылок или тредов</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/ChatArea.cpp" line="246"/>
@@ -11912,8 +11912,8 @@ Failed to change plugin state.</source>
         <translation>Поиск в текущем чате</translation>
     </message>
     <message>
-        <source>Show link hints</source>
-        <translation>Показать метки ссылок</translation>
+        <source>Show link and thread hints</source>
+        <translation>Показать метки ссылок и тредов</translation>
     </message>
     <message>
         <source>Attach a file</source>
