@@ -1901,6 +1901,14 @@ private slots:
 
     void coldChannelSessionRestoresPostRelativeViewport()
     {
+        // Exercise semantic navigation independently of the native window
+        // manager's asynchronous resize/clamp when the thread dock opens.
+        // Dock auto-resizing has its own integration/geometry tests.
+        auto* resize = MLOptions::instance()->optionObject<bool>(
+            THREAD_SIDEBAR_RESIZE_WINDOW, THREAD_SIDEBAR_RESIZE_WINDOW_DEFAULT);
+        const auto savedResize = resize->value();
+        const auto restoreResize = qScopeGuard([&] { resize->setValue(savedResize); });
+        resize->setValue(false);
         Server server;
         server.startupChannels = true;
         server.channelRootCount = 48;
@@ -1975,8 +1983,9 @@ private slots:
         log->findPost(targetId)->activateDefault();
         QTRY_VERIFY(ui.findThread(QStringLiteral("channel"), targetId));
         // The unwanted reveal is scheduled after presenting the dock.
+        // Allow any deferred splitter/layout work to complete as well.
         QTest::qWait(150);
-        QVERIFY(semanticBookmarkRestored(log, clickedPosition));
+        QTRY_VERIFY(semanticBookmarkRestored(log, clickedPosition));
         QVERIFY(!log->findPost(targetId)->findChild<QVariantAnimation*>(
             QString(), Qt::FindDirectChildrenOnly));
         emit tree->getCurrentPage()->threadToggleRequested(targetId);
@@ -3949,7 +3958,8 @@ private slots:
             {"last_viewed_at", channelPost(1).value("create_at")}});
         QCOMPARE(account.conversations().channelUnreadSpan(*channel, true), quint64(3));
 
-        ChatArea area(&account, *channel, QString(), nullptr);
+        ChatArea area(&account, *channel, QString(), true);
+        QVERIFY(!area.isThread);
         area.preparePostNavigation();
         // The test examines scrolling, not read acknowledgement.
         area.setProperty("sessionBookmark", QStringLiteral("test-bookmark"));
@@ -3958,6 +3968,8 @@ private slots:
         auto* list = area.findChild<ChatLogWidget*>(QStringLiteral("listWidget"));
         QVERIFY(list);
         QTRY_COMPARE(list->itemCount(), 4);
+        QTRY_COMPARE(list->property("mattermostOverlayBottomBadgeText").toString(),
+                     QStringLiteral("3"));
         list->scrollToIndex(0, LongListWidget::Alignment::Top);
         const QString firstId = channelPostId(2);
         QTRY_VERIFY(list->findPost(firstId)
