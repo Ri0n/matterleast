@@ -1935,6 +1935,14 @@ private slots:
 
     void coldChannelSessionRestoresPostRelativeViewport()
     {
+        // Exercise semantic navigation independently of the native window
+        // manager's asynchronous resize/clamp when the thread dock opens.
+        // Dock auto-resizing has its own integration/geometry tests.
+        auto* resize = MLOptions::instance()->optionObject<bool>(
+            THREAD_SIDEBAR_RESIZE_WINDOW, THREAD_SIDEBAR_RESIZE_WINDOW_DEFAULT);
+        const auto savedResize = resize->value();
+        const auto restoreResize = qScopeGuard([&] { resize->setValue(savedResize); });
+        resize->setValue(false);
         Server server;
         server.startupChannels = true;
         server.channelRootCount = 48;
@@ -2009,8 +2017,9 @@ private slots:
         log->findPost(targetId)->activateDefault();
         QTRY_VERIFY(ui.findThread(QStringLiteral("channel"), targetId));
         // The unwanted reveal is scheduled after presenting the dock.
+        // Allow any deferred splitter/layout work to complete as well.
         QTest::qWait(150);
-        QVERIFY(semanticBookmarkRestored(log, clickedPosition));
+        QTRY_VERIFY(semanticBookmarkRestored(log, clickedPosition));
         QVERIFY(!log->findPost(targetId)->findChild<QVariantAnimation*>(
             QString(), Qt::FindDirectChildrenOnly));
         emit tree->getCurrentPage()->threadToggleRequested(targetId);
