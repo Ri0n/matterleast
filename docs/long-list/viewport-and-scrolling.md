@@ -82,6 +82,8 @@ the chat viewport.
 
 ## Ordinary anchor semantics
 
+The shared widget supports Top (default), Center and Bottom resize anchors. Bottom keeps the last visible row clipped by the same pixel amount at the lower edge. Explicit end intent and viewport locks take precedence. Tail appends keep pending index ranges valid. A source may use `Measurement::Preserve` when evicting a payload only if the logical row retains its identity.
+
 For ordinary reading, the anchor is the logical item intersecting the viewport top plus the offset
 inside that item. If the viewport is explicitly attached to the newest edge, the anchor is `Bottom`
 instead.
@@ -373,7 +375,7 @@ The shared synchronization plan carries its desired logical window, preferred ce
 
 ## Accelerated mouse wheel
 
-Accelerated logs apply phase-less wheel detents over 190 ms with cubic ease-out. Consecutive detents carry forward unconsumed distance. A reversal discards that remainder. Pixel and native gesture events keep platform momentum. Explicit navigation cancels wheel motion.
+Accelerated logs apply phase-less wheel detents over 190 ms with cubic ease-out. Consecutive detents carry forward unconsumed distance. A reversal discards that remainder. Post lists use angular steps for phase-less mouse events even when Wayland also reports pixels. Fractional steps accumulate until a whole pixel is available. Pixel-only events, phased gestures and identified Qt 6 touchpads keep platform momentum. Explicit navigation cancels wheel motion.
 
 ### Directional reflow during reading
 

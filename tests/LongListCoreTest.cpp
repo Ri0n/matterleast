@@ -17,6 +17,32 @@ class LongListCoreTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void tailAppendPreservesPendingAndMeasuredGeometry()
+    {
+        LongListCore core;
+        core.reset(1024, 60);
+        core.measureHeight(17, 142);
+        core.setAvailable(17, true);
+        const auto pending = core.takeMissingRange({20, 25});
+        QCOMPARE(pending.first, 20);
+        QCOMPARE(pending.last, 25);
+        const qint64 before = core.totalHeight();
+        core.insert(core.size(), 2, 90);
+        QCOMPARE(core.size(), 1026);
+        QCOMPARE(core.prefixHeight(1024), before);
+        QCOMPARE(core.totalHeight(), before + 180);
+        QCOMPARE(core.indexAtPixel(before), 1024);
+        QCOMPARE(core.indexAtPixel(before + 90), 1025);
+        QVERIFY(core.isMeasured(17));
+        QCOMPARE(core.value(17), 142);
+        QVERIFY(core.isAvailable(17));
+        QVERIFY(core.hasPendingRequests());
+        QVERIFY(!core.takeMissingRange({20, 25}).isValid());
+        core.clearPendingRequest(20, 25);
+        QVERIFY(!core.hasPendingRequests());
+        QCOMPARE(core.takeMissingRange({20, 25}).first, 20);
+    }
+
     void wheelMomentum()
     {
         ScrollMomentum motion;

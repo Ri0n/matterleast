@@ -50,6 +50,7 @@ public:
 
 protected:
     int wheelStepMultiplier() const override { return 3; }
+    bool normalizeWheelNotches() const override { return true; }
     void destroyItemWidget(int index, QWidget* widget) override;
     /** All post-based LongLists use the semantic post ID as their stable row key. */
     QString itemIdentity(const QWidget* widget) const override;

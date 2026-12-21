@@ -134,6 +134,12 @@ public:
 
     int materializationLimit() const { return maxMaterializedItems; }
     void setMaterializationLimit(int count);
+    // Optional viewport-relative residency for clients with expensive rows.
+    void setViewportResidencyEnabled(bool enabled);
+    enum class ResizeAnchor { Top, Center, Bottom };
+    Q_ENUM(ResizeAnchor)
+    ResizeAnchor resizeAnchor() const { return resizePolicy; }
+    void setResizeAnchor(ResizeAnchor anchor);
 
     int requestBlockSize() const { return blockSize; }
     void setRequestBlockSize(int count);
@@ -148,8 +154,12 @@ public:
     /** Generic row hover feedback is enabled by default and can be disabled by subclasses/users. */
     bool isHoverHighlightEnabled() const { return hoverHighlightEnabled; }
     void setHoverHighlightEnabled(bool enabled);
+    QColor hoverHighlightSurfaceColor() const;
 
-    void setRangeAvailable(int first, int last, bool available = true);
+    // A measured height belongs to one logical identity, even while unavailable.
+    enum class Measurement { Invalidate, Preserve };
+    void setRangeAvailable(int first, int last, bool available = true,
+                           Measurement measurement = Measurement::Invalidate);
     bool isItemAvailable(int index) const;
 
     /**
@@ -265,6 +275,8 @@ signals:
     void userScrollStarted();
     /** Upward user input, never a programmatic scroll or geometry correction. */
     void userScrolledUp();
+    // A wheel/page step was applied (or attempted at a scroll boundary).
+    void userScrollStep(int direction);
 
     /** Emitted when a viewport lock is released by timeout, user input or caller. */
     void viewportLockReleased();
@@ -329,9 +341,25 @@ protected:
     void keyPressEvent(QKeyEvent* event) override;
     ScrollMomentum::Plan scrollPlan() const;
     virtual int wheelStepMultiplier() const { return 1; }
+    // Some platforms supply both a small pixel delta and a full wheel notch.
+    virtual bool normalizeWheelNotches() const { return false; }
 
 private:
     using ViewAnchor = LongListCore::ViewAnchor;
+    struct ResizeState {
+        bool atEnd = false;
+        int index = -1;
+        qreal fraction = 0;
+        qint64 bottomOffset = 0;
+    };
+    ResizeState captureResizeAnchor(int oldViewportHeight) const;
+    ViewAnchor resizeViewAnchor(const ViewAnchor& fallback) const;
+    void cancelResizeRetention();
+    void settleVisibleWidthGeometry(const ViewAnchor& fallback, qint64 oldOffset);
+    QTimer resizeQuietTimer;
+    ResizeState resizeState;
+    bool viewportResidencyEnabled = false;
+    ResizeAnchor resizePolicy = ResizeAnchor::Top;
 
     void scheduleSync(RequestReason reason);
     void scheduleViewportSyncIfNeeded(RequestReason reason, int scrollValue = -1);
@@ -420,6 +448,7 @@ private:
     QTimer viewportLockTimer;
     QVariantAnimation scrollAnimation;
     bool smoothScrolling = true;
+    qreal wheelRemainder = 0;
     QTimer momentumAnimation;
     ScrollMomentum::Time momentumStart = 0;
     ScrollMomentum momentum;

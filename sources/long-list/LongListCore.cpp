@@ -102,9 +102,24 @@ void LongListCore::resize(int count, int height)
     }
     pendingRequest.resize(count);
     invalidateViewportSync();
-    for (int index = previous; index < count; ++index)
-        values[index] = boundedHeight(height);
-    rebuildFenwick();
+    height = boundedHeight(height);
+    // A small tail append must not rebuild the index for an entire archive.
+    // For bulk growth the linear rebuild is cheaper than repeated prefix sums.
+    const bool incremental = count > previous && count - previous <= previous / 16
+        && fenwick.size() == previous + 1;
+    if (incremental) {
+        for (int index = previous; index < count; ++index) {
+            const int position = index + 1;
+            const int blockStart = position - (position & -position);
+            const qint64 preceding = prefixHeight(index) - prefixHeight(blockStart);
+            values[index] = height;
+            fenwick.append(preceding + height);
+        }
+    } else {
+        for (int index = previous; index < count; ++index)
+            values[index] = height;
+        rebuildFenwick();
+    }
 }
 
 void LongListCore::insert(int first, int count, int height)
@@ -114,6 +129,11 @@ void LongListCore::insert(int first, int count, int height)
     height = boundedHeight(height);
     if (!count)
         return;
+    if (first == size()) {
+        // Existing pending ranges and estimates refer to unchanged identities.
+        resize(size() + count, height);
+        return;
+    }
     values.insert(first, count, height);
     measured = insertedBits(measured, first, count);
     available = insertedBits(available, first, count);

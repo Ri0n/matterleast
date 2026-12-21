@@ -56,6 +56,7 @@ void LongListWidget::reconcileItemLayout(int first, int last, int count)
         bool keep = false;
     };
 
+    cancelResizeRetention();
     const ViewAnchor oldAnchor = captureAnchor();
     ViewAnchor anchor = oldAnchor;
     const qint64 oldOffset = contentOffset();

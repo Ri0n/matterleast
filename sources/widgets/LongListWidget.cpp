@@ -63,6 +63,16 @@ LongListWidget::LongListWidget(QWidget* parent)
     connect(&geometryTimer, &QTimer::timeout, this,
             [this] { commitGeometry(false); });
 
+    resizeQuietTimer.setSingleShot(true);
+    resizeQuietTimer.setInterval(1500);
+    connect(&resizeQuietTimer, &QTimer::timeout, this, [this] {
+        resizeState = {};
+        if (viewportResidencyEnabled) {
+            core.invalidateViewportSync();
+            scheduleSync(RequestReason::Scroll);
+        }
+    });
+
     seekTimer.setSingleShot(true);
     seekTimer.setInterval(seekDebounceInterval);
     connect(&seekTimer, &QTimer::timeout, this, &LongListWidget::activateSeekTarget);
@@ -85,10 +95,11 @@ LongListWidget::LongListWidget(QWidget* parent)
         userScrollApplying = true;
         bar->setValue(bar->value() + step);
         userScrollApplying = false;
-        if (bar->value() == (step > 0 ? bar->maximum() : bar->minimum())) {
-            momentumAnimation.stop();
-            momentum.stop();
-        }
+        // A clamped fling has ended. Geometry from a subsequent history
+        // reply must use its normal anchor, not an expired reading direction.
+        if (bar->value() == (step > 0 ? bar->maximum() : bar->minimum()))
+            stopScrollAnimation();
+        emit userScrollStep(step > 0 ? 1 : -1);
     });
 
     scrollAnimation.setStartValue(0.0);
@@ -192,6 +203,7 @@ void LongListWidget::setItemCount(int count)
     // than sticky-bottom and is restored by commitGeometry() instead.
     const bool preserveBottom = core.size() > 0 && !hasViewportLock() && isAtEnd();
 
+    cancelResizeRetention();
     const int oldCount = core.size();
     if (count == 0) {
         core.setEndIntent(false);
@@ -248,28 +260,33 @@ void LongListWidget::insertItems(int first,
         viewportPolicy == InsertViewportPolicy::PreserveVisibleContent);
     core.shiftNavigationForInsert(first, count);
 
+    const bool appending = first == core.size();
+    if (!appending)
+        cancelResizeRetention();
     core.insert(first, count, defaultHeight);
 
-    for (int index = 0; index < core.size(); ++index) {
+    for (int index = appending ? first : 0; index < core.size(); ++index) {
         if (!core.isMeasured(index)) {
             core.setValue(index, estimatedItemHeight(index));
         }
     }
 
-    QHash<int, QWidget*> shiftedMaterialized;
-    shiftedMaterialized.reserve(materialized.size());
-    for (auto it = materialized.cbegin(); it != materialized.cend(); ++it) {
-        const int shiftedIndex = it.key() >= first ? it.key() + count : it.key();
-        shiftedMaterialized.insert(shiftedIndex, it.value());
-        widgetIndexes[it.value()] = shiftedIndex;
-    }
-    materialized = std::move(shiftedMaterialized);
+    if (!appending) {
+        QHash<int, QWidget*> shiftedMaterialized;
+        shiftedMaterialized.reserve(materialized.size());
+        for (auto it = materialized.cbegin(); it != materialized.cend(); ++it) {
+            const int shiftedIndex = it.key() >= first ? it.key() + count : it.key();
+            shiftedMaterialized.insert(shiftedIndex, it.value());
+            widgetIndexes[it.value()] = shiftedIndex;
+        }
+        materialized = std::move(shiftedMaterialized);
 
-    QSet<int> shiftedDirty;
-    for (int index : std::as_const(dirtyGeometry)) {
-        shiftedDirty.insert(index >= first ? index + count : index);
+        QSet<int> shiftedDirty;
+        for (int index : std::as_const(dirtyGeometry)) {
+            shiftedDirty.insert(index >= first ? index + count : index);
+        }
+        dirtyGeometry = std::move(shiftedDirty);
     }
-    dirtyGeometry = std::move(shiftedDirty);
 
     QSignalBlocker blocker(verticalScrollBar());
     committingGeometry = true;
@@ -281,6 +298,7 @@ void LongListWidget::insertItems(int first,
     lastVisibleRange = {};
     lastMaterializedRange = {};
     scheduleSync(core.hasSeek() ? RequestReason::Seek : RequestReason::Scroll);
+    reportPendingRequests();
     emitRangeChanges();
 }
 
@@ -292,6 +310,7 @@ void LongListWidget::removeItems(int first, int count)
         return;
     }
 
+    cancelResizeRetention();
     if (count == core.size()) {
         momentumAnimation.stop();
         momentum = {};
@@ -601,6 +620,30 @@ void LongListWidget::setMaterializationLimit(int count)
     scheduleSync(RequestReason::Scroll);
 }
 
+void LongListWidget::setViewportResidencyEnabled(bool enabled)
+{
+    if (viewportResidencyEnabled == enabled)
+        return;
+    viewportResidencyEnabled = enabled;
+    cancelResizeRetention();
+    core.invalidateViewportSync();
+    scheduleSync(RequestReason::Scroll);
+}
+
+void LongListWidget::setResizeAnchor(ResizeAnchor anchor)
+{
+    if (resizePolicy == anchor)
+        return;
+    resizePolicy = anchor;
+    cancelResizeRetention();
+}
+
+void LongListWidget::cancelResizeRetention()
+{
+    resizeQuietTimer.stop();
+    resizeState = {};
+}
+
 void LongListWidget::setRequestBlockSize(int count)
 {
     blockSize = std::max(1, count);
@@ -624,6 +667,17 @@ QColor LongListWidget::hoverHighlightOverlayColor() const
     QColor highlight = palette().color(QPalette::Highlight);
     highlight.setAlpha(HoverHighlightAlpha);
     return highlight;
+}
+
+QColor LongListWidget::hoverHighlightSurfaceColor() const
+{
+    const QColor base = viewport()->palette().color(viewport()->backgroundRole());
+    const QColor highlight = hoverHighlightOverlayColor();
+    const qreal alpha = highlight.alphaF();
+    return QColor::fromRgbF(
+        highlight.redF() * alpha + base.redF() * (1 - alpha),
+        highlight.greenF() * alpha + base.greenF() * (1 - alpha),
+        highlight.blueF() * alpha + base.blueF() * (1 - alpha), 1);
 }
 
 void LongListWidget::setHoverHighlightEnabled(bool enabled)
@@ -660,8 +714,9 @@ void LongListWidget::setHoverHighlightOverride(QWidget* widget)
     viewport()->update();
 }
 
-void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable)
+void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable, Measurement measurement)
 {
+    const bool preserveMeasurement = measurement == Measurement::Preserve;
     if (core.size() <= 0) {
         return;
     }
@@ -675,7 +730,7 @@ void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable)
     // it. If a provisional identity leaves a slot, that measurement must not be
     // reused as if it described the unknown item that will eventually occupy the
     // slot. Capture viewport intent before resetting any such height.
-    const ViewAnchor anchor = !isAvailable ? captureAnchor() : ViewAnchor();
+    const ViewAnchor anchor = !isAvailable && !preserveMeasurement ? captureAnchor() : ViewAnchor();
     const qint64 oldOffset = contentOffset();
     bool geometryChanged = false;
 
@@ -689,7 +744,7 @@ void LongListWidget::setRangeAvailable(int first, int last, bool isAvailable)
                 destroyItemWidget(index, widget);
             }
             dirtyGeometry.remove(index);
-            if (core.forgetMeasurement(index)) {
+            if (!preserveMeasurement && core.forgetMeasurement(index)) {
                 core.setValue(index, estimatedItemHeight(index));
                 geometryChanged = true;
             }
@@ -921,6 +976,7 @@ void LongListWidget::scrollToEnd()
 
 void LongListWidget::scrollToEndAnimated(int durationMs)
 {
+    cancelResizeRetention();
     if (hasViewportLock()) {
         releaseViewportLock(true);
     }
@@ -1083,25 +1139,38 @@ void LongListWidget::resizeEvent(QResizeEvent* event)
 {
     const ViewAnchor anchor = captureAnchor();
     core.invalidateViewportSync();
-    QAbstractScrollArea::resizeEvent(event);
-
-    for (auto it = materialized.cbegin(); it != materialized.cend(); ++it) {
-        dirtyGeometry.insert(it.key());
+    if (resizePolicy != ResizeAnchor::Top && (!resizeQuietTimer.isActive()
+        || (!resizeState.atEnd && resizeState.index < 0))) {
+        resizeState = captureResizeAnchor(event->oldSize().height());
     }
+    if (resizePolicy != ResizeAnchor::Top || viewportResidencyEnabled)
+        resizeQuietTimer.start();
 
+    // Preserve the default adapter's established resize ordering unless
+    // the client explicitly requests the viewport-relative policy.
+    const bool specialResize = viewportResidencyEnabled || resizePolicy != ResizeAnchor::Top;
+    if (!specialResize)
+        QAbstractScrollArea::resizeEvent(event);
     const qint64 oldOffset = contentOffset();
     QSignalBlocker blocker(verticalScrollBar());
     viewport()->setUpdatesEnabled(false);
     committingGeometry = true;
-    QSet<int> dirtyBatch;
-    dirtyBatch.swap(dirtyGeometry);
-    for (int index : std::as_const(dirtyBatch)) {
-        if (QWidget* widget = materialized.value(index, nullptr)) {
-            measureWidget(index, widget);
+    if (specialResize)
+        QAbstractScrollArea::resizeEvent(event);
+    if (viewportResidencyEnabled) {
+        settleVisibleWidthGeometry(anchor, oldOffset);
+    } else {
+        for (auto it = materialized.cbegin(); it != materialized.cend(); ++it)
+            dirtyGeometry.insert(it.key());
+        QSet<int> dirtyBatch;
+        dirtyBatch.swap(dirtyGeometry);
+        for (int index : std::as_const(dirtyBatch)) {
+            if (QWidget* widget = materialized.value(index, nullptr))
+                measureWidget(index, widget);
         }
+        updateScrollBarRange(oldOffset);
+        restoreViewport(resizeViewAnchor(anchor));
     }
-    updateScrollBarRange(oldOffset);
-    restoreViewport(anchor);
     layoutMaterialized();
     committingGeometry = false;
     viewport()->setUpdatesEnabled(true);
@@ -1109,6 +1178,76 @@ void LongListWidget::resizeEvent(QResizeEvent* event)
 
     emitRangeChanges(VisibilityChangeReason::LayoutChange);
     scheduleSync(RequestReason::Scroll);
+}
+
+LongListWidget::ResizeState LongListWidget::captureResizeAnchor(int oldViewportHeight) const
+{
+    ResizeState result;
+    if (core.size() <= 0)
+        return result;
+    if (oldViewportHeight <= 0)
+        oldViewportHeight = viewport()->height();
+    const auto* bar = verticalScrollBar();
+    const auto maximum = core.maximumOffset(oldViewportHeight);
+    const auto offset = LongListCore::offsetForScrollValue(bar->value(), maximum, bar->maximum());
+    const auto anchor = core.captureViewportAnchor(offset, offset >= maximum, maximum > 0);
+    if (anchor.kind == ViewAnchor::Bottom) {
+        result.atEnd = true;
+        return result;
+    }
+    if (resizePolicy == ResizeAnchor::Bottom) {
+        // Preserve the clipped amount of the last visible row. This is
+        // independent of following the live end of the list.
+        const auto bottom = offset + oldViewportHeight;
+        result.index = core.indexAtPixel(bottom - 1);
+        result.bottomOffset = bottom - core.prefixHeight(result.index + 1);
+        return result;
+    }
+    result.index = core.logicalTarget(offset, oldViewportHeight);
+    core.captureSemanticAnchorFraction(result.index, LongListCore::SemanticAnchorPoint::ItemCenter,
+                                       offset, oldViewportHeight, result.fraction);
+    return result;
+}
+
+LongListWidget::ViewAnchor LongListWidget::resizeViewAnchor(const ViewAnchor& fallback) const
+{
+    if (resizePolicy == ResizeAnchor::Top || !resizeQuietTimer.isActive())
+        return fallback;
+    if (resizeState.atEnd)
+        return { ViewAnchor::Bottom, -1, 0 };
+    const int index = resizeState.index;
+    if (index < 0 || index >= core.size())
+        return fallback;
+    if (resizePolicy == ResizeAnchor::Bottom)
+        return { ViewAnchor::ItemBottom, index, resizeState.bottomOffset - viewport()->height() };
+    const qint64 offset = core.lockedOffset(index, viewport()->height(), 0, true,
+        LongListCore::SemanticAnchorPoint::ItemCenter, resizeState.fraction);
+    return { ViewAnchor::Item, index, offset - core.prefixHeight(index) };
+}
+
+void LongListWidget::settleVisibleWidthGeometry(const ViewAnchor& fallback, qint64 oldOffset)
+{
+    // Restore the chosen viewport against the new dimensions first, then
+    // measure only newly visible rows; reflow may expose another row.
+    updateScrollBarRange(oldOffset);
+    restoreViewport(resizeViewAnchor(fallback));
+    for (int pass = 0; pass <= materialized.size(); ++pass) {
+        bool measuredAny = false;
+        const Range visible = visibleRange();
+        for (int index = visible.first; visible.isValid() && index <= visible.last; ++index) {
+            if (QWidget* widget = materialized.value(index, nullptr)) {
+                if (widget->width() == viewport()->width() && !dirtyGeometry.contains(index))
+                    continue;
+                dirtyGeometry.remove(index);
+                measureWidget(index, widget);
+                measuredAny = true;
+            }
+        }
+        updateScrollBarRange(oldOffset);
+        restoreViewport(resizeViewAnchor(fallback));
+        if (!measuredAny)
+            break;
+    }
 }
 
 ScrollMomentum::Plan LongListWidget::scrollPlan() const
@@ -1131,6 +1270,7 @@ void LongListWidget::animateScrollStep(int delta)
         userScrollApplying = true;
         verticalScrollBar()->setValue(verticalScrollBar()->value() + delta);
         userScrollApplying = false;
+        if (delta) emit userScrollStep(delta > 0 ? 1 : -1);
         return;
     }
     const auto previous = scrollPlan();
@@ -1145,6 +1285,11 @@ void LongListWidget::animateScrollStep(int delta)
         const qreal hz = display ? display->refreshRate() : 0;
         momentumStart = ScrollMomentum::nowMs();
         momentumAnimation.start(qMax(1, qRound(1000.0 / (hz > 1 ? hz : 60.0))));
+    } else if (delta) {
+        // Outward input at an unmoving boundary is a demand, not a change
+        // of the geometric anchor or an active fling.
+        stopScrollAnimation();
+        emit userScrollStep(delta > 0 ? 1 : -1);
     }
 }
 
@@ -1160,19 +1305,48 @@ void LongListWidget::keyPressEvent(QKeyEvent* event)
     QAbstractScrollArea::keyPressEvent(event);
 }
 
+namespace {
+bool preciseWheelDelta(const QWheelEvent& event)
+{
+    if (!event.pixelDelta().y())
+        return false;
+    if (!event.angleDelta().y() || event.phase() != Qt::NoScrollPhase)
+        return true;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    if (const auto* device = event.pointingDevice())
+        return device->type() == QInputDevice::DeviceType::TouchPad;
+#endif
+    return false;
+}
+}
+
 void LongListWidget::wheelEvent(QWheelEvent* event)
 {
     clearSeek();
-    const QPoint pixelDelta = event->pixelDelta();
-    int delta = pixelDelta.y();
-    if (delta == 0) {
-        const QPoint angleDelta = event->angleDelta();
-        delta = qRound(angleDelta.y() / 120.0 * std::max(24, defaultHeight / 2) * wheelStepMultiplier());
+    const bool normalize = normalizeWheelNotches();
+    const bool precise = normalize ? preciseWheelDelta(*event) : !event->pixelDelta().isNull();
+    int delta = 0;
+    if (!normalize) {
+        delta = event->pixelDelta().y();
+        if (!delta)
+            delta = qRound(event->angleDelta().y() / 120.0 * std::max(24, defaultHeight / 2) * wheelStepMultiplier());
+    } else if (precise) {
+        wheelRemainder = 0;
+        delta = event->pixelDelta().y();
+    } else if (const int angle = event->angleDelta().y()) {
+        if ((angle > 0) != (wheelRemainder > 0))
+            wheelRemainder = 0;
+        wheelRemainder += angle / 120.0 * std::max(24, defaultHeight / 2) * wheelStepMultiplier();
+        delta = int(wheelRemainder);
+        wheelRemainder -= delta;
+        if (!delta) {
+            event->accept();
+            return;
+        }
     }
 
-    if (delta != 0) {
-        // Trackpads already deliver smooth pixels and native momentum.
-        if (pixelDelta.isNull() && event->phase() == Qt::NoScrollPhase && wheelStepMultiplier() > 1) {
+    if (delta) {
+        if (!precise && event->phase() == Qt::NoScrollPhase && wheelStepMultiplier() > 1) {
             animateScrollStep(-delta);
             event->accept();
             return;
@@ -1186,6 +1360,7 @@ void LongListWidget::wheelEvent(QWheelEvent* event)
         userScrollApplying = true;
         verticalScrollBar()->setValue(verticalScrollBar()->value() - delta);
         userScrollApplying = false;
+        emit userScrollStep(delta < 0 ? 1 : -1);
         event->accept();
         return;
     }
@@ -1271,7 +1446,7 @@ void LongListWidget::synchronizeRange(const Range& desired,
     materializeAvailable(desired);
     evictOutside(desired, centerSeekTarget ? core.seekTarget() : desired.center());
     updateScrollBarRange(oldOffset);
-    restoreViewport(anchor, centerSeekTarget && materialized.contains(core.seekTarget()));
+    restoreViewport(resizeViewAnchor(anchor), centerSeekTarget && materialized.contains(core.seekTarget()));
     layoutMaterialized();
 
     auto demand = desired;
@@ -1330,15 +1505,20 @@ void LongListWidget::materializeAvailable(const Range& range)
 
 void LongListWidget::evictOutside(const Range& keepRange, int preferredCenter)
 {
-    if (materialized.size() <= maxMaterializedItems)
+    // Compact lists normally retain only the desired range. During a resize
+    // burst, keep nearby existing rows subject to the same hard budget.
+    const int budget = viewportResidencyEnabled && !resizeQuietTimer.isActive()
+        ? 0 : maxMaterializedItems;
+    if (materialized.size() <= budget)
         return;
 
     const auto victims = LongListCore::evictionPlan(
-        materializedIndices(), keepRange, preferredCenter, maxMaterializedItems);
+        materializedIndices(), keepRange, preferredCenter, budget);
     for (int index : victims) {
         QWidget* widget = materialized.take(index);
         if (!widget)
             continue;
+        dirtyGeometry.remove(index);
         widgetIndexes.remove(widget);
         widget->removeEventFilter(this);
         destroyItemWidget(index, widget);
@@ -1353,6 +1533,7 @@ void LongListWidget::layoutMaterialized()
 
     const qint64 top = contentOffset();
     const int width = std::max(1, viewport()->width());
+    const Range visible = viewportResidencyEnabled ? visibleRange() : Range();
     for (auto it = materialized.begin(); it != materialized.end(); ++it) {
         const int index = it.key();
         QWidget* widget = it.value();
@@ -1362,6 +1543,12 @@ void LongListWidget::layoutMaterialized()
         const qint64 y64 = core.prefixHeight(index) - top;
         const int y = static_cast<int>(std::max<qint64>(INT_MIN,
             std::min<qint64>(INT_MAX, y64)));
+        if (viewportResidencyEnabled && widget->width() != width) {
+            widget->move(0, y);
+            if (visible.contains(index))
+                scheduleGeometryCommit(index);
+            continue;
+        }
         widget->setGeometry(0, y, width, core.value(index));
         // Qt can constrain the requested geometry, including during child reflow.
         // Reconcile the accepted height in an anchor-preserving transaction.
@@ -1443,13 +1630,16 @@ void LongListWidget::commitGeometry(bool heightIndexChanged)
     dirtyBatch.swap(dirtyGeometry);
     for (int index : std::as_const(dirtyBatch)) {
         if (QWidget* widget = materialized.value(index, nullptr)) {
+            if (viewportResidencyEnabled && widget->width() != viewport()->width()
+                && !visibleRange().contains(index))
+                continue;
             geometryChanged = measureWidget(index, widget) || geometryChanged;
         }
     }
 
     if (geometryChanged) {
         updateScrollBarRange(oldOffset);
-        restoreViewport(anchor, materialized.contains(core.seekTarget()));
+        restoreViewport(resizeViewAnchor(anchor), materialized.contains(core.seekTarget()));
         layoutMaterialized();
     }
 
@@ -1570,6 +1760,7 @@ void LongListWidget::releaseViewportLock(bool notify)
 
 void LongListWidget::noteUserScrollStarted(bool preserveMomentum)
 {
+    cancelResizeRetention();
     if (preserveMomentum) {
         momentumAnimation.stop();
         scrollAnimation.stop();
@@ -1595,6 +1786,7 @@ void LongListWidget::noteScrollDirection(int delta)
 
 void LongListWidget::stopScrollAnimation()
 {
+    cancelResizeRetention();
     readingUpwards = false;
     scrollIdle.stop();
     viewport()->setProperty("longListScrollDirection", 0);
@@ -1662,6 +1854,8 @@ void LongListWidget::onScrollValueChanged()
     if (internalScrollChange || committingGeometry || synchronizing) {
         return;
     }
+    if (!userScroll && !scrollAnimationApplying)
+        stopScrollAnimation();
     if (verticalScrollBar()->isSliderDown()) {
         return;
     }

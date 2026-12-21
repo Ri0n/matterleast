@@ -151,6 +151,116 @@ class LongListWidgetTest : public QObject
     Q_OBJECT
 
 private slots:
+    void resizeKeepsClippedReadingEdge()
+    {
+        using Anchor = TestLongListWidget::ResizeAnchor;
+        for (const auto edge : { Anchor::Top, Anchor::Bottom }) {
+            TestLongListWidget list;
+            list.setResizeAnchor(edge);
+            list.resize(510, 300);
+            list.setDefaultItemHeight(85);
+            list.setItemCount(100);
+            list.setRangeAvailable(0, 99);
+            list.show();
+            list.scrollToIndex(50, TestLongListWidget::Alignment::Top);
+            settleEvents();
+            auto* bar = list.verticalScrollBar();
+            bar->setValue(bar->value() + 13);
+            settleEvents();
+            const bool top = edge == Anchor::Top;
+            const int index = top ? list.visibleRange().first : list.visibleRange().last;
+            const auto position = [&] {
+                const auto* row = list.itemWidget(index);
+                return top ? row->y() : row->y() + row->height() - list.viewport()->height();
+            };
+            QVERIFY(list.itemWidget(index));
+            const int before = position();
+            for (const QSize size : { QSize(360, 370), QSize(570, 250), QSize(510, 300) }) {
+                list.resize(size);
+                settleEvents();
+                QVERIFY(list.itemWidget(index));
+                QCOMPARE(position(), before);
+                QVERIFY(!list.isAtEnd());
+            }
+        }
+    }
+
+    void payloadEvictionPreservesMeasuredHeight()
+    {
+        TestLongListWidget list;
+        list.resize(400, 300);
+        list.setDefaultItemHeight(60);
+        list.setFactoryHeight(10, 150);
+        list.setItemCount(30);
+        list.setRangeAvailable(0, 29);
+        list.show();
+        list.scrollToIndex(10, Mattermost::LongListWidget::Alignment::Top);
+        settleEvents();
+        QVERIFY(list.itemWidget(10));
+        QCOMPARE(list.itemWidget(10)->height(), 150);
+        const auto before = list.contentHeight();
+        list.setRangeAvailable(10, 10, false, TestLongListWidget::Measurement::Preserve);
+        settleEvents();
+        QVERIFY(!list.itemWidget(10));
+        QCOMPARE(list.contentHeight(), before);
+        list.setRangeAvailable(10, 10, true);
+        settleEvents();
+        QVERIFY(list.itemWidget(10));
+        QCOMPARE(list.itemWidget(10)->height(), 150);
+        QCOMPARE(list.contentHeight(), before);
+    }
+
+    void wheelNotchNormalizesMouseAndTouchpad()
+    {
+        struct AcceleratedList : TestLongListWidget {
+            int wheelStepMultiplier() const override { return 3; }
+            bool normalizeWheelNotches() const override { return true; }
+        } list;
+        list.setSmoothScrollingEnabled(false);
+        QFont font = list.font();
+        font.setPixelSize(17);
+        list.setFont(font);
+        list.resize(420, 300);
+        list.setDefaultItemHeight(60);
+        list.setItemCount(200);
+        list.setRangeAvailable(0, 199);
+        list.show();
+        list.scrollToIndex(100, Mattermost::LongListWidget::Alignment::Top);
+        settleEvents(16);
+
+        QScrollBar* bar = list.verticalScrollBar();
+        const int expected = 3 * std::max(24, list.defaultItemHeight() / 2);
+        QVERIFY(expected > 0);
+        const auto wheel = [&list](QPoint pixelDelta, QPoint angleDelta, Qt::ScrollPhase phase) {
+            QWheelEvent event(QPointF(5, 5), QPointF(list.viewport()->mapToGlobal(QPoint(5, 5))),
+                              pixelDelta, angleDelta, Qt::NoButton, Qt::NoModifier, phase, false);
+            QCoreApplication::sendEvent(list.viewport(), &event);
+            QVERIFY(event.isAccepted());
+        };
+
+        // Classic notched wheel.
+        int before = bar->value();
+        wheel(QPoint(), QPoint(0, -120), Qt::NoScrollPhase);
+        QCOMPARE(bar->value() - before, expected);
+
+        // High-resolution wheel: three partial events add up to one notch.
+        before = bar->value();
+        for (int i = 0; i < 3; ++i)
+            wheel(QPoint(), QPoint(0, -40), Qt::NoScrollPhase);
+        QVERIFY(std::abs(bar->value() - before - expected) <= 1);
+
+        // A notched wheel reporting a small pixelDelta (as on Wayland) still
+        // travels a full notch rather than the tiny pixel amount.
+        before = bar->value();
+        wheel(QPoint(0, -15), QPoint(0, -120), Qt::NoScrollPhase);
+        QVERIFY(std::abs(bar->value() - before - expected) <= 1);
+
+        // Touchpad gestures keep their precise 1:1 pixel deltas.
+        before = bar->value();
+        wheel(QPoint(0, -7), QPoint(0, -56), Qt::ScrollUpdate);
+        QCOMPARE(bar->value() - before, 7);
+    }
+
     void acceleratedWheelAccumulatesAndStopsOnNavigation()
     {
         struct AcceleratedList : TestLongListWidget {
