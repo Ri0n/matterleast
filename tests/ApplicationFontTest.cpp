@@ -147,6 +147,32 @@ private slots:
         }
     }
 
+    void avatarSlidersFollowNumericValuesAndDiscard()
+    {
+        ApplicationSettingsFeatures features;
+        features.desktop = true;
+        std::unique_ptr<SettingsForm::Form> form(createApplicationSettings(nullptr, features));
+        std::unique_ptr<QWidget> page(SettingsForm::renderWidgets(*form, QStringLiteral("appearance")));
+        for (const auto& name : {QStringLiteral("chatAvatarSize"), QStringLiteral("profileAvatarSize")}) {
+            auto* slider = page->findChild<QSlider*>(name + QStringLiteral("Slider"));
+            auto* number = page->findChild<QSpinBox*>(name + QStringLiteral("Value"));
+            QVERIFY(slider && number);
+            const auto key = QString::fromLatin1(name == QLatin1String("chatAvatarSize")
+                                                ? CHAT_AVATAR_SIZE : PROFILE_AVATAR_SIZE);
+            const int initial = form->values().value(key).toInt();
+            QCOMPARE(slider->minimum(), name == QLatin1String("chatAvatarSize") ? 0 : 24);
+            QCOMPARE(slider->maximum(), 48);
+            slider->setValue(slider->minimum());
+            QCOMPARE(number->value(), slider->minimum());
+            QCOMPARE(form->values().value(key).toInt(), slider->minimum());
+            number->setValue(36);
+            QCOMPARE(slider->value(), 36);
+            QVERIFY(form->discard());
+            QCOMPARE(number->value(), initial);
+            QCOMPARE(slider->value(), initial);
+        }
+    }
+
     void notificationDeliveryCheckboxColumnsAndTransaction()
     {
         const auto key = QString::fromLatin1(NOTIFY_DELIVERY_FOLLOWED);

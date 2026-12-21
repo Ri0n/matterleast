@@ -275,18 +275,45 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
             edit->setSingleStep(qMax(1, descriptor.value("step", 1).toInt()));
             edit->setSuffix(descriptor.value("suffix").toString());
             edit->setAccelerated(true);
-            panel->integers.append(edit);
-            const auto sync = [&form, key, edit] {
+            QSlider* slider = nullptr;
+            control = edit;
+            if (presentation == QLatin1String("spinSlider")) {
+                auto* cell = new QWidget(panel);
+                auto* line = new QHBoxLayout(cell);
+                line->setContentsMargins(0, 0, 0, 0);
+                const auto name = descriptor.value("objectName", key).toString();
+                edit->setObjectName(name + QStringLiteral("Value"));
+                edit->setAccessibleName(title);
+                edit->setKeyboardTracking(false);
+                line->addWidget(edit);
+                slider = new QSlider(Qt::Horizontal, cell);
+                slider->setObjectName(name + QStringLiteral("Slider"));
+                slider->setAccessibleName(title);
+                slider->setSingleStep(edit->singleStep());
+                slider->setPageStep(2);
+                slider->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+                line->addWidget(slider, 1);
+                QObject::connect(slider, &QSlider::valueChanged, edit, &QSpinBox::setValue);
+                focusTarget = edit;
+                control = cell;
+            } else {
+                panel->integers.append(edit);
+            }
+            const auto sync = [&form, key, edit, slider] {
                 const QSignalBlocker blocker(edit);
                 edit->setMaximum(form.maximum(key));
                 edit->setValue(form.values().value(key).toInt());
+                if (slider) {
+                    const QSignalBlocker sliderBlock(slider);
+                    slider->setRange(edit->minimum(), edit->maximum());
+                    slider->setValue(edit->value());
+                }
             };
             QObject::connect(&form, &Form::valuesChanged, edit, sync);
             QObject::connect(edit, qOverload<int>(&QSpinBox::valueChanged), edit, [&form, key, sync](int value) {
                 if (!form.setValue(key, value)) sync();
             });
             sync();
-            control = edit;
         } else if (type == QLatin1String("choice") && presentation == QLatin1String("radio")) {
             auto* cell = new QWidget(panel);
             auto* line = new QHBoxLayout(cell);
@@ -570,7 +597,8 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
         // wide fields share the page's cap; standalone numbers stay compact.
         const bool fontEditor = type == QLatin1String("font") || type == QLatin1String("fontFamily");
         const bool wide = type == QLatin1String("string")
-            || (type == QLatin1String("integer") && presentation == QLatin1String("slider"))
+            || (type == QLatin1String("integer") && (presentation == QLatin1String("slider")
+                                                      || presentation == QLatin1String("spinSlider")))
             || (type == QLatin1String("choice") && presentation != QLatin1String("radio"));
         if (fontEditor)
             controlCell->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);

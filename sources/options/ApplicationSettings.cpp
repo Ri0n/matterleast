@@ -148,9 +148,9 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
                 QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Modern")}, {"value", QStringLiteral("modern")}},
                 QVariantMap{{"title", QCoreApplication::translate("ApplicationSettings", "Bubble")}, {"value", QStringLiteral("bubble")}}}}});
         integer(CHAT_AVATAR_SIZE, QT_TRANSLATE_NOOP("ApplicationSettings", "Chat avatar size (0 to hide)"),
-            48, 0, 48, " px", {{"preview", true}});
+            48, 0, 48, " px", {{"preview", true}, {"presentation", "spinSlider"}, {"objectName", "chatAvatarSize"}});
         integer(PROFILE_AVATAR_SIZE, QT_TRANSLATE_NOOP("ApplicationSettings", "Profile avatar size"),
-            48, 24, 48, " px", {{"preview", true}});
+            48, 24, 48, " px", {{"preview", true}, {"presentation", "spinSlider"}, {"objectName", "profileAvatarSize"}});
         add(CHAT_STACK_REACTIONS, QT_TRANSLATE_NOOP("ApplicationSettings", "Show reactions above thread replies"),
             "boolean", false, {{"preview", true}});
         add(CHAT_SMOOTH_SCROLL, QT_TRANSLATE_NOOP("ApplicationSettings", "Smooth scrolling"),
