@@ -265,6 +265,16 @@
         <translation>Панель ветки</translation>
     </message>
     <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="294"/>
+        <source>Threads</source>
+        <translation>Треды</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="296"/>
+        <source>Automatically open threads when entering unread conversations</source>
+        <translation>Автоматически открывать треды при входе в непрочитанные чаты</translation>
+    </message>
+    <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="236"/>
         <source>Keep the thread pane in the current conversation</source>
         <translation>Панель ветки следует за текущим разговором</translation>

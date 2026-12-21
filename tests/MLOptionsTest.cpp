@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QUuid>
 #include <QUrl>
+#include <QScopeGuard>
 
 #include "options/MLOptions.h"
 #include "options/ApplicationSettings.h"
@@ -78,6 +79,30 @@ private slots:
             QCOMPARE(pages.value(EMOJI_CONVERT_CLASSIC), QStringLiteral("composer"));
             QCOMPARE(pages.value(EMOJI_DEFAULT_SKIN_TONE), QStringLiteral("composer"));
             QCOMPARE(pages.value(EMOJI_DEFAULT_GENDER), QStringLiteral("composer"));
+        }
+    }
+
+    void unreadConversationThreadSettingIsShared()
+    {
+        auto* options = MLOptions::instance();
+        auto* option = options->optionObject<bool>(OPEN_UNREAD_CONVERSATION_THREAD,
+                                                   OPEN_UNREAD_CONVERSATION_THREAD_DEFAULT);
+        const auto previous = option->value();
+        const auto restore = qScopeGuard([&] { option->setValue(previous); });
+        for (bool desktop : {false, true}) {
+            option->setValue(true);
+            QObject owner;
+            ApplicationSettingsFeatures features;
+            features.desktop = desktop;
+            auto* form = createApplicationSettings(&owner, features);
+            const QString key = QString::fromLatin1(OPEN_UNREAD_CONVERSATION_THREAD);
+            QVERIFY(form->values().contains(key));
+            QCOMPARE(form->values().value(key).toBool(), true);
+            QVERIFY(form->setValue(key, false));
+            QCOMPARE(option->value().toBool(), true);
+            QVERIFY(form->apply());
+            QCOMPARE(option->value().toBool(), false);
+            QCOMPARE(createApplicationSettings(&owner, features)->values().value(key).toBool(), false);
         }
     }
 

@@ -22,6 +22,8 @@
 #include "backend/types/BackendUser.h"
 #include "navigation/MattermostUrlRouter.h"
 #include "navigation/HashtagLink.h"
+#include "options/MLOptions.h"
+#include "Settings.h"
 
 namespace Mattermost {
 namespace {
@@ -651,6 +653,13 @@ void AppNavigationService::openPost(const QString& postId)
     openPostImpl(postId, false);
 }
 
+void AppNavigationService::openUnreadConversationPost(const QString& postId)
+{
+    const bool openThread = MLOptions::instance()->value<bool>(
+        OPEN_UNREAD_CONVERSATION_THREAD, OPEN_UNREAD_CONVERSATION_THREAD_DEFAULT);
+    openPostImpl(postId, false, openThread ? PostTarget::Automatic : PostTarget::ReplyThreadOnly);
+}
+
 void AppNavigationService::openPostInTab(const QString& postId)
 {
     openPostImpl(postId, true);
@@ -667,7 +676,8 @@ void AppNavigationService::openThreadRootInChannel(QString channelId, QString ro
     openPostInChannel(*channel, rootId, generation, inTab, PostTarget::ParentChannel);
 }
 
-void AppNavigationService::openPostImpl(const QString& postId, bool inTab)
+void AppNavigationService::openPostImpl(const QString& postId, bool inTab,
+                                        PostTarget destination)
 {
     const quint64 navigationGeneration = beginNavigation();
     if (postId.isEmpty()) {
@@ -676,7 +686,7 @@ void AppNavigationService::openPostImpl(const QString& postId, bool inTab)
     }
 
     if (BackendChannel* channel = findPostChannel(postId)) {
-        openPostInChannel(*channel, postId, navigationGeneration, inTab);
+        openPostInChannel(*channel, postId, navigationGeneration, inTab, destination);
         return;
     }
 
@@ -688,7 +698,7 @@ void AppNavigationService::openPostImpl(const QString& postId, bool inTab)
     auto* resolver = new NavigationPostResolver(
         *backend, repository,
         postId,
-        [guard, postId, navigationGeneration, inTab](BackendChannel* channel) {
+        [guard, postId, navigationGeneration, inTab, destination](BackendChannel* channel) {
             if (!guard || !guard->navigationRequests.isCurrent(navigationGeneration)) {
                 return;
             }
@@ -699,7 +709,7 @@ void AppNavigationService::openPostImpl(const QString& postId, bool inTab)
                 return;
             }
             guard->openPostInChannel(
-                *channel, postId, navigationGeneration, inTab);
+                *channel, postId, navigationGeneration, inTab, destination);
         },
         backend.data());
     resolver->start();
@@ -959,7 +969,8 @@ void AppNavigationService::openPostInChannel(BackendChannel& channel,
                     guard->storage.getChannelById(channelId)) {
                 if (BackendPost* target =
                         currentChannel->postIdToPost.value(postId, nullptr)) {
-                    rootId = target->root_id.isEmpty() && target->reply_count > 0
+                    rootId = destination == PostTarget::Automatic
+                            && target->root_id.isEmpty() && target->reply_count > 0
                         ? target->id : target->root_id;
                 }
             }

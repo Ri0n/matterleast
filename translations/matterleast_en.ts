@@ -257,6 +257,16 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="294"/>
+        <source>Threads</source>
+        <translation>Threads</translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="296"/>
+        <source>Automatically open threads when entering unread conversations</source>
+        <translation>Automatically open threads when entering unread conversations</translation>
+    </message>
+    <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="236"/>
         <source>Keep the thread pane in the current conversation</source>
         <translation type="unfinished"></translation>

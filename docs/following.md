@@ -157,7 +157,12 @@ For a conversation row, distinguish **enter/re-enter** from **repeat activation*
 
 If the destination is not the same currently-active Following conversation:
 
-1. `FirstUnread` → open that post.
+1. `FirstUnread` → open that post. In Settings → Sidebar, the default-enabled
+   `navigation/openUnreadConversationThread` preference controls whether a
+   root with replies opens its thread automatically when entering an unread
+   conversation row. When disabled, navigate to the same root in its parent
+   channel instead. An actual reply still opens its own thread in legacy
+   unread mode. Explicit thread rows, permalinks and history are unaffected.
 2. `AtEnd` → open/present the channel without repositioning to a post.
 3. `Unknown` → resolve a server/model resume target.
 4. A server target at or behind local `readThrough` is stale and must not move

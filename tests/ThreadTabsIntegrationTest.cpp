@@ -1060,8 +1060,21 @@ private slots:
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
 
+    void unreadChannelActivationUsesServerCursorBeforeSparseCachedTail_data()
+    {
+        QTest::addColumn<bool>("openThread");
+        QTest::newRow("default-open-thread") << true;
+        QTest::newRow("channel-only") << false;
+    }
+
     void unreadChannelActivationUsesServerCursorBeforeSparseCachedTail()
     {
+        QFETCH(bool, openThread);
+        auto* option = MLOptions::instance()->optionObject<bool>(
+            OPEN_UNREAD_CONVERSATION_THREAD, OPEN_UNREAD_CONVERSATION_THREAD_DEFAULT);
+        const auto previous = option->value();
+        const auto restore = qScopeGuard([&] { option->setValue(previous); });
+        option->setValue(openThread);
         Server server;
         server.crtMentionFixture = true;
         server.channelRootCount = 48;
@@ -1118,7 +1131,8 @@ private slots:
         QTRY_COMPARE(navigation.count(), 1);
         QCOMPARE(navigation.first().at(0).toString(), channel->id);
         QCOMPARE(navigation.first().at(1).toString(), server.unreadRootTarget);
-        QCOMPARE(navigation.first().at(2).toString(), server.unreadRootTarget);
+        QCOMPARE(navigation.first().at(2).toString(),
+                 openThread ? server.unreadRootTarget : QString());
         QVERIFY(!account.following().findEntry(channel->id, server.unreadRootTarget));
 
         // The server's first unread stays at 6 when roots are read in
@@ -1151,7 +1165,30 @@ private slots:
             {"msg_count_root", 5}, {"last_viewed_at", 1000}});
         QTRY_COMPARE(navigation.count(), 1);
         QCOMPARE(navigation.first().at(1).toString(), server.unreadRootTarget);
+        QCOMPARE(navigation.first().at(2).toString(),
+                 openThread ? server.unreadRootTarget : QString());
+
+        // The preference is scoped to conversation resume, not permalinks
+        // or a deliberate request to open a thread.
+        option->setValue(false);
+        navigation.clear();
+        account.navigation().openPost(server.unreadRootTarget);
+        QTRY_COMPARE(navigation.count(), 1);
         QCOMPARE(navigation.first().at(2).toString(), server.unreadRootTarget);
+        navigation.clear();
+        account.navigation().openThread(channel->id, server.unreadRootTarget);
+        QTRY_COMPARE(navigation.count(), 1);
+        QCOMPARE(navigation.first().at(2).toString(), server.unreadRootTarget);
+
+        // A legacy unread cursor may point at a reply rather than a root.
+        // Such a reply still has to be presented inside its own thread.
+        QVERIFY(channel->addPost(post(97)));
+        QVERIFY(channel->addPost(post(97, 1)));
+        navigation.clear();
+        account.navigation().openUnreadConversationPost(replyId(97, 1));
+        QTRY_COMPARE(navigation.count(), 1);
+        QCOMPARE(navigation.first().at(1).toString(), replyId(97, 1));
+        QCOMPARE(navigation.first().at(2).toString(), rootId(97));
     }
 
     void repositoryShutdownReleasesCallbackOwnedLeases()

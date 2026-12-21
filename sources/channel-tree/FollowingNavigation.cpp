@@ -80,7 +80,7 @@ void openFollowingConversation(Account& owner, Backend* session,
         const auto target = followingConversationResumePostId(
             *channel, entry, rootsOnly, !session, readRoots);
         if (!target.isEmpty()) {
-            owner.navigation().openPost(target);
+            owner.navigation().openUnreadConversationPost(target);
             return;
         }
     }
@@ -91,7 +91,7 @@ void openFollowingConversation(Account& owner, Backend* session,
         const auto target = cachedUnreadRoot(owner, *channel,
             fromFollowing ? &entry : nullptr);
         if (!target.isEmpty()) {
-            owner.navigation().openPost(target);
+            owner.navigation().openUnreadConversationPost(target);
             return;
         }
     }
@@ -135,7 +135,7 @@ void openFollowingConversation(Account& owner, Backend* session,
                 const auto target = followingConversationResumePostId(*channel, *entry, currentRootsOnly,
                                                                        false, currentReads);
                 if (!target.isEmpty()) {
-                    owner.navigation().openPost(target);
+                    owner.navigation().openUnreadConversationPost(target);
                     return;
                 }
             }
@@ -149,7 +149,7 @@ void openFollowingConversation(Account& owner, Backend* session,
                                                    cached ? cached->root_id : QString());
             if (!postId.isEmpty() && compatible && !currentReads.contains(postId)
                 && (!entry || !isStaleConversationResumeTarget(*entry, *channel, postId))) {
-                owner.navigation().openPost(postId);
+                owner.navigation().openUnreadConversationPost(postId);
                 return;
             }
 
@@ -165,7 +165,7 @@ void openFollowingConversation(Account& owner, Backend* session,
             }
             const QString target = currentRootsOnly ? cachedUnreadRoot(owner, *channel, entry) : QString();
             if (!target.isEmpty())
-                owner.navigation().openPost(target);
+                owner.navigation().openUnreadConversationPost(target);
             else
                 owner.navigation().openChannel(channelId);
         }, rootsOnly, [accountGuard, channelId] {

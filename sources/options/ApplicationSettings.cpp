@@ -288,7 +288,15 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
         add(UNREAD_MODE_IGNORE_WHILE_FILTERING, QT_TRANSLATE_NOOP("ApplicationSettings", "Ignore while filtering"), "boolean",
             UNREAD_MODE_IGNORE_WHILE_FILTERING_DEFAULT,
             {{"description", QCoreApplication::translate("ApplicationSettings", "While text is entered in the channel filter, show matching read channels too. Clearing the text restores Unread mode.")}});
-        section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Thread sidebar"));
+    }
+    section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"),
+        features.desktop ? QT_TRANSLATE_NOOP("ApplicationSettings", "Thread sidebar")
+                         : QT_TRANSLATE_NOOP("ApplicationSettings", "Threads"));
+    add(OPEN_UNREAD_CONVERSATION_THREAD,
+        QT_TRANSLATE_NOOP("ApplicationSettings", "Automatically open threads when entering unread conversations"),
+        "boolean", OPEN_UNREAD_CONVERSATION_THREAD_DEFAULT,
+        {{"objectName", "openUnreadConversationThread"}});
+    if (features.desktop) {
         add(THREAD_SIDEBAR_FOLLOWS_CHANNEL, QT_TRANSLATE_NOOP("ApplicationSettings", "Keep the thread pane in the current conversation"), "boolean",
             THREAD_SIDEBAR_FOLLOWS_CHANNEL_DEFAULT,
             {{"objectName", "threadSidebarFollowsChannel"}, {"description", QCoreApplication::translate("ApplicationSettings", "Switching channels or direct/group messages closes an unrelated thread pane. Opening a thread also switches to its parent conversation unless the active tab is pinned. Middle-click opens only a separate tab.")}});

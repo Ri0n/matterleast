@@ -143,6 +143,9 @@ static constexpr bool THREAD_SIDEBAR_FOLLOWS_CHANNEL_DEFAULT = true;
 static constexpr const char* THREAD_SIDEBAR_RESIZE_WINDOW =
     "navigation/threadSidebarResizeWindow";
 static constexpr bool THREAD_SIDEBAR_RESIZE_WINDOW_DEFAULT = true;
+static constexpr const char* OPEN_UNREAD_CONVERSATION_THREAD =
+    "navigation/openUnreadConversationThread";
+static constexpr bool OPEN_UNREAD_CONVERSATION_THREAD_DEFAULT = true;
 
 // Text filtering can temporarily suspend the Channels unread gate so a
 // known read channel can still be found by name.
