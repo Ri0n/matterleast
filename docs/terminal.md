@@ -41,22 +41,7 @@ ctest --test-dir build-tui -L terminal --output-on-failure
 `terminal-storage` starts fresh processes with a temporary home. To also test
 token deletion and content key persistence with an isolated D-Bus session,
 install dbus and gnome-keyring and run
-`ML_TEST_KEYRING=1 ctest --test-dir build-tui -R '^terminal-storage the runtime-only dependency boundary and embedded translations.
-Quick, headless-only modes and Calls cannot be combined with this option.
-QtKeychain remains supported without a display.
-
-The driver uses one Qt event loop, a separately opened foreground tty, nonblocking
-writes and one pending replacement label. Only trusted test labels are rendered.
-The probe exercises decoder callbacks, fragmented input, paste, backpressure,
-resize, Escape and SIGTERM with a real PTY. Signal handling is probe-local until
-the production shell owns shutdown. The production entry point must not enter
-raw mode before it can handle termination and suspension. SSH, tmux, real account
-startup and job control remain unverified.
-
-The initial [Ubuntu 24.04 probe](https://github.com/Ri0n/matterleast/actions/runs/50856850110/job/156967949070)
-passed with Termpaint 0.3.0-3 and Qt 6. The installed binary linked Termpaint
-without QtGui. This verifies the PTY boundary only.
- --output-on-failure`.
+`ML_TEST_KEYRING=1 ctest --test-dir build-tui -R '^terminal-storage$' --output-on-failure`.
 
 The client uses the runtime-only dependency boundary and embedded translations.
 Quick, headless-only modes and Calls cannot be combined with this option.
