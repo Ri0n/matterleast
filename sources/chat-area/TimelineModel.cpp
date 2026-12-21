@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Sergei Ilinykh
 // SPDX-License-Identifier: MIT
-#include "MobileTimelineModel.h"
+#include "TimelineModel.h"
 
 #include <QTimer>
 #include <QLoggingCategory>
@@ -33,7 +33,7 @@ namespace {
 Q_LOGGING_CATEGORY(lcMobileTimeline, "mattermost.timeline.mobile.model", QtWarningMsg)
 }
 
-MobileTimelineModel::MobileTimelineModel(QObject* parent) : VirtualListModel(parent)
+TimelineModel::TimelineModel(QObject* parent) : VirtualListModel(parent)
 {
     _timestampRefresh.setSingleShot(true);
     const auto refreshTime = [this] {
@@ -47,7 +47,7 @@ MobileTimelineModel::MobileTimelineModel(QObject* parent) : VirtualListModel(par
     connect(option, &MLOptionObject::changed, this, refreshTime);
 }
 
-QStringList MobileTimelineModel::residentPostKeysBetween(qreal first, qreal last) const
+QStringList TimelineModel::residentPostKeysBetween(qreal first, qreal last) const
 {
     QStringList keys;
     if (!_source || !std::isfinite(first) || !std::isfinite(last))
@@ -67,14 +67,14 @@ QStringList MobileTimelineModel::residentPostKeysBetween(qreal first, qreal last
     return keys;
 }
 
-bool MobileTimelineModel::relativeThreadTimestamps() const
+bool TimelineModel::relativeThreadTimestamps() const
 {
     return _source && qobject_cast<const ThreadPostSource*>(_source->authoritativeSource())
         && MLOptions::instance()->value<bool>(
             THREAD_RELATIVE_TIMESTAMPS, THREAD_RELATIVE_TIMESTAMPS_DEFAULT);
 }
 
-MobileTimelineModel::~MobileTimelineModel()
+TimelineModel::~TimelineModel()
 {
     _statusWatch.reset();
     _leases.clear();
@@ -85,7 +85,7 @@ MobileTimelineModel::~MobileTimelineModel()
     }
 }
 
-void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* repository,
+void TimelineModel::setSource(AbstractPostSource* source, PostRepository* repository,
                                     const QString& loginUserId, const Storage* storage)
 {
     if (_source == source && _repository == repository) {
@@ -155,7 +155,7 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
             scheduleRefresh();
         });
         connect(source, &AbstractPostSource::bodyAvailabilityChanged, this, [this] { scheduleRefresh(); });
-        connect(source, &AbstractPostSource::rangeRequestFinished, this, &MobileTimelineModel::finishDemand);
+        connect(source, &AbstractPostSource::rangeRequestFinished, this, &TimelineModel::finishDemand);
         connect(source, &AbstractPostSource::beforeFirstRequestFinished, this, [this] {
             emit extentChanged(); // canLoadEarlier may change without a prepend.
             scheduleRefresh();
@@ -175,17 +175,17 @@ void MobileTimelineModel::setSource(AbstractPostSource* source, PostRepository* 
     jumpToEnd();
 }
 
-int MobileTimelineModel::logicalCount() const
+int TimelineModel::logicalCount() const
 {
     return _source ? _source->itemCount() : 0;
 }
 
-int MobileTimelineModel::logicalIndex(const QString& key) const
+int TimelineModel::logicalIndex(const QString& key) const
 {
     return _source ? _source->indexOfPost(key) : -1;
 }
 
-bool MobileTimelineModel::restoreSpecialAnchor()
+bool TimelineModel::restoreSpecialAnchor()
 {
     const auto& anchor = _restoreAnchor ? _restoreAnchor : _lockedAnchor;
     if (!anchor || !_source)
@@ -213,7 +213,7 @@ bool MobileTimelineModel::restoreSpecialAnchor()
     return true;
 }
 
-std::optional<NavigationTabsModel::ViewportAnchor> MobileTimelineModel::viewportBookmark() const
+std::optional<NavigationTabsModel::ViewportAnchor> TimelineModel::viewportBookmark() const
 {
     if (!_source || _tail || _restoreAnchor || !_height || thumbDragging() || !seekTargetMeasured())
         return std::nullopt;
@@ -248,7 +248,7 @@ std::optional<NavigationTabsModel::ViewportAnchor> MobileTimelineModel::viewport
     return std::nullopt;
 }
 
-void MobileTimelineModel::beginViewportRestore(const NavigationTabsModel::ViewportAnchor& anchor)
+void TimelineModel::beginViewportRestore(const NavigationTabsModel::ViewportAnchor& anchor)
 {
     if (anchor.isValid()) {
         _readingUpwards = false;
@@ -259,12 +259,12 @@ void MobileTimelineModel::beginViewportRestore(const NavigationTabsModel::Viewpo
     }
 }
 
-bool MobileTimelineModel::tryRestoreViewport()
+bool TimelineModel::tryRestoreViewport()
 {
     return _restoreAnchor && restoreSpecialAnchor();
 }
 
-void MobileTimelineModel::cancelViewportRestore()
+void TimelineModel::cancelViewportRestore()
 {
     cancelSeek();
     _lockedAnchor.reset();
@@ -276,7 +276,7 @@ void MobileTimelineModel::cancelViewportRestore()
     }
 }
 
-MobileTimelineModel::ReadCheckpoint MobileTimelineModel::readCheckpoint(bool requireNextPost) const
+TimelineModel::ReadCheckpoint TimelineModel::readCheckpoint(bool requireNextPost) const
 {
     if (!_source || _manualUnreadGate.active() || _restoreAnchor || thumbDragging()
         || !seekTargetMeasured() || _observedReadId.isEmpty())
@@ -296,7 +296,7 @@ MobileTimelineModel::ReadCheckpoint MobileTimelineModel::readCheckpoint(bool req
     return {_observedReadAt, next->id};
 }
 
-quint64 MobileTimelineModel::observedAuthoritativeTailAt() const
+quint64 TimelineModel::observedAuthoritativeTailAt() const
 {
     if (!_source || _observedReadId.isEmpty() || _manualUnreadGate.active() || _restoreAnchor)
         return 0;
@@ -306,7 +306,7 @@ quint64 MobileTimelineModel::observedAuthoritativeTailAt() const
         && _source->isPostPositionAuthoritative(_observedReadId) ? _observedReadAt : 0;
 }
 
-void MobileTimelineModel::jumpToEnd()
+void TimelineModel::jumpToEnd()
 {
     cancelViewportRestore();
     _readingUpwards = false;
@@ -314,12 +314,12 @@ void MobileTimelineModel::jumpToEnd()
     publishGeometry({LongListCore::ViewAnchor::Bottom, -1, 0});
 }
 
-quint64 MobileTimelineModel::unreadCount() const
+quint64 TimelineModel::unreadCount() const
 {
     return _source ? _source->unreadCountAfter(_serverUnreadCount, _observedReadId, _readRoots) : 0;
 }
 
-void MobileTimelineModel::setUnreadState(quint64 count, const QString& firstUnreadId, const QString& readThroughId,
+void TimelineModel::setUnreadState(quint64 count, const QString& firstUnreadId, const QString& readThroughId,
                                          const QHash<QString, quint64>& readRoots)
 {
     const bool changed = _serverUnreadCount != count || _firstUnreadId != firstUnreadId || _readRoots != readRoots;
@@ -334,7 +334,7 @@ void MobileTimelineModel::setUnreadState(quint64 count, const QString& firstUnre
         emit edgeChanged();
 }
 
-bool MobileTimelineModel::captureUnreadEntryBoundary()
+bool TimelineModel::captureUnreadEntryBoundary()
 {
     if (!_unreadStateKnown || !_unreadBoundaryEntryPending || !_source)
         return false;
@@ -354,7 +354,7 @@ bool MobileTimelineModel::captureUnreadEntryBoundary()
     return true;
 }
 
-void MobileTimelineModel::resetReadObservation(const QString& manualUnreadPostId, bool preserveManualGate, bool confirmed)
+void TimelineModel::resetReadObservation(const QString& manualUnreadPostId, bool preserveManualGate, bool confirmed)
 {
     _observedReadId.clear();
     _observedReadAt = 0;
@@ -373,13 +373,13 @@ void MobileTimelineModel::resetReadObservation(const QString& manualUnreadPostId
     emit edgeChanged();
 }
 
-int MobileTimelineModel::firstUnreadEdgeIndex() const
+int TimelineModel::firstUnreadEdgeIndex() const
 {
     return _source ? _source->firstUnreadIndex(_source->unreadCountAfter(_serverUnreadCount, _observedReadId),
         _observedReadId, _firstUnreadId, _readRoots) : -1;
 }
 
-void MobileTimelineModel::jumpToUnreadOrEnd()
+void TimelineModel::jumpToUnreadOrEnd()
 {
     cancelViewportRestore();
     const int first = firstUnreadEdgeIndex();
@@ -401,7 +401,7 @@ void MobileTimelineModel::jumpToUnreadOrEnd()
     publishGeometry(_geometry.captureAnchor(_offset, false));
 }
 
-unsigned MobileTimelineModel::measuredVisibility(const QString& key, int index) const
+unsigned TimelineModel::measuredVisibility(const QString& key, int index) const
 {
     if (!_source || index < 0 || index >= _geometry.size()
         || !_source->isAvailable(index) || !_geometry.isMeasured(index)
@@ -416,7 +416,7 @@ unsigned MobileTimelineModel::measuredVisibility(const QString& key, int index) 
         ? LongListCore::visibility(top - _offset, _geometry.value(index), _height) : 0;
 }
 
-void MobileTimelineModel::observeVisibleEdges(bool active)
+void TimelineModel::observeVisibleEdges(bool active)
 {
     if (!active || !_source || _height <= 0 || _restoreAnchor || thumbDragging() || !seekTargetMeasured())
         return;
@@ -512,12 +512,12 @@ void MobileTimelineModel::observeVisibleEdges(bool active)
     emit visiblePostObserved(id, tail);
 }
 
-ScrollMomentum::Plan MobileTimelineModel::scrollPlan() const
+ScrollMomentum::Plan TimelineModel::scrollPlan() const
 {
     return _motion.plan(_height, _geometry.visibleRange(_offset, _height).count());
 }
 
-int MobileTimelineModel::updateMotion(double velocity, double deceleration)
+int TimelineModel::updateMotion(double velocity, double deceleration)
 {
     const int visible = _geometry.visibleRange(_offset, _height).count();
     const auto now = ScrollMomentum::nowMs();
@@ -535,7 +535,7 @@ int MobileTimelineModel::updateMotion(double velocity, double deceleration)
     return next.direction < 0 ? next.screens : 1;
 }
 
-void MobileTimelineModel::loadEarlier()
+void TimelineModel::loadEarlier()
 {
     if (canLoadEarlier() && !thumbDragging()) {
         // The authoritative source owns the in-flight before-first guard.
@@ -547,13 +547,13 @@ void MobileTimelineModel::loadEarlier()
     }
 }
 
-void MobileTimelineModel::retryDemand()
+void TimelineModel::retryDemand()
 {
     _geometry.invalidateViewportSync();
     scheduleRefresh();
 }
 
-void MobileTimelineModel::bindReadReceipts(ReadReceiptService* service)
+void TimelineModel::bindReadReceipts(ReadReceiptService* service)
 {
     if (_readReceipts == service) return;
     disconnect(_receiptConnection);
@@ -564,12 +564,12 @@ void MobileTimelineModel::bindReadReceipts(ReadReceiptService* service)
     scheduleRefresh();
 }
 
-void MobileTimelineModel::contentChanged()
+void TimelineModel::contentChanged()
 {
     scheduleRefresh();
 }
 
-QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QString& loginUserId,
+QVariantMap TimelineModel::postPayload(const BackendPost& body, const QString& loginUserId,
                                              const Storage* storage)
 {
     const auto* post = &body;
@@ -709,7 +709,7 @@ QVariantMap MobileTimelineModel::postPayload(const BackendPost& body, const QStr
             {QStringLiteral("edited"), !post->isDeleted && post->edit_at != 0}};
 }
 
-QVariantMap MobileTimelineModel::payloadAt(int index) const
+QVariantMap TimelineModel::payloadAt(int index) const
 {
     const auto* post = _source ? _source->postAt(index) : nullptr;
     if (!post)
@@ -759,7 +759,7 @@ QVariantMap MobileTimelineModel::payloadAt(int index) const
     return result;
 }
 
-void MobileTimelineModel::demandCoordinatesChanged()
+void TimelineModel::demandCoordinatesChanged()
 {
     ++_demandEpoch;
     _geometry.clearPendingRequests();
@@ -767,7 +767,7 @@ void MobileTimelineModel::demandCoordinatesChanged()
     _geometry.takeAvailabilityProgress();
 }
 
-void MobileTimelineModel::seekStarted()
+void TimelineModel::seekStarted()
 {
     _motion.stop();
     _restoreAnchor.reset();
@@ -775,13 +775,13 @@ void MobileTimelineModel::seekStarted()
     emit edgeChanged();
 }
 
-bool MobileTimelineModel::hasCurrentDemand() const
+bool TimelineModel::hasCurrentDemand() const
 {
     return std::any_of(_pendingRanges.cbegin(), _pendingRanges.cend(),
         [this](const PendingRange& entry) { return entry.epoch == _demandEpoch; });
 }
 
-void MobileTimelineModel::finishDemand(int first, int last)
+void TimelineModel::finishDemand(int first, int last)
 {
     const auto it = std::find_if(_pendingRanges.begin(), _pendingRanges.end(),
         [first, last](const PendingRange& entry) {
@@ -804,7 +804,7 @@ void MobileTimelineModel::finishDemand(int first, int last)
     scheduleRefresh();
 }
 
-void MobileTimelineModel::updateTimestamps(QVector<Row>& rows)
+void TimelineModel::updateTimestamps(QVector<Row>& rows)
 {
     _timestampRefresh.stop();
     if (!_source || !qobject_cast<const ThreadPostSource*>(_source->authoritativeSource()))
@@ -832,7 +832,7 @@ void MobileTimelineModel::updateTimestamps(QVector<Row>& rows)
         _timestampRefresh.start(refreshInterval);
 }
 
-void MobileTimelineModel::refresh()
+void TimelineModel::refresh()
 {
     _timestampRefresh.stop();
     if (!_source || !_height || !_width) {

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "long-list/VirtualListModel.h"
-#include "ProjectedUserStatusWatch.h"
+#include "chat-area/ProjectedUserStatusWatch.h"
 #include <QPointer>
 
 namespace Mattermost {

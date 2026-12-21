@@ -887,7 +887,7 @@ void MobileController::refreshUnreadEdge()
 {
     if (!_account || !_channel)
         return;
-    const auto refresh = [this](MobileTimelineModel& model, const QString& root) {
+    const auto refresh = [this](TimelineModel& model, const QString& root) {
         if (!model.source())
             return;
         const auto* entry = _account->following().findEntry(_channel->id, root);
@@ -2674,7 +2674,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
         [this] { refreshTimelineContent(); });
     if (!_rootId.isEmpty()) {
         model.setThreadRootId(_rootId);
-        connect(&model, &MobileTimelineModel::visibleRootObserved, _channelContext,
+        connect(&model, &TimelineModel::visibleRootObserved, _channelContext,
             [this, source](const QString& id) {
                 if (!_applicationActive || !canSend() || !source || activeTimeline().source() != source
                     || id != _rootId)
@@ -2685,7 +2685,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
                     _account->conversations().observeThreadRoot(*_channel, *post);
             });
     }
-    connect(&model, &MobileTimelineModel::visiblePostObserved, _channelContext,
+    connect(&model, &TimelineModel::visiblePostObserved, _channelContext,
         [this, source](const QString& postId, bool tail) {
             if (!_applicationActive || !canSend() || !source || activeTimeline().source() != source)
                 return;
@@ -4980,7 +4980,7 @@ void MobileController::openPostReference(const QString& key, const QString& targ
         const auto* post = actionablePost(key);
         if (!post)
             return;
-        row = MobileTimelineModel::postPayload(*post, {}, _account->storage());
+        row = TimelineModel::postPayload(*post, {}, _account->storage());
     } else if (_collection.mode() != MobileCollectionModel::None) {
         row = _collection.entry(key);
     }

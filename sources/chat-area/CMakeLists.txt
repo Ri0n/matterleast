@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: MIT
 
 target_sources(matterleast-core PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/TimelineModel.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/TimelineModel.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ProjectedUserStatusWatch.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/AbstractPostSource.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/IndexedPostSource.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ChannelPostSource.cpp"

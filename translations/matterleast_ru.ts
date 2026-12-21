@@ -6377,44 +6377,44 @@ Channel: %3</source>
     </message>
 </context>
 <context>
-    <name>Mattermost::MobileTimelineModel</name>
+    <name>Mattermost::TimelineModel</name>
     <message>
-        <location filename="../sources/mobile/MobileTimelineModel.cpp" line="523"/>
+        <location filename="../sources/chat-area/TimelineModel.cpp" line="523"/>
         <source>Message deleted</source>
         <translation>Сообщение удалено</translation>
     </message>
     <message>
-        <location filename="../sources/mobile/MobileTimelineModel.cpp" line="567"/>
+        <location filename="../sources/chat-area/TimelineModel.cpp" line="567"/>
         <source>Message unavailable</source>
         <translation>Сообщение недоступно</translation>
     </message>
     <message>
-        <location filename="../sources/mobile/MobileTimelineModel.cpp" line="576"/>
+        <location filename="../sources/chat-area/TimelineModel.cpp" line="576"/>
         <source>Quoted reply</source>
         <translation>Ответ с цитатой</translation>
     </message>
     <message>
-        <location filename="../sources/mobile/MobileTimelineModel.cpp" line="577"/>
+        <location filename="../sources/chat-area/TimelineModel.cpp" line="577"/>
         <source>Message reference</source>
         <translation>Ссылка на сообщение</translation>
     </message>
     <message>
-        <location filename="../sources/mobile/MobileTimelineModel.cpp" line="583"/>
+        <location filename="../sources/chat-area/TimelineModel.cpp" line="583"/>
         <source>Forwarded message</source>
         <translation>Пересланное сообщение</translation>
     </message>
     <message>
-        <location filename="../sources/mobile/MobileTimelineModel.cpp" line="583"/>
+        <location filename="../sources/chat-area/TimelineModel.cpp" line="583"/>
         <source>Forwarded from %1</source>
         <translation>Переслано из %1</translation>
     </message>
     <message>
-        <location filename="../sources/mobile/MobileTimelineModel.cpp" line="592"/>
+        <location filename="../sources/chat-area/TimelineModel.cpp" line="592"/>
         <source>Message</source>
         <translation>Сообщение</translation>
     </message>
     <message>
-        <location filename="../sources/mobile/MobileTimelineModel.cpp" line="612"/>
+        <location filename="../sources/chat-area/TimelineModel.cpp" line="612"/>
         <source>Unknown user</source>
         <translation>Неизвестный пользователь</translation>
     </message>

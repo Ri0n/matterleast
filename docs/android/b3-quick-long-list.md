@@ -1,4 +1,6 @@
 # B3 — Qt Quick long list and timeline
+
+The shared `Mattermost::TimelineModel` now lives in `sources/chat-area` and is compiled once by `matterleast-core`. Historical references below use its former name, `MobileTimelineModel`. Quick supplies viewport measurements, input and read eligibility. Other frontends must supply their own evidence for visibility.
 Status: in progress after #473 (initial Android client accepted). [Roadmap](../android-architecture-plan.md), [A6](a6-long-list-and-timeline.md).
 
 ## Existing / constraints

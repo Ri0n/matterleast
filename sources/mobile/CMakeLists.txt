@@ -5,7 +5,7 @@ endif()
 
 qt_add_executable(matterleast-mobile main.cpp MobileController.cpp MobileController.h
     MobileHistoryNavigation.cpp
-    MobileTimelineModel.cpp MobileTimelineModel.h MobileCollectionModel.cpp MobileCollectionModel.h
+    MobileCollectionModel.cpp MobileCollectionModel.h
     MobileDirectoryModel.cpp MobileDirectoryModel.h MobileUserPicker.cpp MobileUserPicker.h)
 matterleast_configure_translations(matterleast-mobile)
 option(MATTERLEAST_QUICK_SMOKE_TEST "Include the host-only Quick smoke test" OFF)

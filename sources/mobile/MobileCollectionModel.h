@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-#include "ProjectedUserStatusWatch.h"
+#include "chat-area/ProjectedUserStatusWatch.h"
 #include <QAbstractListModel>
 #include <QPointer>
 #include <QPair>

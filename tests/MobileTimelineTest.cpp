@@ -9,7 +9,7 @@
 
 #include "backend/Storage.h"
 #include "backend/types/BackendPost.h"
-#include "mobile/MobileTimelineModel.h"
+#include "chat-area/TimelineModel.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "chat-area/QuotedReplyFormat.h"
 #include "backend/PostProps.h"
@@ -138,7 +138,7 @@ private slots:
                 {"user_id", "other"}, {"type", type}, {"root_id", root}, {"delete_at", deleted ? 123 : 0},
                 {"props", QJsonObject{{"meeting_link", url}, {"meeting_topic", "Topic"},
                     {"meeting_id", "1234"}, {"meeting_personal", true}}}}, storage);
-            return MobileTimelineModel::postPayload(post).value("ktalk").toMap();
+            return TimelineModel::postPayload(post).value("ktalk").toMap();
         };
         const auto meeting = payload(QStringLiteral("custom_ktalk_meeting"), QStringLiteral("https://example.invalid/meeting"));
         QCOMPARE(meeting.value("link").toString(), QStringLiteral("https://example.invalid/meeting"));
@@ -160,7 +160,7 @@ private slots:
         post.addReaction(QStringLiteral("me"), QStringLiteral("+1"));
         post.addReaction(QStringLiteral("other"), QStringLiteral("+1"));
         post.addReaction(QStringLiteral("other"), QStringLiteral("custom_name"));
-        const auto reactions = MobileTimelineModel::postPayload(post, QStringLiteral("me")).value("reactions").toList();
+        const auto reactions = TimelineModel::postPayload(post, QStringLiteral("me")).value("reactions").toList();
         QCOMPARE(reactions.size(), 2);
         QCOMPARE(reactions.at(0).toMap().value("name").toString(), QStringLiteral("+1"));
         QCOMPARE(reactions.at(0).toMap().value("count").toInt(), 2);
@@ -201,7 +201,7 @@ private slots:
             {"user_id", "author"}, {"root_id", "root"}, {"message", "hello"}}, storage);
         reply.hidden = true;
         reply.addReaction(QStringLiteral("me"), QStringLiteral("+1"));
-        const auto payload = MobileTimelineModel::postPayload(reply, QStringLiteral("me"), &storage);
+        const auto payload = TimelineModel::postPayload(reply, QStringLiteral("me"), &storage);
         QVERIFY(payload.value("reactionAvailable").toBool());
         QVERIFY(!payload.value("threadAvailable").toBool());
         const auto reactions = payload.value("reactions").toList();
@@ -223,7 +223,7 @@ private slots:
         BackendPost post(QJsonObject{{"id", "reply"}, {"channel_id", "channel"}, {"user_id", "author"},
             {"message", body}, {"props", QJsonObject{{QString::fromLatin1(PostProps::ReplyToPostId), "quote"}}},
             {"metadata", QJsonObject{{"embeds", embeds}}}}, storage);
-        const auto payload = MobileTimelineModel::postPayload(post);
+        const auto payload = TimelineModel::postPayload(post);
         QCOMPARE(payload.value("message").toString(), QStringLiteral("answer"));
         QCOMPARE(payload.value("quote").toMap().value("text").toString(), QStringLiteral("quoted"));
         const auto previews = payload.value("previews").toList();
@@ -240,7 +240,7 @@ private slots:
                 QJsonObject{{"id", "audio"}, {"name", "voice.m4a"}, {"mime_type", "audio/mp4"}, {"size", 1234}},
                 QJsonObject{{"id", "doc"}, {"name", "report.pdf"}, {"mime_type", "application/pdf"}, {"size", 4567}}
             }}}}}, storage);
-        const auto payload = MobileTimelineModel::postPayload(post);
+        const auto payload = TimelineModel::postPayload(post);
         const auto files = payload.value("attachments").toList();
         QCOMPARE(files.size(), 2);
         QVERIFY(payload.value("message").toString().isEmpty());
@@ -252,7 +252,7 @@ private slots:
     void mixedMediaKeepsOrder()
     {
         Storage storage;
-        MobileTimelineModel model;
+        TimelineModel model;
         auto* source = new Source(storage, 1);
         source->metadata.insert("files", QJsonArray{
             QJsonObject{{"id", "first"}, {"name", "one.png"}, {"mime_type", "image/png"},
@@ -264,7 +264,7 @@ private slots:
         model.setSource(source);
         model.setViewport(0, 640, 360);
         QTRY_COMPARE(model.rowCount(), 1);
-        const auto payload = model.data(model.index(0, 0), MobileTimelineModel::PayloadRole).toMap();
+        const auto payload = model.data(model.index(0, 0), TimelineModel::PayloadRole).toMap();
         const auto media = payload.value("media").toList();
         QCOMPARE(media.size(), 3);
         QCOMPARE(media[0].toMap().value("id").toString(), QStringLiteral("first"));
@@ -287,7 +287,7 @@ private slots:
         author->props.customStatus.emoji = QStringLiteral(":coffee:");
         author->props.customStatus.text = QStringLiteral("Status A");
         author->props.customStatus.expiresAt = QStringLiteral("0001-01-01T00:00:00Z");
-        MobileTimelineModel model;
+        TimelineModel model;
         model.setSource(new Source(storage, 2), nullptr, {}, &storage);
         model.setViewport(0, 640, 360);
         QTRY_COMPARE(model.rowCount(), 2);
@@ -319,7 +319,7 @@ private slots:
     void delayedRowGrowthFollowsLastMotion()
     {
         Storage storage;
-        MobileTimelineModel model;
+        TimelineModel model;
         model.setSource(new Source(storage, 100));
         model.setViewport(0, 400, 360);
         model.updateMotion(-500, 1500);
@@ -338,7 +338,7 @@ private slots:
     void selectionSweepUsesMeasuredResidentIdentity()
     {
         Storage storage;
-        MobileTimelineModel model;
+        TimelineModel model;
         model.setSource(new Source(storage, 10));
         model.setViewport(0, 640, 360);
         QTRY_VERIFY(model.rowCount() > 0);
@@ -359,7 +359,7 @@ private slots:
     void randomThumbSeekSupersedesOutstandingDemand()
     {
         Storage storage;
-        MobileTimelineModel model;
+        TimelineModel model;
         auto* source = new Source(storage, 10000);
         source->holdRequests = true;
         model.setSource(source);
@@ -400,7 +400,7 @@ private slots:
         source->finish(second.first, second.last, true);
         const auto targetResident = [&model, resolved] {
             for (int i = 0; i < model.rowCount(); ++i)
-                if (model.index(i, 0).data(MobileTimelineModel::KeyRole).toString() == QString::number(resolved))
+                if (model.index(i, 0).data(TimelineModel::KeyRole).toString() == QString::number(resolved))
                     return true;
             return false;
         };
@@ -418,9 +418,9 @@ private slots:
     void boundedTailAndStickyMeasurement()
     {
         Storage storage;
-        MobileTimelineModel model;
+        TimelineModel model;
         auto* source = new Source(storage, 10000);
-        QSignalSpy offset(&model, &MobileTimelineModel::offsetRequested);
+        QSignalSpy offset(&model, &TimelineModel::offsetRequested);
         model.setSource(source);
         model.setViewport(0, 640, 360);
         QTRY_VERIFY(model.rowCount() > 0);
@@ -428,15 +428,15 @@ private slots:
         QVERIFY(source->requestedFirst > 9900);
         QCOMPARE(source->requestedLast, 9999);
         const auto last = model.index(model.rowCount() - 1, 0);
-        QCOMPARE(model.data(last, MobileTimelineModel::KeyRole).toString(), QStringLiteral("9999"));
-        const auto payload = model.data(last, MobileTimelineModel::PayloadRole).toMap();
+        QCOMPARE(model.data(last, TimelineModel::KeyRole).toString(), QStringLiteral("9999"));
+        const auto payload = model.data(last, TimelineModel::PayloadRole).toMap();
         QVERIFY(payload.value(QStringLiteral("threadAvailable")).toBool());
         QCOMPARE(payload.value(QStringLiteral("replyCount")).toInt(), 0);
         model.measure(QStringLiteral("9999"), 180, 360);
         QCOMPARE(offset.last().at(0).toReal(), model.extent() - 640);
         source->append();
         QTRY_COMPARE(model.data(model.index(model.rowCount()-1, 0),
-                                MobileTimelineModel::KeyRole).toString(), QStringLiteral("10000"));
+                                TimelineModel::KeyRole).toString(), QStringLiteral("10000"));
         QCOMPARE(offset.last().at(0).toReal(), model.extent() - 640);
         model.setSource(nullptr);
         QCOMPARE(model.rowCount(), 0);
@@ -446,7 +446,7 @@ private slots:
     void readRootDoesNotShiftEarlierUnreadRows()
     {
         Storage storage;
-        MobileTimelineModel model;
+        TimelineModel model;
         auto* source = new Source(storage, 1000);
         model.setSource(source);
         model.setViewport(0, 410, 360);
@@ -459,16 +459,16 @@ private slots:
         const auto residentAt = [&model](int post, qreal top) {
             for (int i = 0; i < model.rowCount(); ++i) {
                 const auto row = model.index(i, 0);
-                if (row.data(MobileTimelineModel::KeyRole).toString() == QString::number(post))
-                    return row.data(MobileTimelineModel::TopRole).toReal() == top;
+                if (row.data(TimelineModel::KeyRole).toString() == QString::number(post))
+                    return row.data(TimelineModel::TopRole).toReal() == top;
             }
             return false;
         };
         QTRY_VERIFY(residentAt(990, 990 * 82) && residentAt(991, 991 * 82));
         QCOMPARE(model.viewportOffset(), qreal(990 * 82));
         model.setThreadRootId(QStringLiteral("990"));
-        QSignalSpy roots(&model, &MobileTimelineModel::visibleRootObserved);
-        QSignalSpy progress(&model, &MobileTimelineModel::visiblePostObserved);
+        QSignalSpy roots(&model, &TimelineModel::visibleRootObserved);
+        QSignalSpy progress(&model, &TimelineModel::visiblePostObserved);
         model.measure(QStringLiteral("991"), 82, 360);
         model.observeVisibleEdges(true);
         QCOMPARE(roots.size(), 0);
@@ -495,13 +495,13 @@ private slots:
     {
         QFETCH(bool, scrollUp);
         Storage storage;
-        MobileTimelineModel model;
+        TimelineModel model;
         auto* source = new Source(storage, 1000);
         model.setSource(source);
         model.setViewport(0, 410, 360);
         model.setUnreadState(20, QStringLiteral("980"));
         QCOMPARE(model.unreadCount(), quint64(20));
-        QSignalSpy offset(&model, &MobileTimelineModel::offsetRequested);
+        QSignalSpy offset(&model, &TimelineModel::offsetRequested);
         model.jumpToUnreadOrEnd();
         QVERIFY(!model.atTail());
         QCOMPARE(offset.last().at(0).toReal(), qreal(980 * 82));
@@ -514,7 +514,7 @@ private slots:
         QVERIFY(!model.atTail());
         QCOMPARE(model.viewportOffset(), qreal(980 * 82));
         model.measure(QStringLiteral("980"), 82, 360);
-        QSignalSpy observations(&model, &MobileTimelineModel::visiblePostObserved);
+        QSignalSpy observations(&model, &TimelineModel::visiblePostObserved);
         model.observeVisibleEdges(false);
         QCOMPARE(observations.size(), 0);
         QCOMPARE(model.unreadCount(), quint64(20));
@@ -542,7 +542,7 @@ private slots:
         QVERIFY(model.unreadCount() > 0); // no synthetic read acknowledgement
         QTRY_VERIFY(source->isAvailable(999));
         QTRY_COMPARE(model.index(model.rowCount() - 1, 0)
-                         .data(MobileTimelineModel::KeyRole).toString(), QStringLiteral("999"));
+                         .data(TimelineModel::KeyRole).toString(), QStringLiteral("999"));
         model.measure(QStringLiteral("999"), 82, 360);
         model.observeVisibleEdges(true);
         QCOMPARE(model.unreadCount(), quint64(0));
@@ -571,7 +571,7 @@ private slots:
         QFETCH(bool, manual);
         QFETCH(bool, provisional);
         Storage storage;
-        MobileTimelineModel model;
+        TimelineModel model;
         auto* source = new Source(storage, 100);
         model.setSource(source);
         model.setViewport(0, 410, 360);
@@ -582,11 +582,11 @@ private slots:
         model.setUnreadState(20, first);
         QTRY_VERIFY([&] {
             for (int i = 0; i < model.rowCount(); ++i)
-                if (model.index(i, 0).data(MobileTimelineModel::KeyRole).toString() == first)
+                if (model.index(i, 0).data(TimelineModel::KeyRole).toString() == first)
                     return true;
             return false;
         }());
-        QSignalSpy progress(&model, &MobileTimelineModel::visiblePostObserved);
+        QSignalSpy progress(&model, &TimelineModel::visiblePostObserved);
         if (measuredBefore)
             model.measure(first, 900, 360);
         if (manual)
@@ -616,18 +616,18 @@ private slots:
     void scrollingDownAfterUnreadJumpAdvancesCountThroughTail()
     {
         Storage storage;
-        MobileTimelineModel model;
+        TimelineModel model;
         model.setSource(new Source(storage, 100));
         model.setViewport(0, 410, 360);
         model.setUnreadState(10, QStringLiteral("90"));
         model.jumpToUnreadOrEnd();
-        QSignalSpy observations(&model, &MobileTimelineModel::visiblePostObserved);
+        QSignalSpy observations(&model, &TimelineModel::visiblePostObserved);
         for (int last = 94; last <= 99; ++last) {
             model.setViewport((last - 4) * 82, 410, 360);
             const auto id = QString::number(last);
             QTRY_VERIFY([&] {
                 for (int row = 0; row < model.rowCount(); ++row)
-                    if (model.index(row, 0).data(MobileTimelineModel::KeyRole).toString() == id)
+                    if (model.index(row, 0).data(TimelineModel::KeyRole).toString() == id)
                         return true;
                 return false;
             }());
@@ -642,11 +642,11 @@ private slots:
     void readTailRequiresResidentMeasuredLowerEdge()
     {
         Storage storage;
-        MobileTimelineModel model;
+        TimelineModel model;
         model.setSource(new Source(storage, 1000));
         model.setViewport(0, 410, 360);
         model.setUnreadState(5, QStringLiteral("995"));
-        QSignalSpy observations(&model, &MobileTimelineModel::visiblePostObserved);
+        QSignalSpy observations(&model, &TimelineModel::visiblePostObserved);
         QTRY_VERIFY(model.rowCount() > 0);
         model.observeVisibleEdges(true);
         QCOMPARE(observations.size(), 0);
@@ -671,7 +671,7 @@ private slots:
         // returning; an ordinary short scroll now retains the real delegate.
         const auto contains = [&model](const QString& id) {
             for (int i = 0; i < model.rowCount(); ++i)
-                if (model.index(i, 0).data(MobileTimelineModel::KeyRole).toString() == id)
+                if (model.index(i, 0).data(TimelineModel::KeyRole).toString() == id)
                     return true;
             return false;
         };
@@ -695,7 +695,7 @@ private slots:
     void unresolvedBookmarkDoesNotMaterializeOrRequestTheTail()
     {
         Storage storage;
-        MobileTimelineModel model;
+        TimelineModel model;
         auto* source = new Source(storage, 1000);
         model.setSource(source);
         model.setViewport(0, 410, 360);
@@ -717,7 +717,7 @@ private slots:
         QTRY_VERIFY(model.rowCount() > 0);
         const auto containsTarget = [&] {
             for (int i = 0; i < model.rowCount(); ++i)
-                if (model.index(i, 0).data(MobileTimelineModel::KeyRole).toString() == QStringLiteral("1000"))
+                if (model.index(i, 0).data(TimelineModel::KeyRole).toString() == QStringLiteral("1000"))
                     return true;
             return false;
         };
@@ -739,22 +739,22 @@ private slots:
     void semanticViewportBookmarkSuppressesIncidentalReads()
     {
         Storage storage;
-        MobileTimelineModel model;
+        TimelineModel model;
         model.setSource(new Source(storage, 1000));
         model.setViewport(0, 410, 360);
         model.setViewport(500 * 82 + 20, 410, 360);
-        QTRY_VERIFY(model.rowCount() > 0 && model.data(model.index(0), MobileTimelineModel::KeyRole).toString().toInt() > 480);
+        QTRY_VERIFY(model.rowCount() > 0 && model.data(model.index(0), TimelineModel::KeyRole).toString().toInt() > 480);
         model.measure(QStringLiteral("500"), 100, 360);
         QCoreApplication::processEvents();
         const auto bookmark = model.viewportBookmark();
         QVERIFY(bookmark.has_value());
         QCOMPARE(bookmark->postId, QStringLiteral("500"));
         model.setSource(new Source(storage, 1000));
-        QSignalSpy observed(&model, &MobileTimelineModel::visiblePostObserved);
+        QSignalSpy observed(&model, &TimelineModel::visiblePostObserved);
         model.beginViewportRestore(*bookmark);
         QVERIFY(model.tryRestoreViewport());
         QVERIFY(model.restoringViewport());
-        QTRY_VERIFY(model.rowCount() > 0 && model.data(model.index(0), MobileTimelineModel::KeyRole).toString().toInt() > 480);
+        QTRY_VERIFY(model.rowCount() > 0 && model.data(model.index(0), TimelineModel::KeyRole).toString().toInt() > 480);
         model.observeVisibleEdges(true);
         QCOMPARE(observed.size(), 0);
         model.measure(QStringLiteral("500"), 200, 360);
@@ -769,7 +769,7 @@ private slots:
     void flingPrefetchesBodiesWithoutGrowingDelegateWindow()
     {
         Storage storage;
-        MobileTimelineModel model;
+        TimelineModel model;
         auto* source = new Source(storage, 1000);
         model.setSource(source);
         model.setViewport(0, 600, 360);
@@ -800,15 +800,15 @@ private slots:
     void pendingMeasurementsAvoidObsoletePrefetch()
     {
         Storage storage;
-        MobileTimelineModel model;
+        TimelineModel model;
         auto* source = new Source(storage, 1000);
         source->holdRequests = true;
         connect(&model, &QAbstractItemModel::rowsInserted, &model,
             [&](const QModelIndex&, int first, int last) {
                 for (int row = first; row <= last; ++row) {
                     const auto item = model.index(row, 0);
-                    model.queueMeasurement(item.data(MobileTimelineModel::KeyRole).toString(),
-                        item.data(MobileTimelineModel::RevisionRole).toString(), 600, 360);
+                    model.queueMeasurement(item.data(TimelineModel::KeyRole).toString(),
+                        item.data(TimelineModel::RevisionRole).toString(), 600, 360);
                 }
             });
         model.setSource(source);
@@ -829,7 +829,7 @@ private slots:
     void fittingThreadFollowsNewRepliesAfterRootNavigation()
     {
         Storage storage;
-        MobileTimelineModel model;
+        TimelineModel model;
         auto* source = new Source(storage, 4);
         source->finish(0, 3, true);
         const QString root = source->postIdAt(0);
@@ -841,8 +841,8 @@ private slots:
         model.beginViewportRestore({root, false, 0});
         QVERIFY(model.tryRestoreViewport());
         QTRY_COMPARE(model.rowCount(), 4);
-        QSignalSpy roots(&model, &MobileTimelineModel::visibleRootObserved);
-        QSignalSpy progress(&model, &MobileTimelineModel::visiblePostObserved);
+        QSignalSpy roots(&model, &TimelineModel::visibleRootObserved);
+        QSignalSpy progress(&model, &TimelineModel::visiblePostObserved);
         for (int i : {0, 1, 3})
             model.measure(source->postIdAt(i), 82, 360);
         QVERIFY(!model.restoringViewport());
@@ -873,7 +873,7 @@ private slots:
     void restoredMeasuredTailKeepsStickyIntent()
     {
         Storage storage;
-        MobileTimelineModel model;
+        TimelineModel model;
         model.setSource(new Source(storage, 1000));
         model.setViewport(0, 410, 360);
         model.beginViewportRestore({QStringLiteral("999"), false, 0});
@@ -890,14 +890,14 @@ private slots:
     void semanticViewportLockSurvivesLaterReflow()
     {
         Storage storage;
-        MobileTimelineModel model;
+        TimelineModel model;
         model.setSource(new Source(storage, 1000));
         model.setViewport(0, 410, 360);
         model.beginViewportRestore({QStringLiteral("500"), false, 0});
         QVERIFY(model.tryRestoreViewport());
         const auto containsTarget = [&model] {
             for (int i = 0; i < model.rowCount(); ++i)
-                if (model.index(i, 0).data(MobileTimelineModel::KeyRole).toString() == QStringLiteral("500"))
+                if (model.index(i, 0).data(TimelineModel::KeyRole).toString() == QStringLiteral("500"))
                     return true;
             return false;
         };
@@ -918,7 +918,7 @@ private slots:
     void compatibilityEarlierRequestsDoNotStickAfterCompletion()
     {
         Storage storage;
-        MobileTimelineModel model;
+        TimelineModel model;
         auto* source = new Source(storage, 100);
         source->earlierAvailable = true;
         model.setSource(source);
@@ -937,7 +937,7 @@ private slots:
     void failedDemandDoesNotSpin()
     {
         Storage storage;
-        MobileTimelineModel model;
+        TimelineModel model;
         auto* source = new Source(storage, 1000, false);
         model.setSource(source);
         model.setViewport(0, 600, 360);

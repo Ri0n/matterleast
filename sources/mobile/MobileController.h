@@ -21,7 +21,7 @@
 #include "backend/PostPriority.h"
 #include "notifications/NotificationTarget.h"
 
-#include "MobileTimelineModel.h"
+#include "chat-area/TimelineModel.h"
 #include "MobileCollectionModel.h"
 #include "MobileDirectoryModel.h"
 #include "MobileUserPicker.h"
@@ -484,8 +484,8 @@ private:
     void clearPendingNavigation();
     void cancelPendingNavigation();
     void closeChannel(bool flush = true, bool retainParent = false);
-    MobileTimelineModel& activeTimeline() { return _rootId.isEmpty() ? _channelTimeline : _threadTimeline; }
-    const MobileTimelineModel& activeTimeline() const { return _rootId.isEmpty() ? _channelTimeline : _threadTimeline; }
+    TimelineModel& activeTimeline() { return _rootId.isEmpty() ? _channelTimeline : _threadTimeline; }
+    const TimelineModel& activeTimeline() const { return _rootId.isEmpty() ? _channelTimeline : _threadTimeline; }
     void refreshTimelineContent();
     void scheduleAvatarRefresh();
     enum class ChannelRefresh { None, Directs, Catalog };
@@ -544,8 +544,8 @@ private:
     QString _conversationSearch;
     // Only the current channel and its current thread can coexist. The
     // controller owns both view-source chains, not the account or history.
-    MobileTimelineModel _channelTimeline;
-    MobileTimelineModel _threadTimeline;
+    TimelineModel _channelTimeline;
+    TimelineModel _threadTimeline;
     MobileCollectionModel _collection;
     MobileDirectoryModel _directory;
     MobileUserPicker _userPicker;

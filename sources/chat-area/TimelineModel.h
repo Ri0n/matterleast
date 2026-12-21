@@ -27,15 +27,15 @@ class Storage;
 
 // A bounded presentation of the real sparse source. LongListCore owns all
 // logical geometry; the QML viewport never creates delegates for missing slots.
-class MobileTimelineModel final : public VirtualListModel
+class TimelineModel final : public VirtualListModel
 {
     Q_OBJECT
     Q_PROPERTY(bool canLoadEarlier READ canLoadEarlier NOTIFY extentChanged)
     Q_PROPERTY(quint64 unreadCount READ unreadCount NOTIFY edgeChanged)
     Q_PROPERTY(bool restoringViewport READ restoringViewport NOTIFY edgeChanged)
 public:
-    explicit MobileTimelineModel(QObject* parent = nullptr);
-    ~MobileTimelineModel() override;
+    explicit TimelineModel(QObject* parent = nullptr);
+    ~TimelineModel() override;
 
     Q_INVOKABLE int updateMotion(double velocity, double deceleration);
     bool canLoadEarlier() const { return _source && _source->canRequestBeforeFirst(); }

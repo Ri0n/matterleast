@@ -3285,8 +3285,8 @@ ListModel {
             // A channel-to-thread round trip keeps the actual bounded
             // presentation, not just a bookmark or a set of cached bodies.
             {
-                auto* parentModel = qobject_cast<Mattermost::MobileTimelineModel*>(controller.channelTimeline());
-                auto* threadModel = qobject_cast<Mattermost::MobileTimelineModel*>(controller.threadTimeline());
+                auto* parentModel = qobject_cast<Mattermost::TimelineModel*>(controller.channelTimeline());
+                auto* threadModel = qobject_cast<Mattermost::TimelineModel*>(controller.threadTimeline());
                 const QPointer<Mattermost::AbstractPostSource> parentSource(parentModel ? parentModel->source() : nullptr);
                 if (!parentSource || !threadModel || threadModel->source()) {
                     qWarning("Thread return smoke: missing parent model or unexpected retained thread");
@@ -3831,7 +3831,7 @@ ListModel {
                 auto* session = runtime.accounts().viewSession(runtime.accounts().activeViewId());
                 if (!session) { app.exit(1); return; }
                 auto snapshot = session->snapshot();
-                auto* timeline = qobject_cast<Mattermost::MobileTimelineModel*>(controller.channelTimeline());
+                auto* timeline = qobject_cast<Mattermost::TimelineModel*>(controller.channelTimeline());
                 if (!timeline || snapshot.forward.isEmpty()
                     || snapshot.forward.last().channelId != QStringLiteral("smoke-one")) {
                     qWarning("Channel entry smoke: missing forward chat location");

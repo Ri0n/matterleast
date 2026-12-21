@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "MobileCollectionModel.h"
-#include "MobileTimelineModel.h"
+#include "chat-area/TimelineModel.h"
 #include "backend/Account.h"
 #include "backend/Backend.h"
 #include "backend/MentionGroupService.h"
@@ -488,7 +488,7 @@ QString MobileCollectionModel::origin(const QString& channel, const QString& roo
 
 QVariantMap MobileCollectionModel::postRow(const BackendPost& post) const
 {
-    auto row = MobileTimelineModel::postPayload(post, _account->storage()->loginUser
+    auto row = TimelineModel::postPayload(post, _account->storage()->loginUser
         ? _account->storage()->loginUser->id : QString(), _account->storage());
     row.insert(QStringLiteral("key"), post.id);
     row.insert(QStringLiteral("createAt"), QVariant::fromValue<qulonglong>(post.create_at));

@@ -6,7 +6,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <memory>
-#include "ProjectedUserStatusWatch.h"
+#include "chat-area/ProjectedUserStatusWatch.h"
 
 namespace Mattermost {
 class Account;
