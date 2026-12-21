@@ -161,6 +161,8 @@ jobs:
             -DMATTERLEAST_BUNDLED_QCA=ON -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON \
             -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Gui=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Widgets=ON \
             -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Qml=ON
+          sed -i '/if (input == Key::Quit)/i\    std::fprintf(stderr, "key=%d\\n", int(input));' sources/terminal/Shell.cpp
+          sed -i '1i#include <cstdio>' sources/terminal/Shell.cpp
           cmake --build build-tui --parallel 4
           ctest --test-dir build-tui --no-tests=error --output-on-failure -L terminal
           ML_TEST_KEYRING=1 ctest --test-dir build-tui --output-on-failure --no-tests=error -R '^terminal-storage$'

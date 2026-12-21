@@ -198,8 +198,13 @@ def exercise_client(home, mode):
         if child.poll() is None and server and server.browse:
             print("PTY timeout", marker, "tty restored", termios.tcgetattr(slave) == before,
                   "wait channel", Path(f"/proc/{child.pid}/wchan").read_text(), flush=True)
+            os.set_blocking(child.stderr.fileno(), False)
+            print([line for line in (child.stderr.read() or b"").splitlines()
+                   if line.startswith(b"key=") and line[4:].isdigit()], flush=True)
             import shutil
             if shutil.which("gdb"):
+                os.set_inheritable(master, True)
+                os.set_inheritable(slave, True)
                 os.execvp("gdb", ["gdb", "-nx", "-batch", "-p", str(child.pid),
                                    "-ex", "set print frame-arguments none",
                                    "-ex", "bt 25", "-ex", "kill", "-ex", "quit 1"])
