@@ -4,6 +4,7 @@
 #include "application/ApplicationRuntime.h"
 #include "backend/Account.h"
 #include "backend/Backend.h"
+#include "backend/DraftService.h"
 #include "backend/types/BackendLoginData.h"
 #include <QCoreApplication>
 #include <QTextBoundaryFinder>
@@ -267,11 +268,29 @@ void Shell::text(const QString& value, bool paste)
     }
 }
 
+void Shell::flushDraft()
+{
+    if (browser) browser->flush();
+}
+
 void Shell::key(Key input)
 {
     runtime.activity().recordInput();
     ++revision;
-    if (input == Key::Quit) return QCoreApplication::quit();
+    if (input == Key::Quit) {
+        if (browser && !browser->flush()) return;
+        if (!quitRevision || quitRevision + 1 != revision) {
+            for (auto* account : runtime.accounts().allAccounts()) {
+                auto& drafts = account->drafts();
+                if (drafts.localState() == DraftService::LocalState::Saved || !drafts.draftCount()) continue;
+                quitRevision = revision;
+                const auto warning = tr("Unsaved local drafts! F10 again to quit");
+                if (browser) return browser->warn(warning);
+                return notice(warning);
+            }
+        }
+        return QCoreApplication::quit();
+    }
     if (!valid) return;
     awaitingStorage.clear();
     if (input == Key::Escape) {
@@ -282,7 +301,10 @@ void Shell::key(Key input)
         return notice({});
     }
     if (small() || busy || !retirements.isEmpty()) return;
-    if (input == Key::Servers) return cancel();
+    if (input == Key::Servers) {
+        if (browser && !browser->flush()) return;
+        return cancel();
+    }
     if ((input == Key::Channels || input == Key::Search || input == Key::NextUnread) && page == Page::Servers) {
         browser = std::make_unique<ConversationBrowser>(runtime.accounts(), terminal);
         connect(browser.get(), &ConversationBrowser::changed, this, &Shell::refresh);

@@ -5,6 +5,7 @@
 #include "backend/ConversationsManager.h"
 #include "backend/PostRepository.h"
 #include "backend/Storage.h"
+#include "backend/PendingPostService.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
 #include "channel-tree/SidebarItem.h"
@@ -54,6 +55,7 @@ ConversationBrowser::ConversationBrowser(AccountManager& registry, Terminal& tty
 
 ConversationBrowser::~ConversationBrowser()
 {
+    flush();
     save();
     for (const auto& id : accounts)
         if (auto* owner = sources.account(id)) owner->conversations().setConversationSearchTerm({});
@@ -154,6 +156,8 @@ void ConversationBrowser::save()
 
 void ConversationBrowser::clear()
 {
+    flush();
+    editor.reset();
     hints.reset();
     thread.reset();
     channel.reset();
@@ -256,7 +260,9 @@ bool ConversationBrowser::back()
 {
     status.clear();
     prefixG = false;
-    if (help) help = false;
+    if (editor) {
+        if (flush()) editor.reset();
+    } else if (help) help = false;
     else if (hints) hints.reset();
     else if (reading && thread) parent();
     else if (reading) reading = false;
@@ -354,8 +360,59 @@ void ConversationBrowser::typeHint(QChar key)
     status = tr("Target changed");
 }
 
+void ConversationBrowser::compose(bool recovered)
+{
+    const auto& address = active()->location();
+    auto* owner = sources.account(address.accountId);
+    if (!owner) return;
+    status.clear();
+    editor = std::make_unique<Composer>(manager, *owner, address.channelId, address.rootId, recovered);
+    connect(editor.get(), &Composer::changed, this, &ConversationBrowser::changed);
+    connect(editor.get(), &Composer::queued, this, [this] {
+        editor.release()->deleteLater();
+        if (active()) active()->scroll(Key::End);
+        status = tr("Queued");
+        emit changed();
+    });
+}
+
+void ConversationBrowser::pendingAction(bool retry)
+{
+    const auto& address = active()->location();
+    auto* owner = sources.account(address.accountId);
+    const auto id = active()->selectedKey();
+    const auto* post = owner ? owner->outbox().pendingPost(id) : nullptr;
+    if (!post || post->channelId != address.channelId || post->rootId != address.rootId
+        || post->state == PendingPostState::Sending) {
+        status = tr("No actionable pending message");
+        cancelId.clear();
+        return;
+    }
+    if (!retry && cancelId != id) {
+        cancelId = id;
+        status = tr("Press x again to cancel locally. Delivery may still occur.");
+        return;
+    }
+    cancelId.clear();
+    if (retry) {
+        if (post->state != PendingPostState::Failed || !owner->backend()
+            || manager.isRetiring(owner->backend()) || !owner->outbox().retry(id)) {
+            status = tr("Cannot retry");
+            return;
+        }
+        status = tr("Retry requested");
+    } else status = owner->outbox().cancel(id) ? tr("Cancelled locally") : tr("Cannot cancel");
+}
+
 void ConversationBrowser::text(const QString& value, bool paste)
 {
+    if (paste || value != "x") cancelId.clear();
+    if (editor) {
+        status.clear();
+        editor->insert(value);
+        emit changed();
+        return;
+    }
     if (help) {
         if (!paste && value == "?") key(Key::Help);
         return;
@@ -364,7 +421,9 @@ void ConversationBrowser::text(const QString& value, bool paste)
         if (!paste && value.size() == 1) typeHint(value.front());
     } else if (searching) {
         if (!value.contains('\n') && search.size() + value.size() <= 128) filter(search + value);
-    } else if (!paste && value == "g" && !prefixG) {
+    } else if (!paste && reading && (value == "i" || value == "D")) compose(value == "D");
+    else if (!paste && reading && (value == "r" || value == "x")) pendingAction(value == "r");
+    else if (!paste && value == "g" && !prefixG) {
         prefixG = true;
         status = tr("g: press g again for top");
         emit changed();
@@ -389,6 +448,12 @@ void ConversationBrowser::key(Key input)
 {
     status.clear();
     prefixG = false;
+    cancelId.clear();
+    if (editor) {
+        editor->key(input);
+        emit changed();
+        return;
+    }
     if (input == Key::Help) {
         hints.reset();
         help = !help;
@@ -469,7 +534,7 @@ void ConversationBrowser::paint(Terminal::Frame& frame)
             tr("n  Alt+N  Alt+A   Next unread chat"),
             tr("gg/G  Top/end    Ctrl+U/D  Page"),
             tr("t  Thread    u  Unread or latest"),
-            tr("Tab  Focus     F7/F8  Back/forward")
+            tr("i Write  D Recovered  r Retry  x Cancel")
         };
         for (int i = 0; i < lines.size(); ++i)
             frame.append({1, 1 + i, w - 2, lines[i], i % 2 ? Style::Normal : Style::Accent});
@@ -505,7 +570,13 @@ void ConversationBrowser::paint(Terminal::Frame& frame)
         const auto* room = owner ? owner->storage()->getChannelById(address.channelId) : nullptr;
         if (room && owner->record()) {
             frame.append({side + 1, 1, w - side - 1, owner->record()->name + " / " + room->display_name, Style::Accent});
-            active()->paint(terminal, frame, side + 2, viewport().width(), count);
+            const int height = editor ? qBound(3, h / 3, 10) : 0;
+            active()->paint(terminal, frame, side + 2, viewport().width(), count - height);
+            if (editor) {
+                editor->paint(terminal, frame, side + 2, viewport().width(), height);
+                frame.append({0, h - 2, w, status, Style::Warning});
+                return;
+            }
         }
     }
     if (hints) {
@@ -524,7 +595,7 @@ void ConversationBrowser::paint(Terminal::Frame& frame)
         }
     }
     frame.append({0, h - 2, w, hints ? tr("Hints: type label or Esc") : status, Style::Warning});
-    frame.append({0, h - 1, w, reading ? tr(" j/k Move  f Hints  t Thread  Esc Back  ? Help  gg/G Edges  F7/F8 History")
+    frame.append({0, h - 1, w, reading ? tr(" i Write  j/k Move  f Hints  t Thread  Esc Back  ? Help  gg/G Edges  F7/F8 History")
                                         : tr(" / Filter  f Hints  n Unread  ? Help  Enter Open  F2 Servers  F10 Quit"), Style::Title});
 }
 

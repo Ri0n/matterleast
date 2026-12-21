@@ -141,7 +141,18 @@ class Identity(BaseHTTPRequestHandler):
         content = self.rfile.read(length)
         if "/channels/members/" in self.path or self.path.endswith("/view"):
             self.server.read_mark.set()
-        if self.path == "/api/v4/users/login" and b"private-test-value" in content:
+        if self.path == "/api/v4/posts":
+            post = json.loads(content)
+            self.server.sent.append(post)
+            n = len(self.server.sent)
+            result = dict(post, id=str(n) * 26, user_id="synthetic-user",
+                          create_at=1700000000000 + n + 2, update_at=1700000000000 + n + 2)
+            self.send_response(201)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(result).encode())
+            self.server.created.set()
+        elif self.path == "/api/v4/users/login" and b"private-test-value" in content:
             self.send_response(200)
             self.send_header("Token", "second-session")
             self.end_headers()
@@ -203,11 +214,13 @@ def exercise_client(home, mode):
     try:
         wait(b"Cannot load" if mode == "invalid" else b"Password")
         assert not termios.tcgetattr(slave)[3] & termios.ECHO
-        if mode in ("login", "cancel", "pending", "switch", "browse", "tall"):
+        if mode in ("login", "cancel", "pending", "switch", "browse", "tall", "send"):
             server = ThreadingHTTPServer(("127.0.0.1", 0), Identity)
             server.routes = set()
             server.tall = mode == "tall"
-            server.browse = mode in ("browse", "tall")
+            server.browse = mode in ("browse", "tall", "send")
+            server.sent = []
+            server.created = threading.Event()
             server.read_mark = threading.Event()
             server.identity = threading.Event()
             server.release = threading.Event()
@@ -219,7 +232,7 @@ def exercise_client(home, mode):
             os.write(master, b"y")
             wait(b"Signing")
             assert server.identity.wait(4)
-            if mode in ("login", "switch", "browse", "tall"):
+            if mode in ("login", "switch", "browse", "tall", "send"):
                 server.release.set()
                 wait(b"Signed in")
                 if mode == "tall":
@@ -235,6 +248,39 @@ def exercise_client(home, mode):
                     wait(b"TopBeacon")
                     os.write(master, b"G")
                     wait(b"TailBeacon")
+                    assert not server.read_mark.is_set()
+                elif mode == "send":
+                    os.write(master, b"\x1bOR")
+                    wait(b"FixtureTown")
+                    os.write(master, b"/fixture\r")
+                    wait(b"RootBeacon")
+                    os.write(master, b"iChannelDraft")
+                    wait(b"ChannelDraft")
+                    os.write(master, b"\x1b")
+                    wait(b"\x1b[5n")
+                    wait(b"Write")
+                    os.write(master, b"t")
+                    wait(b"ThreadBeacon")
+                    os.write(master, b"i\x1b[200~jki\r\nReply\x1b[201~")
+                    wait(b"Reply")
+                    assert not server.sent
+                    os.write(master, b"\x1bOS")
+                    wait(b"Queued")
+                    assert server.created.wait(4)
+                    server.created.clear()
+                    os.write(master, b"\x1b")
+                    wait(b"\x1b[5n")
+                    wait(b"Channel")
+                    os.write(master, b"i")
+                    wait(b"ChannelDraft")
+                    os.write(master, b"\x13")
+                    wait(b"Queued")
+                    assert server.created.wait(4)
+                    first, second = server.sent
+                    assert first["root_id"] == "r" * 26 and not second.get("root_id")
+                    assert first["message"] == "jki\nReply" and second["message"] == "ChannelDraft"
+                    assert first["channel_id"] == second["channel_id"] == "c" * 26
+                    assert first["pending_post_id"] != second["pending_post_id"]
                     assert not server.read_mark.is_set()
                 elif mode == "browse":
                     os.write(master, b"\x1bOR")
@@ -329,7 +375,7 @@ with tempfile.TemporaryDirectory() as home:
     for mode in ("interactive", signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         exercise_client(home, mode)
 
-for mode in ("login", "cancel", "pending", "invalid", "switch", "browse", "tall"):
+for mode in ("login", "cancel", "pending", "invalid", "switch", "browse", "tall", "send"):
     with tempfile.TemporaryDirectory() as home:
         config = Path(home) / "config/matterleast-tui/MatterLeastTui-default.conf"
         if mode == "invalid":

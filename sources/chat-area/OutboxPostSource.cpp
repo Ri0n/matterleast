@@ -390,7 +390,8 @@ bool OutboxPostSource::sourceBoundaryMatchesPendingHead() const
 
     BackendPost* post = source->postAt(sourceCount);
     return post && !post->pending_post_id.isEmpty()
-        && post->pending_post_id == pendingIds.first();
+        && post->pending_post_id == pendingIds.first()
+        && outbox.matchesConfirmation(pendingIds.first(), *post);
 }
 
 void OutboxPostSource::handlePendingConfirmed(

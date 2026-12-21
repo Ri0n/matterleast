@@ -102,6 +102,7 @@ public:
         QJsonObject raw = postJson(id, createAt);
         if (!pendingPostId.isEmpty()) {
             raw.insert(QStringLiteral("pending_post_id"), pendingPostId);
+            raw.insert(QStringLiteral("user_id"), storage_.loginUser->id);
         }
         posts_.push_back(
             std::make_unique<BackendPost>(raw, storage_));
@@ -494,6 +495,7 @@ private slots:
         const QString id = outbox.newPendingPostId();
         QVERIFY(!id.isEmpty());
         QVERIFY(id != outbox.newPendingPostId());
+        QCOMPARE(id.section(':', -1).size(), 32);
         QCOMPARE(outbox.enqueueMessage(channel, QStringLiteral("image"),
             {{QString(), managed, QStringLiteral("file-1")},
              {QString(), external, QStringLiteral("file-2")},
@@ -867,6 +869,15 @@ private slots:
             QStringLiteral("pending_post_id"), first);
         confirmedJson.insert(
             QStringLiteral("user_id"), QStringLiteral("me4"));
+        for (const auto& field : {QStringLiteral("user_id"), QStringLiteral("channel_id"),
+                                  QStringLiteral("root_id"), QStringLiteral("pending_post_id")}) {
+            auto foreign = confirmedJson;
+            foreign.insert(field, QStringLiteral("foreign"));
+            BackendPost mismatch(foreign, backend.getStorage());
+            QVERIFY(!service.matchesConfirmation(first, mismatch));
+            if (field == QStringLiteral("root_id")) emit backend.onNewPost(channel, mismatch);
+            QVERIFY(service.pendingPost(first));
+        }
         BackendPost confirmed(confirmedJson, backend.getStorage());
 
         // First delivery confirms/removes the FIFO head.

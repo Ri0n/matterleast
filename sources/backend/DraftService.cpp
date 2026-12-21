@@ -140,6 +140,7 @@ void DraftService::setBackend(Backend* session)
         keyRequested = true;
         requestKey_(this, [this](const QByteArray& key) {
             if (key.size() != LocalMessageCrypto::KeyBytes) {
+                setLocalState(LocalState::MemoryOnly);
                 qWarning() << "Drafts will stay in memory: local encryption key unavailable";
                 return;
             }
@@ -192,6 +193,7 @@ void DraftService::clear()
         detachBackend(*backend);
     entries.clear();
     identity.clear();
+    if (_localState != LocalState::MemoryOnly) setLocalState(LocalState::WaitingForKey);
     storePath.clear();
     _loadedLocalDrafts = false;
     _persistencePending = false;
@@ -220,6 +222,7 @@ void DraftService::ensureIdentity()
     } else {
         ++syncGeneration;
         identity = nextIdentity;
+        if (_localState != LocalState::MemoryOnly) setLocalState(LocalState::WaitingForKey);
         _loadedLocalDrafts = false;
         _persistencePending = false;
         storePath.clear();
@@ -241,6 +244,7 @@ void DraftService::ensureIdentity()
     const QVector<DraftEntry> stored = DraftStore::load(
         storePath, _encryptionKey, &loaded);
     if (!loaded) {
+        setLocalState(LocalState::WriteFailed);
         qWarning() << "Failed to load draft store" << storePath;
         return;
     }
@@ -250,6 +254,7 @@ void DraftService::ensureIdentity()
         }
     }
     _loadedLocalDrafts = true;
+    setLocalState(LocalState::Ready);
     emit localStoreReady();
 }
 
@@ -309,6 +314,16 @@ bool DraftService::findDraftByKey(const QString& key, DraftEntry& draft)
     return true;
 }
 
+void DraftService::setLocalState(LocalState state)
+{
+    _localState = state;
+    const auto revision = ++_localRevision;
+    // Notify after the store transaction, coalescing superseded revisions.
+    QMetaObject::invokeMethod(this, [this, revision] {
+        if (_localRevision == revision) emit localStateChanged();
+    }, Qt::QueuedConnection);
+}
+
 bool DraftService::persist()
 {
     // Keychain completion is asynchronous. Do not report a failed write
@@ -316,6 +331,7 @@ bool DraftService::persist()
     // flushes in-memory edits; load/key errors have their own warnings.
     if (!_loadedLocalDrafts || storePath.isEmpty()) {
         _persistencePending = true;
+        setLocalState(_localState);
         return false;
     }
     QVector<DraftEntry> stored;
@@ -326,6 +342,7 @@ bool DraftService::persist()
     _persistencePending = !DraftStore::save(storePath, stored, _encryptionKey);
     if (_persistencePending)
         qWarning() << "Failed to save draft store" << storePath;
+    setLocalState(_persistencePending ? LocalState::WriteFailed : LocalState::Saved);
     return !_persistencePending;
 }
 

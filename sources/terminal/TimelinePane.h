@@ -20,6 +20,7 @@ public:
     void setActive(bool active);
     void updateUnread(Account& owner, BackendChannel& channel);
     Location bookmark() const;
+    QString selectedKey() const { return cursor; }
     QString selectedRoot() const;
     QVector<QPair<QString, int>> visibleRoots() const;
     bool selectRoot(const QString& key);

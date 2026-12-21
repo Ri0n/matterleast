@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "TimelinePane.h"
+#include "Composer.h"
 #include "channel-tree/ChannelProjection.h"
 #include <QPersistentModelIndex>
 #include "navigation/LinkHints.h"
@@ -17,6 +18,8 @@ public:
     void key(Terminal::Key input);
     void text(const QString& text, bool paste);
     bool back();
+    bool flush() { return !editor || editor->flush(); }
+    void warn(const QString& reason) { status = reason; emit changed(); }
     void retire(Account* account);
 
 signals:
@@ -41,6 +44,10 @@ private:
     void navigate(bool forward);
     bool open(Location target, bool replay = false);
     void save();
+    void compose(bool recovered);
+    void pendingAction(bool retry);
+    std::unique_ptr<Composer> editor;
+    QString cancelId;
     void clear();
     void parent();
     void filter(const QString& value);

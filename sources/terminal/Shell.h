@@ -18,6 +18,7 @@ public:
     ~Shell() override;
     bool start();
     void refresh();
+    void flushDraft();
 
 private:
     using Key = Terminal::Key;
@@ -53,6 +54,7 @@ private:
     QString editingId, awaitingStorage;
     QPointer<Account> attempt;
     QPointer<Backend> logoutTarget;
+    quint64 quitRevision = 0;
     quint64 generation = 0, revision = 0, pasteRevision = 0, ticket = 0;
     int field = 0;
     bool token = false, busy = false, valid = false, queued = false;

@@ -3,7 +3,23 @@
 Run `matterleast-tui` in a foreground UTF-8 terminal. The Linux client uses
 ApplicationRuntime and the shared workspace tree for server management.
 F3 opens the Channels screen for the active workspace. Reading is local only.
-The terminal does not yet submit messages or advance read markers.
+Sending is explicit. Reading does not advance read markers.
+
+## Writing and delivery
+
+* In a channel or thread press i to edit its draft. Enter inserts a newline.
+  Left/Right and Backspace operate on graphemes. Home/End jump to the buffer edges.
+  Esc leaves the editor and flushes the ordinary draft, which may sync to Mattermost.
+  F7 keeps your text on conflict, F8 loads the other version.
+* F4 or Ctrl+S queues the message. Queued means accepted by the local outbox.
+  Select a failed message and press r to retry or x twice to cancel locally.
+  Cancellation cannot recall a request already sent.
+* D opens recovered messages for this destination. Tab cycles recovered and ordinary
+  drafts. Check the server before resending. An earlier attempt may have arrived.
+* Without a keyring, local drafts can be lost on exit. F10 warns before quitting.
+  Draft encryption does not cover the outbox. Pending JSON contains plaintext
+  messages and attachment paths on the host running the client. Linux writes
+  use an owner-only directory and file. Use a trusted host for SSH sessions.
 
 ## Keyboard
 

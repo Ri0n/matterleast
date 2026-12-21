@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "ComposerDraftSession.h"
 #include <QFileInfo>
+#include "backend/PostLengthPolicy.h"
+#include "chat-area/QuotedReplyFormat.h"
+#include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include <QScopeGuard>
 #include <utility>
 #include "backend/PendingPostService.h"
@@ -8,6 +11,22 @@
 #include "backend/types/BackendChannel.h"
 
 namespace Mattermost {
+
+QString ComposerDraftSession::deliveryError(BackendChannel& channel, const QString& message,
+                                            const QString& replyTo, int maxSize)
+{
+    QString wire = message;
+    if (!replyTo.isEmpty()) {
+        if (const auto* quoted = channel.postIdToPost.value(replyTo, nullptr))
+            wire.prepend(QuotedReplyFormat::buildFallback(quoted->id, quoted->getDisplayAuthorName(),
+                                                         quoted->message, !quoted->files.empty()));
+    }
+    // Local image placeholders can be longer than their server URLs.
+    // PostCreateService validates the resolved body after upload.
+    if (!LocalAttachmentMarkdown::imageReferences(wire).isEmpty())
+        return {};
+    return PostLengthPolicy::deliveryError(wire, maxSize);
+}
 
 void ComposerDraftSession::bind(DraftService& drafts, const QString& channel, const QString& root)
 {

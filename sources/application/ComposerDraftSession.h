@@ -31,6 +31,8 @@ public:
     void flush();
     void discard();
 
+    static QString deliveryError(BackendChannel& channel, const QString& message,
+                                 const QString& replyTo, int maxSize);
     struct Submission {
         QString pendingId;
         QString error;

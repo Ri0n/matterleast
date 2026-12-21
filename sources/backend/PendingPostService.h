@@ -132,7 +132,8 @@ public:
     bool ownsDrafts(const DraftService& drafts) const { return &drafts_ == &drafts; }
     bool isSchedulingDraft(const QString& key) const;
 
-    // Generate the existing Mattermost user:milliseconds token centrally.
+    bool matchesConfirmation(const QString& id, const BackendPost& post) const;
+    // Keep the user and timestamp prefix, with independent entropy per send.
     QString newPendingPostId();
 
     static constexpr int MaxAttempts = 6;

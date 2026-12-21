@@ -36,6 +36,9 @@ public:
     void detachBackend(Backend& backend);
     void clear();
     bool initialized() const { return keyRequested; }
+    enum class LocalState { WaitingForKey, Ready, Saved, MemoryOnly, WriteFailed };
+    LocalState localState() const { return _localState; }
+    quint64 localRevision() const { return _localRevision; }
     bool localStoreLoaded() const { return _loadedLocalDrafts; }
     bool ownsStorage(const Storage& value) const { return &storage == &value; }
 
@@ -78,11 +81,15 @@ public:
 
 signals:
     void localStoreReady();
+    void localStateChanged();
     void draftsChanged();
     void draftChanged(const QString& channelId, const QString& rootId);
 
 private:
     void ensureIdentity();
+    void setLocalState(LocalState state);
+    LocalState _localState = LocalState::WaitingForKey;
+    quint64 _localRevision = 0;
     bool persist();
     void syncEntry(const DraftEntry& draft);
     void finishTeamSync(quint64 generation);

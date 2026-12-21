@@ -89,6 +89,7 @@ int main(int argc, char** argv)
             case SIGWINCH: term.resize(); break;
             case SIGTSTP:
                 runtime.activity().forgetInput();
+                shell.flushDraft();
                 term.stop();
                 ::raise(SIGSTOP);
                 break;
@@ -99,7 +100,7 @@ int main(int argc, char** argv)
                     shell.refresh();
                 }
                 break;
-            default: return app.quit();
+            default: shell.flushDraft(); return app.quit();
             }
         }
     });

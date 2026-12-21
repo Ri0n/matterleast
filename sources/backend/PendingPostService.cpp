@@ -19,6 +19,7 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <QVariant>
+#include <QUuid>
 
 #include "Backend.h"
 #include "AttachmentUploadService.h"
@@ -331,7 +332,17 @@ QString PendingPostService::newPendingPostId()
     if (!backend || !storage.loginUser)
         return {};
     lastPendingPostTime_ = qMax(QDateTime::currentMSecsSinceEpoch(), lastPendingPostTime_ + 1);
-    return storage.loginUser->id + QLatin1Char(':') + QString::number(lastPendingPostTime_);
+    return storage.loginUser->id + QLatin1Char(':') + QString::number(lastPendingPostTime_)
+        + QLatin1Char(':') + QUuid::createUuid().toString(QUuid::Id128);
+}
+
+bool PendingPostService::matchesConfirmation(const QString& id, const BackendPost& post) const
+{
+    const auto* pending = pendingPost(id);
+    return pending && storage.loginUser && !post.id.isEmpty()
+        && !post.user_id.isEmpty() && post.user_id == storage.loginUser->id
+        && post.channel_id == pending->channelId && post.root_id == pending->rootId
+        && (post.pending_post_id.isEmpty() || post.pending_post_id == id);
 }
 
 QString PendingPostService::enqueueMessage(BackendChannel& channel, const QString& message,
@@ -615,7 +626,10 @@ void PendingPostService::attempt(const QString& pendingPostId)
             return;
         }
         if (result.post) {
-            service->confirm(id, result.post->id);
+            if (service->matchesConfirmation(id, *result.post))
+                service->confirm(id, result.post->id);
+            else if (current->generation == requestGeneration)
+                service->fail(*current, service->tr("Inconsistent server response, delivery unknown"));
             return;
         }
         if (current->generation != requestGeneration
@@ -936,7 +950,7 @@ void PendingPostService::handleAuthoritativePost(
     }
 
     if (!post.pending_post_id.isEmpty()
-        && pendingPost(post.pending_post_id)) {
+        && channel.id == post.channel_id && matchesConfirmation(post.pending_post_id, post)) {
         // This is confirmation of one of our own optimistic rows. It advances
         // authoritative topology but is expected FIFO progress, not a
         // conversation-advanced penalty for later queued messages.
@@ -1403,6 +1417,10 @@ bool PendingPostService::persist() const
         return false;
     }
 
+#ifdef Q_OS_UNIX
+    if (!QFile::setPermissions(info.absolutePath(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner))
+        return false;
+#endif
     if (order.isEmpty() && recoveryBacklog.isEmpty()) {
         return !QFileInfo::exists(storePath) || QFile::remove(storePath);
     }
@@ -1444,7 +1462,12 @@ bool PendingPostService::persist() const
         {QStringLiteral("version"), 2},
         {QStringLiteral("posts"), array},
     });
-    if (file.write(document.toJson(QJsonDocument::Compact)) < 0) {
+#ifdef Q_OS_UNIX
+    if (!file.setPermissions(QFile::ReadOwner | QFile::WriteOwner))
+        return false;
+#endif
+    const auto bytes = document.toJson(QJsonDocument::Compact);
+    if (file.write(bytes) != bytes.size()) {
         file.cancelWriting();
         return false;
     }
