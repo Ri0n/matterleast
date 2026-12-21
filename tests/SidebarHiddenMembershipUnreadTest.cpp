@@ -73,6 +73,7 @@ class ReadCheckpointHttpServer final : public QTcpServer
 public:
     int checkpointRequests = 0;
     int viewRequests = 0;
+    QList<QJsonObject> viewPayloads;
     int batchRequests = 0;
     QJsonArray batchIds;
     QByteArray batchResponse = R"({"last_viewed_at_times":{"channel":3000}})";
@@ -128,6 +129,7 @@ public:
                         ++checkpointRequests;
                     } else if (path.contains("/members/me/view")) {
                         ++viewRequests;
+                        viewPayloads.append(QJsonDocument::fromJson(data.mid(headerEnd + 4, bodySize)).object());
                     } else if (batch) {
                         ++batchRequests;
                         batchIds = QJsonDocument::fromJson(data.mid(headerEnd + 4, bodySize)).array();
@@ -351,6 +353,10 @@ private slots:
         sidebar.markChannelViewedLocally(*channel);
         backend.markChannelAsViewed(*channel);
         QTRY_COMPARE(server.viewRequests, 1);
+        // A CRT-capable client acknowledges only the channel unread domain.
+        // The server otherwise clears all followed threads in that channel.
+        QCOMPARE(server.viewPayloads.constFirst(), (QJsonObject {
+            {"channel_id", channel->id}, {"collapsed_threads_supported", true}}));
         server.trace("first full read received");
 
         // The server may deliver post_unread before the REST response. An
@@ -374,6 +380,7 @@ private slots:
         QTRY_VERIFY(checkpointFinished);
         QVERIFY(checkpointSucceeded);
         QTRY_COMPARE(server.viewRequests, 2);
+        QCOMPARE(server.viewPayloads.constLast(), server.viewPayloads.constFirst());
         server.trace("corrective full read received");
         QTRY_COMPARE(sidebar.channelLastViewedTime(channel->id), uint64_t(2000));
     }

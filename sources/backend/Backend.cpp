@@ -1783,6 +1783,11 @@ void Backend::markChannelAsViewed (BackendChannel& channel)
 
 	json.insert ("channel_id", channel.id);
 
+    // Advertise CRT support even when the user disables CRT. The server
+    // checks that preference separately; without this capability it may
+    // mark every followed thread in the channel read along with the roots.
+    json.insert("collapsed_threads_supported", true);
+
 	//maybe add prev_channel_id, the Mattermost API supports it
 	//json.insert ("prev_channel_id", channel.id);
 

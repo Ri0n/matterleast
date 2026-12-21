@@ -181,7 +181,13 @@ sequenceDiagram
 Normal channel timelines use the same lower-edge cursor. When the cursor reaches
 the logical tail of the root-post source, the channel is locally marked viewed
 through `SidebarService` and acknowledged to the server through
-`Backend::markChannelAsViewed()`.
+`Backend::markChannelAsViewed()`. Its channel-view request always advertises
+`collapsed_threads_supported: true`, independently of the user's CRT preference:
+the server checks that preference itself. Without this capability, Mattermost
+can mark **all** followed threads in the channel read when acknowledging its
+root timeline. In particular, navigating to a single Activity thread may also
+expose its parent channel tail; that channel acknowledgement must not consume
+unrelated thread unread counters.
 
 The sidebar is a projection of that shared activity model, not a second read
 state. Per-channel `channelActivityChanged` updates one row immediately.
