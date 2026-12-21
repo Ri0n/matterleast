@@ -4,7 +4,9 @@
 #include <QByteArray>
 #include <QSocketNotifier>
 #include <QTimer>
+#include <QTextBoundaryFinder>
 #include <termpaint.h>
+#include <utility>
 #include <cerrno>
 #include <fcntl.h>
 #include <langinfo.h>
@@ -40,7 +42,9 @@ struct Terminal::State : termpaint_integration {
     QByteArray output, paste;
     qsizetype written = 0;
     bool acceptingPaste = false;
-    QString pendingLabel;
+    Frame pending;
+    quint64 nextTicket = 0, writingTicket = 0;
+    bool writing = false;
     bool dirty = false;
 
     ~State()
@@ -85,19 +89,72 @@ struct Terminal::State : termpaint_integration {
         return true;
     }
 
+    void paint(const Span& span)
+    {
+        if (span.x < 0 || span.y < 0 || span.y >= extent.height()) return;
+        const int room = qMin(span.columns, extent.width() - span.x);
+        if (room <= 0) return;
+        auto* surface = termpaint_terminal_get_surface(terminal);
+        auto* measure = termpaint_text_measurement_new(surface);
+        auto text = span.text;
+        for (auto& c : text) {
+            const auto u = c.unicode();
+            if (c.category() == QChar::Other_Control || u == 0x061c || u == 0x200e || u == 0x200f
+                || (u >= 0x2028 && u <= 0x202e) || (u >= 0x2066 && u <= 0x206f))
+                c = QChar::ReplacementCharacter;
+        }
+        QTextBoundaryFinder boundaries(QTextBoundaryFinder::Grapheme, text);
+        if (span.tail) boundaries.toEnd();
+        int used = 0;
+        QString visible;
+        while (true) {
+            const auto from = boundaries.position();
+            const auto to = span.tail ? boundaries.toPreviousBoundary() : boundaries.toNextBoundary();
+            if (to < 0) break;
+            auto cluster = text.mid(qMin(from, to), qAbs(to - from));
+            termpaint_text_measurement_reset(measure);
+            termpaint_text_measurement_feed_utf16(measure, cluster.utf16(), int(cluster.size()), true);
+            int width = termpaint_text_measurement_last_width(measure);
+            if (width < 1 || width > 2 || cluster.size() > 32) {
+                cluster = QStringLiteral("?");
+                width = 1;
+            }
+            if (width + used > room) break;
+            used += width;
+            if (span.tail) visible.prepend(cluster);
+            else visible.append(cluster);
+        }
+        termpaint_text_measurement_free(measure);
+        unsigned fg = TERMPAINT_DEFAULT_COLOR, bg = TERMPAINT_DEFAULT_COLOR;
+        switch (span.style) {
+        case Style::Title: fg = TERMPAINT_COLOR_WHITE; bg = TERMPAINT_COLOR_BLUE; break;
+        case Style::Selected: fg = TERMPAINT_COLOR_BLACK; bg = TERMPAINT_COLOR_CYAN; break;
+        case Style::Accent: fg = TERMPAINT_COLOR_CYAN; break;
+        case Style::Warning: fg = TERMPAINT_COLOR_YELLOW; break;
+        case Style::Normal: break;
+        }
+        if (bg != TERMPAINT_DEFAULT_COLOR) visible += QString(room - used, ' ');
+        termpaint_surface_write_with_colors(surface, span.x, span.y, visible.toUtf8().constData(), fg, bg);
+    }
+
     void pump()
     {
         if (broken) return;
         if (output.isEmpty() && dirty) {
             dirty = false;
+            writingTicket = nextTicket;
+            writing = true;
             auto* surface = termpaint_terminal_get_surface(terminal);
             termpaint_surface_clear(surface, TERMPAINT_DEFAULT_COLOR, TERMPAINT_DEFAULT_COLOR);
-            termpaint_surface_write_with_colors(surface, 0, 0, pendingLabel.toUtf8().constData(),
-                                                TERMPAINT_DEFAULT_COLOR, TERMPAINT_DEFAULT_COLOR);
+            for (const auto& span : std::as_const(pending)) paint(span);
             termpaint_terminal_flush(terminal, false);
         }
         if (!drain()) return fail();
         writer->setEnabled(!output.isEmpty() || dirty);
+        if (output.isEmpty() && writing) {
+            writing = false;
+            emit screen.frameWritten(writingTicket);
+        }
     }
 
     void event(const termpaint_event& e)
@@ -105,14 +162,38 @@ struct Terminal::State : termpaint_integration {
         // Copy borrowed bytes before returning to the decoder. Deliver outside its stack.
         if (e.type == TERMPAINT_EV_CHAR && !e.c.modifier) {
             const auto value = QString::fromUtf8(e.c.string, e.c.length);
-            QTimer::singleShot(0, &screen, [this, value] { emit screen.textEntered(value); });
+            QTimer::singleShot(0, &callback, [this, value] { emit screen.textEntered(value); });
         } else if (e.type == TERMPAINT_EV_CHAR && e.c.modifier == TERMPAINT_MOD_CTRL) {
             const auto key = QString::fromUtf8(e.c.string, e.c.length);
-            QTimer::singleShot(0, &screen, [this, key] { emit screen.controlPressed(key); });
-        } else if (e.type == TERMPAINT_EV_KEY && e.key.atom == termpaint_input_escape()) {
-            QTimer::singleShot(0, &screen, &Terminal::escapePressed);
+            QTimer::singleShot(0, &callback, [this, key] { emit screen.controlPressed(key); });
+        } else if (e.type == TERMPAINT_EV_MISC) {
+            const bool focused = e.misc.atom == termpaint_input_focus_in();
+            if (focused || e.misc.atom == termpaint_input_focus_out())
+                QTimer::singleShot(0, &callback, [this, focused] { emit screen.focusChanged(focused); });
+        } else if (e.type == TERMPAINT_EV_KEY && !e.key.modifier) {
+            const auto atom = e.key.atom;
+            if (atom == termpaint_input_space()) {
+                QTimer::singleShot(0, &callback, [this] { emit screen.textEntered(QStringLiteral(" ")); });
+                return;
+            }
+            Key key;
+            if (atom == termpaint_input_escape()) key = Key::Escape;
+            else if (atom == termpaint_input_tab()) key = Key::Tab;
+            else if (atom == termpaint_input_enter()) key = Key::Enter;
+            else if (atom == termpaint_input_backspace()) key = Key::Backspace;
+            else if (atom == termpaint_input_arrow_up()) key = Key::Up;
+            else if (atom == termpaint_input_arrow_down()) key = Key::Down;
+            else if (atom == termpaint_input_arrow_left()) key = Key::Left;
+            else if (atom == termpaint_input_arrow_right()) key = Key::Right;
+            else if (atom == termpaint_input_f1()) key = Key::Help;
+            else if (atom == termpaint_input_f2()) key = Key::Servers;
+            else if (atom == termpaint_input_f4()) key = Key::Submit;
+            else if (atom == termpaint_input_f10()) key = Key::Quit;
+            else return;
+            QTimer::singleShot(0, &callback, [this, key] { emit screen.keyPressed(key); });
         } else if (e.type == TERMPAINT_EV_PASTE) {
             if (e.paste.initial) {
+                QTimer::singleShot(0, &callback, [this] { emit screen.pasteStarted(); });
                 acceptingPaste = true;
                 paste.clear();
             }
@@ -130,7 +211,7 @@ struct Terminal::State : termpaint_integration {
                 value.replace(QLatin1Char('\r'), QLatin1Char('\n'));
                 acceptingPaste = false;
                 paste.clear();
-                QTimer::singleShot(0, &screen, [this, value] { emit screen.pasted(value); });
+                QTimer::singleShot(0, &callback, [this, value] { emit screen.pasted(value); });
             }
         }
     }
@@ -168,6 +249,8 @@ struct Terminal::State : termpaint_integration {
             static_cast<State*>(context)->event(*e);
         }, this);
         termpaint_terminal_setup_fullscreen(terminal, extent.width(), extent.height(), "");
+        termpaint_terminal_set_cursor_visible(terminal, false);
+        termpaint_terminal_request_focus_change_reports(terminal, true);
         termpaint_terminal_handle_paste(terminal, true);
         termpaint_terminal_request_tagged_paste(terminal, true);
         QObject::connect(&callback, &QTimer::timeout, &screen, [this] {
@@ -220,10 +303,13 @@ void Terminal::resize()
     emit resized();
 }
 
-void Terminal::drawLabel(const QString& label)
+void Terminal::stop() { state.reset(); }
+
+void Terminal::present(Frame frame, quint64 ticket)
 {
     if (!state) return;
-    state->pendingLabel = label;
+    state->pending = std::move(frame);
+    state->nextTicket = ticket;
     state->dirty = true;
     state->pump();
 }

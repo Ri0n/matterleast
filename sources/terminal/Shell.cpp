@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: MIT
+#include "Shell.h"
+#include "application/ApplicationRuntime.h"
+#include "backend/Account.h"
+#include "backend/Backend.h"
+#include "backend/types/BackendLoginData.h"
+#include <QCoreApplication>
+#include <QTextBoundaryFinder>
+#include <QTimer>
+#include <QUrl>
+#include <csignal>
+#include <utility>
+
+namespace Mattermost {
+
+Shell::Shell(ApplicationRuntime& app, Terminal& tty)
+    : runtime(app), terminal(tty)
+{
+    connect(&tty, &Terminal::resized, this, [this] { ++revision; refresh(); });
+    connect(&tty, &Terminal::focusChanged, this, [this](bool focused) {
+        if (!focused) runtime.activity().forgetInput();
+    });
+    connect(&tty, &Terminal::keyPressed, this, &Shell::key);
+    connect(&tty, &Terminal::textEntered, this, [this](const QString& s) { text(s, false); });
+    connect(&tty, &Terminal::pasteStarted, this, [this] { pasteRevision = revision; });
+    connect(&tty, &Terminal::pasted, this, [this](const QString& s) {
+        if (pasteRevision == revision) text(s, true);
+        else notice(tr("Paste cancelled: input changed"));
+    });
+    connect(&tty, &Terminal::pasteRejected, this, [this] { notice(tr("Paste too large")); });
+    connect(&tty, &Terminal::controlPressed, this, [this](const QString& c) {
+        if (c == "c") key(Key::Quit);
+        if (c == "z") ::raise(SIGTSTP);
+        if (c == "s") key(Key::Submit);
+    });
+}
+
+bool Shell::start()
+{
+    auto& manager = runtime.accounts();
+    if (!manager.registerRetirementParticipant(*this)) return false;
+    connect(&manager, &AccountManager::sessionRetirementRequested, this, [this](Account* a, Backend* b) {
+        retirements.append(Retirement{a, b});
+        if (logoutTarget == b) {
+            page = Page::Servers;
+            logoutTarget.clear();
+        }
+        QTimer::singleShot(0, this, &Shell::finishRetirements);
+    });
+    connect(&manager, &AccountManager::layoutChanged, this, &Shell::rebuild);
+    connect(&manager, &AccountManager::activeViewChanged, this, &Shell::rebuild);
+    connect(&manager, &AccountManager::accountConnected, this, &Shell::rebuild);
+    auto* tree = manager.workspaceTreeModel();
+    connect(tree, &QAbstractItemModel::dataChanged, this, &Shell::rebuild);
+    connect(tree, &QAbstractItemModel::rowsInserted, this, &Shell::rebuild);
+    connect(tree, &QAbstractItemModel::rowsRemoved, this, &Shell::rebuild);
+    connect(tree, &QAbstractItemModel::modelReset, this, &Shell::rebuild);
+    auto& startup = runtime.startup();
+    connect(&startup, &ApplicationStartup::catalogLoaded, this, [this](bool ok) {
+        valid = ok;
+        if (ok) rebuild();
+        else notice(tr("Cannot load account catalog"));
+    });
+    connect(&startup, &ApplicationStartup::migrationFailed, this, [this](ApplicationStartup::MigrationError e) {
+        valid = false;
+        notice(e == ApplicationStartup::MigrationError::UnsupportedVersion
+                   ? tr("Newer profile version") : tr("Migration unavailable"));
+    });
+    connect(&startup, &ApplicationStartup::firstAccountRequired, this, [this] { edit({}); });
+    startup.start();
+    refresh();
+    return true;
+}
+
+void Shell::finishRetirements()
+{
+    const auto pending = std::exchange(retirements, {});
+    for (const auto& pair : pending) {
+        if (pair.owner && pair.backend && pair.owner->backend() == pair.backend)
+            runtime.accounts().finishSessionRetirement(pair.owner, pair.backend);
+    }
+    rebuild();
+}
+
+Shell::~Shell()
+{
+    cancel();
+    finishRetirements();
+    if (valid) runtime.accounts().persistViewSessions();
+}
+
+void Shell::notice(const QString& value)
+{
+    message = value;
+    refresh();
+}
+
+void Shell::refresh()
+{
+    if (queued) return;
+    queued = true;
+    QTimer::singleShot(0, this, [this] {
+        queued = false;
+        if (terminal.size().isValid()) paint();
+    });
+}
+
+void Shell::edit(const QString& id)
+{
+    auto* item = runtime.accounts().account(id);
+    if (!id.isEmpty() && (!item || !item->record() || item->backend() || item->loginInProgress()))
+        return notice(tr("Disconnect before signing in again"));
+    editingId = id;
+    fields[0] = item ? item->record()->serverBaseUrl : QString();
+    fields[1] = item ? item->record()->loginName : QString();
+    fields[2].clear();
+    field = item ? 2 : 0;
+    token = false;
+    page = Page::Login;
+    ++revision;
+    notice({});
+}
+
+void Shell::cancel()
+{
+    ++generation;
+    ++revision;
+    fields[2].clear();
+    busy = false;
+    auto target = attempt;
+    attempt.clear();
+    if (target) target->cancelLogin();
+    if (target && editingId.isEmpty()) runtime.accounts().discardUnconfiguredAccount(target);
+    editingId.clear();
+    logoutTarget.clear();
+    page = Page::Servers;
+    notice({});
+}
+
+void Shell::submit(bool allowHttp)
+{
+    if (busy || !valid) return;
+    page = Page::Login;
+    BackendLoginData data;
+    data.domain = fields[0].trimmed();
+    if (!data.domain.contains("://")) data.domain.prepend("https://");
+    data.username = fields[1].trimmed();
+    if (token) data.token = fields[2].trimmed();
+    else data.password = fields[2];
+    const QUrl url(data.domain, QUrl::StrictMode);
+    const auto error = Account::validateCredentials(data);
+    if (!url.isValid() || !url.userInfo().isEmpty() || url.hasQuery() || url.hasFragment()
+        || error == Account::CredentialError::InvalidServer)
+        return notice(tr("Enter a valid server URL"));
+    if (error != Account::CredentialError::None) return notice(tr("Login and secret required"));
+    if (url.scheme() == "http" && !allowHttp) {
+        page = Page::ConfirmHttp;
+        return notice(tr("HTTP sends credentials unencrypted"));
+    }
+
+    auto& manager = runtime.accounts();
+    runtime.startup().cancelMigration();
+    auto* item = editingId.isEmpty() ? manager.createAccount() : manager.beginAccountEdit(editingId);
+    if (!item || item->backend() || item->loginInProgress()) return notice(tr("Account unavailable"));
+    busy = true;
+    attempt = item;
+    fields[2].clear();
+    notice(tr("Signing in... Esc cancels"));
+    const auto serial = ++generation;
+    const QPointer<Shell> self(this);
+    const QPointer<Account> owner(item);
+    item->login(data, {}, [self, owner, serial](bool ok, const QString& duplicate) {
+        if (!self || !owner || serial != self->generation || self->attempt != owner) return;
+        self->attempt.clear();
+        self->busy = false;
+        auto& accounts = self->runtime.accounts();
+        const auto id = ok ? owner->id() : duplicate;
+        if (!ok && self->editingId.isEmpty()) accounts.discardUnconfiguredAccount(owner);
+        if (id.isEmpty()) {
+            self->field = 2;
+            return self->notice(tr("Sign-in failed. Check server and login"));
+        }
+        self->cancel();
+        if (!accounts.selectAccount(id)) return self->notice(tr("Cannot select account"));
+        self->rebuild();
+        for (int i = 0; i < self->rows.size(); ++i)
+            if (self->rows[i].account == id && self->rows[i].view == accounts.activeViewId())
+                self->selected = i;
+        self->notice(ok ? tr("Signed in. Keyring save not verified") : tr("Existing account selected"));
+    });
+}
+
+void Shell::text(const QString& value, bool paste)
+{
+    runtime.activity().recordInput();
+    if (!valid || busy || small() || !retirements.isEmpty()) return;
+    ++revision;
+    if (page == Page::Login) {
+        if (!editingId.isEmpty() && field == 0) return;
+        if (fields[field].size() + value.size() > 8192 || value.contains('\n') || value.contains('\r'))
+            return notice(tr("Use a single line, up to 8192 characters"));
+        fields[field] += value;
+        return notice({});
+    }
+    if (paste) return;
+    if (page == Page::ConfirmHttp && value == "y") return submit(true);
+    if (page == Page::ConfirmLogout && value == "y") {
+        auto target = logoutTarget;
+        cancel();
+        if (!target || !runtime.accounts().requestLogout(*target)) notice(tr("Session unavailable"));
+        return;
+    }
+    if (page != Page::Servers) return;
+    if (value == "a") return edit({});
+    if (rows.isEmpty()) return;
+    auto& manager = runtime.accounts();
+    const auto id = rows[selected].account;
+    auto* item = manager.account(id);
+    if (!item) return;
+    if (value == "e") return edit(id);
+    if (value == "c") manager.restoreAccount(id);
+    if (value == "d" && !manager.disconnectAccount(id)) notice(tr("Cannot disconnect"));
+    if (value == "l" && item->backend()) {
+        logoutTarget = item->backend();
+        page = Page::ConfirmLogout;
+        notice(tr("Sign out of the selected account?"));
+    }
+}
+
+void Shell::key(Key input)
+{
+    runtime.activity().recordInput();
+    ++revision;
+    if (input == Key::Quit) return QCoreApplication::quit();
+    if (!valid) return;
+    if (input == Key::Escape) {
+        if (page == Page::Help) page = previous;
+        else if (page == Page::ConfirmHttp) page = Page::Login;
+        else return cancel();
+        return notice({});
+    }
+    if (small() || busy || !retirements.isEmpty()) return;
+    if (input == Key::Servers) return cancel();
+    if (input == Key::Help && (page == Page::Servers || page == Page::Login)) {
+        previous = page;
+        page = Page::Help;
+        return refresh();
+    }
+    if (page == Page::Login) {
+        const int first = editingId.isEmpty() ? 0 : 1;
+        if (input == Key::Submit || (input == Key::Enter && field == 2)) return submit();
+        if (input == Key::Tab || input == Key::Down || input == Key::Enter)
+            field = field == 2 ? first : field + 1;
+        if (input == Key::Up) field = field == first ? 2 : field - 1;
+        if (input == Key::Left || input == Key::Right) {
+            token = !token;
+            fields[2].clear();
+        }
+        if (input == Key::Backspace) {
+            QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, fields[field]);
+            finder.toEnd();
+            const auto pos = finder.toPreviousBoundary();
+            if (pos >= 0) fields[field].truncate(pos);
+        }
+        return notice({});
+    }
+    if (page != Page::Servers || rows.isEmpty()) return;
+    if (input == Key::Down && selected + 1 < rows.size()) ++selected;
+    if (input == Key::Up && selected > 0) --selected;
+    if (input == Key::Enter) {
+        const auto row = rows[selected];
+        if (row.view.isEmpty()) return notice(tr("Choose a view or account"));
+        if (!runtime.accounts().activateView(row.view, row.account))
+            return notice(tr("Cannot activate this view"));
+    }
+    notice({});
+}
+} // namespace Mattermost

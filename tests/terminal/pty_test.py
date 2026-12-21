@@ -9,6 +9,7 @@ import subprocess
 import sys
 import termios
 import time
+import tempfile
 
 probe, client = sys.argv[1:]
 env = dict(os.environ, TERM="xterm-256color", LC_ALL="C.UTF-8")
@@ -94,3 +95,81 @@ for args, expected in ((["--help"], 0), (["--version"], 0), (["--bad"], 2), ([],
     assert run.returncode == expected and b"\x1b" not in run.stdout + run.stderr, run
 exercise(False)
 exercise(True)
+
+
+def exercise_client(home, mode):
+    master, slave = pty.openpty()
+    before = termios.tcgetattr(slave)
+    flags = fcntl.fcntl(slave, fcntl.F_GETFL)
+    resize(slave, 24, 110)
+    local = dict(env, HOME=home, XDG_DATA_HOME=home + "/data", XDG_CONFIG_HOME=home + "/config",
+                 XDG_CACHE_HOME=home + "/cache", DBUS_SESSION_BUS_ADDRESS="unix:path=" + home + "/absent")
+    child = subprocess.Popen([client], stdin=slave, stdout=slave, stderr=subprocess.PIPE,
+                             env=local, preexec_fn=controlling_tty)
+    transcript = bytearray()
+
+    def wait(marker):
+        offset = len(transcript)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if select.select([master], [], [], 0.05)[0]:
+                chunk = os.read(master, 16384)
+                transcript.extend(chunk)
+                if b"\x1b[5n" in chunk:
+                    os.write(master, b"\x1b[0n")
+                if marker and marker in transcript[offset:]:
+                    return
+            elif child.poll() is not None:
+                if not marker:
+                    return
+                break
+        raise AssertionError((mode, marker, child.poll(), len(transcript)))
+
+    try:
+        wait(b"Password")
+        assert not termios.tcgetattr(slave)[3] & termios.ECHO
+        if mode == "interactive":
+            os.write(master, b"http://example.invalid\rsynthetic\r")
+            os.write(master, b"\x1b[200~private-test-value\x1b[201~")
+            wait(b"********")
+            os.write(master, b"\r")
+            wait(b"unencrypted")
+            os.write(master, b"\x1b")
+            wait(b"Password")
+            resize(slave, 9, 39)
+            wait(b"Resize")
+            resize(slave, 10, 40)
+            wait(b"Password")
+            resize(slave, 18, 100)
+            wait(b"No accounts")
+            child.send_signal(signal.SIGTSTP)
+            deadline = time.monotonic() + 3
+            while not os.waitpid(child.pid, os.WUNTRACED | os.WNOHANG)[0]:
+                assert time.monotonic() < deadline
+                time.sleep(.01)
+            assert termios.tcgetattr(slave) == before
+            child.send_signal(signal.SIGCONT)
+            wait(b"Password")
+            os.write(master, b"\x1b")
+            wait(b"Enter")
+            os.write(master, b"\x1bOP")
+            wait(b"shortcuts")
+            os.write(master, b"\x1b[21~")
+        else:
+            child.send_signal(mode)
+        wait(None)
+        assert child.wait(timeout=3) == 0
+        assert b"private-test-value" not in transcript + child.stderr.read()
+        assert termios.tcgetattr(slave) == before
+        assert fcntl.fcntl(slave, fcntl.F_GETFL) == flags
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        os.close(master)
+        os.close(slave)
+
+
+with tempfile.TemporaryDirectory() as home:
+    for mode in ("interactive", signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        exercise_client(home, mode)

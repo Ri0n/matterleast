@@ -100,6 +100,7 @@ try:
     launch(4)
     launch(4, "--profile", "lab-a")
     assert orphan.exists()
+    # A PTY without a controlling session fails only after acquiring its own lock.
     launch(1, "--profile", "free")
     stop("default")
     assert not lock.exists()

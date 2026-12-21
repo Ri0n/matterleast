@@ -4,10 +4,36 @@
 #include "options/StorageProfile.h"
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include "Shell.h"
+#include "application/ApplicationTranslations.h"
+#include "application/ApplicationRuntime.h"
+#include "crypto/CryptoInitializer.h"
+#include <QSocketNotifier>
 #include <cstdio>
+#include <csignal>
+#include <sys/signalfd.h>
+#include <unistd.h>
+
+namespace {
+// Block before Qt starts any worker threads. Only the event loop handles signals.
+struct Signals {
+    int fd = -1;
+    Signals()
+    {
+        sigset_t mask;
+        sigemptyset(&mask);
+        for (int sig : {SIGINT, SIGTERM, SIGHUP, SIGWINCH, SIGTSTP, SIGCONT})
+            sigaddset(&mask, sig);
+        if (!sigprocmask(SIG_BLOCK, &mask, nullptr))
+            fd = signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC);
+    }
+    ~Signals() { if (fd >= 0) ::close(fd); }
+};
+}
 
 int main(int argc, char** argv)
 {
+    Signals signalsFd;
     // Keep the lock through destruction of application-owned writers.
     Mattermost::ProfileLock profileLock;
     QCoreApplication app(argc, argv);
@@ -45,6 +71,43 @@ int main(int argc, char** argv)
     case Mattermost::ProfileLock::Result::Acquired:
         break;
     }
-    std::fputs("Development build: account access is not implemented yet.\n", stderr);
-    return 1;
+    if (signalsFd.fd < 0) return 1;
+    // Qt diagnostics can contain untrusted text. Never interleave them with the TTY.
+    qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString&) {});
+    using namespace Mattermost;
+    ApplicationTranslations translations;
+    initializeCrypto();
+    ApplicationRuntime runtime;
+    runtime.initialize();
+    Terminal term;
+    Shell shell(runtime, term);
+    QSocketNotifier events(signalsFd.fd, QSocketNotifier::Read);
+    QObject::connect(&events, &QSocketNotifier::activated, &app, [&] {
+        signalfd_siginfo info{};
+        while (::read(signalsFd.fd, &info, sizeof info) == sizeof info) {
+            switch (info.ssi_signo) {
+            case SIGWINCH: term.resize(); break;
+            case SIGTSTP:
+                runtime.activity().forgetInput();
+                term.stop();
+                ::raise(SIGSTOP);
+                break;
+            case SIGCONT:
+                if (!term.size().isValid()) {
+                    if (!term.start()) return app.exit(1);
+                    runtime.accounts().onNetworkChanged();
+                    shell.refresh();
+                }
+                break;
+            default: return app.quit();
+            }
+        }
+    });
+    QObject::connect(&term, &Terminal::failed, &app, [&] { app.exit(1); });
+    if (!term.start() || !shell.start()) {
+        term.stop();
+        std::fputs("Cannot start the terminal client. Check the foreground TTY.\n", stderr);
+        return 1;
+    }
+    return app.exec();
 }

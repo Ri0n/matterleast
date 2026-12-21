@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include "Terminal.h"
+#include <QPointer>
+#include <QModelIndex>
+
+namespace Mattermost {
+class ApplicationRuntime;
+class Account;
+class Backend;
+
+class Shell final : public QObject
+{
+    Q_OBJECT
+public:
+    Shell(ApplicationRuntime& runtime, Terminal& terminal);
+    ~Shell() override;
+    bool start();
+    void refresh();
+
+private:
+    using Key = Terminal::Key;
+    struct Row {
+        QString title, account, view, status;
+        int depth;
+        bool active;
+    };
+    struct Retirement { QPointer<Account> owner; QPointer<Backend> backend; };
+    enum class Page { Servers, Login, Help, ConfirmHttp, ConfirmLogout };
+    void paint();
+    void rebuild();
+    void appendRows(const QModelIndex& parent, int depth);
+    void key(Key input);
+    void text(const QString& value, bool paste);
+    void edit(const QString& id);
+    void submit(bool allowHttp = false);
+    void cancel();
+    void finishRetirements();
+    void notice(const QString& value);
+    bool small() const;
+
+    ApplicationRuntime& runtime;
+    Terminal& terminal;
+    QVector<Row> rows;
+    QVector<Retirement> retirements;
+    int selected = 0;
+    Page page = Page::Servers;
+    Page previous = Page::Servers;
+    QString message;
+    QString fields[3];
+    QString editingId;
+    QPointer<Account> attempt;
+    QPointer<Backend> logoutTarget;
+    quint64 generation = 0, revision = 0, pasteRevision = 0, ticket = 0;
+    int field = 0;
+    bool token = false, busy = false, valid = false, queued = false;
+};
+} // namespace Mattermost

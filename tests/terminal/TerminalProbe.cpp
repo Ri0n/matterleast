@@ -18,6 +18,7 @@ int main(int argc, char** argv)
     if (sigfd < 0) return 2;
     QCoreApplication app(argc, argv);
     Mattermost::Terminal term;
+    auto draw = [&](const QString& label) { term.present({{0, 0, term.size().width(), label}}); };
     QSocketNotifier notifier(sigfd, QSocketNotifier::Read);
     QObject::connect(&notifier, &QSocketNotifier::activated, &app, [&] {
         signalfd_siginfo info{};
@@ -26,27 +27,29 @@ int main(int argc, char** argv)
         else app.quit();
     });
     QObject::connect(&term, &Mattermost::Terminal::failed, &app, [] { QCoreApplication::exit(4); });
-    QObject::connect(&term, &Mattermost::Terminal::escapePressed, &app, &QCoreApplication::quit);
+    QObject::connect(&term, &Mattermost::Terminal::keyPressed, &app, [&](Mattermost::Terminal::Key key) {
+        if (key == Mattermost::Terminal::Key::Escape) app.quit();
+    });
     QObject::connect(&term, &Mattermost::Terminal::textEntered, &app, [&](const QString& text) {
-        if (text == QStringLiteral("Я")) term.drawLabel(QStringLiteral("Unicode"));
+        if (text == QStringLiteral("Я")) draw(QStringLiteral("Unicode"));
         else if (text == QStringLiteral("b")) {
             for (int i = 0; i < 1500; ++i)
-                term.drawLabel(QString(70, i % 2 ? QLatin1Char('a') : QLatin1Char('b')));
-            term.drawLabel(QStringLiteral("Drained"));
+                draw(QString(70, i % 2 ? QLatin1Char('a') : QLatin1Char('b')));
+            draw(QStringLiteral("Drained"));
         } else app.exit(5);
     });
     QObject::connect(&term, &Mattermost::Terminal::controlPressed, &app, [&](const QString& key) {
-        if (key == QStringLiteral("s")) term.drawLabel(QStringLiteral("Control"));
+        if (key == QStringLiteral("s")) draw(QStringLiteral("Control"));
         else app.exit(7);
     });
     QObject::connect(&term, &Mattermost::Terminal::pasted, &app, [&](const QString& text) {
-        if (text == QStringLiteral("x\n:quit")) term.drawLabel(QStringLiteral("Pasted"));
+        if (text == QStringLiteral("x\n:quit")) draw(QStringLiteral("Pasted"));
         else app.exit(6);
     });
     QObject::connect(&term, &Mattermost::Terminal::resized, &app, [&] {
-        if (term.size() == QSize(91, 27)) term.drawLabel(QStringLiteral("Resized"));
+        if (term.size() == QSize(91, 27)) draw(QStringLiteral("Resized"));
     });
     if (!term.start()) return 3;
-    term.drawLabel(QStringLiteral("Ready"));
+    draw(QStringLiteral("Ready"));
     return app.exec();
 }
