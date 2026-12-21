@@ -555,7 +555,12 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
             QObject::connect(button, &QPushButton::clicked, button, [action, key] { action(key); });
             controlCell = cell;
         }
-        if (label)
+        // Long radio groups need the whole row at the default dialog width.
+        const bool stackedRadios = presentation == QLatin1String("radio")
+            && form.choices(key).size() >= 4;
+        if (stackedRadios && label)
+            rows->addWidget(label, index++, 0, 1, 2, Qt::AlignVCenter);
+        else if (label)
             rows->addWidget(label, index, 0, Qt::AlignVCenter);
         if (choiceCheck) {
             panel->titles.append(choiceCheck);
@@ -582,7 +587,8 @@ static QWidget* renderFields(Form& form, const QVariantList& fields, QWidget* pa
             line->addStretch();
             controlCell = cell;
         }
-        rows->addWidget(controlCell, index++, boolean ? 0 : 1, 1, boolean ? 2 : 1,
+        const bool fullRow = boolean || stackedRadios;
+        rows->addWidget(controlCell, index++, fullRow ? 0 : 1, 1, fullRow ? 2 : 1,
                         wide || fontEditor || presentation == QLatin1String("radio")
                             ? Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter);
         const bool hideWhenDisabled = descriptor.value("hideWhenDisabled").toBool();
