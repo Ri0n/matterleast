@@ -57,7 +57,12 @@ bool TimelinePane::bind(Account& owner, BackendChannel& channel, const Location&
     model.setSource(source, &owner.posts(), user ? user->id : QString(), owner.storage());
     model.setThreadRootId(target.rootId);
     updateUnread(owner, channel);
-    if (target.viewportAnchor) model.beginViewportRestore(*target.viewportAnchor);
+    if (target.viewportAnchor) {
+        model.resolveBookmark(channel, *target.viewportAnchor, 10, [] { return true; }, [this] {
+            restoreFailed = true;
+            emit changed();
+        });
+    }
     else if (model.unreadCount()) initialUnread = true;
     else model.jumpToEnd();
 
@@ -101,7 +106,9 @@ void TimelinePane::updateUnread(Account& owner, BackendChannel& channel)
 TimelinePane::Location TimelinePane::bookmark() const
 {
     auto result = address;
-    result.viewportAnchor = model.viewportBookmark();
+    result.viewportAnchor = model.pendingViewportBookmark();
+    if (!result.viewportAnchor) result.viewportAnchor = model.viewportBookmark();
+    result.postId.clear();
     if (result.viewportAnchor) result.postId = result.viewportAnchor->postId;
     return result;
 }
@@ -121,6 +128,10 @@ void TimelinePane::paint(Terminal& tty, Terminal::Frame& frame, int x, int width
     if (viewport != QSize(width, height)) {
         viewport = QSize(width, height);
         model.setViewport(model.viewportOffset(), height, width);
+    }
+    if (restoreFailed && model.restoringViewport()) {
+        frame.append({x, 2, width, tr("Position unavailable. End to resume"), Terminal::Style::Warning});
+        return;
     }
     if (initialUnread && model.rowCount()) jumpToUnread();
     visible.clear();
@@ -194,7 +205,7 @@ void TimelinePane::scroll(Terminal::Key key)
             break;
         }
     } else cursor.clear();
-    if (up && model.viewportOffset() <= 0) model.loadEarlier();
+    if (up && model.viewportOffset() <= 0 && model.canLoadEarlier()) model.loadEarlier();
     if (delta) model.setViewport(model.viewportOffset() + delta, height, viewport.width());
 }
 

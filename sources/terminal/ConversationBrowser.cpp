@@ -186,7 +186,12 @@ bool ConversationBrowser::open(Location target, bool replay)
         if (!root && !owner->posts().online()) return false;
         if (root) lease = owner->posts().leasePost(*root);
     }
-    if (!manager.activateView(viewId, target.accountId)) return false;
+    const QPointer<BackendChannel> roomGuard(room);
+    const QPointer<Account> accountGuard(owner);
+    if (!manager.activateView(viewId, target.accountId) || !accountGuard || !roomGuard
+        || manager.activeViewId() != viewId || manager.account(target.accountId) != owner
+        || owner->storage()->getChannelById(target.channelId) != room)
+        return false;
     save();
     const auto make = [&](const Location& address) -> std::unique_ptr<TimelinePane> {
         auto pane = std::make_unique<TimelinePane>();
@@ -263,8 +268,8 @@ void ConversationBrowser::text(const QString& value, bool paste)
 {
     if (searching) {
         if (!value.contains('\n') && search.size() + value.size() <= 128) filter(search + value);
-    } else if (!paste && reading && value == "u") active()->jumpToUnread();
-    else if (!paste && reading && value == "t") key(Key::Enter);
+    } else if (!paste && reading && (value == "u" || value == "U")) active()->jumpToUnread();
+    else if (!paste && reading && (value == "t" || value == "T")) key(Key::Enter);
     else if (!paste && !reading && value == "/") key(Key::Search);
     emit changed();
 }

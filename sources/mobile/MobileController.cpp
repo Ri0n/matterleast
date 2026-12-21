@@ -2714,39 +2714,9 @@ void MobileController::cancelViewportRestore()
 bool MobileController::restoreChannelContext(NavigationTabsModel::ViewportAnchor anchor,
                                              const QStringList& ids, bool oldest, bool newest)
 {
-    auto* source = activeTimeline().source();
-    auto* channelSource = source
-        ? qobject_cast<ChannelPostSource*>(source->authoritativeSource()) : nullptr;
-    if (!channelSource || ids.isEmpty()
-        || !channelSource->adoptNavigationContext(anchor.postId, ids, oldest, newest))
-        return false;
-
-    // A membership/system post can exist in the raw source but be filtered
-    // from the mobile timeline. Prefer the next displayed post, then the
-    // preceding one. Do not resolve the same already-loaded context again.
-    if (source->ensurePostIndex(anchor.postId) < 0) {
-        const int target = ids.indexOf(anchor.postId);
-        QString replacement;
-        for (int i = target + 1; i < ids.size(); ++i) {
-            if (source->indexOfPost(ids.at(i)) >= 0) {
-                replacement = ids.at(i);
-                break;
-            }
-        }
-        for (int i = target - 1; replacement.isEmpty() && i >= 0; --i) {
-            if (source->indexOfPost(ids.at(i)) >= 0)
-                replacement = ids.at(i);
-        }
-        if (replacement.isEmpty()) {
-            activeTimeline().beginViewportRestore(anchor);
-            setStatus(tr("Previous position is unavailable. Scroll or jump to latest to continue."));
-            return true;
-        }
-        anchor.postId = replacement;
-    }
-    activeTimeline().beginViewportRestore(anchor);
-    activeTimeline().tryRestoreViewport(); // Geometry/measurement may complete on a later turn.
-    return true;
+    return activeTimeline().adoptChannelContext(anchor, ids, oldest, newest, [this] {
+        setStatus(tr("Previous position is unavailable. Scroll or jump to latest to continue."));
+    });
 }
 
 void MobileController::restoreViewportBookmark(const NavigationTabsModel::ViewportAnchor& anchor)
@@ -2754,48 +2724,15 @@ void MobileController::restoreViewportBookmark(const NavigationTabsModel::Viewpo
     if (!_channel || !_account || !anchor.isValid())
         return;
     const auto generation = ++_restoreGeneration;
-    activeTimeline().beginViewportRestore(anchor);
-    activeTimeline().tryRestoreViewport();
-    if (activeTimeline().source() && activeTimeline().source()->indexOfPost(anchor.postId) >= 0
-        && activeTimeline().source()->isPostPositionAuthoritative(anchor.postId))
-        return;
-    if (!_account->posts().online()) {
-        // No guessed absolute index while offline. Retain the semantic
-        // bookmark until reconnect or explicit navigation.
-        return;
-    }
     const QPointer<MobileController> guard(this);
-    const QPointer<AbstractPostSource> source(activeTimeline().source());
-    if (!_rootId.isEmpty()) {
-        const auto channel = channelId();
-        const auto root = _rootId;
-        _account->posts().loadPost(anchor.postId,
-            [guard, source, generation, anchor, channel, root](const PostRepository::PostResult& result) {
-                if (!guard || !source || guard->_restoreGeneration != generation
-                    || guard->activeTimeline().source() != source.data()
-                    || !guard->activeTimeline().restoringViewport())
-                    return;
-                if (result.success && result.channelId == channel
-                    && (result.postId == root || result.rootId == root)
-                    && source->ensurePostIndex(anchor.postId) >= 0
-                    && guard->activeTimeline().tryRestoreViewport())
-                    return;
-                guard->setStatus(tr("Previous position is unavailable. Scroll or jump to latest to continue."));
-            });
-        return;
-    }
-    _account->posts().loadChannelAround(*_channel, anchor.postId,
-        [guard, source, generation, anchor](const PostRepository::Context& context) {
-            if (!guard || !source || guard->_restoreGeneration != generation
-                || guard->activeTimeline().source() != source.data()
-                || !guard->activeTimeline().restoringViewport())
-                return;
-            if (context.success && guard->restoreChannelContext(anchor, context.postIds,
-                    context.reachedOldest, context.reachedNewest))
-                return;
-            // Keep the old bookmark and suppress incidental tail reads.
-            guard->setStatus(tr("Previous position is unavailable. Scroll or jump to latest to continue."));
-        }, true, MobileContextPerSide);
+    auto* model = &activeTimeline();
+    model->resolveBookmark(*_channel, anchor, MobileContextPerSide,
+        [guard, generation, model] {
+            return guard && guard->_restoreGeneration == generation && &guard->activeTimeline() == model;
+        },
+        [guard] {
+            if (guard) guard->setStatus(tr("Previous position is unavailable. Scroll or jump to latest to continue."));
+        });
 }
 
 void MobileController::resetReadCheckpoint()

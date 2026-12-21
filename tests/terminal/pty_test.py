@@ -195,6 +195,14 @@ def exercise_client(home, mode):
                 if not marker:
                     return
                 break
+        if child.poll() is None and server and server.browse:
+            print("PTY timeout", marker, "tty restored", termios.tcgetattr(slave) == before,
+                  "wait channel", Path(f"/proc/{child.pid}/wchan").read_text(), flush=True)
+            import shutil
+            if shutil.which("gdb"):
+                os.execvp("gdb", ["gdb", "-nx", "-batch", "-p", str(child.pid),
+                                   "-ex", "set print frame-arguments none",
+                                   "-ex", "bt 25", "-ex", "kill", "-ex", "quit 1"])
         raise AssertionError((mode, marker, child.poll(), len(transcript),
                               sorted(server.routes) if server and server.browse else []))
 

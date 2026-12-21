@@ -43,6 +43,6 @@ private:
     QString cursor;
     QVector<Visible> visible;
     QHash<QString, Layout> cache;
-    bool initialUnread = false;
+    bool initialUnread = false, restoreFailed = false;
 };
 } // namespace Mattermost

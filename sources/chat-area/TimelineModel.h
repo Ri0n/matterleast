@@ -13,6 +13,7 @@
 #include "chat-area/ManualUnreadVisibilityGate.h"
 #include "chat-area/UnreadEdgeShortcut.h"
 #include <map>
+#include <functional>
 #include "navigation/NavigationTabsModel.h"
 #include "backend/PostResidencyLease.h"
 
@@ -24,6 +25,7 @@ namespace Mattermost {
 class ReadReceiptService;
 
 class Storage;
+class BackendChannel;
 
 // A bounded presentation of the real sparse source. LongListCore owns all
 // logical geometry; the QML viewport never creates delegates for missing slots.
@@ -57,6 +59,11 @@ public:
     bool restoringViewport() const { return _restoreAnchor.has_value(); }
     void beginViewportRestore(const NavigationTabsModel::ViewportAnchor& anchor);
     bool tryRestoreViewport();
+    bool adoptChannelContext(NavigationTabsModel::ViewportAnchor anchor,
+                             const QStringList& ids, bool oldest, bool newest,
+                             const std::function<void()>& unavailable);
+    void resolveBookmark(BackendChannel& channel, const NavigationTabsModel::ViewportAnchor& anchor,
+                         int perSide, std::function<bool()> current, std::function<void()> unavailable);
     void cancelViewportRestore();
     struct ReadCheckpoint {
         quint64 timestamp = 0;

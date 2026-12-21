@@ -25,6 +25,7 @@
 #include "backend/types/BackendPoll.h"
 #include "chat-area/OutboxPostSource.h"
 #include "chat-area/ThreadPostSource.h"
+#include "chat-area/ChannelPostSource.h"
 #include "options/MLOptions.h"
 #include "Settings.h"
 
@@ -257,6 +258,84 @@ void TimelineModel::beginViewportRestore(const NavigationTabsModel::ViewportAnch
         _restoreAnchor = anchor;
         emit edgeChanged();
     }
+}
+
+bool TimelineModel::adoptChannelContext(NavigationTabsModel::ViewportAnchor anchor,
+                                             const QStringList& ids, bool oldest, bool newest,
+                                        const std::function<void()>& unavailable)
+{
+    auto* source = this->source();
+    auto* channelSource = source
+        ? qobject_cast<ChannelPostSource*>(source->authoritativeSource()) : nullptr;
+    if (!channelSource || ids.isEmpty()
+        || !channelSource->adoptNavigationContext(anchor.postId, ids, oldest, newest))
+        return false;
+
+    // A membership/system post can exist in the raw source but be filtered
+    // from the timeline. Prefer the next displayed post, then the
+    // preceding one. Do not resolve the same already-loaded context again.
+    if (source->ensurePostIndex(anchor.postId) < 0) {
+        const int target = ids.indexOf(anchor.postId);
+        QString replacement;
+        for (int i = target + 1; i < ids.size(); ++i) {
+            if (source->indexOfPost(ids.at(i)) >= 0) {
+                replacement = ids.at(i);
+                break;
+            }
+        }
+        for (int i = target - 1; replacement.isEmpty() && i >= 0; --i) {
+            if (source->indexOfPost(ids.at(i)) >= 0)
+                replacement = ids.at(i);
+        }
+        if (replacement.isEmpty()) {
+            beginViewportRestore(anchor);
+            unavailable();
+            return true;
+        }
+        anchor.postId = replacement;
+    }
+    beginViewportRestore(anchor);
+    tryRestoreViewport(); // Geometry/measurement may complete on a later turn.
+    return true;
+}
+
+void TimelineModel::resolveBookmark(BackendChannel& channel, const NavigationTabsModel::ViewportAnchor& anchor,
+                                    int perSide, std::function<bool()> current, std::function<void()> unavailable)
+{
+    if (!anchor.isValid()) return;
+    beginViewportRestore(anchor);
+    tryRestoreViewport();
+    if (!_source || !_repository || !_repository->online()
+        || (_source->indexOfPost(anchor.postId) >= 0 && _source->isPostPositionAuthoritative(anchor.postId)))
+        return;
+
+    const QPointer<TimelineModel> guard(this);
+    const QPointer<AbstractPostSource> bound(_source);
+    const auto pending = [guard, bound, current, anchor] {
+        return guard && bound && guard->source() == bound.data() && current()
+            && guard->_restoreAnchor && guard->_restoreAnchor->postId == anchor.postId;
+    };
+    if (!_threadRootId.isEmpty()) {
+        _repository->loadPost(anchor.postId,
+            [guard, bound, pending, unavailable, anchor, channelId = channel.id, root = _threadRootId]
+            (const PostRepository::PostResult& result) {
+                if (!pending()) return;
+                if (result.success && result.channelId == channelId
+                    && (result.postId == root || result.rootId == root)
+                    && bound->ensurePostIndex(anchor.postId) >= 0 && guard->tryRestoreViewport())
+                    return;
+                unavailable();
+            });
+        return;
+    }
+    _repository->loadChannelAround(channel, anchor.postId,
+        [guard, pending, unavailable, anchor](const PostRepository::Context& context) {
+            if (!pending()) return;
+            if (context.success && guard->adoptChannelContext(anchor, context.postIds,
+                    context.reachedOldest, context.reachedNewest, unavailable))
+                return;
+            unavailable();
+        }, true, perSide);
 }
 
 bool TimelineModel::tryRestoreViewport()
