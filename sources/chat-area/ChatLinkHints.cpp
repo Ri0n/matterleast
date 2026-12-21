@@ -150,6 +150,8 @@ private:
                     &QTextDocument::contentsChanged, this, &HintOverlay::invalidate));
             }
         }
+        // New rows can be materialized above the overlay while scrolling.
+        if (isVisible()) raise();
         update();
     }
 
@@ -177,9 +179,17 @@ private:
             dismiss();
             return false;
         }
+        if (object == parentWidget() && type == QEvent::Resize) {
+            // Scrolling and lazy row measurement can resize the viewport
+            // (e.g. as the scrollbar/other chat chrome changes). The hint
+            // snapshot is invalid, not the mode itself.
+            setGeometry(parentWidget()->rect());
+            invalidate();
+            return false;
+        }
         if (type == QEvent::MouseButtonPress
             || (type == QEvent::WindowDeactivate && object == window())
-            || (object == parentWidget() && (type == QEvent::Resize || type == QEvent::Hide))) {
+            || (object == parentWidget() && type == QEvent::Hide)) {
             dismiss();
             return false;
         }

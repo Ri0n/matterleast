@@ -8,6 +8,7 @@
 #include <QKeyEvent>
 #include <QTextEdit>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QTcpServer>
@@ -377,6 +378,11 @@ private slots:
         QTest::keyClick(thread.area.get(), Qt::Key_PageUp);
         QTRY_VERIFY(bar->value() < before);
         QVERIFY(overlay() && overlay()->isVisible());
+        // A viewport resize during hint mode invalidates only its targets.
+        const QPointer<QWidget> originalOverlay(overlay());
+        thread.area->resize(720, 360);
+        QTRY_VERIFY(originalOverlay && originalOverlay->isVisible());
+        QTRY_COMPARE(originalOverlay->geometry(), thread.log->viewport()->rect());
         QTest::keyClick(thread.area.get(), Qt::Key_Escape);
         QVERIFY(!overlay() || !overlay()->isVisible());
     }
