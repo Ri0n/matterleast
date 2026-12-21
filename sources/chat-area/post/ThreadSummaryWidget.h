@@ -44,6 +44,7 @@ public:
     void setSession(Backend* session);
     void retirePresentation();
     QWidget* openThreadControl() const { return chip; }
+    void setReplyChipFirst(bool first);
 
 signals:
     void clicked();
@@ -66,6 +67,7 @@ private:
     QPointer<BackendChannel> channel;
     QString rootId;
     bool retired_ = false;
+    bool replyChipFirst_ = false;
     QHBoxLayout* layout = nullptr;
     QWidget* chip = nullptr;
     QHBoxLayout* chipLayout = nullptr;

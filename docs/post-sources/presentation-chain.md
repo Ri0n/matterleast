@@ -255,7 +255,10 @@ thread participants/count first, then reactions. Their separation is
 approximately 1.5 times the active chat-font height. Because this is layout
 spacing between actual widgets rather than a fixed spacer item, no empty gap is
 reserved when either thread state or reactions are absent. The row itself is
-hidden when both are absent.
+hidden when both are absent. With the optional stacked layout, reactions sit
+above the thread row, and the reply-count chip leads the participant avatars.
+Changing the option reorders the existing chip and avatars without fetching
+or rebuilding the participant list.
 
 Explicit presentation separators (for example a future source-level unread
 marker) are boundaries by definition and must never be bridged by a grouping

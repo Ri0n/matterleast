@@ -107,6 +107,17 @@ ThreadSummaryWidget::ThreadSummaryWidget(Backend* backend, BackendChannel& chann
     refresh();
 }
 
+void ThreadSummaryWidget::setReplyChipFirst(bool first)
+{
+    if (replyChipFirst_ == first || retired_)
+        return;
+
+    replyChipFirst_ = first;
+    layout->removeWidget(chip);
+    layout->insertWidget(first ? 0 : layout->count(), chip, 0, Qt::AlignVCenter);
+    updateGeometry();
+}
+
 void ThreadSummaryWidget::setSession(Backend* session)
 {
     if (retired_ || backend == session) return;
@@ -277,7 +288,7 @@ void ThreadSummaryWidget::rebuildParticipantAvatars()
         layout->addWidget(avatar, 0, Qt::AlignVCenter);
     }
 
-    layout->addWidget(chip, 0, Qt::AlignVCenter);
+    layout->insertWidget(replyChipFirst_ ? 0 : layout->count(), chip, 0, Qt::AlignVCenter);
 
     if (backend && !missingUserIds.isEmpty()) {
         QPointer<ThreadSummaryWidget> guard(this);

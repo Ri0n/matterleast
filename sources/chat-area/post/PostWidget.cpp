@@ -3108,6 +3108,8 @@ void PostWidget::updateEngagementRowMetrics()
     const bool stacked = MLOptions::instance()->value<bool>(CHAT_STACK_REACTIONS, false);
     engagementLayout_->setDirection(stacked ? QBoxLayout::BottomToTop : QBoxLayout::LeftToRight);
     engagementLayout_->setSpacing(stacked ? 4 : gap);
+    if (threadSummary)
+        threadSummary->setReplyChipFirst(stacked);
 }
 
 void PostWidget::updateEngagementRow()

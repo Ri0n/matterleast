@@ -10,6 +10,8 @@
 #include <QPushButton>
 #include <QImage>
 #include <QLabel>
+#include <QLayout>
+#include <QScopeGuard>
 #include <QMouseEvent>
 #include <QPalette>
 #include <QRegularExpression>
@@ -22,10 +24,15 @@
 #include "backend/Storage.h"
 #include "backend/emoji/EmojiInfo.h"
 #include "backend/emoji/EmojiRegistry.h"
+#include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
 #include "chat-area/post/PostWidget.h"
 #include "AccountTestSession.h"
 #include "chat-area/PostListWidget.h"
+#include "chat-area/ChatArea.h"
+#include "chat-area/post/ThreadSummaryWidget.h"
+#include "options/MLOptions.h"
+#include "Settings.h"
 #include "ui/IconUtils.h"
 #include "ui/ThemeIconWidgets.h"
 #include "chat-area/post/ReactionChipStyle.h"
@@ -47,6 +54,67 @@ class PostReactionInteractionTest : public QObject
     Q_OBJECT
 
 private slots:
+    void stackedReactionsPlaceReplyChipBeforeParticipants()
+    {
+        auto* option = MLOptions::instance()->optionObject<bool>(CHAT_STACK_REACTIONS, false);
+        const auto old = option->value();
+        const auto restore = qScopeGuard([&] { option->setValue(old); });
+        option->setValue(false);
+
+        SingleAccountTestSession fixture(QStringLiteral("thread-summary-order"));
+        auto& account = fixture.account;
+        auto& backend = fixture.backend;
+        auto& storage = backend.getStorage();
+        QVERIFY(AccountTestSession::seedLoginUser(backend, {{"id", "user-a"}, {"username", "user_a"}}));
+        QVERIFY(storage.addUser({{"id", "user-b"}, {"username", "user_b"}}));
+        auto* channel = storage.addGroupChannel({{"id", "channel-a"}, {"type", "G"}});
+        QVERIFY(channel);
+        auto* root = channel->addPost({
+            {"id", "root-a"}, {"channel_id", channel->id}, {"user_id", "user-a"},
+            {"message", "Example message"}, {"create_at", 1}, {"reply_count", 2},
+            {"participants", QJsonArray{"user-a", "user-b"}}});
+        QVERIFY(root);
+        root->addReaction(QStringLiteral("user-a"), QStringLiteral("eyes"));
+
+        ChatArea area(&account, *channel, QString(), false);
+        PostWidget widget(account, *root, nullptr, &area);
+        auto* summary = widget.findChild<ThreadSummaryWidget*>();
+        QVERIFY(summary);
+        auto* chip = summary->openThreadControl();
+        auto* row = static_cast<QWidget*>(summary)->layout();
+        QVERIFY(chip && row);
+        QCOMPARE(row->count(), 3);
+        QCOMPARE(row->itemAt(2)->widget(), chip);
+        auto* firstParticipant = row->itemAt(0)->widget();
+        auto* secondParticipant = row->itemAt(1)->widget();
+
+        option->setValue(true);
+        QCOMPARE(row->count(), 3);
+        QCOMPARE(row->itemAt(0)->widget(), chip);
+        QCOMPARE(row->itemAt(1)->widget(), firstParticipant);
+        QCOMPARE(row->itemAt(2)->widget(), secondParticipant);
+
+        auto* reactions = widget.findChild<PostReactionList*>();
+        QVERIFY(reactions);
+        widget.resize(480, widget.sizeHint().height());
+        widget.show();
+        QApplication::processEvents();
+        QVERIFY(reactions->mapToGlobal(QPoint()).y() < summary->mapToGlobal(QPoint()).y());
+
+        // Live participant updates must preserve the chosen order.
+        summary->refresh();
+        QCOMPARE(row->count(), 3);
+        QCOMPARE(row->itemAt(0)->widget(), chip);
+        QSignalSpy opened(&area, &ChatArea::threadToggleRequested);
+        QTest::mouseClick(chip, Qt::LeftButton);
+        QCOMPARE(opened.size(), 1);
+        QCOMPARE(opened.first().at(0).toString(), root->id);
+
+        option->setValue(false);
+        QCOMPARE(row->count(), 3);
+        QCOMPARE(row->itemAt(2)->widget(), chip);
+    }
+
     void floatingToolbarStaysVisibleWhenPointerReturnsToItsPost()
     {
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
