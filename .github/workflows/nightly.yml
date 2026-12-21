@@ -34,7 +34,7 @@ jobs:
       source_sha: ${{ steps.source.outputs.source_sha }}
       run_id: ${{ steps.source.outputs.run_id }}
     steps:
-      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
         id: version
       - name: Validate package source
         id: source

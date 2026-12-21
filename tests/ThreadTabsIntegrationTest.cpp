@@ -1986,6 +1986,10 @@ private slots:
             QStringLiteral("listWidget"));
         QVERIFY(log);
         QTRY_VERIFY(server.channelContextRequests.contains(targetId));
+        // Wait for the session restore to finish, not just for the post to
+        // become visible. A pending bookmark can otherwise be retried when
+        // opening the dock changes the materialized range.
+        QTRY_VERIFY(tree->getCurrentPage()->property("sessionBookmark").toString().isEmpty());
 
         // A body-only post lookup cannot assign ChannelPostSource an exact
         // position. The existing server-context adoption must materialize
@@ -2010,12 +2014,19 @@ private slots:
         // position within the visible timeline and do not start a highlight.
         const ChatLogWidget::SemanticViewportBookmark clickedPosition {
             targetId, LongListWidget::SemanticAnchorPoint::ItemCenter, -0.3};
+        // Directly positioning the test list does not emit userScrollStarted.
+        // Match real user navigation by canceling stale activation bookmarks.
+        tree->getCurrentPage()->preparePostNavigation();
         QVERIFY(log->restoreSemanticViewportBookmark(clickedPosition));
         QTRY_VERIFY(semanticBookmarkRestored(log, clickedPosition));
         QVERIFY(!log->findPost(targetId)->findChild<QVariantAnimation*>(
             QString(), Qt::FindDirectChildrenOnly));
+        QSignalSpy threadNavigation(&account.navigation(), &AppNavigationService::channelRequested);
         log->findPost(targetId)->activateDefault();
         QTRY_VERIFY(ui.findThread(QStringLiteral("channel"), targetId));
+        QCOMPARE(threadNavigation.count(), 1);
+        QCOMPARE(threadNavigation.first().at(2).toString(), targetId);
+        QVERIFY(!threadNavigation.first().at(7).toBool()); // No parent-root reveal.
         // The unwanted reveal is scheduled after presenting the dock.
         // Allow any deferred splitter/layout work to complete as well.
         QTest::qWait(150);

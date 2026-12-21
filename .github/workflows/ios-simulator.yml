@@ -46,7 +46,7 @@ jobs:
       QT_IOS: ${{ github.workspace }}/.sim/qt
       IOS_SSL: ${{ github.workspace }}/.sim/ssl
     steps:
-      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
         with:
           persist-credentials: false
       - uses: actions/cache/restore@v4

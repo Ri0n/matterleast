@@ -49,7 +49,7 @@ jobs:
             runtime-packages: qt6-websockets-dev libqt6sql6-sqlite qtkeychain-qt6-dev
             prefer-qt6: "ON"
     steps:
-      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
         # The version resolver deletes its temporary bare repo immediately after fetch.
         env: &checkoutGit
           GIT_CONFIG_COUNT: "1"
@@ -176,7 +176,7 @@ jobs:
             git ca-certificates cmake ninja-build ccache build-essential dpkg-dev fakeroot file \
             qt6-base-dev qt6-tools-dev qt6-svg-dev qt6-multimedia-dev qt6-websockets-dev qtkeychain-qt6-dev libqt6sql6-sqlite libqt6svg6 qt6-svg-plugins libxss-dev libwayland-dev libssl-dev libhunspell-dev pkg-config
 
-      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
         env: *checkoutGit
 
       - name: Set up ccache
@@ -284,7 +284,7 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
         env: *checkoutGit
 
       - name: Install system Qt
@@ -349,7 +349,7 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
         env: *checkoutGit
 
       - name: Install system Qt
@@ -401,7 +401,7 @@ jobs:
     runs-on: windows-2025
 
     steps:
-      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
         env: *checkoutGit
 
       - name: Install Qt
@@ -823,7 +823,7 @@ jobs:
       matrix:
         qca: [system-qca2, bundled-qca3]
     steps:
-      - uses: Ri0n/ci-toolkit/actions/checkout-source@7f8547215f2aa88d8c6bdd8d09b6f8db130a98bc
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
         env: *checkoutGit
       - name: Install build dependencies
         run: |
