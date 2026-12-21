@@ -106,6 +106,9 @@ struct Terminal::State : termpaint_integration {
         if (e.type == TERMPAINT_EV_CHAR && !e.c.modifier) {
             const auto value = QString::fromUtf8(e.c.string, e.c.length);
             QTimer::singleShot(0, &screen, [this, value] { emit screen.textEntered(value); });
+        } else if (e.type == TERMPAINT_EV_CHAR && e.c.modifier == TERMPAINT_MOD_CTRL) {
+            const auto key = QString::fromUtf8(e.c.string, e.c.length);
+            QTimer::singleShot(0, &screen, [this, key] { emit screen.controlPressed(key); });
         } else if (e.type == TERMPAINT_EV_KEY && e.key.atom == termpaint_input_escape()) {
             QTimer::singleShot(0, &screen, &Terminal::escapePressed);
         } else if (e.type == TERMPAINT_EV_PASTE) {
@@ -114,14 +117,17 @@ struct Terminal::State : termpaint_integration {
                 paste.clear();
             }
             if (!acceptingPaste) return;
-            if (e.paste.length > 1024 * 1024 - paste.size()) {
+            if (paste.size() + qsizetype(e.paste.length) > 1024 * 1024) {
                 acceptingPaste = false;
                 paste.clear();
+                QTimer::singleShot(0, &screen, &Terminal::pasteRejected);
                 return;
             }
             if (e.paste.length) paste.append(e.paste.string, e.paste.length);
             if (e.paste.final) {
-                const auto value = QString::fromUtf8(paste);
+                auto value = QString::fromUtf8(paste);
+                value.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+                value.replace(QLatin1Char('\r'), QLatin1Char('\n'));
                 acceptingPaste = false;
                 paste.clear();
                 QTimer::singleShot(0, &screen, [this, value] { emit screen.pasted(value); });

@@ -178,10 +178,12 @@ class DependencyLockContract(unittest.TestCase):
         self.assertIn('dpkg-deb --contents "$deb"', packages)
         self.assertIn('rpm -qpl "$rpm_file"', packages)
         self.assertIn('find AppDir -iname', packages)
-        # The three Linux desktop jobs plus the credential-enabled headless matrix.
-        self.assertEqual(ci.count("-DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON"), 4)
-        headless = ci.split("  dependency-lock:", 1)[0]
-        self.assertIn("-DMATTERLEAST_USE_KEYCHAIN=ON -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON", headless)
+        # Check each consumer independently. Another job cannot mask a missing flag.
+        jobs = dict(re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", ci, re.M | re.S))
+        for name in ("debian13", "ubuntu-2404", "ubuntu-2204", "headless-models", "terminal"):
+            with self.subTest(job=name):
+                self.assertIn("-DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON", jobs[name])
+        self.assertIn("-DMATTERLEAST_USE_KEYCHAIN=ON", jobs["headless-models"])
 
 
 if __name__ == "__main__":

@@ -20,6 +20,8 @@ public:
 
 signals:
     void textEntered(const QString& text);
+    void controlPressed(const QString& key);
+    void pasteRejected();
     void pasted(const QString& text);
     void escapePressed();
     void resized();

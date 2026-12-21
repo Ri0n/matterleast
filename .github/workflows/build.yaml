@@ -149,6 +149,14 @@ jobs:
         run: |
           set -euo pipefail
           unset DISPLAY WAYLAND_DISPLAY QT_QPA_PLATFORM
+          for conflict in MATTERLEAST_BUILD_HEADLESS_MODELS_ONLY=ON MATTERLEAST_BUILD_HEADLESS_RUNTIME_ONLY=ON \
+                          MATTERLEAST_BUILD_QUICK_FRONTEND=ON MATTERLEAST_BUILD_CALLS_GSTREAMER=ON QT_6=OFF; do
+            if cmake -S . -B "invalid-$conflict" -G Ninja -DMATTERLEAST_BUILD_TUI=ON "-D$conflict" >config.log 2>&1; then
+              echo "::error::Unexpected success for $conflict"
+              exit 1
+            fi
+            grep -F "The terminal frontend" config.log || { cat config.log; exit 1; }
+          done
           cmake -S . -B build-tui -G Ninja -DMATTERLEAST_BUILD_TUI=ON -DBUILD_TESTING=ON \
             -DMATTERLEAST_BUNDLED_QCA=ON -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON \
             -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Gui=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Widgets=ON \

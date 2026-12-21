@@ -35,6 +35,10 @@ int main(int argc, char** argv)
             term.drawLabel(QStringLiteral("Drained"));
         } else app.exit(5);
     });
+    QObject::connect(&term, &Mattermost::Terminal::controlPressed, &app, [&](const QString& key) {
+        if (key == QStringLiteral("s")) term.drawLabel(QStringLiteral("Control"));
+        else app.exit(7);
+    });
     QObject::connect(&term, &Mattermost::Terminal::pasted, &app, [&](const QString& text) {
         if (text == QStringLiteral("x\n:quit")) term.drawLabel(QStringLiteral("Pasted"));
         else app.exit(6);

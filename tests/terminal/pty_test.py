@@ -65,6 +65,8 @@ def exercise(terminate):
                 os.write(master, part)
                 time.sleep(0.005)
             wait_for(b"Pasted")
+            os.write(master, b"\x13")
+            wait_for(b"Control")
             resize(slave, 27, 91)
             wait_for(b"Resized")
             os.write(master, b"b")
