@@ -190,7 +190,7 @@ bool MobileController::presentHistoryLocation(const Location& location)
         // path, not another history-specific timeline implementation.
         closeCollection();
         const bool same = channelId() == location.channelId && _rootId == location.rootId;
-        openConversation(location.channelId, location.rootId);
+        openConversation(location.channelId, location.rootId, EntryPosition::History);
         if (same) {
             cancelViewportRestore();
             if (location.viewportAnchor)

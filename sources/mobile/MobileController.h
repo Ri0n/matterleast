@@ -464,7 +464,9 @@ private:
     void clearPostActions();
     void dispatchPostAction(const BackendPost& post, const QString& action,
                             std::function<void(bool, const QString&)> finished);
-    void openConversation(const QString& channelId, const QString& rootId, bool restoreBookmark = true);
+    enum class EntryPosition { NewVisit, ChannelList, History };
+    void openConversation(const QString& channelId, const QString& rootId,
+                          EntryPosition position = EntryPosition::NewVisit);
     void openCollectionWithTerms(int mode, const QString& terms, const QString& teamId = {});
     void closeCollection();
     ViewNavigationSession* historySession() const;
@@ -561,6 +563,7 @@ private:
         QString id;
         QString recoveredKey;
         QString threadId = {};
+        EntryPosition position = EntryPosition::NewVisit;
     } _pendingNavigation;
     QPointer<Backend> _serverUiSession;
     quint64 _serverActionEpoch = 0;

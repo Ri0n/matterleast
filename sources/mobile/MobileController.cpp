@@ -1360,7 +1360,8 @@ void MobileController::bindAccount(Account* account)
                         activateRecoveredDraft(target.recoveredKey);
                     return;
                 }
-                openConversation(channel, root, post.isEmpty());
+                openConversation(channel, root, post.isEmpty()
+                    ? target.position : EntryPosition::NewVisit);
                 if (target.kind == NavigationTarget::Queue
                     && (channelId() != channel || _rootId != root))
                     setStatus(tr("This conversation is no longer available."));
@@ -2491,14 +2492,15 @@ bool MobileController::searchSidebarConversation(const QString& account, const Q
 void MobileController::openChannel(const QString& id)
 {
     cancelPendingNavigation();
+    const auto position = _replayingHistory ? EntryPosition::History : EntryPosition::ChannelList;
     if (_account && _account->backend() && _account->storage()->sidebarMembershipPending(id)) {
         // Verification may complete synchronously. Bind the exact channel
         // before submitting to the account's cancellable navigation service.
-        _pendingNavigation = {NavigationTarget::Link, id, {}};
+        _pendingNavigation = {NavigationTarget::Link, id, {}, {}, position};
         _account->navigation().openChannel(id);
         return;
     }
-    openConversation(id, {});
+    openConversation(id, {}, position);
 }
 
 void MobileController::requestReactionDetails(const QString& key, const QString& name)
@@ -2543,7 +2545,7 @@ void MobileController::openThreadRootInChannel()
     _account->navigation().openThreadRootInChannel(channelId(), _rootId, false);
 }
 
-void MobileController::openConversation(const QString& id, const QString& rootId, bool restoreBookmark)
+void MobileController::openConversation(const QString& id, const QString& rootId, EntryPosition position)
 {
     if (!_account || id.isEmpty())
         return;
@@ -2579,6 +2581,9 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     emit schedulingChanged();
     _channelViewId = _manager.activeViewId();
     auto* view = _manager.viewSession(_channelViewId);
+    // Only history traversal restores a previous viewport. An explicit
+    // destination visit records a new location without borrowing its anchor.
+    const bool restoreBookmark = position == EntryPosition::History;
     std::optional<NavigationTabsModel::ViewportAnchor> bookmark;
     ViewNavigationSession::Location location;
     location.accountId = accountId();
@@ -2586,20 +2591,18 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     location.rootId = _rootId;
     location.teamContextId = channel->team ? channel->team->id : _composerTeamContext;
     if (view) {
-        const auto snapshot = view->snapshot();
-        if (snapshot.current.sameDestination(location)) {
-            bookmark = snapshot.current.viewportAnchor;
-        } else {
-            // Back to the channel list moves the just-closed conversation
-            // into Forward. Resolve its bookmark before recordVisit branches
-            // the history. An empty anchor is an explicit sticky-tail position,
-            // not a reason to fall back to an older visit.
-            for (const auto* history : {&snapshot.forward, &snapshot.back}) {
-                const auto it = std::find_if(history->crbegin(), history->crend(),
-                    [&location](const auto& entry) { return entry.sameDestination(location); });
-                if (it != history->crend()) {
-                    bookmark = it->viewportAnchor;
-                    break;
+        if (restoreBookmark) {
+            const auto snapshot = view->snapshot();
+            if (snapshot.current.sameDestination(location)) {
+                bookmark = snapshot.current.viewportAnchor;
+            } else {
+                // Parent Back fallback: chronological history steps already
+                // have their exact destination in snapshot.current.
+                for (auto it = snapshot.back.crbegin(); it != snapshot.back.crend(); ++it) {
+                    if (it->sameDestination(location)) {
+                        bookmark = it->viewportAnchor;
+                        break;
+                    }
                 }
             }
         }
@@ -2728,8 +2731,16 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     bindThreadFollow();
     // The retained parent already owns its actual scroll position, measured
     // rows and source leases. A bookmark is only needed for a cold timeline.
-    if (!reusingParent && bookmark && restoreBookmark)
+    if (position == EntryPosition::ChannelList) {
+        // Fresh channel activation uses current root-unread state, never
+        // history. The existing unread edge policy handles oversized rows.
+        if (model.unreadCount())
+            model.jumpToUnreadOrEnd();
+        else if (reusingParent)
+            model.jumpToEnd();
+    } else if (!reusingParent && bookmark) {
         restoreViewportBookmark(*bookmark);
+    }
     if (reusingParent && canSend() && model.unreadCount()
         && model.readCheckpoint(true).timestamp > _readCheckpointSentAt)
         _readCheckpointTimer.start();

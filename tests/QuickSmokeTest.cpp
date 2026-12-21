@@ -3826,8 +3826,7 @@ ListModel {
                 return;
             }
             // A normal channel-list activation is a new visit, not a
-            // Forward gesture. The most recently closed chat is nevertheless
-            // in Forward, and must win over an older matching Back entry.
+            // Forward gesture. History alone may restore previous anchors.
             {
                 auto* session = runtime.accounts().viewSession(runtime.accounts().activeViewId());
                 if (!session) { app.exit(1); return; }
@@ -3835,7 +3834,7 @@ ListModel {
                 auto* timeline = qobject_cast<Mattermost::MobileTimelineModel*>(controller.channelTimeline());
                 if (!timeline || snapshot.forward.isEmpty()
                     || snapshot.forward.last().channelId != QStringLiteral("smoke-one")) {
-                    qWarning("Channel resume smoke: missing forward chat location");
+                    qWarning("Channel entry smoke: missing forward chat location");
                     app.exit(1);
                     return;
                 }
@@ -3847,38 +3846,49 @@ ListModel {
                 latest.postId = QStringLiteral("retained-timeline-7");
                 latest.viewportAnchor = Mattermost::NavigationTabsModel::ViewportAnchor{latest.postId, false, 0};
                 const auto latestPost = latest.postId;
-                if (!session->restoreSnapshot(snapshot)) {
-                    qWarning("Channel resume smoke: could not seed earlier channel visits");
+                if (!session->restoreSnapshot(snapshot) || !controller.historyForward()
+                    || controller.channelId() != QStringLiteral("smoke-one")
+                    || !session->currentLocation().viewportAnchor
+                    || session->currentLocation().viewportAnchor->postId != latestPost
+                    || !pressBack() || !controller.channelId().isEmpty()) {
+                    qWarning("Channel entry smoke: chronological Forward did not restore its own anchor");
+                    app.exit(1);
+                    return;
+                }
+
+                // All roots are read, but this channel still has an unread
+                // followed-thread reply. A normal tap must open latest and
+                // create a new history entry even with older saved anchors.
+                account->conversations().markChannelViewedLocally(*queueChannel);
+                account->following().markPostUnread(QStringLiteral("smoke-one"), rootId, replyId, 2000);
+                const auto* unreadThread = account->following().findEntry(QStringLiteral("smoke-one"), rootId);
+                if (!unreadThread || !unreadThread->unreadReplies
+                    || account->conversations().channelUnreadMessageCount(*queueChannel, true)
+                    || !session->restoreSnapshot(snapshot)) {
+                    qWarning("Channel entry smoke: could not seed read roots and unread replies");
                     app.exit(1);
                     return;
                 }
                 controller.openChannel(QStringLiteral("smoke-one"));
+                const auto opened = session->snapshot();
                 if (controller.channelId() != QStringLiteral("smoke-one")
-                    || !session->currentLocation().viewportAnchor
-                    || session->currentLocation().viewportAnchor->postId != latestPost
-                    || controller.canHistoryForward()) {
-                    qWarning("Channel resume smoke: sidebar reopen used a stale bookmark");
+                    || opened.current.viewportAnchor || !opened.current.postId.isEmpty()
+                    || !opened.forward.isEmpty() || opened.back.size() != snapshot.back.size() + 1
+                    || !opened.back.last().sameDestination(snapshot.current)
+                    || !waitFor([&] { return timeline->atTail() && !timeline->restoringViewport()
+                            && !timeline->unreadCount(); })
+                    || !pressBack() || !controller.channelId().isEmpty()) {
+                    qWarning("Channel entry smoke: fresh read-channel activation reused history or left the tail");
                     app.exit(1);
                     return;
                 }
-                // User reaches the end, goes Back, then taps the channel
-                // again. The newer empty anchor in Forward must override
-                // the older concrete anchor in Back.
-                timeline->jumpToEnd();
-                if (!waitFor([&] { return timeline->atTail() && !timeline->restoringViewport(); })
-                    || !pressBack() || !controller.channelId().isEmpty()
-                    || session->snapshot().forward.isEmpty()
-                    || session->snapshot().forward.last().channelId != QStringLiteral("smoke-one")
-                    || session->snapshot().forward.last().viewportAnchor) {
-                    qWarning("Channel resume smoke: Back did not save the explicit tail");
-                    app.exit(1);
-                    return;
-                }
+                // Immediate re-entry after returning from the newest posts
+                // is also a fresh visit, never a jump into older history.
                 controller.openChannel(QStringLiteral("smoke-one"));
                 if (session->currentLocation().viewportAnchor
                     || !waitFor([&] { return timeline->atTail() && !timeline->restoringViewport(); })
                     || !pressBack() || !controller.channelId().isEmpty()) {
-                    qWarning("Channel resume smoke: reopening from the list jumped away from the newest posts");
+                    qWarning("Channel entry smoke: reopening from the list jumped away from newest posts");
                     app.exit(1);
                     return;
                 }
