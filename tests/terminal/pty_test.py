@@ -147,7 +147,12 @@ class Identity(BaseHTTPRequestHandler):
         if "/channels/members/" in self.path or self.path.endswith("/view"):
             self.server.view_requests.append((self.path, json.loads(content)))
             self.server.read_mark.set()
-        if self.path == "/api/v4/posts":
+        if self.path == "/api/v4/users/ids" and "fixture-peer" in json.loads(content):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'[{"id":"fixture-peer","username":"AuthorBeacon","first_name":"AuthorBeacon"}]')
+        elif self.path == "/api/v4/posts":
             post = json.loads(content)
             self.server.sent.append(post)
             n = len(self.server.sent)
@@ -248,6 +253,8 @@ def exercise_client(home, mode):
                     wait(b"FixtureTown")
                     os.write(master, b"/fixture\r")
                     wait(b"RootBeacon")
+                    if b"AuthorBeacon" not in transcript:
+                        wait(b"AuthorBeacon")
                     assert server.read_mark.wait(4), "cold open did not acknowledge visible tail"
                 elif mode == "long_read":
                     os.write(master, b"\x1bOR")

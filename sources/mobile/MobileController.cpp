@@ -830,7 +830,7 @@ void MobileController::copyChannelLink()
 void MobileController::searchConversation()
 {
     if (_channel && _account) {
-        openCollectionWithTerms(MobileCollectionModel::Search, ConversationReference::searchTerms(*_channel));
+        openCollectionWithTerms(PostCollectionModel::Search, ConversationReference::searchTerms(*_channel));
         emit scopedSearchInputRequested();
     }
 }
@@ -959,7 +959,7 @@ void MobileController::openMentionLink(const QString& channelId, const QString& 
         return;
     const auto* channel = _account->storage()->getChannelById(channelId);
     if (!channel || (_channel && _channel != channel)
-        || (!_channel && _collection.mode() == MobileCollectionModel::None))
+        || (!_channel && _collection.mode() == PostCollectionModel::None))
         return;
     QUrl url(link, QUrl::StrictMode);
     const auto route = MattermostUrlRouter::classify(url, QUrl(_account->storage()->serverEndpoint()));
@@ -1629,7 +1629,7 @@ QString MobileController::sidebarTeamSwipeTitle(bool forward) const
 
 bool MobileController::switchSidebarTeam(bool forward)
 {
-    if (!_account || _channel || _collection.mode() != MobileCollectionModel::None
+    if (!_account || _channel || _collection.mode() != PostCollectionModel::None
         || _queueMode != 0 || busy() || voiceBusy() || importingFiles())
         return false;
     const auto keys = sidebarTeamKeys();
@@ -1652,7 +1652,7 @@ QVariantList MobileController::sidebarTeamChoices() const
 
 bool MobileController::selectSidebarTeam(const QString& account, const QString& team)
 {
-    if (!_account || _channel || _collection.mode() != MobileCollectionModel::None
+    if (!_account || _channel || _collection.mode() != PostCollectionModel::None
         || _queueMode != 0 || busy() || voiceBusy() || importingFiles())
         return false;
     const MobileSidebarProxy::TeamKey target{account, team};
@@ -1761,7 +1761,7 @@ void MobileController::setConversationSearch(const QString& term)
 bool MobileController::setMergedDirectSorting(const QString& view, const QString& sorting)
 {
     if (!_account || view != _manager.activeViewId() || !_sharedConversations
-        || _channel || _queueMode != 0 || _collection.mode() != MobileCollectionModel::None
+        || _channel || _queueMode != 0 || _collection.mode() != PostCollectionModel::None
         || (sorting != QLatin1String("alpha") && sorting != QLatin1String("recent")))
         return false;
     auto layout = _manager.layout();
@@ -2125,7 +2125,7 @@ void MobileController::activateSidebar(const QModelIndex& index)
     const auto team = row->data(SidebarItem::TeamIdRole).toString();
     const auto destination = row->data(SidebarItem::DestinationRole).toInt();
     const auto searchId = row->data(SidebarItem::IdRole).toString();
-    if (!_channel && _collection.mode() == MobileCollectionModel::None)
+    if (!_channel && _collection.mode() == PostCollectionModel::None)
         recordHistoryLocation();
     if (!bindVisibleAccount(account))
         return;
@@ -2135,14 +2135,14 @@ void MobileController::activateSidebar(const QModelIndex& index)
         openChannel(channel);
         return;
     }
-    if (destination == SidebarItem::SavedDestination) { openCollection(MobileCollectionModel::Saved); return; }
-    if (destination == SidebarItem::DraftsDestination) { openCollection(MobileCollectionModel::Drafts); return; }
-    if (destination == SidebarItem::RecentMentionsDestination) { openCollection(MobileCollectionModel::RecentMentions); return; }
+    if (destination == SidebarItem::SavedDestination) { openCollection(PostCollectionModel::Saved); return; }
+    if (destination == SidebarItem::DraftsDestination) { openCollection(PostCollectionModel::Drafts); return; }
+    if (destination == SidebarItem::RecentMentionsDestination) { openCollection(PostCollectionModel::RecentMentions); return; }
     if (destination == SidebarItem::SavedSearchDestination) {
         for (const auto& search : _account->savedSearches())
             if (search.id == searchId
                 && (search.teamId.isEmpty() || _account->storage()->getTeamById(search.teamId))) {
-                openCollectionWithTerms(MobileCollectionModel::Search, search.terms, search.teamId);
+                openCollectionWithTerms(PostCollectionModel::Search, search.terms, search.teamId);
                 break;
             }
         return;
@@ -2295,7 +2295,7 @@ void MobileController::openUserGroups(const QString& account)
     auto* owner = _visibleAccountIds.contains(account) ? _manager.account(account) : nullptr;
     if (owner && owner->backend() && owner->state() == AccountConnectionState::Connected
         && !_manager.isRetiring(owner->backend()) && !_channel
-        && _collection.mode() == MobileCollectionModel::None)
+        && _collection.mode() == PostCollectionModel::None)
         _userGroups.open(*owner);
     else
         _userGroups.clear();
@@ -2345,7 +2345,7 @@ bool MobileController::searchSidebarConversation(const QString& account, const Q
     const auto scope = state.value("team").toString();
     if (!bindVisibleAccount(account))
         return false;
-    openCollectionWithTerms(MobileCollectionModel::Search, terms, scope);
+    openCollectionWithTerms(PostCollectionModel::Search, terms, scope);
     emit scopedSearchInputRequested();
     return true;
 }
@@ -2741,17 +2741,17 @@ void MobileController::openHashtagSearch(const QString& link)
 {
     const auto term = HashtagLink::term(QUrl(link));
     if (!term.isEmpty())
-        openCollectionWithTerms(MobileCollectionModel::Search, term);
+        openCollectionWithTerms(PostCollectionModel::Search, term);
 }
 
 void MobileController::openCollectionWithTerms(int mode, const QString& terms, const QString& teamId)
 {
-    if (!_account || mode < MobileCollectionModel::Saved || mode > MobileCollectionModel::Search)
+    if (!_account || mode < PostCollectionModel::Saved || mode > PostCollectionModel::Search)
         return;
     saveHistoryLocation();
     closeChannel();
     closeCollection();
-    _collection.open(*_account, static_cast<MobileCollectionModel::Mode>(mode), terms, teamId);
+    _collection.open(*_account, static_cast<PostCollectionModel::Mode>(mode), terms, teamId);
     recordHistoryLocation();
     setStatus({});
 }
@@ -2759,7 +2759,7 @@ void MobileController::openCollectionWithTerms(int mode, const QString& terms, c
 void MobileController::closeCollection()
 {
     cancelPendingNavigation();
-    if (_collection.mode() != MobileCollectionModel::None) {
+    if (_collection.mode() != PostCollectionModel::None) {
         ++_navigationGeneration;
         _userGroups.clear();
         _collection.clear();
@@ -2768,7 +2768,7 @@ void MobileController::closeCollection()
 
 void MobileController::activateCollectionEntry(const QString& key)
 {
-    if (!_account || _collection.mode() == MobileCollectionModel::None)
+    if (!_account || _collection.mode() == PostCollectionModel::None)
         return;
     const auto row = _collection.entry(key);
     if (row.isEmpty())
@@ -2819,7 +2819,7 @@ void MobileController::setQueueMode(int mode)
         cancelPendingNavigation();
     setConversationSearch({});
     _queueMode = mode;
-    if (!_replayingHistory && !_channel && _collection.mode() == MobileCollectionModel::None)
+    if (!_replayingHistory && !_channel && _collection.mode() == PostCollectionModel::None)
         recordHistoryLocation();
     if (_queueMode)
         _queueSources.refreshThreads();
@@ -2927,7 +2927,7 @@ void MobileController::activateQueueEntry(const QString& account, const QString&
         return;
     // Record the visible list before binding the destination account. In a
     // merged workspace the selected account/team may differ from the row.
-    if (!_channel && _collection.mode() == MobileCollectionModel::None)
+    if (!_channel && _collection.mode() == PostCollectionModel::None)
         recordHistoryLocation();
     if (!bindVisibleAccount(account))
         return;
@@ -3558,8 +3558,8 @@ void MobileController::openConversationScheduled()
     const auto root = _rootId;
     const QPointer<Account> origin(_account);
     const QPointer<MobileController> guard(this);
-    openCollection(MobileCollectionModel::Drafts);
-    if (guard && origin && guard->_account == origin && guard->_collection.mode() == MobileCollectionModel::Drafts)
+    openCollection(PostCollectionModel::Drafts);
+    if (guard && origin && guard->_account == origin && guard->_collection.mode() == PostCollectionModel::Drafts)
         guard->_collection.openScheduledFor(channel, root);
 }
 
@@ -4428,21 +4428,7 @@ QString MobileController::postActionContext() const
 
 const BackendPost* MobileController::actionablePost(const QString& key) const
 {
-    const auto* source = activeTimeline().source();
-    if (!_channel || !source || key.isEmpty())
-        return nullptr;
-    const int index = source->indexOfPost(key);
-    if (index < 0 || !source->isAuthoritativeRow(index) || !source->isAvailable(index))
-        return nullptr;
-    const auto* post = source->postAt(index);
-    // hidden is a main-channel topology flag, not an action restriction.
-    // Replies are actionable in their own thread and never in another one.
-    if (!post || post->id != key || post->channel_id != channelId() || post->isDeleted)
-        return nullptr;
-    if (_rootId.isEmpty() ? !post->root_id.isEmpty()
-                         : (post->id != _rootId && post->root_id != _rootId))
-        return nullptr;
-    return post;
+    return _channel ? activeTimeline().actionablePost(key, channelId()) : nullptr;
 }
 
 QStringList MobileController::selectedPostIds() const
@@ -4673,7 +4659,7 @@ void MobileController::openPostReference(const QString& key, const QString& targ
         if (!post)
             return;
         row = TimelineModel::postPayload(*post, {}, _account->storage());
-    } else if (_collection.mode() != MobileCollectionModel::None) {
+    } else if (_collection.mode() != PostCollectionModel::None) {
         row = _collection.entry(key);
     }
     bool allowed = row.value(QStringLiteral("quote")).toMap().value(QStringLiteral("id")).toString() == target;

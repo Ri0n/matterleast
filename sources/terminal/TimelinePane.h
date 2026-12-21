@@ -3,6 +3,7 @@
 #include "Terminal.h"
 #include "chat-area/TimelineReadBinding.h"
 #include <QDeadlineTimer>
+#include <QSet>
 #include "chat-area/TimelineModel.h"
 #include "navigation/ViewNavigationSession.h"
 
@@ -27,6 +28,9 @@ public:
     void frameWritten(quint64 ticket, bool current);
     Location bookmark() const;
     QString selectedKey() const { return cursor; }
+    const BackendPost* post(const QString& key) const { return model.actionablePost(key, address.channelId); }
+    QString typing() const;
+    void rewind(const QString& id, bool failed = false);
     QString selectedRoot() const;
     QVector<QPair<QString, int>> visibleRoots() const;
     bool selectRoot(const QString& key);
@@ -46,6 +50,8 @@ private:
         QString key;
         int top, bottom;
     };
+    QPointer<Account> account;
+    QSet<QString> visibleAuthors;
     TimelineModel model;
     TimelineReadBinding reads;
     QDeadlineTimer deadline;

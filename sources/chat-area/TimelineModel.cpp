@@ -658,6 +658,25 @@ void TimelineModel::bindReadReceipts(ReadReceiptService* service)
     scheduleRefresh();
 }
 
+const BackendPost* TimelineModel::actionablePost(const QString& key, const QString& channelId) const
+{
+    const auto* source = this->source();
+    if (!source || key.isEmpty())
+        return nullptr;
+    const int index = source->indexOfPost(key);
+    if (index < 0 || !source->isAuthoritativeRow(index) || !source->isAvailable(index))
+        return nullptr;
+    const auto* post = source->postAt(index);
+    // hidden is a main-channel topology flag, not an action restriction.
+    // Replies are actionable in their own thread and never in another one.
+    if (!post || post->id != key || post->channel_id != channelId || post->isDeleted)
+        return nullptr;
+    if (_threadRootId.isEmpty() ? !post->root_id.isEmpty()
+                         : (post->id != _threadRootId && post->root_id != _threadRootId))
+        return nullptr;
+    return post;
+}
+
 void TimelineModel::contentChanged()
 {
     scheduleRefresh();
@@ -790,7 +809,8 @@ QVariantMap TimelineModel::postPayload(const BackendPost& body, const QString& l
                 ? pollCard(*post->poll) : QVariantMap{}},
             {QStringLiteral("threadAvailable"), !post->isDeleted && post->root_id.isEmpty()},
             {QStringLiteral("replyCount"), int(std::clamp<int64_t>(post->reply_count, 0, 2147483647))},
-            {QStringLiteral("author"), post->getDisplayAuthorName()},
+            {QStringLiteral("author"), !post->author && postAuthor && post->getDisplayAuthorName() == post->user_id
+                 ? postAuthor->getDisplayName() : post->getDisplayAuthorName()},
             {QStringLiteral("authorId"), post->user_id},
             {QStringLiteral("authorStatusName"), postAuthor ? UserCustomStatus::name(*postAuthor) : QString()},
             {QStringLiteral("authorStatusText"), postAuthor ? UserCustomStatus::text(*postAuthor) : QString()},

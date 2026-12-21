@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "MobileCollectionModel.h"
+#include "PostCollectionModel.h"
 #include "chat-area/TimelineModel.h"
 #include "backend/Account.h"
 #include "backend/Backend.h"
@@ -26,26 +26,26 @@
 
 namespace Mattermost {
 
-MobileCollectionModel::MobileCollectionModel(QObject* parent) : QAbstractListModel(parent) {}
-MobileCollectionModel::~MobileCollectionModel() = default;
+PostCollectionModel::PostCollectionModel(QObject* parent) : QAbstractListModel(parent) {}
+PostCollectionModel::~PostCollectionModel() = default;
 
-int MobileCollectionModel::rowCount(const QModelIndex& parent) const
+int PostCollectionModel::rowCount(const QModelIndex& parent) const
 {
     return parent.isValid() ? 0 : int(_rows.size());
 }
 
-QVariant MobileCollectionModel::data(const QModelIndex& index, int role) const
+QVariant PostCollectionModel::data(const QModelIndex& index, int role) const
 {
     return index.isValid() && index.row() >= 0 && index.row() < _rows.size() && role == RowRole
         ? QVariant(_rows.at(index.row())) : QVariant();
 }
 
-QHash<int, QByteArray> MobileCollectionModel::roleNames() const
+QHash<int, QByteArray> PostCollectionModel::roleNames() const
 {
     return {{RowRole, QByteArrayLiteral("rowData")}};
 }
 
-QVariantMap MobileCollectionModel::entry(const QString& key) const
+QVariantMap PostCollectionModel::entry(const QString& key) const
 {
     for (const auto& row : _rows)
         if (row.value(QStringLiteral("key")).toString() == key)
@@ -53,12 +53,12 @@ QVariantMap MobileCollectionModel::entry(const QString& key) const
     return {};
 }
 
-QString MobileCollectionModel::title() const
+QString PostCollectionModel::title() const
 {
     return titleForMode(_mode);
 }
 
-QString MobileCollectionModel::titleForMode(Mode mode)
+QString PostCollectionModel::titleForMode(Mode mode)
 {
     switch (mode) {
     case Saved: return tr("Saved");
@@ -70,7 +70,7 @@ QString MobileCollectionModel::titleForMode(Mode mode)
     }
 }
 
-QString MobileCollectionModel::status() const
+QString PostCollectionModel::status() const
 {
     if (_mode == None) return {};
     if (_mode == Search && _terms.isEmpty()) return tr("Enter search terms");
@@ -85,20 +85,20 @@ QString MobileCollectionModel::status() const
     return {};
 }
 
-bool MobileCollectionModel::loading() const { return _pinnedLoading || (_pager && _pager->loading()); }
-bool MobileCollectionModel::online() const { return _session && _account; }
+bool PostCollectionModel::loading() const { return _pinnedLoading || (_pager && _pager->loading()); }
+bool PostCollectionModel::online() const { return _session && _account; }
 
-bool MobileCollectionModel::scheduledAvailable() const
+bool PostCollectionModel::scheduledAvailable() const
 {
     return _mode == Drafts && _session && _session->postCreator().scheduledPostsAvailable();
 }
 
-void MobileCollectionModel::openScheduled()
+void PostCollectionModel::openScheduled()
 {
     openScheduledFor({}, {});
 }
 
-void MobileCollectionModel::openScheduledFor(const QString& channel, const QString& root)
+void PostCollectionModel::openScheduledFor(const QString& channel, const QString& root)
 {
     if (!scheduledAvailable()) return;
     cancelDraftRemovals();
@@ -108,7 +108,7 @@ void MobileCollectionModel::openScheduledFor(const QString& channel, const QStri
     reloadScheduled();
 }
 
-void MobileCollectionModel::closeScheduled()
+void PostCollectionModel::closeScheduled()
 {
     ++_scheduledGeneration;
     _scheduledOpen = _scheduledBusy = _scheduledDirty = false;
@@ -119,12 +119,12 @@ void MobileCollectionModel::closeScheduled()
     emit scheduledChanged();
 }
 
-void MobileCollectionModel::reloadScheduled()
+void PostCollectionModel::reloadScheduled()
 {
     if (!_scheduledOpen || !scheduledAvailable()) return;
     if (_scheduledBusy) { _scheduledDirty = true; return; }
     const auto generation = ++_scheduledGeneration;
-    const QPointer<MobileCollectionModel> guard(this);
+    const QPointer<PostCollectionModel> guard(this);
     const QPointer<Backend> session(_session);
     _scheduledBusy = true;
     _scheduledError.clear();
@@ -165,7 +165,7 @@ void MobileCollectionModel::reloadScheduled()
     });
 }
 
-QVariantMap MobileCollectionModel::scheduledEntry(const QString& id) const
+QVariantMap PostCollectionModel::scheduledEntry(const QString& id) const
 {
     for (const auto& row : _scheduledRows)
         if (row.toMap().value(QStringLiteral("id")).toString() == id)
@@ -173,19 +173,19 @@ QVariantMap MobileCollectionModel::scheduledEntry(const QString& id) const
     return {};
 }
 
-void MobileCollectionModel::finishScheduledMutation(bool success, const QString& error)
+void PostCollectionModel::finishScheduledMutation(bool success, const QString& error)
 {
     _scheduledBusy = false;
     _scheduledError = error;
     const bool dirty = std::exchange(_scheduledDirty, false);
-    const QPointer<MobileCollectionModel> guard(this);
+    const QPointer<PostCollectionModel> guard(this);
     emit scheduledChanged();
     if (!guard) return;
     emit scheduledMutationFinished(success);
     if (guard && (success || dirty)) reloadScheduled();
 }
 
-bool MobileCollectionModel::rescheduleScheduled(const QString& id, const QString& choice)
+bool PostCollectionModel::rescheduleScheduled(const QString& id, const QString& choice)
 {
     const auto row = scheduledEntry(id);
     const auto time = PostTimeChoice::resolve(choice);
@@ -193,7 +193,7 @@ bool MobileCollectionModel::rescheduleScheduled(const QString& id, const QString
         || !time.isValid() || time <= QDateTime::currentDateTime()) return false;
     const auto post = row;
     const auto generation = ++_scheduledGeneration;
-    const QPointer<MobileCollectionModel> guard(this);
+    const QPointer<PostCollectionModel> guard(this);
     const QPointer<Backend> session(_session);
     _scheduledBusy = true;
     _scheduledError.clear();
@@ -206,11 +206,11 @@ bool MobileCollectionModel::rescheduleScheduled(const QString& id, const QString
     return true;
 }
 
-bool MobileCollectionModel::cancelScheduled(const QString& id)
+bool PostCollectionModel::cancelScheduled(const QString& id)
 {
     if (!_scheduledOpen || _scheduledBusy || !scheduledAvailable() || scheduledEntry(id).isEmpty()) return false;
     const auto generation = ++_scheduledGeneration;
-    const QPointer<MobileCollectionModel> guard(this);
+    const QPointer<PostCollectionModel> guard(this);
     const QPointer<Backend> session(_session);
     _scheduledBusy = true;
     _scheduledError.clear();
@@ -221,13 +221,13 @@ bool MobileCollectionModel::cancelScheduled(const QString& id)
     });
     return true;
 }
-bool MobileCollectionModel::canLoad() const
+bool PostCollectionModel::canLoad() const
 {
     return _pager && _mode != Drafts && (_mode != Search || !_terms.isEmpty())
         && _pager->canRequest();
 }
 
-void MobileCollectionModel::clear()
+void PostCollectionModel::clear()
 {
     _statusWatch.reset();
     const bool wasSearch = _mode == Search;
@@ -258,7 +258,7 @@ void MobileCollectionModel::clear()
     emit changed();
 }
 
-void MobileCollectionModel::open(Account& account, Mode mode, const QString& terms, const QString& teamId)
+void PostCollectionModel::open(Account& account, Mode mode, const QString& terms, const QString& teamId)
 {
     clear();
     _account = &account;
@@ -276,8 +276,8 @@ void MobileCollectionModel::open(Account& account, Mode mode, const QString& ter
     }
     if (mode != Drafts) {
         _pager = std::make_unique<PostCollectionPager>(account);
-        connect(_pager.get(), &PostCollectionPager::pageReady, this, &MobileCollectionModel::appendPosts);
-        connect(_pager.get(), &PostCollectionPager::changed, this, &MobileCollectionModel::changed);
+        connect(_pager.get(), &PostCollectionPager::pageReady, this, &PostCollectionModel::appendPosts);
+        connect(_pager.get(), &PostCollectionPager::changed, this, &PostCollectionModel::changed);
         connect(_pager.get(), &PostCollectionPager::failed, this, [this] {
             _failed = true;
             emit changed();
@@ -295,7 +295,7 @@ void MobileCollectionModel::open(Account& account, Mode mode, const QString& ter
         refresh();
 }
 
-void MobileCollectionModel::openPinned(Account& account, BackendChannel& channel)
+void PostCollectionModel::openPinned(Account& account, BackendChannel& channel)
 {
     clear();
     _account = &account;
@@ -313,7 +313,7 @@ void MobileCollectionModel::openPinned(Account& account, BackendChannel& channel
     bindSession(account.backend());
 }
 
-void MobileCollectionModel::refreshPinnedRows()
+void PostCollectionModel::refreshPinnedRows()
 {
     if (_mode != Pinned || !_account || !_pinnedChannel)
         return;
@@ -327,7 +327,7 @@ void MobileCollectionModel::refreshPinnedRows()
     emit changed();
 }
 
-void MobileCollectionModel::bindSession(Backend* session)
+void PostCollectionModel::bindSession(Backend* session)
 {
     disconnect(_flagConnection);
     disconnect(_scheduledConnection);
@@ -335,8 +335,8 @@ void MobileCollectionModel::bindSession(Backend* session)
     closeScheduled();
     _session = session;
     if (session && _mode == Drafts) {
-        _scheduledConnection = connect(session, &Backend::scheduledPostsChanged, this, &MobileCollectionModel::reloadScheduled);
-        _scheduledAvailability = connect(session, &Backend::scheduledPostsAvailabilityChanged, this, &MobileCollectionModel::changed);
+        _scheduledConnection = connect(session, &Backend::scheduledPostsChanged, this, &PostCollectionModel::reloadScheduled);
+        _scheduledAvailability = connect(session, &Backend::scheduledPostsAvailabilityChanged, this, &PostCollectionModel::changed);
     }
     if (_mode == Pinned) {
         ++_pinnedGeneration;
@@ -376,7 +376,7 @@ void MobileCollectionModel::bindSession(Backend* session)
     emit changed();
 }
 
-void MobileCollectionModel::refresh()
+void PostCollectionModel::refresh()
 {
     if (!_account || _mode == None)
         return;
@@ -388,7 +388,7 @@ void MobileCollectionModel::refresh()
         _pinnedLoading = true;
         const auto generation = ++_pinnedGeneration;
         emit changed();
-        const QPointer<MobileCollectionModel> guard(this);
+        const QPointer<PostCollectionModel> guard(this);
         _session->retrieveChannelPinnedPosts(*_pinnedChannel, [guard, generation](bool success) {
             if (!guard || guard->_pinnedGeneration != generation)
                 return;
@@ -413,7 +413,7 @@ void MobileCollectionModel::refresh()
     emit changed();
 }
 
-QVariantList MobileCollectionModel::searchScopes() const
+QVariantList PostCollectionModel::searchScopes() const
 {
     QVariantList scopes{QVariantMap{{"id", QString()}, {"label", tr("All teams")}}};
     if (!_account || _mode != Search)
@@ -430,7 +430,7 @@ QVariantList MobileCollectionModel::searchScopes() const
     return scopes;
 }
 
-QVariantList MobileCollectionModel::savedSearches() const
+QVariantList PostCollectionModel::savedSearches() const
 {
     QVariantList result;
     if (_account && _mode == Search)
@@ -440,19 +440,19 @@ QVariantList MobileCollectionModel::savedSearches() const
     return result;
 }
 
-bool MobileCollectionModel::saveSearchFavorite(const QString& teamId, const QString& terms, const QString& name)
+bool PostCollectionModel::saveSearchFavorite(const QString& teamId, const QString& terms, const QString& name)
 {
     if (!_account || _mode != Search)
         return false;
     return _account->saveSearch(teamId, terms, name);
 }
 
-bool MobileCollectionModel::removeSearchFavorite(const QString& id)
+bool PostCollectionModel::removeSearchFavorite(const QString& id)
 {
     return _account && _mode == Search && _account->removeSavedSearch(id);
 }
 
-void MobileCollectionModel::search(const QString& terms, const QString& teamId)
+void PostCollectionModel::search(const QString& terms, const QString& teamId)
 {
     if (_mode != Search || !_account
         || (!teamId.isEmpty() && !_account->storage()->getTeamById(teamId)))
@@ -462,7 +462,7 @@ void MobileCollectionModel::search(const QString& terms, const QString& teamId)
     refresh();
 }
 
-void MobileCollectionModel::loadMore()
+void PostCollectionModel::loadMore()
 {
     if (!canLoad())
         return;
@@ -473,7 +473,7 @@ void MobileCollectionModel::loadMore()
     _pager->loadNext(kind, _searchTeamId, _terms);
 }
 
-QString MobileCollectionModel::origin(const QString& channel, const QString& root) const
+QString PostCollectionModel::origin(const QString& channel, const QString& root) const
 {
     QString label;
     if (const auto* current = _account->storage()->getChannelById(channel)) {
@@ -486,7 +486,7 @@ QString MobileCollectionModel::origin(const QString& channel, const QString& roo
     return label;
 }
 
-QVariantMap MobileCollectionModel::postRow(const BackendPost& post) const
+QVariantMap PostCollectionModel::postRow(const BackendPost& post) const
 {
     auto row = TimelineModel::postPayload(post, _account->storage()->loginUser
         ? _account->storage()->loginUser->id : QString(), _account->storage());
@@ -500,7 +500,7 @@ QVariantMap MobileCollectionModel::postRow(const BackendPost& post) const
     return row;
 }
 
-void MobileCollectionModel::appendPosts(const QVector<QJsonObject>& raw)
+void PostCollectionModel::appendPosts(const QVector<QJsonObject>& raw)
 {
     if (!_account)
         return;
@@ -543,7 +543,7 @@ void MobileCollectionModel::appendPosts(const QVector<QJsonObject>& raw)
     refreshAuthorStatuses();
 }
 
-void MobileCollectionModel::refreshDrafts()
+void PostCollectionModel::refreshDrafts()
 {
     if (_mode != Drafts || !_account)
         return;
@@ -585,7 +585,7 @@ void MobileCollectionModel::refreshDrafts()
     emit changed();
 }
 
-void MobileCollectionModel::replaceRows(const QVector<QVariantMap>& rows)
+void PostCollectionModel::replaceRows(const QVector<QVariantMap>& rows)
 {
     QSet<QString> wanted;
     for (const auto& row : rows) wanted.insert(row.value(QStringLiteral("key")).toString());
@@ -618,7 +618,7 @@ void MobileCollectionModel::replaceRows(const QVector<QVariantMap>& rows)
     refreshAuthorStatuses();
 }
 
-void MobileCollectionModel::refreshAuthorStatuses()
+void PostCollectionModel::refreshAuthorStatuses()
 {
     QSet<const BackendUser*> authors;
     if (_account) {
@@ -641,7 +641,7 @@ void MobileCollectionModel::refreshAuthorStatuses()
     _statusWatch.update(authors, [this] { refreshAuthorStatuses(); }, false);
 }
 
-bool MobileCollectionModel::removePinned(const QString& key)
+bool PostCollectionModel::removePinned(const QString& key)
 {
     if (_mode != Pinned || !online() || !_pinnedChannel || entry(key).isEmpty())
         return false;
@@ -649,7 +649,7 @@ bool MobileCollectionModel::removePinned(const QString& key)
     return true;
 }
 
-bool MobileCollectionModel::stageDraftRemoval(const QString& accountId, const QString& key)
+bool PostCollectionModel::stageDraftRemoval(const QString& accountId, const QString& key)
 {
     if (_mode != Drafts || _scheduledOpen || !_account || _account->id() != accountId
         || key.isEmpty() || entry(key).isEmpty())
@@ -662,7 +662,7 @@ bool MobileCollectionModel::stageDraftRemoval(const QString& accountId, const QS
     return true;
 }
 
-void MobileCollectionModel::undoDraftRemoval()
+void PostCollectionModel::undoDraftRemoval()
 {
     if (_pendingDraftRemovals.isEmpty())
         return;
@@ -670,7 +670,7 @@ void MobileCollectionModel::undoDraftRemoval()
     refreshDrafts();
 }
 
-void MobileCollectionModel::cancelDraftRemovals()
+void PostCollectionModel::cancelDraftRemovals()
 {
     if (_pendingDraftRemovals.isEmpty())
         return;
@@ -678,7 +678,7 @@ void MobileCollectionModel::cancelDraftRemovals()
     refreshDrafts();
 }
 
-void MobileCollectionModel::commitDraftRemovals()
+void PostCollectionModel::commitDraftRemovals()
 {
     if (_mode != Drafts || _scheduledOpen || !_account || _pendingDraftRemovals.isEmpty())
         return;
@@ -694,7 +694,7 @@ void MobileCollectionModel::commitDraftRemovals()
     refreshDrafts();
 }
 
-bool MobileCollectionModel::removeSaved(const QString& key)
+bool PostCollectionModel::removeSaved(const QString& key)
 {
     if (_mode != Saved || !online() || entry(key).isEmpty())
         return false;

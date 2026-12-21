@@ -5,6 +5,7 @@
 #include "backend/Backend.h"
 #include "backend/PostRepository.h"
 #include "backend/Storage.h"
+#include "backend/UserProfileService.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
 #include "backend/types/BackendUser.h"
@@ -47,6 +48,7 @@ QStringList formatPost(Terminal& tty, const QVariantMap& post, int width)
 
 bool TimelinePane::bind(AccountManager& manager, Account& owner, BackendChannel& channel, const Location& target, QSize size)
 {
+    account = &owner;
     address = target;
     viewport = size;
     model.setEstimatedItemHeight(3);
@@ -61,7 +63,17 @@ bool TimelinePane::bind(AccountManager& manager, Account& owner, BackendChannel&
             && owner.storage()->getChannelById(address.channelId) == &channel
             && !owner.storage()->channelMembershipUnconfirmed(address.channelId);
     });
-    if (auto* backend = owner.backend()) model.bindReadReceipts(&backend->readReceipts());
+    if (auto* backend = owner.backend()) {
+        model.bindReadReceipts(&backend->readReceipts());
+        connect(&UserProfileService::instance(*backend), &UserProfileService::profileResolved,
+                this, [this, backend](const QString& id) {
+            if (account && account->backend() == backend && visibleAuthors.contains(id))
+                model.contentChanged();
+        }, Qt::QueuedConnection);
+    }
+    auto* live = source->authoritativeSource();
+    connect(live, &AbstractPostSource::typingChanged, this, &TimelinePane::changed);
+    live->setTypingRequested(true);
     retryLayout.setSingleShot(true);
     connect(&retryLayout, &QTimer::timeout, this, &TimelinePane::changed);
     connect(this, &TimelinePane::changed, this, [this] { if (staged) cancelRead(); });
@@ -101,7 +113,23 @@ void TimelinePane::setActive(bool active)
 {
     presented = active;
     if (!active) cancelRead(true);
-    if (model.source()) model.source()->authoritativeSource()->setRecoveryDemand(active);
+    if (model.source()) {
+        model.source()->authoritativeSource()->setRecoveryDemand(active);
+        model.source()->authoritativeSource()->setTypingRequested(active);
+    }
+}
+
+QString TimelinePane::typing() const
+{
+    return model.source() ? model.source()->authoritativeSource()->typingUsers().join(", ") : QString();
+}
+
+void TimelinePane::rewind(const QString& id, bool failed)
+{
+    cancelRead(true);
+    reads.reset();
+    model.resetReadObservation(failed ? QString() : id, false, failed);
+    reads.refresh();
 }
 
 void TimelinePane::cancelRead(bool pause)
@@ -204,6 +232,7 @@ void TimelinePane::paint(Terminal& tty, Terminal::Frame& frame, int x, int width
     }
     if (initialUnread && model.rowCount()) jumpToUnread();
     visible.clear();
+    QSet<QString> authors;
     QSet<QString> keep;
     for (int i = 0; i < model.rowCount(); ++i) {
         const auto row = model.index(i);
@@ -217,7 +246,17 @@ void TimelinePane::paint(Terminal& tty, Terminal::Frame& frame, int x, int width
             model.queueMeasurement(key, rev, layout.lines.size(), width);
         }
         const int bottom = y + int(layout.lines.size());
-        if (bottom > 0 && y < height) visible.append(Visible{key, y, bottom});
+        if (bottom > 0 && y < height) {
+            visible.append(Visible{key, y, bottom});
+            const auto id = row.data(TimelineModel::PayloadRole).toMap().value("authorId").toString();
+            if (!id.isEmpty()) authors.insert(id);
+        }
+    }
+    if (presented && account && account->backend()) {
+        auto& profiles = UserProfileService::instance(*account->backend());
+        for (const auto& id : std::as_const(authors))
+            if (!visibleAuthors.contains(id)) profiles.ensureUser(id);
+        visibleAuthors = authors;
     }
     for (auto it = cache.begin(); it != cache.end();)
         if (!keep.contains(it.key())) it = cache.erase(it); else ++it;

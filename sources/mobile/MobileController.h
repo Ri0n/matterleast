@@ -23,7 +23,7 @@
 
 #include "chat-area/TimelineModel.h"
 #include "chat-area/TimelineReadBinding.h"
-#include "MobileCollectionModel.h"
+#include "application/PostCollectionModel.h"
 #include "MobileDirectoryModel.h"
 #include "MobileUserPicker.h"
 #include "application/UserGroupsModel.h"
@@ -544,7 +544,7 @@ private:
     // controller owns both view-source chains, not the account or history.
     TimelineModel _channelTimeline;
     TimelineModel _threadTimeline;
-    MobileCollectionModel _collection;
+    PostCollectionModel _collection;
     MobileDirectoryModel _directory;
     MobileUserPicker _userPicker;
     UserGroupsModel _userGroups;

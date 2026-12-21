@@ -17,7 +17,7 @@ class PostCollectionPager;
 
 // Dense, virtualized collection rows. They never become a channel timeline
 // or participate in automatic read acknowledgement.
-class MobileCollectionModel final : public QAbstractListModel
+class PostCollectionModel final : public QAbstractListModel
 {
     Q_OBJECT
     Q_PROPERTY(int mode READ mode NOTIFY changed)
@@ -35,10 +35,11 @@ class MobileCollectionModel final : public QAbstractListModel
     Q_PROPERTY(bool scheduledBusy READ scheduledBusy NOTIFY scheduledChanged)
     Q_PROPERTY(QString scheduledError READ scheduledError NOTIFY scheduledChanged)
 public:
+    enum { RowRole = Qt::UserRole + 1 };
     enum Mode { None, Saved, Drafts, RecentMentions, Search, Pinned };
     Q_ENUM(Mode)
-    explicit MobileCollectionModel(QObject* parent = nullptr);
-    ~MobileCollectionModel() override;
+    explicit PostCollectionModel(QObject* parent = nullptr);
+    ~PostCollectionModel() override;
     int mode() const { return _mode; }
     QString title() const;
     static QString titleForMode(Mode mode);
@@ -98,7 +99,6 @@ private:
     void replaceRows(const QVector<QVariantMap>& rows);
     void refreshAuthorStatuses();
     QString origin(const QString& channel, const QString& root) const;
-    enum { RowRole = Qt::UserRole + 1 };
     Mode _mode = None;
     QPointer<Account> _account;
     QPointer<Backend> _session;
