@@ -140,7 +140,7 @@ def fixture(path, tall, unread):
         return {"order": [root], "posts": {root: post}}
     if path.endswith("/thread"):
         child = dict(post, id=reply, root_id=root, create_at=now + 1, update_at=now + 1,
-                     reply_count=0, message="ThreadBeacon")
+                     reply_count=1, message="ThreadBeacon")
         return {"order": [reply, root], "posts": {root: post, reply: child}, "total_replies": 1}
     return []
 
@@ -459,11 +459,18 @@ def exercise_client(home, mode):
                     resize(slave, 24, 60)
                     wait(b"RootBeacon")
                     resize(slave, 24, 110)
-                    wait(b"RootBeacon")
+                    wait(b"Replies 1")
                     os.write(master, b"f")
                     wait(b"Hints:")
                     os.write(master, "ф".encode())
                     wait(b"ThreadBeacon")
+                    # Inspect a complete repaint, including the last reply's footer.
+                    start = len(transcript)
+                    os.write(master, b"\x0c")
+                    wait(b"Backspace Back")
+                    frame = transcript[start:]
+                    assert b"RootBeacon" in frame and b"ThreadBeacon" in frame
+                    assert b"Replies" not in frame
                     os.write(master, b"\x7f")
                     wait(b"t Thread")  # The channel footer replaces Backspace Back.
                     resize(slave, 8, 39)

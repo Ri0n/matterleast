@@ -50,7 +50,7 @@ private:
         QString time, author;
         Terminal::Style color = Terminal::Style::Accent;
     };
-    static Layout formatPost(Terminal& tty, const QVariantMap& post, int width, const QString& revision);
+    Layout formatPost(Terminal& tty, const QVariantMap& post, int width, const QString& revision) const;
     struct Visible {
         QString key;
         int top, bottom;

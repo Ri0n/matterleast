@@ -16,7 +16,7 @@
 
 namespace Mattermost {
 TimelinePane::Layout TimelinePane::formatPost(Terminal& tty, const QVariantMap& post,
-                                              int width, const QString& revision)
+                                              int width, const QString& revision) const
 {
     using Style = Terminal::Style;
     Layout result;
@@ -65,8 +65,9 @@ TimelinePane::Layout TimelinePane::formatPost(Terminal& tty, const QVariantMap& 
         const auto item = value.toMap();
         footer.append(":" + item.value("name").toString() + ": " + item.value("count").toString());
     }
-    if (post.value("replyCount").toInt() > 0)
-        footer.append("↳ " + QObject::tr("Replies %1").arg(post.value("replyCount").toInt()));
+    const int replies = post.value("replyCount").toInt();
+    if (address.rootId.isEmpty() && post.value("threadAvailable").toBool() && replies > 0)
+        footer.append("↳ " + QObject::tr("Replies %1").arg(replies));
     if (!post.value("delivery").toString().isEmpty()) footer.append(post.value("delivery").toString());
     if (!footer.isEmpty()) lines += tty.wrap(footer.join("  "), width);
     if (!result.indent) lines.append(QString());
