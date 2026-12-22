@@ -430,14 +430,14 @@ void Terminal::resize()
     emit resized();
 }
 
-bool Terminal::bubbleTheme() const { return state && state->bubble; }
-
 void Terminal::setTheme(const QString& theme)
 {
     if (!state) return;
     state->theme(theme);
     redraw();
 }
+
+bool Terminal::bubbleTheme() const { return state && state->bubble; }
 
 void Terminal::activity(int count, bool title, bool bell)
 {
