@@ -403,6 +403,7 @@ void NavigationUiController::restoreBoundViewSession()
                 }
                 tabModel.replace(i, entry);
                 tabModel.setPinned(i, entry.pinned);
+                tabModel.setDock(i, entry.dock);
                 if (entry.viewportAnchor)
                     tabModel.setViewportAnchor(i, *entry.viewportAnchor);
                 else

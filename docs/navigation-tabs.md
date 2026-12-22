@@ -91,6 +91,11 @@ presentation policy. When enabled:
   the previous conversation, including its transient post source. This does not
   change thread read state or dismiss detached windows or independently tabbed
   threads.
+- When a tab switch retires a contextual dock, its channel tab remembers the
+  root and viewport bookmark in memory. Returning to the tab restores both
+  panes as one history visit. Explicit thread targets take precedence. A
+  manually closed pane stays closed, and a thread already moved to a tab or
+  detached window is never taken back. Inactive tabs retain no dock widgets.
 - Normal left-click thread navigation from Following/Attention or a post
   automatically opens its parent conversation in the central pane if the
   currently active channel tab is unpinned and its channel differs.

@@ -350,6 +350,7 @@ bool ViewNavigationSession::restoreSnapshot(const Snapshot& state)
             emit dataChanged(index(i, 0), index(i, 0),
                              {PostIdRole, TitleRole, PinnedRole});
         }
+        _tabs.setDock(i, wanted.dock);
         if (wanted.viewportAnchor)
             _tabs.setViewportAnchor(i, *wanted.viewportAnchor);
         else

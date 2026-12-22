@@ -194,11 +194,22 @@ private slots:
             model.append(entry);
         }
 
+        model.setDock(0, NavigationTabsModel::DockBookmark {
+            QStringLiteral("root"), QStringLiteral("reply"), std::nullopt});
         model.move(0, 2);
 
         QCOMPARE(model.at(0)->channelId, QStringLiteral("b"));
         QCOMPARE(model.at(1)->channelId, QStringLiteral("c"));
         QCOMPARE(model.at(2)->channelId, QStringLiteral("a"));
+        QVERIFY(!model.at(0)->dock);
+        NavigationTabsModel::Entry updated;
+        updated.channelId = QStringLiteral("a");
+        QVERIFY(model.replace(2, updated));
+        QVERIFY(model.at(2)->dock);
+        QCOMPARE(model.at(2)->dock->postId, QStringLiteral("reply"));
+        updated.accountId = QStringLiteral("other");
+        QVERIFY(model.replace(2, updated));
+        QVERIFY(!model.at(2)->dock);
     }
 
     void collectionHistoryLocationsUseSemanticIdentity()

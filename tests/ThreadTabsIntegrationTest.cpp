@@ -3739,6 +3739,23 @@ private slots:
         QTRY_COMPARE(channels->getCurrentPage()->getChannel().id,
                      QStringLiteral("channel"));
         QCOMPARE(pin->text(), QStringLiteral("Unpin tab"));
+        QVERIFY(dock->isHidden());
+        QVERIFY(!controller.findThread(foreign->id, rootId(601)));
+
+        // A passive return restores the same thread without keeping a hidden
+        // timeline. Closing it explicitly must consume the remembered pane.
+        tabs->setCurrentIndex(1);
+        QTRY_VERIFY(!dock->isHidden());
+        QTRY_VERIFY(controller.findThread(foreign->id, rootId(601)));
+        QCOMPARE(dock->currentWidget(), static_cast<QWidget*>(
+            controller.findThread(foreign->id, rootId(601))));
+        QCOMPARE(tabs->count(), 2);
+        emit channels->getCurrentPage()->threadToggleRequested(rootId(601));
+        QTRY_VERIFY(dock->isHidden());
+        tabs->setCurrentIndex(0);
+        tabs->setCurrentIndex(1);
+        QVERIFY(dock->isHidden());
+        tabs->setCurrentIndex(0);
         navigation.openThread(QStringLiteral("channel_other"), rootId(602));
         QTRY_COMPARE(tabs->count(), 2);
         QTRY_COMPARE(tabs->currentIndex(), 1);

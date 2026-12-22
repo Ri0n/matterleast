@@ -1028,7 +1028,9 @@ void NavigationUiController::activateTab(int index, bool restoreBookmark)
         && !(hasBoundView() && viewNavigationSession->allowsAccount(entry->accountId)))
         return;
 
-    if (activeTabIndex != index) {
+    const auto savedDock = entry->dock;
+    const bool changingTab = activeTabIndex != index;
+    if (changingTab) {
         saveActiveTabLocation();
 
         // The previous tab now exists only as an in-memory semantic entry.
@@ -1108,10 +1110,37 @@ void NavigationUiController::activateTab(int index, bool restoreBookmark)
             navigationSurfaceStack->setCurrentWidget(mainStack);
             mainStack->show();
         }
-        // An explicit online target follows with its resolved context. Selecting
-        // the tab must not open the same channel once more at its default edge.
-        if (restoreBookmark || !tabAccount || !tabAccount->backend())
+        // A dock retired on a tab switch has no live widget. Consume its
+        // bookmark once, so closing the restored pane cannot resurrect it.
+        const bool returning = changingTab && savedDock && !applyingViewSession && !restoringSession;
+        if (returning)
+            tabModel.setDock(index, std::nullopt);
+        const bool resumeDock = returning && restoreBookmark && !replayingHistory
+            && !pendingContextualThread && !pendingHistoryThread
+            && tabAccount && canPresentAccount(*tabAccount)
+            && MLOptions::instance()->value<bool>(
+                THREAD_SIDEBAR_FOLLOWS_CHANNEL, THREAD_SIDEBAR_FOLLOWS_CHANNEL_DEFAULT)
+            && tabModel.findDestination(location.channelId, savedDock->rootId, location.accountId) < 0
+            && !findThreadForAccount(*tabAccount, location.channelId, savedDock->rootId);
+        if (resumeDock) {
+            Location dock = location;
+            dock.rootId = savedDock->rootId;
+            dock.postId = savedDock->postId;
+            dock.viewportAnchor = savedDock->viewportAnchor;
+            // Treat parent and pane as a single history visit, as for a
+            // contextual thread click. Restore both bookmarks passively.
+            pendingContextualThread = dock;
             navigateTo(location);
+            auto* parent = currentChannelPage();
+            if (activeTabIndex == index && parent && parent->account() == tabAccount
+                && parent->getChannel().id == location.channelId)
+                navigateTo(dock);
+            if (pendingContextualThread && pendingContextualThread->sameDestination(dock))
+                pendingContextualThread.reset();
+        } else if (restoreBookmark || !tabAccount || !tabAccount->backend()) {
+            // Explicit online targets supply their own channel context.
+            navigateTo(location);
+        }
     }
 
     switchingTabs = previousSwitching;
@@ -2463,6 +2492,17 @@ void NavigationUiController::closeThreadDockIfDifferent(const QString& accountId
             channelId, docked->getChannel().id, accountId,
             docked->account()->id()))) {
         return;
+    }
+
+    if (!force && !applyingViewSession && !restoringSession && !replayingHistory) {
+        const int parent = tabModel.findDestination(
+            docked->getChannel().id, {}, docked->account()->id());
+        // Explicit targets may activate the channel after activateTab returns.
+        if (parent >= 0 && parent != activeTabIndex) {
+            const auto previous = captureLocation(docked);
+            tabModel.setDock(parent, NavigationTabsModel::DockBookmark {
+                previous.rootId, previous.postId, previous.viewportAnchor});
+        }
     }
 
     // Closing, rather than merely hiding, releases the old timeline and avoids
