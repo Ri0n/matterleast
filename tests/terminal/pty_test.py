@@ -426,7 +426,7 @@ def exercise_client(home, mode):
                     wait(b"Room59")
                     os.write(master, b"gg")
                     wait(b"Room00")
-                    resize(slave, 16, 110)
+                    resize(slave, 20, 110)
                     wait(b"Open a conversation")
                     os.write(master, b"\x04\x0c")  # Ctrl+D
                     wait(b"Room16")
