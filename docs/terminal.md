@@ -216,10 +216,12 @@ the transport and the application. CI also checks initial layout and redraw with
 The split-read fixture exercises repeated 80↔176 column resizes with a thread
 editor open, checks for accidental read receipts and bounds resident memory
 growth. The transport probe pauses reads before draining pending output.
-For a live check, run the client in tmux over SSH, open a thread and start a
-draft, detach, drop the connection and reattach. Verify the draft and scroll
-position, then reconnect the account and confirm a single delivery. Interactive
-SSH and live deployment tests remain pending.
+The disposable Debian CI container tests the installed package through
+OpenSSH on loopback. It uses a temporary account, pinned host key and forced
+tmux command. The test kills the SSH client during a thread reply, reattaches
+at a different width and checks pane identity and exactly one submission to
+the synthetic server. This covers SSH transport loss while tmux stays alive.
+Mattermost outages and long-distance network conditions need separate tests.
 
 The initial [Ubuntu 24.04 probe](https://github.com/Ri0n/matterleast/actions/runs/50856850110/job/156967949070)
 passed with Termpaint 0.3.0-3 and Qt 6. The installed binary linked Termpaint

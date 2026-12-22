@@ -348,6 +348,13 @@ jobs:
             fi
             test -e "$HOME/.config/profile-sentinel"
           done
+      - name: Reconnect to a live terminal draft over loopback SSH
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get install -y --no-install-recommends openssh-server openssh-client tmux python3 ./package/matterleast-tui-debian-13-amd64.deb
+          bash scripts/test-tui-ssh.sh
       - uses: actions/upload-artifact@v4
         with:
           name: matterleast-tui-debian-13-amd64
