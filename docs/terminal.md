@@ -44,8 +44,10 @@ No command invokes a shell.
 | `:edit`, `:delete` | Edit your message separately from drafts, or request deletion after confirmation with y. |
 | `:attach /path/to/file` | Import a regular file on the client host into this draft. Esc during import cancels. Sending remains explicit. |
 | `:get 1`, `:cancel` | Download a numbered attachment to the host Downloads directory or abort the transfer. |
+| `:retry`, `:open`, `:preview` | Select the original message again to retry the last download, open a downloaded image, PDF or plain text file with xdg-open, or preview an image with chafa. |
 
-Tab accepts the suggested @user, ~channel or :emoji completion. Pasted text
+Up/Down select a suggested @user, ~channel or :emoji and Tab accepts it.
+Outside completion, Up/Down move between logical lines. Pasted text
 that exceeds the post limit is imported as a text attachment. Typing and
 author lookup use the current account. No avatars or media previews are
 required for author names.
@@ -56,6 +58,25 @@ movement use the same short deceleration curve. Set
 `--no-color` or `NO_COLOR=1` for monochrome, `--language ru` or
 `--language en` to override the system language, and `--diagnostics`
 to report basic terminal capabilities without opening a profile. Sending is explicit.
+
+## Preferences
+
+These commands persist in the terminal profile. External programs run on
+the machine hosting the client, including over SSH. Image previews are
+on demand, monochrome, limited to 16 MiB, and time out after five seconds.
+
+* `:sidebar 32` sets a preferred width of 22–60 cells. `:sidebar auto`
+  restores proportional sizing. Below 100×18 the list and conversation
+  use the same area.
+* `:theme auto`, `ansi`, `mono` or `ocean` selects automatic, basic,
+  monochrome or extended colors. NO_COLOR takes precedence.
+* `:bind J j` maps J to the normal-mode j action. `:bind J reset` removes
+  this override. Bindings do not affect typing, pastes or prompt input.
+* `:title on` shows the filtered Activity count in the terminal title.
+  `:notify bell`, `desktop` or `both` signals increases in this count
+  while the conversation or channel list is displayed. Desktop alerts
+  require notify-send and a session bus. Neither includes message contents.
+  Alerts are throttled for 2.5 seconds. Both options default to off.
 
 ## Reading
 
@@ -105,7 +126,9 @@ write cannot prove that someone is watching an attached display.
 * F1 or ? shows channel and history shortcuts. Esc closes the help screen.
 * F3 opens the active view's channels and direct conversations. Use the arrow
   keys to select or collapse branches. Enter expands a group or opens a channel.
-  Use /, Ctrl+G or Ctrl+K to filter, Backspace to edit and Esc to clear.
+  Use / or Ctrl+G to filter, Backspace to edit and Esc to clear.
+  Ctrl+K opens a separate switcher across the active view, including collapsed
+  groups. Type part of a channel or server name, then use Up/Down and Enter.
 * Down/Up and j/k select adjacent messages even across a multi-screen post.
   Use the wheel or PgUp/PgDn to read inside a long post. Ctrl+N/P also move down/up. In the channel list h/l collapse/expand or
   open a channel. gg goes to the top of loaded history, G to the end.

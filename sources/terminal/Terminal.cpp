@@ -4,7 +4,6 @@
 #include <QByteArray>
 #include <QSocketNotifier>
 #include <QTimer>
-#include <QSettings>
 #include <QTextBoundaryFinder>
 #include <termpaint.h>
 #include <utility>
@@ -406,7 +405,7 @@ bool Terminal::start()
     if (state) return false;
     auto next = std::make_unique<State>(*this);
     if (!next->open()) return false;
-    next->theme(QSettings().value("terminal/theme", "auto").toString());
+    next->theme(QStringLiteral("auto"));
     state = std::move(next);
     return true;
 }
@@ -435,6 +434,7 @@ void Terminal::activity(int count, bool title, bool bell)
 {
     if (!state || state->broken || state->output.size() > 8192) return;
     const int value = title ? count : -1;
+    if (!bell && state->lastTitle == value) return;
     if (state->lastTitle != value) {
         state->lastTitle = value;
         const auto label = value > 0 ? QString("(%1) MatterLeast").arg(value) : QStringLiteral("MatterLeast");

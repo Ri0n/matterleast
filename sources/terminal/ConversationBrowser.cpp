@@ -436,6 +436,11 @@ void ConversationBrowser::text(const QString& original, bool paste)
 {
     const auto value = !paste && !editor && !help && !hints && !searching && !entering
         && confirmation.isEmpty() && panel == Panel::Chat ? bindings.value(original, original) : original;
+    dispatch(value, paste);
+}
+
+void ConversationBrowser::dispatch(const QString& value, bool paste)
+{
     if (entering || !confirmation.isEmpty() || panel != Panel::Chat) return panelText(value, paste);
     if (paste || value != "x") cancelId.clear();
     if (editor) {
@@ -510,7 +515,7 @@ void ConversationBrowser::click(int x, int y)
         }
         return;
     }
-    if (y == 0 && size.width() >= 54 && x >= size.width() - 21) return text("a", false);
+    if (y == 0 && size.width() >= 54 && x >= size.width() - 21) return dispatch("a", false);
     if (y == size.height() - 1) {
         for (const auto& action : std::as_const(actionsAt)) {
             if (x >= action.first) continue;
@@ -518,7 +523,7 @@ void ConversationBrowser::click(int x, int y)
             if (keyName == "Enter") return key(Key::Enter);
             if (keyName == "Esc" || keyName == "Backspace") { back(); return; }
             if (keyName == "F2") { emit showServers(); return; }
-            return text(keyName, false);
+            return dispatch(keyName, false);
         }
         return;
     }

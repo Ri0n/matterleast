@@ -105,6 +105,23 @@
 </context>
 <context>
     <name>Mattermost::ConversationBrowser</name>
+    <message><source>Cannot open link</source><translation>Не удалось открыть ссылку</translation></message>
+    <message><source>Invalid link</source><translation>Некорректная ссылка</translation></message>
+    <message><source>Switch channel</source><translation>Перейти в канал</translation></message>
+    <message><source> Up/Down Select   Enter Open   Esc Back</source><translation> ↑/↓ Выбор   Enter Открыть   Esc Назад</translation></message>
+    <message><source>Download</source><translation>Загрузка</translation></message>
+    <message><source>Settings</source><translation>Настройки</translation></message>
+    <message><source>Activity %1</source><translation>Активность %1</translation></message>
+    <message><source>Install notify-send for desktop alerts</source><translation>Для уведомлений установите notify-send</translation></message>
+    <message><source>Setting saved</source><translation>Настройка сохранена</translation></message>
+    <message><source>Cannot save setting</source><translation>Не удалось сохранить настройку</translation></message>
+    <message><source>Select the original download first</source><translation>Выберите исходное сообщение с файлом</translation></message>
+    <message><source>Unsupported file type</source><translation>Неподдерживаемый тип файла</translation></message>
+    <message><source>Preview unavailable</source><translation>Предпросмотр недоступен</translation></message>
+    <message><source>Cannot open file</source><translation>Не удалось открыть файл</translation></message>
+    <message><source>Done</source><translation>Готово</translation></message>
+    <message><source>Action failed</source><translation>Не удалось выполнить действие</translation></message>
+    <message><source>Install chafa for image previews</source><translation>Для просмотра изображений установите chafa</translation></message>
     <message><source> i Write   Backspace Back   ? Help</source><translation> i Ввод   Backspace Назад   ? Справка</translation></message>
     <message><source>/ Filter</source><translation>/ Поиск каналов</translation></message>
     <message><source>Open a conversation</source><translation>Выберите беседу</translation></message>

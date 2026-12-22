@@ -152,6 +152,12 @@ class Identity(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("Content-Length", "0"))
         content = self.rfile.read(length)
+        if self.path.endswith("/pin"):
+            self.send_response(403)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"message":"fixture denial"}')
+            return
         if "/channels/members/" in self.path or self.path.endswith("/view"):
             self.server.view_requests.append((self.path, json.loads(content)))
             self.server.read_mark.set()
@@ -363,7 +369,7 @@ def exercise_client(home, mode):
                 elif mode == "tall":
                     os.write(master, b"\x1bOR")
                     wait(b"FixtureTown")
-                    os.write(master, b"?")
+                    os.write(master, b"\x1b[<0;26;24M\x1b[<0;26;24m")
                     wait(b"Navigation shortcuts")
                     resize(slave, 12, 52)
                     wait(b"Scroll")
@@ -469,6 +475,8 @@ def exercise_client(home, mode):
                     wait(b"RootBeacon")
                     resize(slave, 24, 110)
                     wait(b"Replies 1")
+                    os.write(master, b":pin\r")
+                    wait(b"Action failed")
                     os.write(master, b"f")
                     wait(b"Hints:")
                     os.write(master, "ф".encode())

@@ -10,9 +10,11 @@
 #include "channel-tree/SidebarQueueSources.h"
 #include "channel-tree/ChannelProjection.h"
 #include <QPersistentModelIndex>
+#include <functional>
 #include "navigation/LinkHints.h"
 
 class QNetworkReply;
+class QProcess;
 namespace Mattermost {
 
 class ConversationBrowser final : public QObject
@@ -28,6 +30,7 @@ public:
     void click(int x, int y);
     void wheel(Terminal::Key direction, int x, int y);
     void text(const QString& text, bool paste);
+    void dispatch(const QString& value, bool paste);
     bool back();
     bool flush() { return !editor || editor->flush(); }
     void warn(const QString& reason) { status = reason; emit changed(); }
@@ -57,6 +60,8 @@ private:
     void bindFollow();
     void fetchFile(int index);
     void confirm();
+    std::function<void(bool)> actionResult();
+    quint64 actionGeneration = 0;
     void selectChoice();
     void focusMatch(const QString& id);
     Account* commandAccount() const;
@@ -113,6 +118,7 @@ private:
     QVector<QPair<int, QString>> actionsAt;
     QString lastDownload, downloadAccount, downloadPost, previewText;
     int downloadIndex = 0;
+    QPointer<QProcess> previewProcess;
     void previewFile();
     static bool launch(const QString& program, const QStringList& arguments);
 

@@ -113,6 +113,7 @@ public:
     UserPreferencesSync& preferences() { return *_preferences; }
     bool isPostFlagged(const QString& postId) const { return _flaggedPostIds.contains(postId); }
     void setPostSaved(const QString& postId, bool saved);
+    void setPostSavedChecked(const QString& postId, bool saved, std::function<void(bool)> done);
 
     using PreferenceWriteResult = std::function<void(bool)>;
     void updateUserPreferences(const BackendUserPreferences& preferences, PreferenceWriteResult callback = {});
@@ -237,21 +238,26 @@ public:
 
 	//delete a post (/posts/{post_id})
 	void deletePost (const QString postID);
+    void deletePostChecked (const QString postID, std::function<void(bool)> done);
 
 	// pin/unpin a post (/posts/{post_id}/pin, /posts/{post_id}/unpin)
 	void pinPost(const QString& postID, const QString& channelID);
 	void unpinPost(const QString& postID, const QString& channelID);
     void setPostPinned(const QString& postId, const QString& channelId, bool pinned);
+    void setPostPinnedChecked(const QString& postId, const QString& channelId, bool pinned, std::function<void(bool)> done);
 
 	//add a poll (/actions/dialogs/submit /plugins/com.github.matterpoll.matterpoll/api/v1/polls/create)
 	void addPoll (BackendChannel& channel, const BackendNewPollData& pollData);
 
 	//add/remove the logged-in user's reaction
 	void addPostReaction(const QString& postID, const QString& emojiName);
+    void addPostReactionChecked(const QString& postID, const QString& emojiName, std::function<void(bool)> done);
 	void removePostReaction(const QString& postID, const QString& emojiName);
+    void removePostReactionChecked(const QString& postID, const QString& emojiName, std::function<void(bool)> done);
     // Pickers ensure a reaction exists; clicking a reaction chip toggles it.
     enum class ReactionAction { EnsureAdded, Toggle };
     void reactToPost(const BackendPost& post, const QString& emojiName, ReactionAction action);
+    void reactToPostChecked(const BackendPost& post, const QString& emojiName, ReactionAction action, std::function<void(bool)> done);
 
 	//send a post action (/posts/{post_id}/actions/{action})
 	void sendPostAction (const BackendPost& post, const QString& action, const QString& teamContextId = {},

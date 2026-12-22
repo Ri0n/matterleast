@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "Shell.h"
+#include "options/MLOptions.h"
 #include "ConversationBrowser.h"
 #include "application/ApplicationRuntime.h"
 #include "backend/Account.h"
@@ -18,6 +19,7 @@ namespace Mattermost {
 Shell::Shell(ApplicationRuntime& app, Terminal& tty)
     : runtime(app), terminal(tty)
 {
+    terminal.setTheme(MLOptions::instance()->value<QString>("terminal/theme", QStringLiteral("auto")));
     connect(&tty, &Terminal::repaintRequested, this, &Shell::refresh);
     connect(&tty, &Terminal::resized, this, [this] {
         if (browser) browser->cancelRead();

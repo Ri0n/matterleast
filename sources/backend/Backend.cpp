@@ -1022,16 +1022,26 @@ void Backend::retrieveUserPreferences()
 
 void Backend::setPostSaved(const QString& postId, bool saved)
 {
+    setPostSavedChecked(postId, saved, {});
+}
+
+void Backend::setPostSavedChecked(const QString& postId, bool saved, std::function<void(bool)> done)
+{
     if (_sessionEndingNotified || _networkSession.retired() || !storage.loginUser
-        || postId.isEmpty() || (saved && isPostFlagged(postId))) {
+        || postId.isEmpty()) {
+        if (done) done(false);
+        return;
+    }
+    if (saved && isPostFlagged(postId)) {
+        if (done) done(true);
         return;
     }
     const BackendUserPreferences preference{
         QStringLiteral("flagged_post"), postId, QStringLiteral("true")};
     if (saved) {
-        updateUserPreferences(preference);
+        updateUserPreferences(preference, done);
     } else {
-        deleteUserPreferences(preference);
+        deleteUserPreferences(preference, done);
     }
 }
 
@@ -1826,11 +1836,24 @@ void Backend::editPost(const QString& postId, const QString& message,
     postCreator().editPost(postId, message, attachments);
 }
 
+static HttpResponseCallback postActionResponse(std::function<void(bool)> done)
+{
+    return HttpResponseCallback([done](const QJsonDocument&, const QNetworkReply& reply) {
+        const int code = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (done) done(reply.error() == QNetworkReply::NoError && code >= 200 && code < 300);
+    });
+}
+
 void Backend::deletePost (const QString postID)
+{
+    deletePostChecked(postID, {});
+}
+
+void Backend::deletePostChecked (const QString postID, std::function<void(bool)> done)
 {
 	NetworkRequest request (_networkSession, "posts/" + postID);
 
-	httpConnector.del (request);
+	httpConnector.del(request, QByteArrayCreator(QByteArray()), postActionResponse(done));
 }
 
 void Backend::pinPost(const QString& postId, const QString& channelId)
@@ -1845,23 +1868,31 @@ void Backend::unpinPost(const QString& postId, const QString& channelId)
 
 void Backend::setPostPinned(const QString& postId, const QString& channelId, bool pinned)
 {
+    setPostPinnedChecked(postId, channelId, pinned, {});
+}
+
+void Backend::setPostPinnedChecked(const QString& postId, const QString& channelId, bool pinned, std::function<void(bool)> done)
+{
     if (_sessionEndingNotified || _networkSession.retired() || postId.isEmpty()
         || !storage.getChannelById(channelId)) {
+        if (done) done(false);
         return;
     }
     NetworkRequest request(_networkSession, QStringLiteral("posts/") + postId
         + (pinned ? QStringLiteral("/pin") : QStringLiteral("/unpin")));
     httpConnector.post(request, QByteArray(), HttpResponseCallback(
-        [this, postId, channelId, pinned](const QJsonDocument&, const QNetworkReply& reply) {
+        [this, postId, channelId, pinned, done](const QJsonDocument&, const QNetworkReply& reply) {
             const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             if (_sessionEndingNotified || _networkSession.retired()
                 || reply.error() != QNetworkReply::NoError || status < 200 || status >= 300) {
+                if (done) done(false);
                 return;
             }
             if (auto* channel = storage.getChannelById(channelId)) {
                 channel->setPostPinned(postId, pinned);
                 retrieveChannelPinnedPosts(*channel);
             }
+            if (done) done(true);
         }));
 }
 
@@ -1872,21 +1903,32 @@ void Backend::addPoll(BackendChannel& channel, const BackendNewPollData& pollDat
 
 void Backend::reactToPost(const BackendPost& post, const QString& emojiName, ReactionAction action)
 {
+    reactToPostChecked(post, emojiName, action, {});
+}
+
+void Backend::reactToPostChecked(const BackendPost& post, const QString& emojiName, ReactionAction action, std::function<void(bool)> done)
+{
     if (_sessionEndingNotified || _networkSession.retired() || !storage.loginUser
         || post.id.isEmpty() || post.isDeleted || emojiName.isEmpty()) {
+        if (done) done(false);
         return;
     }
     const bool present = post.hasReaction(storage.loginUser->id, emojiName);
     if (present) {
         if (action == ReactionAction::Toggle) {
-            removePostReaction(post.id, emojiName);
-        }
+            removePostReactionChecked(post.id, emojiName, done);
+        } else if (done) done(true);
     } else {
-        addPostReaction(post.id, emojiName);
+        addPostReactionChecked(post.id, emojiName, done);
     }
 }
 
 void Backend::addPostReaction(const QString& postID, const QString& emojiName)
+{
+    addPostReactionChecked(postID, emojiName, {});
+}
+
+void Backend::addPostReactionChecked(const QString& postID, const QString& emojiName, std::function<void(bool)> done)
 {
 	QJsonObject json {
 		{"user_id", getLoginUser().id},
@@ -1896,12 +1938,15 @@ void Backend::addPostReaction(const QString& postID, const QString& emojiName)
 	};
 
 	NetworkRequest request(_networkSession, "reactions");
-	httpConnector.post(request, json, HttpResponseCallback([](QVariant, QByteArray) {
-		// The authoritative model update arrives as reaction_added.
-	}));
+	httpConnector.post(request, json, postActionResponse(done));
 }
 
 void Backend::removePostReaction(const QString& postID, const QString& emojiName)
+{
+    removePostReactionChecked(postID, emojiName, {});
+}
+
+void Backend::removePostReactionChecked(const QString& postID, const QString& emojiName, std::function<void(bool)> done)
 {
     const QByteArray encodedEmoji = QUrl::toPercentEncoding(emojiName);
     NetworkRequest request(_networkSession, 
@@ -1909,7 +1954,7 @@ void Backend::removePostReaction(const QString& postID, const QString& emojiName
         + QStringLiteral("/posts/") + postID
         + QStringLiteral("/reactions/")
         + QString::fromLatin1(encodedEmoji));
-    httpConnector.del(request);
+    httpConnector.del(request, QByteArrayCreator(QByteArray()), postActionResponse(done));
 }
 
 void Backend::sendPostAction(const BackendPost& post, const QString& action,
