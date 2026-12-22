@@ -4,7 +4,7 @@ Run `matterleast-tui` in a foreground UTF-8 terminal. The Linux client uses
 ApplicationRuntime and the shared workspace tree for server management.
 A restored connection opens Channels automatically unless you already started
 using another screen. On Servers, Enter activates the selected workspace and
-opens a connected account. F3 opens Channels for the active workspace.
+opens Channels regardless of connection state. F3 opens Channels for the active workspace.
 Ctrl+L resynchronizes dimensions and repaints the screen.
 
 Press F1 for grouped shortcuts. Use j/k, PgUp/PgDn or the wheel to scroll
@@ -86,7 +86,7 @@ write cannot prove that someone is watching an attached display.
   modes (clears the secret), F4 or Ctrl+S to sign in. Enter on the secret submits.
   Server names default to HTTPS. HTTP requires a separate y confirmation.
 * F1 shows shortcuts. F2 or Escape returns to Servers. Up/Down selects a row.
-  Enter activates a view or opens a connected account. The active view is marked with an asterisk.
+  Enter activates the selection and opens Channels. The active view is marked with ●.
 * Use a to add, e to authenticate a disconnected account, c to retry a saved
   session, d to disconnect, l then y to log out. Closing the client preserves sessions.
 * Ctrl+Z suspends. Return with fg. F10 or Ctrl+C quits. Login secrets are

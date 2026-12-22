@@ -416,9 +416,7 @@ void Shell::key(Key input)
         if (row.view.isEmpty()) return notice(tr("Choose a view or account"));
         if (!runtime.accounts().activateView(row.view, row.account))
             return notice(tr("Cannot activate this view"));
-        auto* owner = runtime.accounts().account(row.account);
-        if (!owner || owner->state() == AccountConnectionState::Connected) return openChannels();
-        return notice(tr("Active: %1").arg(row.title));
+        return openChannels();
     }
     notice({});
 }

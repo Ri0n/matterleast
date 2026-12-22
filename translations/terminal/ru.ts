@@ -30,7 +30,6 @@
     <message><source>Unsaved local drafts! F10 again to quit</source><translation>Есть несохранённые черновики! F10 для выхода</translation></message>
     <message><source>Choose a view or account</source><translation>Выберите представление или аккаунт</translation></message>
     <message><source>Cannot activate this view</source><translation>Не удалось открыть представление</translation></message>
-    <message><source>Active: %1</source><translation>Активно %1</translation></message>
     <message><source>Resize to 40x10 | F10 quit</source><translation>Увеличьте до 40x10 | F10 выход</translation></message>
     <message><source>Servers</source><translation>Серверы</translation></message>
     <message><source> F3 Channels  a Add  F1 Help  F10 Quit</source><translation> F3 Каналы  a Добавить  F1 Справка  F10 Выход</translation></message>

@@ -449,7 +449,7 @@ def exercise_client(home, mode):
                     wait(b"Unsaved local drafts")
                     assert not server.read_mark.is_set()
                 elif mode == "browse":
-                    os.write(master, b"\x1bOR")
+                    os.write(master, b"\r")
                     wait(b"FixtureTown")
                     os.write(master, b"\x0c")
                     wait(b"Open a conversation")
@@ -486,11 +486,16 @@ def exercise_client(home, mode):
                     wait(b"Signed in")
                     assert server.exact_credentials
                     os.write(master, b"\x1b[A\r")
-                    wait(b"Channels")
+                    wait(b"/ Filter")
                     assert b"synthetic" in transcript and b"second" in transcript
                 else:
                     os.write(master, b"d")
                     wait(b"Dis")
+                    # Enter opens the selected workspace even while disconnected.
+                    os.write(master, b"\r")
+                    wait(b"/ Filter")
+                    os.write(master, b"\x1bOQ")
+                    wait(b"Enter Open  F3 Channels")
                     os.write(master, b"e")
                     wait(b"Password")
             elif mode == "cancel":
