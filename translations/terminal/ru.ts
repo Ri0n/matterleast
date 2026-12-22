@@ -3,6 +3,9 @@
 <TS version="2.1" language="ru_RU">
 <context>
     <name>Mattermost::Shell</name>
+    <message><source>Add a server first</source><translation>Сначала добавьте сервер</translation></message>
+    <message><source>Cannot save layout</source><translation>Не удалось сохранить раскладку</translation></message>
+    <message><source>Layout saved</source><translation>Раскладка сохранена</translation></message>
     <message><source>Rename</source><translation>Переименовать</translation></message>
     <message><source> Enter Save   Esc Cancel</source><translation> Enter Сохранить   Esc Отмена</translation></message>
     <message><source>Enter a name</source><translation>Введите название</translation></message>
@@ -15,7 +18,7 @@
     <message><source>d Disconnect   l Logout</source><translation>d Отключить   l Выйти</translation></message>
     <message><source>d Cancel connection</source><translation>d Отменить подключение</translation></message>
     <message><source>c Connect   e Sign in again</source><translation>c Подключить   e Войти заново</translation></message>
-    <message><source> e Sign in again   F3 Channels   F10 Quit</source><translation> e Войти снова   F3 Каналы   F10 Выход</translation></message>
+    <message><source> e Sign in again   F3 Channels   L Layout   F10 Quit</source><translation> e Войти снова   F3 Каналы   L Раскладка   F10 Выход</translation></message>
     <message><source>Paste cancelled: input changed</source><translation>Ввод изменился, вставка отменена</translation></message>
     <message><source>Paste too large</source><translation>Слишком большой текст</translation></message>
     <message><source>Signed in. Credentials saved</source><translation>Вход выполнен, данные сохранены</translation></message>
@@ -66,7 +69,7 @@
     <message><source>Press y to confirm or Esc to cancel</source><translation>y Подтвердить   Esc Отменить</translation></message>
     <message><source> Esc Cancel</source><translation> Esc Отменить</translation></message>
     <message><source>Enter or F3   Open channels</source><translation>Enter или F3   Открыть каналы</translation></message>
-    <message><source> Enter Open  F3 Channels  r Rename  a Add  F1 Help  F10 Quit</source><translation> Enter Открыть  F3 Каналы  r Название  a Добавить  F1 Справка  F10 Выход</translation></message>
+    <message><source> Enter Open  F3 Channels  L Layout  r Rename  a Add  F1 Help  F10 Quit</source><translation> Enter Открыть  F3 Каналы  L Раскладка  r Название  a Добавить  F1 Справка  F10 Выход</translation></message>
     <message><source>c Connect   d Disconnect   e Sign in again   l Logout</source><translation>c Подключить   d Отключить   e Войти заново   l Выйти</translation></message>
     <message><source>Press a to add your first account</source><translation>Нажмите a для добавления аккаунта</translation></message>
 </context>
@@ -229,6 +232,7 @@
 </context>
 <context>
     <name>Mattermost::ShortcutHelp</name>
+    <message><source>Server layout</source><translation>Раскладка серверов</translation></message>
     <message><source>Rename</source><translation>Переименовать</translation></message>
     <message><source>Servers / channels</source><translation>Серверы / каналы</translation></message>
     <message><source>Leave thread</source><translation>Выйти из треда</translation></message>
@@ -275,5 +279,29 @@
     <message><source>Log out</source><translation>Выйти из аккаунта</translation></message>
     <message><source>Sign in</source><translation>Войти</translation></message>
     <message><source>Next field</source><translation>Следующее поле</translation></message>
+</context>
+<context>
+    <name>Mattermost::LayoutEditor</name>
+    <message><source>Name required</source><translation>Введите название</translation></message>
+    <message><source>Add a server to the profile first</source><translation>Сначала добавьте сервер в профиль</translation></message>
+    <message><source>Use one line, up to 128 characters</source><translation>Одна строка, до 128 символов</translation></message>
+    <message><source>Keep at least one profile and one view per profile</source><translation>Последний профиль или вид удалить нельзя</translation></message>
+    <message><source>Only visible servers can be moved</source><translation>Перемещать можно лишь видимые серверы</translation></message>
+    <message><source>Profiles</source><translation>Профили</translation></message>
+    <message><source>Views</source><translation>Виды</translation></message>
+    <message><source>Servers</source><translation>Серверы</translation></message>
+    <message><source>Server layout</source><translation>Раскладка серверов</translation></message>
+    <message><source>p Profile   Space View   J/K Move</source><translation>p Профиль  Пробел Вид  J/K Двигать</translation></message>
+    <message><source>a Add   r Rename   d Delete</source><translation>a Создать  r Переименовать  d Удалить</translation></message>
+    <message><source>Space also adds to profile</source><translation>Пробел добавит и в профиль</translation></message>
+    <message><source>p removes from all profile views</source><translation>p убирает из всех видов профиля</translation></message>
+    <message><source>J/K Move   j/k Select   h/l Column</source><translation>J/K Двигать  j/k Выбор  h/l Столбец</translation></message>
+    <message><source> Tab Next  F4 Save  Esc Cancel</source><translation> Tab Далее  F4 Сохранить  Esc Отмена</translation></message>
+    <message><source>New name</source><translation>Имя</translation></message>
+    <message><source>Rename</source><translation>Название</translation></message>
+    <message><source> Enter Accept  Esc Back</source><translation> Enter Принять  Esc Назад</translation></message>
+    <message><source>Delete %1?</source><translation>Удалить %1?</translation></message>
+    <message><source> y Delete  Esc Back</source><translation> y Удалить  Esc Назад</translation></message>
+    <message><source>r Rename</source><translation>r Переименовать</translation></message>
 </context>
 </TS>

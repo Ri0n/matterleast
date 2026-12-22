@@ -16,3 +16,8 @@ add_test(NAME terminal-storage COMMAND bash
     "${CMAKE_CURRENT_SOURCE_DIR}/storage_test.sh" $<TARGET_FILE:storage-profile-test>
     $<TARGET_FILE:Python3::Interpreter> $<TARGET_FILE:matterleast-tui>)
 set_tests_properties(terminal-storage PROPERTIES LABELS terminal TIMEOUT 90)
+
+add_executable(terminal-layout-test LayoutEditorTest.cpp)
+target_link_libraries(terminal-layout-test PRIVATE matterleast-terminal Qt6::Test)
+add_test(NAME terminal-layout COMMAND terminal-layout-test)
+set_tests_properties(terminal-layout PROPERTIES LABELS terminal)

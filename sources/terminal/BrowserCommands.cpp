@@ -344,7 +344,7 @@ void ConversationBrowser::paintPanel(Terminal::Frame& frame)
         const QStringList lines{"reconnect  activity  attention  views  dm NAME", "saved  drafts  mentions  pinned",
             "search TEXT  here TEXT  find TEXT", "next  prev  quote  follow  unread",
             "react NAME  save  pin  edit  delete", "attach PATH  get N  cancel", "retry  open  preview",
-            "theme  sidebar  title  notify  bind"};
+            "layout  theme  sidebar  title  notify  bind"};
         const QStringList sections{tr("Workspace"), tr("Collections"), tr("Search"), tr("Thread"),
                                    tr("Message"), tr("Files"), tr("Download"), tr("Settings")};
         const bool wide = w >= 56;
@@ -454,6 +454,7 @@ void ConversationBrowser::runCommand(const QString& line)
     const auto op = line.section(' ', 0, 0);
     const auto arg = line.section(' ', 1).trimmed();
     if (configure(op, arg)) return;
+    if (op == "layout") { emit showLayout(); return; }
     if (op == "open" || op == "preview" || op == "retry") {
         if (!reading || !active() || active()->location().accountId != downloadAccount
             || active()->selectedKey() != downloadPost) return warn(tr("Select the original download first"));

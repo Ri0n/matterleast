@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "Shell.h"
+#include "LayoutEditor.h"
 #include "ConversationBrowser.h"
 #include "application/ApplicationRuntime.h"
 #include "backend/Account.h"
@@ -52,6 +53,11 @@ void Shell::paint()
     const int w = terminal.size().width(), h = terminal.size().height();
     if (small()) {
         terminal.present({{0, 0, w, tr("Resize to 40x10 | F10 quit"), Style::Warning}}, ++ticket);
+        return;
+    }
+    if (page == Page::Layout) {
+        layoutEditor->paint(frame, terminal.size(), message);
+        terminal.present(std::move(frame), ++ticket);
         return;
     }
     if (page == Page::Channels) {
@@ -120,12 +126,12 @@ void Shell::paint()
             line(2, row.title, Style::Accent);
             line(3, tr("Enter or F3   Open channels"), Style::Normal);
         }
-        hints = tr(" Enter Open  F3 Channels  r Rename  a Add  F1 Help  F10 Quit");
+        hints = tr(" Enter Open  F3 Channels  L Layout  r Rename  a Add  F1 Help  F10 Quit");
         if (item && item->record()) {
             line(wide ? 4 : h - 4, item->record()->serverBaseUrl);
             line(wide ? 5 : h - 3, item->record()->loginName + "   " + row.status, Style::Accent);
             if (!item->backend() && item->state() == AccountConnectionState::AuthenticationRequired)
-                hints = tr(" e Sign in again   F3 Channels   F10 Quit");
+                hints = tr(" e Sign in again   F3 Channels   L Layout   F10 Quit");
             else if (wide) {
                 if (item->backend()) line(8, tr("d Disconnect   l Logout"));
                 else if (item->loginInProgress() || item->state() == AccountConnectionState::Unavailable)

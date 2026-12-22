@@ -38,6 +38,7 @@ public:
 
 signals:
     void showServers();
+    void showLayout();
     void changed();
 
 private:

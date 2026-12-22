@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "Shell.h"
+#include "LayoutEditor.h"
 #include "options/MLOptions.h"
 #include "ConversationBrowser.h"
 #include "application/ApplicationRuntime.h"
@@ -58,7 +59,7 @@ Shell::Shell(ApplicationRuntime& app, Terminal& tty)
         if (page == Page::Channels && browser) {
             runtime.activity().recordInput();
             browser->wheel(direction, x, y);
-        } else if (page == Page::Servers || page == Page::Help) {
+        } else if (page == Page::Servers || page == Page::Layout || page == Page::Help) {
             key(direction == Key::WheelUp ? Key::Up : Key::Down);
         }
     });
@@ -202,6 +203,7 @@ void Shell::edit(const QString& id)
 
 void Shell::cancel()
 {
+    layoutEditor.reset();
     browser.reset();
     ++generation;
     ++revision;
@@ -278,9 +280,26 @@ void Shell::openChannels()
     initialScreen = false;
     browser = std::make_unique<ConversationBrowser>(runtime.accounts(), terminal);
     connect(browser.get(), &ConversationBrowser::showServers, this, [this] { key(Key::Servers); }, Qt::QueuedConnection);
+    connect(browser.get(), &ConversationBrowser::showLayout, this, &Shell::openLayout);
     connect(browser.get(), &ConversationBrowser::changed, this, &Shell::refresh);
     page = Page::Channels;
     refresh();
+}
+
+void Shell::openLayout()
+{
+    const auto& layout = runtime.accounts().layout();
+    if (!layout.validate()) return notice(tr("Add a server first"));
+    if (browser) {
+        if (!browser->flush()) return;
+        browser->cancelRead(true);
+    }
+    const auto row = browser ? Row{} : rows.value(selected);
+    layoutEditor = std::make_unique<LayoutEditor>(layout, row.profile, row.view,
+        browser ? runtime.accounts().selectedAccountId() : row.account);
+    ++revision;
+    page = Page::Layout;
+    notice({});
 }
 
 void Shell::openRestoredWorkspace()
@@ -330,6 +349,10 @@ void Shell::text(const QString& value, bool paste)
     if (!valid || busy || small() || !retirements.isEmpty()) return;
     awaitingStorage.clear();
     ++revision;
+    if (page == Page::Layout) {
+        layoutEditor->text(value, paste);
+        return notice({});
+    }
     if (page == Page::Channels) return browser->text(value, paste);
     if (page == Page::Rename) {
         if (value.contains('\n') || value.contains('\r') || newTitle.size() + value.size() > 128)
@@ -361,6 +384,7 @@ void Shell::text(const QString& value, bool paste)
     if (value == "k") return key(Key::Up);
     if (value == "/") return key(Key::Search);
     if (value == "a") return edit({});
+    if (value == "L") return openLayout();
     if (rows.isEmpty()) return;
     auto& manager = runtime.accounts();
     if (value == "r") {
@@ -432,6 +456,21 @@ void Shell::key(Key input)
     }
     if (!valid) return;
     awaitingStorage.clear();
+    if (page == Page::Layout) {
+        if ((small() || busy || !retirements.isEmpty()) && input != Key::Escape) return;
+        const auto result = layoutEditor->key(input, terminal.size().height());
+        if (result == LayoutEditor::Result::Continue) return notice({});
+        if (result == LayoutEditor::Result::Save) {
+            const auto& draft = layoutEditor->draft();
+            QString error;
+            if (!draft.validateEdit(&error) || !runtime.accounts().applyLayoutEdits(draft, &error))
+                return notice(error.isEmpty() ? tr("Cannot save layout") : error);
+        }
+        layoutEditor.reset();
+        page = browser ? Page::Channels : Page::Servers;
+        if (browser && result == LayoutEditor::Result::Save) browser->warn(tr("Layout saved"));
+        return notice(result == LayoutEditor::Result::Save ? tr("Layout saved") : QString());
+    }
     if (input == Key::Escape) {
         if (page == Page::Channels && browser->back()) return;
         if (page == Page::Help) page = previous;
