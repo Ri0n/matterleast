@@ -21,3 +21,8 @@ add_executable(terminal-layout-test LayoutEditorTest.cpp)
 target_link_libraries(terminal-layout-test PRIVATE matterleast-terminal Qt6::Test)
 add_test(NAME terminal-layout COMMAND terminal-layout-test)
 set_tests_properties(terminal-layout PROPERTIES LABELS terminal)
+
+add_executable(terminal-post-geometry-test PostGeometryTest.cpp)
+target_include_directories(terminal-post-geometry-test PRIVATE "${CMAKE_SOURCE_DIR}/sources")
+add_test(NAME terminal-post-geometry COMMAND terminal-post-geometry-test)
+set_tests_properties(terminal-post-geometry PROPERTIES LABELS terminal)

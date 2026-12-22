@@ -73,7 +73,8 @@ TimelinePane::Layout TimelinePane::formatPost(Terminal& tty, const QVariantMap& 
     result.time = post.value("timestamp").toString();
     result.author = post.value("author").toString();
     if (post.value("edited").toBool()) result.author += QObject::tr(" (edited)");
-    if (!post.value("outgoing").toBool()) {
+    const bool outgoing = post.value("outgoing").toBool();
+    if (!outgoing) {
         static constexpr Style colors[] = {Style::AuthorOne, Style::AuthorTwo, Style::AuthorThree, Style::AuthorFour};
         unsigned hash = 0;
         for (const auto ch : post.value("authorId").toString()) hash = hash * 31 + ch.unicode();
@@ -88,8 +89,10 @@ TimelinePane::Layout TimelinePane::formatPost(Terminal& tty, const QVariantMap& 
     const auto message = post.value("message").toString();
     const bool simple = quote.isEmpty() && !message.contains('\n') && !message.startsWith('>')
         && !message.startsWith("```") && message.size() <= 2 * width;
-    result.geometry = PostGeometry::measure(width, tty.bubbleTheme(), tty.cells(result.time),
-        tty.cells(result.author), simple ? tty.cells(message) : 0);
+    const int timeCells = tty.cells(result.time);
+    const int authorCells = tty.cells(result.author);
+    result.geometry = PostGeometry::measure(width, tty.bubbleTheme(), timeCells, authorCells,
+        simple && !tty.bubbleTheme() ? tty.cells(message) : 0);
     if (!result.geometry.inlineStart) lines.append(QString());
     width = result.geometry.columns;
     result.body = lines.size();
@@ -135,7 +138,17 @@ TimelinePane::Layout TimelinePane::formatPost(Terminal& tty, const QVariantMap& 
     for (auto it = progress.cbegin(); it != progress.cend(); ++it)
         if (it.value().toInt() >= 0) footer("↑ " + QString::number(it.value().toInt()) + "%", {});
     if (!post.value("delivery").toString().isEmpty()) footer(post.value("delivery").toString(), {});
-    if (result.geometry.bubble) lines.append(QString());
+    if (result.geometry.bubble) {
+        // Footer lines store their contents in tokens. The unread divider
+        // belongs to the pane and must not affect the size of this bubble.
+        int used = 0;
+        for (int i = result.body; i < result.footer && used < width; ++i)
+            used = qMax(used, tty.cells(lines.at(i)));
+        for (const auto& token : std::as_const(result.tokens))
+            if (token.line >= result.footer) used = qMax(used, token.x + token.width);
+        result.geometry.fitBubble(result.width, outgoing, timeCells, authorCells, used);
+        lines.append(QString());
+    }
     return result;
 }
 
@@ -387,18 +400,20 @@ void TimelinePane::paint(Terminal& tty, Terminal::Frame& frame, int x, int width
         using Style = Terminal::Style;
         const auto& layout = cache[v.key];
         const auto& lines = layout.lines;
+        const int start = x + layout.geometry.left;
         for (int i = qMax(0, -v.top); i < lines.size() && v.top + i < height; ++i) {
             const int y = 2 + v.top + i;
-            if (v.key == cursor) frame.append({x - 1, y, 1, QStringLiteral("▌"), Style::Accent});
+            if (v.key == cursor && i >= layout.header)
+                frame.append({start - 1, y, 1, QStringLiteral("▌"), Style::Accent});
             if (i < layout.header) {
                 frame.append({x, y, width, lines[i], Style::Warning});
                 continue;
             }
             const bool selected = v.key == cursor;
-            const int right = layout.geometry.right();
-            if (selected) frame.append({x, y, right, QString(right, ' '), Style::Normal, false, true});
+            const int right = layout.geometry.span();
+            if (selected) frame.append({start, y, right, QString(right, ' '), Style::Normal, false, true});
             auto put = [&](int column, int cells, const QString& text, Style ink) {
-                frame.append({x + column, y, cells, text, ink, false, selected});
+                frame.append({start + column, y, cells, text, ink, false, selected});
             };
             if (layout.geometry.bubble) {
                 const auto border = selected ? Style::Accent : Style::Divider;
@@ -444,10 +459,12 @@ std::optional<TimelinePane::Hit> TimelinePane::pick(int x, int y)
     if (y < 0 || y >= viewport.height()) return {};
     for (const auto& row : std::as_const(visible)) {
         if (y < row.top || y >= row.bottom || !post(row.key)) continue;
+        const auto& layout = cache[row.key];
+        const int local = x - origin - layout.geometry.left;
+        if (y - row.top >= layout.header && (local < 0 || local >= layout.geometry.span())) return {};
         stopMotion();
         cursor = row.key;
-        const auto& layout = cache[row.key];
-        const int pos = x - origin - layout.geometry.offset(y - row.top == layout.header);
+        const int pos = local - layout.geometry.offset(y - row.top == layout.header);
         const auto range = layout.tokens.equal_range(y - row.top);
         for (auto it = range.first; it != range.second; ++it)
             if (pos >= it->x && pos < it->x + it->width) return it->hit;
