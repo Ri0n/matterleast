@@ -232,3 +232,11 @@ configured accounts. Choose a row to edit delivery and pause. Leaving a
 row with inherited delivery and no pause drops it from the list. Delete
 exception clears both fields. OK commits edits and Cancel discards them.
 Server-side mutes are managed separately in the original context menu.
+
+Opening Exceptions resolves missing conversation names within the owning
+account. A direct chat may need its peer profile even when the channel is
+already loaded. A channel metadata lookup does not add sidebar membership.
+Each active conversation rule can retain its last known label for offline
+display. Live names take priority. Deleting the rule removes the saved label.
+Names are presentation data only. Delivery and editing always use the original
+account, scope and remote ID.

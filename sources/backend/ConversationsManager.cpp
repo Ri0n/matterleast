@@ -18,6 +18,7 @@
 #include <QLoggingCategory>
 #include <QNetworkReply>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QTimer>
 
 #include "backend/Backend.h"
@@ -609,7 +610,14 @@ void ConversationsManager::loadNotificationRules(const QString& accountId)
             if (rule.active()) rules.insert(it.key(), rule);
         }
     };
-    restore(conversationRules, saved.value(QStringLiteral("channels")).toMap());
+    const auto channels = saved.value(QStringLiteral("channels")).toMap();
+    restore(conversationRules, channels);
+    notificationChannelNames.clear();
+    for (auto it = channels.cbegin(); it != channels.cend(); ++it) {
+        const auto name = it.value().toMap().value(QStringLiteral("label")).toString();
+        if (!name.isEmpty() && conversationRules.contains(it.key()))
+            notificationChannelNames.insert(it.key(), name);
+    }
     restore(categoryRules, saved.value(QStringLiteral("categories")).toMap());
     rebuildCategoryIndexes();
 }
@@ -653,21 +661,93 @@ void ConversationsManager::setNotificationRule(const QString& id, bool category,
     if (rule.active()) rules.insert(id, rule);
     else rules.remove(id);
     if (category) rebuildCategoryIndexes();
-    if (!notificationSettingsKey.isEmpty()) {
-        auto serialize = [](const auto& source) {
-            QVariantMap result;
-            for (auto it = source.cbegin(); it != source.cend(); ++it) {
-                if (!it->active()) continue;
-                result.insert(it.key(), QVariantMap{{QStringLiteral("until"), it->until},
-                                                    {QStringLiteral("mode"), int(it->mode)}});
-            }
-            return result;
-        };
-        MLOptions::instance()->setValue(notificationSettingsKey,
-            QVariantMap{{QStringLiteral("channels"), serialize(conversationRules)},
-                        {QStringLiteral("categories"), serialize(categoryRules)}});
+    if (!category) {
+        if (rule.active()) notificationChannelNames.insert(id, notificationChannelName(id));
+        else notificationChannelNames.remove(id);
     }
+    saveNotificationRules();
     emit notificationRulesChanged();
+}
+
+void ConversationsManager::saveNotificationRules()
+{
+    if (notificationSettingsKey.isEmpty()) return;
+    auto serialize = [this](const auto& source, bool category) {
+        QVariantMap result;
+        for (auto it = source.cbegin(); it != source.cend(); ++it) {
+            if (!it->active()) continue;
+            QVariantMap fields{{QStringLiteral("until"), it->until},
+                               {QStringLiteral("mode"), int(it->mode)}};
+            if (!category && !notificationChannelNames.value(it.key()).isEmpty())
+                fields.insert(QStringLiteral("label"), notificationChannelNames.value(it.key()));
+            result.insert(it.key(), fields);
+        }
+        return result;
+    };
+    MLOptions::instance()->setValue(notificationSettingsKey,
+        QVariantMap{{QStringLiteral("channels"), serialize(conversationRules, false)},
+                    {QStringLiteral("categories"), serialize(categoryRules, true)}});
+}
+
+static QString liveNotificationName(const BackendChannel* channel)
+{
+    if (!channel) return {};
+    if (channel->type == BackendChannel::directChannel && channel->display_name == channel->name)
+        return {}; // Storage uses the peer ID until its profile arrives.
+    return channel->display_name;
+}
+
+QString ConversationsManager::notificationChannelName(const QString& id) const
+{
+    const auto name = liveNotificationName(storage_.getChannelById(id));
+    return name.isEmpty() ? notificationChannelNames.value(id) : name;
+}
+
+void ConversationsManager::resolveNotificationChannelName(const QString& id)
+{
+    if (!notificationRule(id, false).active()) return;
+    const auto remember = [this, id, session = sessionConnections](const QString& name) {
+        if (!session || name.isEmpty() || !notificationRule(id, false).active()) return;
+        if (notificationChannelNames.value(id) == name) return;
+        notificationChannelNames.insert(id, name);
+        saveNotificationRules();
+        emit notificationChannelNameChanged(id);
+    };
+    if (!backend || !httpConnector || currentUserId().isEmpty()) return;
+    const auto resolvePeer = [this, remember](const QString& peer) {
+        UserProfileService::instance(*backend).ensureUser(peer, [remember](const BackendUser* user) {
+            if (user) remember(user->getDisplayName());
+        });
+    };
+    if (const auto* channel = storage_.getChannelById(id)) {
+        const auto name = liveNotificationName(channel);
+        if (!name.isEmpty()) {
+            remember(name);
+            return;
+        }
+        if (channel->type == BackendChannel::directChannel) {
+            resolvePeer(channel->name);
+            return;
+        }
+    }
+
+    // A lookup for a hidden or former conversation must not admit it to the sidebar.
+    static const QRegularExpression channelId(QStringLiteral("^[a-z0-9]{26}$"));
+    if (!channelId.match(id).hasMatch()) return;
+    NetworkRequest request(backend->networkSession(), QStringLiteral("channels/") + id);
+    httpConnector->get(request, HttpResponseCallback(
+        [this, session = sessionConnections, id, remember, resolvePeer](QVariant status, const QJsonDocument& doc) {
+            if (!session || status.toInt() != QNetworkReply::NoError) return;
+            const auto data = doc.object();
+            if (data.value("id").toString() != id) return;
+            if (BackendChannel::getChannelType(data) == BackendChannel::directChannel) {
+                auto peers = data.value("name").toString().split(QStringLiteral("__"));
+                if (peers.size() != 2 || !peers.removeOne(currentUserId())) return;
+                resolvePeer(peers.first());
+            } else {
+                remember(data.value("display_name").toString());
+            }
+        }));
 }
 
 void ConversationsManager::rebuildCategoryIndexes()

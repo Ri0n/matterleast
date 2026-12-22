@@ -466,6 +466,10 @@ public:
                         // has no avatar image; use a real missing-image response.
                         status = QByteArrayLiteral("404 Not Found");
                         body = QByteArrayLiteral("{}");
+                    } else if (!lookupChannel.isEmpty() && requestLine.startsWith(
+                                   "GET /api/v4/channels/" + lookupChannel.value("id").toString().toUtf8() + " ")) {
+                        ++channelLookupRequests;
+                        body = QJsonDocument(lookupChannel).toJson(QJsonDocument::Compact);
                     } else if (profileBatch) {
                         const auto ids = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).array();
                         typingProfileBatches.append(ids);
@@ -689,6 +693,7 @@ public:
     int logoutRequests = 0;
     int preferencesRequests = 0;
     int profileRequests = 0;
+    QJsonObject lookupChannel;
     bool typingProfileFixture = false;
     QJsonObject typingProfiles;
     QList<QJsonArray> typingProfileBatches;

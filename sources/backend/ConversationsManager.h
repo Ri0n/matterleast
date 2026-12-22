@@ -53,6 +53,8 @@ public:
         bool paused() const;
         void include(NotificationRule other);
     };
+    QString notificationChannelName(const QString& id) const;
+    void resolveNotificationChannelName(const QString& id);
     QStringList notificationRuleIds(bool category) const;
     const SidebarCategory* notificationCategory(const QString& id) const;
     void loadNotificationRules(const QString& accountId);
@@ -200,6 +202,7 @@ public:
 
 signals:
     void notificationRulesChanged();
+    void notificationChannelNameChanged(const QString& id);
     void channelMutedChanged(const QString& channelId, bool muted);
     void channelMentionedChanged(const QString& channelId, bool mentioned);
     void channelActivityChanged(const QString& channelId);
@@ -236,6 +239,8 @@ private:
     QPointer<QObject> sessionConnections;
     bool sessionProjectionStarted = false;
     QPointer<HTTPConnector> httpConnector;
+    void saveNotificationRules();
+    QHash<QString, QString> notificationChannelNames;
     QString notificationSettingsKey;
     QHash<QString, NotificationRule> conversationRules;
     QHash<QString, NotificationRule> categoryRules;

@@ -71,29 +71,23 @@ NotificationExceptions::NotificationExceptions(const QList<Account*>& accounts, 
         auto& service = account->conversations();
         const auto* record = account->record();
         const auto server = record && !record->name.isEmpty() ? record->name : account->id();
+        connect(&service, &ConversationsManager::notificationChannelNameChanged,
+                this, [this, account](const QString& id) {
+            for (int i = 0; i < list_->topLevelItemCount(); ++i) {
+                auto* item = list_->topLevelItem(i);
+                const auto& entry = entries_.at(item->data(0, Qt::UserRole).toInt());
+                if (entry.account == account && !entry.category && entry.id == id)
+                    updateName(item);
+            }
+        });
         for (bool category : {true, false}) {
             for (const auto& id : service.notificationRuleIds(category)) {
-                QString name;
-                QString teamId;
-                if (category) {
-                    if (const auto* group = service.notificationCategory(id)) {
-                        name = group->displayName.isEmpty() ? group->type : group->displayName;
-                        teamId = group->teamId;
-                    }
-                } else if (const auto* channel = account->storage()->getChannelById(id)) {
-                    name = channel->display_name;
-                    if (channel->team) teamId = channel->team->id;
-                }
-                if (name.isEmpty()) name = id;
-                if (category) name = tr("Category — %1").arg(name);
-                if (const auto* team = account->storage()->getTeamById(teamId))
-                    name += QStringLiteral(" · ") + team->display_name;
                 const auto rule = service.notificationRule(id, category);
-                auto* item = new QTreeWidgetItem(list_, {name, server, modeLabel(rule.mode)});
+                auto* item = new QTreeWidgetItem(list_, {QString(), server, modeLabel(rule.mode)});
                 item->setData(0, Qt::UserRole, int(entries_.size()));
-                item->setToolTip(0, name);
                 item->setToolTip(1, server);
                 entries_.append(Entry{account, id, category, rule, rule});
+                updateName(item);
             }
         }
     }
@@ -155,6 +149,44 @@ NotificationExceptions::NotificationExceptions(const QList<Account*>& accounts, 
     });
     if (list_->topLevelItemCount()) list_->setCurrentItem(list_->topLevelItem(0));
     select(list_->currentItem());
+}
+
+void NotificationExceptions::updateName(QTreeWidgetItem* item)
+{
+    const auto& entry = entries_.at(item->data(0, Qt::UserRole).toInt());
+    if (!entry.account) return;
+    auto& service = entry.account->conversations();
+    auto* storage = entry.account->storage();
+    QString name;
+    QString teamId;
+    if (entry.category) {
+        if (const auto* group = service.notificationCategory(entry.id)) {
+            name = group->displayName.isEmpty() ? group->type : group->displayName;
+            teamId = group->teamId;
+        }
+    } else {
+        name = service.notificationChannelName(entry.id);
+        const auto* channel = storage->getChannelById(entry.id);
+        if (channel && channel->team) teamId = channel->team->id;
+    }
+    if (name.isEmpty()) name = entry.id;
+    if (entry.category) name = tr("Category — %1").arg(name);
+    if (const auto* team = storage->getTeamById(teamId))
+        name += QStringLiteral(" · ") + team->display_name;
+    item->setText(0, name);
+    item->setToolTip(0, name == entry.id ? name : name + QLatin1Char('\n') + entry.id);
+}
+
+void NotificationExceptions::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    for (int i = 0; i < list_->topLevelItemCount(); ++i) {
+        auto* item = list_->topLevelItem(i);
+        updateName(item);
+        const auto& entry = entries_.at(item->data(0, Qt::UserRole).toInt());
+        if (entry.account && !entry.category && entry.edited.active())
+            entry.account->conversations().resolveNotificationChannelName(entry.id);
+    }
 }
 
 void NotificationExceptions::prune()
