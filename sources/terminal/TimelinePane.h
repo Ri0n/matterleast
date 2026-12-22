@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "Terminal.h"
+#include "PostGeometry.h"
 #include "chat-area/TimelineReadBinding.h"
 #include <QDeadlineTimer>
 #include <QSet>
@@ -60,7 +61,8 @@ private:
         QMultiHash<int, Token> tokens;
         QHash<int, Terminal::Style> styles;
         int width = 0;
-        int indent = 0, header = 0, body = 0, footer = 0;
+        int header = 0, body = 0, footer = 0;
+        PostGeometry geometry{};
         QString time, author;
         Terminal::Style color = Terminal::Style::Accent;
     };

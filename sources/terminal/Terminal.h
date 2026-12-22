@@ -19,6 +19,7 @@ public:
     void resize();
     void redraw();
     void setTheme(const QString& theme);
+    bool bubbleTheme() const;
     void activity(int count, bool title, bool bell);
     QSize size() const;
     void stop();
@@ -29,6 +30,7 @@ public:
         QString text;
         Style style = Style::Normal;
         bool tail = false;
+        bool highlighted = false;
     };
     using Frame = QVector<Span>;
     QStringList wrap(const QString& text, int columns, bool words = false) const;

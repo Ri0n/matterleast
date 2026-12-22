@@ -37,11 +37,13 @@ struct Terminal::State : termpaint_integration {
     bool raw = false;
     bool broken = false;
     bool color = true, extended = false, ocean = false;
+    bool bubble = false;
     int lastTitle = -1;
     void theme(const QString& name)
     {
         color = name != "mono" && !qEnvironmentVariableIsSet("NO_COLOR");
         ocean = name == "ocean";
+        bubble = name == "bubble";
         extended = ocean || (name != "ansi" &&
             (qgetenv("TERM").contains("256color") || !qgetenv("COLORTERM").isEmpty()));
     }
@@ -215,6 +217,10 @@ struct Terminal::State : termpaint_integration {
         case Style::Normal: break;
         }
         if (bg != TERMPAINT_DEFAULT_COLOR) visible += QString(room - used, ' ');
+        if (color && span.highlighted) {
+            bg = ink(ocean ? 17 : 236, TERMPAINT_COLOR_BLACK);
+            if (fg == TERMPAINT_DEFAULT_COLOR) fg = ink(253, TERMPAINT_COLOR_WHITE);
+        }
         termpaint_surface_write_with_colors(surface, span.x, span.y, visible.toUtf8().constData(), fg, bg);
     }
 
@@ -423,6 +429,8 @@ void Terminal::resize()
     termpaint_surface_resize(termpaint_terminal_get_surface(state->terminal), next.width(), next.height());
     emit resized();
 }
+
+bool Terminal::bubbleTheme() const { return state && state->bubble; }
 
 void Terminal::setTheme(const QString& theme)
 {

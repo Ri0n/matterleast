@@ -84,19 +84,19 @@ TimelinePane::Layout TimelinePane::formatPost(Terminal& tty, const QVariantMap& 
         lines.append(QStringLiteral("── ") + tr("Unread") + " " + QString(width, QChar(0x2500)));
         result.header = 1;
     }
-    // Use the same terminal cell measurements for both painting and read receipts.
-    if (width >= 65 && tty.wrap(result.author, 16).size() == 1 && tty.wrap(result.time, 9).size() == 1)
-        result.indent = 27;
-    else
-        lines.append(QString());
-    width -= result.indent;
+    const auto quote = post.value("quote").toMap();
+    const auto message = post.value("message").toString();
+    const bool simple = quote.isEmpty() && !message.contains('\n') && !message.startsWith('>')
+        && !message.startsWith("```") && message.size() <= 192;
+    result.geometry = PostGeometry::measure(width, tty.bubbleTheme(), tty.cells(result.time),
+        tty.cells(result.author), simple ? tty.cells(message) : 0);
+    if (!result.geometry.inlineStart) lines.append(QString());
+    width = result.geometry.columns;
     result.body = lines.size();
-    auto quote = post.value("quote").toMap();
     if (!quote.isEmpty()) {
         const auto quoted = tty.wrap(quote.value("text").toString(), width - 2);
         for (const auto& line : quoted) lines.append("│ " + line);
     }
-    const auto message = post.value("message").toString();
     if (!message.isEmpty()) formatBody(tty, result, message, width);
     for (const auto* group : {"media", "attachments"}) {
         const auto files = post.value(group).toList();
@@ -135,7 +135,7 @@ TimelinePane::Layout TimelinePane::formatPost(Terminal& tty, const QVariantMap& 
     for (auto it = progress.cbegin(); it != progress.cend(); ++it)
         if (it.value().toInt() >= 0) footer("↑ " + QString::number(it.value().toInt()) + "%", {});
     if (!post.value("delivery").toString().isEmpty()) footer(post.value("delivery").toString(), {});
-    if (!result.indent) lines.append(QString());
+    if (result.geometry.bubble) lines.append(QString());
     return result;
 }
 
@@ -358,7 +358,7 @@ void TimelinePane::paint(Terminal& tty, Terminal::Frame& frame, int x, int width
         const int y = qRound(row.data(TimelineModel::TopRole).toReal() - model.viewportOffset());
         keep.insert(key);
         auto& layout = cache[key];
-        if (layout.revision != rev || layout.width != width) {
+        if (layout.revision != rev || layout.width != width || layout.geometry.bubble != tty.bubbleTheme()) {
             layout = formatPost(tty, row.data(TimelineModel::PayloadRole).toMap(), width, rev);
             model.queueMeasurement(key, rev, layout.lines.size(), width);
         }
@@ -394,20 +394,45 @@ void TimelinePane::paint(Terminal& tty, Terminal::Frame& frame, int x, int width
                 frame.append({x, y, width, lines[i], Style::Warning});
                 continue;
             }
+            const bool selected = v.key == cursor;
+            const int right = layout.geometry.right();
+            if (selected) frame.append({x, y, right, QString(right, ' '), Style::Normal, false, true});
+            auto put = [&](int column, int cells, const QString& text, Style ink) {
+                frame.append({x + column, y, cells, text, ink, false, selected});
+            };
+            if (layout.geometry.bubble) {
+                const auto border = selected ? Style::Accent : Style::Divider;
+                if (i == layout.header || i == lines.size() - 1) {
+                    const bool top = i == layout.header;
+                    put(0, right, (top ? QStringLiteral("┌") : QStringLiteral("└"))
+                        + QString(right - 2, QChar(0x2500)) + (top ? "┐" : "┘"), border);
+                    if (!top) continue;
+                } else {
+                    put(0, 1, QStringLiteral("│"), border);
+                    put(right - 1, 1, QStringLiteral("│"), border);
+                }
+            }
             if (i == layout.header) {
-                frame.append({x, y, 9, layout.time, Style::Muted});
-                frame.append({x + 10, y, layout.indent ? 16 : width - 10, layout.author,
-                              v.key == cursor ? Style::Active : layout.color});
+                if (layout.geometry.bubble) {
+                    const int timeWidth = qMin(10, tty.cells(layout.time));
+                    const int authorWidth = qMin(right - timeWidth - 7, tty.cells(layout.author));
+                    put(1, authorWidth + 1, " " + layout.author, layout.color);
+                    put(2 + authorWidth, timeWidth + 3, "  " + layout.time + " ", Style::Muted);
+                } else {
+                    put(0, layout.geometry.authorX - 2, layout.time, Style::Muted);
+                    put(layout.geometry.authorX, right - layout.geometry.authorX, layout.author, layout.color);
+                }
             }
             if (i < layout.body) continue;
             const auto style = i >= layout.footer ? Style::Section :
                 lines[i].startsWith("│ ") || lines[i].startsWith("> ") ? Style::Muted : Style::Normal;
-            frame.append({x + layout.indent, y, width - layout.indent, lines[i], layout.styles.value(i, style)});
+            const int offset = layout.geometry.offset(i == layout.header);
+            const int room = layout.geometry.indent + layout.geometry.columns - offset;
+            put(offset, room, lines[i], layout.styles.value(i, style));
             const auto range = layout.tokens.equal_range(i);
             for (auto it = range.first; it != range.second; ++it) {
                 const auto& token = it.value();
-                frame.append({x + layout.indent + token.x, y, qMin(token.width, width - layout.indent - token.x),
-                              token.text, token.style});
+                put(offset + token.x, qMin(token.width, room - token.x), token.text, token.style);
             }
         }
     }
@@ -422,7 +447,7 @@ std::optional<TimelinePane::Hit> TimelinePane::pick(int x, int y)
         stopMotion();
         cursor = row.key;
         const auto& layout = cache[row.key];
-        const int pos = x - origin - layout.indent;
+        const int pos = x - origin - layout.geometry.offset(y - row.top == layout.header);
         const auto range = layout.tokens.equal_range(y - row.top);
         for (auto it = range.first; it != range.second; ++it)
             if (pos >= it->x && pos < it->x + it->width) return it->hit;

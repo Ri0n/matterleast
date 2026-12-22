@@ -414,8 +414,9 @@ bool ConversationBrowser::configure(const QString& op, const QString& arg)
         cancelRead(true);
         settings->setValue("terminal/sidebar", n);
     } else if (op == "theme") {
-        if (!QStringList{"auto", "ansi", "mono", "ocean"}.contains(arg))
-            return invalid(":theme auto | ansi | mono | ocean");
+        if (!QStringList{"auto", "ansi", "mono", "ocean", "bubble"}.contains(arg))
+            return invalid(":theme auto | ansi | mono | ocean | bubble");
+        cancelRead(true);
         settings->setValue("terminal/theme", arg);
         terminal.setTheme(arg);
     } else if (op == "title") {
