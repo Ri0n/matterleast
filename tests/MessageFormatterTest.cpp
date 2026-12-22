@@ -248,6 +248,28 @@ private slots:
 #endif
     }
 
+    void blankLinesSeparateParagraphs()
+    {
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+        const auto source = QStringLiteral(
+            "first\nsecond\n\n**third**\n\n\n\nfourth\r\n \t\r\n"
+            "[fifth](https://example.invalid/)\n\nsixth\n\n");
+        const auto expected = QStringLiteral("first\nsecond\n\nthird\n\nfourth\n\nfifth\n\nsixth");
+        QTextDocument document;
+        MessageFormatter::buildMarkdownDocument(document, source);
+        QCOMPARE(document.toPlainText(), expected);
+        QTextDocument rendered;
+        rendered.setHtml(MessageFormatter::formatMessageText(source));
+        QCOMPARE(rendered.toPlainText(), expected);
+
+        MessageFormatter::buildMarkdownDocument(document, QStringLiteral(
+            "[target]: https://example.invalid/path\n\n[target]"));
+        QCOMPARE(document.toPlainText(), QStringLiteral("target"));
+        QCOMPARE(document.begin().begin().fragment().charFormat().anchorHref(),
+                 QStringLiteral("https://example.invalid/path"));
+#endif
+    }
+
     void quotedLineBreaksRemainVisible()
     {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)

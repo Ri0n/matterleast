@@ -24,6 +24,11 @@ view without losing any trailing words. Referenced-post previews share the
 same measurement and controls but default to two lines (four for embedded
 permalinks), as described in `quoted-replies.md`.
 
+In shared Markdown rendering, one newline in prose remains a line break.
+One or more blank lines between prose paragraphs produce one visible empty
+line, even with paragraph margins cleared. Preserve the Markdown paragraph
+boundary and skip fenced code verbatim so copied snippets retain blank lines.
+
 Blank source lines separating successive quoted paragraphs remain inside
 one quote widget so the left border is continuous, including when expanded.
 Non-quoted prose still separates independent quote blocks. The inner text

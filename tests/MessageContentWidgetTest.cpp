@@ -169,6 +169,18 @@ private slots:
     }
 
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+    void blankLinesCollapseOnlyInProse()
+    {
+        MessageContentWidget widget;
+        widget.setMessage(QStringLiteral("one\ntwo\n\n\nthree\n```\na\n\n\nb\n```"));
+        showAndSettle(widget, QSize(480, 320));
+        auto* prose = widget.findChild<QTextBrowser*>(QStringLiteral("messageRichText"));
+        auto* code = widget.findChild<QPlainTextEdit*>(QStringLiteral("messageCodeBlock"));
+        QVERIFY(prose && code);
+        QCOMPARE(prose->toPlainText().trimmed(), QStringLiteral("one\ntwo\n\nthree"));
+        QCOMPARE(code->toPlainText(), QStringLiteral("a\n\n\nb"));
+    }
+
     void codeOverlayDoesNotAffectLayoutAndCopiesFullSource()
     {
         MessageContentWidget widget;

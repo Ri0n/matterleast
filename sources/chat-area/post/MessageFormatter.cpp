@@ -363,12 +363,10 @@ QString preserveUserLineBreaks(const QString& text)
             nextLineEnd == -1 ? text.size() - newline - 1
                               : nextLineEnd - newline - 1);
 
-        // preserveUserLineBreaks exists only to turn otherwise-soft prose
-        // newlines into visible hard breaks. Structural boundaries normally
-        // stay untouched. The exception is consecutive prose lines inside the
-        // same blockquote: CommonMark treats their newlines as soft whitespace,
-        // so add a hard-break marker without removing the quote structure.
-        const bool blankBoundary = nextLine.isEmpty();
+        // CommonMark treats consecutive prose lines, including lines in
+        // the same blockquote, as soft whitespace. Keep structural breaks.
+        const bool blankBoundary = nextLine.trimmed().isEmpty();
+        const bool blankLine = currentLine.trimmed().isEmpty();
         const bool beforeFence = newline + 1 < text.size()
             && fencedBlockEnd(text, newline + 1) != -1;
         const bool tableStarts = containsUnescapedPipe(currentLine)
@@ -397,7 +395,28 @@ QString preserveUserLineBreaks(const QString& text)
             (startsMarkdownBlock(nextLine) && !quotedProseContinuation)
             || tableStarts || tableBoundary;
 
-        if (!blankBoundary && !beforeFence && !structuralBoundary
+        // Markdown collapses a run of blank lines into one paragraph
+        // boundary. Our compact layout clears the paragraph margins, so
+        // retain one extra line break on the prose side of that boundary.
+        // Keep the original blank lines for Markdown block recognition.
+        // A reference definition is metadata. Appending U+2028 there can
+        // make the separator part of the link destination.
+        static const QRegularExpression referenceDefinition(
+            QStringLiteral(R"(^ {0,3}\[.+\]:)"));
+        if (blankBoundary && !blankLine && !tableBoundary
+            && !startsMarkdownBlock(currentLine)
+            && !referenceDefinition.match(currentLine).hasMatch()) {
+            int next = newline + 1;
+            while (next < text.size() && text.at(next).isSpace())
+                ++next;
+            if (next < text.size()) {
+                while (result.endsWith(QLatin1Char(' ')) || result.endsWith(QLatin1Char('\t')))
+                    result.chop(1);
+                result += QChar(QChar::LineSeparator);
+            }
+        }
+
+        if (!blankLine && !blankBoundary && !beforeFence && !structuralBoundary
             && newline + 1 < text.size()) {
             int trailingSpaces = 0;
             for (int i = result.size() - 1;
@@ -1173,13 +1192,15 @@ void buildMarkdownDocument(QTextDocument& document, const QString& text,
     document.setDefaultFont(baseFont);
     document.setDocumentMargin(0);
 
-    // Parse the original Markdown verbatim. In particular, do not HTML-escape
+    // Preserve Markdown escapes and entities. In particular, do not HTML-escape
     // quotes or ampersands before parsing: entities inside code spans are not
     // decoded by CommonMark, which used to turn a literal `"` into &quot;.
     // Raw HTML is disabled at the parser level instead.
     QTextDocument::MarkdownFeatures features(QTextDocument::MarkdownDialectGitHub);
     features.setFlag(QTextDocument::MarkdownNoHTML);
-    const QString markdown = promoteMultilineCodeSpans(normalizeQuotedListMarkers(text));
+    QString normalized = text;
+    normalized.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    const QString markdown = promoteMultilineCodeSpans(normalizeQuotedListMarkers(normalized));
     const QString preparedMarkdown = preserveUserLineBreaks(markdown);
     document.setMarkdown(preparedMarkdown, features);
     // Use a translucent text-color overlay so the tint follows both dark and
