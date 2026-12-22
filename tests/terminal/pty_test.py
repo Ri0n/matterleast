@@ -103,6 +103,8 @@ def exercise_client(home, mode):
     resize(slave, 24, 110)
     local = dict(env, HOME=home, XDG_DATA_HOME=home + "/data", XDG_CONFIG_HOME=home + "/config",
                  XDG_CACHE_HOME=home + "/cache", DBUS_SESSION_BUS_ADDRESS="unix:path=" + home + "/absent")
+    if mode == "browse":
+        local["TZ"] = "JST-9"  # Fixture epoch 1700000000 is 07:13 local time.
     args = [client, "--language", "ru", "--no-color"] if mode == "russian" else [client]
     if mode == "restart":
         local["DBUS_SESSION_BUS_ADDRESS"] = env["DBUS_SESSION_BUS_ADDRESS"]
@@ -559,6 +561,7 @@ def exercise_client(home, mode):
                     frame = transcript[start:]
                     assert b"RootBeacon" in frame and b"ThreadBeacon" in frame
                     assert b"Replies" not in frame
+                    assert frame.count(b"07:13") >= 2, "Expected HH:mm for thread root and reply"
                     resize(slave, 30, 176)
                     wait(b"Backspace Back")
                     start = len(transcript)

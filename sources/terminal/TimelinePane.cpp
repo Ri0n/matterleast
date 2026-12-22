@@ -429,7 +429,7 @@ void TimelinePane::paint(Terminal& tty, Terminal::Frame& frame, int x, int width
             }
             if (i == layout.header) {
                 if (layout.geometry.bubble) {
-                    const int timeWidth = qMin(10, tty.cells(layout.time));
+                    const int timeWidth = tty.cells(layout.time);
                     const int authorWidth = qMin(right - timeWidth - 7, tty.cells(layout.author));
                     put(1, authorWidth + 1, " " + layout.author, layout.color);
                     put(2 + authorWidth, timeWidth + 3, "  " + layout.time + " ", Style::Muted);

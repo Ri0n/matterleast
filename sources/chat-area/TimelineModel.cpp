@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "TimelineModel.h"
 
+#include <QDateTime>
 #include <QTimer>
 #include <QLoggingCategory>
 #include <algorithm>
@@ -34,8 +35,10 @@ namespace {
 Q_LOGGING_CATEGORY(lcMobileTimeline, "mattermost.timeline.mobile.model", QtWarningMsg)
 }
 
-TimelineModel::TimelineModel(QObject* parent) : VirtualListModel(parent)
+TimelineModel::TimelineModel(QObject* parent, TimestampMode mode)
+    : VirtualListModel(parent), _timestampMode(mode)
 {
+    if (_timestampMode == TimestampMode::Clock24) return;
     _timestampRefresh.setSingleShot(true);
     const auto refreshTime = [this] {
         auto next = _rows;
@@ -853,7 +856,10 @@ QVariantMap TimelineModel::payloadAt(int index) const
         }
         result.insert(QStringLiteral("receiptReaders"), names);
     }
-    if (relativeThreadTimestamps())
+    if (_timestampMode == TimestampMode::Clock24)
+        result.insert(QStringLiteral("timestamp"), QDateTime::fromMSecsSinceEpoch(
+            static_cast<qint64>(post->create_at)).toString(QStringLiteral("HH:mm")));
+    else if (relativeThreadTimestamps())
         result.insert(QStringLiteral("timestamp"),
             PostTimestampPresentation::threadRelativeTime(static_cast<qint64>(post->create_at)));
     QString delivery;
@@ -932,6 +938,7 @@ void TimelineModel::finishDemand(int first, int last)
 
 void TimelineModel::updateTimestamps(QVector<Row>& rows)
 {
+    if (_timestampMode == TimestampMode::Clock24) return;
     _timestampRefresh.stop();
     if (!_source || !qobject_cast<const ThreadPostSource*>(_source->authoritativeSource()))
         return;

@@ -73,7 +73,7 @@ private:
     };
     QPointer<Account> account;
     QSet<QString> visibleAuthors;
-    TimelineModel model;
+    TimelineModel model{nullptr, TimelineModel::TimestampMode::Clock24};
     ScrollMomentum momentum;
     QTimer animation;
     QElapsedTimer elapsed;

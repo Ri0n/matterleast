@@ -36,7 +36,8 @@ class TimelineModel final : public VirtualListModel
     Q_PROPERTY(quint64 unreadCount READ unreadCount NOTIFY edgeChanged)
     Q_PROPERTY(bool restoringViewport READ restoringViewport NOTIFY edgeChanged)
 public:
-    explicit TimelineModel(QObject* parent = nullptr);
+    enum class TimestampMode { Default, Clock24 };
+    explicit TimelineModel(QObject* parent = nullptr, TimestampMode mode = TimestampMode::Default);
     ~TimelineModel() override;
 
     Q_INVOKABLE int updateMotion(double velocity, double deceleration);
@@ -110,6 +111,7 @@ private:
 
     bool relativeThreadTimestamps() const;
     void updateTimestamps(QVector<Row>& rows);
+    const TimestampMode _timestampMode;
     QTimer _timestampRefresh;
     ProjectedUserStatusWatch _statusWatch;
     QPointer<AbstractPostSource> _source;

@@ -13,7 +13,7 @@ struct PostGeometry {
 
     static PostGeometry measure(int width, bool framed, int timeCells, int authorCells, int singleLineCells)
     {
-        const int author = framed ? 2 : std::min(10, timeCells) + 2;
+        const int author = framed ? 2 : timeCells + 2;
         const int body = framed ? 2 : width >= 48 ? author : 0;
         // Leave a small gap on the opposite side even when the post wraps.
         const int gap = std::min(4, width / 16);
@@ -29,7 +29,7 @@ struct PostGeometry {
         if (!bubble) return;
         // The header needs seven cells beyond the author and time, four of
         // which are already included in the frame and its inner padding.
-        const int header = std::min(10, timeCells) + authorCells + 3;
+        const int header = timeCells + authorCells + 3;
         columns = std::min(columns, std::max(header, contentCells));
         left = outgoing ? paneWidth - span() : 0;
     }
