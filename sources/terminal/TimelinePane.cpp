@@ -222,7 +222,9 @@ bool TimelinePane::bind(AccountManager& manager, Account& owner, BackendChannel&
     connect(&owner, &Account::retainedDataClearing, this, &TimelinePane::invalidated);
     if (auto* outbox = qobject_cast<OutboxPostSource*>(source))
         connect(outbox, &OutboxPostSource::pendingPromoted, this,
-                [this](int, const QString& old, const QString& id) { if (cursor == old) cursor = id; });
+                [this](int, const QString& old, const QString& id) {
+                    if (!cursor.isEmpty() && cursor == old) cursor = id;
+                });
     return true;
 }
 
@@ -332,6 +334,7 @@ bool TimelinePane::selectRoot(const QString& key)
 {
     for (const auto& root : visibleRoots())
         if (root.first == key) {
+            stopMotion();
             cursor = key;
             return true;
         }
@@ -357,6 +360,8 @@ void TimelinePane::paint(Terminal& tty, Terminal::Frame& frame, int x, int width
         model.setViewport(model.viewportOffset(), height, width);
     }
     if (restoreFailed && model.restoringViewport()) {
+        cursor.clear();
+        visible.clear();
         frame.append({x, 2, width, tr("Position unavailable. End to resume"), Terminal::Style::Warning});
         return;
     }
@@ -390,12 +395,14 @@ void TimelinePane::paint(Terminal& tty, Terminal::Frame& frame, int x, int width
     }
     for (auto it = cache.begin(); it != cache.end();)
         if (!keep.contains(it.key())) it = cache.erase(it); else ++it;
+    // Painting can retire an off-screen selection, but never creates one.
+    if (!cursor.isEmpty() && !animation.isActive()
+        && std::none_of(visible.cbegin(), visible.cend(), [this](const Visible& v) { return v.key == cursor; }))
+        cursor.clear();
     if (visible.isEmpty()) {
         frame.append({x, 2, width, tr("No messages in view"), Terminal::Style::Accent});
         return;
     }
-    if (!animation.isActive() && std::none_of(visible.cbegin(), visible.cend(), [this](const Visible& v) { return v.key == cursor; }))
-        cursor = model.atTail() ? visible.last().key : visible.first().key;
     for (const auto& v : std::as_const(visible)) {
         using Style = Terminal::Style;
         const auto& layout = cache[v.key];
@@ -403,13 +410,13 @@ void TimelinePane::paint(Terminal& tty, Terminal::Frame& frame, int x, int width
         const int start = x + layout.geometry.left;
         for (int i = qMax(0, -v.top); i < lines.size() && v.top + i < height; ++i) {
             const int y = 2 + v.top + i;
-            if (v.key == cursor && i >= layout.header)
+            const bool selected = !cursor.isEmpty() && v.key == cursor;
+            if (selected && i >= layout.header)
                 frame.append({start - 1, y, 1, QStringLiteral("▌"), Style::Accent});
             if (i < layout.header) {
                 frame.append({x, y, width, lines[i], Style::Warning});
                 continue;
             }
-            const bool selected = v.key == cursor;
             const int right = layout.geometry.span();
             if (selected) frame.append({start, y, right, QString(right, ' '), Style::Normal, false, true});
             auto put = [&](int column, int cells, const QString& text, Style ink) {
@@ -461,7 +468,7 @@ std::optional<TimelinePane::Hit> TimelinePane::pick(int x, int y)
         if (y < row.top || y >= row.bottom || !post(row.key)) continue;
         const auto& layout = cache[row.key];
         const int local = x - origin - layout.geometry.left;
-        if (y - row.top >= layout.header && (local < 0 || local >= layout.geometry.span())) return {};
+        if (y - row.top < layout.header || local < 0 || local >= layout.geometry.span()) return {};
         stopMotion();
         cursor = row.key;
         const int pos = local - layout.geometry.offset(y - row.top == layout.header);
@@ -525,6 +532,18 @@ void TimelinePane::scroll(Terminal::Key key)
     int delta = page ? height - 1 : wheel ? 3 : 1;
     if (up) delta = -delta;
     if (!page && !wheel) {
+        if (cursor.isEmpty()) {
+            stopMotion();
+            // Enter keyboard navigation at the visible edge without scrolling.
+            for (int i = 0; i < visible.size(); ++i) {
+                const auto& row = visible.at(up ? visible.size() - 1 - i : i);
+                const auto it = cache.constFind(row.key);
+                if (it == cache.cend() || row.top + it->header >= height || row.key.isEmpty()) continue;
+                cursor = row.key;
+                break;
+            }
+            return;
+        }
         // The painted rows are only a window. Navigate by stable source key,
         // including when the next header is several screens away.
         auto* source = model.source();

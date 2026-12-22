@@ -651,6 +651,7 @@ void ConversationBrowser::key(Key input)
     } else if (reading) {
         if (input == Key::Backspace && thread) parent();
         else if (input == Key::Enter && !thread) {
+            if (channel->selectedKey().isEmpty()) return warn(tr("Select a message with j/k or click"));
             const auto id = channel->selectedRoot();
             auto target = channel->location();
             target.rootId = id;

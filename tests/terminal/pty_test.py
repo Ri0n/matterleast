@@ -163,7 +163,7 @@ def exercise_client(home, mode):
                     wait(b"FixtureTown")
                     os.write(master, b"/fixture\r")
                     wait(b"RootBeacon")
-                    os.write(master, b"t")
+                    os.write(master, b"jt")
                     wait(b"ThreadBeacon")
                     os.write(master, b":theme bubble\r")
                     wait(b"Setting saved")
@@ -185,7 +185,7 @@ def exercise_client(home, mode):
                     assert server.identity.wait(4)
                     os.write(master, b"/fixture\r")
                     wait(b"RootBeacon")
-                    os.write(master, b"t")
+                    os.write(master, b"jt")
                     wait(b"ThreadBeacon")
                     # Verify the actual rendered theme, not just the settings file.
                     start = len(transcript)
@@ -208,7 +208,7 @@ def exercise_client(home, mode):
                     wait(b"RootBeacon")
                     server.deny_pin = True
                     server.identity.clear()
-                    os.write(master, b":pin\r")
+                    os.write(master, b"j:pin\r")
                     assert server.identity.wait(4), "endpoint rejection not verified"
                     wait(b"Action failed")
                     os.write(master, b"\x0c")
@@ -236,7 +236,7 @@ def exercise_client(home, mode):
                     wait(b"FixtureTown")
                     os.write(master, b"/fixture\r")
                     wait(b"RootBeacon")
-                    os.write(master, b"t")
+                    os.write(master, b"jt")
                     wait(b"ThreadBeacon")
                     os.write(master, b"iOfflineDraft")
                     wait(b"OfflineDraft")
@@ -270,7 +270,7 @@ def exercise_client(home, mode):
                     wait(b"FixtureTown")
                     os.write(master, b"/fixture\r")
                     wait(b"RootBeacon")
-                    os.write(master, b"t")
+                    os.write(master, b"jt")
                     wait(b"ThreadBeacon")
                     os.write(master, b"iDraftBeacon")
                     wait(b"DraftBeacon")
@@ -324,7 +324,7 @@ def exercise_client(home, mode):
                     wait(b"Navigation shortcuts")
                     os.write(master, b"?")
                     wait(b"RootBeacon")
-                    os.write(master, b"ti")
+                    os.write(master, b"jti")
                     wait(b"INSERT")
 
                     def resident_kib():
@@ -413,6 +413,8 @@ def exercise_client(home, mode):
                     wait(b"AfterBeacon")
                     os.write(master, b"gg")
                     wait(b"BeforeBeacon")
+                    os.write(master, b"j")
+                    wait("▌".encode())
                     os.write(master, b"\x1b[B\x0c")
                     wait(b"TopBeacon")
                     os.write(master, b"\x1b[B")
@@ -493,7 +495,7 @@ def exercise_client(home, mode):
                     os.write(master, b"\x1b")
                     wait(b"\x1b[5n")
                     wait(b"Write")
-                    os.write(master, b"t")
+                    os.write(master, b"jt")
                     wait(b"ThreadBeacon")
                     # In the thread editor Backspace must delete the extra character.
                     os.write(master, b"iZ\x7f\x1b[200~jki\r\nReply\x1b[201~")
@@ -556,7 +558,24 @@ def exercise_client(home, mode):
                     wait(b"RootBeacon")
                     resize(slave, 24, 110)
                     wait(b"Replies 1")
+                    # A passive repaint at the tail must never select a message.
+                    def check_no_selection():
+                        start = len(transcript)
+                        os.write(master, b"\x0c")
+                        wait(b"t Thread")
+                        frame = transcript[start:]
+                        assert b"RootBeacon" in frame and "▌".encode() not in frame
+
+                    check_no_selection()
+                    for scroll in (b"\x1b[<65;60;6M", b"\x1b[5~", b"\x1b[6~", b"G"):
+                        os.write(master, b"k")
+                        wait("▌".encode())
+                        os.write(master, scroll)
+                        time.sleep(0.25)
+                        check_no_selection()
                     os.write(master, b":pin\r")
+                    wait(b"Select a message")
+                    os.write(master, b"j:pin\r")
                     wait(b"Action failed")
                     os.write(master, b"f")
                     wait(b"Hints:")

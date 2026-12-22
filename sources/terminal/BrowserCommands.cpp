@@ -545,6 +545,7 @@ void ConversationBrowser::runCommand(const QString& line)
     if (op == "next" && matches) return matches->next();
     if (op == "prev" && matches) return matches->previous();
     const auto key = active()->selectedKey();
+    if (key.isEmpty()) return warn(tr("Select a message with j/k or click"));
     const auto* post = active()->post(key);
     if (!post) return warn(tr("Select a server message"));
     if (op == "get") return fetchFile(arg.isEmpty() ? 1 : arg.toInt());
