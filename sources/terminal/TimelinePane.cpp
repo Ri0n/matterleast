@@ -131,6 +131,9 @@ TimelinePane::Layout TimelinePane::formatPost(Terminal& tty, const QVariantMap& 
     const int replies = post.value("replyCount").toInt();
     if (address.rootId.isEmpty() && post.value("threadAvailable").toBool() && replies > 0)
         footer("↳ " + QObject::tr("Replies %1").arg(replies), {Hit::Replies, {}});
+    const auto progress = post.value("uploadProgress").toMap();
+    for (auto it = progress.cbegin(); it != progress.cend(); ++it)
+        if (it.value().toInt() >= 0) footer("↑ " + QString::number(it.value().toInt()) + "%", {});
     if (!post.value("delivery").toString().isEmpty()) footer(post.value("delivery").toString(), {});
     if (!result.indent) lines.append(QString());
     return result;
@@ -358,7 +361,7 @@ void TimelinePane::paint(Terminal& tty, Terminal::Frame& frame, int x, int width
             if (!id.isEmpty()) authors.insert(id);
         }
     }
-    if (presented && account && account->backend()) {
+    if (account && account->backend()) {
         auto& profiles = UserProfileService::instance(*account->backend());
         for (const auto& id : std::as_const(authors))
             if (!visibleAuthors.contains(id)) profiles.ensureUser(id);

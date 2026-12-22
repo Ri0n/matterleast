@@ -190,7 +190,8 @@ QString AttachmentUploadService::storePastedText(const QString& text, QString& e
 
 QString AttachmentUploadService::importLocalFile(const QString& source, QString& error,
                                                 const std::function<bool()>& keepGoing,
-                                                AttachmentUploadLimits limits)
+                                                AttachmentUploadLimits limits,
+                                                const std::function<void(qint64)>& progress)
 {
     error = limits.error(-1);
     if (!error.isEmpty())
@@ -255,6 +256,7 @@ QString AttachmentUploadService::importLocalFile(const QString& source, QString&
                     }
                     offset += written;
                 }
+                if (progress && error.isEmpty()) progress(total);
                 if (!error.isEmpty())
                     break;
             }

@@ -102,6 +102,7 @@ void Composer::sendEdit(BackendChannel& room)
 void Composer::complete()
 {
     if (!completion) return;
+    suggestion = 0;
     const QStringList triggers{"@", "~", ":"};
     const auto range = textCompletionRange(buffer, cursor, triggers);
     trigger.clear();
@@ -127,12 +128,18 @@ void Composer::attach(const QString& source, bool pasted)
     };
     const auto result = std::make_shared<Import>();
     importing = std::make_shared<std::atomic_bool>(true);
-    auto* worker = QThread::create([result, source, pasted, limits, running = importing] {
+    importPercent = std::make_shared<std::atomic_int>(-1);
+    connect(&importRefresh, &QTimer::timeout, this, &Composer::changed, Qt::UniqueConnection);
+    importRefresh.start(120);
+    auto* worker = QThread::create([result, source, pasted, limits, running = importing, percent = importPercent] {
         const QFileInfo before(source);
         const auto size = pasted ? 0 : before.size();
         const auto modified = pasted ? QDateTime{} : before.lastModified();
         result->path = pasted ? AttachmentUploadService::storePastedText(source, result->error, limits)
-            : AttachmentUploadService::importLocalFile(source, result->error, [running] { return running->load(); }, limits);
+            : AttachmentUploadService::importLocalFile(source, result->error, [running] { return running->load(); }, limits,
+                [percent, size](qint64 done) {
+                    if (size > 0) percent->store(int(qMin(100.0, 100.0 * done / size)));
+                });
         if (!pasted && !result->path.isEmpty()) {
             const QFileInfo after(source);
             if (!after.isFile() || size != after.size() || modified != after.lastModified()) {
@@ -145,6 +152,7 @@ void Composer::attach(const QString& source, bool pasted)
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
     connect(worker, &QThread::finished, this, [this, result, key = session.key()] {
         const bool active = importing && importing->load();
+        importRefresh.stop();
         importing.reset();
         if (!active || !owner || !session.active() || session.key() != key) return;
         if (result->path.isEmpty()) error = result->error.isEmpty() ? tr("Import failed") : result->error;
@@ -268,6 +276,26 @@ void Composer::insert(const QString& value, bool paste)
     complete();
 }
 
+void Composer::moveLine(bool up)
+{
+    auto startOf = [this](int at) { return at > 0 ? int(buffer.lastIndexOf('\n', at - 1)) + 1 : 0; };
+    const int start = startOf(cursor);
+    const int next = buffer.indexOf('\n', cursor);
+    if ((up && start == 0) || (!up && next < 0)) return;
+    QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, buffer);
+    finder.setPosition(start);
+    int column = 0;
+    while (finder.position() < cursor && finder.toNextBoundary() >= 0) ++column;
+    cursor = up ? startOf(start - 1) : next + 1;
+    finder.setPosition(cursor);
+    while (column-- && cursor < buffer.size() && buffer.at(cursor) != '\n') {
+        const int pos = finder.toNextBoundary();
+        if (pos < 0) break;
+        cursor = pos;
+    }
+    complete();
+}
+
 void Composer::key(Terminal::Key input)
 {
     using Key = Terminal::Key;
@@ -283,11 +311,21 @@ void Composer::key(Terminal::Key input)
         return;
     }
     if (input == Key::Submit) return send();
+    if (input == Key::Up || input == Key::Down) {
+        if (completion && !trigger.isEmpty()) {
+            const int count = completion->candidates(trigger).size();
+            if (count) {
+                suggestion = (suggestion + count + (input == Key::Up ? -1 : 1)) % count;
+                return;
+            }
+        }
+        return moveLine(input == Key::Up);
+    }
     if (input == Key::Tab) {
         if (completion && !trigger.isEmpty()) {
             const auto options = completion->candidates(trigger);
             if (!options.isEmpty()) {
-                const auto token = options.first().insertText;
+                const auto token = options.at(qMin(suggestion, int(options.size()) - 1)).insertText;
                 buffer.remove(completionStart, completionEnd - completionStart);
                 cursor = completionStart;
                 insert(trigger == ":" ? token : token + " ");
@@ -378,11 +416,20 @@ void Composer::paint(Terminal& terminal, Terminal::Frame& frame, int x, int widt
     if (!base.replyToPostId.isEmpty()) info.prepend(tr("Quote "));
     if (!base.attachmentPaths.isEmpty()) info.prepend(tr("%1 files ").arg(base.attachmentPaths.size()));
     if (!editId.isEmpty()) info = tr("Edit message   Esc Cancel");
+    QStringList suggestions;
     if (!trigger.isEmpty() && completion) {
         const auto options = completion->candidates(trigger);
-        if (!options.isEmpty()) info = tr("Tab %1").arg(options.first().displayText);
+        if (!options.isEmpty()) {
+            suggestion = qMin(suggestion, int(options.size()) - 1);
+            info = tr("Tab %1").arg(options.at(suggestion).displayText);
+            for (const auto& option : options) suggestions.append(option.displayText);
+        }
     }
-    if (importing) info = tr("Importing file   Esc Cancel");
+    if (importing) {
+        info = tr("Importing file   Esc Cancel");
+        const int percent = importPercent->load();
+        if (percent >= 0) info.prepend(QString::number(percent) + "%  ");
+    }
     if (!error.isEmpty()) info = error;
     if (conflict) info = tr("Other draft: ") + remote.message;
     const int top = bottom - height;
@@ -392,8 +439,15 @@ void Composer::paint(Terminal& terminal, Terminal::Frame& frame, int x, int widt
         frame.append({x - 1, y, 1, QStringLiteral("│"), Style::Accent});
     const auto lines = terminal.wrap(QString(buffer).insert(cursor, QChar(0x258f)), width);
     const int row = terminal.wrap(buffer.left(cursor) + QChar(0x258f), width).size() - 1;
-    const int start = qMax(0, row - height + 2);
-    for (int i = start; i < lines.size() && i < start + height - 1; ++i)
+    const int popup = qMin(int(suggestions.size()), qMin(4, height - 2));
+    const int first = qMax(0, suggestion - popup + 1);
+    for (int i = 0; i < popup; ++i) {
+        const bool chosen = first + i == suggestion;
+        frame.append({x, bottom - popup + i, width, (chosen ? "› " : "  ") + suggestions[first + i],
+                      chosen ? Style::Selected : Style::Title});
+    }
+    const int start = qMax(0, row - height + popup + 2);
+    for (int i = start; i < lines.size() && i < start + height - popup - 1; ++i)
         frame.append({x, bottom - height + 1 + i - start, width, lines[i], Style::Normal});
     frame.append({0, terminal.size().height() - 1, terminal.size().width(), conflict
         ? tr(" F7 Keep mine   F8 Load other draft")

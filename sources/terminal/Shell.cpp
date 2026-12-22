@@ -71,7 +71,8 @@ Shell::Shell(ApplicationRuntime& app, Terminal& tty)
         if (c == "l") return terminal.redraw();
         if (c == "c") key(Key::Quit);
         if (c == "z") ::raise(SIGTSTP);
-        if (c == "k" || c == "g") key(Key::Search);
+        if (c == "k") key(Key::Switcher);
+        if (c == "g") key(Key::Search);
         if (page == Page::Channels || page == Page::Servers) {
             if (c == "n") key(Key::Down);
             if (c == "p") key(Key::Up);
@@ -387,7 +388,7 @@ void Shell::key(Key input)
         if (browser && !browser->flush()) return;
         return cancel();
     }
-    if ((input == Key::Channels || input == Key::Search || input == Key::NextUnread) && page == Page::Servers) {
+    if ((input == Key::Channels || input == Key::Switcher || input == Key::Search || input == Key::NextUnread) && page == Page::Servers) {
         openChannels();
         if (input != Key::Channels) browser->key(input);
         return refresh();

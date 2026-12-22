@@ -4,6 +4,7 @@
 #include <QByteArray>
 #include <QSocketNotifier>
 #include <QTimer>
+#include <QSettings>
 #include <QTextBoundaryFinder>
 #include <termpaint.h>
 #include <utility>
@@ -36,8 +37,14 @@ struct Terminal::State : termpaint_integration {
     termios saved{};
     bool raw = false;
     bool broken = false;
-    const bool color = !qEnvironmentVariableIsSet("NO_COLOR");
-    const bool extended = qgetenv("TERM").contains("256color") || !qgetenv("COLORTERM").isEmpty();
+    bool color = true, extended = false;
+    int lastTitle = -1;
+    void theme(const QString& name)
+    {
+        color = name != "mono" && !qEnvironmentVariableIsSet("NO_COLOR");
+        extended = name == "ocean" || (name != "ansi" &&
+            (qgetenv("TERM").contains("256color") || !qgetenv("COLORTERM").isEmpty()));
+    }
     QSize extent;
     termpaint_terminal* terminal = nullptr;
     QTimer callback;
@@ -399,6 +406,7 @@ bool Terminal::start()
     if (state) return false;
     auto next = std::make_unique<State>(*this);
     if (!next->open()) return false;
+    next->theme(QSettings().value("terminal/theme", "auto").toString());
     state = std::move(next);
     return true;
 }
@@ -414,6 +422,26 @@ void Terminal::resize()
     state->extent = next;
     termpaint_surface_resize(termpaint_terminal_get_surface(state->terminal), next.width(), next.height());
     emit resized();
+}
+
+void Terminal::setTheme(const QString& theme)
+{
+    if (!state) return;
+    state->theme(theme);
+    redraw();
+}
+
+void Terminal::activity(int count, bool title, bool bell)
+{
+    if (!state || state->broken || state->output.size() > 8192) return;
+    const int value = title ? count : -1;
+    if (state->lastTitle != value) {
+        state->lastTitle = value;
+        const auto label = value > 0 ? QString("(%1) MatterLeast").arg(value) : QStringLiteral("MatterLeast");
+        termpaint_terminal_set_title(state->terminal, label.toUtf8().constData(), TERMPAINT_TITLE_MODE_PREFER_RESTORE);
+    }
+    if (bell) state->output.append('\a');
+    state->pump();
 }
 
 void Terminal::redraw()

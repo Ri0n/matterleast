@@ -411,6 +411,7 @@ def exercise_client(home, mode):
                     # In the thread editor Backspace must delete the extra character.
                     os.write(master, b"iZ\x7f\x1b[200~jki\r\nReply\x1b[201~")
                     wait(b"Reply")
+                    os.write(master, b"\x1b[A!\x7f\x1b[B")
                     resize(slave, 28, 180)
                     wait(b"Reply")
                     resize(slave, 24, 80)
@@ -458,7 +459,11 @@ def exercise_client(home, mode):
                     wait(b"FixtureTown")
                     os.write(master, b"\x0c")
                     wait(b"Open a conversation")
-                    os.write(master, b"/fixture\r")
+                    os.write(master, b":sidebar 32\r")
+                    wait(b"Setting saved")
+                    os.write(master, b"\x0b")
+                    wait(b"Switch channel")
+                    os.write(master, b"fixturez\x7f\r")
                     wait(b"RootBeacon")
                     resize(slave, 24, 60)
                     wait(b"RootBeacon")
@@ -475,11 +480,15 @@ def exercise_client(home, mode):
                     frame = transcript[start:]
                     assert b"RootBeacon" in frame and b"ThreadBeacon" in frame
                     assert b"Replies" not in frame
-                    start = len(transcript)
                     resize(slave, 30, 176)
                     wait(b"Backspace Back")
+                    start = len(transcript)
+                    os.write(master, b"\x0c")
+                    wait(b"Backspace Back")
                     frame = transcript[start:]
-                    assert b"Replies 1" in frame and b"ThreadBeacon" in frame
+                    assert frame.count(b"RootBeacon") == 2, frame.count(b"RootBeacon")
+                    assert b"Replies 1" in frame
+                    assert b"ThreadBeacon" in frame
                     assert "┬".encode() in frame
                     resize(slave, 24, 110)
                     wait(b"Backspace Back")

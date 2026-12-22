@@ -78,7 +78,8 @@ public:
     // May block on provider I/O; call off the GUI thread.
     static QString importLocalFile(const QString& source, QString& error,
                                    const std::function<bool()>& keepGoing = {},
-                                   AttachmentUploadLimits limits = {});
+                                   AttachmentUploadLimits limits = {},
+                                   const std::function<void(qint64)>& progress = {});
     static bool isManagedLocalFile(const QString& path);
     static void removeManagedLocalFile(const QString& path);
     // Call once under the single-instance lock, before opening accounts.

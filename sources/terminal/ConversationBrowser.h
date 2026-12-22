@@ -45,7 +45,7 @@ private:
         QStringList path;
         int depth;
     };
-    enum class Panel { Chat, Activity, Attention, Collection, People, Views };
+    enum class Panel { Chat, Preview, Switcher, Activity, Attention, Collection, People, Views };
     struct Choice { QString key, label; Location target; bool draft = false; };
     void setupCommands();
     void rebuildChoices();
@@ -103,8 +103,18 @@ private:
     };
     Geometry geometry(bool withThread) const;
     int preferredSide = 0;
+    QString notificationMode;
+    bool titleCount = false;
+    QHash<QString, QString> bindings;
+    int previousBadge = -1;
+    QElapsedTimer quiet;
+    void updateActivity(int count);
+    bool configure(const QString& op, const QString& arg);
     QVector<QPair<int, QString>> actionsAt;
-    QString lastDownload;
+    QString lastDownload, downloadAccount, downloadPost, previewText;
+    int downloadIndex = 0;
+    void previewFile();
+    static bool launch(const QString& program, const QStringList& arguments);
 
     AccountManager& manager;
     Terminal& terminal;

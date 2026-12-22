@@ -432,8 +432,10 @@ void ConversationBrowser::pendingAction(bool retry)
     } else status = owner->outbox().cancel(id) ? tr("Cancelled locally") : tr("Cannot cancel");
 }
 
-void ConversationBrowser::text(const QString& value, bool paste)
+void ConversationBrowser::text(const QString& original, bool paste)
 {
+    const auto value = !paste && !editor && !help && !hints && !searching && !entering
+        && confirmation.isEmpty() && panel == Panel::Chat ? bindings.value(original, original) : original;
     if (entering || !confirmation.isEmpty() || panel != Panel::Chat) return panelText(value, paste);
     if (paste || value != "x") cancelId.clear();
     if (editor) {
@@ -497,7 +499,7 @@ int ConversationBrowser::sidebarStart(int count)
 void ConversationBrowser::click(int x, int y)
 {
     const auto size = terminal.size();
-    if (entering || !confirmation.isEmpty() || hints || help || editor) return;
+    if (entering || !confirmation.isEmpty() || hints || help || editor || panel == Panel::Preview) return;
     if (panel != Panel::Chat) {
         const int index = qMax(0, choice - size.height() + 4) + y - 1;
         if (y >= 1 && y < size.height() - 2 && index >= 0 && index < choices.size()) {
@@ -547,7 +549,7 @@ void ConversationBrowser::click(int x, int y)
         const QUrl url(hit->value, QUrl::StrictMode);
         if (url.isValid() && !url.host().isEmpty() && url.userInfo().isEmpty()
             && (url.scheme() == "https" || url.scheme() == "http")) {
-            if (!QProcess::startDetached("xdg-open", {url.toString(QUrl::FullyEncoded)}))
+            if (!launch("xdg-open", {url.toString(QUrl::FullyEncoded)}))
                 status = tr("Cannot open link");
         } else status = tr("Invalid link");
     }
@@ -614,7 +616,14 @@ void ConversationBrowser::key(Key input)
         return;
     }
     hints.reset();
-    if (input == Key::Hints && !searching) showHints();
+    if (input == Key::Switcher) {
+        if (!search.isEmpty()) filter({});
+        searching = false;
+        panel = Panel::Switcher;
+        prompt.clear();
+        choice = 0;
+        rebuildChoices();
+    } else if (input == Key::Hints && !searching) showHints();
     else if (input == Key::NextUnread) nextUnread();
     else if (input == Key::Search) {
         reading = false;
@@ -696,6 +705,7 @@ void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
     if (help) return shortcuts.paint(frame, terminal.size(), false);
     const QString heading = reading && thread ? tr("Thread") : reading ? tr("Channel") : tr("Channels");
     const auto badge = queue.projectUnread(filters, {}, nullptr, false).count;
+    updateActivity(badge);
     const int brand = side ? side : 14;
     frame.append({0, 0, brand, " MatterLeast", Style::Brand});
     frame.append({brand, 0, w - brand, "  " + heading, Style::Title});

@@ -41,8 +41,12 @@ private:
     ComposerAutocomplete* completion = nullptr;
     QString trigger, editId, original;
     QList<QString> editFiles;
+    int suggestion = 0;
+    void moveLine(bool up);
     int completionStart = 0, completionEnd = 0;
     std::shared_ptr<std::atomic_bool> importing;
+    std::shared_ptr<std::atomic_int> importPercent;
+    QTimer importRefresh;
     void nextDraft();
     AccountManager& manager;
     QPointer<Account> owner;
