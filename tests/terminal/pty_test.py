@@ -14,7 +14,7 @@ from pathlib import Path
 
 from fixture_server import start_server
 
-probe, client = sys.argv[1:]
+probe, client, stream_fixture = sys.argv[1:]
 env = dict(os.environ, TERM="xterm-256color", LC_ALL="C.UTF-8")
 for key in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM"):
     env.pop(key, None)
@@ -115,6 +115,11 @@ def exercise_client(home, mode):
                              env=local, preexec_fn=controlling_tty)
     transcript = bytearray()
     server = None
+    stream = None
+
+    def stream_line():
+        assert select.select([stream.stdout], [], [], 6)[0], "missing WebSocket fixture event"
+        return stream.stdout.readline().strip()
 
     def wait(marker):
         offset = len(transcript)
@@ -140,8 +145,11 @@ def exercise_client(home, mode):
     try:
         wait("Пароль".encode() if mode == "russian" else b"Cannot load" if mode == "invalid" else b"Password")
         assert not termios.tcgetattr(slave)[3] & termios.ECHO
-        if mode in ("login", "cancel", "pending", "switch", "browse", "tall", "send", "read", "open_read", "split_read", "long_read", "neighbors", "files"):
+        if mode in ("login", "cancel", "pending", "switch", "browse", "tall", "send", "read", "open_read", "reconnect", "split_read", "long_read", "neighbors", "files"):
             server = start_server(mode)
+            if mode == "reconnect":
+                stream = subprocess.Popen([stream_fixture], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+                server.client_config["WebsocketURL"] = f"ws://127.0.0.1:{int(stream_line())}"
             url = f"http://127.0.0.1:{server.server_port}".encode()
             os.write(master, url + b"\rsynthetic\r\x1b[Cprivate-test-value\r")
             wait(b"unencrypted")
@@ -149,10 +157,51 @@ def exercise_client(home, mode):
             os.write(master, b"y")
             wait(b"Signing")
             assert server.identity.wait(4)
-            if mode in ("login", "switch", "browse", "tall", "send", "read", "open_read", "split_read", "long_read", "neighbors", "files"):
+            if mode in ("login", "switch", "browse", "tall", "send", "read", "open_read", "reconnect", "split_read", "long_read", "neighbors", "files"):
                 server.release.set()
                 wait(b"Signed in")
-                if mode == "split_read":
+                if mode == "reconnect":
+                    assert stream_line() == b"challenge"
+                    os.write(master, b"\x1bOR")
+                    wait(b"FixtureTown")
+                    os.write(master, b"/fixture\r")
+                    wait(b"RootBeacon")
+                    os.write(master, b"t")
+                    wait(b"ThreadBeacon")
+                    os.write(master, b"iDraftBeacon")
+                    wait(b"DraftBeacon")
+                    stream.stdin.write(b"d")
+                    wait(b"Retrying")
+                    os.write(master, b"More")
+                    assert stream_line() == b"challenge"  # Automatic retry.
+                    os.write(master, b"\x0c")
+                    start = len(transcript)
+                    wait(b"DraftBeaconMore")
+                    assert b"Connecting" in transcript[start:] and b"Live" not in transcript[start:]
+                    assert not server.sent and not server.read_mark.is_set()
+                    stream.stdin.write(b"h")  # Resume the same event sequence.
+                    wait(b"Live")
+                    os.write(master, b"\x1b")
+                    wait(b"\x1b[5n")
+                    wait(b"Write")
+                    stream.stdin.write(b"d")
+                    wait(b"Retrying")
+                    os.write(master, b":reconnect\r")
+                    assert stream_line() == b"challenge"
+                    stream.stdin.write(b"h")  # New stream triggers HTTP reconciliation.
+                    wait(b"Live")
+                    os.write(master, b"i")
+                    wait(b"DraftBeaconMore")
+                    assert not server.sent
+                    os.write(master, b"\x1bOS")
+                    wait(b"Queued")
+                    assert server.created.wait(4)
+                    assert len(server.sent) == 1
+                    post = server.sent[0]
+                    assert post["root_id"] == "r" * 26 and post["channel_id"] == "c" * 26
+                    assert post["message"] == "DraftBeaconMore"
+                    assert not server.read_mark.is_set()
+                elif mode == "split_read":
                     os.write(master, b"\x1bOR")
                     wait(b"FixtureTown")
                     os.write(master, b"/fixture\r?")
@@ -477,6 +526,10 @@ def exercise_client(home, mode):
             child.wait()
         os.close(master)
         os.close(slave)
+        if stream:
+            stream.stdin.close()
+            stream.wait(timeout=3)
+            stream.stdout.close()
         if server:
             server.release.set()
             server.shutdown()
@@ -487,7 +540,7 @@ with tempfile.TemporaryDirectory() as home:
     for mode in ("russian", "interactive", signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         exercise_client(home, mode)
 
-for mode in ("login", "cancel", "pending", "invalid", "switch", "browse", "tall", "send", "read", "open_read", "split_read", "long_read", "neighbors", "files"):
+for mode in ("login", "cancel", "pending", "invalid", "switch", "browse", "tall", "send", "read", "open_read", "reconnect", "split_read", "long_read", "neighbors", "files"):
     with tempfile.TemporaryDirectory() as home:
         config = Path(home) / "config/matterleast-tui/MatterLeastTui-default.conf"
         if mode == "invalid":

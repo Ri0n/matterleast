@@ -2,8 +2,12 @@
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_executable(terminal-probe TerminalProbe.cpp)
 target_link_libraries(terminal-probe PRIVATE matterleast-terminal)
+find_package(Qt6 REQUIRED COMPONENTS WebSockets)
+add_executable(terminal-stream-fixture StreamFixture.cpp)
+target_link_libraries(terminal-stream-fixture PRIVATE Qt6::WebSockets)
 add_test(NAME terminal-pty COMMAND Python3::Interpreter
-    "${CMAKE_CURRENT_SOURCE_DIR}/pty_test.py" $<TARGET_FILE:terminal-probe> $<TARGET_FILE:matterleast-tui>)
+    "${CMAKE_CURRENT_SOURCE_DIR}/pty_test.py" $<TARGET_FILE:terminal-probe> $<TARGET_FILE:matterleast-tui>
+    $<TARGET_FILE:terminal-stream-fixture>)
 set_tests_properties(terminal-pty PROPERTIES LABELS terminal TIMEOUT 60)
 
 add_executable(storage-profile-test StorageProfileTest.cpp)

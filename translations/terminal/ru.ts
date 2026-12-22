@@ -105,6 +105,11 @@
 </context>
 <context>
     <name>Mattermost::ConversationBrowser</name>
+    <message><source>Live</source><translation>На связи</translation></message>
+    <message><source>Connecting</source><translation>Соединение</translation></message>
+    <message><source>Retrying</source><translation>Повтор</translation></message>
+    <message><source>No stream</source><translation>Нет событий</translation></message>
+    <message><source>Already connected</source><translation>Уже подключено</translation></message>
     <message><source>Cannot open link</source><translation>Не удалось открыть ссылку</translation></message>
     <message><source>Invalid link</source><translation>Некорректная ссылка</translation></message>
     <message><source>Switch channel</source><translation>Перейти в канал</translation></message>

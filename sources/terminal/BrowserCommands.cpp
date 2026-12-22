@@ -344,7 +344,7 @@ void ConversationBrowser::paintPanel(Terminal::Frame& frame)
         const QStringList lines{"activity  attention  views  dm NAME", "saved  drafts  mentions  pinned",
             "search TEXT  here TEXT  find TEXT", "next  prev  quote  follow  unread",
             "react NAME  save  pin  edit  delete", "attach PATH  get N  cancel", "retry  open  preview",
-            "theme  sidebar  title  notify  bind"};
+            "theme  sidebar  title  notify  bind  reconnect"};
         const QStringList sections{tr("Workspace"), tr("Collections"), tr("Search"), tr("Thread"),
                                    tr("Message"), tr("Files"), tr("Download"), tr("Settings")};
         const bool wide = w >= 56;
@@ -485,6 +485,16 @@ void ConversationBrowser::runCommand(const QString& line)
     auto* backend = account->backend();
     const bool online = backend && !manager.isRetiring(backend)
         && account->state() == AccountConnectionState::Connected;
+    if (op == "reconnect") {
+        if (!online) return warn(tr("Offline"));
+        using State = WebSocketConnector::ConnectionState;
+        switch (backend->webSocketConnectionState()) {
+        case State::WaitingForReconnect: return backend->retryWebSocketConnectionNow();
+        case State::Connected: return warn(tr("Already connected"));
+        case State::Connecting: return warn(tr("Connecting"));
+        case State::Disconnected: return warn(tr("No stream"));
+        }
+    }
     const auto target = reading && active() ? active()->location() : Location{};
     auto* room = account->storage()->getChannelById(target.channelId);
     if (op == "dm" && online) {

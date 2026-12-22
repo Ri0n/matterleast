@@ -30,6 +30,13 @@ Press : outside text entry for the command list, Enter to run, Esc to cancel.
 Commands use the open conversation or the server selected in the channel list.
 No command invokes a shell.
 
+The chat header reports the live event stream separately from HTTP requests.
+During **Retrying** the backend automatically backs off. Use `:reconnect` to
+retry immediately for this account. **Connecting** lasts until the stream
+is verified. A successful login alone does not imply **Live**. The editor
+remains usable during interruption. Sending still uses the normal outbox.
+A reconnect never submits the draft or grants a new read intent.
+
 | Input | Action |
 | --- | --- |
 | a or `:activity`, A or `:attention` | Open the active view's cross-server queue. In Activity, 1/2/3 toggle threads, channels and muted entries. X then y marks the filtered set read. |

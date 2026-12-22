@@ -2,6 +2,7 @@
 #include "ConversationBrowser.h"
 #include "backend/Account.h"
 #include "backend/AccountManager.h"
+#include "backend/Backend.h"
 #include "backend/ConversationsManager.h"
 #include "backend/PostRepository.h"
 #include "backend/Storage.h"
@@ -707,12 +708,29 @@ void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
     const int count = g.rows;
     if (panel != Panel::Chat || entering || !confirmation.isEmpty()) return paintPanel(frame);
     if (help) return shortcuts.paint(frame, terminal.size(), false);
-    const QString heading = reading && thread ? tr("Thread") : reading ? tr("Channel") : tr("Channels");
+    QString heading = reading && thread ? tr("Thread") : reading ? tr("Channel") : tr("Channels");
+    if (reading && active()) {
+        auto* owner = sources.account(active()->location().accountId);
+        auto* backend = owner ? owner->backend() : nullptr;
+        using State = WebSocketConnector::ConnectionState;
+        const auto state = backend && !manager.isRetiring(backend)
+            ? backend->webSocketConnectionState() : State::Disconnected;
+        heading += QStringLiteral(" · ");
+        switch (state) {
+        case State::Connected: heading += tr("Live"); break;
+        case State::Connecting: heading += tr("Connecting"); break;
+        case State::WaitingForReconnect:
+            heading += tr("Retrying");
+            if (w >= 96 && !editor) heading += QStringLiteral("  :reconnect");
+            break;
+        case State::Disconnected: heading += tr("No stream"); break;
+        }
+    }
     const auto badge = queue.projectUnread(filters, {}, nullptr, false).count;
     updateActivity(badge);
     const int brand = side ? side : 14;
     frame.append({0, 0, brand, " MatterLeast", Style::Brand});
-    frame.append({brand, 0, w - brand, "  " + heading, Style::Title});
+    frame.append({brand, 0, w - brand - (w >= 54 ? 21 : 0), "  " + heading, Style::Title});
     if (w >= 54) frame.append({w - 21, 0, 21, tr("   Activity %1").arg(badge), badge ? Style::Active : Style::Title});
     if (g.framed) {
         QString top(w, QChar(0x2500)), bottom = top;

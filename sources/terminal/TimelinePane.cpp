@@ -161,6 +161,14 @@ bool TimelinePane::bind(AccountManager& manager, Account& owner, BackendChannel&
     });
     if (auto* backend = owner.backend()) {
         model.bindReadReceipts(&backend->readReceipts());
+        using State = WebSocketConnector::ConnectionState;
+        connect(backend, &Backend::onWebSocketConnectionStateChanged, this,
+                [this, previous = backend->webSocketConnectionState()](State state) mutable {
+            // A frame authorized before a stream interruption cannot acknowledge replayed posts.
+            if (previous == State::Connected && state != State::Connected) cancelRead(true);
+            previous = state;
+            emit changed();
+        });
         connect(&UserProfileService::instance(*backend), &UserProfileService::profileResolved,
                 this, [this, backend](const QString& id) {
             if (account && account->backend() == backend && visibleAuthors.contains(id))
