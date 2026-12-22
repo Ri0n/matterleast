@@ -17,6 +17,13 @@ a separate header. In the channel list › marks the keyboard selection, │ the
 open chat, ● unread messages and @ mentions. These markers also work with
 `--no-color`.
 
+At 120×24 the conversation gets a frame. With at least 104 columns left after
+the channel list and outer edge, a thread opens alongside its parent channel.
+The editor stays with the thread when resizing. The background channel receives
+no passive read grant. Click a channel, message, reply count, reaction, numbered
+file or footer action to use it. Click HTTP(S) links to run xdg-open on the
+client host. Use Shift with the mouse for terminal selection where supported.
+
 ## Daily commands
 
 Press : outside text entry for the command list, Enter to run, Esc to cancel.

@@ -26,7 +26,7 @@ public:
     void attach(const QString& path, bool pasted = false);
     void key(Terminal::Key input);
     bool flush();
-    void paint(Terminal& terminal, Terminal::Frame& frame, int x, int width, int height);
+    void paint(Terminal& terminal, Terminal::Frame& frame, int x, int width, int height, int bottom);
 signals:
     void changed();
     void queued();

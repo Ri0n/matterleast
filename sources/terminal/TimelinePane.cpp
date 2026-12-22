@@ -11,10 +11,58 @@
 #include "backend/types/BackendUser.h"
 #include "chat-area/OutboxPostSource.h"
 #include <QSet>
+#include <QRegularExpression>
 #include <algorithm>
 #include <utility>
 
 namespace Mattermost {
+void TimelinePane::formatBody(Terminal& tty, Layout& result, const QString& message, int width) const
+{
+    using Style = Terminal::Style;
+    static const QRegularExpression inlineText(QStringLiteral(
+        R"ml(https?://[^\s<>]+|`[^`\n]+`|\*\*[^*\n]+\*\*|@[\p{L}\p{N}_.-]+)ml"));
+    bool code = false;
+    for (auto paragraph : message.split('\n')) {
+        const bool fence = paragraph.startsWith("```");
+        const bool quote = !code && paragraph.startsWith('>');
+        const bool title = !code && paragraph.startsWith('#') && paragraph.left(7).contains(' ');
+        if (quote) paragraph.replace(0, 1, QStringLiteral("│"));
+        if (code) paragraph.replace('\t', QStringLiteral("    "));
+        const auto style = code || fence ? Style::AuthorThree : quote ? Style::Muted :
+            title ? Style::Warning : Style::Normal;
+        if (fence) code = !code;
+        const bool plain = !code && !fence;
+        const auto parts = tty.wrap(paragraph, width, plain);
+        auto matches = inlineText.globalMatch(paragraph);
+        auto match = plain && matches.hasNext() ? matches.next() : QRegularExpressionMatch{};
+        int offset = 0;
+        for (const auto& part : parts) {
+            const int line = result.lines.size();
+            result.lines.append(part);
+            result.styles.insert(line, style);
+            int column = 0, used = 0;
+            while (match.hasMatch() && match.capturedStart() < offset + part.size()) {
+                const int begin = qMax(0, int(match.capturedStart()) - offset);
+                const int end = qMin(int(part.size()), int(match.capturedEnd()) - offset);
+                const auto token = part.mid(begin, end - begin);
+                column += tty.cells(part.mid(used, begin - used));
+                const int cells = tty.cells(token);
+                const auto value = match.captured();
+                const bool link = value.startsWith("http");
+                const auto ink = link ? Style::AuthorOne : value.startsWith('@') ? Style::Warning :
+                    value.startsWith('`') ? Style::AuthorThree : Style::Accent;
+                result.tokens.insert(line, Token{line, column, cells, ink, token,
+                    link ? Hit{Hit::Url, value} : Hit{}});
+                used = end;
+                column += cells;
+                if (match.capturedEnd() > offset + part.size()) break;
+                match = matches.hasNext() ? matches.next() : QRegularExpressionMatch{};
+            }
+            offset += part.size();
+        }
+    }
+}
+
 TimelinePane::Layout TimelinePane::formatPost(Terminal& tty, const QVariantMap& post,
                                               int width, const QString& revision) const
 {
@@ -49,27 +97,41 @@ TimelinePane::Layout TimelinePane::formatPost(Terminal& tty, const QVariantMap& 
         for (const auto& line : quoted) lines.append("│ " + line);
     }
     const auto message = post.value("message").toString();
-    if (!message.isEmpty()) lines += tty.wrap(message, width);
+    if (!message.isEmpty()) formatBody(tty, result, message, width);
     for (const auto* group : {"media", "attachments"}) {
         const auto files = post.value(group).toList();
         for (const auto& file : files) {
             const auto data = file.toMap();
-            lines.append("+ " + data.value("fileNumber").toString() + " " + data.value("name").toString());
+            const auto number = data.value("fileNumber").toString();
+            const auto title = "+ " + number + " " + data.value("name").toString();
+            const int line = lines.size();
+            result.tokens.insert(line, Token{line, 0, qMin(width, tty.cells(title)), Style::Accent, title, {Hit::File, number}});
+            lines.append(title);
         }
     }
     if (lines.size() == result.body) lines.append(post.isEmpty() ? QStringLiteral("...") : QString());
     result.footer = lines.size();
-    QStringList footer;
+    int position = 0;
+    auto footer = [&](const QString& text, Hit hit) {
+        const int cells = tty.cells(text);
+        if (!position || position + cells > width) {
+            lines.append(QString());
+            position = 0;
+        }
+        const int line = lines.size() - 1;
+        result.tokens.insert(line, Token{line, position, qMin(width, cells), Style::Section, text, hit});
+        position += cells + 2;
+    };
     const auto reactions = post.value("reactions").toList();
     for (const auto& value : reactions) {
         const auto item = value.toMap();
-        footer.append(":" + item.value("name").toString() + ": " + item.value("count").toString());
+        const auto name = item.value("name").toString();
+        footer(":" + name + ": " + item.value("count").toString(), {Hit::Reaction, name});
     }
     const int replies = post.value("replyCount").toInt();
     if (address.rootId.isEmpty() && post.value("threadAvailable").toBool() && replies > 0)
-        footer.append("↳ " + QObject::tr("Replies %1").arg(replies));
-    if (!post.value("delivery").toString().isEmpty()) footer.append(post.value("delivery").toString());
-    if (!footer.isEmpty()) lines += tty.wrap(footer.join("  "), width);
+        footer("↳ " + QObject::tr("Replies %1").arg(replies), {Hit::Replies, {}});
+    if (!post.value("delivery").toString().isEmpty()) footer(post.value("delivery").toString(), {});
     if (!result.indent) lines.append(QString());
     return result;
 }
@@ -264,6 +326,7 @@ QString TimelinePane::selectedRoot() const
 
 void TimelinePane::paint(Terminal& tty, Terminal::Frame& frame, int x, int width, int height)
 {
+    origin = x;
     if (viewport != QSize(width, height)) {
         stopMotion();
         viewport = QSize(width, height);
@@ -328,9 +391,33 @@ void TimelinePane::paint(Terminal& tty, Terminal::Frame& frame, int x, int width
             if (i < layout.body) continue;
             const auto style = i >= layout.footer ? Style::Section :
                 lines[i].startsWith("│ ") || lines[i].startsWith("> ") ? Style::Muted : Style::Normal;
-            frame.append({x + layout.indent, y, width - layout.indent, lines[i], style});
+            frame.append({x + layout.indent, y, width - layout.indent, lines[i], layout.styles.value(i, style)});
+            const auto range = layout.tokens.equal_range(i);
+            for (auto it = range.first; it != range.second; ++it) {
+                const auto& token = it.value();
+                frame.append({x + layout.indent + token.x, y, qMin(token.width, width - layout.indent - token.x),
+                              token.text, token.style});
+            }
         }
     }
+}
+
+std::optional<TimelinePane::Hit> TimelinePane::pick(int x, int y)
+{
+    y -= 2;
+    if (y < 0 || y >= viewport.height()) return {};
+    for (const auto& row : std::as_const(visible)) {
+        if (y < row.top || y >= row.bottom || !post(row.key)) continue;
+        stopMotion();
+        cursor = row.key;
+        const auto& layout = cache[row.key];
+        const int pos = x - origin - layout.indent;
+        const auto range = layout.tokens.equal_range(y - row.top);
+        for (auto it = range.first; it != range.second; ++it)
+            if (pos >= it->x && pos < it->x + it->width) return it->hit;
+        return Hit{};
+    }
+    return {};
 }
 
 void TimelinePane::stopMotion()

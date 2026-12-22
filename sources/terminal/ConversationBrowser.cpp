@@ -11,6 +11,8 @@
 #include "channel-tree/SidebarItem.h"
 #include <QTextBoundaryFinder>
 #include <QTimer>
+#include <QUrl>
+#include <QProcess>
 
 namespace Mattermost {
 namespace S = SidebarItem;
@@ -209,7 +211,9 @@ bool ConversationBrowser::open(Location target, bool replay)
     save();
     const auto make = [&](const Location& address) -> std::unique_ptr<TimelinePane> {
         auto pane = std::make_unique<TimelinePane>();
-        if (!pane->bind(manager, *owner, *room, address, viewport())) return {};
+        const auto g = geometry(!target.rootId.isEmpty());
+        const int width = g.divider && address.rootId.isEmpty() ? g.divider - g.side - 2 : g.width();
+        if (!pane->bind(manager, *owner, *room, address, QSize(width, g.rows))) return {};
         connect(pane.get(), &TimelinePane::changed, this, &ConversationBrowser::changed);
         connect(pane.get(), &TimelinePane::invalidated, this, &ConversationBrowser::clear);
         return pane;
@@ -349,7 +353,7 @@ void ConversationBrowser::showHints()
     if (reading) {
         for (const auto& root : active()->visibleRoots()) hintTargets.append(QStringList{root.first});
     } else {
-        const int count = terminal.size().height() - 4;
+        const int count = geometry(bool(thread)).rows;
         const int start = sidebarStart(count);
         for (int i = start; i < rows.size() && i < start + count; ++i)
             if (rows[i].index.data(S::KindRole).toInt() == S::Channel) hintTargets.append(rows[i].path);
@@ -368,7 +372,7 @@ void ConversationBrowser::typeHint(QChar key)
         if (active()->selectRoot(target.first())) return this->key(Key::Enter);
     } else {
         flatten();
-        const int count = terminal.size().height() - 4;
+        const int count = geometry(bool(thread)).rows;
         const int start = sidebarStart(count);
         for (int i = start; i < rows.size() && i < start + count; ++i)
             if (rows[i].path == target) {
@@ -490,6 +494,66 @@ int ConversationBrowser::sidebarStart(int count)
     return sidebarOffset;
 }
 
+void ConversationBrowser::click(int x, int y)
+{
+    const auto size = terminal.size();
+    if (entering || !confirmation.isEmpty() || hints || help || editor) return;
+    if (panel != Panel::Chat) {
+        const int index = qMax(0, choice - size.height() + 4) + y - 1;
+        if (y >= 1 && y < size.height() - 2 && index >= 0 && index < choices.size()) {
+            choice = index;
+            if (panel == Panel::People) panelText(" ", false);
+            else if (panel != Panel::Views) selectChoice();
+            emit changed();
+        }
+        return;
+    }
+    if (y == 0 && size.width() >= 54 && x >= size.width() - 21) return text("a", false);
+    if (y == size.height() - 1) {
+        for (const auto& action : std::as_const(actionsAt)) {
+            if (x >= action.first) continue;
+            const auto keyName = action.second;
+            if (keyName == "Enter") return key(Key::Enter);
+            if (keyName == "Esc" || keyName == "Backspace") { back(); return; }
+            if (keyName == "F2") { emit showServers(); return; }
+            return text(keyName, false);
+        }
+        return;
+    }
+    const auto g = geometry(bool(thread));
+    if (x < g.side || (!g.side && !reading)) {
+        if (y == 1) return key(Key::Search);
+        const int index = sidebarStart(g.rows) + y - 2;
+        if (y < 2 || y >= g.rows + 2 || index >= rows.size()) return;
+        reading = false;
+        selected = index;
+        activate();
+        emit changed();
+        return;
+    }
+    if (!active() || x <= g.side || x >= g.right || searching) return;
+    const bool inParent = g.divider && x < g.divider;
+    auto* pane = inParent ? channel.get() : active();
+    const auto hit = pane->pick(x, y);
+    if (!hit) return;
+    if (inParent) parent();
+    reading = true;
+    status.clear();
+    using Hit = TimelinePane::Hit;
+    if (hit->kind == Hit::Replies) return key(Key::Enter);
+    if (hit->kind == Hit::Reaction) runCommand("react " + hit->value);
+    if (hit->kind == Hit::File) fetchFile(hit->value.toInt());
+    if (hit->kind == Hit::Url) {
+        const QUrl url(hit->value, QUrl::StrictMode);
+        if (url.isValid() && !url.host().isEmpty() && url.userInfo().isEmpty()
+            && (url.scheme() == "https" || url.scheme() == "http")) {
+            if (!QProcess::startDetached("xdg-open", {url.toString(QUrl::FullyEncoded)}))
+                status = tr("Cannot open link");
+        } else status = tr("Invalid link");
+    }
+    emit changed();
+}
+
 void ConversationBrowser::wheel(Key direction, int x, int y)
 {
     if (entering || hints || !confirmation.isEmpty()) return;
@@ -497,15 +561,20 @@ void ConversationBrowser::wheel(Key direction, int x, int y)
     if (help || panel != Panel::Chat) return key(up ? Key::Up : Key::Down);
     const auto size = terminal.size();
     if (x < 0 || x >= size.width() || y < 1 || y >= size.height() - 2) return;
-    const int side = sideWidth();
+    const auto g = geometry(bool(thread));
+    const int side = g.side;
+    if (y > g.rows + 1) return;
     if (x < side || (!side && !reading)) {
-        const int count = size.height() - 4;
+        const int count = g.rows;
         const int limit = qMax(0, int(rows.size()) - count);
         sidebarOffset = qBound(0, sidebarStart(count) + (up ? -3 : 3), limit);
         if (!reading && !rows.isEmpty())
             selected = qBound(sidebarOffset, selected, sidebarOffset + count - 1);
         emit changed();
-    } else if (reading && !editor && active()) {
+    } else if (g.divider && x > side && x < g.divider) {
+        channel->scroll(direction);
+        emit changed();
+    } else if (x > g.left() && reading && !editor && active()) {
         cancelRead();
         key(direction);
     }
@@ -590,15 +659,18 @@ void ConversationBrowser::key(Key input)
     emit changed();
 }
 
-int ConversationBrowser::sideWidth() const
+ConversationBrowser::Geometry ConversationBrowser::geometry(bool withThread) const
 {
     const auto size = terminal.size();
-    return size.width() >= 100 && size.height() >= 18 ? qBound(24, size.width() / 4, 38) : 0;
-}
-
-QSize ConversationBrowser::viewport() const
-{
-    return {terminal.size().width() - sideWidth() - 3, terminal.size().height() - 4};
+    const int w = size.width(), h = size.height();
+    const bool framed = w >= 120 && h >= 24;
+    const int side = w >= 100 && h >= 18
+        ? qBound(22, preferredSide ? preferredSide : qMin(38, w / 4), qMin(60, w - 68)) : 0;
+    const int right = w - 1;
+    // Allow 50 text cells in each pane plus gutters and the shared separator.
+    const int divider = withThread && side && right - side >= 104
+        ? right - qBound(52, (right - side) * 45 / 100, 92) : 0;
+    return {side, divider, right, h - (framed ? 5 : 4), framed};
 }
 
 void ConversationBrowser::cancelRead(bool pause)
@@ -617,8 +689,9 @@ void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
 {
     using Style = Terminal::Style;
     flatten();
-    const int w = terminal.size().width(), h = terminal.size().height(), side = sideWidth();
-    const int count = h - 4;
+    const auto g = geometry(bool(thread));
+    const int w = terminal.size().width(), h = terminal.size().height(), side = g.side;
+    const int count = g.rows;
     if (panel != Panel::Chat || entering || !confirmation.isEmpty()) return paintPanel(frame);
     if (help) return shortcuts.paint(frame, terminal.size(), false);
     const QString heading = reading && thread ? tr("Thread") : reading ? tr("Channel") : tr("Channels");
@@ -627,13 +700,30 @@ void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
     frame.append({0, 0, brand, " MatterLeast", Style::Brand});
     frame.append({brand, 0, w - brand, "  " + heading, Style::Title});
     if (w >= 54) frame.append({w - 21, 0, 21, tr("   Activity %1").arg(badge), badge ? Style::Active : Style::Title});
-    if (side) {
-        for (int y = 1; y < h - 1; ++y)
-            frame.append({side, y, 1, QStringLiteral("│"), Style::Divider});
+    if (g.framed) {
+        QString top(w, QChar(0x2500)), bottom = top;
+        top[0] = QChar(0x256d);
+        top[w - 1] = QChar(0x256e);
+        bottom[0] = QChar(0x2570);
+        bottom[w - 1] = QChar(0x256f);
+        for (int x : {side, g.divider}) {
+            if (!x) continue;
+            top[x] = QChar(0x252c);
+            bottom[x] = QChar(0x2534);
+        }
+        frame.append({0, 1, w, top, Style::Divider});
+        frame.append({0, h - 3, w, bottom, Style::Divider});
     }
+    for (int x : {0, side, g.divider, g.right}) {
+        if (!g.framed && (!x || x == g.right)) continue;
+        if (!x && !side) continue;
+        for (int y = 2; y < count + 2; ++y)
+            frame.append({x, y, 1, QStringLiteral("│"), Style::Divider});
+    }
+    const int inset = g.framed ? 1 : 0;
     if (side || !reading) {
         const int width = side ? side : w;
-        frame.append({0, 1, width, searching || !search.isEmpty() ? " / " + search : " " + tr("/ Filter"),
+        frame.append({2 * inset, 1, width - 3 * inset, searching || !search.isEmpty() ? " / " + search : " " + tr("/ Filter") + " ",
                       searching ? Style::Active : Style::Muted});
         const int start = sidebarStart(count);
         for (int i = start; i < rows.size() && i < start + count; ++i) {
@@ -662,9 +752,9 @@ void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
             else marker = direct ? "· " : "# ";
             QString label(pad, ' ');
             if (focused || current) label[0] = focused ? QChar(0x203a) : QChar(0x2502);
-            frame.append({0, y, width, label + marker + idx.data().toString(), style});
+            frame.append({inset, y, width - inset, label + marker + idx.data().toString(), style});
         }
-        if (rows.isEmpty()) frame.append({0, 2, width, search.isEmpty() ? tr("No channels") : tr("No matches")});
+        if (rows.isEmpty()) frame.append({inset, 2, width - inset, search.isEmpty() ? tr("No channels") : tr("No matches")});
     }
     if (side && !active()) {
         const int left = side + 2 + qMax(0, (w - side - 44) / 2);
@@ -680,13 +770,19 @@ void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
         const auto* owner = sources.account(address.accountId);
         const auto* room = owner ? owner->storage()->getChannelById(address.channelId) : nullptr;
         if (room && owner->record()) {
-            frame.append({side + 1, 1, w - side - 1, " " + room->display_name + "  ·  " + owner->record()->name, Style::Section});
+            const int end = g.divider ? g.divider : g.right;
+            const auto title = room->display_name + "  ·  " + owner->record()->name;
+            frame.append({side + 1 + inset, 1, end - side - 1 - 2 * inset, " " + title + " ", Style::Section});
+            if (g.divider) {
+                channel->paint(terminal, frame, side + 2, end - side - 2, count);
+                frame.append({end + 1 + inset, 1, g.width() - 2, " " + tr("Thread") + "  ·  " + room->display_name + " ", Style::Accent});
+            }
             const int height = editor ? qBound(3, h / 4, 7) : 0;
-            active()->paint(terminal, frame, side + 2, viewport().width(), count - height);
+            active()->paint(terminal, frame, g.left() + 2, g.width(), count - height);
             if (reading && !editor && !hints && !searching && terminal.foreground())
                 active()->stageRead(ticket);
             if (editor) {
-                editor->paint(terminal, frame, side + 2, viewport().width(), height);
+                editor->paint(terminal, frame, g.left() + 2, g.width(), height, h - 2 - inset);
                 frame.append({side + 2, h - 2, w - side - 3, status, Style::Warning});
                 return;
             }
@@ -700,11 +796,11 @@ void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
             frame.append({x, y, int(label.size()) + 2, "[" + label + "]", Style::Selected});
         };
         if (reading) {
-            for (const auto& root : active()->visibleRoots()) mark({root.first}, side + 1, root.second);
+            for (const auto& root : active()->visibleRoots()) mark({root.first}, g.left() + 1, root.second);
         } else {
             const int start = sidebarStart(count);
             for (int i = start; i < rows.size() && i < start + count; ++i)
-                mark(rows[i].path, 0, 2 + i - start);
+                mark(rows[i].path, inset, 2 + i - start);
         }
     }
     auto notice = status;
@@ -719,6 +815,13 @@ void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
         : thread ? tr(" i Write   Backspace Back   ? Help") : tr(" i Write   t Thread   ? Help");
     if (w >= 64) actions += tr("   a Activity   : Commands");
     if (w >= 90) actions += reading ? tr("   q Quote   Esc Back") : tr("   n Unread   F2 Servers");
+    actionsAt.clear();
+    int end = 1;
+    for (const auto& label : actions.trimmed().split("   ", Qt::SkipEmptyParts)) {
+        end += terminal.cells(label);
+        actionsAt.append(qMakePair(end, label.section(' ', 0, 0)));
+        end += 3;
+    }
     frame.append({0, h - 1, w, actions, Style::Title});
 }
 

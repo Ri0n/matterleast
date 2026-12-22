@@ -25,6 +25,7 @@ public:
     void cancelRead(bool pause = false);
     void frameWritten(quint64 ticket, bool current);
     void key(Terminal::Key input);
+    void click(int x, int y);
     void wheel(Terminal::Key direction, int x, int y);
     void text(const QString& text, bool paste);
     bool back();
@@ -33,6 +34,7 @@ public:
     void retire(Account* account);
 
 signals:
+    void showServers();
     void changed();
 
 private:
@@ -93,8 +95,16 @@ private:
     void parent();
     void filter(const QString& value);
     TimelinePane* active() const { return thread ? thread.get() : channel.get(); }
-    int sideWidth() const;
-    QSize viewport() const;
+    struct Geometry {
+        int side, divider, right, rows;
+        bool framed;
+        int left() const { return divider ? divider : side; }
+        int width() const { return right - left() - 2; }
+    };
+    Geometry geometry(bool withThread) const;
+    int preferredSide = 0;
+    QVector<QPair<int, QString>> actionsAt;
+    QString lastDownload;
 
     AccountManager& manager;
     Terminal& terminal;

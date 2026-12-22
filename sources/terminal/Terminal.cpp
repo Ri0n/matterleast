@@ -120,7 +120,7 @@ struct Terminal::State : termpaint_integration {
     }
 
     static QStringList layout(termpaint_surface* surface, QString text, int room,
-                              bool tail, bool wrap, int& used)
+                              bool tail, bool wrap, int& used, bool words = false)
     {
         auto* measure = termpaint_text_measurement_new(surface);
         QStringList lines;
@@ -134,6 +134,7 @@ struct Terminal::State : termpaint_integration {
         if (tail) boundaries.toEnd();
         used = 0;
         QString visible;
+        int breakAt = 0, breakCells = 0;
         while (true) {
             const auto from = boundaries.position();
             const auto to = tail ? boundaries.toPreviousBoundary() : boundaries.toNextBoundary();
@@ -148,13 +149,25 @@ struct Terminal::State : termpaint_integration {
             }
             if (width + used > room) {
                 if (!wrap) break;
-                lines.append(visible);
-                visible.clear();
-                used = 0;
+                if (words && breakAt && !cluster.front().isSpace()) {
+                    lines.append(visible.left(breakAt));
+                    visible.remove(0, breakAt);
+                    used -= breakCells;
+                }
+                if (!breakAt || used + width > room || cluster.front().isSpace()) {
+                    lines.append(visible);
+                    visible.clear();
+                    used = 0;
+                }
+                breakAt = 0;
             }
             used += width;
             if (tail) visible.prepend(cluster);
             else visible.append(cluster);
+            if (words && cluster.front().isSpace()) {
+                breakAt = visible.size();
+                breakCells = used;
+            }
         }
         termpaint_text_measurement_free(measure);
         lines.append(visible);
@@ -237,7 +250,11 @@ struct Terminal::State : termpaint_integration {
                     emit screen.keyPressed(key == "f" ? Key::Hints : Key::NextUnread);
                 });
         } else if (e.type == TERMPAINT_EV_MOUSE && e.mouse.action == TERMPAINT_MOUSE_PRESS
-                   && !e.mouse.modifier && (e.mouse.button == 4 || e.mouse.button == 5)) {
+                   && !e.mouse.modifier && (e.mouse.button == 1 || e.mouse.button == 4 || e.mouse.button == 5)) {
+            if (e.mouse.button == 1) {
+                QTimer::singleShot(0, &callback, [this, x = e.mouse.x, y = e.mouse.y] { emit screen.clicked(x, y); });
+                return;
+            }
             const auto key = e.mouse.button == 4 ? Key::WheelUp : Key::WheelDown;
             QTimer::singleShot(0, &callback, [this, key, x = e.mouse.x, y = e.mouse.y] {
                 emit screen.wheel(key, x, y);
@@ -407,14 +424,22 @@ void Terminal::redraw()
     emit repaintRequested();
 }
 
-QStringList Terminal::wrap(const QString& text, int columns) const
+int Terminal::cells(const QString& text) const
+{
+    if (!state || text.isEmpty()) return 0;
+    int used = 0;
+    State::layout(termpaint_terminal_get_surface(state->terminal), text, 1000000, false, false, used);
+    return used;
+}
+
+QStringList Terminal::wrap(const QString& text, int columns, bool words) const
 {
     QStringList lines;
     if (!state || columns < 1) return lines;
     auto* surface = termpaint_terminal_get_surface(state->terminal);
     for (const auto& line : text.split('\n')) {
         int used = 0;
-        lines += State::layout(surface, line, columns, false, true, used);
+        lines += State::layout(surface, line, columns, false, true, used, words);
     }
     return lines;
 }

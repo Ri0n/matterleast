@@ -411,6 +411,10 @@ def exercise_client(home, mode):
                     # In the thread editor Backspace must delete the extra character.
                     os.write(master, b"iZ\x7f\x1b[200~jki\r\nReply\x1b[201~")
                     wait(b"Reply")
+                    resize(slave, 28, 180)
+                    wait(b"Reply")
+                    resize(slave, 24, 80)
+                    wait(b"Reply")
                     assert not server.sent
                     os.write(master, b"\x1bOS")
                     wait(b"Queued")
@@ -471,6 +475,14 @@ def exercise_client(home, mode):
                     frame = transcript[start:]
                     assert b"RootBeacon" in frame and b"ThreadBeacon" in frame
                     assert b"Replies" not in frame
+                    start = len(transcript)
+                    resize(slave, 30, 176)
+                    wait(b"Backspace Back")
+                    frame = transcript[start:]
+                    assert b"Replies 1" in frame and b"ThreadBeacon" in frame
+                    assert "┬".encode() in frame
+                    resize(slave, 24, 110)
+                    wait(b"Backspace Back")
                     os.write(master, b"\x7f")
                     wait(b"t Thread")  # The channel footer replaces Backspace Back.
                     resize(slave, 8, 39)

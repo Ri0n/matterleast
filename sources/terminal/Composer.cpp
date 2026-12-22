@@ -366,11 +366,10 @@ void Composer::send()
     emit queued();
 }
 
-void Composer::paint(Terminal& terminal, Terminal::Frame& frame, int x, int width, int height)
+void Composer::paint(Terminal& terminal, Terminal::Frame& frame, int x, int width, int height, int bottom)
 {
     using Style = Terminal::Style;
     using State = DraftService::LocalState;
-    const int bottom = terminal.size().height() - 2;
     const auto state = owner ? owner->drafts().localState() : State::MemoryOnly;
     QString info = timer.isActive() ? tr("Editing") : state == State::Saved ? tr("Saved locally")
         : state == State::Ready ? tr("Ready") : state == State::WaitingForKey ? tr("Waiting for key")
@@ -396,7 +395,7 @@ void Composer::paint(Terminal& terminal, Terminal::Frame& frame, int x, int widt
     const int start = qMax(0, row - height + 2);
     for (int i = start; i < lines.size() && i < start + height - 1; ++i)
         frame.append({x, bottom - height + 1 + i - start, width, lines[i], Style::Normal});
-    frame.append({0, bottom + 1, terminal.size().width(), conflict
+    frame.append({0, terminal.size().height() - 1, terminal.size().width(), conflict
         ? tr(" F7 Keep mine   F8 Load other draft")
         : terminal.size().width() < 64 ? tr(" F4 Send   Enter Newline   Esc Back")
         : tr(" F4/^S Send  Enter Newline  Esc Back  Tab Cycle recovered"), Style::Title});

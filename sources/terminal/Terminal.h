@@ -29,7 +29,8 @@ public:
         bool tail = false;
     };
     using Frame = QVector<Span>;
-    QStringList wrap(const QString& text, int columns) const;
+    QStringList wrap(const QString& text, int columns, bool words = false) const;
+    int cells(const QString& text) const;
     void present(Frame frame, quint64 ticket = 0);
 
 signals:
@@ -38,6 +39,7 @@ signals:
     void pasteRejected();
     void pasted(const QString& text);
     void keyPressed(Key key);
+    void clicked(int x, int y);
     void wheel(Key direction, int x, int y);
     void pasteStarted();
     void focusChanged(bool focused);

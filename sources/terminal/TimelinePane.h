@@ -19,6 +19,12 @@ public:
     using Location = ViewNavigationSession::Location;
     bool bind(AccountManager& manager, Account& owner, BackendChannel& channel, const Location& target, QSize size);
     void paint(Terminal& tty, Terminal::Frame& frame, int x, int width, int height);
+    struct Hit {
+        enum Kind { Select, Replies, Reaction, Url, File };
+        Kind kind = Select;
+        QString value;
+    };
+    std::optional<Hit> pick(int x, int y);
     void scroll(Terminal::Key key);
     void jumpToUnread();
     void setActive(bool active);
@@ -42,9 +48,17 @@ signals:
     void invalidated();
 
 private:
+    struct Token {
+        int line, x, width;
+        Terminal::Style style;
+        QString text;
+        Hit hit;
+    };
     struct Layout {
         QString revision;
         QStringList lines;
+        QMultiHash<int, Token> tokens;
+        QHash<int, Terminal::Style> styles;
         int width = 0;
         int indent = 0, header = 0, body = 0, footer = 0;
         QString time, author;
@@ -74,6 +88,8 @@ private:
     QSize viewport;
     QString cursor;
     QVector<Visible> visible;
+    int origin = 0;
+    void formatBody(Terminal& tty, Layout& result, const QString& message, int width) const;
     QHash<QString, Layout> cache;
     bool initialUnread = false, restoreFailed = false;
 };
