@@ -554,7 +554,8 @@ void ConversationBrowser::key(Key input)
     } else if (input == Key::Back || input == Key::Forward) {
         navigate(input == Key::Forward);
     } else if (reading) {
-        if (input == Key::Enter && !thread) {
+        if (input == Key::Backspace && thread) parent();
+        else if (input == Key::Enter && !thread) {
             const auto id = channel->selectedRoot();
             auto target = channel->location();
             target.rootId = id;
@@ -714,7 +715,8 @@ void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
     }
     if (hints) notice = tr("Hints: type label or Esc");
     frame.append({1, h - 2, w - 2, notice, Style::Warning});
-    QString actions = reading ? tr(" i Write   t Thread   ? Help") : tr(" Enter Open   / Filter   ? Help");
+    QString actions = !reading ? tr(" Enter Open   / Filter   ? Help")
+        : thread ? tr(" i Write   Backspace Back   ? Help") : tr(" i Write   t Thread   ? Help");
     if (w >= 64) actions += tr("   a Activity   : Commands");
     if (w >= 90) actions += reading ? tr("   q Quote   Esc Back") : tr("   n Unread   F2 Servers");
     frame.append({0, h - 1, w, actions, Style::Title});

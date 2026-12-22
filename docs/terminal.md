@@ -109,7 +109,7 @@ write cannot prove that someone is watching an attached display.
   preferring mentions and direct conversations. Collapsed groups stay closed.
 * Up and Down select posts and scroll inside tall posts. PgUp and PgDn move
   by a screen, End jumps to the latest message, u jumps to unread or the end.
-  Enter or t opens a thread on a resident root. Escape returns to its parent.
+  Enter or t opens a thread on a resident root. Escape or Backspace returns to the parent channel while reading a thread.
   Tab switches between list and timeline, F7/F8 navigate the view history.
 * F2 returns to Servers. Channel navigation uses the shared account projection
   and post sources. Geometry uses terminal cells and revision-checked batched

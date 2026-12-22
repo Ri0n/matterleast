@@ -408,7 +408,8 @@ def exercise_client(home, mode):
                     wait(b"Write")
                     os.write(master, b"t")
                     wait(b"ThreadBeacon")
-                    os.write(master, b"i\x1b[200~jki\r\nReply\x1b[201~")
+                    # In the thread editor Backspace must delete the extra character.
+                    os.write(master, b"iZ\x7f\x1b[200~jki\r\nReply\x1b[201~")
                     wait(b"Reply")
                     assert not server.sent
                     os.write(master, b"\x1bOS")
@@ -463,11 +464,8 @@ def exercise_client(home, mode):
                     wait(b"Hints:")
                     os.write(master, "ф".encode())
                     wait(b"ThreadBeacon")
-                    os.write(master, b"\x1b")
-                    # A sidebar redraw may also contain "Channel". Wait for
-                    # Termpaint's standalone Escape probe and our DSR reply first.
-                    wait(b"\x1b[5n")
-                    wait(b"Channel")
+                    os.write(master, b"\x7f")
+                    wait(b"t Thread")  # The channel footer replaces Backspace Back.
                     resize(slave, 8, 39)
                     wait(b"Resize")
                     resize(slave, 12, 52)

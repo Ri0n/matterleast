@@ -105,6 +105,7 @@
 </context>
 <context>
     <name>Mattermost::ConversationBrowser</name>
+    <message><source> i Write   Backspace Back   ? Help</source><translation> i Ввод   Backspace Назад   ? Справка</translation></message>
     <message><source>/ Filter</source><translation>/ Поиск каналов</translation></message>
     <message><source>Open a conversation</source><translation>Выберите беседу</translation></message>
     <message><source>Enter   Open selected channel</source><translation>Enter   Открыть выбранный канал</translation></message>
@@ -193,6 +194,8 @@
 </context>
 <context>
     <name>Mattermost::ShortcutHelp</name>
+    <message><source>Servers / channels</source><translation>Серверы / каналы</translation></message>
+    <message><source>Leave thread</source><translation>Выйти из треда</translation></message>
     <message><source>Navigation shortcuts</source><translation>Клавиши навигации</translation></message>
     <message><source>Keyboard shortcuts</source><translation>Горячие клавиши</translation></message>
     <message><source>Esc  Back</source><translation>Esc  Назад</translation></message>
