@@ -46,7 +46,7 @@ public:
         QString accountId;
         // Runtime-only: excluded from the persisted session JSON.
         std::optional<ViewportAnchor> viewportAnchor;
-        std::optional<DockBookmark> dock;
+        DockBookmark dock;
 
         bool isValid() const { return !channelId.isEmpty(); }
         bool sameDestination(const Entry& other) const
@@ -181,10 +181,10 @@ public:
         }
     }
 
-    void setDock(int index, std::optional<DockBookmark> dock)
+    void setDock(int index, const DockBookmark& dock)
     {
         if (const auto* entry = at(index); entry && entry->rootId.isEmpty())
-            entries_[index].dock = std::move(dock);
+            entries_[index].dock = dock;
     }
 
     bool setPinned(int index, bool pinned)

@@ -201,15 +201,15 @@ private slots:
         QCOMPARE(model.at(0)->channelId, QStringLiteral("b"));
         QCOMPARE(model.at(1)->channelId, QStringLiteral("c"));
         QCOMPARE(model.at(2)->channelId, QStringLiteral("a"));
-        QVERIFY(!model.at(0)->dock);
+        QVERIFY(model.at(0)->dock.rootId.isEmpty());
         NavigationTabsModel::Entry updated;
         updated.channelId = QStringLiteral("a");
         QVERIFY(model.replace(2, updated));
-        QVERIFY(model.at(2)->dock);
-        QCOMPARE(model.at(2)->dock->postId, QStringLiteral("reply"));
+        QCOMPARE(model.at(2)->dock.rootId, QStringLiteral("root"));
+        QCOMPARE(model.at(2)->dock.postId, QStringLiteral("reply"));
         updated.accountId = QStringLiteral("other");
         QVERIFY(model.replace(2, updated));
-        QVERIFY(!model.at(2)->dock);
+        QVERIFY(model.at(2)->dock.rootId.isEmpty());
     }
 
     void collectionHistoryLocationsUseSemanticIdentity()

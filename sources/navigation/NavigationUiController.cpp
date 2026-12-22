@@ -1112,21 +1112,21 @@ void NavigationUiController::activateTab(int index, bool restoreBookmark)
         }
         // A dock retired on a tab switch has no live widget. Consume its
         // bookmark once, so closing the restored pane cannot resurrect it.
-        const bool returning = changingTab && savedDock && !applyingViewSession && !restoringSession;
+        const bool returning = changingTab && !savedDock.rootId.isEmpty() && !applyingViewSession && !restoringSession;
         if (returning)
-            tabModel.setDock(index, std::nullopt);
+            tabModel.setDock(index, {});
         const bool resumeDock = returning && restoreBookmark && !replayingHistory
             && !pendingContextualThread && !pendingHistoryThread
             && tabAccount && canPresentAccount(*tabAccount)
             && MLOptions::instance()->value<bool>(
                 THREAD_SIDEBAR_FOLLOWS_CHANNEL, THREAD_SIDEBAR_FOLLOWS_CHANNEL_DEFAULT)
-            && tabModel.findDestination(location.channelId, savedDock->rootId, location.accountId) < 0
-            && !findThreadForAccount(*tabAccount, location.channelId, savedDock->rootId);
+            && tabModel.findDestination(location.channelId, savedDock.rootId, location.accountId) < 0
+            && !findThreadForAccount(*tabAccount, location.channelId, savedDock.rootId);
         if (resumeDock) {
             Location dock = location;
-            dock.rootId = savedDock->rootId;
-            dock.postId = savedDock->postId;
-            dock.viewportAnchor = savedDock->viewportAnchor;
+            dock.rootId = savedDock.rootId;
+            dock.postId = savedDock.postId;
+            dock.viewportAnchor = savedDock.viewportAnchor;
             // Treat parent and pane as a single history visit, as for a
             // contextual thread click. Restore both bookmarks passively.
             pendingContextualThread = dock;
