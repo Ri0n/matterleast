@@ -32,6 +32,7 @@ private:
     };
     QVector<Entry> entries_;
     QTreeWidget* list_ = nullptr;
+    void refreshNames(Account* only = nullptr);
     void updateName(QTreeWidgetItem* item);
     void prune();
 };

@@ -54,6 +54,7 @@ public:
         void include(NotificationRule other);
     };
     QString notificationChannelName(const QString& id) const;
+    void restoreNotificationLabels(const QHash<QString, QString>& names);
     void resolveNotificationChannelName(const QString& id);
     QStringList notificationRuleIds(bool category) const;
     const SidebarCategory* notificationCategory(const QString& id) const;

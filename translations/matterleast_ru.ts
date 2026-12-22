@@ -7914,6 +7914,14 @@ Channel: %3</source>
 <context>
     <name>Mattermost::NotificationExceptions</name>
     <message>
+        <source>Server offline — %1</source>
+        <translation>Сервер отключён — %1</translation>
+    </message>
+    <message>
+        <source>Unknown conversation — %1</source>
+        <translation>Неизвестный чат — %1</translation>
+    </message>
+    <message>
         <source>Use defaults</source>
         <translation>По умолчанию</translation>
     </message>

@@ -385,6 +385,27 @@ private slots:
         model.setNotificationRule(category, true, {});
     }
 
+    void disconnectedExceptionRefreshesOnLogin()
+    {
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("offline-exception"));
+        const auto id = QStringLiteral("channel-offline");
+        auto& service = account.conversations();
+        service.setNotificationRule(id, false, {0, NotificationExceptions::Mode::AlwaysPopup});
+        NotificationExceptions editor({&account}, nullptr);
+        editor.show();
+        auto* list = editor.findChild<QTreeWidget*>("notificationExceptions");
+        QVERIFY(list && list->currentItem());
+        QCOMPARE(list->currentItem()->text(0), NotificationExceptions::tr("Server offline — %1").arg(id));
+        QVERIFY(account.storage()->addUser({{"id", "self"}, {"username", "user-b"}}, true));
+        QVERIFY(account.storage()->addGroupChannel({{"id", id}, {"name", "group"},
+            {"type", "G"}, {"display_name", "Group A"}}));
+        auto session = AccountTestSession::create(account);
+        QVERIFY(session);
+        QCOMPARE(list->currentItem()->text(0), QStringLiteral("Group A"));
+        service.setNotificationRule(id, false, {});
+    }
+
     void missingExceptionChannelLookupDoesNotJoinChannel()
     {
         Test::FakeMattermostServer server("self");
@@ -428,7 +449,7 @@ private slots:
         auto* list = editor.findChild<QTreeWidget*>("notificationExceptions");
         auto* mode = editor.findChild<QComboBox*>("notificationExceptionMode");
         QVERIFY(list && mode && list->currentItem());
-        QCOMPARE(list->currentItem()->text(0), id);
+        QVERIFY(list->currentItem()->text(0).contains(id));
         editor.show();
         mode->setCurrentIndex(int(Mode::Off));
         QTRY_COMPARE(list->currentItem()->text(0), QStringLiteral("user-a"));

@@ -20,6 +20,8 @@
 #include "backend/types/BackendChannel.h"
 #include <QLoggingCategory>
 #include <QCryptographicHash>
+#include <QCoreApplication>
+#include <QJsonArray>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -76,17 +78,22 @@ struct Account::SidebarCache {
     }
     ~SidebarCache() { io.waitForDone(); }
 
+    static QByteArray read(const QString& path)
+    {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly) || file.size() > MaxSidebarCacheBytes)
+            return {};
+        const auto bytes = file.read(MaxSidebarCacheBytes + 1);
+        return bytes.size() <= MaxSidebarCacheBytes ? bytes : QByteArray{};
+    }
+
     void prefetch()
     {
         if (path.isEmpty())
             return;
         io.start(QRunnable::create([this] {
-            QFile file(path);
-            if (!file.open(QIODevice::ReadOnly) || file.size() > MaxSidebarCacheBytes)
-                return;
-            const auto bytes = file.read(MaxSidebarCacheBytes + 1);
-            if (bytes.size() > MaxSidebarCacheBytes)
-                return;
+            const auto bytes = read(path);
+            if (bytes.isEmpty()) return;
             auto parsed = QJsonDocument::fromJson(bytes).object();
             digest = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
             std::lock_guard lock(seedMutex);
@@ -803,6 +810,46 @@ void Account::loadSidebarCache(const QString& identity)
         return;
     conversations().restoreSidebarSnapshot(snapshot.value("sidebar").toObject(),
                                              snapshot.value("catalog").toObject());
+}
+
+void Account::recoverNotificationLabels()
+{
+    const auto* config = record();
+    if (!config || !config->hasConnectionIdentity()) return;
+    const auto identity = accountIdentityKey(config->serverBaseUrl, config->serverUserId);
+    if (identity.isEmpty()) return;
+    QSet<QString> missing;
+    auto& service = conversations();
+    for (const auto& id : service.notificationRuleIds(false))
+        if (service.notificationChannelName(id).isEmpty()) missing.insert(id);
+    if (missing.isEmpty()) return;
+
+    // Read only matching labels. Do not consume the login seed or admit cached channels.
+    QThreadPool::globalInstance()->start(QRunnable::create(
+        [guard = QPointer<Account>(this), path = sidebarCachePath(id()), identity, missing] {
+            const auto snapshot = QJsonDocument::fromJson(SidebarCache::read(path)).object();
+            const auto scope = QCryptographicHash::hash(identity.toUtf8(), QCryptographicHash::Sha256).toHex();
+            if (snapshot.value("version").toInt() != 1
+                || snapshot.value("identity").toString() != QString::fromLatin1(scope)) return;
+            const auto channels = snapshot.value("catalog").toObject().value("channels").toArray();
+            QHash<QString, QString> names;
+            for (const auto& row : channels) {
+                const auto channel = row.toObject();
+                const auto id = channel.value("id").toString();
+                if (!missing.contains(id)) continue;
+                const auto name = channel.value("display_name").toString();
+                if (channel.value("type").toString() == QLatin1String("D")
+                    && name == channel.value("name").toString()) continue;
+                if (!name.isEmpty() && name != id) names.insert(id, name);
+            }
+            if (names.isEmpty()) return;
+            QMetaObject::invokeMethod(QCoreApplication::instance(), [guard, identity, names] {
+                const auto* record = guard ? guard->record() : nullptr;
+                if (!record || accountIdentityKey(record->serverBaseUrl, record->serverUserId) != identity)
+                    return;
+                guard->conversations().restoreNotificationLabels(names);
+            }, Qt::QueuedConnection);
+        }));
 }
 
 void Account::flushSidebarCache()

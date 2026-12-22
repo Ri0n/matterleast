@@ -1683,6 +1683,16 @@ private slots:
         auto* account = restored.account(accountId);
         QVERIFY(account);
         QVERIFY(account->storage()->channels.isEmpty());
+        // A legacy exception can recover its label without starting a session
+        // or consuming the sidebar seed needed by the subsequent login.
+        auto& rules = account->conversations();
+        rules.setNotificationRule(dmId, false, {0, ConversationsManager::NotificationRule::Mode::AlwaysPopup});
+        QVERIFY(rules.notificationChannelName(dmId).isEmpty());
+        account->recoverNotificationLabels();
+        QTRY_COMPARE(rules.notificationChannelName(dmId), QStringLiteral("Resolved Peer"));
+        QVERIFY(!account->backend());
+        QVERIFY(account->storage()->channels.isEmpty());
+        rules.setNotificationRule(dmId, false, {});
         QPointer<BackendChannel> cachedChannel;
         QPointer<BackendChannel> cachedDm;
         QPointer<BackendUser> cachedPeer;

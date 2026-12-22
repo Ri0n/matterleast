@@ -145,6 +145,22 @@ void ConversationsManager::setBackend(Backend* session)
         }
         rebuildCategoryIndexes();
         synchronizeChannelActivity();
+        QStringList changed;
+        for (const auto& id : notificationRuleIds(false)) {
+            const auto name = notificationChannelName(id);
+            if (name.isEmpty() || notificationChannelNames.value(id) == name) continue;
+            notificationChannelNames.insert(id, name);
+            changed.append(id);
+        }
+        if (!changed.isEmpty()) saveNotificationRules();
+        for (const auto& id : changed) emit notificationChannelNameChanged(id);
+    });
+    connect(&UserProfileService::instance(*session), &UserProfileService::profileResolved, context,
+            [this](const QString& peer) {
+        const auto* dm = storage_.getDirectChannelByUserId(peer);
+        if (dm && conversationRules.contains(dm->id) && !dm->display_name.isEmpty()
+            && dm->display_name != peer && dm->display_name != dm->id)
+            resolveNotificationChannelName(dm->id);
     });
     connect(session, &Backend::accountDataStarting, sessionConnections.data(),
             [this] { startSessionProjection(); });
@@ -691,7 +707,7 @@ void ConversationsManager::saveNotificationRules()
 
 static QString liveNotificationName(const BackendChannel* channel)
 {
-    if (!channel) return {};
+    if (!channel || channel->display_name == channel->id) return {};
     if (channel->type == BackendChannel::directChannel && channel->display_name == channel->name)
         return {}; // Storage uses the peer ID until its profile arrives.
     return channel->display_name;
@@ -701,6 +717,16 @@ QString ConversationsManager::notificationChannelName(const QString& id) const
 {
     const auto name = liveNotificationName(storage_.getChannelById(id));
     return name.isEmpty() ? notificationChannelNames.value(id) : name;
+}
+
+void ConversationsManager::restoreNotificationLabels(const QHash<QString, QString>& names)
+{
+    for (auto it = names.cbegin(); it != names.cend(); ++it) {
+        if (!notificationRule(it.key(), false).active() || !notificationChannelName(it.key()).isEmpty())
+            continue;
+        notificationChannelNames.insert(it.key(), it.value());
+        emit notificationChannelNameChanged(it.key());
+    }
 }
 
 void ConversationsManager::resolveNotificationChannelName(const QString& id)

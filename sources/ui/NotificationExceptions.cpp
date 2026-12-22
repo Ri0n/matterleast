@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "NotificationExceptions.h"
 #include "backend/Account.h"
+#include "backend/Backend.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendTeam.h"
@@ -71,6 +72,9 @@ NotificationExceptions::NotificationExceptions(const QList<Account*>& accounts, 
         auto& service = account->conversations();
         const auto* record = account->record();
         const auto server = record && !record->name.isEmpty() ? record->name : account->id();
+        connect(account, &Account::sessionChanged, this, [this, account](Backend*) {
+            if (isVisible()) refreshNames(account);
+        });
         connect(&service, &ConversationsManager::notificationChannelNameChanged,
                 this, [this, account](const QString& id) {
             for (int i = 0; i < list_->topLevelItemCount(); ++i) {
@@ -169,24 +173,39 @@ void NotificationExceptions::updateName(QTreeWidgetItem* item)
         const auto* channel = storage->getChannelById(entry.id);
         if (channel && channel->team) teamId = channel->team->id;
     }
+    const bool unresolved = name.isEmpty();
+    if (name.isEmpty() && !entry.category)
+        name = entry.account->backend() ? tr("Unknown conversation — %1").arg(entry.id)
+                                        : tr("Server offline — %1").arg(entry.id);
     if (name.isEmpty()) name = entry.id;
     if (entry.category) name = tr("Category — %1").arg(name);
     if (const auto* team = storage->getTeamById(teamId))
         name += QStringLiteral(" · ") + team->display_name;
     item->setText(0, name);
-    item->setToolTip(0, name == entry.id ? name : name + QLatin1Char('\n') + entry.id);
+    item->setToolTip(0, unresolved ? name : name + QLatin1Char('\n') + entry.id);
 }
 
 void NotificationExceptions::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
+    refreshNames();
+}
+
+void NotificationExceptions::refreshNames(Account* only)
+{
+    QSet<Account*> missing;
     for (int i = 0; i < list_->topLevelItemCount(); ++i) {
         auto* item = list_->topLevelItem(i);
-        updateName(item);
         const auto& entry = entries_.at(item->data(0, Qt::UserRole).toInt());
-        if (entry.account && !entry.category && entry.edited.active())
-            entry.account->conversations().resolveNotificationChannelName(entry.id);
+        if (!entry.account || (only && entry.account != only)) continue;
+        updateName(item);
+        if (entry.category || !entry.edited.active()) continue;
+        auto& service = entry.account->conversations();
+        if (service.notificationChannelName(entry.id).isEmpty())
+            missing.insert(entry.account.data());
+        service.resolveNotificationChannelName(entry.id);
     }
+    for (auto* account : missing) account->recoverNotificationLabels();
 }
 
 void NotificationExceptions::prune()

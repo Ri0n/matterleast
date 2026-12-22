@@ -240,3 +240,10 @@ Each active conversation rule can retain its last known label for offline
 display. Live names take priority. Deleting the rule removes the saved label.
 Names are presentation data only. Delivery and editing always use the original
 account, scope and remote ID.
+
+For older rules without a label, the editor can read matching channel names
+from the account's sidebar snapshot after checking the saved server and user
+identity. This read neither starts a session nor populates Storage. If no
+name is available offline, the row shows the disconnected state and ID.
+An open editor retries when the account connects. Catalog and profile updates
+also backfill names for later offline use.

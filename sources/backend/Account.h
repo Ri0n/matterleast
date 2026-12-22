@@ -87,6 +87,7 @@ public:
     AccountConnectionState state() const { return _state; }
     int connectionStateInt() const { return static_cast<int>(_state); }
     void flushSidebarCache();
+    void recoverNotificationLabels();
 
 signals:
     void inlineThreadsChanged(const QString& channelId, bool enabled);
