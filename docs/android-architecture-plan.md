@@ -463,6 +463,7 @@ Start with thread tab pinning and bare-URL punctuation regression fixes; these a
 B3 thread reading uses independent lower-edge evidence for the root. The shared account tracker owns session-local parent count adjustments. See [read projections](read-tracking/projections-and-acknowledgement.md). Timeline tests passed in CI. Physical Android verification is pending.
 
 [B3 touch delivery](android/b3-quick-long-list.md#touch-delivery): the mobile
-entry point opts out of frame-coalesced touch updates. Quick still owns drag
+entry point opts out of frame-coalesced touch updates and caps the drag
+threshold at five logical pixels. Quick still owns drag
 and inertia. The host swipe smoke now checks immediate travel and release
-momentum. CI and physical Android verification are pending.
+momentum. Initial host smoke passed. Short-drag coverage and device checks are pending.

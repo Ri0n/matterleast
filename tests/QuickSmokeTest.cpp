@@ -431,6 +431,18 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
         // commit threshold, then continue vertically without lifting.
         const QPoint origin = start();
         press(origin);
+        move(origin + QPoint(0, -2));
+        move(origin + QPoint(0, -3));
+        if (fixture->property("scrollY").toReal() != 300) {
+            qWarning("Message swipe smoke: small tap jitter started scrolling");
+            return 1;
+        }
+        move(origin + QPoint(0, -6));
+        move(origin + QPoint(0, -9));
+        if (qAbs(fixture->property("scrollY").toReal() - 309) > 1) {
+            qWarning("Message swipe smoke: short vertical drag remained in the dead zone");
+            return 1;
+        }
         move(origin + QPoint(-4, -30));
         move(origin + QPoint(-100, -48));
         if (swiping()) {

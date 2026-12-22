@@ -182,8 +182,15 @@ Qt upgrades. More events may increase input work on high-rate devices.
 Flickable retains its native velocity sampling, bounds and deceleration.
 Viewport sampling for residency remains throttled independently.
 
-Quick smoke checks consecutive drag deltas over a bubble without a frame
-wait, continued motion on release and horizontal swipe arbitration. CI is
-pending. On Android compare short accelerating flicks and slow tracking in
+The mobile entry point caps the Qt drag distance at five logical pixels.
+Qt 6.12.1 normally uses ten, grabs on crossing and moves on the next
+sample. This also affects tap cancellation and other mobile drags. Check
+taps, text selection and diagonal swipes on hardware. Horizontal actions
+retain their separate minimum activation distance of 24 logical pixels.
+
+Host Quick smoke passed for consecutive drag deltas over a bubble without a
+frame wait, continued motion on release and horizontal swipe arbitration.
+The added short-drag case checks jitter through three pixels and full
+travel by nine pixels on the host. CI for this case is pending. On Android compare short accelerating flicks and slow tracking in
 a channel and the sidebar, including a hold before release and history
 prepend. Host tests cannot establish input-to-display latency or device CPU cost.

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Sergei Ilinykh
 // SPDX-License-Identifier: MIT
 #include <QGuiApplication>
+#include <QStyleHints>
 #include <QQuickItem>
 #include <QSslSocket>
 #include <QQmlApplicationEngine>
@@ -298,6 +299,11 @@ int main(int argc, char** argv)
     // threshold crossing and leave Flickable with too few fast samples.
     qputenv("QML_NO_TOUCH_COMPRESSION", "1");
     QGuiApplication app(argc, argv);
+    // Flickable grabs on threshold crossing and moves on the next sample.
+    // Keep a small tap tolerance without increasing smaller platform values.
+    auto* hints = app.styleHints();
+    if (hints->startDragDistance() > 5)
+        hints->setStartDragDistance(5);
     app.setOrganizationName(QStringLiteral("matterleast"));
     app.setApplicationName(QStringLiteral("MatterLeast"));
     app.setApplicationDisplayName(QStringLiteral("MatterLeast"));
