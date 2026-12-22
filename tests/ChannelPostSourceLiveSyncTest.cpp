@@ -14,6 +14,7 @@
 #include "AccountTestSession.h"
 #include "backend/PostRepository.h"
 #include "backend/types/BackendChannel.h"
+#include "backend/types/BackendLoginData.h"
 #include "backend/types/BackendPost.h"
 #include "chat-area/ChannelPostSource.h"
 
@@ -81,6 +82,16 @@ public:
                     socket->setProperty("answered", true);
 
                     const QUrl url(QString::fromUtf8(bytes.split(' ').value(1)));
+                    if (!url.path().endsWith(QStringLiteral("/posts"))) {
+                        const QByteArray body = url.path() == QStringLiteral("/api/v4/users/me")
+                            ? QByteArrayLiteral(R"({"id":"user-id","username":"test-user"})")
+                            : QByteArrayLiteral("{}");
+                        socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                                      "Connection: close\r\nContent-Length: "
+                                      + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                        socket->disconnectFromHost();
+                        return;
+                    }
                     requests.push_back(url);
                     const QUrlQuery query(url);
                     int first = 1;
@@ -176,6 +187,41 @@ private slots:
             }
         }
         QVERIFY(fetchedSinceFirst);
+    }
+
+    void coldPollDoesNotReplayHistoryAfterAnAlreadyVisibleTail()
+    {
+        ChannelServer server;
+        server.latest = 5;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        AccountManager manager;
+        auto* account = manager.createAccount();
+        BackendLoginData credentials;
+        credentials.domain = QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort());
+        credentials.token = QStringLiteral("test-token");
+        credentials.username = QStringLiteral("test-user");
+        account->login(credentials, {}, [](bool, const QString&) {},
+                       Account::TokenPersistence::AlreadyStored);
+        QTRY_VERIFY(account->backend() && account->backend()->loggedIn());
+
+        BackendChannel channel(account->backend()->getStorage(), channelJson(4, timestamp(4)));
+        QObject consumer;
+        QStringList live;
+        connect(&channel, &BackendChannel::onNewPost, &consumer,
+                [&live](BackendPost& post) { live.append(post.id); });
+        account->posts().setChannelUpdatesRequested(consumer, channel, true);
+
+        // The poll started cold. A smaller timeline load wins the race and
+        // maps the known newest root before the poll response arrives.
+        QVERIFY(channel.addPost(rootPost(4)));
+        ChannelPostSource source(account->posts(), channel);
+        QCOMPARE(source.postIdAt(3), postId(4));
+        QTRY_VERIFY(live.contains(postId(5)));
+        QCOMPARE(live, QStringList{postId(5)});
+        QVERIFY(channel.postIdToPost.contains(postId(1)));
+        QCOMPARE(source.itemCount(), 5);
+        QCOMPARE(source.postIdAt(3), postId(4));
+        QCOMPARE(source.postIdAt(4), postId(5));
     }
 
     void transientBackendEventExtendsSemanticTail()

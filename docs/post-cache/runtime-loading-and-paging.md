@@ -88,6 +88,11 @@ not mapped as the current suffix. `last_post_at` is not sufficient because a thr
 general channel activity without changing the root-post timeline. Older server payloads that omit
 `last_root_post_at` use the existing compatibility fallback in `BackendChannel`.
 
+An HTTP fallback poll without a resident root cursor also reads page zero. When the channel
+has a known newest root timestamp at dispatch, roots at or before that timestamp are history.
+They remain available to normal paging and must not be announced again as live appends.
+A poll with an explicit `after` cursor still delivers missed roots using that cursor.
+
 A matching cached window is still only a **newest-aligned provisional suffix**:
 
 ```text

@@ -232,7 +232,12 @@ void RealtimeFallbackService::pollChannel(BackendChannel& source)
     requestsInFlight.insert(channelId);
     QPointer<RealtimeFallbackService> guard(this);
     QPointer<BackendChannel> channelGuard(channel);
-    auto deliver = [guard, channelGuard, channelId, knownPostIds](const PostRepository::Page& page) {
+    // Without a resident cursor the poll reads page zero, which overlaps
+    // ordinary timeline loading. Absence from memory does not make those
+    // historical roots live events. Snapshot the edge before the request.
+    const auto bootstrapEdge = newestRootPost ? 0 : channel->last_root_post_at;
+    auto deliver = [guard, channelGuard, channelId, knownPostIds, bootstrapEdge](
+                       const PostRepository::Page& page) {
         if (!guard) {
             return;
         }
@@ -248,13 +253,11 @@ void RealtimeFallbackService::pollChannel(BackendChannel& source)
                 continue;
             }
             BackendPost* post = channelGuard->postIdToPost.value(postId, nullptr);
-            if (!post) {
+            if (!post || (bootstrapEdge && post->create_at <= bootstrapEdge)) {
                 continue;
             }
 
-            // PostRepository has already merged and cached the snapshot. Publish
-            // only identities that were absent when this poll started, so every
-            // polling cycle delivers a newly discovered post at most once.
+            // History stays in the repository for normal page placement.
             emit channelGuard->onNewPost(*post);
             emit guard->backend.onNewPost(*channelGuard, *post);
         }
