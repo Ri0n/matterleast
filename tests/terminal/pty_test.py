@@ -334,8 +334,12 @@ def exercise_client(home, mode):
                     assert not server.read_mark.wait(0.25)
                     os.write(master, b"\x1b[Om")
                     assert not server.read_mark.wait(0.25)
+                    # Keep draining the terminal through both full repaints. An
+                    # unwritten frame cannot grant read permission.
                     os.write(master, b"\x1b[I")
+                    wait(b"Write")
                     resize(slave, 18, 84)
+                    wait(b"Write")
                     assert not server.read_mark.wait(0.25)
                     os.write(master, b"m")
                     assert server.read_mark.wait(4), "missing visible read"
