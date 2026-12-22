@@ -54,7 +54,7 @@
     <message><source>Press y to confirm or Esc to cancel</source><translation>y Подтвердить   Esc Отменить</translation></message>
     <message><source> Esc Cancel</source><translation> Esc Отменить</translation></message>
     <message><source>Enter or F3   Open channels</source><translation>Enter или F3   Открыть каналы</translation></message>
-    <message><source> Enter Channels  F3 Channels  a Add  F1 Help  F10 Quit</source><translation> Enter Каналы  F3 Каналы  a Добавить  F1 Справка  F10 Выход</translation></message>
+    <message><source> Enter Open  F3 Channels  a Add  F1 Help  F10 Quit</source><translation> Enter Открыть  F3 Каналы  a Добавить  F1 Справка  F10 Выход</translation></message>
     <message><source>c Connect   d Disconnect   e Sign in again   l Logout</source><translation>c Подключить   d Отключить   e Войти заново   l Выйти</translation></message>
     <message><source>Press a to add your first account</source><translation>Нажмите a для добавления аккаунта</translation></message>
 </context>
