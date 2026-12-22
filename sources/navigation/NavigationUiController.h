@@ -204,6 +204,7 @@ private:
         QDeadlineTimer expiry;
     };
     std::optional<PendingShrink> pendingShrink;
+    int restoringDockWidth = 0;
     QToolButton* backButton = nullptr;
     QToolButton* forwardButton = nullptr;
 

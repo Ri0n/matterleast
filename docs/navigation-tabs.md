@@ -92,9 +92,12 @@ presentation policy. When enabled:
   change thread read state or dismiss detached windows or independently tabbed
   threads.
 - When a tab switch retires a contextual dock, its channel tab remembers the
-  root and viewport bookmark in memory. Returning to the tab restores both
-  panes as one history visit. Explicit thread targets take precedence. A
-  manually closed pane stays closed, and a thread already moved to a tab or
+  root, viewport bookmark and actual splitter width in memory. Returning to
+  the tab restores both panes as one history visit. A positive saved width
+  overrides the usual reading width for that return, subject to the screen
+  and splitter limits. A pane that no longer fits uses the normal split.
+  Explicit thread targets take precedence. A manually closed pane stays
+  closed, and a thread already moved to a tab or
   detached window is never taken back. Inactive tabs retain no dock widgets.
 - Normal left-click thread navigation from Following/Attention or a post
   automatically opens its parent conversation in the central pane if the

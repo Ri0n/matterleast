@@ -20,12 +20,12 @@ inline int preferredThreadPaneWidth(int channelWidth, int comfortable, int minim
 // the original window was already wider. Closing keeps the actual channel.
 inline int threadWindowWidth(int windowWidth, int contentWidth, int channelWidth,
                              int handleWidth, int minimumThreadWidth, int comfortable,
-                             int maximumClientWidth, bool opening)
+                             int maximumClientWidth, bool opening, int restoredWidth = 0)
 {
     const int chrome = std::max(0, windowWidth - contentWidth);
-    const int desired = chrome + channelWidth
-        + (opening ? preferredThreadPaneWidth(channelWidth, comfortable, minimumThreadWidth)
-                     + handleWidth : 0);
+    const int dockWidth = restoredWidth > 0 ? std::max(minimumThreadWidth, restoredWidth)
+        : preferredThreadPaneWidth(channelWidth, comfortable, minimumThreadWidth);
+    const int desired = chrome + channelWidth + (opening ? dockWidth + handleWidth : 0);
     if (opening)
         return std::min(desired, maximumClientWidth);
     return std::min(windowWidth, desired);

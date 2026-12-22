@@ -40,6 +40,14 @@ private slots:
                                    comfortable, screenWidth, true), target);
     }
 
+    void tabReturnUsesActualDockWidth()
+    {
+        // The saved size can exceed both the channel and comfortable width.
+        QCOMPARE(threadWindowWidth(700, 400, 400, 1, 280, 500, 1800, true, 650), 1351);
+        QCOMPARE(threadWindowWidth(700, 400, 400, 1, 280, 500, 1100, true, 650), 1100);
+        QCOMPARE(threadWindowWidth(1351, 1051, 400, 1, 280, 500, 1800, false, 650), 700);
+    }
+
     void closingPreservesActualChannelPane()
     {
         // A symmetric open/close, and both directions of manual splitter drag.

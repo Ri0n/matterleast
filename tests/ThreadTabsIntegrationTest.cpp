@@ -3655,8 +3655,21 @@ private slots:
         QVERIFY(!dock->isHidden());
     }
 
+    void contextualThreadsRouteAwayFromPinnedAndIndependentTabs_data()
+    {
+        QTest::addColumn<bool>("autoResize");
+        QTest::newRow("fixed-window") << false;
+        QTest::newRow("resize-window") << true;
+    }
+
     void contextualThreadsRouteAwayFromPinnedAndIndependentTabs()
     {
+        QFETCH(bool, autoResize);
+        auto* resizeOption = MLOptions::instance()->optionObject<bool>(
+            THREAD_SIDEBAR_RESIZE_WINDOW, THREAD_SIDEBAR_RESIZE_WINDOW_DEFAULT);
+        const auto originalResize = resizeOption->value();
+        const auto restoreResize = qScopeGuard([&] { resizeOption->setValue(originalResize); });
+        resizeOption->setValue(autoResize);
         Server server;
         server.startupChannels = true;
         server.secondChannel = true;
@@ -3733,6 +3746,16 @@ private slots:
             controller.findThread(QStringLiteral("channel_other"), rootId(601))));
         QCOMPARE(tabs->currentIndex(), 1);
 
+        auto* split = window.findChild<QSplitter*>(QStringLiteral("contentSplitter"));
+        QVERIFY(split);
+        const auto initial = split->sizes();
+        const int total = initial.value(0) + initial.value(1);
+        const int desired = total / 2 + 40;
+        split->setSizes({total - desired, desired});
+        const int dragged = split->sizes().value(1);
+        if (!autoResize)
+            QVERIFY(dragged != initial.value(1));
+
         // Returning to the pinned tab and opening another thread from the
         // same foreign channel must reuse its already existing parent tab.
         tabs->setCurrentIndex(0);
@@ -3750,6 +3773,7 @@ private slots:
         QCOMPARE(dock->currentWidget(), static_cast<QWidget*>(
             controller.findThread(foreign->id, rootId(601))));
         QCOMPARE(tabs->count(), 2);
+        QTRY_COMPARE(split->sizes().value(1), dragged);
         emit channels->getCurrentPage()->threadToggleRequested(rootId(601));
         QTRY_VERIFY(dock->isHidden());
         tabs->setCurrentIndex(0);

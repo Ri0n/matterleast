@@ -34,6 +34,7 @@ public:
         QString rootId;
         QString postId;
         std::optional<ViewportAnchor> viewportAnchor;
+        int width = 0;
     };
 
     struct Entry {

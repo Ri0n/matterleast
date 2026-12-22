@@ -1133,8 +1133,10 @@ void NavigationUiController::activateTab(int index, bool restoreBookmark)
             navigateTo(location);
             auto* parent = currentChannelPage();
             if (activeTabIndex == index && parent && parent->account() == tabAccount
-                && parent->getChannel().id == location.channelId)
+                && parent->getChannel().id == location.channelId) {
+                const QScopedValueRollback<int> width(restoringDockWidth, savedDock.width);
                 navigateTo(dock);
+            }
             if (pendingContextualThread && pendingContextualThread->sameDestination(dock))
                 pendingContextualThread.reset();
         } else if (restoreBookmark || !tabAccount || !tabAccount->backend()) {
@@ -2162,10 +2164,16 @@ void NavigationUiController::attachThread(ChatArea* area)
     } else {
         const int available = contentSplitter->contentsRect().width()
             - contentSplitter->handleWidth();
-        contentSplitter->setSizes(resizeWindow
-            ? preservedChannelPaneSizes(available, channelWidth, threadStack->minimumWidth(),
-                                        comfortableChatPaneWidth())
-            : threadPaneSizes(available, comfortableChatPaneWidth()));
+        // Use the actual split before the first paint. A saved pane can
+        // be wider than the channel, even with automatic resizing disabled.
+        if (restoringDockWidth > 0 && restoringDockWidth < available) {
+            contentSplitter->setSizes({available - restoringDockWidth, restoringDockWidth});
+        } else {
+            contentSplitter->setSizes(resizeWindow
+                ? preservedChannelPaneSizes(available, channelWidth, threadStack->minimumWidth(),
+                                            comfortableChatPaneWidth())
+                : threadPaneSizes(available, comfortableChatPaneWidth()));
+        }
     }
     if (!wasExpanded && updatesEnabled)
         window.setUpdatesEnabled(true);
@@ -2260,7 +2268,7 @@ void NavigationUiController::resizeForThreadPane(bool opening, int channelWidth,
     const int maxClient = std::min(window.maximumWidth(), std::max(0, frameWidthLimit - frameExtra));
     const int requested = threadWindowWidth(window.width(), window.width() - chrome,
         channelWidth, contentSplitter->handleWidth(), threadStack->minimumWidth(),
-        comfortableChatPaneWidth(), maxClient, opening);
+        comfortableChatPaneWidth(), maxClient, opening, restoringDockWidth);
     // The visible dock can impose a larger minimum than the original window.
     // Only exceed the screen limit if the actual widget minimum requires it.
     const int minimum = std::min(window.maximumWidth(),
@@ -2501,7 +2509,8 @@ void NavigationUiController::closeThreadDockIfDifferent(const QString& accountId
         if (parent >= 0 && parent != activeTabIndex) {
             const auto previous = captureLocation(docked);
             tabModel.setDock(parent, NavigationTabsModel::DockBookmark {
-                previous.rootId, previous.postId, previous.viewportAnchor});
+                previous.rootId, previous.postId, previous.viewportAnchor,
+                contentSplitter ? contentSplitter->sizes().value(1) : 0});
         }
     }
 
