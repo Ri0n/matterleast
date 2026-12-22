@@ -1,0 +1,20 @@
+name: Request nightly for aab319490221
+on:
+  push:
+    branches: ['nightly-request-aab319490221']
+permissions:
+  actions: write
+  contents: read
+jobs:
+  request:
+    if: github.event.created && github.repository == 'Ri0n/matterleast'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Start the existing nightly workflow on master
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/Ri0n/matterleast/commits/master --jq .sha)" = "aab319490221b613b170ac8c72eeac682b96e617"
+          gh workflow run nightly.yml --repo Ri0n/matterleast --ref master
