@@ -207,6 +207,8 @@ rule.
 
 A followed thread is an ordered unread-reply domain:
 
+- an online activation with a pending manual reply marker opens that exact reply
+  before consulting the server timestamp, which may predate the rewind;
 - synthetic root mention → navigate to the root post and request thread snapshot
   reconciliation;
 - `AtEnd` → present the thread;

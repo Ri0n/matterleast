@@ -474,6 +474,11 @@ void FollowingModel::channelViewed(const QString& channelId, quint64 viewedAt)
         emit changed(channelId);
 }
 
+QString FollowingModel::manualUnreadPostId(const QString& channelId, const QString& threadId) const
+{
+    return manualUnreadMarkers_.value(manualUnreadKey(channelId, threadId)).postId;
+}
+
 void FollowingModel::markPostUnread(const QString& channelId,
                                            const QString& threadId,
                                            const QString& postId,

@@ -580,7 +580,7 @@ void ChatLogWidget::highlightPost(const QString& postId, bool focusPost)
         return;
     }
     if (postId == unreadNavigationTarget_) {
-        // A fixed unread boundary replaces the transient navigation flash.
+        // Ordinary unread entry uses just the fixed boundary.
         if (pendingHighlightPostId == postId)
             pendingHighlightPostId.clear();
         return;
@@ -850,7 +850,12 @@ bool ChatLogWidget::lockNavigationToPost(const QString& postId,
             unreadBoundaryEntryPending_ = false;
             setUnreadBoundaryPost(postId);
         }
-        if (postId == unreadBoundaryPostId_)
+        // Snapshot the exception at lock time. Visibility may consume the
+        // manual marker before the reply widget is ready to animate.
+        const bool markedReply = chatArea && chatArea->isThread && following_
+            && postId != chatArea->root_id
+            && following_->manualUnreadPostId(chatArea->getChannel().id, chatArea->root_id) == postId;
+        if (postId == unreadBoundaryPostId_ && !markedReply)
             unreadNavigationTarget_ = postId;
     }
 

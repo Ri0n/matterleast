@@ -18,6 +18,13 @@ void openFollowingThread(Account& owner, const FollowingModel::Entry& entry)
 {
     if (entry.threadId.isEmpty() || entry.channelId.isEmpty())
         return;
+    // An explicit local rewind takes precedence over a stale server cursor.
+    // Copy the ID before navigation can invalidate the selected entry.
+    const auto marked = owner.following().manualUnreadPostId(entry.channelId, entry.threadId);
+    if (!marked.isEmpty() && marked != entry.threadId && owner.backend()) {
+        owner.navigation().openPost(marked);
+        return;
+    }
     if (entry.synthetic) {
         const QString postId = entry.threadId;
         owner.following().ensureThreadsFresh();

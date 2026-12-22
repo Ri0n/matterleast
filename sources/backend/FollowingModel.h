@@ -94,6 +94,8 @@ public:
     const Entry* findEntry(const QString& channelId,
                            const QString& threadId = QString()) const;
 
+    QString manualUnreadPostId(const QString& channelId, const QString& threadId) const;
+
     /** Request the shared followed-thread snapshot if it is known to be stale. */
     void ensureThreadsFresh();
 

@@ -8,6 +8,7 @@
 #include <QKeyEvent>
 #include "ui/ShortcutBindings.h"
 #include <QTimer>
+#include <QVariantAnimation>
 #include <QMenu>
 #include <QPushButton>
 #include <QJsonDocument>
@@ -4234,6 +4235,29 @@ private slots:
         QTRY_VERIFY(hasBoundary(second->id));
         QVERIFY(!hasBoundary(first->id));
         QCOMPARE(list->itemCount(), 3);
+
+        // A passive show only restores the line. Explicit Activity navigation
+        // must also flash the marked reply, even if no scrolling is needed.
+        const auto flashing = [list, id = second->id] {
+            auto* tail = list->findPost(id);
+            auto* animation = tail ? tail->findChild<QVariantAnimation*>(
+                QString(), Qt::FindDirectChildrenOnly) : nullptr;
+            return animation && animation->state() == QAbstractAnimation::Running;
+        };
+        QVERIFY(!flashing());
+        const auto* marked = following.findEntry(channel->id, rootId(thread));
+        QVERIFY(marked);
+        QSignalSpy requested(&account.navigation(), &AppNavigationService::channelRequested);
+        openFollowingThread(account, *marked);
+        QCOMPARE(requested.size(), 1);
+        const auto target = requested.first().at(1).toString();
+        QCOMPARE(target, second->id);
+        QCOMPARE(requested.first().at(2).toString(), rootId(thread));
+        QVERIFY(area.lockNavigationToPost(target, 0));
+        area.highlightPostWhenReady(target);
+        QTRY_VERIFY(flashing());
+        QVERIFY(hasBoundary(target));
+        QCOMPARE(following.manualUnreadPostId(channel->id, rootId(thread)), target);
     }
 
     void repeatedUnreadArrowSkipsTallReplyUnlessScrolledUp()
