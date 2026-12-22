@@ -128,7 +128,8 @@ write cannot prove that someone is watching an attached display.
   keys to select or collapse branches. Enter expands a group or opens a channel.
   Use / or Ctrl+G to filter, Backspace to edit and Esc to clear.
   Ctrl+K opens a separate switcher across the active view, including collapsed
-  groups. Type part of a channel or server name, then use Up/Down and Enter.
+  groups. Recent channels come first, followed by mentions and unread channels.
+  Type part of a channel or server name, then use Up/Down and Enter.
 * Down/Up and j/k select adjacent messages even across a multi-screen post.
   Use the wheel or PgUp/PgDn to read inside a long post. Ctrl+N/P also move down/up. In the channel list h/l collapse/expand or
   open a channel. gg goes to the top of loaded history, G to the end.
@@ -212,7 +213,13 @@ The Linux signal descriptor handles resize, suspend, resume and termination.
 Qt logs are suppressed. While the screen is active, stdout and stderr pointing
 at the same TTY are isolated from the renderer. Redirected stderr is preserved. The PTY suite exercises
 the transport and the application. CI also checks initial layout and redraw with detached tmux.
-Interactive SSH and live deployment tests remain pending.
+The split-read fixture exercises repeated 80↔176 column resizes with a thread
+editor open, checks for accidental read receipts and bounds resident memory
+growth. The transport probe pauses reads before draining pending output.
+For a live check, run the client in tmux over SSH, open a thread and start a
+draft, detach, drop the connection and reattach. Verify the draft and scroll
+position, then reconnect the account and confirm a single delivery. Interactive
+SSH and live deployment tests remain pending.
 
 The initial [Ubuntu 24.04 probe](https://github.com/Ri0n/matterleast/actions/runs/50856850110/job/156967949070)
 passed with Termpaint 0.3.0-3 and Qt 6. The installed binary linked Termpaint

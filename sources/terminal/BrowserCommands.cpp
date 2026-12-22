@@ -10,6 +10,7 @@
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendUser.h"
 #include "navigation/ConversationReference.h"
+#include <algorithm>
 #include <QNetworkReply>
 #include <QFileInfo>
 #include <QMimeDatabase>
@@ -81,11 +82,22 @@ void ConversationBrowser::rebuildChoices()
     if (panel == Panel::Switcher) {
         namespace S = SidebarItem;
         QSet<QString> seen;
+        QHash<QString, int> priority;
+        if (prompt.isEmpty()) {
+            if (auto* session = manager.viewSession(viewId)) {
+                const auto history = session->snapshot().back;
+                int rank = 0;
+                for (const auto& item : history)
+                    priority.insert(item.accountId + "/" + item.channelId, ++rank);
+            }
+        }
         QVector<Choice> exact, prefix, other;
         auto collect = [&](auto&& self, SidebarTreeNode* node) -> void {
             for (int i = 0; i < node->childCount(); ++i) {
                 auto* item = node->childNode(i);
-                if (item->data(S::KindRole).toInt() != S::Channel) {
+                const int kind = item->data(S::KindRole).toInt();
+                if (kind == S::VirtualDestination || item->data(S::ConversationSearchExcludedRole).toBool()) continue;
+                if (kind != S::Channel) {
                     self(self, item);
                     continue;
                 }
@@ -102,11 +114,20 @@ void ConversationBrowser::rebuildChoices()
                 seen.insert(key);
                 auto& bucket = name.compare(prompt, Qt::CaseInsensitive) == 0 ? exact :
                     name.startsWith(prompt, Qt::CaseInsensitive) ? prefix : other;
-                bucket.append(Choice{key, label, target});
+                const bool mention = item->data(S::MentionedRole).toBool();
+                const bool unread = item->data(S::UnreadRole).toBool() && !item->data(S::MutedRole).toBool();
+                if (prompt.isEmpty() && !priority.contains(key))
+                    priority.insert(key, mention ? 0 : unread ? -1 : -2);
+                bucket.append(Choice{key, (mention ? "@ " : unread ? "● " : "  ") + label, target});
             }
         };
         collect(collect, model.rootNode());
         choices = exact + prefix + other;
+        if (prompt.isEmpty()) {
+            std::stable_sort(choices.begin(), choices.end(), [&](const Choice& a, const Choice& b) {
+                return priority.value(a.key) > priority.value(b.key);
+            });
+        }
     } else if (panel == Panel::Activity || panel == Panel::Attention) {
         const auto projection = panel == Panel::Activity ? queue.projectUnread(filters, {}, nullptr)
                                                          : queue.projectAttention({}, nullptr);

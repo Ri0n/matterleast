@@ -36,12 +36,13 @@ struct Terminal::State : termpaint_integration {
     termios saved{};
     bool raw = false;
     bool broken = false;
-    bool color = true, extended = false;
+    bool color = true, extended = false, ocean = false;
     int lastTitle = -1;
     void theme(const QString& name)
     {
         color = name != "mono" && !qEnvironmentVariableIsSet("NO_COLOR");
-        extended = name == "ocean" || (name != "ansi" &&
+        ocean = name == "ocean";
+        extended = ocean || (name != "ansi" &&
             (qgetenv("TERM").contains("256color") || !qgetenv("COLORTERM").isEmpty()));
     }
     QSize extent;
@@ -195,17 +196,17 @@ struct Terminal::State : termpaint_integration {
         if (color) switch (span.style) {
         case Style::Brand:
         case Style::Keycap:
-            bg = ink(73, TERMPAINT_COLOR_CYAN); fg = ink(16, TERMPAINT_COLOR_BLACK); break;
+            bg = ink(ocean ? 80 : 73, TERMPAINT_COLOR_CYAN); fg = ink(16, TERMPAINT_COLOR_BLACK); break;
         case Style::Title:
-            bg = ink(237, TERMPAINT_COLOR_BLACK); fg = ink(253, TERMPAINT_COLOR_WHITE); break;
+            bg = ink(ocean ? 17 : 237, TERMPAINT_COLOR_BLACK); fg = ink(253, TERMPAINT_COLOR_WHITE); break;
         case Style::Selected:
-            bg = ink(24, TERMPAINT_COLOR_BLUE); fg = ink(231, TERMPAINT_COLOR_WHITE); break;
+            bg = ink(ocean ? 30 : 24, TERMPAINT_COLOR_BLUE); fg = ink(231, TERMPAINT_COLOR_WHITE); break;
         case Style::Active:
-            bg = ink(23, TERMPAINT_COLOR_BLACK); fg = ink(159, TERMPAINT_COLOR_CYAN); break;
+            bg = ink(ocean ? 18 : 23, TERMPAINT_COLOR_BLACK); fg = ink(159, TERMPAINT_COLOR_CYAN); break;
         case Style::Muted: fg = ink(245, TERMPAINT_DEFAULT_COLOR); break;
-        case Style::Divider: fg = ink(240, TERMPAINT_DEFAULT_COLOR); break;
+        case Style::Divider: fg = ink(ocean ? 30 : 240, TERMPAINT_DEFAULT_COLOR); break;
         case Style::Section: fg = ink(110, TERMPAINT_COLOR_BLUE); break;
-        case Style::Accent: fg = ink(73, TERMPAINT_COLOR_CYAN); break;
+        case Style::Accent: fg = ink(ocean ? 80 : 73, TERMPAINT_COLOR_CYAN); break;
         case Style::Warning: fg = ink(179, TERMPAINT_COLOR_YELLOW); break;
         case Style::AuthorOne: fg = ink(111, TERMPAINT_COLOR_BLUE); break;
         case Style::AuthorTwo: fg = ink(174, TERMPAINT_COLOR_MAGENTA); break;
@@ -256,8 +257,8 @@ struct Terminal::State : termpaint_integration {
                     emit screen.keyPressed(key == "f" ? Key::Hints : Key::NextUnread);
                 });
         } else if (e.type == TERMPAINT_EV_MOUSE && e.mouse.action == TERMPAINT_MOUSE_PRESS
-                   && !e.mouse.modifier && (e.mouse.button == 1 || e.mouse.button == 4 || e.mouse.button == 5)) {
-            if (e.mouse.button == 1) {
+                   && !e.mouse.modifier && (e.mouse.button == 0 || e.mouse.button == 4 || e.mouse.button == 5)) {
+            if (e.mouse.button == 0) {
                 QTimer::singleShot(0, &callback, [this, x = e.mouse.x, y = e.mouse.y] { emit screen.clicked(x, y); });
                 return;
             }

@@ -263,14 +263,14 @@ def exercise_client(home, mode):
     try:
         wait("Пароль".encode() if mode == "russian" else b"Cannot load" if mode == "invalid" else b"Password")
         assert not termios.tcgetattr(slave)[3] & termios.ECHO
-        if mode in ("login", "cancel", "pending", "switch", "browse", "tall", "send", "read", "open_read", "long_read", "neighbors", "files"):
+        if mode in ("login", "cancel", "pending", "switch", "browse", "tall", "send", "read", "open_read", "split_read", "long_read", "neighbors", "files"):
             server = ThreadingHTTPServer(("127.0.0.1", 0), Identity)
             server.routes = set()
             server.unread = isinstance(mode, str) and mode.endswith("read")
             server.view_requests = []
             server.tall = mode if mode in ("tall", "long_read", "neighbors") else None
             server.drafts = {}
-            server.browse = mode in ("browse", "tall", "send", "read", "open_read", "long_read", "neighbors", "files")
+            server.browse = mode in ("browse", "tall", "send", "read", "open_read", "split_read", "long_read", "neighbors", "files")
             server.sent = []
             server.created = threading.Event()
             server.read_mark = threading.Event()
@@ -284,10 +284,35 @@ def exercise_client(home, mode):
             os.write(master, b"y")
             wait(b"Signing")
             assert server.identity.wait(4)
-            if mode in ("login", "switch", "browse", "tall", "send", "read", "open_read", "long_read", "neighbors", "files"):
+            if mode in ("login", "switch", "browse", "tall", "send", "read", "open_read", "split_read", "long_read", "neighbors", "files"):
                 server.release.set()
                 wait(b"Signed in")
-                if mode == "open_read":
+                if mode == "split_read":
+                    os.write(master, b"\x1bOR")
+                    wait(b"FixtureTown")
+                    os.write(master, b"/fixture\r?")
+                    wait(b"Navigation shortcuts")
+                    os.write(master, b"?")
+                    wait(b"RootBeacon")
+                    os.write(master, b"ti")
+                    wait(b"INSERT")
+
+                    def resident_kib():
+                        for line in Path(f"/proc/{child.pid}/status").read_text().splitlines():
+                            if line.startswith("VmRSS:"):
+                                return int(line.split()[1])
+                        raise AssertionError("missing RSS")
+
+                    baseline = resident_kib()
+                    for _ in range(6):
+                        resize(slave, 30, 176)
+                        wait(b"INSERT")
+                        resize(slave, 24, 80)
+                        wait(b"INSERT")
+                    assert resident_kib() - baseline < 32 * 1024, "resize memory growth exceeded 32 MiB"
+                    assert not server.read_mark.wait(0.35), "background channel marked read"
+                    assert not server.sent
+                elif mode == "open_read":
                     os.write(master, b"\x1bOR")
                     wait(b"FixtureTown")
                     os.write(master, b"/fixture\r")
@@ -369,6 +394,8 @@ def exercise_client(home, mode):
                 elif mode == "tall":
                     os.write(master, b"\x1bOR")
                     wait(b"FixtureTown")
+                    os.write(master, b"\x0c")
+                    wait(b"F2 Servers")
                     os.write(master, b"\x1b[<0;26;24M\x1b[<0;26;24m")
                     wait(b"Navigation shortcuts")
                     resize(slave, 12, 52)
@@ -595,7 +622,7 @@ with tempfile.TemporaryDirectory() as home:
     for mode in ("russian", "interactive", signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         exercise_client(home, mode)
 
-for mode in ("login", "cancel", "pending", "invalid", "switch", "browse", "tall", "send", "read", "open_read", "long_read", "neighbors", "files"):
+for mode in ("login", "cancel", "pending", "invalid", "switch", "browse", "tall", "send", "read", "open_read", "split_read", "long_read", "neighbors", "files"):
     with tempfile.TemporaryDirectory() as home:
         config = Path(home) / "config/matterleast-tui/MatterLeastTui-default.conf"
         if mode == "invalid":

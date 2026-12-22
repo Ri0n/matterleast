@@ -12,7 +12,6 @@
 #include <QTextBoundaryFinder>
 #include <QTimer>
 #include <QUrl>
-#include <QProcess>
 
 namespace Mattermost {
 namespace S = SidebarItem;
