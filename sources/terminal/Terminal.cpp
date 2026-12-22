@@ -52,6 +52,7 @@ struct Terminal::State : termpaint_integration {
     QByteArray output, paste;
     qsizetype written = 0;
     bool acceptingPaste = false;
+    bool mouseCapture = false;
     Frame pending;
     quint64 nextTicket = 0, writingTicket = 0;
     bool writing = false;
@@ -362,8 +363,6 @@ struct Terminal::State : termpaint_integration {
         termpaint_terminal_setup_fullscreen(terminal, extent.width(), extent.height(), "");
         termpaint_terminal_set_cursor_visible(terminal, false);
         termpaint_terminal_request_focus_change_reports(terminal, true);
-        if (!qEnvironmentVariableIsSet("MATTERLEAST_NO_MOUSE"))
-            termpaint_terminal_set_mouse_mode(terminal, TERMPAINT_MOUSE_MODE_CLICKS);
         termpaint_terminal_handle_paste(terminal, true);
         termpaint_terminal_request_tagged_paste(terminal, true);
         QObject::connect(&callback, &QTimer::timeout, &screen, [this] {
@@ -422,6 +421,14 @@ void Terminal::resize()
     state->extent = next;
     termpaint_surface_resize(termpaint_terminal_get_surface(state->terminal), next.width(), next.height());
     emit resized();
+}
+
+void Terminal::setMouseCapture(bool enabled)
+{
+    if (!state || state->mouseCapture == enabled || qEnvironmentVariableIsSet("MATTERLEAST_NO_MOUSE")) return;
+    state->mouseCapture = enabled;
+    termpaint_terminal_set_mouse_mode(state->terminal, enabled ? TERMPAINT_MOUSE_MODE_CLICKS : TERMPAINT_MOUSE_MODE_OFF);
+    state->pump();
 }
 
 void Terminal::setTheme(const QString& theme)

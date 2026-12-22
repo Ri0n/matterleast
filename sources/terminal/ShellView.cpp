@@ -45,6 +45,8 @@ bool Shell::small() const
 
 void Shell::paint()
 {
+    // Let the terminal emulator paste the primary selection into the focused login field.
+    terminal.setMouseCapture(page != Page::Login);
     using Style = Terminal::Style;
     Terminal::Frame frame;
     const int w = terminal.size().width(), h = terminal.size().height();

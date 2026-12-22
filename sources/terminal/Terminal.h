@@ -18,6 +18,7 @@ public:
     bool foreground() const;
     void resize();
     void redraw();
+    void setMouseCapture(bool enabled);
     void setTheme(const QString& theme);
     void activity(int count, bool title, bool bell);
     QSize size() const;
