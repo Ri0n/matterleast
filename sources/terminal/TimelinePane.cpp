@@ -87,7 +87,7 @@ TimelinePane::Layout TimelinePane::formatPost(Terminal& tty, const QVariantMap& 
     const auto quote = post.value("quote").toMap();
     const auto message = post.value("message").toString();
     const bool simple = quote.isEmpty() && !message.contains('\n') && !message.startsWith('>')
-        && !message.startsWith("```") && message.size() <= 192;
+        && !message.startsWith("```") && message.size() <= 2 * width;
     result.geometry = PostGeometry::measure(width, tty.bubbleTheme(), tty.cells(result.time),
         tty.cells(result.author), simple ? tty.cells(message) : 0);
     if (!result.geometry.inlineStart) lines.append(QString());

@@ -14,7 +14,7 @@ struct PostGeometry {
     {
         const int author = framed ? 2 : std::min(10, timeCells) + 2;
         const int body = framed ? 2 : width >= 48 ? author : 0;
-        const int available = std::min(96, width - body - (framed ? 2 : 0));
+        const int available = framed ? std::min(96, width - body - 2) : width - body;
         const int start = author + authorCells + 2;
         const bool fits = !framed && singleLineCells > 0 && start + singleLineCells <= body + available;
         return {author, body, available, fits ? start : 0, framed};
