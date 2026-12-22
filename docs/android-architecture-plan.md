@@ -461,3 +461,8 @@ Start with thread tab pinning and bare-URL punctuation regression fixes; these a
 - [B3 directional reflow](android/b3-quick-long-list.md) uses shared measurement anchors and bounds preview demand to the active viewport plus a directional lead during movement. Device validation pending.
 
 B3 thread reading uses independent lower-edge evidence for the root. The shared account tracker owns session-local parent count adjustments. See [read projections](read-tracking/projections-and-acknowledgement.md). Timeline tests passed in CI. Physical Android verification is pending.
+
+[B3 touch delivery](android/b3-quick-long-list.md#touch-delivery): the mobile
+entry point opts out of frame-coalesced touch updates. Quick still owns drag
+and inertia. The host swipe smoke now checks immediate travel and release
+momentum. CI and physical Android verification are pending.

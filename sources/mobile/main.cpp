@@ -294,6 +294,9 @@ int main(int argc, char** argv)
         if (std::strcmp(argv[i], "--cold-call-verifier") == 0)
             return runAndroidColdCallVerifier(argc, argv);
 #endif
+    // Deliver touch moves as they arrive. Frame coalescing can hide the
+    // threshold crossing and leave Flickable with too few fast samples.
+    qputenv("QML_NO_TOUCH_COMPRESSION", "1");
     QGuiApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("matterleast"));
     app.setApplicationName(QStringLiteral("MatterLeast"));

@@ -355,6 +355,7 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
                 property int threads: 0
                 property int rightActions: 0
                 property alias scrollY: flick.contentY
+                property alias coasting: flick.flickingVertically
                 function resetScroll() {
                     flick.cancelFlick()
                     flick.contentY = 300
@@ -436,13 +437,22 @@ int runQuickSmokeTest(QGuiApplication& app, Mattermost::ApplicationRuntime& runt
             qWarning("Message swipe smoke: scrolling was stolen by a sideways drift");
             return 1;
         }
+        // Once grabbed, each delivered move must translate the content
+        // immediately, even without waiting for another rendered frame.
         const auto intermediateY = fixture->property("scrollY").toReal();
-        move(origin + QPoint(-106, -96));
-        if (swiping() || fixture->property("scrollY").toReal() <= intermediateY + 10) {
-            qWarning("Message swipe smoke: vertical scrolling did not continue");
-            return 1;
+        for (int dy : {72, 96}) {
+            sequence.move(0, origin + QPoint(-106, -dy)).commit();
+            const auto travel = fixture->property("scrollY").toReal() - intermediateY;
+            if (swiping() || qAbs(travel - (dy - 48)) > 1) {
+                qWarning() << "Message swipe smoke: drag lagged behind touch" << dy << travel;
+                return 1;
+            }
         }
         release(origin + QPoint(-106, -96));
+        if (!fixture->property("coasting").toBool()) {
+            qWarning("Message swipe smoke: quick release lost vertical momentum");
+            return 1;
+        }
         if (fixture->property("threads").toInt() || fixture->property("rightActions").toInt())
             return 1;
 

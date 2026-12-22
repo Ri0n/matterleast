@@ -171,3 +171,19 @@ MobileTimelineTest regression covers late measurement and reversal. Qt CI and
 physical-device verification are pending.
 
 A newer reply can mask a visible root in the monotonic cursor. Sample the exact thread root after the manual gate even when the newest row has not advanced. The controller validates active source identity before forwarding the observation. Keep the original channel span for navigation. MobileTimelineTest covers measurement and earlier unread positioning. Qt CI passed. Device checks are pending.
+
+### Touch delivery
+
+The timeline already uses synchronous drag. Qt Quick can still defer and
+merge moves before gesture recognition. The mobile executable sets
+`QML_NO_TOUCH_COMPRESSION` before startup for all Quick surfaces, including
+the host smoke test. This Qt implementation switch should be rechecked on
+Qt upgrades. More events may increase input work on high-rate devices.
+Flickable retains its native velocity sampling, bounds and deceleration.
+Viewport sampling for residency remains throttled independently.
+
+Quick smoke checks consecutive drag deltas over a bubble without a frame
+wait, continued motion on release and horizontal swipe arbitration. CI is
+pending. On Android compare short accelerating flicks and slow tracking in
+a channel and the sidebar, including a hold before release and history
+prepend. Host tests cannot establish input-to-display latency or device CPU cost.
