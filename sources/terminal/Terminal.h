@@ -55,6 +55,7 @@ signals:
 
 private:
     struct State;
+    QString themeName = QStringLiteral("auto");
     std::unique_ptr<State> state;
 };
 }

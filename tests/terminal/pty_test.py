@@ -165,6 +165,8 @@ def exercise_client(home, mode):
                     wait(b"RootBeacon")
                     os.write(master, b"t")
                     wait(b"ThreadBeacon")
+                    os.write(master, b":theme bubble\r")
+                    wait(b"Setting saved")
                     os.write(master, b"iLocalOnlyBeacon")
                     wait(b"LocalOnlyBeacon")
                     wait(b"Saved locally")
@@ -185,6 +187,12 @@ def exercise_client(home, mode):
                     wait(b"RootBeacon")
                     os.write(master, b"t")
                     wait(b"ThreadBeacon")
+                    # Verify the actual rendered theme, not just the settings file.
+                    start = len(transcript)
+                    os.write(master, b"\x0c")
+                    wait(b"Backspace Back")
+                    frame = transcript[start:]
+                    assert "┌".encode() in frame and "┘".encode() in frame, "Bubble theme lost on restart"
                     os.write(master, b"i")
                     wait(b"LocalOnlyBeacon")
                     assert not server.sent and not server.drafts

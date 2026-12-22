@@ -411,7 +411,7 @@ bool Terminal::start()
     if (state) return false;
     auto next = std::make_unique<State>(*this);
     if (!next->open()) return false;
-    next->theme(QStringLiteral("auto"));
+    next->theme(themeName);
     state = std::move(next);
     return true;
 }
@@ -439,8 +439,10 @@ void Terminal::setMouseCapture(bool enabled)
 
 void Terminal::setTheme(const QString& theme)
 {
+    // Shell loads the preference before start(), and stop() discards the TTY state on suspend.
+    themeName = theme;
     if (!state) return;
-    state->theme(theme);
+    state->theme(themeName);
     redraw();
 }
 
