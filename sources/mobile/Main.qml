@@ -3012,6 +3012,11 @@ ApplicationWindow {
             spacing: 0
             Item {
                 id: timelineArea
+                LoggingCategory {
+                    id: scrollLog
+                    name: "mattermost.timeline.mobile.frames"
+                    defaultLogLevel: LoggingCategory.Warning
+                }
                 property var channelViewport: null
                 property var threadViewport: null
                 readonly property var history: window.controller.rootId.length > 0
@@ -3036,6 +3041,7 @@ ApplicationWindow {
                         visible: activeView
                         enabled: activeView
                         viewportActive: activeView
+                        earlyTouchDrag: !window.textSelectionMode
                         FontMetrics {
                             id: chatMetrics
                             font: MobileTheme.chatFont
@@ -3060,13 +3066,13 @@ ApplicationWindow {
                         }
                         function prefetchEarlier() {
                             if (activeView && initialized && !listModel.thumbDragging && listModel.canLoadEarlier
-                                    && (logicalOffset <= 0.5 || (moving && nearBeginning)))
+                                    && (logicalOffset <= 0.5 || (scrolling && nearBeginning)))
                                 listModel.loadEarlier()
                         }
                         // Start before a fling reaches the currently known top,
                         // but do not retry a failed request on every scroll frame.
                         // Defer until any synchronous geometry commit is finished.
-                        onNearBeginningChanged: if (nearBeginning && moving)
+                        onNearBeginningChanged: if (nearBeginning && scrolling)
                             Qt.callLater(prefetchEarlier)
                         onAtYBeginningChanged: if (atYBeginning)
                             Qt.callLater(prefetchEarlier)
@@ -3076,118 +3082,176 @@ ApplicationWindow {
                             if (!activeView)
                                 return
                             window.controller.cancelViewportRestore()
-                            if (nearBeginning && moving)
+                            if (nearBeginning && scrolling)
                                 Qt.callLater(prefetchEarlier)
                         }
-                        rowDelegate: MessageBubble {
-                            id: messageBubble
+                        // Sample the GUI animation loop without requesting frames.
+                        // Native contentY excludes passive geometry corrections.
+                        onScrollingChanged: frameStats.track(scrolling)
+                        Connections {
+                            id: frameStats
+                            target: viewport.scrolling && viewport.activeView ? window : null
+                            property double previous: 0
+                            property real previousY: 0
+                            property int frames: 0
+                            property int maxGap: 0
+                            property int stalled: 0
+                            property int backwards: 0
+                            property real lastStep: 0
+                            function track(active) {
+                                if (active) {
+                                    lastStep = 0
+                                    previous = Date.now()
+                                    previousY = viewport.contentY
+                                    frames = maxGap = stalled = backwards = 0
+                                } else if (frames) {
+                                    console.debug(scrollLog, "SCROLL frames=", frames, "maxGapMs=", maxGap,
+                                                  "over20ms=", stalled, "flickReversals=", backwards)
+                                }
+                            }
+                            function onAfterAnimating() {
+                                const now = Date.now()
+                                const gap = now - previous
+                                ++frames
+                                maxGap = Math.max(maxGap, gap)
+                                if (gap > 20) ++stalled
+                                const dy = viewport.contentY - previousY
+                                if (!viewport.flickingVertically)
+                                    lastStep = 0
+                                else if (Math.abs(dy) > 1) {
+                                    if (dy * lastStep < 0) ++backwards
+                                    lastStep = dy
+                                }
+                                previousY = viewport.contentY
+                                previous = now
+                            }
+                        }
+                        // Quantize only the paint buffer. Row positions and the
+                        // actual clip still follow every native scroll sample.
+                        readonly property real paintBand: Math.floor(logicalOffset / Math.max(1, height)) * height
+                        rowDelegate: Loader {
+                            id: slot
                             required property string rowKey
                             required property real rowTop
                             required property var rowData
                             required property string rowRevision
                             width: viewport.width
-                            previewLoadingEnabled: viewport.activeView && viewport.visible && window.chatVisible
-                                && !window.detailPageVisible && Qt.application.state === Qt.ApplicationActive
-                                && rowTop + height > viewport.logicalOffset + Math.min(0, viewport.previewLead)
-                                && rowTop < viewport.logicalOffset + viewport.height + Math.max(0, viewport.previewLead)
-                            verticalScrollActive: viewport.draggingVertically
                             y: rowTop
-                            postId: rowKey
-                            channelId: String(rowData.channel || "")
-                            outgoing: rowData.outgoing
-                            unreadBoundary: !!rowData.unreadBoundary
-                            message: rowData.message
-                            media: rowData.media || []
-                            attachments: rowData.attachments || []
-                            quote: rowData.quote || ({})
-                            previews: rowData.previews || []
-                            structured: rowData.structured || []
-                            poll: rowData.poll || ({})
-                            ktalk: rowData.ktalk || ({})
-                            onKtalkMeetingRequested: function(link) { window.controller.openKTalkMeeting(link) }
-                            callAction: window.mobileCalls && window.mobileCalls.available && window.controller.callsSupported && rowData.call && rowData.call.ended !== undefined
-                                && window.controller.canSend && !window.mobileCalls.active && !window.mobileCalls.pending
-                                ? window.mobileCalls.cardAction(window.controller.accountId,
-                                    window.controller.channelId, rowKey, rowData.call.ended) : ""
-                            onCallActionRequested: function(action) {
-                                if (window.mobileCalls)
-                                    window.mobileCalls.activateCard(window.controller.accountId,
-                                        window.controller.channelId, window.controller.channelTitle, rowKey, action)
-                            }
-                            onPollRequested: pollPopup.showPoll(rowKey)
-                            structuredInteractive: window.controller.canSend && !rowData.delivery
-                                && !window.controller.postActionPending(rowKey, window.controller.postActionRevision)
-                            onStructuredActionRequested: function(action) {
-                                window.controller.invokeStructuredAction(rowKey, action)
-                            }
-                            forwarded: rowData.forwarded || ""
-                            onReferenceActivated: function(id) { window.controller.openPostReference(rowKey, id) }
-                            onHashtagActivated: function(link) { window.controller.openHashtagSearch(link) }
-                            attachmentService: window.controller.attachmentService
-                            audioSession: inlineAudioSession
-                            onFileActivated: function(file) {
-                                filePopup.showFile(window.controller.attachmentService, file)
-                            }
-                            reactions: rowData.reactions || []
-                            emojiController: window.controller
-                            reactionInteractive: window.controller.canSend && !!rowData.reactionAvailable
-                            onReactionActivated: function(name) { window.controller.toggleReaction(rowKey, name) }
-                            onReactionDetailsRequested: function(name) { window.controller.requestReactionDetails(rowKey, name) }
-                            onAddReactionRequested: postActions.openFor(rowKey, "react")
-                            onMediaActivated: function(index) { gallery.showMedia(window.controller.attachmentService, media, index) }
-                            onAudioActivated: function(file) { gallery.showMedia(window.controller.attachmentService, [file], 0) }
-                            threadAvailable: !viewport.threadView && rowData.threadAvailable
-                            replyCount: rowData.replyCount || 0
-                            onThreadRequested: window.controller.openThread(rowKey)
-                            selectionEnabled: !!rowData.reactionAvailable && !rowData.delivery
-                            selectionMode: viewport.activeView && window.postSelectionMode
-                            selected: viewport.activeView && window.controller.selectedPostIds.indexOf(rowKey) >= 0
-                            selectingText: postActions.selectionTarget === messageBubble
-                            onActivated: postActions.openFor(rowKey, "actions", messageBubble)
-                            onActionsRequested: postActions.openFor(rowKey, "actions", messageBubble)
-                            onSelectionRequested: window.controller.setPostsSelected([rowKey], !selected)
-                            rightSwipeAction: viewport.activeView && !window.postSelectionMode && window.controller.personalConversation && window.controller.canSend
-                                && !!rowData.outgoing && !rowData.delivery ? "delete" : ""
-                            rightSwipeScope: window.controller.accountId + "/" + window.controller.channelId + "/" + (viewport.threadView ? window.controller.rootId : "")
-                            onRightSwipeRequested: postActions.openFor(rowKey, "delete")
-                            author: rowData.author
-                            authorAccountId: window.controller.accountId
-                            authorStatusName: String(rowData.authorStatusName || "")
-                            authorStatusText: String(rowData.authorStatusText || "")
-                            profileInteractive: !!rowData.authorId
-                            onProfileRequested: profilePopup.showProfile(window.controller.accountId, rowData.authorId)
-                            avatarSource: window.controller.avatarSource(rowData.authorId, rowData.avatarDigest,
-                                                                         window.controller.avatarRevision)
-                            timestamp: rowData.timestamp
-                            fullTimestamp: rowData.fullTimestamp || ""
-                            edited: !!rowData.edited
-                            priority: String(rowData.priority || "")
-                            receipt: Number(rowData.receipt || 0)
-                            receiptReaders: rowData.receiptReaders || []
-                            delivery: rowData.delivery
-                            uploadLabels: rowData.uploadLabels || ({})
-                            uploadProgress: rowData.uploadProgress || ({})
-                            failed: rowData.failed
-                            onRetryRequested: window.controller.retryPost(rowKey)
+                            // Keep distant layouts measured without submitting their
+                            // scene graph or evaluating per-move preview bindings.
+                            readonly property bool nearViewport: rowTop < viewport.paintBand + 3 * viewport.height
+                                && rowTop + height > viewport.paintBand - viewport.height
+                            opacity: nearViewport ? 1 : 0
+                            // Incubate offscreen arrivals during motion. If the view
+                            // catches up, finish the item synchronously before paint.
+                            asynchronous: !item && viewport.scrolling
+                                && (rowTop >= viewport.logicalOffset + viewport.height
+                                    || rowTop + viewport.listModel.rowHeight(rowKey) <= viewport.logicalOffset)
                             function reportHeight() {
-                                // The model already coalesces revision-fenced hints
-                                // in one deferred transaction. Queue them directly
-                                // so range planning knows that measurements await commit.
-                                // Hidden layouts can temporarily collapse visible
-                                // child items. Keep the last real measurement.
-                                if (messageBubble && viewport.activeView && visible && rowRevision.length)
-                                    viewport.listModel.queueMeasurement(rowKey, rowRevision, implicitHeight, width)
+                                // An incubating bubble can have partial geometry. Only
+                                // submit completed layouts under the current revision.
+                                if (item && viewport.activeView && visible && rowRevision.length)
+                                    viewport.listModel.queueMeasurement(rowKey, rowRevision, item.implicitHeight, width)
                             }
+                            onLoaded: reportHeight()
                             onVisibleChanged: if (visible) Qt.callLater(reportHeight)
-                            onImplicitHeightChanged: reportHeight()
+                            onHeightChanged: reportHeight()
                             onWidthChanged: reportHeight()
-                            onRowKeyChanged: {
-                                if (selectingText && rowKey !== postActions.key) postActions.selectionTarget = null
-                                reportHeight()
-                            }
+                            onRowKeyChanged: reportHeight()
                             onRowDataChanged: reportHeight()
                             onRowRevisionChanged: reportHeight()
-                            Component.onCompleted: reportHeight()
+                            sourceComponent: MessageBubble {
+                                id: messageBubble
+                                readonly property string rowKey: slot.rowKey
+                                readonly property real rowTop: slot.rowTop
+                                readonly property var rowData: slot.rowData
+                                previewLoadingEnabled: slot.nearViewport && viewport.activeView && viewport.visible && window.chatVisible
+                                    && !window.detailPageVisible && Qt.application.state === Qt.ApplicationActive
+                                    && rowTop + height > viewport.logicalOffset + Math.min(0, viewport.previewLead)
+                                    && rowTop < viewport.logicalOffset + viewport.height + Math.max(0, viewport.previewLead)
+                                verticalScrollActive: slot.nearViewport && viewport.verticalDrag
+                                postId: rowKey
+                                channelId: String(rowData.channel || "")
+                                outgoing: rowData.outgoing
+                                unreadBoundary: !!rowData.unreadBoundary
+                                message: rowData.message
+                                media: rowData.media || []
+                                attachments: rowData.attachments || []
+                                quote: rowData.quote || ({})
+                                previews: rowData.previews || []
+                                structured: rowData.structured || []
+                                poll: rowData.poll || ({})
+                                ktalk: rowData.ktalk || ({})
+                                onKtalkMeetingRequested: function(link) { window.controller.openKTalkMeeting(link) }
+                                callAction: window.mobileCalls && window.mobileCalls.available && window.controller.callsSupported && rowData.call && rowData.call.ended !== undefined
+                                    && window.controller.canSend && !window.mobileCalls.active && !window.mobileCalls.pending
+                                    ? window.mobileCalls.cardAction(window.controller.accountId,
+                                        window.controller.channelId, rowKey, rowData.call.ended) : ""
+                                onCallActionRequested: function(action) {
+                                    if (window.mobileCalls)
+                                        window.mobileCalls.activateCard(window.controller.accountId,
+                                            window.controller.channelId, window.controller.channelTitle, rowKey, action)
+                                }
+                                onPollRequested: pollPopup.showPoll(rowKey)
+                                structuredInteractive: window.controller.canSend && !rowData.delivery
+                                    && !window.controller.postActionPending(rowKey, window.controller.postActionRevision)
+                                onStructuredActionRequested: function(action) {
+                                    window.controller.invokeStructuredAction(rowKey, action)
+                                }
+                                forwarded: rowData.forwarded || ""
+                                onReferenceActivated: function(id) { window.controller.openPostReference(rowKey, id) }
+                                onHashtagActivated: function(link) { window.controller.openHashtagSearch(link) }
+                                attachmentService: window.controller.attachmentService
+                                audioSession: inlineAudioSession
+                                onFileActivated: function(file) {
+                                    filePopup.showFile(window.controller.attachmentService, file)
+                                }
+                                reactions: rowData.reactions || []
+                                emojiController: window.controller
+                                reactionInteractive: window.controller.canSend && !!rowData.reactionAvailable
+                                onReactionActivated: function(name) { window.controller.toggleReaction(rowKey, name) }
+                                onReactionDetailsRequested: function(name) { window.controller.requestReactionDetails(rowKey, name) }
+                                onAddReactionRequested: postActions.openFor(rowKey, "react")
+                                onMediaActivated: function(index) { gallery.showMedia(window.controller.attachmentService, media, index) }
+                                onAudioActivated: function(file) { gallery.showMedia(window.controller.attachmentService, [file], 0) }
+                                threadAvailable: !viewport.threadView && rowData.threadAvailable
+                                replyCount: rowData.replyCount || 0
+                                onThreadRequested: window.controller.openThread(rowKey)
+                                selectionEnabled: !!rowData.reactionAvailable && !rowData.delivery
+                                selectionMode: viewport.activeView && window.postSelectionMode
+                                selected: viewport.activeView && window.controller.selectedPostIds.indexOf(rowKey) >= 0
+                                selectingText: postActions.selectionTarget === messageBubble
+                                onActivated: postActions.openFor(rowKey, "actions", messageBubble)
+                                onActionsRequested: postActions.openFor(rowKey, "actions", messageBubble)
+                                onSelectionRequested: window.controller.setPostsSelected([rowKey], !selected)
+                                rightSwipeAction: viewport.activeView && !window.postSelectionMode && window.controller.personalConversation && window.controller.canSend
+                                    && !!rowData.outgoing && !rowData.delivery ? "delete" : ""
+                                rightSwipeScope: window.controller.accountId + "/" + window.controller.channelId + "/" + (viewport.threadView ? window.controller.rootId : "")
+                                onRightSwipeRequested: postActions.openFor(rowKey, "delete")
+                                author: rowData.author
+                                authorAccountId: window.controller.accountId
+                                authorStatusName: String(rowData.authorStatusName || "")
+                                authorStatusText: String(rowData.authorStatusText || "")
+                                profileInteractive: !!rowData.authorId
+                                onProfileRequested: profilePopup.showProfile(window.controller.accountId, rowData.authorId)
+                                avatarSource: window.controller.avatarSource(rowData.authorId, rowData.avatarDigest,
+                                                                             window.controller.avatarRevision)
+                                timestamp: rowData.timestamp
+                                fullTimestamp: rowData.fullTimestamp || ""
+                                edited: !!rowData.edited
+                                priority: String(rowData.priority || "")
+                                receipt: Number(rowData.receipt || 0)
+                                receiptReaders: rowData.receiptReaders || []
+                                delivery: rowData.delivery
+                                uploadLabels: rowData.uploadLabels || ({})
+                                uploadProgress: rowData.uploadProgress || ({})
+                                failed: rowData.failed
+                                onRetryRequested: window.controller.retryPost(rowKey)
+                                onRowKeyChanged: {
+                                    if (selectingText && rowKey !== postActions.key)
+                                        postActions.selectionTarget = null
+                                }
+                            }
                         }
                     }
                 }

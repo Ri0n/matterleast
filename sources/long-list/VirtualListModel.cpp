@@ -197,7 +197,7 @@ void VirtualListModel::remapGeometry()
 }
 
 
-void VirtualListModel::publishGeometry(const LongListCore::ViewAnchor& anchor, bool preserveMotion)
+void VirtualListModel::publishGeometry(const LongListCore::ViewAnchor& anchor, bool preserveMotion, Refresh scope)
 {
     const auto previousOffset = _offset;
     if (_tail)
@@ -229,9 +229,15 @@ void VirtualListModel::publishGeometry(const LongListCore::ViewAnchor& anchor, b
     emit viewportOffsetChanged();
     emit offsetRequested(qreal(_offset), preserveMotion, qreal(_offset - previousOffset));
     _adjusting = false;
-    scheduleRefresh();
+    scheduleRefresh(scope);
 }
 
+
+int VirtualListModel::rowHeight(const QString& key) const
+{
+    const int index = logicalIndex(key);
+    return index >= 0 && index < _geometry.size() ? _geometry.value(index) : 0;
+}
 
 void VirtualListModel::setViewport(qreal offset, qreal height, qreal width)
 {
@@ -277,7 +283,7 @@ void VirtualListModel::setViewport(qreal offset, qreal height, qreal width)
     // Moving within the same logical buffer does not rebuild payload maps.
     // Source changes and geometry transactions schedule their own refresh.
     if (previousRange != desiredRange())
-        scheduleRefresh();
+        scheduleRefresh(Refresh::Viewport);
 }
 
 
@@ -347,7 +353,7 @@ void VirtualListModel::applyMeasurements(const QHash<QString, Measurement>& meas
     if ((geometryChanged || residentChanged) && (restoreSpecialAnchor() || restoreSeekAnchor())) {
         // Explicit semantic navigation owns the resulting offset.
     } else if (geometryChanged) {
-        publishGeometry(anchor, true);
+        publishGeometry(anchor, true, Refresh::Viewport);
     }
     if (residentChanged)
         emit residentMeasurementChanged();
@@ -388,14 +394,17 @@ QVector<int> VirtualListModel::materializationIndices(const LongListCore::Range&
     return ordered;
 }
 
-void VirtualListModel::scheduleRefresh()
+void VirtualListModel::scheduleRefresh(Refresh scope)
 {
-    if (_refreshScheduled)
+    // A coalesced source change must win over scrolling in either order.
+    if (_pendingRefresh != Refresh::None) {
+        if (scope == Refresh::Full)
+            _pendingRefresh = scope;
         return;
-    _refreshScheduled = true;
+    }
+    _pendingRefresh = scope;
     QTimer::singleShot(0, this, [this] {
-        _refreshScheduled = false;
-        refresh();
+        refresh(std::exchange(_pendingRefresh, Refresh::None));
     });
 }
 

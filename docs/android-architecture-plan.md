@@ -464,6 +464,19 @@ B3 thread reading uses independent lower-edge evidence for the root. The shared 
 
 [B3 touch delivery](android/b3-quick-long-list.md#touch-delivery): the mobile
 entry point opts out of frame-coalesced touch updates and caps the drag
-threshold at five logical pixels. Quick still owns drag
-and inertia. The host swipe smoke now checks immediate travel and release
-momentum. Initial host smoke passed. Short-drag coverage and device checks are pending.
+threshold at five logical pixels. Channel and thread timelines apply the
+first vertical move past that threshold while Quick retains the grab and
+inertia. Host swipe smoke passed, including the first move and handoff.
+The signed arm64 Debug FCM build was installed and launched on Android.
+The initial drag felt smooth in physical Android testing.
+
+[A6 refresh scope](android/a6-long-list-and-timeline.md#refresh-scope) lets
+[B3](android/b3-quick-long-list.md#short-reversals-in-long-histories) reuse
+resident message data on short scrolls. Model tests passed, including
+coalesced edits. Payload reuse alone left visible stalls on long histories.
+
+[B3 offscreen creation](android/b3-quick-long-list.md#offscreen-message-creation-and-frame-pacing)
+keeps layout and residency in the shared model. Quick stages offscreen
+bubble creation and limits paint work to a buffered viewport. Host
+fling and model tests passed. Android testing confirmed smoother scrolling
+deep in history, with occasional longer frame intervals.

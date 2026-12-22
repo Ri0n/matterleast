@@ -211,7 +211,7 @@ QVariantMap MobileDirectoryModel::payload(int index) const
     return {};
 }
 
-void MobileDirectoryModel::refresh()
+void MobileDirectoryModel::refresh(Refresh)
 {
     if (_mode == None) return;
     // A reset can occur before the source publishes its new count.

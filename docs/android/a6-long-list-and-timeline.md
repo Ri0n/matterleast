@@ -82,3 +82,13 @@ frame changes do not produce a timeline measurement or source mutation.
 Visibility and application suspension release the subscription. Ordinary text
 retains its existing static renderer. Host smoke tests check real pixels and
 stable geometry; device verification remains required.
+
+### Refresh scope
+
+VirtualListModel coalesces offset changes, momentum demand and ordinary
+height measurements as viewport work. Height changes already publish row
+positions synchronously. Structural, source and presentation changes
+default to a full refresh, which takes precedence in either queue order.
+Consume the scope before calling the adapter so reentrant notifications
+belong to the next turn. TimelineModel can reuse payloads only for viewport
+work. Directory projection retains its normal refresh behavior.

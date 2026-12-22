@@ -60,7 +60,7 @@ signals:
 private:
     int logicalCount() const override;
     int logicalIndex(const QString& key) const override;
-    void refresh() override;
+    void refresh(Refresh) override;
     void resetProjection();
     void countChanged(int count);
     void finished(int first, int last);

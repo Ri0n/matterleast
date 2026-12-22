@@ -634,7 +634,7 @@ int TimelineModel::updateMotion(double velocity, double deceleration)
     const auto next = _motion.plan(_height, visible, now);
     if (next.screens > 1 && (next.direction != previous.direction || next.screens > previous.screens)) {
         _geometry.invalidateViewportSync();
-        scheduleRefresh();
+        scheduleRefresh(Refresh::Viewport);
     }
     return next.direction < 0 ? next.screens : 1;
 }
@@ -958,10 +958,10 @@ void TimelineModel::updateTimestamps(QVector<Row>& rows)
         _timestampRefresh.start(refreshInterval);
 }
 
-void TimelineModel::refresh()
+void TimelineModel::refresh(Refresh scope)
 {
-    _timestampRefresh.stop();
     if (!_source || !_height || !_width) {
+        _timestampRefresh.stop();
         _statusWatch.reset();
         _leases.clear();
         reconcile({});
@@ -980,10 +980,20 @@ void TimelineModel::refresh()
     }
     QElapsedTimer elapsed;
     if (lcMobileTimeline().isDebugEnabled()) elapsed.start();
-    captureUnreadEntryBoundary();
+    if (captureUnreadEntryBoundary())
+        scope = Refresh::Full;
     const auto desired = desiredRange();
+    // Scroll-only work can share the existing maps. Any content, identity
+    // or source notification queues a full projection, even in the same turn.
+    QHash<QString, QVariantMap> retained;
+    if (scope == Refresh::Viewport) {
+        retained.reserve(_rows.size());
+        for (const auto& row : std::as_const(_rows))
+            retained.insert(row.key, row.payload);
+    }
     QVector<Row> next;
-    QSet<const BackendUser*> authors;
+    next.reserve(_rows.size());
+    int rebuilt = 0;
     bool availabilityChanged = false;
     if (desired.isValid()) {
         for (int i : materializationIndices(desired)) {
@@ -995,27 +1005,39 @@ void TimelineModel::refresh()
             if (!ready)
                 continue;
             const QString id = _source->postIdAt(i);
-            auto payload = payloadAt(i);
-            if (!id.isEmpty() && !payload.isEmpty()) {
-                if (const auto* body = _source->postAt(i)) {
-                    const auto* author = body->author ? body->author.data()
-                        : _storage ? _storage->getUserById(body->user_id) : nullptr;
-                    if (author) authors.insert(author);
-                }
-                next.append({id, _geometry.prefixHeight(i), std::move(payload)});
+            if (id.isEmpty())
+                continue;
+            auto payload = retained.value(id);
+            if (payload.isEmpty()) {
+                payload = payloadAt(i);
+                ++rebuilt;
             }
+            if (!payload.isEmpty())
+                next.append({id, _geometry.prefixHeight(i), std::move(payload)});
         }
+    }
+    if (availabilityChanged)
+        _geometry.invalidateViewportSync();
+    if (scope == Refresh::Viewport && !rebuilt && next.size() == _rows.size()) {
+        // Same ordered identities. Keep leases, watches and the running
+        // timestamp timer intact, but still prefetch beyond the visible rows.
+        syncDemand(desired);
+        return;
     }
     const qint64 payloadMs = elapsed.isValid() ? elapsed.elapsed() : 0;
     // Keep only bodies represented by resident delegates leased. This lets
     // the shared cache evict cold history and revalidate visible bodies.
     QSet<QString> resident;
+    QSet<const BackendUser*> authors;
     for (const auto& row : next) {
         resident.insert(row.key);
-        if (!_repository)
-            continue;
         const auto* body = _source->postAt(_source->indexOfPost(row.key));
         if (!body)
+            continue;
+        const auto* author = body->author ? body->author.data()
+            : _storage ? _storage->getUserById(body->user_id) : nullptr;
+        if (author) authors.insert(author);
+        if (!_repository)
             continue;
         auto lease = _leases.find(row.key);
         if (lease == _leases.end() || lease->second.get() != body)
@@ -1033,16 +1055,19 @@ void TimelineModel::refresh()
     reconcile(next);
     const qint64 totalMs = elapsed.isValid() ? elapsed.elapsed() : 0;
     qCDebug(lcMobileTimeline) << "REFRESH" << desired.first << desired.last
-        << "resident=" << next.size() << "payloadMs=" << payloadMs
+        << "resident=" << next.size() << "rebuilt=" << rebuilt << "payloadMs=" << payloadMs
         << "prepareMs=" << preparedMs - payloadMs
         << "reconcileMs=" << totalMs - preparedMs << "elapsedMs=" << totalMs;
-    if (availabilityChanged)
-        _geometry.invalidateViewportSync();
+    syncDemand(desired);
+}
+
+void TimelineModel::syncDemand(const LongListCore::Range& desired)
+{
     // Quick reports height hints synchronously during reconciliation, but
     // commits them as a batch on the next event-loop turn. Recompute demand
     // after that transaction instead of fetching against obsolete estimates.
     if (measurementsPending() || desired != desiredRange()) {
-        scheduleRefresh();
+        scheduleRefresh(Refresh::Viewport);
         return;
     }
     if (!thumbDragging() && !hasCurrentDemand() && _pendingRanges.size() < MaxPendingRanges

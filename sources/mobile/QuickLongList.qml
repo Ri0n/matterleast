@@ -16,8 +16,11 @@ Flickable {
     property int leadScreens: 1
     signal viewportSettled()
     property bool observeViewport: false
+    property bool earlyTouchDrag: false
+    readonly property bool verticalDrag: draggingVertically || firstMove.applied
+    readonly property bool scrolling: moving || verticalDrag
     readonly property bool canObserve: observeViewport && viewportActive && visible
-        && !moving && !listModel.thumbDragging && !viewportSync.running
+        && !scrolling && !listModel.thumbDragging && !viewportSync.running
     onCanObserveChanged: {
         if (canObserve) settleTimer.start()
         else settleTimer.stop()
@@ -61,11 +64,45 @@ Flickable {
         listModel.setViewport(contentY + coordinateShift, height, width)
         viewportActivity()
     }
-    onMovementStarted: {
-        if (viewportActive && !thumb.pressed) {
-            listModel.cancelSeek()
-            userScrollStarted()
+    // With synchronousDrag Qt skips the threshold-crossing sample, then
+    // applies both moves from the press position. Supply only that first
+    // sample. A passive handler leaves the grab and velocity history to Qt.
+    PointHandler {
+        id: firstMove
+        enabled: viewport.earlyTouchDrag && viewport.viewportActive && viewport.interactive && !thumb.pressed
+        acceptedDevices: PointerDevice.TouchScreen
+        property bool pending: false
+        property bool applied: false
+        onActiveChanged: {
+            pending = active && !viewport.moving
+            applied = false
         }
+        onPointChanged: {
+            if (!pending || !active || viewport.moving)
+                return
+            const dy = point.scenePosition.y - point.scenePressPosition.y
+            const dx = point.scenePosition.x - point.scenePressPosition.x
+            if (Math.max(Math.abs(dx), Math.abs(dy)) <= Qt.styleHints.startDragDistance)
+                return
+            pending = false
+            if (Math.abs(dx) >= Math.abs(dy))
+                return
+            const targetY = Math.max(-viewport.topMargin, Math.min(viewport.contentY - dy,
+                viewport.contentHeight - viewport.height + viewport.bottomMargin))
+            if (targetY === viewport.contentY)
+                return
+            applied = true
+            viewport.contentY = targetY
+            viewport.startUserScroll()
+        }
+    }
+    function startUserScroll() {
+        listModel.cancelSeek()
+        userScrollStarted()
+    }
+    onMovementStarted: {
+        if (viewportActive && !thumb.pressed && !firstMove.applied)
+            startUserScroll()
     }
     onMovementEnded: { viewportSync.stop(); syncViewport() }
     Timer {
@@ -108,7 +145,7 @@ Flickable {
         function onOffsetRequested(offset, preserveMotion, geometryDelta) {
             if (!viewport.viewportActive)
                 return
-            if (preserveMotion && (viewport.moving || viewport.flicking || viewport.dragging) && !thumb.pressed) {
+            if (preserveMotion && (viewport.scrolling || viewport.flicking) && !thumb.pressed) {
                 // contentY can be a frame ahead of setViewport(). Comparing
                 // it with the model's absolute offset would undo that travel.
                 if (geometryDelta !== 0)

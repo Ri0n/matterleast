@@ -16,7 +16,7 @@ public:
     int refreshCount = 0;
     int logicalCount() const override { return int(keys.size()); }
     int logicalIndex(const QString& key) const override { return int(keys.indexOf(key)); }
-    void refresh() override {
+    void refresh(Refresh) override {
         ++refreshCount;
         QVector<Row> rows;
         const auto range = desiredRange();

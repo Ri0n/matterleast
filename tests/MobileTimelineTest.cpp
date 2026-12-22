@@ -31,8 +31,10 @@ public:
     {
         return index >= 0 && index < itemCount() && bool(bodies_[index]);
     }
+    mutable int bodyReads = 0;
     BackendPost* postAt(int index) const override
     {
+        ++bodyReads;
         return isAvailable(index) ? bodies_[index].get() : nullptr;
     }
     QString postIdAt(int index) const override
@@ -413,6 +415,51 @@ private slots:
         emit source->seekTargetResolved(100, second.generation);
         QCOMPARE(model.viewportOffset(), afterCancel);
         QVERIFY(model.rowCount() <= 96);
+    }
+
+    void shortScrollReusesResidentPayloads()
+    {
+        Storage storage;
+        TimelineModel model;
+        auto* source = new Source(storage, 10000);
+        source->finish(4900, 5100, true);
+        model.setSource(source);
+        model.setViewport(0, 410, 360);
+        const auto scrollTo = [&](int row) { model.setViewport(row * 82, 410, 360); };
+        scrollTo(5000);
+        QTRY_VERIFY(model.rowCount() > 0);
+        // Warm both sides, then reverse repeatedly within the retained window.
+        scrollTo(4970);
+        QCoreApplication::processEvents();
+        scrollTo(4990);
+        QCoreApplication::processEvents();
+        const int resident = model.rowCount();
+        QVERIFY(resident > 30);
+        source->bodyReads = 0;
+        for (int row : {4991, 4990, 4991, 4990}) {
+            scrollTo(row);
+            QCoreApplication::processEvents();
+            QCOMPARE(model.rowCount(), resident);
+            QCOMPARE(source->bodyReads, 0);
+        }
+
+        // A coalesced change must invalidate the retained map in either order.
+        const auto key = QStringLiteral("4990");
+        int row = 0;
+        while (row < resident && model.index(row).data(TimelineModel::KeyRole).toString() != key)
+            ++row;
+        QVERIFY(row < resident);
+        const auto message = [&] {
+            return model.index(row).data(TimelineModel::PayloadRole).toMap().value("message").toString();
+        };
+        scrollTo(4991);
+        source->postAt(4990)->message = QStringLiteral("Edit A");
+        emit source->rangeAvailable(4990, 4990);
+        QTRY_COMPARE(message(), QStringLiteral("Edit A"));
+        source->postAt(4990)->message = QStringLiteral("Edit B");
+        model.contentChanged();
+        scrollTo(4990);
+        QTRY_COMPARE(message(), QStringLiteral("Edit B"));
     }
 
     void boundedTailAndStickyMeasurement()

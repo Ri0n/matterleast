@@ -35,6 +35,7 @@ public:
     Q_INVOKABLE void beginThumbDrag();
     Q_INVOKABLE void endThumbDrag(qreal offset);
     Q_INVOKABLE void cancelSeek();
+    Q_INVOKABLE int rowHeight(const QString& key) const;
     Q_INVOKABLE void setViewport(qreal offset, qreal height, qreal width);
     // Trusted synchronous entry for native adapters/tests. Quick delegates
     // use the revision-fenced batched entry below.
@@ -63,16 +64,18 @@ protected:
     static constexpr int SeekSeedCount = 20;
     virtual int logicalCount() const = 0;
     virtual int logicalIndex(const QString& key) const = 0;
-    virtual void refresh() = 0;
+    enum class Refresh { None, Viewport, Full };
+    virtual void refresh(Refresh scope) = 0;
     virtual bool restoreSpecialAnchor() { return false; }
-    void scheduleRefresh();
+    void scheduleRefresh(Refresh scope = Refresh::Full);
     void reconcile(const QVector<Row>& next);
-    void publishGeometry(const LongListCore::ViewAnchor& anchor, bool preserveMotion = false);
+    void publishGeometry(const LongListCore::ViewAnchor& anchor, bool preserveMotion = false,
+                         Refresh scope = Refresh::Full);
     void resetGeometry(bool preserveSeek = false);
     bool restoreSeekAnchor();
     bool resolveSeekTarget(int index, quint64 generation);
     bool seekTargetMeasured() const;
-    bool layoutPending() const { return _refreshScheduled || _measurementScheduled; }
+    bool layoutPending() const { return _pendingRefresh != Refresh::None || _measurementScheduled; }
     bool measurementsPending() const { return _measurementScheduled; }
     virtual void demandCoordinatesChanged() {}
     virtual void seekStarted() {}
@@ -108,7 +111,7 @@ private:
     int _estimatedItemHeight = 82;
     quint64 _nextRevision = 0;
     bool _measurementScheduled = false;
-    bool _refreshScheduled = false;
+    Refresh _pendingRefresh = Refresh::None;
     bool _adjusting = false;
 };
 

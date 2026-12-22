@@ -91,7 +91,8 @@ signals:
 private:
     int logicalCount() const override;
     int logicalIndex(const QString& key) const override;
-    void refresh() override;
+    void refresh(Refresh scope) override;
+    void syncDemand(const LongListCore::Range& desired);
     bool restoreSpecialAnchor() override;
     void demandCoordinatesChanged() override;
     void seekStarted() override;
