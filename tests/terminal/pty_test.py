@@ -137,7 +137,7 @@ def exercise_client(home, mode):
                     return
                 break
         seen = [hint for hint in (b"Thread", b"Channel", b"INSERT", b"Draft", b"Memory", b"Reply",
-                                  b"Write", b"Queued", b"Files", b"commands", b"Import", b"failed")
+                                  b"Write", b"Queued", b"Files", b"commands", b"Import", b"failed", b"Other draft", b"Cannot save")
                 if hint in transcript[offset:]]
         raise AssertionError((mode, marker, child.poll(), len(transcript), seen,
                               sorted(server.routes) if server and server.browse else []))
@@ -182,6 +182,7 @@ def exercise_client(home, mode):
                     assert b"Connecting" in transcript[start:], "missing pending stream status"
                     assert b"Live" not in transcript[start:], "stream shown live before hello"
                     assert not server.sent and not server.read_mark.is_set()
+                    assert b"Other draft" not in transcript[start:], "own draft acknowledgement caused conflict"
                     stream.stdin.write(b"h")  # Resume the same event sequence.
                     wait(b"Live")
                     os.write(master, b"\x1b")

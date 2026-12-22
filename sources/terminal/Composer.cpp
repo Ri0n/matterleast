@@ -20,9 +20,9 @@
 
 namespace Mattermost {
 namespace {
-bool same(const DraftEntry& a, const DraftEntry& b)
+bool sameContent(const DraftEntry& a, const DraftEntry& b)
 {
-    return a.key() == b.key() && a.updateAt == b.updateAt && a.message == b.message
+    return a.key() == b.key() && a.message == b.message
         && a.replyToPostId == b.replyToPostId && a.attachmentPaths == b.attachmentPaths;
 }
 }
@@ -186,7 +186,10 @@ void Composer::reconcile()
 {
     if (!editId.isEmpty() || busy || session.updating() || !session.active()) return;
     const auto latest = session.snapshot();
-    if (same(base, latest)) {
+    if (sameContent(base, latest)) {
+        // A server acknowledgement can advance updateAt without changing the draft.
+        // Keep newer, unsaved keystrokes in buffer while adopting the new revision.
+        base = latest;
         if (conflict) {
             conflict = false;
             timer.start(250);
@@ -303,7 +306,8 @@ void Composer::key(Terminal::Key input)
     error.clear();
     if (conflict) {
         if (input != Key::Back && input != Key::Forward) return;
-        if (!same(remote, session.snapshot())) return reconcile();
+        const auto latest = session.snapshot();
+        if (remote.updateAt != latest.updateAt || !sameContent(remote, latest)) return reconcile();
         if (input == Key::Forward) return reload();
         // The user confirmed this exact competing version. Keep our quote and files too.
         conflict = false;
