@@ -281,6 +281,51 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  ubuntu_tui:
+    name: Ubuntu ${{ matrix.release }} — TUI DEB
+    if: inputs.update_channel == 'nightly'
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['24.04', '26.04']
+    runs-on: ubuntu-${{ matrix.release }}
+    timeout-minutes: 40
+    steps:
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
+        with:
+          version: "${{ inputs.version }}"
+      - name: Build and verify Ubuntu terminal package
+        shell: bash
+        env:
+          TARGET_RELEASE: ${{ matrix.release }}
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+          test "$VERSION_ID" = "$TARGET_RELEASE"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build dpkg-dev \
+            libssl-dev pkg-config qt6-base-dev qt6-websockets-dev libqt6sql6-sqlite qt6-tools-dev \
+            qt6-l10n-tools qtkeychain-qt6-dev libtermpaint-dev
+          cmake -S . -B tui-deb -G Ninja -DCMAKE_BUILD_TYPE=Release -DQT_6=ON \
+            -DMATTERLEAST_BUILD_TUI=ON -DBUILD_TESTING=OFF -DMATTERLEAST_BUNDLED_QCA=ON \
+            -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Gui=ON
+          cmake --build tui-deb --target matterleast-tui --parallel 4
+          cmake --install tui-deb --prefix "$PWD/tui-stage"
+          version=$(tr -d '[:space:]' < tui-deb/matterleast-version.txt)
+          mkdir -p package
+          tui="./package/matterleast-${version}-tui-ubuntu-${TARGET_RELEASE}-amd64.deb"
+          bash scripts/package-tui-deb.sh tui-stage/bin/matterleast-tui "$tui"
+          test "$(dpkg-deb -f "$tui" Version)" = "$version"
+          test "$(dpkg-deb -f "$tui" Architecture)" = amd64
+          sudo apt-get install -y --no-install-recommends "$tui"
+          /usr/bin/matterleast-tui --no-color --diagnostics
+      - uses: actions/upload-artifact@v7
+        with:
+          name: matterleast-tui-ubuntu-${{ matrix.release }}-amd64
+          path: package/matterleast-*-tui-ubuntu-${{ matrix.release }}-amd64.deb
+          if-no-files-found: error
+          compression-level: 0
+
   debian13:
     name: Debian 13 — DEB — Qt 6.8.2
     runs-on: ubuntu-24.04
