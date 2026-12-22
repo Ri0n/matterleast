@@ -341,10 +341,10 @@ void ConversationBrowser::paintPanel(Terminal::Frame& frame)
     if (panelOwner && panelOwner->record()) title += " / " + panelOwner->record()->name;
     frame.append({0, 0, w, " " + title, Style::Title});
     if (entering && panel == Panel::Chat) {
-        const QStringList lines{"activity  attention  views  dm NAME", "saved  drafts  mentions  pinned",
+        const QStringList lines{"reconnect  activity  attention  views  dm NAME", "saved  drafts  mentions  pinned",
             "search TEXT  here TEXT  find TEXT", "next  prev  quote  follow  unread",
             "react NAME  save  pin  edit  delete", "attach PATH  get N  cancel", "retry  open  preview",
-            "theme  sidebar  title  notify  bind  reconnect"};
+            "theme  sidebar  title  notify  bind"};
         const QStringList sections{tr("Workspace"), tr("Collections"), tr("Search"), tr("Thread"),
                                    tr("Message"), tr("Files"), tr("Download"), tr("Settings")};
         const bool wide = w >= 56;

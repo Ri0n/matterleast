@@ -36,6 +36,9 @@ retry immediately for this account. **Connecting** lasts until the stream
 is verified. A successful login alone does not imply **Live**. The editor
 remains usable during interruption. Sending still uses the normal outbox.
 A reconnect never submits the draft or grants a new read intent.
+The PTY suite tests a resumed stream, a new stream after a gap, and an HTTP
+503 on the first attempt to submit a reply. The shared outbox retries with
+the same pending post ID and destination.
 
 | Input | Action |
 | --- | --- |

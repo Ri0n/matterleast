@@ -174,10 +174,13 @@ def exercise_client(home, mode):
                     wait(b"Retrying")
                     os.write(master, b"More")
                     assert stream_line() == b"challenge"  # Automatic retry.
+                    # Drain draft edits queued before the handshake before inspecting a full redraw.
+                    wait(b"Connecting")
                     os.write(master, b"\x0c")
                     start = len(transcript)
                     wait(b"DraftBeaconMore")
-                    assert b"Connecting" in transcript[start:] and b"Live" not in transcript[start:]
+                    assert b"Connecting" in transcript[start:], "missing pending stream status"
+                    assert b"Live" not in transcript[start:], "stream shown live before hello"
                     assert not server.sent and not server.read_mark.is_set()
                     stream.stdin.write(b"h")  # Resume the same event sequence.
                     wait(b"Live")
@@ -192,10 +195,18 @@ def exercise_client(home, mode):
                     wait(b"Live")
                     os.write(master, b"i")
                     wait(b"DraftBeaconMore")
-                    assert not server.sent
+                    assert not server.attempts
+                    # The first request is rejected before admission. Only the shared outbox
+                    # may retry it, with the same wire identity and thread destination.
+                    server.reject_next_post = True
                     os.write(master, b"\x1bOS")
                     wait(b"Queued")
-                    assert server.created.wait(4)
+                    assert server.created.wait(10)
+                    assert len(server.attempts) == 2
+                    original, retry = server.attempts
+                    assert original["pending_post_id"] and original["pending_post_id"] == retry["pending_post_id"]
+                    for key in ("message", "root_id", "channel_id"):
+                        assert original[key] == retry[key]
                     assert len(server.sent) == 1
                     post = server.sent[0]
                     assert post["root_id"] == "r" * 26 and post["channel_id"] == "c" * 26

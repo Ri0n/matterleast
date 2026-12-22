@@ -82,6 +82,14 @@ class Identity(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(draft).encode())
         elif self.path == "/api/v4/posts":
             post = json.loads(content)
+            self.server.attempts.append(post)
+            if self.server.reject_next_post:
+                self.server.reject_next_post = False
+                self.send_response(503)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"message":"temporary outage"}')
+                return
             self.server.sent.append(post)
             n = len(self.server.sent)
             result = dict(post, id=str(n) * 26, user_id="synthetic-user",
@@ -137,6 +145,8 @@ def start_server(mode):
     server.drafts = {}
     server.browse = mode in ("browse", "tall", "send", "reconnect", "read", "open_read", "split_read", "long_read", "neighbors", "files")
     server.sent = []
+    server.attempts = []
+    server.reject_next_post = False
     server.created = threading.Event()
     server.read_mark = threading.Event()
     server.identity = threading.Event()
