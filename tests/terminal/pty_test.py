@@ -509,7 +509,10 @@ def exercise_client(home, mode):
             resize(slave, 10, 40)
             wait(b"Password")
             resize(slave, 18, 100)
-            wait(b"No accounts")
+            # Empty profiles keep a centered login form at desktop widths.
+            offset = len(transcript)
+            wait(b"********")
+            assert b"Password" in transcript[offset:] and b"No accounts" not in transcript[offset:]
             child.send_signal(signal.SIGTSTP)
             deadline = time.monotonic() + 3
             while not os.waitpid(child.pid, os.WUNTRACED | os.WNOHANG)[0]:
