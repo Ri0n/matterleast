@@ -64,6 +64,16 @@ Compared master `77c2730` and Android integration `8d2341b`: both replace the ol
 
 - #512 passive geometry changes now publish corrected resident row positions in the same bounded transaction as extent/anchor, and distinguish passive corrections from explicit seek/resize. Quick translates its native scroll coordinate system during motion rather than interrupting the gesture. Widgets and LongListCore numerical policies are unchanged; see B3 for the frontend contract and test coverage.
 
+### Refresh scope
+
+VirtualListModel coalesces offset changes, momentum demand and ordinary
+height measurements as viewport work. Height changes already publish row
+positions synchronously. Structural, source and presentation changes
+default to a full refresh, which takes precedence in either queue order.
+Consume the scope before calling the adapter so reentrant notifications
+belong to the next turn. TimelineModel can reuse payloads only for viewport
+work. Directory projection retains its normal refresh behavior.
+
 ### Mobile channel-open latency
 
 Quick selects ten context posts per side instead of the desktop default of thirty. A resident newest-root hint is verified by a single page-zero request; a missing target falls back to cursor context. Already adopted raw context is not fetched a second time for a filtered membership row: choose a displayed neighbour, or keep restoration unresolved. Startup cache validation reuses the proof supplied by viewport page zero or a newest-boundary navigation context; reconnect validation remains independent. Any page-zero response of at least ten requested rows persists its last ten identities. Only a measured real tail clamped to the exact end regains sticky intent; the one-pixel-above rule remains. Runtime timings are opt-in and contain no post bodies. Existing source and mobile model fixtures cover the new tail paths; Android device timing and CI remain to be verified.
@@ -82,13 +92,3 @@ frame changes do not produce a timeline measurement or source mutation.
 Visibility and application suspension release the subscription. Ordinary text
 retains its existing static renderer. Host smoke tests check real pixels and
 stable geometry; device verification remains required.
-
-### Refresh scope
-
-VirtualListModel coalesces offset changes, momentum demand and ordinary
-height measurements as viewport work. Height changes already publish row
-positions synchronously. Structural, source and presentation changes
-default to a full refresh, which takes precedence in either queue order.
-Consume the scope before calling the adapter so reentrant notifications
-belong to the next turn. TimelineModel can reuse payloads only for viewport
-work. Directory projection retains its normal refresh behavior.

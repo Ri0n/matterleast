@@ -467,8 +467,6 @@ Start with thread tab pinning and bare-URL punctuation regression fixes; these a
 
 - [B3 directional reflow](android/b3-quick-long-list.md) uses shared measurement anchors and bounds preview demand to the active viewport plus a directional lead during movement. Device validation pending.
 
-B3 thread reading uses independent lower-edge evidence for the root. The shared account tracker owns session-local parent count adjustments. See [read projections](read-tracking/projections-and-acknowledgement.md). Timeline tests passed in CI. Physical Android verification is pending.
-
 [B3 touch delivery](android/b3-quick-long-list.md#touch-delivery): the mobile
 entry point opts out of frame-coalesced touch updates and caps the drag
 threshold at five logical pixels. Channel and thread timelines apply the
@@ -487,3 +485,5 @@ keeps layout and residency in the shared model. Quick stages offscreen
 bubble creation and limits paint work to a buffered viewport. Host
 fling and model tests passed. Android testing confirmed smoother scrolling
 deep in history, with occasional longer frame intervals.
+
+B3 thread reading uses independent lower-edge evidence for the root. The shared account tracker owns session-local parent count adjustments. See [read projections](read-tracking/projections-and-acknowledgement.md). Timeline tests passed in CI. Physical Android verification is pending.
