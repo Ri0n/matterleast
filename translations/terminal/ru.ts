@@ -3,6 +3,18 @@
 <TS version="2.1" language="ru_RU">
 <context>
     <name>Mattermost::Shell</name>
+    <message><source>Rename</source><translation>Переименовать</translation></message>
+    <message><source> Enter Save   Esc Cancel</source><translation> Enter Сохранить   Esc Отмена</translation></message>
+    <message><source>Enter a name</source><translation>Введите название</translation></message>
+    <message><source>Selection changed. Cancel and try again</source><translation>Выбор изменился. Отмените и повторите</translation></message>
+    <message><source>Cannot rename</source><translation>Не удалось переименовать</translation></message>
+    <message><source>Renamed</source><translation>Название изменено</translation></message>
+    <message><source>Use one line, up to 128 characters</source><translation>Одна строка до 128 символов</translation></message>
+    <message><source>Choose a server first</source><translation>Сначала выберите сервер</translation></message>
+    <message><source>Already disconnected</source><translation>Уже отключено</translation></message>
+    <message><source>d Disconnect   l Logout</source><translation>d Отключить   l Выйти</translation></message>
+    <message><source>d Cancel connection</source><translation>d Отменить подключение</translation></message>
+    <message><source>c Connect   e Sign in again</source><translation>c Подключить   e Войти заново</translation></message>
     <message><source> e Sign in again   F3 Channels   F10 Quit</source><translation> e Войти снова   F3 Каналы   F10 Выход</translation></message>
     <message><source>Paste cancelled: input changed</source><translation>Ввод изменился, вставка отменена</translation></message>
     <message><source>Paste too large</source><translation>Слишком большой текст</translation></message>
@@ -54,7 +66,7 @@
     <message><source>Press y to confirm or Esc to cancel</source><translation>y Подтвердить   Esc Отменить</translation></message>
     <message><source> Esc Cancel</source><translation> Esc Отменить</translation></message>
     <message><source>Enter or F3   Open channels</source><translation>Enter или F3   Открыть каналы</translation></message>
-    <message><source> Enter Open  F3 Channels  a Add  F1 Help  F10 Quit</source><translation> Enter Открыть  F3 Каналы  a Добавить  F1 Справка  F10 Выход</translation></message>
+    <message><source> Enter Open  F3 Channels  r Rename  a Add  F1 Help  F10 Quit</source><translation> Enter Открыть  F3 Каналы  r Название  a Добавить  F1 Справка  F10 Выход</translation></message>
     <message><source>c Connect   d Disconnect   e Sign in again   l Logout</source><translation>c Подключить   d Отключить   e Войти заново   l Выйти</translation></message>
     <message><source>Press a to add your first account</source><translation>Нажмите a для добавления аккаунта</translation></message>
 </context>
@@ -217,6 +229,7 @@
 </context>
 <context>
     <name>Mattermost::ShortcutHelp</name>
+    <message><source>Rename</source><translation>Переименовать</translation></message>
     <message><source>Servers / channels</source><translation>Серверы / каналы</translation></message>
     <message><source>Leave thread</source><translation>Выйти из треда</translation></message>
     <message><source>Navigation shortcuts</source><translation>Клавиши навигации</translation></message>

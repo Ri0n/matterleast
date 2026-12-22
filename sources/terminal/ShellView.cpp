@@ -13,7 +13,8 @@ void Shell::appendRows(const QModelIndex& parent, int depth)
     for (int i = 0; i < tree->rowCount(parent); ++i) {
         const auto index = tree->index(i, 0, parent);
         rows.append(Row{index.data().toString(), index.data(Model::AccountIdRole).toString(),
-                        index.data(Model::ViewIdRole).toString(), index.data(Model::StatusRole).toString(),
+                        index.data(Model::ViewIdRole).toString(), index.data(Model::ProfileIdRole).toString(),
+                        index.data(Model::StatusRole).toString(),
                         depth, index.data(Model::ActiveRole).toBool()});
         appendRows(index, depth + 1);
     }
@@ -27,7 +28,7 @@ void Shell::rebuild()
     selected = 0;
     for (int i = 0; i < rows.size(); ++i) {
         if (!old.title.isEmpty() && rows[i].account == old.account && rows[i].view == old.view
-            && rows[i].title == old.title) {
+            && rows[i].profile == old.profile) {
             selected = i;
             break;
         }
@@ -82,6 +83,11 @@ void Shell::paint()
     }
     if (!valid) {
         hints = tr(" F10 Quit");
+    } else if (page == Page::Rename) {
+        line(2, tr("Rename"), Style::Accent);
+        line(3, renameTarget.title, Style::Muted);
+        frame.append({x, 5, w - x - 1, newTitle + QChar(0x258f), Style::Active, true});
+        hints = tr(" Enter Save   Esc Cancel");
     } else if (page == Page::Login) {
         const bool roomy = h >= 16;
         const int top = roomy ? (h - 11) / 2 : 1;
@@ -112,13 +118,18 @@ void Shell::paint()
             line(2, row.title, Style::Accent);
             line(3, tr("Enter or F3   Open channels"), Style::Normal);
         }
-        hints = tr(" Enter Open  F3 Channels  a Add  F1 Help  F10 Quit");
+        hints = tr(" Enter Open  F3 Channels  r Rename  a Add  F1 Help  F10 Quit");
         if (item && item->record()) {
             line(wide ? 4 : h - 4, item->record()->serverBaseUrl);
             line(wide ? 5 : h - 3, item->record()->loginName + "   " + row.status, Style::Accent);
             if (!item->backend() && item->state() == AccountConnectionState::AuthenticationRequired)
                 hints = tr(" e Sign in again   F3 Channels   F10 Quit");
-            else if (wide) line(8, tr("c Connect   d Disconnect   e Sign in again   l Logout"));
+            else if (wide) {
+                if (item->backend()) line(8, tr("d Disconnect   l Logout"));
+                else if (item->loginInProgress() || item->state() == AccountConnectionState::Unavailable)
+                    line(8, tr("d Cancel connection"));
+                else line(8, tr("c Connect   e Sign in again"));
+            }
         }
     } else if (wide) {
         line(2, tr("Press a to add your first account"), Style::Accent);

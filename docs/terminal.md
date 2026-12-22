@@ -136,6 +136,9 @@ write cannot prove that someone is watching an attached display.
   Server names default to HTTPS. HTTP requires a separate y confirmation.
 * F1 shows shortcuts. F2 or Escape returns to Servers. Up/Down selects a row.
   Enter activates the selection and opens Channels. The active view is marked with ●.
+* In Servers, press r to rename the selected account, view or profile. Type the
+  new title, then Enter to save or Esc to cancel. This changes only the display
+  name. Press d to suspend the selected connection without removing its token.
 * Use a to add, e to authenticate a disconnected account, c to retry a saved
   session, d to disconnect, l then y to log out. Closing the client preserves sessions.
 * Ctrl+Z suspends. Return with fg. F10 or Ctrl+C quits. Login secrets are

@@ -211,6 +211,8 @@ void Shell::cancel()
     attempt.clear();
     if (target) target->cancelLogin();
     if (target && editingId.isEmpty()) runtime.accounts().discardUnconfiguredAccount(target);
+    newTitle.clear();
+    renameTarget = {};
     editingId.clear();
     logoutTarget.clear();
     page = Page::Servers;
@@ -296,6 +298,30 @@ void Shell::openRestoredWorkspace()
     }
 }
 
+void Shell::saveTitle()
+{
+    const auto title = newTitle.trimmed();
+    if (title.isEmpty()) return notice(tr("Enter a name"));
+    auto& manager = runtime.accounts();
+    auto layout = manager.layout();
+    const auto rename = [&](auto& records, const QString& id) {
+        for (auto& record : records) {
+            if (record.id != id) continue;
+            if (record.name != renameTarget.title) return false;
+            record.name = title;
+            return true;
+        }
+        return false;
+    };
+    const bool found = !renameTarget.account.isEmpty() ? rename(layout.accounts, renameTarget.account)
+        : !renameTarget.view.isEmpty() ? rename(layout.views, renameTarget.view)
+        : rename(layout.profiles, renameTarget.profile);
+    if (!found) return notice(tr("Selection changed. Cancel and try again"));
+    if (!manager.applyLayoutEdits(layout)) return notice(tr("Cannot rename"));
+    cancel();
+    notice(tr("Renamed"));
+}
+
 void Shell::text(const QString& value, bool paste)
 {
     initialScreen = false;
@@ -305,6 +331,12 @@ void Shell::text(const QString& value, bool paste)
     awaitingStorage.clear();
     ++revision;
     if (page == Page::Channels) return browser->text(value, paste);
+    if (page == Page::Rename) {
+        if (value.contains('\n') || value.contains('\r') || newTitle.size() + value.size() > 128)
+            return notice(tr("Use one line, up to 128 characters"));
+        newTitle += value;
+        return notice({});
+    }
     if (page == Page::Login) {
         if (fields[field].size() + value.size() > 8192 || value.contains('\n') || value.contains('\r'))
             return notice(tr("Use a single line, up to 8192 characters"));
@@ -331,7 +363,14 @@ void Shell::text(const QString& value, bool paste)
     if (value == "a") return edit({});
     if (rows.isEmpty()) return;
     auto& manager = runtime.accounts();
+    if (value == "r") {
+        renameTarget = rows[selected];
+        newTitle.clear();
+        page = Page::Rename;
+        return notice({});
+    }
     const auto id = rows[selected].account;
+    if (id.isEmpty()) return notice(tr("Choose a server first"));
     auto* item = manager.account(id);
     if (!item) return;
     if (value == "e") {
@@ -347,6 +386,8 @@ void Shell::text(const QString& value, bool paste)
         manager.restoreAccount(id);
     }
     if (value == "d") {
+        if (!item->backend() && !item->loginInProgress() && item->state() != AccountConnectionState::Unavailable)
+            return notice(tr("Already disconnected"));
         if (!manager.disconnectAccount(id)) return notice(tr("Cannot disconnect"));
         return notice(tr("Disconnected"));
     }
@@ -399,6 +440,16 @@ void Shell::key(Key input)
         return notice({});
     }
     if (small() || busy || !retirements.isEmpty()) return;
+    if (page == Page::Rename) {
+        if (input == Key::Enter) return saveTitle();
+        if (input == Key::Backspace) {
+            QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, newTitle);
+            finder.toEnd();
+            const auto start = finder.toPreviousBoundary();
+            if (start >= 0) newTitle.truncate(start);
+        }
+        return notice({});
+    }
     if (input == Key::Servers) {
         if (browser && !browser->flush()) return;
         return cancel();

@@ -594,8 +594,16 @@ def exercise_client(home, mode):
                     wait(b"/ Filter")
                     assert b"synthetic" in transcript and b"second" in transcript
                 else:
+                    os.write(master, b"r")
+                    wait(b"Enter Save")
+                    os.write(master, b"rdlA\x7fLab\r")
+                    wait(b"Renamed")
+                    os.write(master, b"\x0c")
+                    wait(b"rdlLab")
                     os.write(master, b"d")
-                    wait(b"Dis")
+                    wait(b"Disconnected")
+                    os.write(master, b"d")
+                    wait(b"Already disconnected")
                     # Enter opens the selected workspace even while disconnected.
                     os.write(master, b"\r")
                     wait(b"/ Filter")

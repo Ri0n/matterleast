@@ -33,6 +33,7 @@ private:
                 {"j / k", tr("Down / up")},
                 {"Enter", tr("Open channels")},
                 {"a", tr("Add server")},
+                {"r", tr("Rename")},
                 {"e", tr("Sign in again")},
                 {"c", tr("Connect")},
                 {"d", tr("Disconnect")},
@@ -91,8 +92,8 @@ public:
         const int columns = w >= 88 ? 2 : 1;
         const int width = w / columns;
         const int groups = servers ? 2 : 4;
-        const int stride = 9;
-        const int total = groups / columns * stride - (servers && columns == 1 ? 2 : 1);
+        const int stride = servers ? 10 : 9;
+        const int total = groups / columns * stride - (servers && columns == 1 ? 3 : 1);
         const int limit = qMax(0, total - (h - 2));
         offset = qBound(0, offset, limit);
         const auto title = servers ? tr("Keyboard shortcuts") : tr("Navigation shortcuts");

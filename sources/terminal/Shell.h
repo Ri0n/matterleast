@@ -25,12 +25,12 @@ public:
 private:
     using Key = Terminal::Key;
     struct Row {
-        QString title, account, view, status;
+        QString title, account, view, profile, status;
         int depth;
         bool active;
     };
     struct Retirement { QPointer<Account> owner; QPointer<Backend> backend; };
-    enum class Page { Servers, Channels, Login, Help, ConfirmHttp, ConfirmLogout };
+    enum class Page { Servers, Channels, Login, Rename, Help, ConfirmHttp, ConfirmLogout };
     void paint();
     void openChannels();
     void openRestoredWorkspace();
@@ -41,6 +41,7 @@ private:
     void edit(const QString& id);
     void submit(bool allowHttp = false);
     void cancel();
+    void saveTitle();
     void finishRetirements();
     void notice(const QString& value);
     bool small() const;
@@ -57,6 +58,8 @@ private:
     QString message;
     QString fields[3];
     QString editingId, awaitingStorage;
+    Row renameTarget{};
+    QString newTitle;
     QPointer<Account> attempt;
     QPointer<Backend> logoutTarget;
     bool focused = true, initialScreen = true;
