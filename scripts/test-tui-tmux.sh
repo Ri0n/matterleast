@@ -20,6 +20,8 @@ wait_for() {
 }
 wait_for "Password"
 wait_for "F10 Quit"
+# Synthetic empty profile only. Never capture a session with credentials.
+mux capture-pane -p -t check
 sleep 3
 wait_for "Password"
 wait_for "F10 Quit"
@@ -29,4 +31,14 @@ mux resize-window -t check -x 82 -y 22
 mux send-keys -t check C-l
 wait_for "Password"
 wait_for "F10 Quit"
+mux capture-pane -p -t check
+mux send-keys -t check F10
+mux kill-server 2>/dev/null || true
+socket="$HOME/mono"
+mux new-session -d -x 80 -y 24 -s check "$1 --profile mono --language ru --no-color"
+wait_for "Пароль"
+wait_for "F4 Войти"
+mux capture-pane -p -t check
+mux resize-window -t check -x 40 -y 10
+wait_for "Пароль"
 mux send-keys -t check F10

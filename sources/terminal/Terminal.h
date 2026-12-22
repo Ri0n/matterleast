@@ -21,7 +21,7 @@ public:
     QSize size() const;
     void stop();
     enum class Key { Escape, Tab, Enter, Backspace, Up, Down, Left, Right, Help, Servers, Channels, Search, Hints, NextUnread, Home, Earlier, Later, WheelUp, WheelDown, End, Back, Forward, Submit, Quit };
-    enum class Style { Normal, Title, Selected, Accent, Warning };
+    enum class Style { Normal, Title, Selected, Accent, Warning, Muted, Divider, Active, Section, Brand, Keycap, AuthorOne, AuthorTwo, AuthorThree, AuthorFour };
     struct Span {
         int x, y, columns;
         QString text;

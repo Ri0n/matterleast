@@ -447,7 +447,13 @@ def exercise_client(home, mode):
                 elif mode == "browse":
                     os.write(master, b"\x1bOR")
                     wait(b"FixtureTown")
+                    os.write(master, b"\x0c")
+                    wait(b"Open a conversation")
                     os.write(master, b"/fixture\r")
+                    wait(b"RootBeacon")
+                    resize(slave, 24, 60)
+                    wait(b"RootBeacon")
+                    resize(slave, 24, 110)
                     wait(b"RootBeacon")
                     os.write(master, b"f")
                     wait(b"Hints:")

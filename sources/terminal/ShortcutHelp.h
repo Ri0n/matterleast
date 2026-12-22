@@ -97,7 +97,7 @@ public:
             const int y = 1 + group / columns * stride + line++ - offset;
             if (y < 1 || y >= h - 1) continue;
             if (row.keys.isEmpty()) {
-                frame.append({x, y, width - 2, row.action, Style::Selected});
+                frame.append({x, y, width - 2, row.action, Style::Section});
             } else {
                 frame.append({x, y, 16, row.keys, Style::Accent});
                 frame.append({x + 17, y, width - 18, row.action});

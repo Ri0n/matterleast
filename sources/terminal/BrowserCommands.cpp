@@ -250,12 +250,19 @@ void ConversationBrowser::paintPanel(Terminal::Frame& frame)
         const QStringList lines{"activity  attention  views  dm NAME", "saved  drafts  mentions  pinned",
             "search TEXT  here TEXT  find TEXT", "next  prev  quote  follow  unread",
             "react NAME  save  pin  edit  delete", "attach PATH  get N  cancel"};
-        for (int i = 0; i < lines.size() && i < h - 3; ++i)
-            frame.append({1, i + 1, w - 1, lines.at(i), Style::Accent});
+        const QStringList sections{tr("Workspace"), tr("Collections"), tr("Search"), tr("Thread"),
+                                   tr("Message"), tr("Files")};
+        const bool wide = w >= 56;
+        const int step = h >= 17 ? 2 : 1;
+        for (int i = 0; i < lines.size() && i < h - 3; ++i) {
+            const int y = step + i * step;
+            if (wide) frame.append({2, y, 14, sections.at(i), Style::Accent});
+            frame.append({wide ? 17 : 1, y, w - (wide ? 17 : 1), lines.at(i)});
+        }
     } else {
         const int first = qMax(0, choice - h + 4);
         for (int i = first; i < choices.size() && i < first + h - 3; ++i)
-            frame.append({0, 1 + i - first, w, (i == choice ? "> " : "  ") + choices[i].label.simplified(),
+            frame.append({0, 1 + i - first, w, (i == choice ? "› " : "  ") + choices[i].label.simplified(),
                           i == choice ? Style::Selected : Style::Normal});
         if (choices.isEmpty()) frame.append({1, 2, w - 1, panel == Panel::Collection ? collection.status() : tr("No results")});
     }

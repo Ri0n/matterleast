@@ -46,7 +46,11 @@ private:
         QString revision;
         QStringList lines;
         int width = 0;
+        int indent = 0, header = 0, body = 0, footer = 0;
+        QString time, author;
+        Terminal::Style color = Terminal::Style::Accent;
     };
+    static Layout formatPost(Terminal& tty, const QVariantMap& post, int width, const QString& revision);
     struct Visible {
         QString key;
         int top, bottom;

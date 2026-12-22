@@ -66,11 +66,13 @@
 </context>
 <context>
     <name>Mattermost::TimelinePane</name>
+    <message><source>Unread</source><translation>Непрочитанные</translation></message>
     <message><source>Position unavailable. End to resume</source><translation>Позиция недоступна. End для перехода вниз</translation></message>
     <message><source>No messages in view</source><translation>Нет сообщений в области просмотра</translation></message>
 </context>
 <context>
     <name>Mattermost::Composer</name>
+    <message><source> F4 Send   Enter Newline   Esc Back</source><translation> F4 Отпр.   Enter Строка   Esc Назад</translation></message>
     <message><source>Draft unavailable</source><translation>Черновик недоступен</translation></message>
     <message><source>Original message changed</source><translation>Исходное сообщение изменилось</translation></message>
     <message><source>Edit failed. Retry or Esc.</source><translation>Ошибка правки. Повторите или нажмите Esc</translation></message>
@@ -104,6 +106,22 @@
 </context>
 <context>
     <name>Mattermost::ConversationBrowser</name>
+    <message><source>/ Filter</source><translation>/ Поиск каналов</translation></message>
+    <message><source>Open a conversation</source><translation>Выберите беседу</translation></message>
+    <message><source>Enter   Open selected channel</source><translation>Enter   Открыть выбранный канал</translation></message>
+    <message><source>/       Find channel</source><translation>/       Найти канал</translation></message>
+    <message><source>n       Next unread</source><translation>n       К непрочитанным</translation></message>
+    <message><source>?       Keyboard shortcuts</source><translation>?       Горячие клавиши</translation></message>
+    <message><source> i Write   t Thread   ? Help</source><translation> i Ввод   t Тред   ? Справка</translation></message>
+    <message><source> Enter Open   / Filter   ? Help</source><translation> Enter Открыть   / Поиск   ? Справка</translation></message>
+    <message><source>   a Activity   : Commands</source><translation>   a Активность   : Команды</translation></message>
+    <message><source>   q Quote   Esc Back</source><translation>   q Цитата   Esc Назад</translation></message>
+    <message><source>   n Unread   F2 Servers</source><translation>   n Новые   F2 Серверы</translation></message>
+    <message><source>Workspace</source><translation>Навигация</translation></message>
+    <message><source>Collections</source><translation>Подборки</translation></message>
+    <message><source>Search</source><translation>Поиск</translation></message>
+    <message><source>Message</source><translation>Сообщение</translation></message>
+    <message><source>Files</source><translation>Файлы</translation></message>
     <message><source>Direct Messages</source><translation>Личные сообщения</translation></message>
     <message><source>Channel unavailable</source><translation>Канал недоступен</translation></message>
     <message><source>History target unavailable</source><translation>Переход по истории недоступен</translation></message>

@@ -37,6 +37,7 @@ struct Terminal::State : termpaint_integration {
     bool raw = false;
     bool broken = false;
     const bool color = !qEnvironmentVariableIsSet("NO_COLOR");
+    const bool extended = qgetenv("TERM").contains("256color") || !qgetenv("COLORTERM").isEmpty();
     QSize extent;
     termpaint_terminal* terminal = nullptr;
     QTimer callback;
@@ -169,11 +170,28 @@ struct Terminal::State : termpaint_integration {
         int used = 0;
         auto visible = layout(surface, span.text, room, span.tail, false, used).first();
         unsigned fg = TERMPAINT_DEFAULT_COLOR, bg = TERMPAINT_DEFAULT_COLOR;
+        const auto ink = [this](unsigned index, unsigned basic) {
+            return extended ? TERMPAINT_INDEXED_COLOR + index : basic;
+        };
         if (color) switch (span.style) {
-        case Style::Title: fg = TERMPAINT_COLOR_WHITE; bg = TERMPAINT_COLOR_BLUE; break;
-        case Style::Selected: fg = TERMPAINT_COLOR_BLACK; bg = TERMPAINT_COLOR_CYAN; break;
-        case Style::Accent: fg = TERMPAINT_COLOR_CYAN; break;
-        case Style::Warning: fg = TERMPAINT_COLOR_YELLOW; break;
+        case Style::Brand:
+        case Style::Keycap:
+            bg = ink(73, TERMPAINT_COLOR_CYAN); fg = ink(16, TERMPAINT_COLOR_BLACK); break;
+        case Style::Title:
+            bg = ink(237, TERMPAINT_COLOR_BLACK); fg = ink(253, TERMPAINT_COLOR_WHITE); break;
+        case Style::Selected:
+            bg = ink(24, TERMPAINT_COLOR_BLUE); fg = ink(231, TERMPAINT_COLOR_WHITE); break;
+        case Style::Active:
+            bg = ink(23, TERMPAINT_COLOR_BLACK); fg = ink(159, TERMPAINT_COLOR_CYAN); break;
+        case Style::Muted: fg = ink(245, TERMPAINT_DEFAULT_COLOR); break;
+        case Style::Divider: fg = ink(240, TERMPAINT_DEFAULT_COLOR); break;
+        case Style::Section: fg = ink(110, TERMPAINT_COLOR_BLUE); break;
+        case Style::Accent: fg = ink(73, TERMPAINT_COLOR_CYAN); break;
+        case Style::Warning: fg = ink(179, TERMPAINT_COLOR_YELLOW); break;
+        case Style::AuthorOne: fg = ink(111, TERMPAINT_COLOR_BLUE); break;
+        case Style::AuthorTwo: fg = ink(174, TERMPAINT_COLOR_MAGENTA); break;
+        case Style::AuthorThree: fg = ink(107, TERMPAINT_COLOR_GREEN); break;
+        case Style::AuthorFour: fg = ink(173, TERMPAINT_COLOR_YELLOW); break;
         case Style::Normal: break;
         }
         if (bg != TERMPAINT_DEFAULT_COLOR) visible += QString(room - used, ' ');

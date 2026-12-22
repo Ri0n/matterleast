@@ -15,16 +15,39 @@
 #include <utility>
 
 namespace Mattermost {
-namespace {
-QStringList formatPost(Terminal& tty, const QVariantMap& post, int width)
+TimelinePane::Layout TimelinePane::formatPost(Terminal& tty, const QVariantMap& post,
+                                              int width, const QString& revision)
 {
-    if (post.isEmpty()) return {QStringLiteral("...")};
-    QString header = post.value("timestamp").toString() + "  " + post.value("author").toString();
-    if (post.value("edited").toBool()) header += QObject::tr(" (edited)");
-    if (post.value("unreadBoundary").toBool()) header.prepend(QObject::tr("Unread | "));
-    QStringList lines{header};
+    using Style = Terminal::Style;
+    Layout result;
+    result.width = width;
+    result.revision = revision;
+    result.time = post.value("timestamp").toString();
+    result.author = post.value("author").toString();
+    if (post.value("edited").toBool()) result.author += QObject::tr(" (edited)");
+    if (!post.value("outgoing").toBool()) {
+        static constexpr Style colors[] = {Style::AuthorOne, Style::AuthorTwo, Style::AuthorThree, Style::AuthorFour};
+        unsigned hash = 0;
+        for (const auto ch : post.value("authorId").toString()) hash = hash * 31 + ch.unicode();
+        result.color = colors[hash % 4];
+    }
+    auto& lines = result.lines;
+    if (post.value("unreadBoundary").toBool()) {
+        lines.append(QStringLiteral("── ") + tr("Unread") + " " + QString(width, QChar(0x2500)));
+        result.header = 1;
+    }
+    // Use the same terminal cell measurements for both painting and read receipts.
+    if (width >= 65 && tty.wrap(result.author, 16).size() == 1 && tty.wrap(result.time, 9).size() == 1)
+        result.indent = 27;
+    else
+        lines.append(QString());
+    width -= result.indent;
+    result.body = lines.size();
     auto quote = post.value("quote").toMap();
-    if (!quote.isEmpty()) lines.append("> " + quote.value("text").toString());
+    if (!quote.isEmpty()) {
+        const auto quoted = tty.wrap(quote.value("text").toString(), width - 2);
+        for (const auto& line : quoted) lines.append("│ " + line);
+    }
     const auto message = post.value("message").toString();
     if (!message.isEmpty()) lines += tty.wrap(message, width);
     for (const auto* group : {"media", "attachments"}) {
@@ -34,6 +57,8 @@ QStringList formatPost(Terminal& tty, const QVariantMap& post, int width)
             lines.append("+ " + data.value("fileNumber").toString() + " " + data.value("name").toString());
         }
     }
+    if (lines.size() == result.body) lines.append(post.isEmpty() ? QStringLiteral("...") : QString());
+    result.footer = lines.size();
     QStringList footer;
     const auto reactions = post.value("reactions").toList();
     for (const auto& value : reactions) {
@@ -41,12 +66,11 @@ QStringList formatPost(Terminal& tty, const QVariantMap& post, int width)
         footer.append(":" + item.value("name").toString() + ": " + item.value("count").toString());
     }
     if (post.value("replyCount").toInt() > 0)
-        footer.append(QObject::tr("Replies %1").arg(post.value("replyCount").toInt()));
+        footer.append("↳ " + QObject::tr("Replies %1").arg(post.value("replyCount").toInt()));
     if (!post.value("delivery").toString().isEmpty()) footer.append(post.value("delivery").toString());
     if (!footer.isEmpty()) lines += tty.wrap(footer.join("  "), width);
-    lines.append(QString());
-    return lines;
-}
+    if (!result.indent) lines.append(QString());
+    return result;
 }
 
 bool TimelinePane::bind(AccountManager& manager, Account& owner, BackendChannel& channel, const Location& target, QSize size)
@@ -260,7 +284,7 @@ void TimelinePane::paint(Terminal& tty, Terminal::Frame& frame, int x, int width
         keep.insert(key);
         auto& layout = cache[key];
         if (layout.revision != rev || layout.width != width) {
-            layout = {rev, formatPost(tty, row.data(TimelineModel::PayloadRole).toMap(), width), width};
+            layout = formatPost(tty, row.data(TimelineModel::PayloadRole).toMap(), width, rev);
             model.queueMeasurement(key, rev, layout.lines.size(), width);
         }
         const int bottom = y + int(layout.lines.size());
@@ -285,12 +309,25 @@ void TimelinePane::paint(Terminal& tty, Terminal::Frame& frame, int x, int width
     if (!animation.isActive() && std::none_of(visible.cbegin(), visible.cend(), [this](const Visible& v) { return v.key == cursor; }))
         cursor = model.atTail() ? visible.last().key : visible.first().key;
     for (const auto& v : std::as_const(visible)) {
-        const auto& lines = cache[v.key].lines;
+        using Style = Terminal::Style;
+        const auto& layout = cache[v.key];
+        const auto& lines = layout.lines;
         for (int i = qMax(0, -v.top); i < lines.size() && v.top + i < height; ++i) {
             const int y = 2 + v.top + i;
-            if (v.key == cursor) frame.append({x - 1, y, 1, QStringLiteral("▌"), Terminal::Style::Accent});
-            frame.append({x, y, width, lines[i], i ? Terminal::Style::Normal :
-                          v.key == cursor ? Terminal::Style::Selected : Terminal::Style::Accent});
+            if (v.key == cursor) frame.append({x - 1, y, 1, QStringLiteral("▌"), Style::Accent});
+            if (i < layout.header) {
+                frame.append({x, y, width, lines[i], Style::Warning});
+                continue;
+            }
+            if (i == layout.header) {
+                frame.append({x, y, 9, layout.time, Style::Muted});
+                frame.append({x + 10, y, layout.indent ? 16 : width - 10, layout.author,
+                              v.key == cursor ? Style::Active : layout.color});
+            }
+            if (i < layout.body) continue;
+            const auto style = i >= layout.footer ? Style::Section :
+                lines[i].startsWith("│ ") || lines[i].startsWith("> ") ? Style::Muted : Style::Normal;
+            frame.append({x + layout.indent, y, width - layout.indent, lines[i], style});
         }
     }
 }

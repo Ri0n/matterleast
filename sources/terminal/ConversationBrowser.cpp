@@ -622,42 +622,71 @@ void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
     if (help) return shortcuts.paint(frame, terminal.size(), false);
     const QString heading = reading && thread ? tr("Thread") : reading ? tr("Channel") : tr("Channels");
     const auto badge = queue.projectUnread(filters, {}, nullptr, false).count;
-    frame.append({0, 0, w, " MatterLeast   /   " + heading + tr("   Activity %1").arg(badge), Style::Title});
+    const int brand = side ? side : 14;
+    frame.append({0, 0, brand, " MatterLeast", Style::Brand});
+    frame.append({brand, 0, w - brand, "  " + heading, Style::Title});
+    if (w >= 54) frame.append({w - 21, 0, 21, tr("   Activity %1").arg(badge), badge ? Style::Active : Style::Title});
+    if (side) {
+        for (int y = 1; y < h - 1; ++y)
+            frame.append({side, y, 1, QStringLiteral("│"), Style::Divider});
+    }
     if (side || !reading) {
         const int width = side ? side : w;
-        frame.append({0, 1, width, searching || !search.isEmpty() ? "/ " + search : tr("Channels"), Style::Accent});
+        frame.append({0, 1, width, searching || !search.isEmpty() ? " / " + search : " " + tr("/ Filter"),
+                      searching ? Style::Active : Style::Muted});
         const int start = sidebarStart(count);
         for (int i = start; i < rows.size() && i < start + count; ++i) {
             const auto& row = rows[i];
             const auto& idx = row.index;
             const bool branch = idx.data(S::KindRole).toInt() != S::Channel;
-            QString label(row.depth * 2, ' ');
-            if (branch) label += idx.data(S::CategoryCollapsedRole).toBool() ? "+ " : "- ";
-            else if (idx.data(S::MentionedRole).toBool()) label += "@ ";
-            else if (idx.data(S::MutedRole).toBool()) label += "~ ";
-            else label += idx.data(S::UnreadRole).toBool() ? "* " : "# ";
+            const bool focused = i == selected && !reading;
+            const bool mentioned = idx.data(S::MentionedRole).toBool();
+            const bool unread = idx.data(S::UnreadRole).toBool();
+            const bool muted = idx.data(S::MutedRole).toBool();
+            const int type = idx.data(S::ChannelTypeRole).toInt();
+            const bool direct = type == BackendChannel::directChannel || type == BackendChannel::groupChannel;
             const bool current = !branch && active()
                 && active()->location().accountId == idx.data(S::AccountIdRole).toString()
                 && active()->location().channelId == idx.data(S::IdRole).toString();
-            label += idx.data().toString();
-            if (i == selected && !reading) label.prepend("> ");
-            frame.append({0, 2 + i - start, width, label, i == selected && !reading ? Style::Selected : current ? Style::Accent : Style::Normal});
+            const int y = 2 + i - start;
+            const int pad = qMin(5, 1 + row.depth);
+            const auto style = focused ? Style::Selected : current ? Style::Active :
+                mentioned ? Style::Warning : unread ? Style::Accent :
+                branch ? Style::Section : muted ? Style::Muted : Style::Normal;
+            QString marker;
+            if (branch) marker = idx.data(S::CategoryCollapsedRole).toBool() ? "▸ " : "▾ ";
+            else if (mentioned) marker = "@ ";
+            else if (unread) marker = "● ";
+            else if (muted) marker = "~ ";
+            else marker = direct ? "· " : "# ";
+            QString label(pad, ' ');
+            if (focused || current) label[0] = focused ? QChar(0x203a) : QChar(0x2502);
+            frame.append({0, y, width, label + marker + idx.data().toString(), style});
         }
         if (rows.isEmpty()) frame.append({0, 2, width, search.isEmpty() ? tr("No channels") : tr("No matches")});
+    }
+    if (side && !active()) {
+        const int left = side + 2 + qMax(0, (w - side - 44) / 2);
+        const int center = h / 2 - 2;
+        frame.append({left, center, 40, tr("Open a conversation"), Style::Accent});
+        frame.append({left, center + 2, 40, tr("Enter   Open selected channel")});
+        frame.append({left, center + 3, 40, tr("/       Find channel")});
+        frame.append({left, center + 4, 40, tr("n       Next unread")});
+        frame.append({left, center + 5, 40, tr("?       Keyboard shortcuts"), Style::Muted});
     }
     if ((side || reading) && active()) {
         const auto& address = active()->location();
         const auto* owner = sources.account(address.accountId);
         const auto* room = owner ? owner->storage()->getChannelById(address.channelId) : nullptr;
         if (room && owner->record()) {
-            frame.append({side + 1, 1, w - side - 1, owner->record()->name + " / " + room->display_name, Style::Accent});
-            const int height = editor ? qBound(3, h / 3, 10) : 0;
+            frame.append({side + 1, 1, w - side - 1, " " + room->display_name + "  ·  " + owner->record()->name, Style::Section});
+            const int height = editor ? qBound(3, h / 4, 7) : 0;
             active()->paint(terminal, frame, side + 2, viewport().width(), count - height);
             if (reading && !editor && !hints && !searching && terminal.foreground())
                 active()->stageRead(ticket);
             if (editor) {
                 editor->paint(terminal, frame, side + 2, viewport().width(), height);
-                frame.append({0, h - 2, w, status, Style::Warning});
+                frame.append({side + 2, h - 2, w - side - 3, status, Style::Warning});
                 return;
             }
         }
@@ -683,9 +712,12 @@ void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
         if (!names.isEmpty()) notice = tr("Typing %1").arg(names);
         else if (thread && follow.known()) notice = follow.following() ? tr("Following   F Unfollow") : tr("F Follow");
     }
-    frame.append({0, h - 2, w, hints ? tr("Hints: type label or Esc") : notice, Style::Warning});
-    frame.append({0, h - 1, w, reading ? tr(" i Write  : Commands  a Activity  q Quote  t Thread  Esc Back  ? Help  gg/G Edges  F7/F8 History")
-                                        : tr(" / Filter  : Commands  a Activity  n Unread  ? Help  Enter Open  F2 Servers  F10 Quit"), Style::Title});
+    if (hints) notice = tr("Hints: type label or Esc");
+    frame.append({1, h - 2, w - 2, notice, Style::Warning});
+    QString actions = reading ? tr(" i Write   t Thread   ? Help") : tr(" Enter Open   / Filter   ? Help");
+    if (w >= 64) actions += tr("   a Activity   : Commands");
+    if (w >= 90) actions += reading ? tr("   q Quote   Esc Back") : tr("   n Unread   F2 Servers");
+    frame.append({0, h - 1, w, actions, Style::Title});
 }
 
 } // namespace Mattermost

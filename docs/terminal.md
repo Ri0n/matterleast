@@ -11,6 +11,12 @@ Press F1 for grouped shortcuts. Use j/k, PgUp/PgDn or the wheel to scroll
 short windows. The channel list and conversation scroll independently under
 the pointer, without switching the open conversation.
 
+In wide conversations, short posts share a row with the time and author.
+Continuation lines align under the message. Narrow panes and long names use
+a separate header. In the channel list › marks the keyboard selection, │ the
+open chat, ● unread messages and @ mentions. These markers also work with
+`--no-color`.
+
 ## Daily commands
 
 Press : outside text entry for the command list, Enter to run, Esc to cancel.

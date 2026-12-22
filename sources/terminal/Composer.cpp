@@ -386,7 +386,11 @@ void Composer::paint(Terminal& terminal, Terminal::Frame& frame, int x, int widt
     if (importing) info = tr("Importing file   Esc Cancel");
     if (!error.isEmpty()) info = error;
     if (conflict) info = tr("Other draft: ") + remote.message;
-    frame.append({x, bottom - height, width, tr("INSERT  ") + info, Style::Warning});
+    const int top = bottom - height;
+    frame.append({x, top, 8, " " + tr("INSERT  "), Style::Keycap});
+    frame.append({x + 8, top, width - 8, " " + info, conflict || !error.isEmpty() ? Style::Warning : Style::Title});
+    for (int y = top + 1; y < bottom; ++y)
+        frame.append({x - 1, y, 1, QStringLiteral("│"), Style::Accent});
     const auto lines = terminal.wrap(QString(buffer).insert(cursor, QChar(0x258f)), width);
     const int row = terminal.wrap(buffer.left(cursor) + QChar(0x258f), width).size() - 1;
     const int start = qMax(0, row - height + 2);
@@ -394,6 +398,7 @@ void Composer::paint(Terminal& terminal, Terminal::Frame& frame, int x, int widt
         frame.append({x, bottom - height + 1 + i - start, width, lines[i], Style::Normal});
     frame.append({0, bottom + 1, terminal.size().width(), conflict
         ? tr(" F7 Keep mine   F8 Load other draft")
+        : terminal.size().width() < 64 ? tr(" F4 Send   Enter Newline   Esc Back")
         : tr(" F4/^S Send  Enter Newline  Esc Back  Tab Cycle recovered"), Style::Title});
 }
 } // namespace Mattermost
