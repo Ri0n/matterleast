@@ -34,7 +34,7 @@ public:
     bool back();
     bool flush() { return !editor || editor->flush(); }
     void warn(const QString& reason) { status = reason; emit changed(); }
-    void retire(Account* account);
+    bool retire(Account* account);
 
 signals:
     void showServers();

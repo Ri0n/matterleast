@@ -3,6 +3,7 @@
 <TS version="2.1" language="ru_RU">
 <context>
     <name>Mattermost::Shell</name>
+    <message><source> e Sign in again   F3 Channels   F10 Quit</source><translation> e Войти снова   F3 Каналы   F10 Выход</translation></message>
     <message><source>Paste cancelled: input changed</source><translation>Ввод изменился, вставка отменена</translation></message>
     <message><source>Paste too large</source><translation>Слишком большой текст</translation></message>
     <message><source>Signed in. Credentials saved</source><translation>Вход выполнен, данные сохранены</translation></message>

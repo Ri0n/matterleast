@@ -14,7 +14,11 @@ from pathlib import Path
 
 from fixture_server import start_server
 
-probe, client, stream_fixture = sys.argv[1:]
+restart_only = sys.argv[1] == "--restart"
+if restart_only:
+    client = sys.argv[2]
+else:
+    probe, client, stream_fixture = sys.argv[1:]
 env = dict(os.environ, TERM="xterm-256color", LC_ALL="C.UTF-8")
 for key in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM"):
     env.pop(key, None)
@@ -92,17 +96,6 @@ def exercise(terminate):
         os.close(slave)
 
 
-for args, expected in ((["--help"], 0), (["--version"], 0), (["--bad"], 2), ([], 3),
-                       (["--profile", "lab-a_2"], 3), (["--profile", "a" * 32], 3),
-                       (["--profile", "a" * 33], 2), (["--profile", "../desktop"], 2),
-                       (["--profile", "Upper"], 2), (["--profile="], 2),
-                       (["--profile=a", "--profile=b"], 2)):
-    run = subprocess.run([client, *args], input=b"", capture_output=True, env=env, timeout=2)
-    assert run.returncode == expected and b"\x1b" not in run.stdout + run.stderr, run
-exercise(False)
-exercise(True)
-
-
 def exercise_client(home, mode):
     master, slave = pty.openpty()
     before = termios.tcgetattr(slave)
@@ -111,6 +104,9 @@ def exercise_client(home, mode):
     local = dict(env, HOME=home, XDG_DATA_HOME=home + "/data", XDG_CONFIG_HOME=home + "/config",
                  XDG_CACHE_HOME=home + "/cache", DBUS_SESSION_BUS_ADDRESS="unix:path=" + home + "/absent")
     args = [client, "--language", "ru", "--no-color"] if mode == "russian" else [client]
+    if mode == "restart":
+        local["DBUS_SESSION_BUS_ADDRESS"] = env["DBUS_SESSION_BUS_ADDRESS"]
+        args += ["--profile", "restart"]
     child = subprocess.Popen(args, stdin=slave, stdout=slave, stderr=subprocess.PIPE,
                              env=local, preexec_fn=controlling_tty)
     transcript = bytearray()
@@ -145,9 +141,9 @@ def exercise_client(home, mode):
     try:
         wait("Пароль".encode() if mode == "russian" else b"Cannot load" if mode == "invalid" else b"Password")
         assert not termios.tcgetattr(slave)[3] & termios.ECHO
-        if mode in ("login", "cancel", "pending", "switch", "browse", "tall", "send", "read", "open_read", "reconnect", "split_read", "long_read", "neighbors", "files"):
+        if mode in ("login", "cancel", "pending", "switch", "browse", "tall", "send", "read", "open_read", "restart", "expired", "outage", "reconnect", "split_read", "long_read", "neighbors", "files"):
             server = start_server(mode)
-            if mode == "reconnect":
+            if mode in ("outage", "reconnect"):
                 stream = subprocess.Popen([stream_fixture], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
                 server.client_config["WebsocketURL"] = f"ws://127.0.0.1:{int(stream_line())}"
             url = f"http://127.0.0.1:{server.server_port}".encode()
@@ -157,10 +153,108 @@ def exercise_client(home, mode):
             os.write(master, b"y")
             wait(b"Signing")
             assert server.identity.wait(4)
-            if mode in ("login", "switch", "browse", "tall", "send", "read", "open_read", "reconnect", "split_read", "long_read", "neighbors", "files"):
+            if mode in ("login", "switch", "browse", "tall", "send", "read", "open_read", "restart", "expired", "outage", "reconnect", "split_read", "long_read", "neighbors", "files"):
                 server.release.set()
                 wait(b"Signed in")
-                if mode == "reconnect":
+                if mode == "restart":
+                    os.write(master, b"\x1bOR")
+                    wait(b"FixtureTown")
+                    os.write(master, b"/fixture\r")
+                    wait(b"RootBeacon")
+                    os.write(master, b"t")
+                    wait(b"ThreadBeacon")
+                    os.write(master, b"iLocalOnlyBeacon")
+                    wait(b"LocalOnlyBeacon")
+                    wait(b"Saved locally")
+                    assert not server.sent and not server.drafts
+                    child.kill()
+                    child.wait()
+                    os.close(master)
+                    os.close(slave)
+                    master, slave = pty.openpty()
+                    before = termios.tcgetattr(slave)
+                    resize(slave, 24, 110)
+                    server.identity.clear()
+                    child = subprocess.Popen(args, stdin=slave, stdout=slave, stderr=subprocess.PIPE,
+                                             env=local, preexec_fn=controlling_tty)
+                    wait(b"FixtureTown")
+                    assert server.identity.wait(4)
+                    os.write(master, b"/fixture\r")
+                    wait(b"RootBeacon")
+                    os.write(master, b"t")
+                    wait(b"ThreadBeacon")
+                    os.write(master, b"i")
+                    wait(b"LocalOnlyBeacon")
+                    assert not server.sent and not server.drafts
+                    os.write(master, b"End\x1bOS")
+                    wait(b"Queued")
+                    assert server.created.wait(4)
+                    assert len(server.sent) == 1 and server.sent[0]["root_id"] == "r" * 26
+                    assert server.sent[0]["message"] == "LocalOnlyBeaconEnd"
+                elif mode == "expired":
+                    os.write(master, b"\x1bOR")
+                    wait(b"FixtureTown")
+                    os.write(master, b"/fixture\r")
+                    wait(b"RootBeacon")
+                    server.deny_pin = True
+                    server.identity.clear()
+                    os.write(master, b":pin\r")
+                    assert server.identity.wait(4), "endpoint rejection not verified"
+                    wait(b"Action failed")
+                    os.write(master, b"\x0c")
+                    wait(b"RootBeacon")
+                    server.identity.clear()
+                    server.expired = True
+                    os.write(master, b":pin\r")
+                    assert server.identity.wait(4)
+                    wait(b"again   F3 Channels")
+                    os.write(master, b"e")
+                    wait(b"Password")
+                    server.expired = False
+                    server.identity.clear()
+                    os.write(master, b"\x1b[Cprivate-test-value\r")
+                    wait(b"unencrypted")
+                    os.write(master, b"y")
+                    assert server.identity.wait(4)
+                    wait(b"Signed in")
+                    os.write(master, b"\x1bOR")
+                    wait(b"FixtureTown")
+                    assert not server.sent
+                elif mode == "outage":
+                    assert stream_line() == b"challenge"
+                    os.write(master, b"\x1bOR")
+                    wait(b"FixtureTown")
+                    os.write(master, b"/fixture\r")
+                    wait(b"RootBeacon")
+                    os.write(master, b"t")
+                    wait(b"ThreadBeacon")
+                    os.write(master, b"iOfflineDraft")
+                    wait(b"OfflineDraft")
+                    port = server.server_port
+                    config = server.client_config
+                    server.shutdown()
+                    server.server_close()
+                    stream.stdin.write(b"o")
+                    wait(b"Retrying")
+                    os.write(master, b"End\x1bOS")
+                    wait(b"Queued")
+                    os.write(master, b"\x0c")
+                    wait(b"Waiting to retry")
+                    assert not server.attempts
+                    server = start_server(mode, port)
+                    server.client_config = config
+                    server.release.set()
+                    stream.stdin.write(b"r")
+                    assert stream_line() == b"listening"
+                    os.write(master, b":reconnect\r")
+                    assert stream_line() == b"challenge"
+                    stream.stdin.write(b"h")
+                    wait(b"Live")
+                    assert server.created.wait(10)
+                    assert len(server.attempts) == len(server.sent) == 1
+                    assert server.sent[0]["message"] == "OfflineDraftEnd"
+                    assert server.sent[0]["root_id"] == "r" * 26
+                elif mode == "reconnect":
                     assert stream_line() == b"challenge"
                     os.write(master, b"\x1bOR")
                     wait(b"FixtureTown")
@@ -548,11 +642,27 @@ def exercise_client(home, mode):
             server.server_close()
 
 
+if restart_only:
+    with tempfile.TemporaryDirectory() as home:
+        exercise_client(home, "restart")
+    sys.exit(0)
+
+for args, expected in ((["--help"], 0), (["--version"], 0), (["--bad"], 2), ([], 3),
+                       (["--profile", "lab-a_2"], 3), (["--profile", "a" * 32], 3),
+                       (["--profile", "a" * 33], 2), (["--profile", "../desktop"], 2),
+                       (["--profile", "Upper"], 2), (["--profile="], 2),
+                       (["--profile=a", "--profile=b"], 2)):
+    run = subprocess.run([client, *args], input=b"", capture_output=True, env=env, timeout=2)
+    assert run.returncode == expected and b"\x1b" not in run.stdout + run.stderr, run
+exercise(False)
+exercise(True)
+
+
 with tempfile.TemporaryDirectory() as home:
     for mode in ("russian", "interactive", signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         exercise_client(home, mode)
 
-for mode in ("login", "cancel", "pending", "invalid", "switch", "browse", "tall", "send", "read", "open_read", "reconnect", "split_read", "long_read", "neighbors", "files"):
+for mode in ("login", "cancel", "pending", "invalid", "switch", "browse", "tall", "send", "read", "open_read", "expired", "outage", "reconnect", "split_read", "long_read", "neighbors", "files"):
     with tempfile.TemporaryDirectory() as home:
         config = Path(home) / "config/matterleast-tui/MatterLeastTui-default.conf"
         if mode == "invalid":

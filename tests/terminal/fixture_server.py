@@ -50,10 +50,18 @@ class Identity(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def unauthorized(self):
+        self.send_response(401)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(b'{"message":"fixture unauthorized","status_code":401}')
+
     def do_POST(self):
         length = int(self.headers.get("Content-Length", "0"))
         content = self.rfile.read(length)
         if self.path.endswith("/pin"):
+            if self.server.deny_pin:
+                return self.unauthorized()
             self.send_response(403)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -74,6 +82,8 @@ class Identity(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(json.dumps({"file_infos": [{"id": "f" * 26}]}).encode())
         elif self.path == "/api/v4/drafts":
+            if self.server.local_only:
+                return self.send_error(501)
             draft = dict(json.loads(content), update_at=int(time.time() * 1000), user_id="synthetic-user")
             self.server.drafts[draft["root_id"]] = draft
             self.send_response(200)
@@ -117,10 +127,14 @@ class Identity(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         rows = fixture(path, self.server.tall, self.server.unread) if self.server.browse else []
         if path.endswith("/drafts"):
+            if self.server.local_only:
+                return self.send_error(501)
             rows = list(self.server.drafts.values())
         body = json.dumps(rows).encode()
         if self.path == "/api/v4/users/me":
             self.server.identity.set()
+            if self.server.expired:
+                return self.unauthorized()
             self.server.release.wait(8)
             body = b'{"id":"synthetic-user","username":"synthetic"}'
         elif "/config/client" in self.path:
@@ -135,15 +149,17 @@ class Identity(BaseHTTPRequestHandler):
             pass
 
 
-def start_server(mode):
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Identity)
+def start_server(mode, port=0):
+    server = ThreadingHTTPServer(("127.0.0.1", port), Identity)
     server.client_config = {}
+    server.local_only = mode == "restart"
+    server.deny_pin = server.expired = False
     server.routes = set()
     server.unread = isinstance(mode, str) and mode.endswith("read")
     server.view_requests = []
     server.tall = mode if mode in ("tall", "long_read", "neighbors") else None
     server.drafts = {}
-    server.browse = mode in ("browse", "tall", "send", "reconnect", "read", "open_read", "split_read", "long_read", "neighbors", "files")
+    server.browse = mode in ("browse", "tall", "send", "restart", "expired", "outage", "reconnect", "read", "open_read", "split_read", "long_read", "neighbors", "files")
     server.sent = []
     server.attempts = []
     server.reject_next_post = False

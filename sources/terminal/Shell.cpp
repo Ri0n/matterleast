@@ -90,7 +90,20 @@ bool Shell::start()
     auto& manager = runtime.accounts();
     if (!manager.registerRetirementParticipant(*this)) return false;
     connect(&manager, &AccountManager::sessionRetirementRequested, this, [this](Account* a, Backend* b) {
-        if (browser) browser->retire(a);
+        const bool lostChat = browser && browser->retire(a);
+        if (lostChat && page == Page::Channels && a->state() == AccountConnectionState::AuthenticationRequired) {
+            ++revision;
+            awaitingStorage.clear();
+            message.clear();
+            page = Page::Servers;
+            rebuild();
+            for (int i = 0; i < rows.size(); ++i) {
+                if (rows[i].account == a->id() && rows[i].view == runtime.accounts().activeViewId()) {
+                    selected = i;
+                    break;
+                }
+            }
+        }
         retirements.append(Retirement{a, b});
         if (logoutTarget == b) {
             page = Page::Servers;

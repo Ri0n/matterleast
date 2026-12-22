@@ -172,9 +172,11 @@ void ConversationBrowser::clear()
     emit changed();
 }
 
-void ConversationBrowser::retire(Account* owner)
+bool ConversationBrowser::retire(Account* owner)
 {
-    if (active() && active()->location().accountId == owner->id()) {
+    const bool affected = active() && active()->location().accountId == owner->id();
+    const bool lostChat = affected && reading && panel == Panel::Chat;
+    if (affected) {
         save();
         clear();
     }
@@ -184,6 +186,7 @@ void ConversationBrowser::retire(Account* owner)
     queue.setAccounts(owners);
     sources.detach(owner->id(), true);
     schedule();
+    return lostChat;
 }
 
 bool ConversationBrowser::open(Location target, bool replay)

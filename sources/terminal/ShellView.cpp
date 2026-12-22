@@ -116,7 +116,9 @@ void Shell::paint()
         if (item && item->record()) {
             line(wide ? 4 : h - 4, item->record()->serverBaseUrl);
             line(wide ? 5 : h - 3, item->record()->loginName + "   " + row.status, Style::Accent);
-            if (wide) line(8, tr("c Connect   d Disconnect   e Sign in again   l Logout"));
+            if (!item->backend() && item->state() == AccountConnectionState::AuthenticationRequired)
+                hints = tr(" e Sign in again   F3 Channels   F10 Quit");
+            else if (wide) line(8, tr("c Connect   d Disconnect   e Sign in again   l Logout"));
         }
     } else if (wide) {
         line(2, tr("Press a to add your first account"), Style::Accent);

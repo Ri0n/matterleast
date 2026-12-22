@@ -28,6 +28,7 @@ run_profiles() {
         done
         ML_PROFILE=desktop ML_ACTION=read "$probe"
         ML_PROFILE=lab-a ML_ACTION=read "$probe"
+        "$python" "$(dirname "$scenario")/pty_test.py" --restart "$client"
     fi
 }
 if [[ ${ML_TEST_KEYRING:-0} == 1 ]]; then

@@ -16,7 +16,8 @@ int main(int argc, char** argv)
     QCoreApplication app(argc, argv);
     QWebSocketServer server(QStringLiteral("fixture"), QWebSocketServer::NonSecureMode);
     if (!server.listen(QHostAddress::LocalHost, 0)) return 1;
-    std::printf("%u\n", unsigned(server.serverPort()));
+    const auto port = server.serverPort();
+    std::printf("%u\n", unsigned(port));
     std::fflush(stdout);
     QPointer<QWebSocket> active;
     int generation = 0;
@@ -44,7 +45,18 @@ int main(int argc, char** argv)
     QObject::connect(&input, &QSocketNotifier::activated, &app, [&] {
         char command = 0;
         if (::read(STDIN_FILENO, &command, 1) != 1) return app.quit();
+        if (command == 'r') {
+            if (!server.listen(QHostAddress::LocalHost, port)) return app.exit(4);
+            std::puts("listening");
+            std::fflush(stdout);
+            return;
+        }
         if (!active) return app.exit(2);
+        if (command == 'o') {
+            server.close();
+            active->abort();
+            return;
+        }
         if (command == 'd') active->abort();
         else if (command == 'h') hello();
         else app.exit(3);

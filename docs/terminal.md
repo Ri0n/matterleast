@@ -115,6 +115,9 @@ write cannot prove that someone is watching an attached display.
   Cancellation cannot recall a request already sent.
 * D opens recovered messages for this destination. Tab cycles recovered and ordinary
   drafts. Check the server before resending. An earlier attempt may have arrived.
+* When the backend confirms expired credentials for the open chat, the
+  server list selects that account. Press e to sign in again. A single 401
+  on a restricted action does not invalidate an otherwise valid session.
 * Without a keyring, local drafts can be lost on exit. F10 warns before quitting.
   Draft encryption does not cover the outbox. Pending JSON contains plaintext
   messages and attachment paths on the host running the client. Linux writes
