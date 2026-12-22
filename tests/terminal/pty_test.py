@@ -141,7 +141,7 @@ def exercise_client(home, mode):
     try:
         wait("Пароль".encode() if mode == "russian" else b"Cannot load" if mode == "invalid" else b"Password")
         assert not termios.tcgetattr(slave)[3] & termios.ECHO
-        if mode in ("login", "cancel", "pending", "switch", "browse", "tall", "send", "read", "open_read", "restart", "expired", "outage", "reconnect", "split_read", "long_read", "neighbors", "files"):
+        if mode in ("login", "cancel", "pending", "switch", "browse", "sidebar", "tall", "send", "read", "open_read", "restart", "expired", "outage", "reconnect", "split_read", "long_read", "neighbors", "files"):
             server = start_server(mode)
             if mode in ("outage", "reconnect"):
                 stream = subprocess.Popen([stream_fixture], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
@@ -153,7 +153,7 @@ def exercise_client(home, mode):
             os.write(master, b"y")
             wait(b"Signing")
             assert server.identity.wait(4)
-            if mode in ("login", "switch", "browse", "tall", "send", "read", "open_read", "restart", "expired", "outage", "reconnect", "split_read", "long_read", "neighbors", "files"):
+            if mode in ("login", "switch", "browse", "sidebar", "tall", "send", "read", "open_read", "restart", "expired", "outage", "reconnect", "split_read", "long_read", "neighbors", "files"):
                 server.release.set()
                 wait(b"Signed in")
                 if mode == "restart":
@@ -411,6 +411,30 @@ def exercise_client(home, mode):
                     wait(b"TopBeacon")
                     os.write(master, b"j")
                     wait(b"AfterBeacon")
+                elif mode == "sidebar":
+                    resize(slave, 16, 72)
+                    wait(b"F3 Channels")
+                    os.write(master, b"\x1bOR")
+                    wait(b"Room00")
+                    os.write(master, b"gg\x0c")
+                    wait("█".encode())
+                    os.write(master, b"\x1b[6~\x0c")
+                    wait(b"Room16")
+                    os.write(master, b"\x1b[5~\x0c")
+                    wait(b"Room00")
+                    os.write(master, b"\x1b[<0;72;14M\x1b[<0;72;14m")
+                    wait(b"Room59")
+                    os.write(master, b"gg")
+                    wait(b"Room00")
+                    resize(slave, 16, 110)
+                    wait(b"Open a conversation")
+                    os.write(master, b"\x04\x0c")  # Ctrl+D
+                    wait(b"Room16")
+                    os.write(master, b"\x15\x0c")  # Ctrl+U
+                    wait(b"Room00")
+                    os.write(master, b"G")
+                    wait(b"Room59")
+                    assert not server.read_mark.is_set()
                 elif mode == "tall":
                     os.write(master, b"\x1bOR")
                     wait(b"FixtureTown")
@@ -662,7 +686,7 @@ with tempfile.TemporaryDirectory() as home:
     for mode in ("russian", "interactive", signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         exercise_client(home, mode)
 
-for mode in ("login", "cancel", "pending", "invalid", "switch", "browse", "tall", "send", "read", "open_read", "expired", "outage", "reconnect", "split_read", "long_read", "neighbors", "files"):
+for mode in ("login", "cancel", "pending", "invalid", "switch", "browse", "sidebar", "tall", "send", "read", "open_read", "expired", "outage", "reconnect", "split_read", "long_read", "neighbors", "files"):
     with tempfile.TemporaryDirectory() as home:
         config = Path(home) / "config/matterleast-tui/MatterLeastTui-default.conf"
         if mode == "invalid":

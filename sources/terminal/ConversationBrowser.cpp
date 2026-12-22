@@ -531,6 +531,15 @@ void ConversationBrowser::click(int x, int y)
         return;
     }
     const auto g = geometry(bool(thread));
+    const int track = g.side ? g.side : size.width() - 1;
+    if ((g.side || !reading) && x == track && rows.size() > g.rows && y >= 2 && y < g.rows + 2) {
+        const int limit = int(rows.size()) - g.rows;
+        const int relative = selected - sidebarStart(g.rows);
+        sidebarOffset = qRound(double(y - 2) * limit / (g.rows - 1));
+        if (!reading) selected = sidebarOffset + relative;
+        emit changed();
+        return;
+    }
     if (x < g.side || (!g.side && !reading)) {
         if (y == 1) return key(Key::Search);
         const int index = sidebarStart(g.rows) + y - 2;
@@ -663,7 +672,13 @@ void ConversationBrowser::key(Key input)
         reading = true;
         searching = false;
     } else if (input == Key::Enter) activate();
-    else if (input == Key::Home) selected = 0;
+    else if (input == Key::Earlier || input == Key::Later) {
+        // Keep one row of context and move the cursor with the viewport.
+        const int count = geometry(bool(thread)).rows;
+        const int delta = (input == Key::Earlier ? -1 : 1) * (count - 1);
+        sidebarOffset = qBound(0, sidebarStart(count) + delta, qMax(0, int(rows.size()) - count));
+        selected = qBound(0, selected + delta, qMax(0, int(rows.size()) - 1));
+    } else if (input == Key::Home) selected = 0;
     else if (input == Key::End) selected = qMax(0, int(rows.size()) - 1);
     else if (input == Key::Right && rows.value(selected).index.data(S::KindRole).toInt() == S::Channel) activate();
     else if (input == Key::Down && selected + 1 < rows.size()) ++selected;
@@ -761,6 +776,17 @@ void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
         frame.append({2 * inset, 1, width - 3 * inset, searching || !search.isEmpty() ? " / " + search : " " + tr("/ Filter") + " ",
                       searching ? Style::Active : Style::Muted});
         const int start = sidebarStart(count);
+        const bool overflow = rows.size() > count;
+        const int track = side ? side : w - 1;
+        if (overflow) {
+            const int length = qBound(1, qRound(double(count) * count / rows.size()), count - 1);
+            const int top = qRound(double(start) * (count - length) / (rows.size() - count));
+            for (int i = 0; i < count; ++i) {
+                const bool thumb = i >= top && i < top + length;
+                frame.append({track, i + 2, 1, thumb ? QStringLiteral("█") : QStringLiteral("│"),
+                              thumb ? Style::Accent : Style::Divider});
+            }
+        }
         for (int i = start; i < rows.size() && i < start + count; ++i) {
             const auto& row = rows[i];
             const auto& idx = row.index;
@@ -787,7 +813,7 @@ void ConversationBrowser::paint(Terminal::Frame& frame, quint64 ticket)
             else marker = direct ? "· " : "# ";
             QString label(pad, ' ');
             if (focused || current) label[0] = focused ? QChar(0x203a) : QChar(0x2502);
-            frame.append({inset, y, width - inset, label + marker + idx.data().toString(), style});
+            frame.append({inset, y, (overflow ? track : width) - inset, label + marker + idx.data().toString(), style});
         }
         if (rows.isEmpty()) frame.append({inset, 2, width - inset, search.isEmpty() ? tr("No channels") : tr("No matches")});
     }

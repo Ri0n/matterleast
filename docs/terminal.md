@@ -7,6 +7,11 @@ using another screen. On Servers, Enter activates the selected workspace and
 opens Channels regardless of connection state. F3 opens Channels for the active workspace.
 Ctrl+L resynchronizes dimensions and repaints the screen.
 
+In the channel list, PgUp/PgDn or Ctrl+U/Ctrl+D move by one page with a
+single overlapping row. Use Home/End or gg/G for the first and last rows.
+Click the right-hand scroll track to jump without opening a channel.
+In split mode the track occupies the divider.
+
 Press F1 for grouped shortcuts. Use j/k, PgUp/PgDn or the wheel to scroll
 short windows. The channel list and conversation scroll independently under
 the pointer, without switching the open conversation.

@@ -126,6 +126,15 @@ class Identity(BaseHTTPRequestHandler):
         self.server.routes.add(self.path.split("?")[0])
         path = self.path.split("?")[0]
         rows = fixture(path, self.server.tall, self.server.unread) if self.server.browse else []
+        if self.server.sidebar:
+            ids = [f"{i:026d}" for i in range(60)]
+            if path.endswith("/channels"):
+                rows = [dict(rows[0], id=key, name=f"room{i:02d}", display_name=f"Room{i:02d}")
+                        for i, key in enumerate(ids)]
+            elif path.endswith("/channel_members"):
+                rows = [dict(rows[0], channel_id=key) for key in ids]
+            elif path.endswith("/channels/categories"):
+                rows["categories"][0]["channel_ids"] = ids
         if path.endswith("/drafts"):
             if self.server.local_only:
                 return self.send_error(501)
@@ -159,7 +168,8 @@ def start_server(mode, port=0):
     server.view_requests = []
     server.tall = mode if mode in ("tall", "long_read", "neighbors") else None
     server.drafts = {}
-    server.browse = mode in ("browse", "tall", "send", "restart", "expired", "outage", "reconnect", "read", "open_read", "split_read", "long_read", "neighbors", "files")
+    server.sidebar = mode == "sidebar"
+    server.browse = mode in ("browse", "sidebar", "tall", "send", "restart", "expired", "outage", "reconnect", "read", "open_read", "split_read", "long_read", "neighbors", "files")
     server.sent = []
     server.attempts = []
     server.reject_next_post = False
