@@ -71,7 +71,7 @@ public:
                     const bool draftWrite = draftFixture && requestLine.startsWith("POST /api/v4/drafts ");
                     const bool postPatch = requestLine.startsWith("PUT /api/v4/posts/")
                         && requestLine.endsWith("/patch HTTP/1.1");
-                    if (draftWrite || postPatch || requestLine.startsWith("POST /api/v4/posts ") || requestLine.startsWith("POST /api/v4/files ") || categoryOrderWrite
+                    if (requestLine.startsWith("POST /api/v4/uploads") || draftWrite || postPatch || requestLine.startsWith("POST /api/v4/posts ") || requestLine.startsWith("POST /api/v4/files ") || categoryOrderWrite
                         || directPreferenceWrite || preferenceDelete || categoryWrite || groupMutation || dialogSubmit || reminderWrite || scheduleWrite || scheduleUpdate || receiptWrite
                         || profileBatch || profileDelta || statusBatch) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
@@ -250,6 +250,34 @@ public:
                         if (!webSocketUrl.isEmpty())
                             config.insert(QStringLiteral("WebsocketURL"), webSocketUrl);
                         body = QJsonDocument(config).toJson(QJsonDocument::Compact);
+                    } else if (requestLine.startsWith("POST /api/v4/uploads ")) {
+                        ++uploadCreates;
+                        uploadSession = QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).object();
+                        uploadSession.insert("id", QString(26, QLatin1Char('s')));
+                        uploadSession.insert("user_id", QString::fromUtf8(id));
+                        uploadSession.insert("file_offset", 0);
+                        status = "201 Created";
+                        body = QJsonDocument(uploadSession).toJson();
+                    } else if (requestLine.startsWith("GET /api/v4/uploads/" + QByteArray(26, 's') + " ")) {
+                        ++uploadInspections;
+                        uploadSession.insert("file_offset", int(uploadedBytes.size()));
+                        body = QJsonDocument(uploadSession).toJson();
+                    } else if (requestLine.startsWith("POST /api/v4/uploads/" + QByteArray(26, 's') + " ")) {
+                        const auto part = incoming.indexOf("\r\n\r\n", incoming.indexOf("\r\n\r\n") + 4) + 4;
+                        const auto end = incoming.lastIndexOf("\r\n--");
+                        const auto bytes = incoming.mid(part, end - part);
+                        uploadParts.append(int(bytes.size()));
+                        if (uploadParts.size() == 1) {
+                            // Commit a non-aligned prefix and lose the response.
+                            uploadedBytes += bytes.left(5 * 1024 * 1024 + 17);
+                            socket->abort();
+                            return;
+                        }
+                        uploadedBytes += bytes;
+                        if (uploadedBytes.size() == uploadSession.value("file_size").toInt())
+                            body = QJsonDocument(QJsonObject{{"id", QString(26, QLatin1Char('f'))}}).toJson();
+                        else
+                            status = "204 No Content";
                     } else if (requestLine.startsWith("POST /api/v4/files ")) {
                         ++uploadRequests;
                         if (rejectUploadSize) {
@@ -604,6 +632,11 @@ public:
     int maxPostSize = 16383;
     qint64 maxFileSize = 50 * 1024 * 1024;
     bool enableFileAttachments = true;
+    QJsonObject uploadSession;
+    QByteArray uploadedBytes;
+    QList<int> uploadParts;
+    int uploadCreates = 0;
+    int uploadInspections = 0;
     int uploadRequests = 0;
     bool rejectUploadSize = false;
     bool scheduledLicensed = true;

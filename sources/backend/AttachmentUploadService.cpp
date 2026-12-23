@@ -525,6 +525,7 @@ void AttachmentUploadService::start(const QString& uploadId)
         return;
     }
 
+    it->transfer.reset();
     it->state = AttachmentUploadState::Uploading;
     it->fileId.clear();
     it->error.clear();
@@ -541,12 +542,12 @@ void AttachmentUploadService::start(const QString& uploadId)
         << " generation=" << generation
         << " channel=" << it->channelId
         << " file=" << path;
-    emit changed(uploadId);
-
     QPointer<AttachmentUploadService> guard(this);
-    backend.uploadFile(
-        *channel, path,
-        [guard, uploadId, generation](QString fileId, QString errorText) {
+    QPointer<BackendChannel> target(channel);
+    emit changed(uploadId);
+    if (!guard || !upload(uploadId) || upload(uploadId)->generation != generation)
+        return;
+    auto finish = [guard, uploadId, generation](QString fileId, QString errorText) {
             AttachmentUploadService* service = guard.data();
             if (!service) {
                 return;
@@ -557,6 +558,7 @@ void AttachmentUploadService::start(const QString& uploadId)
                 return;
             }
 
+            current->transfer.reset();
             current->fileId = fileId;
             current->error = errorText.trimmed();
             current->state = fileId.isEmpty()
@@ -581,8 +583,8 @@ void AttachmentUploadService::start(const QString& uploadId)
                     << " error=" << current->error;
             }
             emit service->changed(uploadId);
-        },
-        [guard, uploadId, generation](qint64 sent, qint64 total) {
+        };
+    auto progress = [guard, uploadId, generation](qint64 sent, qint64 total) {
             AttachmentUploadService* service = guard.data();
             if (!service) {
                 return;
@@ -609,7 +611,18 @@ void AttachmentUploadService::start(const QString& uploadId)
             }
             current->progressPercent = percent;
             emit service->progressChanged(uploadId);
-        });
+        };
+
+    if (!target) {
+        finish({}, tr("Conversation is no longer available"));
+        return;
+    }
+    auto& record = uploads[uploadId];
+    if (record.sourceSize > 5 * 1024 * 1024 && backend.getStorage().loginUser) {
+        startResumable(record, std::move(finish), std::move(progress));
+    } else {
+        backend.uploadFile(*channel, path, std::move(finish), std::move(progress));
+    }
 }
 
 } // namespace Mattermost

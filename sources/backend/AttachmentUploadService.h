@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <QDateTime>
 #include <QHash>
 #include <QList>
@@ -11,6 +12,7 @@ namespace Mattermost {
 
 class Backend;
 class BackendChannel;
+class ResumableUpload;
 
 // Immutable snapshot for provider workers; zero means no advertised size limit.
 struct AttachmentUploadLimits
@@ -50,6 +52,7 @@ struct AttachmentUpload
     quint64 generation = 0;
     int batchHolds = 0;
     bool releasePending = false;
+    std::shared_ptr<ResumableUpload> transfer;
 };
 
 /**
@@ -110,6 +113,9 @@ private:
     void clear() { uploads.clear(); }
     explicit AttachmentUploadService(Backend& backend);
     void start(const QString& uploadId);
+    void startResumable(AttachmentUpload& upload,
+                        std::function<void(QString, QString)> finish,
+                        std::function<void(qint64, qint64)> progress);
 
     Backend& backend;
     QHash<QString, AttachmentUpload> uploads;

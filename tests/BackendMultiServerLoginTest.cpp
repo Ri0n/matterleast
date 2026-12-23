@@ -226,6 +226,54 @@ private slots:
         checkCookies(server.receiptCookies, "receipt-token", "other-token");
     }
 
+    void resumeAttachment_data()
+    {
+        QTest::addColumn<bool>("restage");
+        QTest::newRow("lost-response") << false;
+        QTest::newRow("recovered-path") << true;
+    }
+
+    void resumeAttachment()
+    {
+        QFETCH(bool, restage);
+        const QString me(26, QLatin1Char('a')), peer(26, QLatin1Char('b'));
+        FakeMattermostServer server(me.toUtf8());
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        bool ready = false;
+        backend.restoreLogin(credentials(server, QStringLiteral("token")),
+                             [&](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser(QJsonObject{{"id", peer}, {"username", "peer"}}));
+        auto* channel = storage.addDirectChannel(QJsonObject{
+            {"id", QString(26, QLatin1Char('c'))}, {"type", "D"}, {"name", me + "__" + peer}});
+        QVERIFY(channel);
+        QTemporaryDir dir;
+        QFile file(dir.filePath(QStringLiteral("attachment.bin")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        constexpr int mb = 1024 * 1024;
+        const auto content = QByteArray(5 * mb, 'a') + QByteArray(8 * mb, 'b') + QByteArray(mb, 'c');
+        QCOMPARE(file.write(content), qint64(content.size()));
+        file.close();
+        auto& uploads = backend.attachmentUploads();
+        auto id = uploads.stage(*channel, file.fileName());
+        QVERIFY(!id.isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(server.uploadParts.size(), 1, 15000);
+        if (restage) {
+            uploads.release(id);
+            id = uploads.stage(*channel, file.fileName());
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(uploads.upload(id)->state == AttachmentUploadState::Ready, 20000);
+        QCOMPARE(uploads.upload(id)->fileId, QString(26, QLatin1Char('f')));
+        QCOMPARE(uploads.upload(id)->progressPercent, 100);
+        QCOMPARE(server.uploadCreates, 1);
+        QCOMPARE(server.uploadInspections, 1);
+        QCOMPARE(server.uploadRequests, 0);
+        QCOMPARE(server.uploadParts, QList<int>({8 * mb, 8 * mb, mb - 17}));
+        QVERIFY(server.uploadedBytes == content);
+    }
+
     void attachmentLimitsAreAccountScopedAndCheckedBeforeUpload()
     {
         FakeMattermostServer server("upload-user");
