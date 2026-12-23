@@ -259,7 +259,7 @@ public:
                         status = "201 Created";
                         body = QJsonDocument(uploadSession).toJson();
                     } else if (requestLine.startsWith("GET /api/v4/uploads/" + QByteArray(26, 's') + " ")) {
-                        ++uploadInspections;
+                        uploadInspectionOffsets.append(int(uploadedBytes.size()));
                         uploadSession.insert("file_offset", int(uploadedBytes.size()));
                         body = QJsonDocument(uploadSession).toJson();
                     } else if (requestLine.startsWith("POST /api/v4/uploads/" + QByteArray(26, 's') + " ")) {
@@ -641,7 +641,7 @@ public:
     QPointer<QTcpSocket> heldUploadSocket;
     QList<int> uploadParts;
     int uploadCreates = 0;
-    int uploadInspections = 0;
+    QList<int> uploadInspectionOffsets;
     int uploadRequests = 0;
     bool rejectUploadSize = false;
     bool scheduledLicensed = true;

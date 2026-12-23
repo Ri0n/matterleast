@@ -274,12 +274,13 @@ private slots:
             return;
         }
         if (restage) {
-            // Retire the original job before dropping its response. Otherwise
-            // its retry timer can inspect the session before the test restages it.
+            // Simulate recovery on a fresh transport. Releasing the staged record
+            // alone leaves its multipart reply alive in the old connection pool.
             QVERIFY(server.heldUploadSocket);
             uploads.release(id);
-            server.heldUploadSocket->abort();
-            QCOMPARE(server.uploadInspections, 0);
+            backend.httpTransport().reset();
+            QTRY_VERIFY(!server.heldUploadSocket);
+            QVERIFY(server.uploadInspectionOffsets.isEmpty());
             id = uploads.stage(*channel, file.fileName());
             QVERIFY(!id.isEmpty());
         }
@@ -298,10 +299,10 @@ private slots:
         QCOMPARE(uploads.upload(id)->fileId, QString(26, QLatin1Char('f')));
         QCOMPARE(uploads.upload(id)->progressPercent, 100);
         QCOMPARE(server.uploadCreates, 1);
-        QCOMPARE(server.uploadInspections, 1);
-        QCOMPARE(server.uploadRequests, 0);
         QCOMPARE(server.uploadParts, QList<int>({8 * mb, 8 * mb, mb - 17}));
         QVERIFY(server.uploadedBytes == content);
+        QCOMPARE(server.uploadInspectionOffsets, QList<int>({5 * mb + 17}));
+        QCOMPARE(server.uploadRequests, 0);
         QTRY_COMPARE(server.postCreates.size(), 1);
         QCOMPARE(server.postCreates.first().value("file_ids").toArray(), QJsonArray{QString(26, QLatin1Char('f'))});
         QVERIFY(outbox.pendingPost(pending)->retryWindowStartedAt > 0);
