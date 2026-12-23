@@ -18,6 +18,7 @@
 #include <QImage>
 #include "backend/ThreadFollowService.h"
 #include <QPainter>
+#include <QPixmap>
 #include <QStyleOption>
 #include <QLabel>
 #include <QLayout>
@@ -74,6 +75,27 @@ private slots:
         // Set the Windows settings scope before MLOptions is created.
         QCoreApplication::setOrganizationName(QStringLiteral("matterleast-tests"));
         QCoreApplication::setApplicationName(QStringLiteral("post-reaction-interaction-test"));
+    }
+
+    void threadBalloonUsesPhysicalPixels()
+    {
+        const auto path = QStringLiteral(":/icons/message-balloon");
+        for (int extent : {17, 19, 27}) {
+            for (qreal dpr : {1.0, 1.25, 1.5, 2.0}) {
+                const QSize size(extent, extent);
+                const auto icon = IconUtils::tintedSymbolicPixmap(path, Qt::white, size, dpr);
+                QVERIFY(!icon.isNull());
+                QCOMPARE(icon.size(), QSize(qRound(extent * dpr), qRound(extent * dpr)));
+                QCOMPARE(icon.devicePixelRatioF(), dpr);
+                const auto pixels = icon.toImage();
+                int maxAlpha = 0;
+                for (int y = 0; y < pixels.height(); ++y)
+                    for (int x = 0; x < pixels.width(); ++x)
+                        maxAlpha = qMax(maxAlpha, qAlpha(pixels.pixel(x, y)));
+                QVERIFY(maxAlpha > 0);
+                QCOMPARE(qAlpha(pixels.pixel(0, 0)), 0);
+            }
+        }
     }
 
     void threadAccentEditor()
@@ -383,8 +405,9 @@ private slots:
         const auto checkSummary = [=](bool bold) {
             const int extent = ReactionChipStyle::iconExtent(summary->font());
             const auto color = qApp->palette().color(bold ? QPalette::Text : QPalette::PlaceholderText);
-            const auto expected = IconUtils::tintedSymbolicIcon(QStringLiteral(":/icons/message-balloon"), color);
-            QCOMPARE(threadIcon->pixmap(Qt::ReturnByValue).toImage(), expected.pixmap(extent, extent).toImage());
+            const auto expected = IconUtils::tintedSymbolicPixmap(QStringLiteral(":/icons/message-balloon"),
+                color, QSize(extent, extent), threadIcon->devicePixelRatioF());
+            QCOMPARE(threadIcon->pixmap(Qt::ReturnByValue).toImage(), expected.toImage());
             QCOMPARE(count->font().bold(), bold);
             QVERIFY(!time->font().bold());
             for (auto* label : {count, time}) {

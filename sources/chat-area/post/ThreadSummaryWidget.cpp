@@ -30,7 +30,7 @@
 #include <QEvent>
 #include <QFont>
 #include <QHBoxLayout>
-#include <QIcon>
+#include <QPixmap>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPalette>
@@ -192,8 +192,13 @@ bool ThreadSummaryWidget::eventFilter(QObject* watched, QEvent* event)
         });
     }
     if (watched == chip && event && event->type() == QEvent::Hide) requestedReplyCount_ = 0;
-    if (watched == chip && event && event->type() == QEvent::Paint && !requestedReplyCount_)
-        requestMissingReplyTime();
+    if (watched == chip && event && event->type() == QEvent::Paint) {
+        // Changing screens does not necessarily change the font or palette.
+        if (!qFuzzyCompare(iconDpr_, chipIcon->devicePixelRatioF()))
+            refreshTheme();
+        if (!requestedReplyCount_)
+            requestMissingReplyTime();
+    }
     if (watched == chip && event && replyTime) {
         if (event->type() == QEvent::Hide && replyTimer) replyTimer->stop();
         if (event->type() == QEvent::Show) refreshReplyTime();
@@ -382,9 +387,9 @@ void ThreadSummaryWidget::refreshTheme()
     const QColor iconColor = currentPalette.color(unreadEmphasis_ ? QPalette::Text : QPalette::WindowText);
     const int extent = ReactionChipStyle::iconExtent(font());
     followButton->setIconSize(QSize(extent, extent));
-    chipIcon->setPixmap(IconUtils::tintedSymbolicIcon(
-        QStringLiteral(":/icons/message-balloon"), iconColor)
-                            .pixmap(extent, extent));
+    iconDpr_ = chipIcon->devicePixelRatioF();
+    chipIcon->setPixmap(IconUtils::tintedSymbolicPixmap(
+        QStringLiteral(":/icons/message-balloon"), iconColor, QSize(extent, extent), iconDpr_));
     chipIcon->update();
     chipCount->update();
 }

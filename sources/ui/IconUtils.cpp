@@ -88,6 +88,20 @@ QIcon IconUtils::tintedIcon(const QIcon& source, const QColor& color)
     return icon;
 }
 
+QPixmap IconUtils::tintedSymbolicPixmap(const QString& path, const QColor& color,
+                                        const QSize& logicalSize, qreal devicePixelRatio)
+{
+    if (!color.isValid())
+        return {};
+    auto pixmap = SvgRasterCache::instance().raster(path, logicalSize, devicePixelRatio);
+    if (!pixmap.isNull()) {
+        QPainter painter(&pixmap);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        painter.fillRect(pixmap.rect(), color);
+    }
+    return pixmap;
+}
+
 QIcon IconUtils::tintedSymbolicIcon(const QString& path, const QColor& color)
 {
     if (path.isEmpty() || !color.isValid()) {
@@ -99,16 +113,9 @@ QIcon IconUtils::tintedSymbolicIcon(const QString& path, const QColor& color)
     // directly so icon-only controls never disappear on minimal systems.
     QIcon result;
     for (int size : {16, 20, 22, 24, 32, 48}) {
-        QPixmap pixmap = SvgRasterCache::instance().raster(
-            path, QSize(size, size), 1.0);
-        if (pixmap.isNull()) {
-            continue;
-        }
-        QPainter painter(&pixmap);
-        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-        painter.fillRect(pixmap.rect(), color);
-        painter.end();
-        result.addPixmap(pixmap);
+        const auto pixmap = tintedSymbolicPixmap(path, color, QSize(size, size), 1.0);
+        if (!pixmap.isNull())
+            result.addPixmap(pixmap);
     }
     return result;
 }

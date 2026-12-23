@@ -27,6 +27,8 @@
 
 class QColor;
 class QIcon;
+class QPixmap;
+class QSize;
 class QAction;
 class QMenu;
 class QStyle;
@@ -40,6 +42,9 @@ public:
     static bool isDarkColorScheme();
     static QIcon tintedIcon(const QIcon& icon, const QColor& color);
     static QIcon mutedIcon(const QStyle& style);
+    // Fixed-size widgets can rasterize directly at the target screen resolution.
+    static QPixmap tintedSymbolicPixmap(const QString& path, const QColor& color,
+                                        const QSize& logicalSize, qreal devicePixelRatio);
     static QIcon tintedSymbolicIcon(const QString& path, const QColor& color);
     static QIcon symbolicIcon(const QString& path);
     // Keep the menu's palette-aware resource path on the QAction itself.

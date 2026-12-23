@@ -84,6 +84,7 @@ private:
     QPushButton* followButton = nullptr;
     QHBoxLayout* chipLayout = nullptr;
     QLabel* chipIcon = nullptr;
+    qreal iconDpr_ = 0;
     QLabel* chipCount = nullptr;
     QLabel* separator = nullptr;
     QLabel* replyTime = nullptr;

@@ -14,6 +14,7 @@
 #include <QToolButton>
 #include <QCoreApplication>
 #include <QPainter>
+#include <QPixmap>
 #include <QPointer>
 #include <QWidget>
 
@@ -51,9 +52,10 @@ private:
         painter.setPen(palette().color(QPalette::PlaceholderText));
         painter.drawText(QRect(0, 0, space, height()), Qt::AlignVCenter,
                          fontMetrics().elidedText(text(), Qt::ElideRight, space));
-        IconUtils::tintedSymbolicIcon(QStringLiteral(":/icons/message-balloon"),
-                                      ThreadAppearance::instance().colors().accentFor(root_, palette()))
-            .paint(&painter, width() - side, (height() - side) / 2, side, side);
+        const auto color = ThreadAppearance::instance().colors().accentFor(root_, palette());
+        const auto balloon = IconUtils::tintedSymbolicPixmap(
+            QStringLiteral(":/icons/message-balloon"), color, QSize(side, side), devicePixelRatioF());
+        painter.drawPixmap(width() - side, (height() - side) / 2, balloon);
     }
 
     QString root_;
