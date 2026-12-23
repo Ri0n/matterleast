@@ -66,7 +66,8 @@ try:
         expect(b"FixtureTown")
         os.write(tty, b"/fixture\r")
         expect(b"RootBeacon")
-        os.write(tty, b"t")
+        # Opening a conversation leaves the timeline without a selection.
+        os.write(tty, b"jt")
         expect(b"ThreadBeacon")
         os.write(tty, b"iDraftBeacon")
         expect(b"DraftBeacon")
