@@ -614,6 +614,7 @@ private slots:
         QVERIFY(source.isNewestRoot(timestamp(4), postId(4)));
         channel.deletePost(postId(4));
         QVERIFY(!source.isNewestRoot(timestamp(4), postId(4)));
+        QVERIFY(!source.isPostPositionAuthoritative(postId(4)));
         QCOMPARE(removed.size(), 1);
         QVERIFY(channel.evictPostBody(postId(4)));
         QCOMPARE(source.indexOfPost(postId(4)), -1);
@@ -938,10 +939,17 @@ private slots:
         QCOMPARE(moved.size(), 4);
         QCOMPARE(source.nextRoot(timestamp(1), postId(1)), postId(2));
         QVERIFY(source.nextRoot(timestamp(2), postId(2)).isEmpty());
+    }
+
+    void latestResponseBreaksReadTiesById()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("activity-tie"));
+        BackendChannel channel(fixture.backend.getStorage(), channelJson(2, timestamp(2)));
+        LatestResponsePostSource source(fixture.account.posts(), channel);
+        emit channel.onNewPost(*channel.addPost(rootPost(2)));
         auto tied = rootPost(8);
         tied.insert("create_at", timestamp(2));
         emit channel.onNewPost(*channel.addPost(tied));
-        channel.last_root_post_at = timestamp(2);
         QVERIFY(source.nextRoot(timestamp(2), postId(2)).isEmpty());
         QVERIFY(!source.isNewestRoot(timestamp(2), postId(2)));
         QVERIFY(source.isNewestRoot(timestamp(2), postId(8)));

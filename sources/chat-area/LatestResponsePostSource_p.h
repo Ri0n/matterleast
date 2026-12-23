@@ -435,8 +435,11 @@ class LatestResponsePostSource final : public IndexedPostSource {
                                                     });
                 return;
             }
-            if (p && !p->isOwnPost())
+            if (p && !p->isOwnPost()) {
+                // A resident tombstone keeps its slot, but cannot advance reads.
+                entries[id].witness.clear();
                 return;
+            }
             retireRoot(id);
         });
         connect(&channel, &BackendChannel::onDeletedPostBodyEvicted, this,

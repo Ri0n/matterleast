@@ -821,7 +821,8 @@ int ChatLogWidget::firstUnreadEdgeIndex() const
         if (!count) return -1;
         const int explicitRow = postSource->indexOfPost(firstUnreadPostId);
         if (const auto* post = explicitRow >= 0 ? postSource->postAt(explicitRow) : nullptr) {
-            if (!roots.contains(firstUnreadPostId) && (post->create_at > observedReadAt_
+            if (!post->isDeleted && !post->delete_at && !post->isOwnPost()
+                && !roots.contains(firstUnreadPostId) && (post->create_at > observedReadAt_
                 || (post->create_at == observedReadAt_ && post->id > observedReadPostId_)))
                 return explicitRow;
         }
