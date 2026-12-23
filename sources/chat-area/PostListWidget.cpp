@@ -410,7 +410,7 @@ void PostListWidget::ensureHoverActions()
     });
     connect(followButton_, &QPushButton::clicked, this, [this] {
         if (toolbarPost_)
-            toolbarPost_->showThreadFollowMenu(followButton_->mapToGlobal(QPoint(0, followButton_->height())));
+            toolbarPost_->toggleThreadFollowing();
     });
     connect(saveButton_, &QPushButton::clicked, this, [this] {
         if (!toolbarPost_ || toolbarPost_->post.isDeleted || !toolbarPost_->session()) {

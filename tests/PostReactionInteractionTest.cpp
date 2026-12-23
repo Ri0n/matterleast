@@ -621,6 +621,7 @@ private slots:
         const auto icon = [bell] { return bell->property(ThemeIconResourceProperty).toString(); };
         QCOMPARE(icon(), QStringLiteral(":/icons/bell-filled"));
         QVERIFY(!bell->property(ThemeIconSubtextProperty).toBool());
+        QCOMPARE(bell->toolTip(), QStringLiteral("Unfollow thread"));
         two->setHovered(true, true);
         QCOMPARE(icon(), QStringLiteral(":/icons/bell"));
         QVERIFY(bell->property(ThemeIconSubtextProperty).toBool());
@@ -631,6 +632,7 @@ private slots:
         QCOMPARE(icon(), QStringLiteral(":/icons/bell-filled"));
         service.applyServerFollowingState("team-a", second->id, false);
         QCOMPARE(icon(), QStringLiteral(":/icons/bell"));
+        QCOMPARE(bell->toolTip(), QStringLiteral("Follow thread"));
         one->setHovered(true, true);
         QCOMPARE(icon(), QStringLiteral(":/icons/bell-filled"));
     }

@@ -280,8 +280,11 @@ a reply always enables following because the server can disable
 The desktop floating action bar borrows one bell for the active row. Show a
 filled, foreground bell for a confirmed subscription and a secondary outline
 otherwise. Read existing session membership and track decisions for the bound
-root only. Moving the mouse must not start membership lookups. The menu can
-resolve unknown membership on demand.
+root only. Moving the mouse must not start membership lookups. Clicking the
+bell toggles the subscription directly. If membership is unknown, resolve it
+first under the same per-root pending mutation guard. A failed lookup cannot
+send a follow or unfollow command. The context menu and tooltip share action
+labels. Standalone and list-owned buttons use the same command path.
 
 Desktop thread summaries show a filled bell for following and a secondary-text outline for
 unfollowed threads. A click toggles the subscription directly. Unknown and pending states

@@ -2897,6 +2897,97 @@ private slots:
         }
     }
 
+    void floatingBellTogglesAndMatchesContextMenu()
+    {
+        Server server;
+        server.threadSnapshotFixture = true;
+        server.emptyThreadSnapshot = true;
+        server.delayMs = 100;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("floating-bell-command"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(AccountTestSession::seedLoginUser(backend, {{"id", "user"}, {"username", "user-a"}}));
+        QVERIFY(storage.addTeam({{"id", "team"}, {"name", "team"}}));
+        auto* channel = storage.addGroupChannel({{"id", "channel"}, {"type", "G"}});
+        QVERIFY(channel);
+        auto body = post(101);
+        body.remove("reply_count");
+        body.remove("last_reply_at");
+        auto* root = channel->addPost(body);
+        QVERIFY(root);
+        ChatArea area(&fixture.account, *channel, QStringLiteral("team"), false);
+        PostWidget widget(fixture.account, *root, nullptr, &area);
+        QVERIFY(!widget.findChild<QPushButton*>("threadSummaryFollowButton"));
+        auto* bell = widget.findChild<QPushButton*>("postThreadFollowButton");
+        QVERIFY(bell);
+        QPushButton* more = nullptr;
+        for (auto* button : widget.findChildren<QPushButton*>())
+            if (button->toolTip() == QStringLiteral("More actions"))
+                more = button;
+        QVERIFY(more);
+        widget.resize(480, 240);
+        widget.show();
+        widget.setHovered(true, true);
+        QTest::qWait(150);
+        QCOMPARE(server.membershipRequests, 0);
+        QVERIFY(bell->isEnabled());
+
+        // An unknown root must be queried only after the click, then toggled.
+        bell->click();
+        QVERIFY(!bell->isEnabled());
+        QVERIFY(!QApplication::activePopupWidget());
+        bell->click(); // Disabled while the membership request is in flight.
+        QTRY_COMPARE(server.membershipRequests, 1);
+        QTRY_VERIFY(bell->isEnabled());
+        QCOMPARE(server.followMutations, QList<QByteArray>{"PUT"});
+        QCOMPARE(bell->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/bell-filled"));
+        QCOMPARE(bell->toolTip(), QStringLiteral("Unfollow thread"));
+
+        const auto menuLabel = [&] {
+            QString label;
+            QTimer inspect;
+            inspect.setSingleShot(true);
+            connect(&inspect, &QTimer::timeout, &widget, [&] {
+                for (auto* menu : widget.findChildren<QMenu*>()) {
+                    if (auto* action = menu->findChild<QAction*>("postThreadFollowAction"))
+                        label = action->text();
+                    if (menu->isVisible())
+                        menu->close();
+                }
+            });
+            inspect.start(0);
+            more->click();
+            return label;
+        };
+        QCOMPARE(menuLabel(), bell->toolTip());
+        bell->click();
+        QVERIFY(!bell->isEnabled());
+        QVERIFY(!QApplication::activePopupWidget());
+        QTRY_VERIFY(bell->isEnabled());
+        QCOMPARE(server.followMutations, (QList<QByteArray>{"PUT", "DELETE"}));
+        QCOMPARE(bell->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/bell"));
+        QCOMPARE(bell->toolTip(), QStringLiteral("Follow thread"));
+        QCOMPARE(menuLabel(), bell->toolTip());
+        QCOMPARE(server.membershipRequests, 1);
+
+        // An unknown membership after recovery cannot mutate on lookup failure.
+        auto& service = ThreadFollowService::instance(backend);
+        emit backend.onRealtimeRecovered();
+        server.threadMembershipStatus = 500;
+        bool completed = false;
+        bool succeeded = true;
+        // Exercise failure without opening the widget's error dialog.
+        service.toggleFollowing("team", root->id, [&](bool success) {
+            succeeded = success;
+            completed = true;
+        });
+        QTRY_VERIFY(completed);
+        QVERIFY(!succeeded);
+        QCOMPARE(server.followMutations, (QList<QByteArray>{"PUT", "DELETE"}));
+    }
+
     void summaryBellResolvesAndTogglesWithoutMenu()
     {
         Server server;

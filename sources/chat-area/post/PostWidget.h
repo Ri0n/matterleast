@@ -246,7 +246,9 @@ private:
     ThreadFollowModel* threadFollowModel();
     void bindFollowAffordance(QPushButton* button);
     void addThreadFollowAction(QMenu& menu);
-    void showThreadFollowMenu(const QPoint& globalPos);
+    void toggleThreadFollowing();
+    void showThreadFollowFailure();
+    static QString threadFollowActionText(bool known, bool following, bool loading, bool resolveOnClick = false);
     static QPushButton* createThreadFollowButton(QWidget* parent);
     void inviteEphemeralMentionedUsers();
     void animateHoverActions(bool visible, bool immediate = false);
@@ -339,6 +341,8 @@ private:
     QPushButton*                       replyAffordance_ = nullptr;
     QPushButton*                       followAffordance_ = nullptr;
     QMetaObject::Connection            followAffordanceConnection_;
+    QMetaObject::Connection            followAffordancePendingConnection_;
+    QMetaObject::Connection            followAffordanceRecoveryConnection_;
     ThreadFollowModel*                  postThreadFollow_ = nullptr;
     QPushButton*                       saveAffordance_ = nullptr;
     QPushButton*                       moreAffordance_ = nullptr;

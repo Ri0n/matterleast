@@ -426,9 +426,8 @@ PostWidget::PostWidget(Account& account,
                 followAffordance_ = createThreadFollowButton(actionsContainer);
                 followAffordance_->installEventFilter(this);
                 actionsLayout->addWidget(followAffordance_);
-                connect(followAffordance_, &QPushButton::clicked, this, [this] {
-                    showThreadFollowMenu(followAffordance_->mapToGlobal(QPoint(0, followAffordance_->height())));
-                });
+                connect(followAffordance_, &QPushButton::clicked,
+                        this, &PostWidget::toggleThreadFollowing);
             }
         }
 
@@ -2110,33 +2109,60 @@ QPushButton* PostWidget::createThreadFollowButton(QWidget* parent)
     return button;
 }
 
+QString PostWidget::threadFollowActionText(bool known, bool following, bool loading, bool resolveOnClick)
+{
+    if (loading)
+        return tr("Checking thread subscription…");
+    if (!known)
+        return resolveOnClick ? tr("Thread subscription") : tr("Thread subscription unavailable");
+    return following ? tr("Unfollow thread") : tr("Follow thread");
+}
+
 void PostWidget::bindFollowAffordance(QPushButton* button)
 {
     disconnect(followAffordanceConnection_);
+    disconnect(followAffordancePendingConnection_);
+    disconnect(followAffordanceRecoveryConnection_);
     followAffordance_ = button;
     if (!button)
         return;
 
-    // The list lends one button to successive rows. Reset it synchronously and
-    // observe only the current root. Hover alone must never fetch membership.
-    const auto display = [button](bool following) {
-        button->setProperty(ThemeIconResourceProperty, following
+    // The list lends one button to successive rows. Hover alone never fetches
+    // membership, and a lookup or mutation can only update the current root.
+    const auto display = [button](std::optional<bool> following, bool pending) {
+        button->setProperty(ThemeIconResourceProperty, following.value_or(false)
             ? QStringLiteral(":/icons/bell-filled") : QStringLiteral(":/icons/bell"));
-        button->setProperty(ThemeIconSubtextProperty, !following);
+        button->setProperty(ThemeIconSubtextProperty, !following.value_or(false));
+        button->setProperty(ThemeIconBusyProperty, pending);
+        const auto label = threadFollowActionText(following.has_value(), following.value_or(false),
+                                                  pending && !following.has_value(), true);
+        button->setToolTip(label);
+        button->setAccessibleName(label);
+        button->setEnabled(!pending);
         button->update();
     };
     if (!session() || postThreadFollowTeam().isEmpty()) {
-        display(false);
+        display(std::nullopt, false);
         return;
     }
     auto& service = ThreadFollowService::instance(*session());
     const auto root = post.root_id.isEmpty() ? post.id : post.root_id;
-    display(service.cachedFollowing(root).value_or(postThreadFollow_ && postThreadFollow_->following()));
+    const auto refresh = [display, &service, root] {
+        display(service.cachedFollowing(root), service.followUpdatePending(root));
+    };
+    refresh();
     followAffordanceConnection_ = connect(&service, &ThreadFollowService::membershipResolved,
-        button, [display, root](const QString& id, bool following) {
+        button, [refresh, root](const QString& id, bool) {
             if (id == root)
-                display(following);
+                refresh();
         });
+    followAffordancePendingConnection_ = connect(&service, &ThreadFollowService::followUpdateChanged,
+        button, [refresh, root](const QString& id) {
+            if (id == root)
+                refresh();
+        });
+    followAffordanceRecoveryConnection_ = connect(session(), &Backend::onRealtimeRecovered,
+        button, refresh);
 }
 
 ThreadFollowModel* PostWidget::threadFollowModel()
@@ -2144,12 +2170,7 @@ ThreadFollowModel* PostWidget::threadFollowModel()
     if (!postThreadFollow_) {
         postThreadFollow_ = new ThreadFollowModel;
         postThreadFollow_->setParent(this);
-        connect(postThreadFollow_, &ThreadFollowModel::failed, this, [this] {
-            auto* warning = new QMessageBox(QMessageBox::Warning, tr("Thread subscription"),
-                tr("Could not change thread subscription."), QMessageBox::Ok, window());
-            warning->setAttribute(Qt::WA_DeleteOnClose);
-            warning->open();
-        });
+        connect(postThreadFollow_, &ThreadFollowModel::failed, this, &PostWidget::showThreadFollowFailure);
     }
     return postThreadFollow_;
 }
@@ -2164,9 +2185,7 @@ void PostWidget::addThreadFollowAction(QMenu& menu)
     QAction* action = menu.addAction(QString());
     action->setObjectName(QStringLiteral("postThreadFollowAction"));
     const auto refresh = [action, model] {
-        action->setText(model->loading() ? tr("Checking thread subscription…")
-            : !model->known() ? tr("Thread subscription unavailable")
-            : model->following() ? tr("Unfollow thread") : tr("Follow thread"));
+        action->setText(threadFollowActionText(model->known(), model->following(), model->loading()));
         action->setEnabled(model->canToggle());
         IconUtils::setMenuActionIcon(*action, model->following()
             ? QStringLiteral(":/icons/bell-filled") : QStringLiteral(":/icons/bell"));
@@ -2180,16 +2199,29 @@ void PostWidget::addThreadFollowAction(QMenu& menu)
     refresh();
 }
 
-void PostWidget::showThreadFollowMenu(const QPoint& globalPos)
+void PostWidget::toggleThreadFollowing()
 {
-    auto* menu = new QMenu(this);
-    addThreadFollowAction(*menu);
-    if (menu->isEmpty()) {
-        delete menu;
+    const auto team = postThreadFollowTeam();
+    if (team.isEmpty())
         return;
-    }
-    connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
-    menu->popup(globalPos);
+    const auto root = post.root_id.isEmpty() ? post.id : post.root_id;
+    auto& service = ThreadFollowService::instance(*session());
+    if (service.followUpdatePending(root))
+        return;
+    const QPointer<PostWidget> guard(this);
+    const QPointer<Backend> transport(session());
+    service.toggleFollowing(team, root, [guard, transport](bool success) {
+        if (!success && guard && transport && guard->session() == transport)
+            guard->showThreadFollowFailure();
+    });
+}
+
+void PostWidget::showThreadFollowFailure()
+{
+    auto* warning = new QMessageBox(QMessageBox::Warning, tr("Thread subscription"),
+        tr("Could not change thread subscription."), QMessageBox::Ok, window());
+    warning->setAttribute(Qt::WA_DeleteOnClose);
+    warning->open();
 }
 
 void PostWidget::showPostContextMenu(const QPoint& globalPos)
@@ -3373,9 +3405,8 @@ void PostWidget::addThreadButton()
         auto* model = threadFollowModel();
         const auto updateBell = [this, bell, model] {
             const bool available = !postThreadFollowTeam().isEmpty();
-            const auto label = model->loading() ? tr("Checking thread subscription…")
-                : !available || !model->known() ? tr("Thread subscription unavailable")
-                : model->following() ? tr("Unfollow thread") : tr("Follow thread");
+            const auto label = threadFollowActionText(available && model->known(),
+                                                      model->following(), model->loading());
             bell->setProperty(ThemeIconResourceProperty, model->following()
                 ? QStringLiteral(":/icons/bell-filled") : QStringLiteral(":/icons/bell"));
             bell->setProperty(ThemeIconBusyProperty, model->loading());

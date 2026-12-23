@@ -563,34 +563,64 @@ void ThreadFollowService::setFollowing(const QString& teamId,
                                        bool following,
                                        std::function<void(bool)> callback)
 {
+    changeFollowing(teamId, threadId, following, std::move(callback));
+}
+
+void ThreadFollowService::toggleFollowing(const QString& teamId,
+                                         const QString& threadId,
+                                         std::function<void(bool)> callback)
+{
+    changeFollowing(teamId, threadId, std::nullopt, std::move(callback));
+}
+
+void ThreadFollowService::changeFollowing(const QString& teamId, const QString& threadId,
+                                           std::optional<bool> desired, std::function<void(bool)> callback)
+{
     if (teamId.isEmpty() || threadId.isEmpty() || _backend.getLoginUser().id.isEmpty()
         || _backend.networkSession().retired() || followUpdatePending(threadId)) {
-        if (callback) {
+        if (callback)
             callback(false);
-        }
         return;
     }
 
+    // Reserve the mutation before resolving membership. A second control
+    // must not start another toggle while the first click awaits a GET.
     _pendingUpdates.insert(threadId);
     emit followUpdateChanged(threadId);
-    NetworkRequest request(_backend.networkSession(), threadPath(teamId, threadId) + QStringLiteral("/following"));
-    const auto completed = HttpResponseCallback(
-        [this, teamId, threadId, following, callback = std::move(callback)](
-            const QJsonDocument&, const QNetworkReply& reply) {
-            const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            const bool success = reply.error() == QNetworkReply::NoError
-                && status >= 200 && status < 300;
-            if (success)
-                applyServerFollowingState(teamId, threadId, following);
-            _pendingUpdates.remove(threadId);
-            emit followUpdateChanged(threadId);
-            if (callback)
-                callback(success);
+    auto finish = [this, threadId, callback = std::move(callback)](bool success) {
+        _pendingUpdates.remove(threadId);
+        emit followUpdateChanged(threadId);
+        if (callback)
+            callback(success);
+    };
+    auto send = [this, teamId, threadId, finish](std::optional<bool> following) {
+        if (!following || _backend.networkSession().retired()) {
+            finish(false);
+            return;
+        }
+        NetworkRequest request(_backend.networkSession(), threadPath(teamId, threadId) + QStringLiteral("/following"));
+        const auto completed = HttpResponseCallback(
+            [this, teamId, threadId, following = *following, finish](
+                const QJsonDocument&, const QNetworkReply& reply) {
+                const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                const bool success = reply.error() == QNetworkReply::NoError
+                    && status >= 200 && status < 300;
+                if (success)
+                    applyServerFollowingState(teamId, threadId, following);
+                finish(success);
+            });
+        if (*following)
+            _httpConnector.put(request, QByteArrayCreator(QJsonObject{}), completed);
+        else
+            _httpConnector.del(request, QByteArrayCreator(QByteArray()), completed);
+    };
+    if (desired.has_value()) {
+        send(desired);
+    } else {
+        queryFollowing(teamId, threadId, [send](std::optional<bool> current) {
+            send(current.has_value() ? std::optional<bool>(!*current) : std::nullopt);
         });
-    if (following)
-        _httpConnector.put(request, QByteArrayCreator(QJsonObject{}), completed);
-    else
-        _httpConnector.del(request, QByteArrayCreator(QByteArray()), completed);
+    }
 }
 
 void ThreadFollowService::markThreadUnread(const QString& teamId,

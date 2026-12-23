@@ -92,6 +92,9 @@ public:
                            const QString& before = {}, uint64_t beforeTime = 0);
     void setFollowing(const QString& teamId, const QString& threadId, bool following,
                       std::function<void(bool)> callback = {});
+    // Invert the confirmed state, resolving unknown membership on demand.
+    void toggleFollowing(const QString& teamId, const QString& threadId,
+                         std::function<void(bool)> callback = {});
     bool followUpdatePending(const QString& threadId) const { return _pendingUpdates.contains(threadId); }
     void markThreadUnread(const QString& teamId, const QString& threadId,
                           const QString& postId,
@@ -118,6 +121,8 @@ signals:
 
 private:
     explicit ThreadFollowService(Backend& backend);
+    void changeFollowing(const QString& teamId, const QString& threadId,
+                         std::optional<bool> desired, std::function<void(bool)> callback);
     QString threadPath(const QString& teamId, const QString& threadId) const;
     enum class Listing { Following, Unread, Subscriptions };
     void queryThreads(Listing mode, ThreadListCallback callback);
