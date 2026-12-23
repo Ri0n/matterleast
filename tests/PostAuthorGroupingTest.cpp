@@ -719,6 +719,13 @@ private slots:
             QVERIFY(!browsers.isEmpty());
             auto* browser = browsers.last();
             const auto clearOfReceipt = [&] {
+                // A standalone post has no LongList to apply delayed size
+                // changes. Settle the row at its current size hint first.
+                const int height = outgoing.sizeHint().height();
+                if (outgoing.height() != height) {
+                    outgoing.resize(outgoing.width(), height);
+                    return false;
+                }
                 QTextCursor end(browser->document());
                 end.movePosition(QTextCursor::End);
                 QTextCursor start = end;
