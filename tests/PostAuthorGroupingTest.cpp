@@ -13,6 +13,8 @@
 #include <QTemporaryDir>
 #include <QFileInfo>
 #include <QImage>
+#include <QTextBrowser>
+#include <QTextCursor>
 #include "backend/AttachmentService.h"
 #include "backend/types/BackendFile.h"
 #include "chat-area/post/attachments/AttachedImageFile.h"
@@ -709,8 +711,23 @@ private slots:
             const auto padding = [&] { return ownBody->layout()->contentsMargins(); };
             if (shortTail)
                 QTRY_COMPARE(padding().bottom(), padding().top());
-            else
-                QTRY_VERIFY(padding().bottom() >= padding().top() + receipt->height());
+
+            // Depending on the native font and layout, even the long tail
+            // can wrap or leave room vertically. Check the actual rendered
+            // last line instead of requiring an extra footer in every case.
+            const auto browsers = outgoing.findChildren<QTextBrowser*>("messageRichText");
+            QVERIFY(!browsers.isEmpty());
+            auto* browser = browsers.last();
+            const auto clearOfReceipt = [&] {
+                QTextCursor end(browser->document());
+                end.movePosition(QTextCursor::End);
+                QTextCursor start = end;
+                start.movePosition(QTextCursor::StartOfLine);
+                const auto lastLine = browser->cursorRect(start).united(browser->cursorRect(end))
+                    .translated(browser->viewport()->mapTo(ownBody, QPoint()));
+                return !lastLine.intersects(receipt->geometry());
+            };
+            QTRY_VERIFY(clearOfReceipt());
         }
     }
 
