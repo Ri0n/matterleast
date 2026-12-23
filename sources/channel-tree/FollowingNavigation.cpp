@@ -163,7 +163,8 @@ void openFollowingConversation(Account& owner, Backend* session,
                 && post.value(QStringLiteral("channel_id")).toString() == channelId)
                 createAt = post.value(QStringLiteral("create_at")).toVariant().toULongLong();
             if (!postId.isEmpty() && compatible && !currentReads.contains(postId)
-                && (!entry || !isStaleConversationResumeTarget(*entry, postId, createAt))) {
+                && !isStaleChannelUnreadTarget(owner.conversations().channelLastViewedTime(channelId),
+                                               createAt, entry, postId)) {
                 // Keep discarded navigation responses out of both caches. Ingest
                 // can publish body/metadata changes and trigger a new selection.
                 const bool targetAlreadyFetched = ingestTarget(postId, post);

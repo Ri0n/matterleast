@@ -40,7 +40,10 @@ quint64 AbstractPostSource::unreadCountAfter(quint64 serverCount, const QString&
         return 0;
     const int index = observedPostId.isEmpty() ? -1 : indexOfPost(observedPostId);
     const BackendPost* observed = nullptr;
-    if (index >= 0 && isAuthoritativeRow(index)) {
+    // A real server post may still sit at an estimated index. Its distance
+    // to the tail changes when the navigation window grows. Keep the server
+    // span (including its read-root exclusions) until placement is exact.
+    if (index >= 0 && isAuthoritativeRow(index) && isPostPositionAuthoritative(observedPostId)) {
         const int remaining = std::max(0, authoritativeItemCount() - index - 1);
         serverCount = std::min(serverCount, static_cast<quint64>(remaining));
         observed = postAt(index);

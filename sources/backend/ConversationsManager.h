@@ -260,9 +260,11 @@ private:
     QHash<QString, quint64> _pendingDeletedUnreadChecks;
     quint64 _nextDeletedUnreadCheckId = 0;
 
+    void sendPostUnread(const QString& postId, std::function<void(bool)> callback);
     struct PendingReadCheckpoint {
         QString postId;
         bool fullReadRequested = false;
+        quint64 bulkViewedAt = 0;
     };
     QHash<QString, PendingReadCheckpoint> pendingReadCheckpoints_;
     QSet<QString> recentReadCheckpointIds_;

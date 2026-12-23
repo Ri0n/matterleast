@@ -30,6 +30,15 @@ inline bool isStaleConversationResumeTarget(const FollowingModel::Entry& entry,
     return postId <= entry.readThroughPostId;
 }
 
+// Ordinary Activity channels need not have a Following entry. Check
+// the current acknowledgement even when the request started before it.
+inline bool isStaleChannelUnreadTarget(std::uint64_t viewedAt, std::uint64_t createAt,
+                                       const FollowingModel::Entry* entry, const QString& postId)
+{
+    return (viewedAt && createAt && createAt <= viewedAt)
+        || (entry && isStaleConversationResumeTarget(*entry, postId, createAt));
+}
+
 /**
  * Find the oldest definitely unread root already resident in this channel.
  *

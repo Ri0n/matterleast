@@ -385,6 +385,44 @@ private slots:
         QTRY_COMPARE(sidebar.channelLastViewedTime(channel->id), uint64_t(2000));
     }
 
+    void bulkReadOvertakesPartialCheckpoint()
+    {
+        ReadCheckpointHttpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("batch-checkpoint"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(
+            QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        auto* channel = makeChannel(backend);
+        QVERIFY(channel);
+        channel->last_root_post_at = channel->last_post_at = 2000;
+        auto& sidebar = fixture.account.conversations();
+        const auto next = QStringLiteral("post-next");
+        bool partial = false;
+        sidebar.checkpointChannelRead(channel->id, next, [&](bool ok) { partial = ok; });
+        QTRY_VERIFY(server.checkpointSocket);
+        bool bulk = false;
+        sidebar.markChannelsRead({channel->id}, [&](bool ok) { bulk = ok; });
+        QTRY_VERIFY(bulk);
+        QCOMPARE(sidebar.channelLastViewedTime(channel->id), uint64_t(3000));
+        server.releaseCheckpoint();
+        QTRY_VERIFY(partial);
+        QTRY_COMPARE(server.viewRequests, 1);
+        sidebar.applyServerPostUnread(channel->id, QJsonObject {
+            {"post_id", next}, {"last_viewed_at", 999}, {"msg_count", 3}, {"msg_count_root", 3}
+        });
+        QCOMPARE(sidebar.channelLastViewedTime(channel->id), uint64_t(3000));
+        QCOMPARE(sidebar.channelUnreadMessageCount(*channel, true), uint64_t(0));
+
+        // A deliberate rewind to the same post must still be honored.
+        bool manual = false;
+        sidebar.markPostUnread(next, [&](bool ok) { manual = ok; });
+        QTRY_VERIFY(server.checkpointSocket);
+        server.releaseCheckpoint();
+        QTRY_VERIFY(manual);
+        QCOMPARE(sidebar.channelLastViewedTime(channel->id), uint64_t(999));
+    }
+
     void bulkReadReconcilesOnlyAcknowledgedAccountAndPreservesNewerActivity()
     {
         ReadCheckpointHttpServer server;

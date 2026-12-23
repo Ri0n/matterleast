@@ -577,8 +577,12 @@ void ConversationsManager::markChannelsRead(const QStringList& channelIds,
                     const auto tail = guard->usesRootUnreadCounts(*channel)
                         ? channel->last_root_post_at : channel->last_post_at;
                     // A delayed HTTP response must not consume newer posts.
-                    if (tail <= viewedAt)
+                    if (tail <= viewedAt) {
+                        auto pending = guard->pendingReadCheckpoints_.find(id);
+                        if (pending != guard->pendingReadCheckpoints_.end())
+                            pending->bulkViewedAt = viewedAt;
                         guard->applyServerChannelViewed(*channel, viewedAt);
+                    }
                     emit guard->explicitChannelReadAcknowledged(id, viewedAt);
                     session->readReceipts().notifyDirect(id);
                 }
@@ -1411,6 +1415,9 @@ void ConversationsManager::applyServerPostUnread(const QString& channelId,
     const bool wasMentioned = activityTracker.hasMention(channelId);
     const bool ownReadCheckpoint = recentReadCheckpointIds_.contains(
         data.value(QStringLiteral("post_id")).toString());
+    // Our own partial read is monotonic. An explicit set_unread may rewind.
+    if (ownReadCheckpoint && field("last_viewed_at") < previousBoundary)
+        return;
     activityTracker.markUnread(
         channelId,
         field("last_viewed_at"),
@@ -1462,20 +1469,28 @@ void ConversationsManager::checkpointChannelRead(
         recentReadCheckpointIds_.remove(nextUnreadPostId);
     });
 
-    markPostUnread(nextUnreadPostId,
+    sendPostUnread(nextUnreadPostId,
         [this, channelId, callback = std::move(callback)](bool success) mutable {
         const PendingReadCheckpoint pending =
             pendingReadCheckpoints_.take(channelId);
         // Even if the originating ChatLogWidget was closed, complete a
         // full-read transition that overtook the older partial checkpoint.
-        if (pending.fullReadRequested) {
-            if (BackendChannel* channel =
-                    storage_.getChannelById(channelId)) {
+        bool repair = pending.fullReadRequested;
+        if (auto* channel = storage_.getChannelById(channelId)) {
+            // A bulk read can overtake this request too. Never extend it to
+            // new messages that arrived after the acknowledged boundary.
+            if (success && pending.bulkViewedAt) {
+                const auto tail = usesRootUnreadCounts(*channel)
+                    ? channel->last_root_post_at : channel->last_post_at;
+                repair = repair || (tail <= pending.bulkViewedAt
+                    && channelLastViewedTime(channelId) >= pending.bulkViewedAt);
+            }
+            if (repair) {
                 markChannelViewedLocally(*channel);
                 if (backend) backend->markChannelAsViewed(*channel);
             }
         }
-        if (success && backend && !pending.fullReadRequested)
+        if (success && backend && !repair)
             backend->readReceipts().notifyDirect(channelId);
         if (callback) {
             callback(success);
@@ -1484,6 +1499,14 @@ void ConversationsManager::checkpointChannelRead(
 }
 
 void ConversationsManager::markPostUnread(const QString& postId,
+                                           std::function<void(bool)> callback)
+{
+    // A deliberate rewind can target the same ID as a recent checkpoint.
+    recentReadCheckpointIds_.remove(postId);
+    sendPostUnread(postId, std::move(callback));
+}
+
+void ConversationsManager::sendPostUnread(const QString& postId,
                                            std::function<void(bool)> callback)
 {
     if (!backend || !httpConnector) {

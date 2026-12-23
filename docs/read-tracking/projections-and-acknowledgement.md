@@ -352,3 +352,16 @@ is exhausted, show parent context instead of opening a sparse cached tail.
 Other unread roots remain eligible, including
 those older than a root already read in its thread. Normal post links and
 explicit thread navigation keep their original targets.
+
+### Partial history and bulk reads
+
+A server post can have an estimated position inside a navigation window.
+Until that position is exact, keep the unread span from membership or the
+latest checkpoint, minus individually read roots. The number of logical
+slots after the cursor can change when the window expands.
+
+An Activity channel may have no Following entry. Compare the unread response
+with the channel's current read boundary before navigating. A partial read
+must never rewind a newer bulk acknowledgement. If the partial request
+finishes later, repeat the full acknowledgement only while the channel tail
+is still covered. Explicit mark-unread actions can still move backwards.
