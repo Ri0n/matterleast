@@ -108,6 +108,8 @@ signals:
      * metadata changes without changing follow membership.
      */
     void followingChanged(const QString& teamId, const QString& threadId, bool following);
+    // Membership decisions for open controls, without invalidating the list or restarting auto-unfollow.
+    void membershipResolved(const QString& threadId, bool following);
     // Actual follow commands/events only, never a membership lookup or read receipt.
     void subscriptionChanged(const QString& threadId, bool following);
     void followUpdateChanged(const QString& threadId);
@@ -137,6 +139,7 @@ private:
     };
     quint64 _lookupGeneration = 0;
     QHash<QString, Lookup> _lookups;
+    void startMembershipLookup(const QString& teamId, const QString& threadId, bool refresh);
     void resolveMembership(const QString& root, std::optional<bool> state);
 };
 

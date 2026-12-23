@@ -220,6 +220,10 @@ signals:
     // resolved. Notify independently of ordinary range completions.
     void beforeFirstRequestFinished();
 
+protected:
+    // A queued or deferred recovery must not be overtaken by a live cursor.
+    bool recoveryPending() const { return recoveryPending_; }
+
 private:
     void scheduleRecovery();
     bool recoveryDemand_ = true;

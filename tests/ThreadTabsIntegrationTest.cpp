@@ -2942,6 +2942,40 @@ private slots:
         QCOMPARE(server.membershipRequests, 1);
     }
 
+    void unreadReplyCountDoesNotRequireVisibleBell()
+    {
+        auto* option = MLOptions::instance()->optionObject<bool>(SHOW_THREAD_FOLLOW_ICON, true);
+        const auto previous = option->value();
+        const auto restore = qScopeGuard([&] { option->setValue(previous); });
+        option->setValue(false);
+        Server server;
+        server.threadSnapshotFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("hidden-summary-bell"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(AccountTestSession::seedLoginUser(backend, {{"id", "user"}, {"username", "user-a"}}));
+        QVERIFY(storage.addTeam({{"id", "team"}, {"name", "team"}}));
+        auto* channel = storage.addGroupChannel({{"id", "channel"}, {"type", "G"}});
+        QVERIFY(channel);
+        auto* root = channel->addPost(post(101));
+        QVERIFY(root);
+        ChatArea area(&fixture.account, *channel, QStringLiteral("team"), false);
+        PostWidget widget(fixture.account, *root, nullptr, &area);
+        auto* count = widget.findChild<QLabel*>("threadSummaryCount");
+        QVERIFY(count);
+        auto* bell = widget.findChild<QPushButton*>("threadSummaryFollowButton");
+        QVERIFY(bell && bell->isHidden());
+        emit backend.onAllTeamChannelsPopulated();
+        fixture.account.following().refreshThreads();
+        QTRY_VERIFY(count->font().bold());
+        server.emptyThreadSnapshot = true;
+        fixture.account.following().refreshThreads();
+        QTRY_VERIFY(!count->font().bold());
+        QCOMPARE(server.membershipRequests, 0);
+    }
+
     void failedThreadSnapshotDoesNotDiscardUnreadState()
     {
         Server server;
@@ -3019,6 +3053,33 @@ private slots:
         QVERIFY(!header.following() && !postMenu.following());
         QCOMPARE(server.followMutations, (QList<QByteArray>{"PUT", "DELETE", "DELETE"}));
         auto& followService = ThreadFollowService::instance(*session);
+        QSignalSpy transitions(&followService, &ThreadFollowService::subscriptionChanged);
+        QSignalSpy invalidations(&followService, &ThreadFollowService::followingChanged);
+        ThreadFollowService::ThreadSummary row;
+        row.id = rootId(101);
+        followService.acceptFollowingSnapshot({row});
+        QVERIFY(header.following() && postMenu.following());
+        QCOMPARE(transitions.size(), 0);
+        QCOMPARE(invalidations.size(), 0);
+
+        // A DM/GM event without a team invalidates both the snapshot and open controls.
+        followService.applyServerFollowingState({}, row.id, false);
+        QVERIFY(!header.following() && !postMenu.following());
+        ThreadFollowModel reopened;
+        reopened.bind(session.get(), "team", row.id);
+        QVERIFY(reopened.known() && !reopened.following());
+        QCOMPARE(server.membershipRequests, 2);
+
+        // The GET started after an own reply must not undo a newer unfollow.
+        server.threadMembershipStatus = 200;
+        server.delayMs = 100;
+        followService.refreshFollowing("team", row.id);
+        QTRY_COMPARE(server.membershipRequests, 3);
+        followService.applyServerFollowingState("team", row.id, false);
+        QTest::qWait(250);
+        QVERIFY(!header.following() && !postMenu.following() && !reopened.following());
+        QCOMPARE(transitions.size(), 2);
+        QCOMPARE(invalidations.size(), 2);
         header.clear();
         followService.applyServerFollowingState("team", rootId(101), true);
         QVERIFY(!header.canToggle() && !header.following());

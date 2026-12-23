@@ -52,6 +52,8 @@ class LatestResponsePostSource final : public IndexedPostSource {
     QTimer reorder, save;
     QString oldest;
     bool validated = false;
+    bool awaitingValidation = false;
+    QSet<QString> deferredLookups;
 
     bool less(const QString& a, const QString& b) const {
         const auto x = entries.value(a);
@@ -142,25 +144,33 @@ class LatestResponsePostSource final : public IndexedPostSource {
     void ingest(const QStringList& ids, bool confirmed, const Activity* history = nullptr,
                 bool live = false) {
         QStringList added;
+        QSet<QString> confirmedRows;
         for (auto it = ids.crbegin(); it != ids.crend(); ++it) {
             const QString key = *it;
             const auto* post = channel.postIdToPost.value(key);
             if (!history && !post)
                 continue;
             const auto parent = history ? history->roots.value(key) : post->root_id;
-            if (post && post->isDeleted && !parent.isEmpty())
+            if (post && (post->isDeleted || post->delete_at))
                 continue;
-            if (confirmed && parent.isEmpty() && (!post || !post->isDeleted))
-                chronological.emplace(history ? history->createAtById.value(key) : post->create_at, key);
             const auto id = parent.isEmpty() ? key : parent;
             const auto* root = channel.postIdToPost.value(id);
+            if (root && (root->isDeleted || root->delete_at))
+                continue;
+            // Visibility affects read adjacency, never the transport cursor.
+            const bool covered = confirmed && parent.isEmpty() && root &&
+                                 (!visible || visible(*root)) &&
+                                 chronological.emplace(root->create_at, id).second;
             const quint64 at =
                 std::max<quint64>(history ? history->createAtById.value(key) : post->create_at,
                                   root ? root->last_reply_at : 0);
             const bool fresh = !entries.contains(id);
             auto& e = entries[id];
+            const auto created = e.created;
             if (root)
                 e.created = root->create_at;
+            if (confirmed && (covered || e.witness.isEmpty()) && indexOfPost(id) >= 0)
+                confirmedRows.insert(id);
             if (confirmed && (e.witness.isEmpty() || at > e.activity ||
                               (!parent.isEmpty() && at == e.activity && e.witness == id)))
                 e.witness = key;
@@ -168,7 +178,7 @@ class LatestResponsePostSource final : public IndexedPostSource {
                 added.append(id);
                 if (history)
                     trackStarter(id, root);
-            } else if (at > e.activity)
+            } else if (at > e.activity || created != e.created)
                 dirty.insert(id);
             e.activity = std::max(at, e.activity);
         }
@@ -202,6 +212,12 @@ class LatestResponsePostSource final : public IndexedPostSource {
             }
         }
         flush(live);
+        // An unchanged cached slot may now participate in read tracking.
+        for (const auto& id : std::as_const(confirmedRows)) {
+            const int i = indexOfPost(id);
+            if (i >= 0 && isAvailable(i))
+                emit rangeAvailable(i, i);
+        }
         if (validated && recoveryRequested() && dirty.isEmpty())
             save.start();
     }
@@ -216,6 +232,21 @@ class LatestResponsePostSource final : public IndexedPostSource {
         const auto edge = entries.value(rows.back()).activity;
         if (edge && edge == channel.last_post_at)
             repository.activityWindow(channel.id, {{"edge", double(edge)}, {"items", items}});
+    }
+    void retireRoot(const QString& id) {
+        const int i = indexOfPost(id);
+        if (i < 0)
+            return;
+        deferredLookups.remove(id);
+        rows.erase(rows.begin() + i);
+        readyStarters.remove(id);
+        missingStarters.remove(id);
+        entries.remove(id);
+        positions.remove(id);
+        dirty.remove(id);
+        indexFrom(i);
+        emit itemsRemoved(i, 1);
+        save.start();
     }
     void finishLookup(const QString& id) {
         loading.remove(id);
@@ -251,11 +282,14 @@ class LatestResponsePostSource final : public IndexedPostSource {
                         guard->finishLookup(id);
                         guard->pump();
                     };
-                    if (!r.success && guard->recoveryRequested() && guard->validated &&
-                        guard->repository.online())
+                    if (!r.success && !guard->validated && guard->entries.contains(id)) {
+                        guard->deferredLookups.insert(id);
+                    } else if (!r.success && guard->recoveryRequested() && guard->validated &&
+                               guard->repository.online() && guard->entries.contains(id)) {
                         guard->repository.loadPost(id, done);
-                    else
-                        done(r);
+                        return;
+                    }
+                    done(r);
                 },
                 true);
         }
@@ -282,9 +316,19 @@ class LatestResponsePostSource final : public IndexedPostSource {
                 reorder.stop();
         });
         connect(&c, &BackendChannel::onNewPost, this, [this](BackendPost& p) {
-            if (validated && !recovering)
+            // A leased thread can still deliver live posts during a gap.
+            // Show them now, but only mixed history can bridge that gap.
+            const bool continuous = recoveryRequested() && !recoveryPending() &&
+                                    !recovering && !awaitingValidation;
+            if (!continuous) {
+                if (recovering)
+                    recoverAgain = true;
+                else
+                    requestRecovery();
+            } else if (validated && !newest.isEmpty()) {
                 newest = p.id;
-            ingest({p.id}, true, nullptr, true);
+            }
+            ingest({p.id}, continuous, nullptr, true);
         });
         connect(&repo, &PostRepository::channelPostObserved, this,
                 [this](BackendChannel& c, const BackendPost& p) {
@@ -312,10 +356,18 @@ class LatestResponsePostSource final : public IndexedPostSource {
                     if (i >= 0) {
                         if (available) {
                             const auto* post = postAt(i);
-                            if (post)
-                                entries[id].created = post->create_at;
                             if (missingStarters.remove(id))
                                 trackStarter(id, post);
+                            if (post && !post->isDeleted && !post->delete_at) {
+                                auto& entry = entries[id];
+                                const auto at = std::max(post->create_at, post->last_reply_at);
+                                if (entry.created != post->create_at || at > entry.activity) {
+                                    entry.created = post->create_at;
+                                    entry.activity = std::max<quint64>(entry.activity, at);
+                                    dirty.insert(id);
+                                    flush(true);
+                                }
+                            }
                         } else if (readyStarters.remove(id)) {
                             missingStarters.insert(id);
                         }
@@ -332,8 +384,8 @@ class LatestResponsePostSource final : public IndexedPostSource {
             flush(true);
         });
         connect(&channel, &BackendChannel::onPostDeleted, this, [this](const QString& id) {
-            if (auto* deleted = channel.postIdToPost.value(id))
-                chronological.erase(Cursor{deleted->create_at, id});
+            if (auto it = entries.constFind(id); it != entries.cend())
+                chronological.erase(Cursor{it->created, id});
             if (newest == id)
                 newest.clear();
             int i = indexOfPost(id);
@@ -385,16 +437,10 @@ class LatestResponsePostSource final : public IndexedPostSource {
             }
             if (p && !p->isOwnPost())
                 return;
-            rows.erase(rows.begin() + i);
-            readyStarters.remove(id);
-            missingStarters.remove(id);
-            entries.remove(id);
-            positions.remove(id);
-            dirty.remove(id);
-            indexFrom(i);
-            emit itemsRemoved(i, 1);
-            save.start();
+            retireRoot(id);
         });
+        connect(&channel, &BackendChannel::onDeletedPostBodyEvicted, this,
+                &LatestResponsePostSource::retireRoot);
         QPointer<LatestResponsePostSource> guard(this);
         repo.activityWindow(c.id, {}, [guard](QJsonObject data) {
             if (!guard || !guard->channelGuard || guard->validated || !guard->dirty.isEmpty() ||
@@ -411,7 +457,15 @@ class LatestResponsePostSource final : public IndexedPostSource {
                     pair.at(1).toDouble() > data.value("edge").toDouble() || id.isEmpty() ||
                     guard->entries.contains(id))
                     continue;
-                guard->entries[id].activity = pair.at(1).toVariant().toULongLong();
+                const auto* root = guard->channel.postIdToPost.value(id);
+                if (root && (root->isDeleted || root->delete_at))
+                    continue;
+                auto& entry = guard->entries[id];
+                entry.activity = pair.at(1).toVariant().toULongLong();
+                if (root) {
+                    entry.created = root->create_at;
+                    entry.activity = std::max<quint64>(entry.activity, root->last_reply_at);
+                }
                 guard->insert(id);
             }
         });
@@ -429,6 +483,10 @@ class LatestResponsePostSource final : public IndexedPostSource {
     }
     bool isPostPositionAuthoritative(const QString& id) const override {
         return !entries.value(id).witness.isEmpty();
+    }
+    bool isNewestRoot(quint64 at, const QString& id) const {
+        return channelGuard && at && at == channel.last_root_post_at && !chronological.empty() &&
+               *chronological.rbegin() == Cursor{at, id};
     }
     QString nextRoot(quint64 at, const QString& id) const {
         auto it = chronological.find({at, id});
@@ -464,9 +522,14 @@ class LatestResponsePostSource final : public IndexedPostSource {
         QString first;
         const Cursor cursor{at, id};
         for (auto it = chronological.rbegin(); count && it != chronological.rend() && *it > cursor;
-             ++it, --count)
+             ++it) {
+            const auto* post = channel.postIdToPost.value(it->second);
+            if (post && post->isOwnPost())
+                continue;
+            --count;
             if (!read.contains(it->second))
                 first = it->second;
+        }
         return first;
     }
 
@@ -483,6 +546,7 @@ class LatestResponsePostSource final : public IndexedPostSource {
         if (!channelGuard || !repository.online())
             return;
         recovering = true;
+        awaitingValidation = true;
         recover(newest);
     }
   private:
@@ -495,8 +559,18 @@ class LatestResponsePostSource final : public IndexedPostSource {
                 g->recoverAgain = false;
                 g->requestRecovery();
             }
-            if (!page.success)
+            if (!page.success) {
+                // A deleted cursor can no longer be used. Try page zero once.
+                if (!cursor.isEmpty() && g->recoveryRequested() && g->repository.online()) {
+                    g->recovering = true;
+                    g->recover({});
+                }
                 return;
+            }
+            if (cursor.isEmpty()) {
+                g->validated = true;
+                g->awaitingValidation = false;
+            }
             if (!page.postIds.isEmpty()) {
                 // A replacement tail without overlap cannot bridge the old window.
                 if (cursor.isEmpty() && !g->oldest.isEmpty() && !page.postIds.contains(g->newest)) {
@@ -508,7 +582,6 @@ class LatestResponsePostSource final : public IndexedPostSource {
                     g->exhausted = page.hasNextKnown && !page.hasNext;
                 }
                 g->newest = page.postIds.last();
-                g->validated = true;
                 g->ingest(page.postIds, true);
                 if (!cursor.isEmpty() && page.postIds.size() == 10 && cursor != g->newest &&
                     g->recoveryRequested()) {
@@ -516,6 +589,11 @@ class LatestResponsePostSource final : public IndexedPostSource {
                     g->recover(g->newest);
                     return;
                 }
+            }
+            if (cursor.isEmpty() && !g->deferredLookups.isEmpty()) {
+                g->queued.unite(g->deferredLookups);
+                g->deferredLookups.clear();
+                g->pump();
             }
             if (!cursor.isEmpty() && g->recoveryRequested()) {
                 g->recovering = true;

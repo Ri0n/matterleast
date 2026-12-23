@@ -65,6 +65,19 @@ const char* sourceName(const AbstractPostSource* source)
     return source ? source->metaObject()->className() : "none";
 }
 
+bool latestResponseAtEnd(const AbstractPostSource& source, const BackendChannel& channel,
+                         const ConversationsManager& conversations, quint64 at, const QString& id)
+{
+    const auto* latest = dynamic_cast<const LatestResponsePostSource*>(source.authoritativeSource());
+    if (!latest || !latest->isNewestRoot(at, id))
+        return false;
+
+    // Match FollowingModel::observeVisiblePost for DMs whose unread span includes replies.
+    const bool direct = channel.type == BackendChannel::directChannel
+        || channel.type == BackendChannel::groupChannel;
+    return !direct || conversations.usesRootUnreadCounts(channel) || at >= channel.last_post_at;
+}
+
 } // namespace
 
 ChatLogWidget::ChatLogWidget(QWidget* parent)
@@ -763,7 +776,9 @@ uint64_t ChatLogWidget::unreadEdgeCount(bool span) const
               chatArea->getChannel(), true);
 
     if (chatArea->latestResponse()) {
-        if (observedReadAt_ && observedReadAt_ == chatArea->getChannel().last_root_post_at) return 0;
+        if (latestResponseAtEnd(*postSource, chatArea->getChannel(), *conversations_,
+                                observedReadAt_, observedReadPostId_))
+            return 0;
         if (auto* source = dynamic_cast<LatestResponsePostSource*>(postSource->authoritativeSource()))
             return source->remainingRoots(count, conversations_->channelLastViewedTime(channelId),
                 observedReadAt_, observedReadPostId_,
@@ -1231,7 +1246,7 @@ void ChatLogWidget::updateReadCursorFromVisibility()
     auto& sidebar = (*conversations_);
     const int authoritativeCount = postSource->authoritativeItemCount();
     const bool sourceTailRead = chatArea->latestResponse()
-        ? readPost->create_at == channel.last_root_post_at
+        ? latestResponseAtEnd(*postSource, channel, sidebar, readPost->create_at, readPost->id)
         : readIndex == authoritativeCount - 1;
     qCDebug(lcTimelineTrace).nospace()
         << "READ_CURSOR list=" << static_cast<const void*>(this)
@@ -1266,8 +1281,10 @@ void ChatLogWidget::queueReadProgress(const BackendPost& post, int index)
 {
     if (!following_ || !conversations_ || !chatArea || !postSource)
         return;
-    if (chatArea->latestResponse() ? post.create_at == chatArea->getChannel().last_root_post_at
-                                   : index >= postSource->authoritativeItemCount() - 1) {
+    const bool atEnd = chatArea->latestResponse()
+        ? latestResponseAtEnd(*postSource, chatArea->getChannel(), *conversations_, post.create_at, post.id)
+        : index >= postSource->authoritativeItemCount() - 1;
+    if (atEnd) {
         readProgressTimer_->stop(); // Full read owns the authoritative tail.
         return;
     }
@@ -1283,9 +1300,13 @@ void ChatLogWidget::flushReadProgress()
         || observedReadPostId_.isEmpty() || observedReadAt_ <= readProgressSentAt_)
         return;
     const int index = postSource->indexOfPost(observedReadPostId_);
-    if (index < 0 || !postSource->isAuthoritativeRow(index)
-        || (chatArea->latestResponse() ? observedReadAt_ == chatArea->getChannel().last_root_post_at
-                                       : index >= postSource->authoritativeItemCount() - 1))
+    if (index < 0 || !postSource->isAuthoritativeRow(index))
+        return;
+    const bool atEnd = chatArea->latestResponse()
+        ? latestResponseAtEnd(*postSource, chatArea->getChannel(), *conversations_,
+                              observedReadAt_, observedReadPostId_)
+        : index >= postSource->authoritativeItemCount() - 1;
+    if (atEnd)
         return;
 
     const QString channelId = chatArea->getChannel().id;
@@ -1299,15 +1320,18 @@ void ChatLogWidget::flushReadProgress()
             || guard->readProgressGeneration_ != generation)
             return;
         guard->readProgressInFlight_ = false;
+        const bool latest = guard->chatArea && guard->chatArea->latestResponse();
+        const bool latestAtEnd = latest && guard->postSource && guard->conversations_
+            && latestResponseAtEnd(*guard->postSource, guard->chatArea->getChannel(),
+                                   *guard->conversations_, guard->observedReadAt_, guard->observedReadPostId_);
         if (success) {
             guard->readProgressSentAt_ = std::max<uint64_t>(guard->readProgressSentAt_, timestamp);
             if (guard->following_ && guard->conversations_ && guard->chatArea && guard->postSource) {
                 const auto* source = guard->postSource.data();
                 const int tail = source->authoritativeItemCount() - 1;
                 const auto& id = guard->observedReadPostId_;
-                const bool repairTail = guard->chatArea->latestResponse()
-                    ? guard->observedReadAt_ == guard->chatArea->getChannel().last_root_post_at
-                        && source->isPostPositionAuthoritative(id)
+                const bool repairTail = latest
+                    ? latestAtEnd && source->isPostPositionAuthoritative(id)
                     : tail >= 0 && !id.isEmpty()
                     && source->isAuthoritativeRow(tail) && source->postIdAt(tail) == id
                     && source->isPostPositionAuthoritative(id);
@@ -1317,7 +1341,7 @@ void ChatLogWidget::flushReadProgress()
             }
             guard->refreshUnreadEdgeBadge();
         }
-        if (guard->postSource && !guard->isAtEnd()
+        if (guard->postSource && !(latest ? latestAtEnd : guard->isAtEnd())
             && (!success || guard->observedReadAt_ > timestamp))
             guard->readProgressTimer_->start(success ? 1500 : 3000);
     };

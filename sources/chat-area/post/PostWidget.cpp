@@ -3352,17 +3352,17 @@ void PostWidget::addThreadButton()
         connect(model, &ThreadFollowModel::changed, bell, updateBell);
         connect(this, &PostWidget::networkActionsChanged, bell, updateBell);
         updateBell();
-        const auto updateEmphasis = [this, model, summary = threadSummary] {
-            const auto* entry = _account && model->known() && model->following()
-                ? _account->following().findEntry(post.channel_id, post.id) : nullptr;
+        const auto updateEmphasis = [this, summary = threadSummary] {
+            if (!presentationActive()) return;
+            // The unread projection is available even when the bell is hidden.
+            const auto* entry = _account->following().findEntry(post.channel_id, post.id);
             summary->setUnreadEmphasis(entry && !entry->synthetic
                 && (entry->unreadReplies > 0 || entry->unreadMentions > 0));
         };
-        connect(model, &ThreadFollowModel::changed, threadSummary, updateEmphasis);
         if (_account) {
             connect(&_account->following(), &FollowingModel::changed, threadSummary,
                     [this, updateEmphasis](const QString& id) {
-                if (id.isEmpty() || id == post.channel_id) updateEmphasis();
+                if (presentationActive() && (id.isEmpty() || id == post.channel_id)) updateEmphasis();
             });
         }
         updateEmphasis();

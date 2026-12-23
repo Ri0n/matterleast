@@ -379,7 +379,15 @@ view without establishing its chronological neighbors. Track direct root
 records from mixed history and live delivery in creation order. A partial
 checkpoint needs a covered cursor and a strictly later successor. Defer it
 across missing coverage or an ambiguous timestamp tie. Never use the next
-display row as the server marker.
+display row as the server marker. Reevaluate visible rows when cached positions
+gain confirmation, even if their display order stays the same.
+
+Full acknowledgement, badge clearing and checkpoint repair require the last
+confirmed root by `(create_at, id)` at `last_root_post_at`. An earlier root
+with the same timestamp does not qualify. In DMs and group messages whose
+unread domain includes replies, the root must also reach `last_post_at`.
+Use the same chronological test for checkpoint retries. An old starter with
+a recent reply can occupy the bottom of the list while progress is partial.
 
 For the local badge, walk resident roots back from the covered cursor to
 the channel watermark, stopping at missing bodies. Deduct individual reads

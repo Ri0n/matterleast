@@ -18,6 +18,7 @@
 #include "backend/Backend.h"
 #include "AccountTestSession.h"
 #include "backend/PostRepository.h"
+#include "backend/PostVisibilityPolicy.h"
 #include "backend/types/BackendChannel.h"
 #include "backend/types/BackendLoginData.h"
 #include "backend/types/BackendPost.h"
@@ -140,6 +141,8 @@ public:
                         QStringLiteral("per_page")).toInt();
                     if (beforeLimit >= 0 && query.hasQueryItem(QStringLiteral("before")))
                         limit = qMin(limit, beforeLimit);
+                    if (query.hasQueryItem(QStringLiteral("after")))
+                        last = qMin(last, first + limit - 1);
                     int count = 0;
                     for (int i = last; i >= first && count < limit; --i) {
                         order.append(postId(i));
@@ -552,6 +555,101 @@ private slots:
         QVERIFY(source.isPostPositionAuthoritative(postId(16)));
     }
 
+    void latestResponseBridgesDeferredRecoveryBeforeLiveSuffix()
+    {
+        ChannelServer server;
+        server.latest = 10;
+        server.replyIndex = 0;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("activity-reconnect"));
+        fixture.backend.networkSession().setHost(
+            QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        BackendChannel channel(fixture.backend.getStorage(), channelJson(10, timestamp(10)));
+        LatestResponsePostSource source(fixture.account.posts(), channel);
+        QTRY_COMPARE(source.itemCount(), 10);
+        source.setRecoveryDemand(false);
+        source.requestRecovery();
+        server.latest = 31;
+        emit channel.onNewPost(*channel.addPost(rootPost(31)));
+        QCOMPARE(source.itemCount(), 11);
+        QVERIFY(!source.isPostPositionAuthoritative(postId(31)));
+        QVERIFY(source.nextRoot(timestamp(10), postId(10)).isEmpty());
+        source.setRecoveryDemand(true);
+        QTRY_VERIFY(source.isPostPositionAuthoritative(postId(31)));
+        QCOMPARE(QUrlQuery(server.requests.at(1)).queryItemValue("after"), postId(10));
+        QCOMPARE(source.itemCount(), 31);
+        QCOMPARE(source.nextRoot(timestamp(10), postId(10)), postId(11));
+        QCOMPARE(source.nextRoot(timestamp(30), postId(30)), postId(31));
+    }
+
+    void latestResponseVisibleReadCoverageAndTombstones()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("activity-visibility"));
+        BackendChannel channel(fixture.backend.getStorage(), channelJson(4, timestamp(4)));
+        LatestResponsePostSource source(fixture.account.posts(), channel, [](const BackendPost& p) {
+            return shouldShowMainTimelinePost(p.type, p.props.toObject(), QStringLiteral("me"));
+        });
+        for (int i = 1; i <= 4; ++i) {
+            auto data = rootPost(i);
+            if (i == 2 || i == 4)
+                data.insert("type", "system_join_channel");
+            if (i == 4)
+                data.insert("props", QJsonObject{{"username", "me"}});
+            emit channel.onNewPost(*channel.addPost(data));
+        }
+        QCOMPARE(source.itemCount(), 4); // Filtering the display is the wrapper's job.
+        QCOMPARE(source.nextRoot(timestamp(1), postId(1)), postId(3));
+        QCOMPARE(source.firstRemainingRoot(2, timestamp(1), postId(1), {}), postId(3));
+        QCOMPARE(source.remainingRoots(3, timestamp(0), timestamp(3), postId(3), {}), quint64(1));
+        BackendUser me(QJsonObject{{"id", "self"}});
+        me.isLoginUser = true;
+        channel.postIdToPost.value(postId(3))->author = &me;
+        QCOMPARE(source.firstRemainingRoot(2, timestamp(0), {}, {}), postId(1));
+        QSignalSpy removed(&source, &AbstractPostSource::itemsRemoved);
+        QSignalSpy remapped(&source, &AbstractPostSource::layoutChanged);
+        QVERIFY(channel.evictPostBody(postId(3)));
+        channel.deletePost(postId(3));
+        QCOMPARE(source.nextRoot(timestamp(1), postId(1)), postId(4));
+        QCOMPARE(removed.size(), 1);
+        QVERIFY(source.isNewestRoot(timestamp(4), postId(4)));
+        channel.deletePost(postId(4));
+        QVERIFY(!source.isNewestRoot(timestamp(4), postId(4)));
+        QCOMPARE(removed.size(), 1);
+        QVERIFY(channel.evictPostBody(postId(4)));
+        QCOMPARE(source.indexOfPost(postId(4)), -1);
+        QCOMPARE(removed.size(), 2);
+        QCOMPARE(removed.last().at(0).toInt(), 2);
+        QCOMPARE(removed.last().at(1).toInt(), 1);
+        QVERIFY(remapped.isEmpty());
+    }
+
+    void latestResponseConfirmsCachedRowsAndSortsLateStarters()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("activity-confirm"));
+        BackendChannel channel(fixture.backend.getStorage(), channelJson(0, 0));
+        LatestResponsePostSource source(fixture.account.posts(), channel);
+        auto* root = channel.addPost(rootPost(2));
+        root->last_reply_at = timestamp(10);
+        QVERIFY(source.adoptNavigationContext(root->id, {root->id}, false, false));
+        QVERIFY(!source.isPostPositionAuthoritative(root->id));
+        QSignalSpy available(&source, &AbstractPostSource::rangeAvailable);
+        QSignalSpy inserted(&source, &AbstractPostSource::itemsInserted);
+        QSignalSpy moved(&source, &AbstractPostSource::layoutChanged);
+        emit channel.onNewPost(*root);
+        QVERIFY(source.isPostPositionAuthoritative(root->id));
+        QCOMPARE(available.size(), 1);
+        QVERIFY(inserted.isEmpty());
+        QVERIFY(moved.isEmpty());
+        auto reply = rootPost(10);
+        reply.insert("root_id", postId(5));
+        emit channel.onNewPost(*channel.addPost(reply));
+        QCOMPARE(source.postIdAt(0), postId(5));
+        QVERIFY(channel.addPost(rootPost(5)));
+        QCOMPARE(source.postIdAt(0), postId(2));
+        QCOMPARE(source.postIdAt(1), postId(5));
+        QCOMPARE(moved.size(), 1);
+    }
+
     void latestResponseDeletedNonresidentWitness()
     {
         ChannelServer server;
@@ -843,7 +941,10 @@ private slots:
         auto tied = rootPost(8);
         tied.insert("create_at", timestamp(2));
         emit channel.onNewPost(*channel.addPost(tied));
+        channel.last_root_post_at = timestamp(2);
         QVERIFY(source.nextRoot(timestamp(2), postId(2)).isEmpty());
+        QVERIFY(!source.isNewestRoot(timestamp(2), postId(2)));
+        QVERIFY(source.isNewestRoot(timestamp(2), postId(8)));
     }
 
     void inlineReplyIsVisibleOnlyInMixedSource()

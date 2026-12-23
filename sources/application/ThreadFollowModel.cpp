@@ -58,8 +58,8 @@ void ThreadFollowModel::bind(Backend* session, const QString& team, const QStrin
         if (root == _root)
             emit changed();
     });
-    connect(&service, &ThreadFollowService::followingChanged, _scope,
-        [this](const QString&, const QString& changedRoot, bool following) {
+    connect(&service, &ThreadFollowService::membershipResolved, _scope,
+        [this](const QString& changedRoot, bool following) {
             // The authenticated user/session and root identify the subscription.
             // A teamless conversation can be open from more than one team.
             if (changedRoot != _root || (_known && _following == following))

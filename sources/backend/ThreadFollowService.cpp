@@ -134,20 +134,22 @@ void ThreadFollowService::acceptFollowingSnapshot(const QVector<ThreadSummary>& 
     // Absence from a paginated list does not establish non-membership.
     _snapshotRoots.clear();
     for (const auto& thread : threads) {
-        if (thread.id.isEmpty()) continue;
+        if (thread.id.isEmpty() || _snapshotRoots.contains(thread.id)) continue;
         _snapshotRoots.insert(thread.id);
         _memberships.remove(thread.id);
-        if (_lookups.contains(thread.id)) resolveMembership(thread.id, true);
+        resolveMembership(thread.id, true);
     }
 }
 
 void ThreadFollowService::resolveMembership(const QString& root, std::optional<bool> state)
 {
-    if (state.has_value()) {
-        _memberships.insert(root, new Membership{*state, QDateTime::currentMSecsSinceEpoch() + 60000});
-        if (!*state) _snapshotRoots.remove(root);
-    }
     const auto callbacks = _lookups.take(root).callbacks;
+    if (state.has_value()) {
+        if (!*state) _snapshotRoots.remove(root);
+        if (!_snapshotRoots.contains(root))
+            _memberships.insert(root, new Membership{*state, QDateTime::currentMSecsSinceEpoch() + 60000});
+        emit membershipResolved(root, *state);
+    }
     for (const auto& callback : callbacks)
         if (callback) callback(state);
 }
@@ -167,24 +169,36 @@ void ThreadFollowService::queryFollowing(const QString& teamId,
     }
     auto& waiting = _lookups[threadId];
     waiting.callbacks.append(std::move(callback));
-    if (waiting.callbacks.size() > 1) return;
-    waiting.generation = ++_lookupGeneration;
-    queryThread(teamId, threadId, [this, threadId, generation = waiting.generation](const ThreadState& state) {
-        // A server event can resolve the request before the GET completes.
-        const auto it = _lookups.constFind(threadId);
-        if (it == _lookups.cend() || it->generation != generation) return;
-        resolveMembership(threadId, state.available || state.notFound
-            ? std::optional<bool>(state.available) : std::nullopt);
-    });
+    if (!waiting.generation)
+        startMembershipLookup(teamId, threadId, false);
 }
 
 void ThreadFollowService::refreshFollowing(const QString& teamId,
                                            const QString& threadId)
 {
-    // Explicit server invalidations must bypass cached membership.
-    queryThread(teamId, threadId, [this, teamId, threadId](const ThreadState& state) {
-        if (state.available || state.notFound)
-            applyServerFollowingState(teamId, threadId, state.available);
+    // An own reply may have changed membership. Keep existing waiters but
+    // supersede their GET and let new callers join the fresh lookup.
+    _snapshotRoots.remove(threadId);
+    _memberships.remove(threadId);
+    startMembershipLookup(teamId, threadId, true);
+}
+
+void ThreadFollowService::startMembershipLookup(const QString& teamId,
+                                                const QString& threadId, bool refresh)
+{
+    const auto generation = ++_lookupGeneration;
+    _lookups[threadId].generation = generation;
+    queryThread(teamId, threadId, [this, teamId, threadId, generation, refresh](const ThreadState& state) {
+        // Events, accepted snapshots and recovery retire older GETs.
+        const auto it = _lookups.constFind(threadId);
+        if (it == _lookups.cend() || it->generation != generation) return;
+        if (!state.available && !state.notFound) {
+            resolveMembership(threadId, std::nullopt);
+            return;
+        }
+        resolveMembership(threadId, state.available);
+        if (refresh)
+            emit followingChanged(teamId, threadId, state.available);
     });
 }
 
@@ -194,9 +208,8 @@ void ThreadFollowService::applyServerFollowingState(const QString& teamId,
 {
     if (threadId.isEmpty())
         return;
+    // DM/GM events can omit the team. Membership belongs to the session and root.
     emit subscriptionChanged(threadId, following);
-    if (teamId.isEmpty())
-        return;
     resolveMembership(threadId, following);
     emit followingChanged(teamId, threadId, following);
 }

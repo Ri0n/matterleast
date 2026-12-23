@@ -207,8 +207,17 @@ Latest response uses the mixed channel history for discovery and recovery. Lates
 owns the confirmed mixed cursors directly below FilteredPostSource. Only discovered
 starters occupy display slots. A deque with a moving index origin keeps ordinary history
 prepends from reindexing existing starters. Outbox and automatic reply navigation retain
-Classic behavior. Only a confirmed channel root can advance the channel read cursor. The newest
-root timestamp determines whether a visible root reaches the chronological end.
+Classic behavior. Only a confirmed channel root can advance the channel read cursor. Test
+the newest visible root by creation time and ID against the channel watermark. Apply the
+same membership-event policy as the display filter when computing read adjacency, while
+retaining the unfiltered mixed transport cursors. Own posts do not spend the unread span.
+
+During queued, inactive or in-flight recovery, show live arrivals provisionally. Resume
+after the previous continuous mixed cursor before accepting the live suffix for reads.
+If the cursor fails, refresh page zero once. A disjoint tail starts a new coverage window.
+Confirming a resident provisional row also publishes availability even without a move.
+Remove deleted roots from read coverage immediately. Retain a resident tombstone until
+eviction, then remove its slot with an exact removal notification.
 
 Each starter appears once. Activity uses the newest known reply or starter creation time, with
 starter creation time and ID breaking ties. The source requests older mixed pages directly from
@@ -231,7 +240,9 @@ The first prepend consumes the spacer even if the walk continues. It has no logi
 and does not participate in read tracking.
 
 Starter bodies are shared with the channel. A missing body can be looked up in SQLite without
-starting an HTTP request. At most four concurrent starter lookups run per active projection.
+starting an HTTP request. Retry requested cache misses after tail validation. At most four
+concurrent starter lookups run per active projection. A late starter body can change the
+activity or break a tie, so it follows the same ordering rules as live updates.
 
 The first live reorder happens immediately and starts a cooldown (1000 ms by default).
 Replies during a cooldown accumulate without extending it. At expiry, any resulting reorder

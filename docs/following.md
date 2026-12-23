@@ -283,7 +283,11 @@ disable the action. The bell resolves membership after 120 ms of viewport exposu
 A confirmed Following snapshot establishes positive membership only, because the normal list
 is paginated. Other roots share in-flight lookups in the session's ThreadFollowService and
 reuse up to 512 direct results for one minute. Realtime recovery clears these cached results.
-A failed lookup supplies no membership decision.
+A failed lookup supplies no membership decision. Positive snapshot entries update
+already-open controls, including ones that previously saw a negative result.
+Read receipts and snapshot refreshes do not count as follow commands or restart
+the automatic unfollow timer. The unread reply count uses the shared Following
+entry even if the user hides the bell.
 
 After a confirmed websocket `posted` event for the logged-in user's thread
 reply, `ThreadFollowService` re-queries the thread membership and publishes the
@@ -294,6 +298,10 @@ the server has created the post and applied auto-follow.
 MatterLeast also consumes Mattermost's `thread_follow_changed` websocket event.
 That keeps an already-open thread bell and `FollowingModel` synchronized when
 follow/unfollow is changed from another client or another server path.
+Membership is keyed by session and thread root, including DM/GM events with
+no team ID. A confirmed change, a positive snapshot entry or realtime recovery
+supersedes outstanding membership requests for that root, including the
+refresh after an own reply.
 
 MatterLeast also consumes the user-scoped `thread_read_changed` event. Mattermost
 emits three forms: one concrete thread, all threads in one channel (notably
