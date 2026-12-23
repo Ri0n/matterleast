@@ -695,7 +695,7 @@ bool PostListWidget::eventFilter(QObject* watched, QEvent* event)
 {
     if (watched == threadButton_ && event && event->type() == QEvent::MouseButtonRelease
         && static_cast<QMouseEvent*>(event)->button() == Qt::MiddleButton) {
-        if (toolbarPost_) toolbarPost_->openThreadInNewTab();
+        if (toolbarPost_) toolbarPost_->handleThreadMiddleClick();
         return true;
     }
     if (event && event->type() == QEvent::Enter

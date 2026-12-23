@@ -236,6 +236,7 @@ private:
     friend class PostListWidget;
 
     void showPostContextMenu(const QPoint& globalPos);
+    void handleThreadMiddleClick();
     void beginQuotedReply();
     QString postThreadFollowTeam() const;
     void addThreadFollowAction(QMenu& menu);

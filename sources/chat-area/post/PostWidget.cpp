@@ -1005,7 +1005,7 @@ bool PostWidget::eventFilter(QObject* watched, QEvent* event)
         auto* mouseEvent = static_cast<QMouseEvent*>(event);
         if (mouseEvent->button() == Qt::MiddleButton) {
             if (watched == threadAffordance_) {
-                openThreadInNewTab();
+                handleThreadMiddleClick();
                 return true;
             }
             auto* viewport = qobject_cast<QWidget*>(watched);
@@ -2313,6 +2313,12 @@ void PostWidget::showPostContextMenu(const QPoint& globalPos)
         QAction* replyAction = menu.addAction(icon(QStringLiteral(":/icons/reply")), tr("Reply"));
         menu.bind(replyAction, Qt::Key_R);
         connect(replyAction, &QAction::triggered, this, &PostWidget::beginQuotedReply);
+        if (_account && threadHintAnchor()) {
+            auto* openTab = menu.addAction(icon(QStringLiteral(":/icons/open-in-new-tab")),
+                                           QObject::tr("Open in new tab"));
+            openTab->setObjectName(QStringLiteral("openThreadInTabAction"));
+            connect(openTab, &QAction::triggered, this, &PostWidget::openThreadInNewTab);
+        }
         menu.addSeparator();
     }
 
@@ -3324,7 +3330,7 @@ void PostWidget::addThreadButton()
             threadSummary->setFont(chatFont_);
         }
         connect(threadSummary, &ThreadSummaryWidget::middleClicked,
-                this, &PostWidget::openThreadInNewTab);
+                this, &PostWidget::handleThreadMiddleClick);
         connect(threadSummary, &ThreadSummaryWidget::clicked,
                 this, &PostWidget::openThreadWindow);
 
@@ -3386,9 +3392,14 @@ QWidget* PostWidget::threadHintAnchor() const
     return ui->postBody;
 }
 
+void PostWidget::handleThreadMiddleClick()
+{
+    if (ThreadNavigation::middleClick()) openThreadInNewTab();
+}
+
 void PostWidget::openThreadInNewTab()
 {
-    if (!_account || !threadHintAnchor() || !ThreadNavigation::middleClick()) return;
+    if (!_account || !threadHintAnchor()) return;
     _account->navigation().openThreadInTab(parentChatArea->getChannel().id,
         post.root_id.isEmpty() ? post.id : post.root_id);
 }

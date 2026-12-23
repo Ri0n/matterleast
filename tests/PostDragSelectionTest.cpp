@@ -1,6 +1,10 @@
 #include <QtTest>
 
+#include <QAction>
 #include <QBuffer>
+#include <QContextMenuEvent>
+#include <QMenu>
+#include <QTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QDialogButtonBox>
@@ -357,6 +361,28 @@ private slots:
         QCOMPARE(ThreadNavigation::middleClick(), false);
         QTest::mouseClick(chip, Qt::MiddleButton);
         QCOMPARE(tabs.count(), 0);
+        // The explicit menu command is independent of the mouse shortcut.
+        const auto openFromMenu = [](QWidget* target, PostWidget* row) {
+            QTimer::singleShot(0, row, [row] {
+                const auto menus = row->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly);
+                for (auto* menu : menus) {
+                    if (!menu->isVisible()) continue;
+                    menu->close();
+                    if (auto* action = menu->findChild<QAction*>("openThreadInTabAction"))
+                        action->trigger();
+                }
+            });
+            const auto pos = target->rect().center();
+            QContextMenuEvent event(QContextMenuEvent::Mouse, pos, target->mapToGlobal(pos));
+            QApplication::sendEvent(target, &event);
+        };
+        openFromMenu(chip, channel.rootPost);
+        QCOMPARE(tabs.count(), 1);
+        QCOMPARE(tabs.first().at(0).toString(), QStringLiteral("channel"));
+        QCOMPARE(tabs.takeFirst().at(1).toString(), RootId);
+        openFromMenu(body, channel.secondPost);
+        QCOMPARE(tabs.count(), 1);
+        QCOMPARE(tabs.takeFirst().at(1).toString(), ImagePostId);
         middleClick->setValue(true);
         QCOMPARE(ThreadNavigation::middleClick(), true);
         QTest::mouseClick(chip, Qt::MiddleButton);
