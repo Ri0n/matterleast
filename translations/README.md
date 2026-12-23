@@ -19,7 +19,9 @@ The first command updates all existing catalogs, or creates English and Russian
 catalogs on an empty checkout. Explicit locale codes create or update only those
 catalogs. The script uses the tracked application/plugin source files, including
 QML and .ui, independently of the configured build target. It excludes tests,
-third-party code and generated build output. Existing translations and obsolete
+third-party code, generated build output and the separate terminal frontend.
+Maintain TUI translations in `translations/terminal/<locale>.ts`. TUI builds
+combine this catalog with the shared one at compile time. Existing translations and obsolete
 entries are retained by lupdate. Paths in TS location elements are relative to
 the catalog, with absolute source line numbers for Qt Linguist.
 

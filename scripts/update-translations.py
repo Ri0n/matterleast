@@ -45,7 +45,8 @@ def main():
         ["git", "ls-files", "-z", "--", "sources", "plugins"], cwd=ROOT
     ).decode("utf-8").split("\0")
     sources = sorted(path for path in sources
-                     if Path(path).suffix in SUFFIXES and (ROOT / path).is_file())
+                     if not path.startswith("sources/terminal/")
+                     and Path(path).suffix in SUFFIXES and (ROOT / path).is_file())
     if not sources:
         raise SystemExit("No tracked application sources found.")
     CATALOGS.mkdir(exist_ok=True)

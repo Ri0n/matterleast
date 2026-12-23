@@ -121,6 +121,7 @@
 </context>
 <context>
     <name>Mattermost::ConversationBrowser</name>
+    <message><source> Esc Back</source><translation> Esc Назад</translation></message>
     <message><source>Select a message with j/k or click</source><translation>Выберите сообщение клавишами j/k или мышью</translation></message>
     <message><source>Live</source><translation>На связи</translation></message>
     <message><source>Connecting</source><translation>Соединение</translation></message>
