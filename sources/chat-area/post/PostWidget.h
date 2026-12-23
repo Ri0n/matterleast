@@ -244,6 +244,7 @@ private:
     void beginQuotedReply();
     QString postThreadFollowTeam() const;
     ThreadFollowModel* threadFollowModel();
+    void bindFollowAffordance(QPushButton* button);
     void addThreadFollowAction(QMenu& menu);
     void showThreadFollowMenu(const QPoint& globalPos);
     static QPushButton* createThreadFollowButton(QWidget* parent);
@@ -337,6 +338,7 @@ private:
     QPushButton*                       reactionAffordance_ = nullptr;
     QPushButton*                       replyAffordance_ = nullptr;
     QPushButton*                       followAffordance_ = nullptr;
+    QMetaObject::Connection            followAffordanceConnection_;
     ThreadFollowModel*                  postThreadFollow_ = nullptr;
     QPushButton*                       saveAffordance_ = nullptr;
     QPushButton*                       moreAffordance_ = nullptr;

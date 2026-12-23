@@ -24,6 +24,7 @@
 #include "graphics/AvatarService.h"
 #include "backend/Account.h"
 #include "backend/FollowingModel.h"
+#include "backend/ThreadFollowService.h"
 #include "plugins/PluginManager.h"
 
 #include <QApplication>
@@ -791,7 +792,11 @@ void PostWidget::bindSession(Backend* transport)
     updateReceiptIndicator();
     refreshCallActions();
     if (reactionAffordance_) reactionAffordance_->setEnabled(transport != nullptr);
-    if (followAffordance_) followAffordance_->setVisible(!postThreadFollowTeam().isEmpty());
+    if (followAffordance_) {
+        bindFollowAffordance(followAffordance_);
+        if (!postListWidget())
+            followAffordance_->setVisible(!postThreadFollowTeam().isEmpty());
+    }
     if (!postListWidget()) refreshSaveAffordance();
     if (poll) poll->setSession(transport);
     if (ktalkMeeting_) ktalkMeeting_->setSession(transport);
@@ -894,6 +899,7 @@ void PostWidget::retirePresentation()
 {
     if (presentationRetired_) return;
     presentationRetired_ = true;
+    bindFollowAffordance(nullptr);
     delete presentationConnections_;
     presentationConnections_ = nullptr;
     delete sessionConnections_;
@@ -2102,6 +2108,35 @@ QPushButton* PostWidget::createThreadFollowButton(QWidget* parent)
     button->setToolTip(tr("Thread subscription"));
     button->setAccessibleName(button->toolTip());
     return button;
+}
+
+void PostWidget::bindFollowAffordance(QPushButton* button)
+{
+    disconnect(followAffordanceConnection_);
+    followAffordance_ = button;
+    if (!button)
+        return;
+
+    // The list lends one button to successive rows. Reset it synchronously and
+    // observe only the current root. Hover alone must never fetch membership.
+    const auto display = [button](bool following) {
+        button->setProperty(ThemeIconResourceProperty, following
+            ? QStringLiteral(":/icons/bell-filled") : QStringLiteral(":/icons/bell"));
+        button->setProperty(ThemeIconSubtextProperty, !following);
+        button->update();
+    };
+    if (!session() || postThreadFollowTeam().isEmpty()) {
+        display(false);
+        return;
+    }
+    auto& service = ThreadFollowService::instance(*session());
+    const auto root = post.root_id.isEmpty() ? post.id : post.root_id;
+    display(service.cachedFollowing(root).value_or(postThreadFollow_ && postThreadFollow_->following()));
+    followAffordanceConnection_ = connect(&service, &ThreadFollowService::membershipResolved,
+        button, [display, root](const QString& id, bool following) {
+            if (id == root)
+                display(following);
+        });
 }
 
 ThreadFollowModel* PostWidget::threadFollowModel()

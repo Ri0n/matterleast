@@ -506,6 +506,7 @@ void PostListWidget::setToolbarTarget(PostWidget* post)
         old->reactionAffordance_ = nullptr;
         old->threadAffordance_ = nullptr;
         old->replyAffordance_ = nullptr;
+        old->bindFollowAffordance(nullptr);
         old->saveAffordance_ = nullptr;
         old->moreAffordance_ = nullptr;
     }
@@ -524,6 +525,7 @@ void PostListWidget::setToolbarTarget(PostWidget* post)
     post->reactionAffordance_ = reactionButton_;
     post->threadAffordance_ = threadButton_;
     post->replyAffordance_ = replyButton_;
+    post->bindFollowAffordance(followButton_);
     post->saveAffordance_ = saveButton_;
     post->moreAffordance_ = moreButton_;
     updateToolbarActions();

@@ -277,6 +277,12 @@ Thread follow membership is server-owned. MatterLeast must not assume that posti
 a reply always enables following because the server can disable
 `ThreadAutoFollow`.
 
+The desktop floating action bar borrows one bell for the active row. Show a
+filled, foreground bell for a confirmed subscription and a secondary outline
+otherwise. Read existing session membership and track decisions for the bound
+root only. Moving the mouse must not start membership lookups. The menu can
+resolve unknown membership on demand.
+
 Desktop thread summaries show a filled bell for following and a secondary-text outline for
 unfollowed threads. A click toggles the subscription directly. Unknown and pending states
 disable the action. The bell resolves membership after 120 ms of viewport exposure.

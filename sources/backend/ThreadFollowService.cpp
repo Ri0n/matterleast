@@ -154,17 +154,22 @@ void ThreadFollowService::resolveMembership(const QString& root, std::optional<b
         if (callback) callback(state);
 }
 
+std::optional<bool> ThreadFollowService::cachedFollowing(const QString& threadId) const
+{
+    if (_snapshotRoots.contains(threadId))
+        return true;
+    if (const auto* cached = _memberships.object(threadId);
+        cached && cached->expires > QDateTime::currentMSecsSinceEpoch())
+        return cached->following;
+    return std::nullopt;
+}
+
 void ThreadFollowService::queryFollowing(const QString& teamId,
                                          const QString& threadId,
                                          std::function<void(std::optional<bool>)> callback)
 {
-    if (_snapshotRoots.contains(threadId)) {
-        if (callback) callback(true);
-        return;
-    }
-    if (const auto* cached = _memberships.object(threadId);
-        cached && cached->expires > QDateTime::currentMSecsSinceEpoch()) {
-        if (callback) callback(cached->following);
+    if (const auto cached = cachedFollowing(threadId)) {
+        if (callback) callback(cached);
         return;
     }
     auto& waiting = _lookups[threadId];

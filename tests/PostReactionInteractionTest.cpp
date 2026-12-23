@@ -399,6 +399,9 @@ private slots:
         QSignalSpy opened(&area, &ChatArea::threadToggleRequested);
         auto& service = ThreadFollowService::instance(backend);
         service.applyServerFollowingState("team-a", root->id, true);
+        auto* floating = widget.findChild<QPushButton*>("postThreadFollowButton");
+        QVERIFY(floating);
+        QCOMPARE(floating->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/bell-filled"));
         QTRY_VERIFY(bell->isEnabled());
         QCOMPARE(bell->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/bell-filled"));
         QVERIFY(bell->property(ThemeIconSubtextProperty).toBool());
@@ -447,6 +450,7 @@ private slots:
         following.changed({});
         checkSummary(true);
         service.applyServerFollowingState("team-a", root->id, false);
+        QCOMPARE(floating->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/bell"));
         checkSummary(false);
         QCOMPARE(bell->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/bell"));
         QVERIFY(bell->property(ThemeIconSubtextProperty).toBool());
@@ -582,6 +586,53 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 1000);
         move(body, body->rect().center());
         QTRY_VERIFY(bar->isVisible());
+    }
+
+    void floatingThreadBellFollowsOnlyTheHoveredRoot()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("floating-thread-bell"));
+        auto& account = fixture.account;
+        auto& backend = fixture.backend;
+        auto& storage = backend.getStorage();
+        QVERIFY(AccountTestSession::seedLoginUser(backend, {{"id", "user-a"}, {"username", "user_a"}}));
+        auto* team = storage.addTeam({{"id", "team-a"}, {"name", "team-a"}});
+        QVERIFY(team);
+        auto* channel = storage.addTeamChannel(*team, {{"id", "channel-a"}, {"type", "O"},
+                                                      {"team_id", "team-a"}, {"name", "channel-a"}});
+        QVERIFY(channel);
+        auto* first = channel->addPost({{"id", "root-a"}, {"channel_id", channel->id},
+                                        {"user_id", "user-a"}, {"create_at", 1}, {"message", "one"}});
+        auto* second = channel->addPost({{"id", "root-b"}, {"channel_id", channel->id},
+                                         {"user_id", "user-a"}, {"create_at", 2}, {"message", "two"}});
+        QVERIFY(first && second);
+        auto& service = ThreadFollowService::instance(backend);
+        service.applyServerFollowingState("team-a", first->id, true);
+        ChatArea area(&account, *channel, QString(), false);
+        HoverTestList list;
+        list.resize(450, 360);
+        list.show();
+        auto* one = new PostWidget(account, *first, list.viewport(), &area);
+        auto* two = new PostWidget(account, *second, list.viewport(), &area);
+        one->show();
+        two->show();
+        one->setHovered(true, true);
+        auto* bell = list.viewport()->findChild<QPushButton*>("postThreadFollowButton");
+        QVERIFY(bell);
+        const auto icon = [bell] { return bell->property(ThemeIconResourceProperty).toString(); };
+        QCOMPARE(icon(), QStringLiteral(":/icons/bell-filled"));
+        QVERIFY(!bell->property(ThemeIconSubtextProperty).toBool());
+        two->setHovered(true, true);
+        QCOMPARE(icon(), QStringLiteral(":/icons/bell"));
+        QVERIFY(bell->property(ThemeIconSubtextProperty).toBool());
+        service.applyServerFollowingState("team-a", first->id, false);
+        service.applyServerFollowingState("team-a", first->id, true);
+        QCOMPARE(icon(), QStringLiteral(":/icons/bell"));
+        service.applyServerFollowingState("team-a", second->id, true);
+        QCOMPARE(icon(), QStringLiteral(":/icons/bell-filled"));
+        service.applyServerFollowingState("team-a", second->id, false);
+        QCOMPARE(icon(), QStringLiteral(":/icons/bell"));
+        one->setHovered(true, true);
+        QCOMPARE(icon(), QStringLiteral(":/icons/bell-filled"));
     }
 
     void oneFloatingToolbarFollowsTheHoveredPost()

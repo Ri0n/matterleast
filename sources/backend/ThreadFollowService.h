@@ -72,6 +72,8 @@ public:
 
     void queryThread(const QString& teamId, const QString& threadId,
                      ThreadStateCallback callback);
+    // A floating toolbar must not initiate a membership request on hover.
+    std::optional<bool> cachedFollowing(const QString& threadId) const;
     void queryFollowing(const QString& teamId, const QString& threadId,
                         std::function<void(std::optional<bool>)> callback);
     /** Re-query server follow membership and publish the authoritative state. */
