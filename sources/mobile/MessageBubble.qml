@@ -973,7 +973,6 @@ Item {
                                     Layout.preferredWidth: Math.min(64, implicitWidth)
                                     Layout.preferredHeight: 20
                                     glyphExtent: 20
-                                    rasterizeUnicode: true
                                     presentation: root.emojiController
                                         ? root.emojiController.emojiPresentation(String(chip.modelData.name),
                                             root.emojiController.emojiRevision)

@@ -453,7 +453,6 @@ Popup {
                             Accessible.name: String(modelData.name)
                             contentItem: EmojiGlyph {
                                 presentation: modelData
-                                rasterizeUnicode: true
                             }
                             onClicked: popup.invoke("react", String(modelData.name))
                         }

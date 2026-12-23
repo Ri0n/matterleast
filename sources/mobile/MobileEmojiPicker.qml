@@ -59,6 +59,7 @@ ColumnLayout {
         maximumFlickVelocity: MobileTheme.maximumFlickVelocity
         flickDeceleration: MobileTheme.flickDeceleration
         id: grid
+        objectName: "emojiPickerGrid"
         Layout.fillWidth: true
         Layout.preferredHeight: 240
         clip: true

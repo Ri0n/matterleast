@@ -501,3 +501,5 @@ A6 and A7 keep history mode and identity indexing in the shared source stack.
 Desktop Widgets owns inline reply presentation and action guards. All ten targeted
 Qt 6 desktop suites passed, including navigation, composer and large-index cases.
 Qt 5 and Android were not exercised.
+
+A7 follow-up for Android 17: all Quick EmojiGlyph consumers now prefer the existing bounded Unicode raster, including the full picker. Quick smoke coverage added. Affected-device verification pending.

@@ -7,9 +7,10 @@ Item {
     readonly property string glyph: String(presentation.glyph || "")
     property int glyphExtent: 24
     property bool customStatus: false
-    property bool rasterizeUnicode: false
+    // Use the same bounded image in picker cells and reaction chips. Some
+    // Android emoji fonts place Quick text well outside the delegate.
     readonly property string imageSource: String(presentation.image || "")
-        || (rasterizeUnicode ? String(presentation.raster || "") : "")
+        || String(presentation.raster || "")
     readonly property bool hasImage: imageSource.length > 0
     readonly property bool animated: !!presentation.animated
     readonly property string animationSource: String(presentation.animationSource || imageSource)
@@ -38,7 +39,8 @@ Item {
         anchors.fill: parent
         visible: !root.hasImage || (image.status !== Image.Ready
             && (!animationLoader.item || !animationLoader.item.ready))
-        text: root.glyph || ":" + String(root.presentation.name || "") + ":"
+        text: root.hasImage && image.status === Image.Ready
+            ? "" : root.glyph || ":" + String(root.presentation.name || "") + ":"
         textFormat: Text.PlainText
         font.pixelSize: root.glyph.startsWith(":") ? 12 : Math.max(12, root.glyphExtent - 4)
         horizontalAlignment: Text.AlignHCenter

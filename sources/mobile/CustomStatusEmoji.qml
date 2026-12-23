@@ -34,7 +34,6 @@ Loader {
         presentation: root.presentation
         glyphExtent: root.glyphExtent
         customStatus: true
-        rasterizeUnicode: true
         Accessible.role: Accessible.StaticText
         Accessible.name: root.statusText || root.emojiName
         HoverHandler { id: hover }

@@ -116,3 +116,5 @@ editing or submission. Inline excerpts retain up to 256 UTF-16 units and cache t
 elided label until the text, font or available width changes.
 ConversationActionsMenuTest and ThreadTabsIntegrationTest passed on desktop Qt 6,
 including draft preservation and explicit versus automatic thread destinations.
+
+The full picker previously used Quick text for Unicode while ranked reactions opted into fixed-size rasters. On one Android 17 device only the grid appeared displaced. EmojiGlyph now uses the existing reaction image provider whenever a raster URL is supplied. Custom images retain priority and unavailable images retain the text fallback. Grid geometry, account scope and selected wire names are unchanged. The Quick smoke test checks the first smiley delegate and its dimensions. CI and device verification pending.
