@@ -367,3 +367,7 @@ with the channel's current read boundary before navigating. A partial read
 must never rewind a newer bulk acknowledgement. If the partial request
 finishes later, repeat the full acknowledgement only while the channel tail
 is still covered. Explicit mark-unread actions can still move backwards.
+
+On desktop, repeated layout notifications for the same observed message
+must not restart the 1.5 second checkpoint delay. A failed request backs
+off for 3 seconds once. The local badge does not wait for this timer.

@@ -74,7 +74,6 @@ ChatLogWidget::ChatLogWidget(QWidget* parent)
     readProgressTimer_->setObjectName(
         QStringLiteral("unreadProgressSyncTimer"));
     readProgressTimer_->setSingleShot(true);
-    readProgressTimer_->setInterval(1500);
     connect(readProgressTimer_, &QTimer::timeout,
             this, &ChatLogWidget::flushReadProgress);
     // Layout, deferred materialization and navigation can move the scrollbar
@@ -1147,13 +1146,18 @@ void ChatLogWidget::updateReadCursorFromVisibility()
     const int first = firstUnreadEdgeIndex();
     unreadEdgeShortcut_.observeFirstUnread(*postSource, first, readIndex,
         first >= 0 && itemVisibility(first).testFlag(ItemVisibility::Bottom));
-    if (readPost->create_at > observedReadAt_
-        || (readPost->create_at == observedReadAt_ && readPost->id > observedReadPostId_)) {
+    const bool advanced = readPost->create_at > observedReadAt_
+        || (readPost->create_at == observedReadAt_ && readPost->id > observedReadPostId_);
+    if (advanced) {
         observedReadAt_ = readPost->create_at;
         observedReadPostId_ = readPost->id;
     }
     refreshUnreadEdgeBadge();
-    queueReadProgress(*readPost, readIndex);
+    // Layout and page arrivals can report the same bottom edge repeatedly.
+    // Debounce actual progress, but allow a retry when the next row arrives.
+    if (advanced || !readProgressTimer_->isActive()
+        || readIndex >= postSource->authoritativeItemCount() - 1)
+        queueReadProgress(*readPost, readIndex);
 
     BackendChannel& channel = chatArea->getChannel();
     auto& followingModel = (*following_);
@@ -1199,7 +1203,7 @@ void ChatLogWidget::queueReadProgress(const BackendPost& post, int index)
     }
     if (!manualUnreadGate_.active() && !readProgressInFlight_
         && unreadEdgeCount() && post.create_at > readProgressSentAt_)
-        readProgressTimer_->start();
+        readProgressTimer_->start(1500);
 }
 
 void ChatLogWidget::flushReadProgress()
@@ -1241,7 +1245,7 @@ void ChatLogWidget::flushReadProgress()
         }
         if (guard->postSource && !guard->isAtEnd()
             && (!success || guard->observedReadAt_ > timestamp))
-            guard->readProgressTimer_->start(3000);
+            guard->readProgressTimer_->start(success ? 1500 : 3000);
     };
 
     QString nextUnreadPostId;
