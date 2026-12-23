@@ -40,6 +40,7 @@ public:
     struct ThreadState {
         bool available = false;
         bool notFound = false;
+        uint64_t verifiedActivity = 0;
         uint64_t lastViewedAt = 0;
         uint64_t lastReplyAt = 0;
         int unreadReplies = 0;
@@ -59,6 +60,7 @@ public:
         int unreadMentions = 0;
         bool urgent = false;
         bool synthetic = false;
+        uint64_t ownRootAt = 0;
     };
 
     using ThreadStateCallback = std::function<void(const ThreadState&)>;
@@ -78,6 +80,11 @@ public:
                                    bool following);
     void queryFollowingThreads(ThreadListCallback callback);
     void queryUnreadThreads(ThreadListCallback callback);
+    void querySubscriptionHistory(ThreadListCallback callback);
+    // nullopt means the history could not be verified. Zero means no own reply in range.
+    using OwnReplyCallback = std::function<void(std::optional<uint64_t>)>;
+    void queryLastOwnReply(const ThreadSummary& thread, uint64_t since, OwnReplyCallback callback,
+                           const QString& before = {}, uint64_t beforeTime = 0);
     void setFollowing(const QString& teamId, const QString& threadId, bool following,
                       std::function<void(bool)> callback = {});
     bool followUpdatePending(const QString& threadId) const { return _pendingUpdates.contains(threadId); }
@@ -98,16 +105,19 @@ signals:
      * metadata changes without changing follow membership.
      */
     void followingChanged(const QString& teamId, const QString& threadId, bool following);
+    // Actual follow commands/events only, never a membership lookup or read receipt.
+    void subscriptionChanged(const QString& threadId, bool following);
     void followUpdateChanged(const QString& threadId);
 
 private:
     explicit ThreadFollowService(Backend& backend);
     QString threadPath(const QString& teamId, const QString& threadId) const;
-    void queryThreads(bool unreadOnly, ThreadListCallback callback);
+    enum class Listing { Following, Unread, Subscriptions };
+    void queryThreads(Listing mode, ThreadListCallback callback);
     void queryTeamPage(const std::shared_ptr<QStringList>& teamIds,
                        int teamIndex,
                        const QString& before,
-                       bool unreadOnly,
+                       Listing mode,
                        const std::shared_ptr<QVector<ThreadSummary>>& collected,
                        ThreadListCallback callback);
 

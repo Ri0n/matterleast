@@ -10,6 +10,7 @@
 #include <QString>
 #include <QTimer>
 #include <QVector>
+#include <QVariantMap>
 
 #include "ThreadFollowService.h"
 
@@ -171,6 +172,13 @@ private:
     bool noteSyntheticMention(BackendChannel& channel, const BackendPost& post);
     void channelViewed(const QString& channelId, quint64 viewedAt);
     void scheduleThreadRefresh();
+    void scheduleAutoUnfollow();
+    void scanInactiveThreads();
+    void checkNextSubscription(quint64 generation);
+    void verifySubscription(quint64 generation, const ThreadFollowService::ThreadSummary& thread);
+    void advanceSubscriptions(quint64 generation);
+    void saveSubscriptionActivity();
+    bool canUnfollow(const ThreadFollowService::ThreadSummary& thread) const;
     void applyThreadSnapshot(QVector<ThreadFollowService::ThreadSummary> threads);
 
     QString nextCachedPostId(const BackendChannel& channel,
@@ -201,6 +209,14 @@ private:
     QHash<QString, ManualUnreadMarker> manualUnreadMarkers_;
     QSet<QString> manualAttentionKeys_;
     QVector<Entry> entries_;
+    QTimer autoUnfollowTimer_;
+    quint64 autoUnfollowGeneration_ = 0;
+    QVector<ThreadFollowService::ThreadSummary> inactiveThreads_;
+    QSet<QString> changedDuringScan_;
+    bool scanning_ = false;
+    QString subscriptionKey_;
+    QVariantMap subscriptionActivity_;
+    uint64_t inactiveBefore_ = 0;
     QTimer threadRefreshTimer_;
     bool threadRefreshInFlight_ = false;
     bool threadRefreshRequested_ = false;

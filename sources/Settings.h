@@ -149,6 +149,8 @@ static constexpr bool THREAD_SIDEBAR_FOLLOWS_CHANNEL_DEFAULT = true;
 static constexpr const char* THREAD_SIDEBAR_RESIZE_WINDOW =
     "navigation/threadSidebarResizeWindow";
 static constexpr bool THREAD_SIDEBAR_RESIZE_WINDOW_DEFAULT = true;
+static constexpr const char* THREAD_AUTO_UNFOLLOW_DAYS = "navigation/autoUnfollowDays";
+static constexpr int THREAD_AUTO_UNFOLLOW_MAX_DAYS = 3650;
 static constexpr const char* OPEN_UNREAD_CONVERSATION_THREAD =
     "navigation/openUnreadConversationThread";
 static constexpr bool OPEN_UNREAD_CONVERSATION_THREAD_DEFAULT = true;

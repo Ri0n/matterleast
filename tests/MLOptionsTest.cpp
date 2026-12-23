@@ -133,6 +133,27 @@ private slots:
         QVERIFY(!reopened->values().value(setting.enabled).toBool());
     }
 
+    void autoUnfollowRequiresApplyingTheForm()
+    {
+        auto* days = MLOptions::instance()->optionObject<int>(THREAD_AUTO_UNFOLLOW_DAYS, 0);
+        const auto previous = days->value();
+        const auto restore = qScopeGuard([&] { days->setValue(previous); });
+        for (bool desktop : {false, true}) {
+            days->setValue(0);
+            QObject owner;
+            ApplicationSettingsFeatures features;
+            features.desktop = desktop;
+            auto* form = createApplicationSettings(&owner, features);
+            QVERIFY(form->setValue(THREAD_AUTO_UNFOLLOW_DAYS, 30));
+            QCOMPARE(days->value().toInt(), 0);
+            QVERIFY(form->discard());
+            QCOMPARE(form->values().value(THREAD_AUTO_UNFOLLOW_DAYS).toInt(), 0);
+            QVERIFY(form->setValue(THREAD_AUTO_UNFOLLOW_DAYS, 30));
+            QVERIFY(form->apply());
+            QCOMPARE(days->value().toInt(), 30);
+        }
+    }
+
     void sharedBooleanSettings()
     {
         for (const char* setting : {OPEN_UNREAD_CONVERSATION_THREAD, ActivitySettings[1].enabled, ActivitySettings[2].enabled}) {

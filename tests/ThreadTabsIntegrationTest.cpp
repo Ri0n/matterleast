@@ -217,6 +217,24 @@ public:
     }
     QList<QUrl> unreadPostRequests;
     bool threadSnapshotFixture = false;
+    bool cleanupFixture = false;
+    int cleanupPages = 0;
+    QList<QString> cleanupLookups;
+    QList<QString> cleanupDeletes;
+    std::function<void()> onCleanupLookup;
+    const qint64 recent = QDateTime::currentMSecsSinceEpoch() - 60000;
+    QJsonObject cleanupRow(int number) const
+    {
+        auto root = post(number);
+        if (number > 200)
+            root.insert("create_at", recent);
+        if (number <= 103)
+            root.insert("user_id", "peer");
+        const auto activity = number > 200 || number <= 103 ? recent : 1000000000000LL + number * 1000 + 3;
+        return QJsonObject{{"id", rootId(number)}, {"post", root},
+                           {"last_reply_at", qint64(activity)}, {"last_viewed_at", 0},
+                           {"unread_replies", 2}, {"unread_mentions", 1}};
+    }
     bool failUnreadThreadSnapshot = false;
     bool emptyThreadSnapshot = false;
     int threadMembershipStatus = 404;
@@ -333,6 +351,42 @@ public:
                             }
                         }
                         body = sidebarPayload.toJson(QJsonDocument::Compact);
+                    } else if (cleanupFixture && url.path().endsWith("/threads")) {
+                        QJsonArray rows;
+                        const QUrlQuery query(url);
+                        if (query.queryItemValue("extended") == "false") {
+                            ++cleanupPages;
+                            if (query.queryItemValue("before").isEmpty()) {
+                                for (int i = 300; i > 200; --i)
+                                    rows.append(cleanupRow(i));
+                            } else if (query.queryItemValue("before") == rootId(201)) {
+                                for (int i = 106; i >= 101; --i)
+                                    rows.append(cleanupRow(i));
+                            }
+                        }
+                        body = QJsonDocument(QJsonObject{{"threads", rows}}).toJson();
+                    } else if (cleanupFixture && url.path().endsWith("/thread")) {
+                        const auto id = parts.at(parts.size() - 2);
+                        const auto n = id.right(3).toInt();
+                        const bool older = !QUrlQuery(url).queryItemValue("fromPost").isEmpty();
+                        auto reply = post(n, older ? 1 : 2);
+                        reply.insert("user_id", older || n == 103 ? "user" : "peer");
+                        if (!older) reply.insert("create_at", recent);
+                        const QJsonObject posts{{id, cleanupRow(n).value("post")},
+                            {reply.value("id").toString(), reply}};
+                        body = QJsonDocument(QJsonObject{{"posts", posts}, {"has_next", n == 101 && !older}}).toJson();
+                    } else if (cleanupFixture && url.path().contains("/threads/")) {
+                        if (input.startsWith("DELETE ")) {
+                            cleanupDeletes.append(parts.at(parts.size() - 2));
+                            body = "{}";
+                        } else {
+                            cleanupLookups.append(parts.last());
+                            auto row = cleanupRow(parts.last().right(3).toInt());
+                            if (parts.last() == rootId(104))
+                                row.insert("last_reply_at", recent);
+                            if (onCleanupLookup) onCleanupLookup();
+                            body = QJsonDocument(row).toJson();
+                        }
                     } else if (threadSnapshotFixture
                                && url.path() == "/api/v4/users/user/teams/team/threads/" + rootId(101)) {
                         if (threadMembershipStatus == 404)
@@ -2681,6 +2735,44 @@ private slots:
         QTRY_VERIFY(changes.size() >= 2);
         QCOMPARE(server.sidebarMutations.last().array(), (QJsonArray{"target", "source"}));
         QCOMPARE(sidebar.teamState("team")->order, (QStringList{"target", "source"}));
+    }
+
+    void autoUnfollowChecksAllPagesAndRevalidatesBeforeDeletion()
+    {
+        auto* days = MLOptions::instance()->optionObject<int>(THREAD_AUTO_UNFOLLOW_DAYS, 0);
+        const auto previous = days->value();
+        const auto restore = qScopeGuard([&] { days->setValue(previous); });
+        days->setValue(0);
+        Server server;
+        server.cleanupFixture = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("cleanup"));
+        auto session = AccountTestSession::create(account);
+        session->networkSession().setHost(serverBaseUrl(server));
+        QVERIFY(AccountTestSession::seedLoginUser(*session, QJsonObject{{"id", "user"}, {"username", "tester"}}));
+        QVERIFY(session->getStorage().addTeam(QJsonObject{{"id", "team"}, {"name", "team"}}));
+        emit session->onAllTeamChannelsPopulated();
+        account.following().refreshThreads();
+        QCOMPARE(server.cleanupPages, 0);
+        days->setValue(30);
+        // Explicitly following an old thread starts a new period.
+        ThreadFollowService::instance(*session).applyServerFollowingState("team", rootId(106), true);
+        const auto key = QStringLiteral("threadSubscriptions/") + session->networkSession().cachePartitionId("user");
+        QTRY_VERIFY(MLOptions::instance()->value<QVariantMap>(key).contains("initialized"));
+        QCOMPARE(server.cleanupPages, 2);
+        QCOMPARE(server.cleanupLookups, (QList<QString>{rootId(101), rootId(104), rootId(105)}));
+        // 101 has an old own reply and newer unread replies from others.
+        // 102 has no own post, 103 has a recent one, 104 changed during verification.
+        QCOMPARE(server.cleanupDeletes, (QList<QString>{rootId(101), rootId(105)}));
+
+        // Turning off the option while the recheck is in flight cancels the batch.
+        server.onCleanupLookup = [days] { days->setValue(0); };
+        days->setValue(60);
+        QTRY_COMPARE(server.cleanupLookups.size(), 4);
+        QTest::qWait(350);
+        QCOMPARE(server.cleanupDeletes.size(), 2);
+        QCOMPARE(server.cleanupLookups.size(), 4);
     }
 
     void failedThreadSnapshotDoesNotDiscardUnreadState()

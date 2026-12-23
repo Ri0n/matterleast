@@ -195,6 +195,10 @@ public:
                         uint64_t fromCreateAt,
                         PageCallback callback);
 
+    static QString threadRequestPath(const QString& rootId, int perPage,
+                                     const QString& fromPost, uint64_t fromCreateAt,
+                                     const QString& direction);
+
     /** Read a descending thread page for search without populating the resident timeline. */
     void loadThreadSearchPage(BackendChannel& channel, const QString& rootId,
                               const QString& beforePost, uint64_t beforeCreateAt,
@@ -301,9 +305,6 @@ private:
                            PageCallback callback,
                            bool quietIngest = false, ChannelHistoryMode mode = ChannelHistoryMode::Collapsed);
 
-    static QString threadRequestPath(const QString& rootId, int perPage,
-                                     const QString& fromPost, uint64_t fromCreateAt,
-                                     const QString& direction);
     void loadThread(BackendChannel& channel,
                     const QString& rootId,
                     int perPage,

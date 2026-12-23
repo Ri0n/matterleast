@@ -23,10 +23,12 @@
 #include <QLoggingCategory>
 #include <QNetworkReply>
 #include <QPointer>
+#include <QRegularExpression>
 
 #include "Backend.h"
 #include "NetworkRequest.h"
 #include "PostUnreadRequest.h"
+#include "PostRepository.h"
 #include "QByteArrayCreator.h"
 #include "Storage.h"
 #include "types/BackendChannel.h"
@@ -40,6 +42,18 @@ namespace {
 // exhausted so Attention gets an authoritative snapshot.
 constexpr int FollowingThreadsPerPage = 25;
 constexpr int UnreadThreadsPerPage = 100;
+
+uint64_t verifiedActivity(const QJsonObject& object, const QString& id)
+{
+    const auto post = object.value("post").toObject();
+    if (id.isEmpty() || object.value("id").toString() != id || post.value("id").toString() != id)
+        return 0;
+    const auto created = post.value("create_at").toVariant().toLongLong();
+    const auto last = object.value("last_reply_at").toVariant().toLongLong();
+    if (created <= 0 || (last <= 0 && object.value("reply_count").toInt(-1) != 0))
+        return 0;
+    return uint64_t(qMax(last, created));
+}
 
 Q_LOGGING_CATEGORY(lcFollowing, "mattermost.following", QtWarningMsg)
 
@@ -89,12 +103,13 @@ void ThreadFollowService::queryThread(const QString& teamId,
     // same last_viewed_at boundary as the Mattermost web client.
     NetworkRequest request(_backend.networkSession(), threadPath(teamId, threadId));
     _httpConnector.get(request, HttpResponseCallback(
-        [callback = std::move(callback)](const QJsonDocument& doc, const QNetworkReply& reply) {
+        [threadId, callback = std::move(callback)](const QJsonDocument& doc, const QNetworkReply& reply) {
             ThreadState state;
             state.available = reply.error() == QNetworkReply::NoError && doc.isObject();
             state.notFound = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 404;
             if (state.available) {
                 const QJsonObject object = doc.object();
+                state.verifiedActivity = verifiedActivity(object, threadId);
                 state.lastViewedAt = object.value(QStringLiteral("last_viewed_at"))
                     .toVariant().toULongLong();
                 state.lastReplyAt = object.value(QStringLiteral("last_reply_at"))
@@ -129,7 +144,7 @@ void ThreadFollowService::refreshFollowing(const QString& teamId,
     queryFollowing(teamId, threadId,
         [this, teamId, threadId](std::optional<bool> following) {
             if (following)
-                applyServerFollowingState(teamId, threadId, *following);
+                emit followingChanged(teamId, threadId, *following);
         });
 }
 
@@ -137,9 +152,11 @@ void ThreadFollowService::applyServerFollowingState(const QString& teamId,
                                                     const QString& threadId,
                                                     bool following)
 {
-    if (teamId.isEmpty() || threadId.isEmpty()) {
+    if (threadId.isEmpty())
         return;
-    }
+    emit subscriptionChanged(threadId, following);
+    if (teamId.isEmpty())
+        return;
     emit followingChanged(teamId, threadId, following);
 }
 
@@ -150,7 +167,7 @@ void ThreadFollowService::queryFollowingThreads(ThreadListCallback callback)
     // on the normal threadsOnly response, so overlay the authoritative unread
     // snapshot instead of trusting those fields. Unread threads outside the
     // first history page are appended so the view can still promote them.
-    queryThreads(false,
+    queryThreads(Listing::Following,
                  [this, callback = std::move(callback)](bool success, QVector<ThreadSummary> followed) mutable {
         if (!success) {
             if (callback) callback(false, {});
@@ -161,7 +178,7 @@ void ThreadFollowService::queryFollowingThreads(ThreadListCallback callback)
             thread.unreadMentions = 0;
         }
 
-        queryThreads(true,
+        queryThreads(Listing::Unread,
                      [callback = std::move(callback), followed = std::move(followed)](
                          bool unreadSuccess, QVector<ThreadSummary> unread) mutable {
             if (!unreadSuccess) {
@@ -203,11 +220,17 @@ void ThreadFollowService::queryFollowingThreads(ThreadListCallback callback)
 
 void ThreadFollowService::queryUnreadThreads(ThreadListCallback callback)
 {
-    queryThreads(true, std::move(callback));
+    queryThreads(Listing::Unread, std::move(callback));
 }
 
-void ThreadFollowService::queryThreads(bool unreadOnly, ThreadListCallback callback)
+void ThreadFollowService::querySubscriptionHistory(ThreadListCallback callback)
 {
+    queryThreads(Listing::Subscriptions, std::move(callback));
+}
+
+void ThreadFollowService::queryThreads(Listing mode, ThreadListCallback callback)
+{
+    const bool unreadOnly = mode == Listing::Unread;
     const auto* user = _backend.getStorage().loginUser;
     if (!user || user->id.isEmpty()) {
         qCDebug(lcFollowing) << "query skipped: login user id is empty";
@@ -238,17 +261,19 @@ void ThreadFollowService::queryThreads(bool unreadOnly, ThreadListCallback callb
     }
 
     auto collected = std::make_shared<QVector<ThreadSummary>>();
-    queryTeamPage(teamIds, 0, QString(), unreadOnly, collected, std::move(callback));
+    queryTeamPage(teamIds, 0, QString(), mode, collected, std::move(callback));
 }
 
 void ThreadFollowService::queryTeamPage(
     const std::shared_ptr<QStringList>& teamIds,
     int teamIndex,
     const QString& before,
-    bool unreadOnly,
+    Listing mode,
     const std::shared_ptr<QVector<ThreadSummary>>& collected,
     ThreadListCallback callback)
 {
+    const bool unreadOnly = mode == Listing::Unread;
+    const bool history = mode == Listing::Subscriptions;
     if (teamIndex >= teamIds->size()) {
         qCDebug(lcFollowing).nospace()
             << "query complete mode=" << (unreadOnly ? "unread" : "all")
@@ -260,7 +285,7 @@ void ThreadFollowService::queryTeamPage(
     }
 
     const QString teamId = teamIds->at(teamIndex);
-    const int perPage = unreadOnly ? UnreadThreadsPerPage : FollowingThreadsPerPage;
+    const int perPage = (unreadOnly || history) ? UnreadThreadsPerPage : FollowingThreadsPerPage;
 
     // Mattermost stores DM/GM threads with an empty ThreadTeamId. A team-scoped
     // query includes them unless excludeDirect=true. Fetch them together with
@@ -269,7 +294,9 @@ void ThreadFollowService::queryTeamPage(
     const bool excludeDirect = teamIndex != 0;
     QString path = QStringLiteral("users/") + _backend.getLoginUser().id
         + QStringLiteral("/teams/") + teamId
-        + QStringLiteral("/threads?threadsOnly=true&extended=true&excludeDirect=")
+        + QStringLiteral("/threads?threadsOnly=true&extended=")
+        + (history ? QStringLiteral("false") : QStringLiteral("true"))
+        + QStringLiteral("&excludeDirect=")
         + (excludeDirect ? QStringLiteral("true") : QStringLiteral("false"))
         + QStringLiteral("&per_page=")
         + QString::number(perPage);
@@ -289,8 +316,10 @@ void ThreadFollowService::queryTeamPage(
         << " perPage=" << perPage;
 
     NetworkRequest request(_backend.networkSession(), path);
+    if (history)
+        request.setPriority(QNetworkRequest::LowPriority);
     _httpConnector.get(request, HttpResponseCallback(
-        [this, teamIds, teamIndex, teamId, before, continuationPage, unreadOnly, perPage, collected,
+        [this, mode, history, teamIds, teamIndex, teamId, before, continuationPage, unreadOnly, perPage, collected,
          callback = std::move(callback)](const QJsonDocument& doc,
                                           const QNetworkReply& reply) mutable {
             const int httpStatus = reply.attribute(
@@ -337,6 +366,20 @@ void ThreadFollowService::queryTeamPage(
                 entry.id = object.value(QStringLiteral("id")).toString();
                 entry.channelId = post.value(QStringLiteral("channel_id")).toString();
                 entry.teamId = teamId;
+                if (history) {
+                    static const QRegularExpression validId(QStringLiteral("^[a-z0-9]{26}$"));
+                    if (!validId.match(entry.id).hasMatch()) {
+                        if (callback) callback(false, {});
+                        return;
+                    }
+                    lastThreadId = entry.id;
+                    entry.lastReplyAt = verifiedActivity(object, entry.id);
+                    if (post.value("user_id").toString() == _backend.getLoginUser().id)
+                        entry.ownRootAt = post.value("create_at").toVariant().toULongLong();
+                    if (entry.lastReplyAt && !entry.channelId.isEmpty())
+                        collected->push_back(std::move(entry));
+                    continue;
+                }
                 entry.authorId = post.value(QStringLiteral("user_id")).toString();
                 entry.message = post.value(QStringLiteral("message")).toString();
                 entry.lastViewedAt = object.value(QStringLiteral("last_viewed_at"))
@@ -375,8 +418,8 @@ void ThreadFollowService::queryTeamPage(
             // Following mirrors Mattermost's normal list and therefore loads
             // one page per team initially. Older followed history will be
             // requested by the view on demand instead of being exhausted here.
-            if (!unreadOnly) {
-                queryTeamPage(teamIds, teamIndex + 1, QString(), false, collected,
+            if (mode == Listing::Following) {
+                queryTeamPage(teamIds, teamIndex + 1, QString(), mode, collected,
                               std::move(callback));
                 return;
             }
@@ -389,12 +432,65 @@ void ThreadFollowService::queryTeamPage(
                     if (callback) callback(false, {});
                     return;
                 }
-                queryTeamPage(teamIds, teamIndex, lastThreadId, true, collected,
+                queryTeamPage(teamIds, teamIndex, lastThreadId, mode, collected,
                               std::move(callback));
                 return;
             }
-            queryTeamPage(teamIds, teamIndex + 1, QString(), true, collected,
+            queryTeamPage(teamIds, teamIndex + 1, QString(), mode, collected,
                           std::move(callback));
+        }));
+}
+
+void ThreadFollowService::queryLastOwnReply(const ThreadSummary& thread, uint64_t since,
+                                            OwnReplyCallback callback, const QString& before,
+                                            uint64_t beforeTime)
+{
+    // Read only the recent suffix. Do not ingest it into a chat, acknowledge
+    // reads, or fetch attachments for background subscription maintenance.
+    const auto path = PostRepository::threadRequestPath(thread.id, 100, before, beforeTime, QStringLiteral("up"));
+    NetworkRequest request(_backend.networkSession(), path);
+    request.setPriority(QNetworkRequest::LowPriority);
+    _httpConnector.get(request, HttpResponseCallback(
+        [this, thread, since, before, beforeTime, callback = std::move(callback)](
+            const QJsonDocument& doc, const QNetworkReply& reply) mutable {
+            const auto object = doc.object();
+            const auto posts = object.value("posts").toObject();
+            const auto root = posts.value(thread.id).toObject();
+            if (reply.error() != QNetworkReply::NoError || !object.value("posts").isObject()
+                || (before.isEmpty() && root.value("channel_id").toString() != thread.channelId)) {
+                callback(std::nullopt);
+                return;
+            }
+            QString oldest;
+            uint64_t oldestAt = 0, latest = 0;
+            for (auto it = posts.begin(); it != posts.end(); ++it) {
+                if (it.key() == thread.id || it.key() == before)
+                    continue;
+                const auto post = it.value().toObject();
+                const auto created = post.value("create_at").toVariant().toULongLong();
+                const auto author = post.value("user_id").toString();
+                if (!created || author.isEmpty() || post.value("root_id").toString() != thread.id
+                    || post.value("channel_id").toString() != thread.channelId
+                    || (beforeTime && (created > beforeTime || (created == beforeTime && it.key() >= before)))) {
+                    callback(std::nullopt);
+                    return;
+                }
+                if (author == _backend.getLoginUser().id && created >= since && created > latest)
+                    latest = created;
+                if (!oldestAt || created < oldestAt || (created == oldestAt && it.key() < oldest)) {
+                    oldest = it.key();
+                    oldestAt = created;
+                }
+            }
+            if (!oldestAt && object.value("has_next").toBool()) {
+                callback(std::nullopt);
+                return;
+            }
+            if (latest || oldestAt < since || !object.value("has_next").toBool(!oldest.isEmpty())) {
+                callback(latest);
+                return;
+            }
+            queryLastOwnReply(thread, since, std::move(callback), oldest, oldestAt);
         }));
 }
 

@@ -371,3 +371,12 @@ subscription and a failed lookup have distinct states. The desktop loopback
 fixture covers both results, updates across two command models, duplicate
 admission and failed unfollow. Host Quick smoke checks the compact footer and the order and visibility of
 frequent actions on a short screen. Authenticated interaction on a physical device remains pending.
+
+### Inactive thread subscriptions
+
+The regular sidebar snapshot omits older subscriptions. Cleanup uses a
+separate paged backend query only after opt-in. Quick renders the same saved
+integer setting as Widgets, with zero disabling cleanup. Settings tests cover
+apply and discard for both form configurations. The thread integration fixture
+covers pagination, personal activity, unread replies, re-follow and cancellation.
+Physical device verification remains pending.

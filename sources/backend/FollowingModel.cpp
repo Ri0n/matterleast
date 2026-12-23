@@ -9,6 +9,8 @@
 #include <QPointer>
 
 #include "Backend.h"
+#include "Settings.h"
+#include "options/MLOptions.h"
 #include "ConversationsManager.h"
 #include "Storage.h"
 #include "types/BackendChannel.h"
@@ -39,6 +41,10 @@ QString manualUnreadKey(const QString& channelId, const QString& threadId)
 FollowingModel::FollowingModel(Storage& storage, ConversationsManager& conversations, QObject* parent)
     : QObject(parent), storage_(storage), conversations_(conversations)
 {
+    autoUnfollowTimer_.setSingleShot(true);
+    connect(&autoUnfollowTimer_, &QTimer::timeout, this, &FollowingModel::scanInactiveThreads);
+    connect(MLOptions::instance()->optionObject<int>(THREAD_AUTO_UNFOLLOW_DAYS, 0),
+            &MLOptionObject::changed, this, &FollowingModel::scheduleAutoUnfollow);
     threadRefreshTimer_.setSingleShot(true);
     threadRefreshTimer_.setInterval(ThreadRefreshDelayMs);
     connect(&threadRefreshTimer_, &QTimer::timeout,
@@ -98,8 +104,39 @@ void FollowingModel::setBackend(Backend* backend)
     });
 
     auto& followService = ThreadFollowService::instance(*backend_);
+    connect(&followService, &ThreadFollowService::subscriptionChanged, context,
+            [this](const QString& id, bool following) {
+        if (subscriptionKey_.isEmpty())
+            return;
+        if (scanning_)
+            changedDuringScan_.insert(id);
+        if (following) {
+            subscriptionActivity_.insert(id, qint64(nowMs()));
+            saveSubscriptionActivity();
+        } else if (subscriptionActivity_.remove(id) && !scanning_) {
+            saveSubscriptionActivity();
+        }
+    });
+    // This signal covers accepted local posts and posts sent from another client.
+    connect(backend, &Backend::serverPostBodyObserved, context, [this](const QJsonObject& post) {
+        if (subscriptionKey_.isEmpty() || !storage_.loginUser
+            || post.value("user_id").toString() != storage_.loginUser->id)
+            return;
+        const auto id = post.value("root_id").toString();
+        const auto created = post.value("create_at").toVariant().toLongLong();
+        if (id.isEmpty() || created <= subscriptionActivity_.value(id).toLongLong())
+            return;
+        if (scanning_)
+            changedDuringScan_.insert(id);
+        if (subscriptionActivity_.contains(id)) {
+            subscriptionActivity_.insert(id, created);
+            saveSubscriptionActivity();
+        }
+    });
     connect(&followService, &ThreadFollowService::followingChanged, context,
             [this](const QString&, const QString& threadId, bool following) {
+        if (scanning_ && !following)
+            changedDuringScan_.insert(threadId);
         if (!following) {
             for (auto it = entries_.begin(); it != entries_.end(); ++it) {
                 if (it->isThread() && it->threadId == threadId) {
@@ -110,6 +147,9 @@ void FollowingModel::setBackend(Backend* backend)
                 }
             }
         }
+        // Multiple successful removals only need one trailing refresh.
+        if (scanning_ && !following && threadRefreshTimer_.isActive())
+            threadRefreshTimer_.start();
         scheduleThreadRefresh();
     });
 
@@ -131,6 +171,7 @@ void FollowingModel::detachBackend(Backend& backend)
     threadRefreshRequested_ = false;
     threadSnapshotDirty_ = true;
     catalogReady_ = false;
+    scheduleAutoUnfollow();
 }
 
 void FollowingModel::clear()
@@ -154,6 +195,8 @@ void FollowingModel::reconcileCatalog()
         if (!guard || !guard->backend_ || guard->sessionGeneration_ != generation)
             return;
         guard->catalogReady_ = true;
+        if (!guard->autoUnfollowTimer_.isActive() && !guard->scanning_)
+            guard->scheduleAutoUnfollow();
         guard->syncConversations();
         // Scan cached mention flags once, not on every reconnect: otherwise
         // already acknowledged synthetic mentions could be resurrected.
@@ -168,6 +211,157 @@ void FollowingModel::reconcileCatalog()
         apply();
     else
         conversations_.retrieveChannelMemberships(apply);
+}
+
+void FollowingModel::saveSubscriptionActivity()
+{
+    MLOptions::instance()->setValue(subscriptionKey_, subscriptionActivity_);
+}
+
+void FollowingModel::scheduleAutoUnfollow()
+{
+    ++autoUnfollowGeneration_;
+    autoUnfollowTimer_.stop();
+    scanning_ = false;
+    inactiveThreads_.clear();
+    changedDuringScan_.clear();
+    subscriptionActivity_.clear();
+    subscriptionKey_.clear();
+    auto* options = MLOptions::instance();
+    const int days = options->value<int>(THREAD_AUTO_UNFOLLOW_DAYS, 0);
+    if (!backend_ || !catalogReady_ || !storage_.loginUser || storage_.teams.empty()
+        || days <= 0 || days > THREAD_AUTO_UNFOLLOW_MAX_DAYS)
+        return;
+    const auto account = backend_->networkSession().cachePartitionId(storage_.loginUser->id);
+    if (account.isEmpty())
+        return;
+    subscriptionKey_ = QStringLiteral("threadSubscriptions/") + account;
+    subscriptionActivity_ = options->value<QVariantMap>(subscriptionKey_);
+    autoUnfollowTimer_.start(1000);
+}
+
+void FollowingModel::scanInactiveThreads()
+{
+    const auto days = MLOptions::instance()->value<int>(THREAD_AUTO_UNFOLLOW_DAYS, 0);
+    if (!backend_ || !storage_.loginUser || days <= 0 || days > THREAD_AUTO_UNFOLLOW_MAX_DAYS)
+        return;
+    constexpr int day = 24 * 60 * 60 * 1000;
+    const auto cutoff = QDateTime::currentMSecsSinceEpoch() - qint64(days) * day;
+    if (cutoff <= 0)
+        return;
+    inactiveBefore_ = uint64_t(cutoff);
+    scanning_ = true;
+    ThreadFollowService::instance(*backend_).querySubscriptionHistory(
+        [guard = QPointer<FollowingModel>(this), generation = autoUnfollowGeneration_](
+            bool success, QVector<ThreadFollowService::ThreadSummary> rows) {
+            if (!guard || guard->autoUnfollowGeneration_ != generation)
+                return;
+            if (!success) {
+                guard->scanning_ = false;
+                guard->changedDuringScan_.clear();
+                guard->autoUnfollowTimer_.start(60 * 60 * 1000);
+                return;
+            }
+
+            // An absent ID after the initial inventory is a new subscription.
+            // Keep observed transitions that raced this paged snapshot.
+            QSet<QString> present = guard->changedDuringScan_;
+            for (const auto& row : std::as_const(rows))
+                present.insert(row.id);
+            auto& activity = guard->subscriptionActivity_;
+            for (auto it = activity.begin(); it != activity.end();) {
+                if (it.key() != "initialized" && !present.contains(it.key()))
+                    it = activity.erase(it);
+                else
+                    ++it;
+            }
+            guard->inactiveThreads_ = std::move(rows);
+            guard->checkNextSubscription(generation);
+        });
+}
+
+bool FollowingModel::canUnfollow(const ThreadFollowService::ThreadSummary& thread) const
+{
+    return backend_ && !changedDuringScan_.contains(thread.id)
+        && !ThreadFollowService::instance(*backend_).followUpdatePending(thread.id);
+}
+
+void FollowingModel::advanceSubscriptions(quint64 generation)
+{
+    if (generation == autoUnfollowGeneration_)
+        QTimer::singleShot(150, this, [this, generation] { checkNextSubscription(generation); });
+}
+
+void FollowingModel::checkNextSubscription(quint64 generation)
+{
+    if (generation != autoUnfollowGeneration_ || !backend_)
+        return;
+    while (!inactiveThreads_.isEmpty()) {
+        const auto thread = inactiveThreads_.takeLast();
+        if (!canUnfollow(thread))
+            continue;
+        const auto anchor = subscriptionActivity_.value(thread.id).toULongLong();
+        if (!subscriptionActivity_.contains(thread.id) && subscriptionActivity_.contains("initialized")) {
+            subscriptionActivity_.insert(thread.id, qint64(nowMs()));
+            continue;
+        }
+        if (anchor >= inactiveBefore_)
+            continue;
+        if (thread.ownRootAt >= inactiveBefore_) {
+            subscriptionActivity_.insert(thread.id, qint64(thread.ownRootAt));
+            continue;
+        }
+        if ((anchor || thread.ownRootAt) && thread.lastReplyAt < inactiveBefore_) {
+            if (!anchor)
+                subscriptionActivity_.insert(thread.id, qint64(thread.ownRootAt));
+            verifySubscription(generation, thread);
+            return;
+        }
+
+        if (!anchor)
+            subscriptionActivity_.insert(thread.id, 0); // retry an incomplete initial history next pass
+        // Mattermost does not expose follow time. Bootstrap existing threads
+        // from the latest own post, then only look for missed recent replies.
+        ThreadFollowService::instance(*backend_).queryLastOwnReply(thread, anchor ? inactiveBefore_ : 1,
+            [guard = QPointer<FollowingModel>(this), generation, thread, anchor](std::optional<uint64_t> reply) {
+                if (!guard || generation != guard->autoUnfollowGeneration_)
+                    return;
+                if (!guard->canUnfollow(thread) || !reply) {
+                    guard->advanceSubscriptions(generation);
+                    return;
+                }
+                const uint64_t own = std::max(thread.ownRootAt, *reply);
+                const uint64_t last = std::max(uint64_t(anchor), own);
+                guard->subscriptionActivity_.insert(thread.id, qint64(last ? last : nowMs()));
+                if (last && last < guard->inactiveBefore_)
+                    guard->verifySubscription(generation, thread);
+                else
+                    guard->advanceSubscriptions(generation);
+            });
+        return;
+    }
+    subscriptionActivity_.insert("initialized", true);
+    saveSubscriptionActivity();
+    scanning_ = false;
+    changedDuringScan_.clear();
+    autoUnfollowTimer_.start(24 * 60 * 60 * 1000);
+}
+
+void FollowingModel::verifySubscription(quint64 generation, const ThreadFollowService::ThreadSummary& thread)
+{
+    ThreadFollowService::instance(*backend_).queryThread(thread.teamId, thread.id,
+        [guard = QPointer<FollowingModel>(this), generation, thread](const ThreadFollowService::ThreadState& state) {
+            if (!guard || guard->autoUnfollowGeneration_ != generation)
+                return;
+            if (state.verifiedActivity != thread.lastReplyAt || !guard->canUnfollow(thread)) {
+                guard->advanceSubscriptions(generation);
+                return;
+            }
+            ThreadFollowService::instance(*guard->backend_).setFollowing(thread.teamId, thread.id, false,
+                [guard, generation](bool) {
+                    if (guard) guard->advanceSubscriptions(generation);
+                });
+        });
 }
 
 void FollowingModel::seedCachedMentions()

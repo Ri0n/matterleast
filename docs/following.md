@@ -345,3 +345,36 @@ Regression coverage should live near:
   activation policy;
 - `tests/ManualUnreadReadStateTest.cpp` for shared resume/manual-unread state;
 - `tests/ManualUnreadVisibilityGateTest.cpp` for visible-marker gating.
+
+## Optional automatic unfollow
+
+The shared thread setting is disabled at zero. A positive value applies to
+each connected account. FollowingModel schedules a separate scan after catalog
+readiness or a saved setting change, then every 24 hours while connected.
+A failed listing is retried after an hour. Ordinary Following refreshes keep
+their one-page history limit. The low-priority cleanup listing follows the
+server cursor through older subscriptions and keeps only candidate identities
+and activity timestamps. A failed page discards the scan.
+
+The threshold is measured in elapsed 24-hour periods since the later of
+following and the user's last message. A fresh follow starts a fresh period.
+Other people's replies, unread counts, edits and read timestamps do not
+extend it. An expired thread can be unfollowed while it is still unread.
+
+Mattermost does not return the time of subscription. At first enablement
+per account, existing subscriptions use the latest own post, including the
+root, or the time of discovery if there is none. Later subscriptions use
+the observed follow event or first discovery. The application stores these
+anchors by server and user on this device. A follow and unfollow occurring
+entirely while offline may be indistinguishable from continuous membership.
+Accepted posts and own WebSocket replies advance the anchor. When a recent
+reply could have come from another device, the service checks descending
+reply pages without inserting posts into the timeline or marking them read.
+
+A fresh membership lookup checks for concurrent changes before the existing
+account-scoped follow service performs each removal. A changed snapshot,
+failed verification or pending manual command defers the decision.
+Disabling the setting, changing the threshold, or ending a session invalidates
+pending decisions. An already dispatched DELETE cannot be recalled. Mattermost
+has no atomic compare-and-unfollow, so a reply concurrent with that final
+request can still race it. Unfollowing affects all clients of that account.

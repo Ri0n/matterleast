@@ -505,3 +505,10 @@ Qt 5 and Android were not exercised.
 A7 follow-up for Android 17: all Quick EmojiGlyph consumers now prefer the existing bounded Unicode raster, including the full picker. Quick smoke coverage added. Affected-device verification pending.
 
 A7 picker density: enlarged glyphs and seven preferred grid rows. Extended the Quick smoke geometry checks. Device verification pending.
+
+### Shared thread subscription maintenance
+
+The shared settings form exposes the optional inactivity threshold in the
+existing Threads group. Account FollowingModel owns scheduling and cancellation
+on both frontends. No mobile lifecycle task or second client-side subscription
+list is needed. See [Following](following.md) and [B6](android/b6-feature-parity.md).

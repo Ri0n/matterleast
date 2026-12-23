@@ -269,7 +269,7 @@
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="346"/>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="361"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="365"/>
         <source>Navigation</source>
         <translation type="unfinished"></translation>
     </message>
@@ -284,77 +284,87 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="365"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="357"/>
+        <source>Auto-unfollow after (days, 0 = off)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="359"/>
+        <source>Counts from when you followed the thread or last posted in it, whichever came later. For existing threads, counts from your last post or first discovery if you never posted. Unread replies do not prevent unfollowing. Applies to all connected accounts and affects all devices.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="369"/>
         <source>Switching channels or direct/group messages closes an unrelated thread pane. Opening a thread also switches to its parent conversation unless the active tab is pinned.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="423"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="427"/>
         <source>AI</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="423"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="427"/>
         <source>Agent</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="424"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="428"/>
         <source>Enable AI agent integration</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="425"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="429"/>
         <source>Disabled by default. The ACP agent is launched only from an AI thread. MatterLeast passes a thread-scoped MCP server automatically.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="426"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="430"/>
         <source>ACP agent executable</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="428"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="432"/>
         <source>Arguments</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="430"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="434"/>
         <source>Example: hermes + acp. Agent credentials, providers and models are configured in the agent itself; MatterLeast does not read or store API keys.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="433"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="437"/>
         <source>Updates</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="433"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="437"/>
         <source>Update checks</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="434"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="438"/>
         <source>Check for updates automatically</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="436"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="440"/>
         <source>Update channel</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="438"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="442"/>
         <source>Stable</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="439"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="443"/>
         <source>Nightly</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="440"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="444"/>
         <source>Nightly builds receive newer, less-tested updates. Your explicit channel selection is preserved across updates.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -382,7 +392,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="362"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="366"/>
         <source>Thread sidebar</source>
         <translation type="unfinished"></translation>
     </message>
@@ -393,22 +403,22 @@
         <translation>Threads</translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="357"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="361"/>
         <source>Automatically open threads when entering unread conversations</source>
         <translation>Automatically open threads when entering unread conversations</translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="363"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="367"/>
         <source>Keep the thread pane in the current conversation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="366"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="370"/>
         <source>Resize window when opening and closing threads</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="368"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="372"/>
         <source>Keep the channel width when opening or closing a docked thread, as far as the screen allows. Turn off to split the available space without resizing the main window.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -424,120 +434,120 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="372"/>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="385"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="376"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="389"/>
         <source>Sounds</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="373"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="377"/>
         <source>Theme</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="374"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="378"/>
         <source>Sound theme</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="381"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="385"/>
         <source>Volume</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="382"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="386"/>
         <source> %</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="386"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="390"/>
         <source>Events</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="388"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="392"/>
         <source>Incoming message</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="389"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="393"/>
         <source>Favorite conversation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="390"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="394"/>
         <source>Mention</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="391"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="395"/>
         <source>Personal mention</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="392"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="396"/>
         <source>KTalk meeting</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="393"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="397"/>
         <source>Incoming call</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="394"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="398"/>
         <source>Message sent</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="395"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="399"/>
         <source>Missed call</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="396"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="400"/>
         <source>Call declined</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="409"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="413"/>
         <source>Sound file</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="416"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="420"/>
         <source>Connection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="416"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="420"/>
         <source>HTTP fallback</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="417"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="421"/>
         <source>Open conversations</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="418"/>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="420"/>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="457"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="422"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="424"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="461"/>
         <source> s</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="418"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="422"/>
         <source>Polling stops automatically when WebSocket delivery is restored.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="419"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="423"/>
         <source>Other channel unread counts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="420"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="424"/>
         <source>Only activity and membership counters are refreshed, without downloading message history.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -691,29 +701,29 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="442"/>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="444"/>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="450"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="446"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="448"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="454"/>
         <source>Cache</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="442"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="446"/>
         <source>Attachment files</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="443"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="447"/>
         <source>Maximum disk cache</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../sources/options/ApplicationSettings.cpp" line="285"/>
         <location filename="../sources/options/ApplicationSettings.cpp" line="298"/>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="443"/>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="446"/>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="453"/>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="454"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="447"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="450"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="457"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="458"/>
         <source> MB</source>
         <translation type="unfinished"></translation>
     </message>
@@ -728,75 +738,75 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="444"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="448"/>
         <source>Post cache on disk</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="445"/>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="451"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="449"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="455"/>
         <source>Keep channels opened within</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="445"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="449"/>
         <source> h</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="446"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="450"/>
         <source>Maximum compressed payload</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="447"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="451"/>
         <source>Maximum posts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="448"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="452"/>
         <source>Maximum replies per thread</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="449"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="453"/>
         <source>Maintenance interval</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="449"/>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="451"/>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="456"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="453"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="455"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="460"/>
         <source> min</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="450"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="454"/>
         <source>Post cache in memory</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="452"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="456"/>
         <source>Post caches are admitted by channel recency, not message activity.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="453"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="457"/>
         <source>Hard accounted limit</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="454"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="458"/>
         <source>Trim target after pressure</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="456"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="460"/>
         <source>Cold post idle TTL</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/options/ApplicationSettings.cpp" line="457"/>
+        <location filename="../sources/options/ApplicationSettings.cpp" line="461"/>
         <source>Sweep interval</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4097,6 +4107,7 @@
         <location filename="../sources/backend/AttachmentUploadService.cpp" line="459"/>
         <location filename="../sources/backend/AttachmentUploadService.cpp" line="465"/>
         <location filename="../sources/backend/AttachmentUploadService.cpp" line="522"/>
+        <location filename="../sources/backend/AttachmentUploadService.cpp" line="617"/>
         <source>Conversation is no longer available</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4107,6 +4118,7 @@
     </message>
     <message>
         <location filename="../sources/backend/AttachmentUploadService.cpp" line="481"/>
+        <location filename="../sources/backend/ResumableUpload.cpp" line="131"/>
         <source>Attachment upload failed</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7029,7 +7041,7 @@ Channel: %3</source>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="256"/>
-        <location filename="../sources/backend/PendingPostService.cpp" line="1108"/>
+        <location filename="../sources/backend/PendingPostService.cpp" line="1120"/>
         <source>Attachment upload failed</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7044,7 +7056,7 @@ Channel: %3</source>
         <location filename="../sources/backend/PendingPostService.cpp" line="581"/>
         <location filename="../sources/backend/PendingPostService.cpp" line="666"/>
         <location filename="../sources/backend/PendingPostService.cpp" line="700"/>
-        <location filename="../sources/backend/PendingPostService.cpp" line="748"/>
+        <location filename="../sources/backend/PendingPostService.cpp" line="760"/>
         <source>Sending timed out after 10 minutes</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7072,7 +7084,7 @@ Channel: %3</source>
     </message>
     <message>
         <location filename="../sources/backend/PendingPostService.cpp" line="661"/>
-        <location filename="../sources/backend/PendingPostService.cpp" line="994"/>
+        <location filename="../sources/backend/PendingPostService.cpp" line="1006"/>
         <source>Three newer messages arrived before this message was sent</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7087,27 +7099,27 @@ Channel: %3</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/backend/PendingPostService.cpp" line="1193"/>
+        <location filename="../sources/backend/PendingPostService.cpp" line="1209"/>
         <source>Waiting for message confirmation…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/backend/PendingPostService.cpp" line="1199"/>
+        <location filename="../sources/backend/PendingPostService.cpp" line="1215"/>
         <source>Upload failed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/backend/PendingPostService.cpp" line="1204"/>
+        <location filename="../sources/backend/PendingPostService.cpp" line="1220"/>
         <source>Waiting for server…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/backend/PendingPostService.cpp" line="1206"/>
+        <location filename="../sources/backend/PendingPostService.cpp" line="1222"/>
         <source>Uploading %1%</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/backend/PendingPostService.cpp" line="1208"/>
+        <location filename="../sources/backend/PendingPostService.cpp" line="1224"/>
         <source>Uploading…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -10454,57 +10466,57 @@ Failed to change plugin state.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/backend/PendingPostService.cpp" line="1251"/>
+        <location filename="../sources/backend/PendingPostService.cpp" line="1267"/>
         <source>Waiting for server…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/backend/PendingPostService.cpp" line="1253"/>
+        <location filename="../sources/backend/PendingPostService.cpp" line="1269"/>
         <source>Uploading attachment… %1%</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/backend/PendingPostService.cpp" line="1254"/>
+        <location filename="../sources/backend/PendingPostService.cpp" line="1270"/>
         <source>Uploading attachment…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/backend/PendingPostService.cpp" line="1256"/>
+        <location filename="../sources/backend/PendingPostService.cpp" line="1272"/>
         <source>Queued</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/backend/PendingPostService.cpp" line="1259"/>
+        <location filename="../sources/backend/PendingPostService.cpp" line="1275"/>
         <source>Sending · attempt %1 of %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/backend/PendingPostService.cpp" line="1261"/>
+        <location filename="../sources/backend/PendingPostService.cpp" line="1277"/>
         <source>Sending…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/backend/PendingPostService.cpp" line="1263"/>
+        <location filename="../sources/backend/PendingPostService.cpp" line="1279"/>
         <source>Waiting to retry · attempt %1 of %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/backend/PendingPostService.cpp" line="1266"/>
+        <location filename="../sources/backend/PendingPostService.cpp" line="1282"/>
         <source>Waiting for previous message</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/backend/PendingPostService.cpp" line="1269"/>
+        <location filename="../sources/backend/PendingPostService.cpp" line="1285"/>
         <source>Failed · %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/backend/PendingPostService.cpp" line="1272"/>
+        <location filename="../sources/backend/PendingPostService.cpp" line="1288"/>
         <source>Failed · conversation moved on</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sources/backend/PendingPostService.cpp" line="1274"/>
+        <location filename="../sources/backend/PendingPostService.cpp" line="1290"/>
         <source>Failed to send</source>
         <translation type="unfinished"></translation>
     </message>
