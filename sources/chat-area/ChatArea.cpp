@@ -316,6 +316,14 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
     connect(&channel, &BackendChannel::onLeave, this, [this] { delete this; });
 }
 
+bool ChatArea::cancelMessageSelection()
+{
+    if (!ui->listWidget->isMessageSelectionMode())
+        return false;
+    ui->listWidget->cancelMessageSelection();
+    return true;
+}
+
 bool ChatArea::eventFilter(QObject* watched, QEvent* event)
 {
     if (ui && watched == ui->listWidget && event) {

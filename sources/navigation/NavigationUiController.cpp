@@ -3,6 +3,7 @@
 #include "NavigationUiController.h"
 
 #include <algorithm>
+#include <utility>
 #include <cmath>
 
 #include <QAction>
@@ -2769,7 +2770,26 @@ bool NavigationUiController::eventFilter(QObject* watched, QEvent* event)
                 }
                 return true;
             }
-            if (auto* thread = escapeThread(target)) {
+            auto* thread = escapeThread(target);
+            // Dragging across posts can leave focus in the composer or sidebar.
+            // Only consider visible panes belonging to this window.
+            const bool inMainWindow = target && target->window() == &window;
+            if (key->isAutoRepeat() && (inMainWindow || thread)) {
+                key->accept();
+                return true;
+            }
+            auto* first = inMainWindow ? centralTabArea() : thread;
+            auto* second = inMainWindow && threadStack && threadStack->isVisible()
+                ? qobject_cast<ChatArea*>(threadStack->currentWidget()) : nullptr;
+            if (second && (second == target || second->isAncestorOf(target)))
+                std::swap(first, second);
+            for (auto* area : {first, second}) {
+                if (area && area->isVisible() && area->cancelMessageSelection()) {
+                    key->accept();
+                    return true;
+                }
+            }
+            if (thread) {
                 for (auto* parent = target; parent; parent = parent->parentWidget()) {
                     // The focused composer handles Escape first, including
                     // the idle transition to the timeline without losing drafts.
@@ -2782,18 +2802,11 @@ bool NavigationUiController::eventFilter(QObject* watched, QEvent* event)
                         break;
                     }
                 }
-                if (!key->isAutoRepeat()) {
-                    const QPointer<ChatArea> guard(thread);
-                    QTimer::singleShot(0, this, [this, guard] {
-                        if (!shuttingDown && guard && guard->isVisible())
-                            closeThreadFromUi(guard);
-                    });
-                }
-                key->accept();
-                return true;
-            }
-            // Holding Escape after the thread closes must not clear a draft.
-            if (target && target->window() == &window && key->isAutoRepeat()) {
+                const QPointer<ChatArea> guard(thread);
+                QTimer::singleShot(0, this, [this, guard] {
+                    if (!shuttingDown && guard && guard->isVisible())
+                        closeThreadFromUi(guard);
+                });
                 key->accept();
                 return true;
             }

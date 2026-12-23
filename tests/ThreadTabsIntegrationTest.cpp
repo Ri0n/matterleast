@@ -2850,6 +2850,7 @@ private slots:
     void escapeClosesVisibleThreadWithoutDiscardingDrafts()
     {
         Server server;
+        server.channelRootCount = 3;
         server.startupChannels = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), QByteArray());
@@ -2898,8 +2899,35 @@ private slots:
         auto* channelLog = channelArea->findChild<ChatLogWidget*>();
         QVERIFY(channelLog);
         channelComposer->setPlainText(QStringLiteral("Channel draft"));
+        auto* threadLog = thread->findChild<ChatLogWidget*>();
+        QVERIFY(threadLog);
+        QTRY_VERIFY(channelLog->source()->indexOfPost(channelPostId(1)) >= 0);
+        QTRY_VERIFY(channelLog->source()->indexOfPost(channelPostId(2)) >= 0);
+        QTRY_VERIFY(threadLog->source()->indexOfPost(replyId(101, 2)) >= 0);
+        channelLog->beginMessageSelectionDrag(channelPostId(1), channelPostId(2));
+        channelLog->finishMessageSelectionDrag();
+        threadLog->beginMessageSelectionDrag(replyId(101, 1), replyId(101, 2));
+        threadLog->finishMessageSelectionDrag();
+        QVERIFY(channelLog->isMessageSelectionMode());
+        QVERIFY(threadLog->isMessageSelectionMode());
         channelComposer->setFocus();
         QTRY_VERIFY(channelComposer->hasFocus());
+        QTest::keyClick(channelComposer, Qt::Key_Escape);
+        QVERIFY(!channelLog->isMessageSelectionMode());
+        QVERIFY(threadLog->isMessageSelectionMode());
+        QVERIFY(channelComposer->hasFocus());
+        QKeyEvent heldEscape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier, QString(), true);
+        QApplication::sendEvent(channelComposer, &heldEscape);
+        QVERIFY(threadLog->isMessageSelectionMode());
+        threadLog->setFocus();
+        QTRY_VERIFY(threadLog->hasFocus());
+        QTest::keyClick(threadLog, Qt::Key_Escape);
+        QVERIFY(!threadLog->isMessageSelectionMode());
+        QCoreApplication::processEvents();
+        QCOMPARE(navigation.findThread(channel->id, root), thread);
+        QCOMPARE(composer->toPlainText(), QStringLiteral("Thread draft"));
+
+        channelComposer->setFocus();
         QTest::keyClick(channelComposer, Qt::Key_Escape);
         QTRY_VERIFY(channelLog->hasFocus());
         QCOMPARE(navigation.findThread(channel->id, root), thread);

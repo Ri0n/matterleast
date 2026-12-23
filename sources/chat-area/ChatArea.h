@@ -100,6 +100,7 @@ public:
 	BackendChannel& getChannel ();
     QMenu* headerActionsMenu() const { return chatActionsMenu; }
     void refreshHeaderAppearance();
+    bool cancelMessageSelection();
     void openFind();
     void attachFileFromKeyboard();
     void openLinkHints();

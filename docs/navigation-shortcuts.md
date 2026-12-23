@@ -35,6 +35,10 @@ shortcuts. They are created in `setupTabShortcuts()` once the tab bar exists.
 
 ## Close thread with Escape
 
+Plain Escape first cancels whole-message selection in the focused visible chat
+or, if focus stayed elsewhere after a drag, in the other visible pane of the
+same window. Each press clears at most one selection and preserves drafts.
+
 Escape in an idle composer moves focus to its own timeline without changing
 the draft. Enter (or keypad Enter) in the focused timeline returns focus to
 the composer on key release, so holding the key cannot send the draft.
