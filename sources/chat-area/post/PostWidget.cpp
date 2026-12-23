@@ -1840,7 +1840,7 @@ void PostWidget::updateFollowIndicator()
     }
     const bool wasShown = !followIndicator_->isHidden();
     if (show) {
-        const int size = qMax(9, QFontMetrics(ui->time->font()).capHeight() + 2);
+        const int size = qMax(10, QFontMetrics(ui->time->font()).capHeight() + 3);
         followIndicator_->setFixedSize(size, size);
         updateFollowPixmap();
         const int index = ui->horizontalLayout->indexOf(ui->time) + 1;
