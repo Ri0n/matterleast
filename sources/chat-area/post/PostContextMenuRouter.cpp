@@ -118,8 +118,8 @@ void selectPostTextBlock(QWidget* viewport, const QPoint& globalPos)
     };
     if (auto* edit = qobject_cast<QTextEdit*>(viewport->parentWidget()))
         select(edit);
-    else if (auto* edit = qobject_cast<QPlainTextEdit*>(viewport->parentWidget()))
-        select(edit);
+    else if (auto* plainEdit = qobject_cast<QPlainTextEdit*>(viewport->parentWidget()))
+        select(plainEdit);
 }
 
 class PostContextMenuRouter final : public QObject
