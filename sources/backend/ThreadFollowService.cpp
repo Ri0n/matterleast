@@ -463,6 +463,7 @@ void ThreadFollowService::queryLastOwnReply(const ThreadSummary& thread, uint64_
             }
             QString oldest;
             uint64_t oldestAt = 0, latest = 0;
+            uint64_t newest = root.value("create_at").toVariant().toULongLong();
             for (auto it = posts.begin(); it != posts.end(); ++it) {
                 if (it.key() == thread.id || it.key() == before)
                     continue;
@@ -475,6 +476,8 @@ void ThreadFollowService::queryLastOwnReply(const ThreadSummary& thread, uint64_
                     callback(std::nullopt);
                     return;
                 }
+                if (created > newest)
+                    newest = created;
                 if (author == _backend.getLoginUser().id && created >= since && created > latest)
                     latest = created;
                 if (!oldestAt || created < oldestAt || (created == oldestAt && it.key() < oldest)) {
@@ -482,7 +485,9 @@ void ThreadFollowService::queryLastOwnReply(const ThreadSummary& thread, uint64_
                     oldestAt = created;
                 }
             }
-            if (!oldestAt && object.value("has_next").toBool()) {
+            // A lagging history replica can hide a more recent own reply.
+            if ((before.isEmpty() && newest != thread.lastReplyAt)
+                || (!oldestAt && object.value("has_next").toBool())) {
                 callback(std::nullopt);
                 return;
             }

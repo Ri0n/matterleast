@@ -230,7 +230,7 @@ public:
             root.insert("create_at", recent);
         if (number <= 103)
             root.insert("user_id", "peer");
-        const auto activity = number > 200 || number <= 103 ? recent : 1000000000000LL + number * 1000 + 3;
+        const auto activity = number > 200 || number <= 103 || number == 107 ? recent : 1000000000000LL + number * 1000 + 3;
         return QJsonObject{{"id", rootId(number)}, {"post", root},
                            {"last_reply_at", qint64(activity)}, {"last_viewed_at", 0},
                            {"unread_replies", 2}, {"unread_mentions", 1}};
@@ -282,8 +282,6 @@ public:
                         && url.path().endsWith("/channels");
                     const bool accountChannels = url.path() == "/api/v4/users/me/channels";
                     if (accountChannels) accountChannelLookups.push_back(url.path());
-                    if (cleanupFixture && url.path().contains("/thread"))
-                        qInfo() << "Subscription test" << input.left(input.indexOf(' ')) << url;
                     if (!createdPostResponse.isEmpty() && input.startsWith("POST ")
                         && url.path() == "/api/v4/posts") {
                         body = QJsonDocument(createdPostResponse).toJson(QJsonDocument::Compact);
@@ -362,21 +360,11 @@ public:
                                 for (int i = 300; i > 200; --i)
                                     rows.append(cleanupRow(i));
                             } else if (query.queryItemValue("before") == rootId(201)) {
-                                for (int i = 106; i >= 101; --i)
+                                for (int i = 107; i >= 101; --i)
                                     rows.append(cleanupRow(i));
                             }
                         }
                         body = QJsonDocument(QJsonObject{{"threads", rows}}).toJson();
-                    } else if (cleanupFixture && url.path().endsWith("/thread")) {
-                        const auto id = parts.at(parts.size() - 2);
-                        const auto n = id.right(3).toInt();
-                        const bool older = !QUrlQuery(url).queryItemValue("fromPost").isEmpty();
-                        auto reply = post(n, older ? 1 : 2);
-                        reply.insert("user_id", older || n == 103 ? "user" : "peer");
-                        if (!older) reply.insert("create_at", recent);
-                        const QJsonObject posts{{id, cleanupRow(n).value("post")},
-                            {reply.value("id").toString(), reply}};
-                        body = QJsonDocument(QJsonObject{{"posts", posts}, {"has_next", n == 101 && !older}}).toJson();
                     } else if (cleanupFixture && url.path().startsWith("/api/v4/users/user/teams/team/threads/")) {
                         if (input.startsWith("DELETE ") && parts.last() == "following") {
                             cleanupDeletes.append(parts.at(parts.size() - 2));
@@ -512,7 +500,17 @@ public:
                                 ? channelPostId(last + 1) : QString()}
                         }).toJson(QJsonDocument::Compact);
                     }
-                    if (parts.size() >= 4 && parts.at(2) == "posts") {
+                    if (cleanupFixture && url.path().endsWith("/thread")) {
+                        const auto id = parts.at(parts.size() - 2);
+                        const auto n = id.right(3).toInt();
+                        const bool older = !QUrlQuery(url).queryItemValue("fromPost").isEmpty();
+                        auto reply = post(n, older ? 1 : 2);
+                        reply.insert("user_id", older || n == 103 ? "user" : "peer");
+                        if (!older && n != 107) reply.insert("create_at", recent);
+                        const QJsonObject posts{{id, cleanupRow(n).value("post")},
+                            {reply.value("id").toString(), reply}};
+                        body = QJsonDocument(QJsonObject{{"posts", posts}, {"has_next", n == 101 && !older}}).toJson();
+                    } else if (parts.size() >= 4 && parts.at(2) == "posts") {
                         const QString root = parts.at(3);
                         const bool channelRoot = root.startsWith("channel_post_");
                         const int thread = channelRoot
@@ -2763,9 +2761,14 @@ private slots:
         const auto key = QStringLiteral("threadSubscriptions/") + session->networkSession().cachePartitionId("user");
         QTRY_VERIFY(MLOptions::instance()->value<QVariantMap>(key).contains("initialized"));
         QCOMPARE(server.cleanupPages, 2);
+        const auto anchors = MLOptions::instance()->value<QVariantMap>(key);
+        QVERIFY(anchors.value(rootId(102)).toLongLong() >= server.recent);
+        QCOMPARE(anchors.value(rootId(103)).toLongLong(), server.recent);
+        QCOMPARE(anchors.value(rootId(107)).toLongLong(), qint64(0));
         QCOMPARE(server.cleanupLookups.join(','), QStringList({rootId(101), rootId(104), rootId(105)}).join(','));
         // 101 has an old own reply and newer unread replies from others.
         // 102 has no own post, 103 has a recent one, 104 changed during verification.
+        // 105 is our old root, 106 was just followed and 107 has a stale history response.
         QCOMPARE(server.cleanupDeletes.join(','), QStringList({rootId(101), rootId(105)}).join(','));
 
         // Turning off the option while the recheck is in flight cancels the batch.
