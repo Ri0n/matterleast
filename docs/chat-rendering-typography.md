@@ -223,9 +223,14 @@ collection activation and clicks inside a thread keep their previous semantics.
 
 PostAuthorGroupingTest keeps author-run boundaries, theme switching and widget identity, complete poll option labels, declared layout spacing, reaction click delivery and snapshot lifetime. Remove fragile rendered geometry assertions (single-pixel bubble alignment thresholds, font-derived exact widths, absolute poll dimensions and mapped avatar gaps); native font metrics, DPI and style geometry are not a cross-platform regression contract. Actual visual layout remains a device/manual acceptance item. No production layout change.
 
-Bubble pending delivery uses the same font-relative double-check slot and
-reserved right padding as the confirmed receipt. The animated indicator is an
-overlay on the post body, not a header layout item. Modern has no accepted
+Bubble pending delivery uses the same font-relative double-check slot as the
+confirmed receipt. Both are overlays at the bottom right of the post body.
+The natural bubble width is independent of these delivery marks. Check the
+actual bottom content after layout, including wrapped prose's natural line
+rectangles, and reserve a short footer only when the corner is occupied.
+Structured content conservatively occupies its layout rectangle. The follow
+bell reserves space in the header alone; neither indicator changes the
+available width of unrelated content. Modern has no accepted
 receipt or spinner: only pending body content (including attachments) is
 rendered at 50% opacity, with no layout change or effect on confirmed posts.
 Failure restores full opacity, adds a red status marker and keeps the existing

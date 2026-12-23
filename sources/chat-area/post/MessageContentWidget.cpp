@@ -18,6 +18,7 @@
 #include <QJsonParseError>
 #include <QMenu>
 #include <QTextLayout>
+#include <QTextFrame>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
 #include <QCoreApplication>
@@ -1773,6 +1774,44 @@ int MessageContentWidget::bubbleWidthHint(int limit) const
             width = std::max(width, limit); // Quotes and code use the full text width.
     }
     return width;
+}
+
+bool MessageContentWidget::intersectsContent(const QRect& area) const
+{
+    // Only inspect rows intersecting the corner. Code, quotes, tables and
+    // other structured content conservatively occupy their full rectangles.
+    for (int i = contentLayout->count() - 1; i >= 0; --i) {
+        auto* widget = contentLayout->itemAt(i)->widget();
+        if (!widget || widget->isHidden() || !widget->geometry().intersects(area))
+            continue;
+        auto* prose = dynamic_cast<WrappedRichText*>(widget);
+        if (!prose)
+            return true;
+        auto* doc = prose->document();
+        if (!doc->rootFrame()->childFrames().isEmpty())
+            return true;
+        const QRectF local = area.translated(-prose->viewport()->mapTo(this, QPoint()));
+        // Use the live document's existing layout; never reflow it for this
+        // query. Natural line rectangles include inline objects and wrapping.
+        for (auto block = doc->lastBlock(); block.isValid(); block = block.previous()) {
+            const auto bounds = doc->documentLayout()->blockBoundingRect(block);
+            if (bounds.bottom() < local.top())
+                break;
+            if (!bounds.intersects(local))
+                continue;
+            auto* layout = block.layout();
+            if (!layout || block.textList())
+                return true;
+            for (int j = layout->lineCount() - 1; j >= 0; --j) {
+                const auto line = layout->lineAt(j).naturalTextRect().translated(layout->position());
+                if (line.bottom() < local.top())
+                    break;
+                if (line.intersects(local))
+                    return true;
+            }
+        }
+    }
+    return false;
 }
 
 void MessageContentWidget::clearContent()

@@ -51,6 +51,7 @@ class QPaintEvent;
 class QPropertyAnimation;
 class QResizeEvent;
 class QTimer;
+class QSpacerItem;
 
 namespace Ui {
 class PostWidget;
@@ -271,6 +272,9 @@ private:
     void updateContinuationChrome(bool showTime);
     void applyChatTheme(const QString& theme);
     void updateBubbleWidth();
+    void updateBubbleHeader();
+    void scheduleBubbleFooter();
+    void updateBubbleFooter();
     void rebuildPostRow(bool trailing);
     int bubbleMaximumWidth() const;
     bool bubbleShouldTrail(int maximumWidth) const;
@@ -380,6 +384,8 @@ private:
     bool                               wholeMessageSelected_ = false;
     bool                                authorRunContinuation_ = false;
     QMargins                             normalRowMargins_;
+    QSpacerItem*                        bubbleHeaderSpacer_ = nullptr;
+    bool                                bubbleFooterPending_ = false;
     bool                                bubbleTheme_ = false;
     bool                                bubbleTrailing_ = false;
     bool                                bubbleAllowTrailing_ = true;

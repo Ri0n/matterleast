@@ -666,6 +666,54 @@ private slots:
         QVERIFY(AppearancePalette::receiptColor(twilight.accent, twilight.chat.outgoing) != twilight.accent);
     }
 
+    void bubbleDeliveryUsesOnlyFreeCornerSpace()
+    {
+        auto* theme = MLOptions::instance()->optionObject<QString>(
+            CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
+        const auto saved = theme->value();
+        const auto restore = qScopeGuard([&] { theme->setValue(saved); });
+        theme->setValue(QStringLiteral("bubble"));
+        SingleAccountTestSession fixture(QStringLiteral("corner-space"));
+        auto& [manager, account, session, backend] = fixture;
+        const QString ownId = QStringLiteral("uuuuuuuuuuuuuuuuuuuuuuuuuu");
+        const QString otherId = QStringLiteral("vvvvvvvvvvvvvvvvvvvvvvvvvv");
+        backend.getStorage().addUser(QJsonObject{{"id", ownId}, {"username", "user-a"}}, true);
+        backend.getStorage().addUser(QJsonObject{{"id", otherId}, {"username", "user-b"}});
+        // The final line leaves ample space, even though the first line
+        // determines the bubble width.
+        for (bool shortTail : {true, false}) {
+            auto own = std::make_shared<BackendPost>(makePost(
+                backend.getStorage(), QStringLiteral("own"), ownId, 1000));
+            auto other = std::make_shared<BackendPost>(makePost(
+                backend.getStorage(), QStringLiteral("other"), otherId, 1000));
+            own->message = QStringLiteral("Example message with a reasonably wide first line");
+            own->message += QStringLiteral("\n\n");
+            own->message += shortTail ? QStringLiteral("End")
+                                      : QStringLiteral("Example message with a reasonably wide first line");
+            other->message = own->message;
+            PostWidget outgoing(account, *own, nullptr, nullptr);
+            PostWidget incoming(account, *other, nullptr, nullptr);
+            outgoing.resize(1200, 200);
+            incoming.resize(1200, 200);
+            outgoing.show();
+            incoming.show();
+            auto* ownBody = outgoing.findChild<QWidget*>("postBody");
+            auto* otherBody = incoming.findChild<QWidget*>("postBody");
+            auto* receipt = outgoing.findChild<QLabel*>("postReceiptIndicator");
+            QVERIFY(ownBody && otherBody && receipt);
+            QTRY_VERIFY(receipt->isVisible());
+            QTRY_COMPARE(ownBody->maximumWidth(), otherBody->maximumWidth());
+            outgoing.resize(outgoing.width(), outgoing.sizeHint().height());
+            incoming.resize(incoming.width(), incoming.sizeHint().height());
+            QTRY_COMPARE(ownBody->width(), otherBody->width());
+            const auto padding = [&] { return ownBody->layout()->contentsMargins(); };
+            if (shortTail)
+                QTRY_COMPARE(padding().bottom(), padding().top());
+            else
+                QTRY_VERIFY(padding().bottom() >= padding().top() + receipt->height());
+        }
+    }
+
     void desktopChatThemePreservesExistingMessage()
     {
         auto* option = MLOptions::instance()->optionObject<QString>(
@@ -711,8 +759,8 @@ private slots:
         QCOMPARE(receipt->parentWidget(), outBody);
         QCOMPARE(header->indexOf(receipt), -1);
         QVERIFY(receipt->alignment().testFlag(Qt::AlignRight));
-        QVERIFY(outBody->layout()->contentsMargins().right() >=
-            outBody->layout()->contentsMargins().bottom() + receipt->width());
+        QCOMPARE(outBody->layout()->contentsMargins().right(),
+                 inBody->layout()->contentsMargins().right());
         QCOMPARE(outgoing.findChild<QWidget*>(QStringLiteral("postBody")), outBody);
         QCOMPARE(incoming.findChild<QWidget*>(QStringLiteral("postBody")), inBody);
 

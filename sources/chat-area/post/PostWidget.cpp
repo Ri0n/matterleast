@@ -1002,8 +1002,12 @@ bool PostWidget::eventFilter(QObject* watched, QEvent* event)
     if (watched == followIndicator_ && event && event->type() == QEvent::Paint
         && !qFuzzyCompare(followIndicatorDpr_, devicePixelRatioF()))
         updateFollowPixmap();
-    if (watched == ui->postBody && event && event->type() == QEvent::Resize)
-        updateContinuationChrome(hoverActionsWanted_);
+    if (watched == ui->postBody && event) {
+        if (event->type() == QEvent::Resize)
+            updateContinuationChrome(hoverActionsWanted_);
+        if (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest)
+            scheduleBubbleFooter();
+    }
     if (scheduledActions_ && watched == ui->time && event
         && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease
             || event->type() == QEvent::MouseButtonDblClick)) {
@@ -1453,6 +1457,7 @@ void PostWidget::updateBubbleWidth()
         positionHoverActions();
         update();
     }
+    scheduleBubbleFooter();
 }
 
 void PostWidget::updateDayBoundaryTheme()
@@ -1873,16 +1878,7 @@ void PostWidget::updateReceiptIndicator()
     const QFontMetrics metrics(ui->time->font());
     const int markHeight = qMax(7, qRound((metrics.xHeight() + metrics.capHeight()) / 2.0));
     const int readWidth = qRound(markHeight * 1.62);
-    const auto reserveBubbleSlot = [this](int width) {
-        if (followIndicator_ && !followIndicator_->isHidden())
-            width = qMax(width, followIndicator_->width());
-        const int padding = width ? qMax(10, 6 + width + 4) : 10;
-        if (bubbleTheme_ && ui->verticalLayout->contentsMargins().right() != padding) {
-            ui->verticalLayout->setContentsMargins(10, 6, padding, 6);
-            updateGeometry();
-            emit dimensionsChanged();
-        }
-    };
+    updateBubbleHeader();
     if (presentationMode_ == PresentationMode::Pending) {
         if (!pendingDeliveryIndicator_)
             return;
@@ -1915,7 +1911,7 @@ void PostWidget::updateReceiptIndicator()
             const auto status = pendingDeliveryIndicator_->toolTip();
             pendingDeliveryLabel_->setText(bubbleTheme_ ? status : QStringLiteral("! ") + status);
         }
-        reserveBubbleSlot(readWidth);
+        scheduleBubbleFooter();
         updateContinuationChrome(hoverActionsWanted_);
         return;
     }
@@ -1925,7 +1921,7 @@ void PostWidget::updateReceiptIndicator()
             receiptIndicator_->setProperty("receiptState", 0);
             receiptIndicator_->hide();
         }
-        reserveBubbleSlot(0);
+        scheduleBubbleFooter();
         updateContinuationChrome(hoverActionsWanted_);
         return;
     }
@@ -1947,8 +1943,7 @@ void PostWidget::updateReceiptIndicator()
         receiptIndicator_->setTextFormat(Qt::PlainText);
         ui->postBody->installEventFilter(this);
     }
-    // Bubble receipts occupy a reserved trailing gutter, not an extra row.
-    // Modern continuations keep using the avatar gutter.
+    // Bubble uses a corner overlay; Modern continuations use the avatar gutter.
     if (bubbleTheme_ || authorRunContinuation_) {
         ui->horizontalLayout->removeWidget(receiptIndicator_);
         QWidget* parent = bubbleTheme_ ? ui->postBody : this;
@@ -1996,7 +1991,85 @@ void PostWidget::updateReceiptIndicator()
     // Continuation visibility is owned by the clock/receipt switch below.
     if (bubbleTheme_ || !authorRunContinuation_)
         receiptIndicator_->show();
-    reserveBubbleSlot(readWidth);
+    scheduleBubbleFooter();
+    updateContinuationChrome(hoverActionsWanted_);
+}
+
+void PostWidget::updateBubbleHeader()
+{
+    const bool show = bubbleTheme_ && followIndicator_ && !followIndicator_->isHidden();
+    // The bell occupies only the header. The 4px gap to the text is
+    // already included in the difference between outer and corner insets.
+    const int width = show ? followIndicator_->width() : 0;
+    const int height = show ? followIndicator_->height() : 0;
+    auto* header = ui->horizontalLayout;
+    const int savedWidth = header->contentsMargins().right();
+    const int savedHeight = bubbleHeaderSpacer_ ? bubbleHeaderSpacer_->sizeHint().height() : 0;
+    if (savedWidth == width && savedHeight == height)
+        return;
+    if (!bubbleHeaderSpacer_) {
+        bubbleHeaderSpacer_ = new QSpacerItem(0, 0, QSizePolicy::Fixed, QSizePolicy::Fixed);
+        header->addSpacerItem(bubbleHeaderSpacer_);
+    }
+    bubbleHeaderSpacer_->changeSize(0, height, QSizePolicy::Fixed, QSizePolicy::Fixed);
+    header->setContentsMargins(0, 0, width, 0);
+    header->invalidate();
+    updateGeometry();
+    emit dimensionsChanged();
+}
+
+void PostWidget::scheduleBubbleFooter()
+{
+    if (!bubbleTheme_ || bubbleFooterPending_ || !presentationActive()
+        || (!receiptIndicator_ && !pendingDeliveryIndicator_))
+        return;
+    bubbleFooterPending_ = true;
+    QTimer::singleShot(0, this, [this] {
+        if (bubbleTheme_ && presentationActive())
+            updateBubbleFooter();
+        bubbleFooterPending_ = false;
+    });
+}
+
+void PostWidget::updateBubbleFooter()
+{
+    auto* layout = ui->verticalLayout;
+    layout->activate();
+    QWidget* delivery = pendingDeliveryIndicator_
+        ? static_cast<QWidget*>(pendingDeliveryIndicator_) : receiptIndicator_;
+    constexpr int inset = 6;
+    constexpr int gap = 4;
+    int bottomPadding = inset;
+    if (delivery && !delivery->isHidden()) {
+        // Evaluate the corner at the end of content, before any reserved
+        // footer. This is independent of the current extra bottom padding.
+        int contentBottom = inset;
+        for (int i = layout->count() - 1; i >= 0; --i) {
+            auto* item = layout->itemAt(i);
+            if (item && !item->isEmpty()) {
+                contentBottom = qMax(contentBottom, item->geometry().bottom() + 1);
+                break;
+            }
+        }
+        const int left = ui->postBody->width() - inset - delivery->width() - gap;
+        const QRect corner(left, contentBottom - delivery->height() - gap,
+                           delivery->width() + gap + inset, delivery->height() + gap);
+        for (int i = layout->count() - 1; i >= 0; --i) {
+            auto* item = layout->itemAt(i);
+            if (!item || item->isEmpty() || !item->geometry().intersects(corner))
+                continue;
+            if (item->widget() == messageContent
+                && !messageContent->intersectsContent(corner.translated(-messageContent->pos())))
+                continue;
+            bottomPadding += delivery->height() + gap;
+            break;
+        }
+    }
+    if (layout->contentsMargins().bottom() != bottomPadding) {
+        layout->setContentsMargins(10, inset, 10, bottomPadding);
+        updateGeometry();
+        emit dimensionsChanged();
+    }
     updateContinuationChrome(hoverActionsWanted_);
 }
 
@@ -2005,12 +2078,12 @@ void PostWidget::updateContinuationChrome(bool showTime)
     QWidget* delivery = pendingDeliveryIndicator_
         ? static_cast<QWidget*>(pendingDeliveryIndicator_) : receiptIndicator_;
     if (bubbleTheme_ && followIndicator_ && !followIndicator_->isHidden()) {
-        const int inset = ui->verticalLayout->contentsMargins().bottom();
+        const int inset = ui->verticalLayout->contentsMargins().top();
         followIndicator_->move(qMax(0, ui->postBody->width() - inset - followIndicator_->width()), inset);
         followIndicator_->raise();
     }
     if (bubbleTheme_ && delivery && delivery->parentWidget() == ui->postBody) {
-        const int inset = ui->verticalLayout->contentsMargins().bottom();
+        const int inset = ui->verticalLayout->contentsMargins().top();
         delivery->move(qMax(0, ui->postBody->width() - inset - delivery->width()),
                        qMax(0, ui->postBody->height() - inset - delivery->height()));
         delivery->raise();

@@ -288,6 +288,8 @@ labels. Standalone and list-owned buttons use the same command path.
 
 A confirmed subscription marks the channel root even before the first reply.
 Bubble places a passive bell above the delivery mark with the same inset.
+Only the header reserves room for the bell, leaving the message width unchanged
+when the body is already wider.
 Modern places it after the time, restoring a continuation's header only while
 the indicator is shown. The reply chip has no subscription action. With the
 indicator enabled, roots with replies resolve membership after 120 ms of chip

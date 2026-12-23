@@ -3007,7 +3007,9 @@ private slots:
         QVERIFY(storage.addTeam({{"id", "team"}, {"name", "team"}}));
         auto* channel = storage.addGroupChannel({{"id", "channel"}, {"type", "G"}});
         QVERIFY(channel);
-        auto* root = channel->addPost(post(101));
+        auto payload = post(101);
+        payload.insert("message", "An example message wider than its timestamp and author header.");
+        auto* root = channel->addPost(payload);
         QVERIFY(root);
         ChatArea area(&fixture.account, *channel, QStringLiteral("team"), false);
         PostWidget widget(fixture.account, *root, nullptr, &area);
@@ -3049,9 +3051,19 @@ private slots:
         theme->setValue(QStringLiteral("bubble"));
         QCOMPARE(indicator->contentsRect(), indicator->rect());
         auto* body = indicator->parentWidget();
-        const int inset = body->layout()->contentsMargins().bottom();
+        const int inset = body->layout()->contentsMargins().top();
         QTRY_COMPARE(indicator->y(), inset);
         QTRY_COMPARE(body->width() - indicator->geometry().right() - 1, inset);
+        auto* followOption = MLOptions::instance()->optionObject<bool>(SHOW_THREAD_FOLLOW_ICON, true);
+        const auto savedFollow = followOption->value();
+        const auto restoreFollow = qScopeGuard([&] { followOption->setValue(savedFollow); });
+        const auto withBell = body->maximumWidth();
+        followOption->setValue(false);
+        QTRY_VERIFY(indicator->isHidden());
+        QCOMPARE(body->maximumWidth(), withBell);
+        followOption->setValue(true);
+        QTRY_VERIFY(indicator->isVisible());
+        QCOMPARE(body->maximumWidth(), withBell);
         theme->setValue(QStringLiteral("modern"));
         QTRY_VERIFY(indicator->x() > time->geometry().right());
         QTimer::singleShot(0, &widget, [&widget] {

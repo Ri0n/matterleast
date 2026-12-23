@@ -55,6 +55,7 @@ public:
     QString selectedText() const;
     static int bubbleTextWidth(const QFont& font, const QPaintDevice* device, int columns);
     int bubbleWidthHint(int limit) const;
+    bool intersectsContent(const QRect& area) const;
     void clearSelection(const QWidget* receiver = nullptr);
 
 signals:
