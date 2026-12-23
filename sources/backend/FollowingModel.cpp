@@ -1001,7 +1001,7 @@ void FollowingModel::observeVisiblePost(ConversationsManager& conversations,
         return;
     }
 
-    bool channelAtEnd = sourceTailRead;
+    bool channelAtEnd = sourceTailRead && positionAuthoritative;
     if (direct) {
         const auto tail = rootUnreadConversation ? channel.last_root_post_at : channel.last_post_at;
         channelAtEnd = channelAtEnd && (tail == 0 || post.create_at >= tail);

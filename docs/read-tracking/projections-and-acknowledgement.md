@@ -357,7 +357,9 @@ explicit thread navigation keep their original targets.
 
 A server post can have an estimated position inside a navigation window.
 Until that position is exact, keep the unread span from membership or the
-latest checkpoint, minus individually read roots. The number of logical
+latest checkpoint, minus individually read roots and the contiguous loaded
+roots observed after the channel watermark. A provisional last row cannot
+acknowledge the whole channel. The number of logical
 slots after the cursor can change when the window expands.
 
 An Activity channel may have no Following entry. Compare the unread response

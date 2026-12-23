@@ -130,7 +130,8 @@ public:
 
     // Shared semantic queries for frontends. No requests, view state or pixels.
     quint64 unreadCountAfter(quint64 serverCount, const QString& observedPostId,
-                             const QHash<QString, quint64>& readRoots = {}) const;
+                             const QHash<QString, quint64>& readRoots = {},
+                             quint64 channelViewedAt = 0) const;
     int firstUnreadIndex(quint64 unreadCount, const QString& observedPostId,
                          const QString& firstUnreadPostId,
                          const QHash<QString, quint64>& readRoots = {}) const;

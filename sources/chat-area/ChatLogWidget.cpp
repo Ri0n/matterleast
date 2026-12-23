@@ -713,8 +713,11 @@ uint64_t ChatLogWidget::unreadEdgeCount(bool span) const
         : conversations_->channelUnreadSpan(
               chatArea->getChannel(), true);
 
-    if (!span && !chatArea->isThread)
-        return postSource->unreadCountAfter(count, observedReadPostId_, conversations_->readRoots(channelId));
+    if (!chatArea->isThread) {
+        return postSource->unreadCountAfter(count, observedReadPostId_,
+            span ? QHash<QString, quint64>{} : conversations_->readRoots(channelId),
+            conversations_->channelLastViewedTime(channelId));
+    }
     return postSource->unreadCountAfter(count, observedReadPostId_);
 }
 
@@ -1165,7 +1168,11 @@ void ChatLogWidget::updateReadCursorFromVisibility()
         << " post=" << readPost->id
         << " createAt=" << readPost->create_at
         << " index=" << readIndex
-        << " sourceTailRead=" << sourceTailRead;
+        << " sourceTailRead=" << sourceTailRead
+        << " exact=" << postSource->isPostPositionAuthoritative(readPost->id)
+        << " viewedAt=" << sidebar.channelLastViewedTime(channel.id)
+        << " unreadSpan=" << sidebar.channelUnreadSpan(channel, true)
+        << " badge=" << property("mattermostOverlayBottomBadgeText").toString();
 
     followingModel.observeVisiblePost(sidebar, channel,
         chatArea->isThread ? chatArea->root_id : QString(), *readPost, sourceTailRead,

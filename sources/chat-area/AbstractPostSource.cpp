@@ -34,7 +34,8 @@ void AbstractPostSource::scheduleRecovery()
 }
 
 quint64 AbstractPostSource::unreadCountAfter(quint64 serverCount, const QString& observedPostId,
-                                            const QHash<QString, quint64>& readRoots) const
+                                            const QHash<QString, quint64>& readRoots,
+                                            quint64 channelViewedAt) const
 {
     if (!serverCount)
         return 0;
@@ -42,11 +43,23 @@ quint64 AbstractPostSource::unreadCountAfter(quint64 serverCount, const QString&
     const BackendPost* observed = nullptr;
     // A real server post may still sit at an estimated index. Its distance
     // to the tail changes when the navigation window grows. Keep the server
-    // span (including its read-root exclusions) until placement is exact.
+    // span and deduct only contiguous local progress until placement is exact.
     if (index >= 0 && isAuthoritativeRow(index) && isPostPositionAuthoritative(observedPostId)) {
         const int remaining = std::max(0, authoritativeItemCount() - index - 1);
         serverCount = std::min(serverCount, static_cast<quint64>(remaining));
         observed = postAt(index);
+    } else if (channelViewedAt && index >= 0 && isAuthoritativeRow(index)) {
+        // Walk only the resident run ending at the viewport cursor. Never
+        // count holes or infer distance across separately placed windows.
+        for (int row = index; row >= 0 && serverCount; --row) {
+            const auto* post = postAt(row);
+            if (!post || post->create_at <= channelViewedAt
+                || isPostPositionAuthoritative(post->id))
+                break;
+            if (post->root_id.isEmpty() && !post->isDeleted && !post->isOwnPost()
+                && !readRoots.contains(post->id))
+                --serverCount;
+        }
     }
     // Never deduct a root already covered by the viewport cursor.
     for (auto it = readRoots.cbegin(); serverCount && it != readRoots.cend(); ++it) {

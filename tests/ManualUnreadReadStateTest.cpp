@@ -158,6 +158,39 @@ private slots:
         QCOMPARE(source.unreadCountAfter(39, id), quint64(0));
     }
 
+    void provisionalWindowDeductsOnlyUnacknowledgedProgress()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("partial-progress"));
+        auto* channel = makeChannel(fixture.backend);
+        QVERIFY(channel);
+        class Window : public SparseFixtureSource
+        {
+        public:
+            Window() : SparseFixtureSource(2) {}
+            bool isPostPositionAuthoritative(const QString&) const override { return false; }
+            bool isAvailable(int row) const override { return posts.value(row) != nullptr; }
+            BackendPost* postAt(int row) const override { return posts.value(row); }
+            QString postIdAt(int row) const override { return postAt(row) ? postAt(row)->id : QString(); }
+            int indexOfPost(const QString& id) const override {
+                for (int i = 0; i < posts.size(); ++i)
+                    if (posts.at(i) && posts.at(i)->id == id) return i;
+                return -1;
+            }
+            QVector<BackendPost*> posts;
+        } source;
+        for (int i = 1; i <= 3; ++i) {
+            auto* post = channel->addPost(postJson(QString::number(i), 100 * i));
+            QVERIFY(post);
+            source.posts.append(post);
+        }
+        const auto cursor = QStringLiteral("3");
+        QCOMPARE(source.unreadCountAfter(55, cursor, {}, 100), quint64(53));
+        QCOMPARE(source.unreadCountAfter(54, cursor, {}, 200), quint64(53));
+        QCOMPARE(source.unreadCountAfter(55, cursor, {{QStringLiteral("2"), 200}}, 100), quint64(53));
+        source.posts[1] = nullptr;
+        QCOMPARE(source.unreadCountAfter(55, cursor, {}, 50), quint64(54));
+    }
+
     void activityChannelRejectsStaleUnreadResponseWithoutFollowingEntry()
     {
         const auto id = QStringLiteral("target");
