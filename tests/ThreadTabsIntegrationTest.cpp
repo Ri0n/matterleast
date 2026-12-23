@@ -4515,6 +4515,15 @@ private slots:
         area.highlightPostWhenReady(target);
         QTRY_VERIFY(flashing());
         QVERIFY(hasBoundary(target));
+        auto* animation = list->findPost(target)->findChild<QVariantAnimation*>(
+            QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(animation);
+        const auto keys = animation->keyValues();
+        QCOMPARE(int(keys.size()), 3);
+        QCOMPARE(keys.first().second.toInt(), 0);
+        QVERIFY(keys.at(1).second.toInt() > 0);
+        QCOMPARE(keys.last().second.toInt(), 0);
+        QVERIFY(animation->duration() <= 1000);
         QCOMPARE(following.manualUnreadPostId(channel->id, rootId(thread)), target);
     }
 

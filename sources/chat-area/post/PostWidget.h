@@ -224,6 +224,10 @@ signals:
     void ephemeralInviteDismissed(quint64 originalCreateAt);
 
 protected:
+    bool hasUnreadBoundary() const
+    {
+        return unreadBoundaryWidget_ && !unreadBoundaryWidget_->isHidden();
+    }
     void changeEvent(QEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;

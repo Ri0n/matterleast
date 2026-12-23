@@ -198,7 +198,8 @@ authoritative post ID before visibility can advance the read cursor. Explicit
 unread entry navigation can establish the same boundary before positioning.
 A full-width Unread line marks the entry boundary independently of navigation.
 Explicit navigation highlights the requested message even when it carries
-the line. Passive re-entry alone does not start the animation.
+the line. A row with the divider gets one short pulse. Other rows keep
+the regular three pulses. Passive re-entry alone does not start the animation.
 The line stays
 at that ID while reading and survives virtualization. Hiding the timeline
 (e.g. switching tabs) or replacing the source clears the presentation

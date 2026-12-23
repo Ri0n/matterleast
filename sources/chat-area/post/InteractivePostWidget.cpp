@@ -12,6 +12,7 @@ namespace Mattermost {
 namespace {
 
 constexpr int NavigationDurationMs = 3000;
+constexpr int UnreadPulseDurationMs = 900;
 
 } // namespace
 
@@ -28,14 +29,6 @@ void InteractivePostWidget::animateNavigationHighlight(std::function<void()> onC
     }
     if (!navigationAnimation) {
         navigationAnimation = new QVariantAnimation(this);
-        navigationAnimation->setDuration(NavigationDurationMs);
-        navigationAnimation->setStartValue(0);
-        navigationAnimation->setKeyValueAt(0.08, 120);
-        navigationAnimation->setKeyValueAt(0.27, 35);
-        navigationAnimation->setKeyValueAt(0.43, 100);
-        navigationAnimation->setKeyValueAt(0.62, 20);
-        navigationAnimation->setKeyValueAt(0.78, 70);
-        navigationAnimation->setEndValue(0);
         navigationAnimation->setEasingCurve(QEasingCurve::InOutSine);
 
         connect(navigationAnimation, &QVariantAnimation::valueChanged,
@@ -56,6 +49,16 @@ void InteractivePostWidget::animateNavigationHighlight(std::function<void()> onC
     }
 
     navigationAnimation->stop();
+    // The divider can appear or disappear while the same widget survives.
+    // Replace the entire curve so earlier peaks cannot leak into a single pulse.
+    if (hasUnreadBoundary()) {
+        navigationAnimation->setDuration(UnreadPulseDurationMs);
+        navigationAnimation->setKeyValues({{0.0, 0}, {0.35, 100}, {1.0, 0}});
+    } else {
+        navigationAnimation->setDuration(NavigationDurationMs);
+        navigationAnimation->setKeyValues({{0.0, 0}, {0.08, 120}, {0.27, 35}, {0.43, 100},
+                                           {0.62, 20}, {0.78, 70}, {1.0, 0}});
+    }
     navigationAlpha = 0;
     navigationAnimation->start();
 }
