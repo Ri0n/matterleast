@@ -219,8 +219,8 @@ public:
     bool threadSnapshotFixture = false;
     bool cleanupFixture = false;
     int cleanupPages = 0;
-    QList<QString> cleanupLookups;
-    QList<QString> cleanupDeletes;
+    QStringList cleanupLookups;
+    QStringList cleanupDeletes;
     std::function<void()> onCleanupLookup;
     const qint64 recent = QDateTime::currentMSecsSinceEpoch() - 60000;
     QJsonObject cleanupRow(int number) const
@@ -282,6 +282,8 @@ public:
                         && url.path().endsWith("/channels");
                     const bool accountChannels = url.path() == "/api/v4/users/me/channels";
                     if (accountChannels) accountChannelLookups.push_back(url.path());
+                    if (cleanupFixture && url.path().contains("/thread"))
+                        qInfo() << "Subscription test" << input.left(input.indexOf(' ')) << url;
                     if (!createdPostResponse.isEmpty() && input.startsWith("POST ")
                         && url.path() == "/api/v4/posts") {
                         body = QJsonDocument(createdPostResponse).toJson(QJsonDocument::Compact);
@@ -375,11 +377,11 @@ public:
                         const QJsonObject posts{{id, cleanupRow(n).value("post")},
                             {reply.value("id").toString(), reply}};
                         body = QJsonDocument(QJsonObject{{"posts", posts}, {"has_next", n == 101 && !older}}).toJson();
-                    } else if (cleanupFixture && url.path().contains("/threads/")) {
-                        if (input.startsWith("DELETE ")) {
+                    } else if (cleanupFixture && url.path().startsWith("/api/v4/users/user/teams/team/threads/")) {
+                        if (input.startsWith("DELETE ") && parts.last() == "following") {
                             cleanupDeletes.append(parts.at(parts.size() - 2));
                             body = "{}";
-                        } else {
+                        } else if (input.startsWith("GET ") && parts.at(parts.size() - 2) == "threads") {
                             cleanupLookups.append(parts.last());
                             auto row = cleanupRow(parts.last().right(3).toInt());
                             if (parts.last() == rootId(104))
@@ -2761,10 +2763,10 @@ private slots:
         const auto key = QStringLiteral("threadSubscriptions/") + session->networkSession().cachePartitionId("user");
         QTRY_VERIFY(MLOptions::instance()->value<QVariantMap>(key).contains("initialized"));
         QCOMPARE(server.cleanupPages, 2);
-        QCOMPARE(server.cleanupLookups, (QList<QString>{rootId(101), rootId(104), rootId(105)}));
+        QCOMPARE(server.cleanupLookups.join(','), QStringList({rootId(101), rootId(104), rootId(105)}).join(','));
         // 101 has an old own reply and newer unread replies from others.
         // 102 has no own post, 103 has a recent one, 104 changed during verification.
-        QCOMPARE(server.cleanupDeletes, (QList<QString>{rootId(101), rootId(105)}));
+        QCOMPARE(server.cleanupDeletes.join(','), QStringList({rootId(101), rootId(105)}).join(','));
 
         // Turning off the option while the recheck is in flight cancels the batch.
         server.onCleanupLookup = [days] { days->setValue(0); };
