@@ -180,3 +180,9 @@ The plugin test checks sprite reuse, unclipped pixels, DPR, live frame rate
 changes, sparse QWidget painting, pause and unload. Running the overlay
 lifecycle test on a Wayland session with Qt 6.8 or newer also checks the native
 surface's alpha format, input flags, geometry and destruction on hide and unload.
+
+The Snow input workflow builds the plugin separately with Qt 6 and runs
+`tests/snow-input` on X11 (Xvfb with XTest) and Windows (SendInput).
+Use an isolated interactive desktop because the test moves the system pointer
+and clicks. It checks a real button before attachment, during animation,
+after resize and after disable. Offscreen Qt cannot exercise OS hit testing.

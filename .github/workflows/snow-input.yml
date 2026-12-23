@@ -1,0 +1,35 @@
+name: Snow input
+on:
+  pull_request:
+    paths:
+      - 'plugins/seasonal-snow/**'
+      - 'tests/snow-input/**'
+      - '.github/workflows/snow-input.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  click:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qt6-base-dev libxtst-dev xvfb xauth
+      - if: runner.os == 'Windows'
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+      - run: cmake -S tests/snow-input -B build-input -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build-input --config Release --parallel 2
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a env QT_QPA_PLATFORM=xcb ctest --test-dir build-input -V
+      - if: runner.os == 'Windows'
+        run: ctest --test-dir build-input -C Release -V
