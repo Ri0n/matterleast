@@ -108,3 +108,11 @@ equivalent HTTP requests.
 ### Adaptive adjacent demand
 
 For ordinary unresolved range demand next to one authoritative classified window, the projection samples at most twenty adjacent raw rows. With at least five classified rows and at least half rejected, it expands the raw request away from that cursor to compensate for filtering, up to fifty raw rows (ten-row cursor baseline). No expansion across an existing identity, at the estimated oldest probe, for seeks, or between classified islands. Unknown/evicted accepted bodies are not classification evidence. The transport source still owns cursor selection, count repair, gate coverage and completion; the projection remembers the expanded raw coordinates but returns the caller's exact original range. A normal channel with no rejection retains its existing demand size.
+
+### Filtered channel navigation targets
+
+An exact server target can disappear in the filtered timeline. Prefer the
+next visible post in the same loaded run, then the preceding one. Never
+highlight a substitute as the requested post. If no anchor can be installed
+on initial attachment, position at the newest edge synchronously before
+the first range request. A retained view keeps its existing position.

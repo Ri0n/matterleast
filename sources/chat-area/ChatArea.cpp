@@ -923,7 +923,9 @@ void ChatArea::setupPostSource(const ChannelPostTarget* target)
     ui->listWidget->setSource(postSource);
 
     if (target) {
-        positionChannelPost(*target);
+        // Establish a safe initial position before the queued range request.
+        if (!positionChannelPost(*target))
+            ui->listWidget->scrollToEnd();
         return;
     }
 

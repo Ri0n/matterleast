@@ -20,17 +20,23 @@ bool ChatArea::hasChannelPostPosition(const QString& postId) const
     return row >= 0 && postSource->isAvailable(row);
 }
 
-void ChatArea::positionChannelPost(const ChannelPostTarget& target)
+bool ChatArea::positionChannelPost(const ChannelPostTarget& target)
 {
     preparePostNavigation();
     if (!target.contextPostIds.isEmpty()
         && !(target.contextPostIds.size() == 1 && hasChannelPostPosition(target.postId))
         && !ensurePinnedPostVisible(target.postId, target.contextPostIds,
                                     target.reachedOldest, target.reachedNewest)) {
-        return;
+        return false;
     }
-    if (lockNavigationToPost(target.postId, 0))
+    if (lockNavigationToPost(target.postId, 0)) {
         highlightPostWhenReady(target.postId, {}, target.focusPost);
+        return true;
+    }
+    // Anchor beside a filtered event without flashing an unrelated post.
+    const auto neighbour = postSource
+        ? postSource->visibleNeighbourOfHiddenPost(target.postId) : QString();
+    return !neighbour.isEmpty() && lockNavigationToPost(neighbour, 0);
 }
 
 bool ChatArea::ensurePostVisible(const QString& postId)

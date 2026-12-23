@@ -128,6 +128,9 @@ public:
     /** Number of authoritative rows in the view-facing sequence. */
     virtual int authoritativeItemCount() const { return itemCount(); }
 
+    // Stay within the loaded server run when a projection hides the target.
+    QString visibleNeighbourOfHiddenPost(const QString& postId) const;
+
     // Shared semantic queries for frontends. No requests, view state or pixels.
     quint64 unreadCountAfter(quint64 serverCount, const QString& observedPostId,
                              const QHash<QString, quint64>& readRoots = {},

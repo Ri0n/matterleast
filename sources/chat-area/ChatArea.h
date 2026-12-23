@@ -161,7 +161,7 @@ public:
                                         bool focusPost = true);
 
     bool hasChannelPostPosition(const QString& postId) const;
-    void positionChannelPost(const ChannelPostTarget& target);
+    bool positionChannelPost(const ChannelPostTarget& target);
     void onActivate(const ChannelPostTarget* target = nullptr);
 	void onDeactivate ();
 	void onMainWindowActivate ();

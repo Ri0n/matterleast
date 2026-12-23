@@ -33,6 +33,29 @@ void AbstractPostSource::scheduleRecovery()
     });
 }
 
+QString AbstractPostSource::visibleNeighbourOfHiddenPost(const QString& postId) const
+{
+    if (postId.isEmpty() || indexOfPost(postId) >= 0)
+        return {};
+    const auto* history = authoritativeSource();
+    const int target = history->indexOfPost(postId);
+    if (target < 0)
+        return {};
+
+    // Prefer the next unread candidate, then look back without crossing gaps.
+    for (int step : {1, -1}) {
+        for (int row = target + step; row >= 0 && row < history->itemCount(); row += step) {
+            const auto id = history->postIdAt(row);
+            if (id.isEmpty() || !history->isAvailable(row))
+                break;
+            const int visible = indexOfPost(id);
+            if (visible >= 0 && isAuthoritativeRow(visible) && isAvailable(visible))
+                return id;
+        }
+    }
+    return {};
+}
+
 quint64 AbstractPostSource::unreadCountAfter(quint64 serverCount, const QString& observedPostId,
                                             const QHash<QString, quint64>& readRoots,
                                             quint64 channelViewedAt) const

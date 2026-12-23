@@ -299,6 +299,29 @@ class FilteredPostSourceTest : public QObject
     Q_OBJECT
 
 private slots:
+    void hiddenNavigationTargetStaysInLoadedWindow()
+    {
+        Backend backend;
+        FakePostSource raw(backend.getStorage(), 12);
+        raw.resolve(0, postId(0));
+        raw.resolve(3, postId(3), QStringLiteral("hide"));
+        raw.resolve(7, postId(7));
+        raw.resolve(8, postId(8), QStringLiteral("hide"));
+        raw.resolve(9, postId(9), QStringLiteral("hide"));
+        raw.resolve(10, postId(10));
+        raw.resolve(11, postId(11), QStringLiteral("hide"));
+        FilteredPostSource filtered(raw, [](const BackendPost& post) {
+            return post.type != QStringLiteral("hide");
+        });
+
+        QCOMPARE(filtered.ensurePostIndex(postId(8)), -1);
+        QCOMPARE(filtered.visibleNeighbourOfHiddenPost(postId(8)), postId(10));
+        QCOMPARE(filtered.visibleNeighbourOfHiddenPost(postId(11)), postId(10));
+        QVERIFY(filtered.visibleNeighbourOfHiddenPost(postId(3)).isEmpty());
+        QVERIFY(filtered.visibleNeighbourOfHiddenPost(postId(10)).isEmpty());
+        QVERIFY(filtered.visibleNeighbourOfHiddenPost(postId(2)).isEmpty());
+    }
+
     void remapPreservesWidgetsAndViewport_data()
     {
         QTest::addColumn<int>("countDelta");
