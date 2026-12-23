@@ -989,6 +989,7 @@ public:
         setVerticalScrollBarPolicy(standalone_ ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
         setSizePolicy(QSizePolicy::Ignored, standalone_ ? QSizePolicy::Expanding : QSizePolicy::Fixed);
         if (!standalone_) {
+            connect(horizontalScrollBar(), &QScrollBar::rangeChanged, this, &CodeBlockEdit::scheduleHeightUpdate);
             connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int value) {
                 if (value != 0)
                     verticalScrollBar()->setValue(0);
@@ -1344,6 +1345,7 @@ private:
                     setFormatted(false);
                 language_ = choice;
                 applyHighlighting();
+                scheduleHeightUpdate();
             });
         }
         const auto syntax = sourceLanguageForName(language_);
@@ -1374,22 +1376,29 @@ private:
 
     void scheduleHeightUpdate()
     {
-        if (!standalone_)
-            QTimer::singleShot(0, this, [this] { updateDocumentHeight(); });
+        if (standalone_ || heightUpdatePending_)
+            return;
+        heightUpdatePending_ = true;
+        QTimer::singleShot(0, this, [this] {
+            heightUpdatePending_ = false;
+            updateDocumentHeight();
+        });
     }
 
     void updateDocumentHeight()
     {
         if (standalone_)
             return;
-        const int lineHeight = fontMetrics().lineSpacing();
+        // QPlainTextDocumentLayout includes the bottom document margin in
+        // its last block. Accumulate real block heights before rounding.
+        qreal expandedHeight = document()->documentMargin();
         int fullLineCount = std::max(1, document()->blockCount());
         hiddenLines_ = std::max(0, fullLineCount - previewLines);
-        if (lineWrapMode() != QPlainTextEdit::NoWrap) {
+        if (expanded_ || lineWrapMode() != QPlainTextEdit::NoWrap) {
             fullLineCount = 0;
             hiddenLines_ = 0;
             for (auto block = document()->begin(); block.isValid(); block = block.next()) {
-                document()->documentLayout()->blockBoundingRect(block);
+                expandedHeight += blockBoundingRect(block).height();
                 const auto* textLayout = block.layout();
                 fullLineCount += textLayout ? std::max(1, textLayout->lineCount()) : 1;
                 if (fullLineCount > previewLines) {
@@ -1404,15 +1413,15 @@ private:
             }
         }
         canExpand_ = fullLineCount > previewLines;
-        const int lineCount = expanded_ ? fullLineCount : std::min(fullLineCount, previewLines);
         positionTools();
-        const int documentMargins =
-            static_cast<int>(std::ceil(document()->documentMargin() * 2.0));
+        const int documentHeight = expanded_ ? static_cast<int>(std::ceil(expandedHeight))
+            : std::min(fullLineCount, previewLines) * fontMetrics().lineSpacing()
+                + static_cast<int>(std::ceil(document()->documentMargin() * 2.0));
         const int scrollBarHeight = horizontalScrollBar()->maximum() > horizontalScrollBar()->minimum()
             ? horizontalScrollBar()->sizeHint().height()
             : 0;
         const QMargins widgetMargins = contentsMargins();
-        const int wantedHeight = lineCount * lineHeight + documentMargins
+        const int wantedHeight = documentHeight
             + widgetMargins.top() + widgetMargins.bottom()
             + 2 * frameWidth() + scrollBarHeight;
         if (height() != wantedHeight) {
@@ -1425,6 +1434,7 @@ private:
 
     std::function<void()> heightChanged;
     bool standalone_ = false;
+    bool heightUpdatePending_ = false;
     bool expanded_ = false;
     bool canExpand_ = false;
     int hiddenLines_ = 0;

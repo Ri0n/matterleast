@@ -160,7 +160,10 @@ also overlays its last two visual lines with a palette-colored fade and a
 clickable down chevron. Hover reveals the remaining line count; with word wrap
 enabled this counts source lines that are wholly or partly hidden, avoiding
 layout of the full collapsed document. The overlay excludes the horizontal
-scrollbar and reserves no layout space; expanding hides it entirely. These controls apply to both desktop
+scrollbar and reserves no layout space; expanding hides it entirely.
+Expanded height sums the editor's actual block rectangles before rounding,
+including wrapped lines and the final margin. Collapsed previews still avoid
+measuring the hidden tail. These controls apply to both desktop
 chat themes and the detached viewer. Android QML is unchanged.
 Tests cover unchanged editor/post size on overlay hover, complete copy,
 format/restore and the existing expand/collapse and scroll invariants.

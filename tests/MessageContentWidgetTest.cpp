@@ -255,6 +255,39 @@ private slots:
         menu->aboutToHide();
     }
 
+    void expandedCodeFitsLastLine()
+    {
+        MessageContentWidget widget;
+        QFont font = widget.font();
+        font.setPointSizeF(10.5);
+        widget.setFont(font);
+        widget.setMessage(QStringLiteral("```cpp\n") + QStringLiteral("int value = 42;\n").repeated(120)
+                          + QString(160, QLatin1Char('x')) + QStringLiteral("\nlast_line_gyp\n```"));
+        showAndSettle(widget, QSize(320, 300));
+        auto* editor = widget.findChild<QPlainTextEdit*>(QStringLiteral("messageCodeBlock"));
+        auto* more = widget.findChild<QToolButton*>(QStringLiteral("codeBlockExpand"));
+        auto* options = widget.findChild<QToolButton*>(QStringLiteral("codeBlockOptions"));
+        QVERIFY(editor && more && options && options->menu());
+        more->click();
+        const auto fits = [editor] {
+            QTextCursor end(editor->document());
+            end.movePosition(QTextCursor::End);
+            return editor->verticalScrollBar()->value() == 0
+                && editor->cursorRect(end).bottom() + editor->document()->documentMargin()
+                    < editor->viewport()->height();
+        };
+        QTRY_VERIFY(editor->horizontalScrollBar()->maximum() > 0);
+        QTRY_VERIFY(fits());
+        auto* menu = options->menu();
+        menu->aboutToShow();
+        for (auto* action : menu->actions())
+            if (action->text() == MessageContentWidget::tr("Wrap long lines")) action->trigger();
+        menu->aboutToHide();
+        QCOMPARE(editor->lineWrapMode(), QPlainTextEdit::WidgetWidth);
+        QTRY_COMPARE(editor->horizontalScrollBar()->maximum(), 0);
+        QTRY_VERIFY(fits());
+    }
+
     void longCodeCanExpandWithoutVerticalScrolling()
     {
         MessageContentWidget widget;
