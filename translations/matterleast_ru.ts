@@ -5302,6 +5302,10 @@
 <context>
     <name>Mattermost::LoginDialog</name>
     <message>
+        <source>Create personal access token</source>
+        <translation>Создать персональный токен доступа</translation>
+    </message>
+    <message>
         <location filename="../sources/login/LoginDialog.cpp" line="44"/>
         <source>Signing in…</source>
         <translation>Вход…</translation>
@@ -12629,6 +12633,57 @@ Failed to change plugin state.</source>
         <location filename="../sources/mobile/WorkspaceLayoutPage.qml" line="356"/>
         <source>Save</source>
         <translation>Сохранить</translation>
+    </message>
+</context>
+<context>
+    <name>TokenDialog</name>
+    <message>
+        <source>Personal access token</source>
+        <translation>Персональный токен доступа</translation>
+    </message>
+    <message>
+        <source>Anyone with this token can act as you. Enter a description to identify it later.</source>
+        <translation>Владелец токена сможет действовать от вашего имени. Добавьте описание, чтобы потом узнать этот токен.</translation>
+    </message>
+    <message>
+        <source>Token description</source>
+        <translation>Описание токена</translation>
+    </message>
+    <message>
+        <source>Create token</source>
+        <translation>Создать токен</translation>
+    </message>
+    <message>
+        <source>Creating token…</source>
+        <translation>Создание токена…</translation>
+    </message>
+    <message>
+        <source>This server does not allow your account to create tokens.</source>
+        <translation>Сервер не разрешает вашей учётной записи создавать токены.</translation>
+    </message>
+    <message>
+        <source>Enter a description of up to 255 UTF-8 bytes.</source>
+        <translation>Введите описание длиной до 255 байт в UTF-8.</translation>
+    </message>
+    <message>
+        <source>No token received. Check your tokens in Mattermost before trying again.</source>
+        <translation>Токен не получен. Перед повторной попыткой проверьте список токенов в Mattermost.</translation>
+    </message>
+    <message>
+        <source>Save this token now. You cannot view it again after closing this window.</source>
+        <translation>Сохраните токен сейчас. После закрытия окна посмотреть его снова не получится.</translation>
+    </message>
+    <message>
+        <source>Copy token</source>
+        <translation>Скопировать токен</translation>
+    </message>
+    <message>
+        <source>Copied</source>
+        <translation>Скопировано</translation>
+    </message>
+    <message>
+        <source>Show token</source>
+        <translation>Показать токен</translation>
     </message>
 </context>
 </TS>

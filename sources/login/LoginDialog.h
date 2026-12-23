@@ -24,6 +24,8 @@
 
 #include "backend/types/BackendLoginData.h"
 
+class QPushButton;
+
 namespace Ui {
 class LoginDialog;
 }
@@ -56,6 +58,7 @@ private:
     void updateCredentialFields();
 
     void cancelLogin();
+    QPushButton* _tokens = nullptr;
     QPointer<Account> _account;
     BackendLoginData _submittedCredentials;
 	Ui::LoginDialog*	ui;

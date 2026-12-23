@@ -79,6 +79,11 @@ public:
 	bool autoLoginEnabled ();
     bool lastLoginFailureTransient() const { return _lastLoginFailureTransient; }
     const LoginFailure& lastLoginFailure() const { return _lastLoginFailure; }
+    bool canCreatePersonalAccessToken() const;
+    enum class TokenResult { Created, Denied, InvalidDescription, Failed };
+    using TokenCallback = std::function<void(TokenResult, const QString&)>;
+    void createPersonalAccessToken(const QString& description, TokenCallback callback);
+
     bool loggedIn() const { return isLoggedIn; }
     // Start the authenticated account's data projections once, independently
     // of whether a window or View has been attached.
@@ -484,6 +489,7 @@ signals:
     void callPostEnded(const QString& channelId, const QString& postId);
     void onWebSocketConnectionStateChanged(WebSocketConnector::ConnectionState state);
     void serverVersionChanged();
+    void personalAccessTokenAvailabilityChanged();
     void imageProxyModeChanged();
     void scheduledPostsAvailabilityChanged();
     void scheduledPostsChanged();
@@ -566,6 +572,8 @@ private:
     enum class CallsSupport { Unknown, Checking, Available, Unavailable };
     CallsSupport _callsSupport = CallsSupport::Unknown;
     quint64 _callsProbeGeneration = 0;
+    bool _accessTokensEnabled = false;
+    bool _hasTokenRole = false;
     bool _sessionEndingNotified = false;
     uint64_t						lastStartTime;
     QAtomicInteger<unsigned>				avatarsLoaded;

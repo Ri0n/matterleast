@@ -17,6 +17,9 @@
  * along with Mattermost-QT. if not, see https://www.gnu.org/licenses/.
  */
 
+#include <QApplication>
+#include <QClipboard>
+#include <QDialogButtonBox>
 #include <QCheckBox>
 #include <QLayout>
 #include <QLabel>
@@ -26,10 +29,103 @@
 #include "ui_LoginDialog.h"
 
 #include "backend/Account.h"
+#include "backend/Backend.h"
 #include "backend/LoginHintProbe.h"
 #include "ui/IconUtils.h"
+#include "ui/ThemeIconWidgets.h"
 
 namespace Mattermost {
+
+namespace {
+
+class TokenDialog final : public QDialog {
+    Q_DECLARE_TR_FUNCTIONS(TokenDialog)
+public:
+    TokenDialog(Backend& backend, QWidget* parent) : QDialog(parent)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setObjectName(QStringLiteral("createPersonalAccessToken"));
+        setWindowTitle(tr("Personal access token"));
+        auto* box = new QVBoxLayout(this);
+        auto* info = new QLabel(tr("Anyone with this token can act as you. Enter a description to identify it later."), this);
+        info->setWordWrap(true);
+        info->setMinimumWidth(300);
+        box->addWidget(info);
+        auto* field = new QLineEdit(this);
+        field->setPlaceholderText(tr("Token description"));
+        field->setAccessibleName(field->placeholderText());
+        box->addWidget(field);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, this);
+        auto* create = buttons->addButton(tr("Create token"), QDialogButtonBox::ActionRole);
+        create->setObjectName(QStringLiteral("createToken"));
+        create->setEnabled(false);
+        box->addWidget(buttons);
+        connect(field, &QLineEdit::textChanged, create, [create](const QString& text) {
+            create->setEnabled(!text.trimmed().isEmpty());
+        });
+        connect(buttons, &QDialogButtonBox::rejected, this, &TokenDialog::reject);
+        connect(&backend, &Backend::sessionEnding, this, [this] { done(Rejected); });
+        connect(&backend, &QObject::destroyed, this, [this] { done(Rejected); });
+        connect(create, &QPushButton::clicked, this, [this, &backend, field, info, buttons, create] {
+            if (busy)
+                return;
+            busy = true;
+            field->setEnabled(false);
+            buttons->setEnabled(false);
+            info->setText(tr("Creating token…"));
+            backend.createPersonalAccessToken(field->text(),
+                [guard = QPointer<TokenDialog>(this), field, info, buttons, create]
+                (Backend::TokenResult result, const QString& secret) {
+                    if (!guard || !guard->isVisible())
+                        return;
+                    guard->busy = false;
+                    buttons->setEnabled(true);
+                    field->setEnabled(true);
+                    if (result != Backend::TokenResult::Created) {
+                        if (result == Backend::TokenResult::Denied)
+                            info->setText(tr("This server does not allow your account to create tokens."));
+                        else if (result == Backend::TokenResult::InvalidDescription)
+                            info->setText(tr("Enter a description of up to 255 UTF-8 bytes."));
+                        else
+                            info->setText(tr("No token received. Check your tokens in Mattermost before trying again."));
+                        field->setFocus();
+                        return;
+                    }
+                    info->setText(tr("Save this token now. You cannot view it again after closing this window."));
+                    field->setReadOnly(true);
+                    field->setAccessibleName(tr("Personal access token"));
+                    field->setEchoMode(QLineEdit::Password);
+                    field->setText(secret);
+                    create->hide();
+                    buttons->removeButton(create);
+                    create->deleteLater();
+                    buttons->setStandardButtons(QDialogButtonBox::Close);
+                    auto* copy = buttons->addButton(tr("Copy token"), QDialogButtonBox::ActionRole);
+                    connect(copy, &QPushButton::clicked, guard.data(), [field, copy] {
+                        QApplication::clipboard()->setText(field->text());
+                        copy->setText(tr("Copied"));
+                    });
+                    auto* show = new QCheckBox(tr("Show token"), guard.data());
+                    static_cast<QVBoxLayout*>(guard->layout())->insertWidget(2, show);
+                    connect(show, &QCheckBox::toggled, field, [field](bool checked) {
+                        field->setEchoMode(checked ? QLineEdit::Normal : QLineEdit::Password);
+                    });
+                    copy->setFocus();
+                });
+        });
+    }
+
+    void reject() override
+    {
+        if (!busy)
+            QDialog::reject();
+    }
+
+private:
+    bool busy = false;
+};
+
+} // namespace
 
 LoginDialog::LoginDialog(QWidget* parent, const QString& server,
                          const QString& login, Account* account)
@@ -39,6 +135,23 @@ LoginDialog::LoginDialog(QWidget* parent, const QString& server,
 {
     setAttribute(Qt::WA_DeleteOnClose);
     ui->setupUi(this);
+    auto* tokens = new ThemeIconButton(this);
+    tokens->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/add"));
+    tokens->setProperty(ThemeIconToolbarProperty, true);
+    tokens->setFixedSize(28, 28);
+    tokens->setIconSize(QSize(20, 20));
+    tokens->setToolTip(tr("Create personal access token"));
+    tokens->setAccessibleName(tokens->toolTip());
+    tokens->setAutoDefault(false);
+    tokens->setObjectName(QStringLiteral("personalAccessTokens"));
+    tokens->hide();
+    ui->passwordRow->addWidget(tokens);
+    connect(tokens, &QPushButton::clicked, this, [this] {
+        auto* session = _account ? _account->backend() : nullptr;
+        if (session && session->canCreatePersonalAccessToken())
+            (new TokenDialog(*session, this))->open();
+    });
+    _tokens = tokens;
     connect(ui->cancel_pushButton, &QPushButton::clicked,
             this, &QDialog::reject);
     ui->loginInProgressLabel->setText(tr("Signing in…"));
@@ -138,6 +251,11 @@ void LoginDialog::updateCredentialFields()
     // A background restore may finish while the editor is open. Never
     // replace a live session through the credential form.
     const bool connected = _editingExisting && _account && _account->backend();
+    auto* session = connected ? _account->backend() : nullptr;
+    if (session)
+        connect(session, &Backend::personalAccessTokenAvailabilityChanged,
+                this, &LoginDialog::updateCredentialFields, Qt::UniqueConnection);
+    _tokens->setVisible(session && session->canCreatePersonalAccessToken());
     ui->domain_lineEdit->setReadOnly(connected);
     ui->username_lineEdit->setReadOnly(connected);
     ui->serverDisplayName->setEnabled(true);

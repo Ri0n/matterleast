@@ -425,6 +425,11 @@ Backend::Backend(QObject* parent, std::shared_ptr<Storage> accountStorage, QStri
                     _imageProxyMode = mode;
                     emit imageProxyModeChanged();
                 }
+                const bool enabled = config.value(QStringLiteral("EnableUserAccessTokens")).toVariant().toBool();
+                if (_accessTokensEnabled != enabled) {
+                    _accessTokensEnabled = enabled;
+                    emit personalAccessTokenAvailabilityChanged();
+                }
                 storage.applyClientLimits(config);
                 postCreator().applyScheduledConfig(config);
             });
@@ -836,6 +841,10 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
     storage.attachSession(&_networkSession);
     BackendUser* loginUser = storage.addUser(doc.object(), true);
     loginUser->isLoginUser = true;
+    // Use the authenticated identity, even when Storage retains an older profile.
+    const auto roles = doc.object().value(QStringLiteral("roles")).toString().split(QLatin1Char(' '));
+    _hasTokenRole = roles.contains(QStringLiteral("system_admin"))
+        || roles.contains(QStringLiteral("system_user_access_token"));
 
     if (_networkSession.token().isEmpty()) {
         _networkSession.setToken(QString::fromUtf8(issuedToken));
@@ -849,6 +858,45 @@ void Backend::loginSuccess (const QJsonDocument& doc, const QNetworkReply& reply
 
     if (callback)
         callback(_networkSession.token());
+}
+
+bool Backend::canCreatePersonalAccessToken() const
+{
+    return isLoggedIn && !_sessionEndingNotified && !_networkSession.retired()
+        && _accessTokensEnabled && _hasTokenRole && storage.loginUser && !storage.loginUser->id.isEmpty();
+}
+
+void Backend::createPersonalAccessToken(const QString& description, TokenCallback callback)
+{
+    if (!canCreatePersonalAccessToken())
+        return callback(TokenResult::Denied, {});
+    const QString label = description.trimmed();
+    if (label.isEmpty() || label.toUtf8().size() > 255)
+        return callback(TokenResult::InvalidDescription, {});
+
+    const QString userId = storage.loginUser->id;
+    NetworkRequest request(_networkSession, QStringLiteral("users/") + userId + QStringLiteral("/tokens"));
+    request.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+    request.setTransferTimeout(30000);
+#endif
+    const QJsonDocument body(QJsonObject{{QStringLiteral("description"), label}});
+    httpConnector.post(request, body, HttpResponseCallback(
+        [this, userId, callback = std::move(callback)](const QJsonDocument& doc, const QNetworkReply& reply) {
+            if (_sessionEndingNotified || _networkSession.retired() || !storage.loginUser
+                || storage.loginUser->id != userId)
+                return;
+            const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (status == 403)
+                return callback(TokenResult::Denied, {});
+            const auto result = doc.object();
+            const QString secret = result.value(QStringLiteral("token")).toString();
+            if (reply.error() != QNetworkReply::NoError || (status != 200 && status != 201)
+                || result.value(QStringLiteral("user_id")).toString() != userId || secret.isEmpty())
+                return callback(TokenResult::Failed, {});
+            callback(TokenResult::Created, secret);
+        }));
 }
 
 void Backend::reset ()
@@ -883,6 +931,9 @@ void Backend::notifySessionEnding()
     if (_sessionEndingNotified)
         return;
     _sessionEndingNotified = true;
+    _accessTokensEnabled = false;
+    _hasTokenRole = false;
+    emit personalAccessTokenAvailabilityChanged();
     ++_callsProbeGeneration;
     _callsSupport = CallsSupport::Unknown;
     _typingProfileRequests.clear();

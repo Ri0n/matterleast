@@ -63,6 +63,7 @@ public:
                     const bool mentionReceipt = receiptFixture
                         && requestLine.contains("/plugins/mention-read-receipts/api/v1/read-receipts");
                     const bool receiptWrite = (dmReceipt || mentionReceipt) && requestLine.startsWith("POST ");
+                    const bool tokenCreate = requestLine.startsWith("POST /api/v4/users/" + id + "/tokens ");
                     const bool profileBatch = typingProfileFixture && requestLine.startsWith("POST /api/v4/users/ids ");
                     const bool profileDelta = requestLine.startsWith("POST /api/v4/users/ids?since=");
                     const bool statusBatch = requestLine.startsWith("POST /api/v4/users/status/ids ");
@@ -73,7 +74,7 @@ public:
                         && requestLine.endsWith("/patch HTTP/1.1");
                     if (requestLine.startsWith("POST /api/v4/uploads") || draftWrite || postPatch || requestLine.startsWith("POST /api/v4/posts ") || requestLine.startsWith("POST /api/v4/files ") || categoryOrderWrite
                         || directPreferenceWrite || preferenceDelete || categoryWrite || groupMutation || dialogSubmit || reminderWrite || scheduleWrite || scheduleUpdate || receiptWrite
-                        || profileBatch || profileDelta || statusBatch) {
+                        || tokenCreate || profileBatch || profileDelta || statusBatch) {
                         const auto headerEnd = incoming.indexOf("\r\n\r\n");
                         qint64 contentLength = 0;
                         for (const auto& line : incoming.left(headerEnd).split('\n')) {
@@ -99,7 +100,11 @@ public:
                             + avatarCacheUserId + "/image?_=1 ");
                     const bool holdRejectedOrder = categoryOrderWrite && holdFirstCategoryOrder
                         && categoryOrderRequests == 0;
-                    if (dmReceipt || mentionReceipt) {
+                    if (tokenCreate) {
+                        tokenCreates.append(QJsonDocument::fromJson(incoming.mid(incoming.indexOf("\r\n\r\n") + 4)).object());
+                        status = tokenStatus;
+                        body = QJsonDocument(tokenResponse).toJson(QJsonDocument::Compact);
+                    } else if (dmReceipt || mentionReceipt) {
                         receiptRequests.append(requestLine);
                         receiptCookies.append(cookie);
                         if ((dmReceipt && !dmReceiptAvailable) || (mentionReceipt && !mentionReceiptAvailable)) {
@@ -231,6 +236,7 @@ public:
                             }
                             body = QJsonDocument(QJsonObject{
                                 {QStringLiteral("id"), userId},
+                                {QStringLiteral("roles"), tokenRoles},
                                 {QStringLiteral("username"), QStringLiteral("fixture")}
                             }).toJson(QJsonDocument::Compact);
                         }
@@ -238,6 +244,7 @@ public:
                         ++clientConfigRequests;
                         clientConfigCookies.append(cookie);
                         QJsonObject config {
+                            {QStringLiteral("EnableUserAccessTokens"), tokensEnabled ? QStringLiteral("true") : QStringLiteral("false")},
                             {QStringLiteral("SiteURL"),
                              QStringLiteral("https://canonical-%1.example.test")
                                  .arg(QString::fromUtf8(id))},
@@ -735,6 +742,11 @@ public:
     int avatarCacheRequests = 0;
     QList<QByteArray> avatarCacheCookies;
     QString webSocketUrl;
+    bool tokensEnabled = false;
+    QString tokenRoles;
+    QByteArray tokenStatus = "200 OK";
+    QJsonObject tokenResponse;
+    QList<QJsonObject> tokenCreates;
     int clientConfigRequests = 0;
     int postLookupRequests = 0;
     int channelLookupRequests = 0;

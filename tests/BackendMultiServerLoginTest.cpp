@@ -12,6 +12,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include "login/LoginDialog.h"
 #include <QStandardPaths>
 #include <QStackedWidget>
 #include <QSplitter>
@@ -105,6 +108,91 @@ private slots:
     void init()
     {
         SessionTokenStore::useInMemoryBackendForTests();
+    }
+
+    void personalAccessTokenCreation_data()
+    {
+        QTest::addColumn<QString>("roles");
+        QTest::addColumn<bool>("enabled");
+        QTest::addColumn<bool>("allowed");
+        QTest::newRow("disabled") << QStringLiteral("system_admin") << false << false;
+        QTest::newRow("ordinary") << QStringLiteral("system_user") << true << false;
+        QTest::newRow("admin") << QStringLiteral("system_user system_admin") << true << true;
+        QTest::newRow("delegated") << QStringLiteral("system_user system_user_access_token") << true << true;
+    }
+
+    void personalAccessTokenCreation()
+    {
+        QFETCH(QString, roles);
+        QFETCH(bool, enabled);
+        QFETCH(bool, allowed);
+        FakeMattermostServer server("user-a");
+        server.tokensEnabled = enabled;
+        server.tokenRoles = roles;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("account-a"));
+        auto& backend = fixture.backend;
+        bool ready = false;
+        backend.login(credentials(server, QStringLiteral("session-a")),
+                      [&](const QString& token) { ready = !token.isEmpty(); });
+        QTRY_VERIFY(ready);
+        QTRY_VERIFY(server.clientConfigRequests > 0);
+        QTRY_COMPARE(backend.canCreatePersonalAccessToken(), allowed);
+        LoginDialog editor(nullptr, QString(), QString(), &fixture.account);
+        editor.configureExistingAccount(QStringLiteral("Server A"), QStringLiteral("user-a"));
+        auto* open = editor.findChild<QPushButton*>(QStringLiteral("personalAccessTokens"));
+        QVERIFY(open);
+        QCOMPARE(!open->isHidden(), allowed);
+        if (!allowed) {
+            bool denied = false;
+            backend.createPersonalAccessToken(QStringLiteral("Client A"),
+                [&](Backend::TokenResult result, const QString& secret) {
+                    denied = result == Backend::TokenResult::Denied && secret.isEmpty();
+                });
+            QVERIFY(denied);
+            QVERIFY(server.tokenCreates.isEmpty());
+            return;
+        }
+
+        server.tokenStatus = "403 Forbidden";
+        server.tokenResponse = QJsonObject{{"user_id", "user-a"}, {"token", "synthetic-value"}};
+        editor.show();
+        auto* password = editor.findChild<QLineEdit*>(QStringLiteral("password_lineEdit"));
+        QVERIFY(password && !password->isEnabled());
+        QVERIFY(open->isVisible() && open->isEnabled() && open->text().isEmpty());
+        QVERIFY(!open->accessibleName().isEmpty());
+        QVERIFY(open->geometry().left() > password->geometry().right());
+        open->click();
+        auto* dialog = editor.findChild<QDialog*>(QStringLiteral("createPersonalAccessToken"));
+        QVERIFY(dialog);
+        auto* field = dialog->findChild<QLineEdit*>();
+        auto* create = dialog->findChild<QPushButton*>(QStringLiteral("createToken"));
+        QVERIFY(field && create);
+        field->setText(QStringLiteral("   "));
+        QVERIFY(!create->isEnabled());
+        field->setText(QStringLiteral(" Client A "));
+        create->click();
+        create->click();
+        QTRY_COMPARE(server.tokenCreates.size(), 1);
+        QTRY_VERIFY(field->isEnabled());
+        QCOMPARE(field->text(), QStringLiteral(" Client A "));
+        const QJsonObject expected{{"description", "Client A"}};
+        QCOMPARE(server.tokenCreates.first(), expected);
+        server.tokenStatus = "201 Created";
+        server.tokenResponse.insert("user_id", "user-b");
+        create->click();
+        QTRY_COMPARE(server.tokenCreates.size(), 2);
+        QTRY_VERIFY(field->isEnabled());
+        QVERIFY(!field->isReadOnly());
+        server.tokenResponse.insert("user_id", "user-a");
+        create->click();
+        QTRY_VERIFY(field->isReadOnly());
+        QCOMPARE(field->echoMode(), QLineEdit::Password);
+        QCOMPARE(field->text(), QStringLiteral("synthetic-value"));
+        QCOMPARE(server.tokenCreates.size(), 3);
+        backend.suspendSession();
+        QVERIFY(!dialog->isVisible());
+        QVERIFY(!backend.canCreatePersonalAccessToken());
     }
 
     void typingResolvesUnknownProfilesWithoutRevivingActivity()

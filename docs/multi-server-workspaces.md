@@ -8,6 +8,15 @@ Widgets/QML presentation and profile-aware connection transitions remain
 separate stages. Full cache-backed offline browsing and non-modal sidebar
 authentication notices are also future work.
 
+## Personal access token creation
+
+The desktop server editor uses the selected account's live Backend. Availability
+requires the client configuration flag and a token-capable role from the current
+login. The server authorizes each creation. Only the one-time dialog receives
+the returned secret. It must never replace the login token or enter workspace
+metadata. Session teardown closes the dialog. Do not retry an ambiguous POST
+automatically because a token may already exist on the server.
+
 ## Goals and terminology
 
 A **server account** is a durable local record with an immutable ID, server origin/base
