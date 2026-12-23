@@ -35,7 +35,10 @@ public:
     qint64 size() const override { return length; }
     bool seek(qint64 pos) override
     {
-        return pos >= 0 && pos <= length && file.seek(start + pos) && QIODevice::seek(pos);
+        // Qt can rewind multipart bodies and silently replay a POST after
+        // remote close. Mattermost appends at the current server offset, so
+        // only an explicit GET followed by a fresh slice can safely retry.
+        return pos >= this->pos() && pos <= length && file.seek(start + pos) && QIODevice::seek(pos);
     }
 
 private:

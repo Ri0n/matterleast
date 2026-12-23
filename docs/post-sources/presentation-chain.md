@@ -498,7 +498,9 @@ pressed.
 For files larger than 5 MiB, the backend streams sequential 8 MiB parts via
 Mattermost attachment upload sessions. Smaller files and servers without
 the create endpoint use the existing single multipart upload. After a lost
-response the next operation reads the server offset. The local progress
+response the next operation reads the server offset. Slices refuse rewind
+so Qt cannot transparently replay an append after the peer closes the
+connection without a response. The local progress
 indicator includes bytes that may still be buffered by a proxy.
 
 An atomic checkpoint stores only the upload session ID under a digest of
