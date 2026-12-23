@@ -142,7 +142,8 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
                                            const QString& postId, const QString& rootId,
                                            const QStringList& contextPostIds,
                                            bool reachedOldest, bool reachedNewest,
-                                           bool preserveIfOpen, bool revealRootInParent)
+                                           bool preserveIfOpen, bool revealRootInParent,
+                                           bool unreadTarget)
 {
     auto* account = navigationAccountForBackend(source);
     if (!account) return;
@@ -182,7 +183,7 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
     // irrespective of whether the active tab is pinned. Explicit thread-only
     // tabs (middle click / move to tab) and detached windows stay independent.
     const ChannelPostTarget target{postId, contextPostIds, reachedOldest, reachedNewest,
-                                   rootId.isEmpty()};
+                                   rootId.isEmpty(), unreadTarget};
     if (!rootId.isEmpty()) {
         const bool parentTarget = revealRootInParent && postId == rootId && !contextPostIds.isEmpty();
         navigationUi.selectContextualThreadTab(*account, channelId, rootId, parentTarget);
@@ -210,12 +211,12 @@ void MainWindow::openChannelPostForBackend(Backend& source, const QString& chann
             QPointer<MainWindow> guard(this);
             QTimer::singleShot(0, this,
                 [guard, sourceGuard, channelId, postId, rootId, contextPostIds, readHold,
-                 reachedOldest, reachedNewest, preserveIfOpen, revealRootInParent, navigationGeneration] {
+                 reachedOldest, reachedNewest, preserveIfOpen, revealRootInParent, unreadTarget, navigationGeneration] {
                     (void)readHold;
                     if (guard && sourceGuard && navigationGeneration == guard->semanticNavigationGeneration) {
                         guard->openChannelPostForBackend(*sourceGuard, channelId, postId, rootId,
                                                contextPostIds, reachedOldest,
-                                               reachedNewest, preserveIfOpen, revealRootInParent);
+                                               reachedNewest, preserveIfOpen, revealRootInParent, unreadTarget);
                     }
                 });
             return;

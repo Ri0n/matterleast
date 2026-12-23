@@ -113,6 +113,7 @@ For ordinary unresolved range demand next to one authoritative classified window
 
 An exact server target can disappear in the filtered timeline. Prefer the
 next visible post in the same loaded run, then the preceding one. Never
-highlight a substitute as the requested post. If no anchor can be installed
+highlight a substitute for a permalink. An unread request may use a visible
+successor for both the divider and highlight. If no anchor can be installed
 on initial attachment, position at the newest edge synchronously before
 the first range request. A retained view keeps its existing position.

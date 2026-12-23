@@ -80,6 +80,7 @@ struct ChannelPostTarget {
     bool reachedOldest;
     bool reachedNewest;
     bool focusPost;
+    bool unreadTarget = false;
 };
 
 class ChatArea: public QWidget {
@@ -149,7 +150,8 @@ public:
 	 * an estimated logical slot with its authoritative index. Pixel anchoring
 	 * remains exclusively inside LongListWidget.
 	 */
-	bool lockNavigationToPost(const QString& postId, int quietPeriodMs = 2000);
+	bool lockNavigationToPost(const QString& postId, int quietPeriodMs = 2000,
+                              bool unreadTarget = false);
 
 	/**
 	 * Flash a semantic thread target only after its provisional index has been

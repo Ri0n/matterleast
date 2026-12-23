@@ -836,7 +836,8 @@ void AppNavigationService::presentPost(
     const QStringList& contextPostIds,
     bool reachedOldest,
     bool reachedNewest,
-    bool inTab)
+    bool inTab,
+    bool unreadTarget)
 {
     if (inTab) {
         // Keep explicit target semantics separate from passive tab bookmarks.
@@ -858,7 +859,7 @@ void AppNavigationService::presentPost(
                           contextPostIds,
                           reachedOldest,
                           reachedNewest,
-                          false);
+                          false, true, unreadTarget);
 }
 
 void AppNavigationService::openPostInChannel(BackendChannel& channel,
@@ -899,7 +900,7 @@ void AppNavigationService::openPostInChannel(BackendChannel& channel,
             if (!unreadContextRequired(channel, postId, rootId)) {
                 // The retained page owns the exact row, or only an independent
                 // thread is needed. Leave any missing neighbours to the viewport.
-                presentPost(channel.id, postId, rootId, {postId}, false, false, inTab);
+                presentPost(channel.id, postId, rootId, {postId}, false, false, inTab, true);
                 return;
             }
         }
@@ -1006,7 +1007,8 @@ void AppNavigationService::openPostInChannel(BackendChannel& channel,
                                channelTarget ? context.postIds : QStringList(),
                                channelTarget && context.reachedOldest,
                                channelTarget && context.reachedNewest,
-                               inTab);
+                               inTab, destination == PostTarget::UnreadAutomatic
+                                   || destination == PostTarget::ReplyThreadOnly);
         },
         true, contextFetchPerSide, targetAlreadyFetched, channelHistoryMode(mixed));
 }

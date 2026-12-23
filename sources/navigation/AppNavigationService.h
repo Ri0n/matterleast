@@ -80,7 +80,8 @@ signals:
                           bool reachedOldest,
                           bool reachedNewest,
                           bool preserveIfOpen,
-                          bool revealRootInParent = true);
+                          bool revealRootInParent = true,
+                          bool unreadTarget = false);
     void tabRequested(const QString& channelId,
                       const QString& rootId,
                       const QString& postId,
@@ -110,7 +111,8 @@ private:
                      const QStringList& contextPostIds,
                      bool reachedOldest,
                      bool reachedNewest,
-                     bool inTab);
+                     bool inTab,
+                     bool unreadTarget = false);
 
     Storage& storage;
     PostRepository& repository;

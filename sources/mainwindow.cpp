@@ -323,11 +323,11 @@ void MainWindow::observeAccount(Account& account)
             [this, owner](const QString& channelId, const QString& postId,
                            const QString& rootId, const QStringList& contextPostIds,
                            bool reachedOldest, bool reachedNewest, bool preserveIfOpen,
-                           bool revealRootInParent) {
+                           bool revealRootInParent, bool unreadTarget) {
         auto* session = owner ? owner->backend() : nullptr;
         if (session && admitsNavigationBackend(*session))
             openChannelPostForBackend(*session, channelId, postId, rootId,
-                contextPostIds, reachedOldest, reachedNewest, preserveIfOpen, revealRootInParent);
+                contextPostIds, reachedOldest, reachedNewest, preserveIfOpen, revealRootInParent, unreadTarget);
         else if (owner && !session)
             NavigationUiController::instance(*this).openCachedConversation(
                 *owner, channelId, rootId, postId);

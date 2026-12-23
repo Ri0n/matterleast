@@ -196,7 +196,12 @@ multiple tall unread channel roots, including a programmatic upward correction.
 On entering a visible timeline, ChatLogWidget snapshots the first unread
 authoritative post ID before visibility can advance the read cursor. Explicit
 unread entry navigation can establish the same boundary before positioning.
-A full-width Unread line marks the entry boundary independently of navigation.
+An explicit unread channel request carries its resolved post ID through both
+cached and fetched navigation. Use that ID for the divider and highlight,
+even when counting backwards from the tail would select another row.
+For a filtered target only a visible successor can substitute as unread.
+A previous neighbour may anchor the viewport without claiming unread status.
+A permalink does not override the unread boundary.
 Explicit navigation highlights the requested message even when it carries
 the line. A row with the divider gets one short pulse. Other rows keep
 the regular three pulses. Passive re-entry alone does not start the animation.

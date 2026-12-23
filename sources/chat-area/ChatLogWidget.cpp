@@ -837,8 +837,9 @@ bool ChatLogWidget::lockNavigationToPost(const QString& postId,
     navigationQuietPeriodMs = std::max(0, quietPeriodMs);
     navigationLockPending = true;
     navigationRecenterPending = false;
-    if (markUnreadEntry && postSource->isAuthoritativeRow(index)
-        && unreadBoundaryEntryPending_ && index == firstUnreadEdgeIndex()) {
+    // Activity has already resolved the unread ID. A count-derived row can
+    // differ after filtering or sparse placement. Keep both cues on that ID.
+    if (markUnreadEntry && postSource->isAuthoritativeRow(index)) {
         unreadBoundaryEntryPending_ = false;
         setUnreadBoundaryPost(postId);
     }

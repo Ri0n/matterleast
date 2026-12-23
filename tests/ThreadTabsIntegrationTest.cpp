@@ -208,7 +208,7 @@ public:
             object.insert("message", QStringLiteral("Line A\n\n").repeated(80));
         if (!unreadRootTarget.isEmpty()) {
             object.insert("user_id", "peer");
-            if (index == 6 || index == 8) {
+            if (channelPostId(index) == unreadRootTarget || index == 8) {
                 object.insert("reply_count", 3);
                 object.insert("last_reply_at", object.value("create_at").toVariant().toLongLong() + 3);
             }
@@ -1297,7 +1297,8 @@ private slots:
         Server server;
         server.crtMentionFixture = true;
         server.channelRootCount = 23;
-        server.unreadRootTarget = channelPostId(6);
+        // Deliberately disagree with the count-derived boundary (post 6).
+        server.unreadRootTarget = channelPostId(5);
         QVERIFY(server.listen(QHostAddress::LocalHost));
         SingleAccountTestSession fixture(QStringLiteral("activity-channel-position"));
         seedUnreadChannel(server, fixture, false);
@@ -1363,6 +1364,12 @@ private slots:
             return animation && animation->state() == QAbstractAnimation::Running;
         };
         QTRY_VERIFY(targetFlashing());
+        const auto targetHasDivider = [&] {
+            auto* row = log->findPost(server.unreadRootTarget);
+            auto* divider = row ? row->findChild<QWidget*>(QStringLiteral("postUnreadBoundary")) : nullptr;
+            return divider && !divider->isHidden();
+        };
+        QTRY_VERIFY(targetHasDivider());
         // Wait for real viewport read progress, leaving unseen roots unread.
         const auto unreadBadge = [log] {
             return log->property("mattermostOverlayBottomBadgeText").toString().toInt();

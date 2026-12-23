@@ -29,14 +29,23 @@ bool ChatArea::positionChannelPost(const ChannelPostTarget& target)
                                     target.reachedOldest, target.reachedNewest)) {
         return false;
     }
-    if (lockNavigationToPost(target.postId, 0)) {
+    if (lockNavigationToPost(target.postId, 0, target.unreadTarget)) {
         highlightPostWhenReady(target.postId, {}, target.focusPost);
         return true;
     }
     // Anchor beside a filtered event without flashing an unrelated post.
     const auto neighbour = postSource
         ? postSource->visibleNeighbourOfHiddenPost(target.postId) : QString();
-    return !neighbour.isEmpty() && lockNavigationToPost(neighbour, 0);
+    if (neighbour.isEmpty())
+        return false;
+    const auto* history = postSource->authoritativeSource();
+    const bool nextUnread = target.unreadTarget
+        && history->indexOfPost(neighbour) > history->indexOfPost(target.postId);
+    if (!lockNavigationToPost(neighbour, 0, nextUnread))
+        return false;
+    if (nextUnread)
+        highlightPostWhenReady(neighbour, {}, target.focusPost);
+    return true;
 }
 
 bool ChatArea::ensurePostVisible(const QString& postId)
@@ -71,7 +80,7 @@ bool ChatArea::ensurePinnedPostVisible(const QString& postId,
                                           reachedOldest, reachedNewest);
 }
 
-bool ChatArea::lockNavigationToPost(const QString& postId, int quietPeriodMs)
+bool ChatArea::lockNavigationToPost(const QString& postId, int quietPeriodMs, bool unreadTarget)
 {
     if (postId.isEmpty() || !ui || !ui->listWidget) {
         return false;
@@ -84,7 +93,7 @@ bool ChatArea::lockNavigationToPost(const QString& postId, int quietPeriodMs)
     // locked logical identity without creating a visible jump.
     return ui->listWidget->lockNavigationToPost(postId,
                                                 LongListWidget::Alignment::Center,
-                                                quietPeriodMs, std::nullopt, true);
+                                                quietPeriodMs, std::nullopt, unreadTarget);
 }
 
 void ChatArea::highlightPostWhenReady(const QString& postId,
