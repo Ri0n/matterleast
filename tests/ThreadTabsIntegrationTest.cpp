@@ -1355,6 +1355,14 @@ private slots:
         QTRY_VERIFY(log->findPost(server.unreadRootTarget)
             && log->itemVisibility(log->source()->indexOfPost(server.unreadRootTarget))
                 .testFlag(LongListWidget::ItemVisibility::Body));
+        // The unread divider must not suppress the explicit Activity cue.
+        const auto targetFlashing = [&] {
+            auto* row = log->findPost(server.unreadRootTarget);
+            auto* animation = row ? row->findChild<QVariantAnimation*>(
+                QString(), Qt::FindDirectChildrenOnly) : nullptr;
+            return animation && animation->state() == QAbstractAnimation::Running;
+        };
+        QTRY_VERIFY(targetFlashing());
         // Wait for real viewport read progress, leaving unseen roots unread.
         const auto unreadBadge = [log] {
             return log->property("mattermostOverlayBottomBadgeText").toString().toInt();

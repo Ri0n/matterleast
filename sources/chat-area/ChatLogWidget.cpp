@@ -293,7 +293,6 @@ void ChatLogWidget::setSource(AbstractPostSource* sourceInstance)
     // A reused list must not accept a late completion from its old source.
     _attentionFlashLifetime = std::make_unique<AttentionFlashLifetime>();
     unreadBoundaryPostId_.clear();
-    unreadNavigationTarget_.clear();
     unreadBoundaryEntryPending_ = true;
     manualUnreadGate_.clear();
     unreadEdgeShortcut_.reset();
@@ -578,13 +577,6 @@ void ChatLogWidget::highlightPost(const QString& postId, bool focusPost)
     if (!postSource || postId.isEmpty()) {
         return;
     }
-    if (postId == unreadNavigationTarget_) {
-        // Ordinary unread entry uses just the fixed boundary.
-        if (pendingHighlightPostId == postId)
-            pendingHighlightPostId.clear();
-        return;
-    }
-
     const int index = postSource->indexOfPost(postId);
     if (index >= 0 && !postSource->isAuthoritativeRow(index)) {
         return;
@@ -685,7 +677,6 @@ bool ChatLogWidget::event(QEvent* event)
     // new entry, nor is a spontaneous window-system hide (e.g. minimize).
     if (event->type() == QEvent::Hide && !event->spontaneous()) {
         unreadBoundaryEntryPending_ = true;
-        unreadNavigationTarget_.clear();
         setUnreadBoundaryPost({});
     } else if (event->type() == QEvent::Show && !event->spontaneous()) {
         scheduleReadCursorUpdate();
@@ -846,19 +837,10 @@ bool ChatLogWidget::lockNavigationToPost(const QString& postId,
     navigationQuietPeriodMs = std::max(0, quietPeriodMs);
     navigationLockPending = true;
     navigationRecenterPending = false;
-    unreadNavigationTarget_.clear();
-    if (markUnreadEntry && postSource->isAuthoritativeRow(index)) {
-        if (unreadBoundaryEntryPending_ && index == firstUnreadEdgeIndex()) {
-            unreadBoundaryEntryPending_ = false;
-            setUnreadBoundaryPost(postId);
-        }
-        // Snapshot the exception at lock time. Visibility may consume the
-        // manual marker before the reply widget is ready to animate.
-        const bool markedReply = chatArea && chatArea->isThread && following_
-            && postId != chatArea->root_id
-            && following_->manualUnreadPostId(chatArea->getChannel().id, chatArea->root_id) == postId;
-        if (postId == unreadBoundaryPostId_ && !markedReply)
-            unreadNavigationTarget_ = postId;
+    if (markUnreadEntry && postSource->isAuthoritativeRow(index)
+        && unreadBoundaryEntryPending_ && index == firstUnreadEdgeIndex()) {
+        unreadBoundaryEntryPending_ = false;
+        setUnreadBoundaryPost(postId);
     }
 
     // First move the correct logical identity into the materialization window.

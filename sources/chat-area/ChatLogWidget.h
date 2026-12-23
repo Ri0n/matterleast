@@ -184,7 +184,6 @@ private:
     QString pendingHighlightPostId;
     bool pendingHighlightFocus = true;
     QString unreadBoundaryPostId_;
-    QString unreadNavigationTarget_;
     bool unreadBoundaryEntryPending_ = true;
     int navigationLogicalIndex = -1;
     Alignment navigationAlignment = Alignment::Center;

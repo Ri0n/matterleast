@@ -196,9 +196,9 @@ multiple tall unread channel roots, including a programmatic upward correction.
 On entering a visible timeline, ChatLogWidget snapshots the first unread
 authoritative post ID before visibility can advance the read cursor. Explicit
 unread entry navigation can establish the same boundary before positioning.
-A full-width Unread line normally replaces the navigation flash on that row.
-Explicit navigation to a manually marked thread reply also flashes the reply,
-even at the visible tail. Passive re-entry alone does not start the animation.
+A full-width Unread line marks the entry boundary independently of navigation.
+Explicit navigation highlights the requested message even when it carries
+the line. Passive re-entry alone does not start the animation.
 The line stays
 at that ID while reading and survives virtualization. Hiding the timeline
 (e.g. switching tabs) or replacing the source clears the presentation
