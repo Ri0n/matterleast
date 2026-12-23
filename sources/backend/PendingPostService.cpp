@@ -532,7 +532,7 @@ void PendingPostService::tryStartConversation(const QString& channelId,
         }
     }
 
-    if (head->state == PendingPostState::Failed
+    if (!head->retryWindowStartedAt || head->state == PendingPostState::Failed
         || head->state == PendingPostState::Uploading
         || head->state == PendingPostState::Sending
         || head->state == PendingPostState::RetryWait) {
@@ -727,6 +727,18 @@ void PendingPostService::scheduleRetryDeadline(
     const QString& pendingPostId,
     qint64 retryWindowStartedAt)
 {
+    // The first post attempt is impossible while a resumable attachment
+    // is still transferring. It has its own bounded network retry policy.
+    auto* post = mutablePost(pendingPostId);
+    if (backend && post && post->attemptCount == 0 && post->retryWindowStartedAt == retryWindowStartedAt) {
+        for (const auto& attachment : post->attachments) {
+            const auto* record = backend->attachmentUploads().upload(attachment.uploadId);
+            if (attachment.fileId.isEmpty() && record && record->transfer) {
+                post->retryWindowStartedAt = 0;
+                return;
+            }
+        }
+    }
     QPointer<PendingPostService> guard(this);
     QTimer::singleShot(
         static_cast<int>(RetryWindowMs), this,
@@ -1112,6 +1124,10 @@ void PendingPostService::handleAttachmentUploadChanged(
             continue;
         }
 
+        if (!post->retryWindowStartedAt && post->state != PendingPostState::Failed && attachmentsReady(*post)) {
+            post->retryWindowStartedAt = QDateTime::currentMSecsSinceEpoch();
+            scheduleRetryDeadline(post->pendingPostId, post->retryWindowStartedAt);
+        }
         if (post->state == PendingPostState::Uploading
             && attachmentsReady(*post)) {
             post->state = PendingPostState::Queued;

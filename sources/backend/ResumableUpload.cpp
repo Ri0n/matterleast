@@ -107,8 +107,13 @@ private:
         const QFileInfo file(path);
         auto& storage = backend.getStorage();
         const QString limit = storage.attachmentLimits().error(size);
+        if (!file.isFile() || file.size() != size || file.lastModified() != modified) {
+            if (!checkpoint.isEmpty()) QFile::remove(checkpoint);
+            complete({});
+            return false;
+        }
         if (!storage.loginUser || storage.loginUser->id != user || !storage.getChannelById(channel)
-            || !limit.isEmpty() || !file.isFile() || file.size() != size || file.lastModified() != modified) {
+            || !limit.isEmpty()) {
             complete({}, limit);
             return false;
         }
@@ -141,6 +146,7 @@ private:
 #if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
         request.setTransferTimeout(90000);
 #endif
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
         return request;
     }
 
@@ -190,7 +196,7 @@ private:
             backend.uploadFile(*backend.getStorage().getChannelById(channel), path, finish, progress);
             return;
         }
-        if (step == Step::Inspect && status == 404 && !recreated) {
+        if (step != Step::Create && status == 404 && !recreated) {
             recreated = true;
             session.clear();
             if (!checkpoint.isEmpty()) QFile::remove(checkpoint);
@@ -199,13 +205,16 @@ private:
         }
         if (reply.error() != QNetworkReply::NoError || status < 200 || status >= 300) {
             const QString reason = data.value("id").toString();
-            const bool transient = (status == 0 && reply.error() != QNetworkReply::SslHandshakeFailedError) || status == 408 || status == 429 || status >= 500
+            const bool transient = (status == 0 && reply.error() != QNetworkReply::SslHandshakeFailedError)
+                || status == 408 || status == 429 || status >= 500
                 || reason == QStringLiteral("app.upload.upload_data.concurrent.app_error")
                 || reason == QStringLiteral("app.upload.upload_data.first_part_too_small.app_error");
             // A dropped response may hide a committed write. Never replay an
             // append based on local uploadProgress or the previous offset.
-            if (transient && failures < 12) {
-                retry.start(1000 << qMin(failures, 5));
+            // Give a sleeping phone time to regain its route. HTTP errors
+            // have a shorter budget than a completely unavailable network.
+            if (transient && failures < (status == 0 ? 24 : 6)) {
+                retry.start(1000 << qMin(failures, 7));
                 ++failures;
                 return;
             }

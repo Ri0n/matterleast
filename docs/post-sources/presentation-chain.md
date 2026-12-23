@@ -495,6 +495,25 @@ that transfer. `AttachmentUploadService` owns the upload by a stable local
 attachment ID, and `PendingPostService` takes over that same ID when Send is
 pressed.
 
+For files larger than 5 MiB, the backend streams sequential 8 MiB parts via
+Mattermost attachment upload sessions. Smaller files and servers without
+the create endpoint use the existing single multipart upload. After a lost
+response the next operation reads the server offset. The local progress
+indicator includes bytes that may still be buffered by a proxy.
+
+An atomic checkpoint stores only the upload session ID under a digest of
+the server, user, channel, absolute path, length and modification time.
+Concurrent staging of the same file uses an independent transfer if the
+checkpoint is locked. A restored draft can reuse the session when staged
+again. A missing session can require uploading the file again, including
+when the final FileInfo response was lost. No post is created from an
+unconfirmed file ID, and recovery never sends a draft by itself.
+
+The initial resumable transfer has its own backoff (up to 24 consecutive
+transport retries or 6 HTTP retries, reset by a confirmed part). The
+ten-minute post retry window starts after all attachments are ready in
+this case. FIFO and intervening-message checks still apply.
+
 Consequences:
 
 - Send remains available while a pre-upload is running;
