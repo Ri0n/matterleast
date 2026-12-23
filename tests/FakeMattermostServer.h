@@ -270,7 +270,10 @@ public:
                         if (uploadParts.size() == 1) {
                             // Commit a non-aligned prefix and lose the response.
                             uploadedBytes += bytes.left(5 * 1024 * 1024 + 17);
-                            socket->abort();
+                            if (holdFirstUploadResponse)
+                                heldUploadSocket = socket;
+                            else
+                                socket->abort();
                             return;
                         }
                         uploadedBytes += bytes;
@@ -634,6 +637,8 @@ public:
     bool enableFileAttachments = true;
     QJsonObject uploadSession;
     QByteArray uploadedBytes;
+    bool holdFirstUploadResponse = false;
+    QPointer<QTcpSocket> heldUploadSocket;
     QList<int> uploadParts;
     int uploadCreates = 0;
     int uploadInspections = 0;

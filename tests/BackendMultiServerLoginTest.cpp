@@ -241,6 +241,7 @@ private slots:
         QFETCH(bool, modify);
         const QString me(26, QLatin1Char('a')), peer(26, QLatin1Char('b'));
         FakeMattermostServer server(me.toUtf8());
+        server.holdFirstUploadResponse = restage;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         Backend backend;
         bool ready = false;
@@ -273,8 +274,14 @@ private slots:
             return;
         }
         if (restage) {
+            // Retire the original job before dropping its response. Otherwise
+            // its retry timer can inspect the session before the test restages it.
+            QVERIFY(server.heldUploadSocket);
             uploads.release(id);
+            server.heldUploadSocket->abort();
+            QCOMPARE(server.uploadInspections, 0);
             id = uploads.stage(*channel, file.fileName());
+            QVERIFY(!id.isEmpty());
         }
         DraftService drafts(storage);
         drafts.setBackend(&backend);
