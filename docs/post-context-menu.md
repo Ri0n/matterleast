@@ -28,7 +28,7 @@ offered by this menu participate. Letter shortcuts do not belong to the composer
 
 ## Default post activation
 
-A plain left press and release that propagates to `PostWidget` activates its existing thread action (or, in a collection, the existing jump action). The router tracks the physical gesture so an accepted child press, a button/slider, a modifier, or a drag cannot accidentally become a post click. Read-only text editors explicitly ignore a non-link release with no text selection; text clicks wait for the platform double-click interval so word selection remains available. Collection rows connect `PostWidget::defaultActivated` to their jump button instead of duplicating navigation policy. A post in an already-open thread does not reopen that thread.
+A plain left press and release that propagates to `PostWidget` activates its existing thread action (or, in a collection, the existing jump action). The router tracks the physical gesture so an accepted child press, a button/slider, a modifier, or a drag cannot accidentally become a post click. Read-only text editors explicitly ignore a non-link release with no text selection; text clicks wait for the platform double-click interval so word selection remains available. A third press in the same text viewport, within that interval and the platform drag distance of the double click, continues the text selection. The router keeps that gesture when cancelling the pending single click. If the editor leaves the third release unselected, select its text block without starting navigation. Collection rows connect `PostWidget::defaultActivated` to their jump button instead of duplicating navigation policy. A post in an already-open thread does not reopen that thread.
 
 ## Message selection drag
 
@@ -58,8 +58,9 @@ saved-state cache is owned by the toolbar.
 The interactive desktop context menu also offers **Quote selection** for non-whitespace selected text when the post has a composer. It captures the existing exclusive text selection and delegates insertion to QuotedReplyController. Full Reply remains available. The selection is not a whole-message checkbox operation or a thread action. See [quoted replies](quoted-replies.md#partial-text-quotes).
 
 The follow action resolves the current post to its root in the exact account and
-channel. The root-post hover bell opens the same action in a compact menu.
-Subscription lookup starts when the menu opens. The thread header and both
+channel. The root-post hover bell toggles the subscription directly. The tooltip shares the
+context-menu action label, and an unknown membership is resolved on click.
+The thread header and both
 message actions observe confirmed service updates and share the session's
 one-in-flight mutation per root. A missing membership permits Follow. A
 transport failure leaves membership unknown until a later lookup.

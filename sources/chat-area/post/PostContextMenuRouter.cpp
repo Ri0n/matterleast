@@ -4,6 +4,7 @@
 #include <QApplication>
 #include <QContextMenuEvent>
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QEvent>
 #include <QMouseEvent>
 #include <QHoverEvent>
@@ -89,6 +90,38 @@ QPoint globalMousePosition(const QMouseEvent* event)
 #endif
 }
 
+bool isPostTextViewport(QWidget* widget)
+{
+    if (auto* edit = qobject_cast<QTextEdit*>(widget->parentWidget())) {
+        return edit->viewport() == widget
+            && (edit->objectName() == QStringLiteral("messageRichText")
+                || edit->objectName() == QStringLiteral("messageQuoteRichText"));
+    }
+    if (auto* edit = qobject_cast<QPlainTextEdit*>(widget->parentWidget())) {
+        return edit->viewport() == widget
+            && edit->objectName() == QStringLiteral("messageCodeBlock");
+    }
+    return false;
+}
+
+void selectPostTextBlock(QWidget* viewport, const QPoint& globalPos)
+{
+    if (!viewport)
+        return;
+    const auto select = [&](auto* edit) {
+        // Native triple-click selection takes precedence if it succeeded.
+        if (edit->textCursor().hasSelection())
+            return;
+        auto cursor = edit->cursorForPosition(viewport->mapFromGlobal(globalPos));
+        cursor.select(QTextCursor::BlockUnderCursor);
+        edit->setTextCursor(cursor);
+    };
+    if (auto* edit = qobject_cast<QTextEdit*>(viewport->parentWidget()))
+        select(edit);
+    else if (auto* edit = qobject_cast<QPlainTextEdit*>(viewport->parentWidget()))
+        select(edit);
+}
+
 class PostContextMenuRouter final : public QObject
 {
 public:
@@ -121,6 +154,7 @@ public:
             }
         }, Qt::DirectConnection);
         clickTimer_.setSingleShot(true);
+        clickTimer_.setTimerType(Qt::PreciseTimer);
         connect(&clickTimer_, &QTimer::timeout, this, [this] {
             QPointer<PostWidget> target = pendingClick_;
             pendingClick_.clear();
@@ -161,6 +195,15 @@ protected:
             auto* post = enclosingPost(widget);
             const bool scheduled = post && post->scheduledActionsEnabled();
             cancelDefaultClick();
+            if (!scheduled && post && mouse->button() == Qt::LeftButton
+                && mouse->modifiers() == Qt::NoModifier && isPostTextViewport(widget)) {
+                // Qt delivers the third press as an ordinary MouseButtonPress.
+                // Keep the selection gesture across cancellation of the pending
+                // single click. Leave native word/block selection to the editor.
+                doubleClickViewport_ = widget;
+                doubleClickPosition_ = globalMousePosition(mouse);
+                doubleClickElapsed_.start();
+            }
             if (scheduled && mouse->button() == Qt::LeftButton) {
                 rememberDefaultPress(widget, mouse);
                 if (!clickBlocked_ && post->containsDefaultClick(post->mapFromGlobal(globalMousePosition(mouse)))) {
@@ -176,6 +219,8 @@ protected:
             if (mouse->button() == Qt::MiddleButton && ThreadNavigation::middleClick()) {
                 rememberDefaultPress(widget, mouse);
             }
+            if (mouse->button() != Qt::LeftButton)
+                doubleClickViewport_.clear();
             if (mouse->button() == Qt::LeftButton) {
                 rememberDefaultPress(widget, mouse);
                 PostWidget* post = enclosingPost(widget);
@@ -293,12 +338,19 @@ protected:
                     && !clickOrigin_->wholeMessageSelectionMode()) {
                     QPointer<PostWidget> target = clickOrigin_;
                     const bool selectableText = clickOnText_;
+                    const bool extendsSelection = clickExtendsTextSelection_;
+                    const auto editorViewport = clickReceiver_;
                     cancelDefaultClick();
                     if (target && target->scheduledActionsEnabled()) {
                         // A scheduled snapshot enters the composer on double click only.
                         return QObject::eventFilter(watched, event);
                     }
-                    if (selectableText) {
+                    if (extendsSelection) {
+                        // Some editor releases propagate even after the third
+                        // press. Finish the block selection instead of arming
+                        // another single-click navigation.
+                        selectPostTextBlock(editorViewport, globalMousePosition(mouse));
+                    } else if (selectableText) {
                         // Preserve double-click word selection. Only text
                         // clicks wait for the platform double-click interval.
                         pendingClick_ = target;
@@ -326,6 +378,7 @@ private:
         clickMoved_ = false;
         clickReleaseSeen_ = false;
         clickOnText_ = false;
+        clickExtendsTextSelection_ = false;
         clickBlocked_ = false;
     }
 
@@ -337,7 +390,15 @@ private:
         const bool propagated = clickReceiver_ && !clickReleaseSeen_
             && widget->isAncestorOf(clickReceiver_.data()) && position == clickStart_;
         if (!propagated) {
+            const bool thirdClick = mouse->button() == Qt::LeftButton
+                && mouse->modifiers() == Qt::NoModifier
+                && doubleClickViewport_ == widget
+                && doubleClickElapsed_.isValid()
+                && doubleClickElapsed_.elapsed() < QApplication::doubleClickInterval()
+                && (position - doubleClickPosition_).manhattanLength() < QApplication::startDragDistance();
+            doubleClickViewport_.clear();
             cancelDefaultClick();
+            clickExtendsTextSelection_ = thirdClick;
             clickReceiver_ = widget;
             clickOrigin_ = enclosingPost(widget);
             clickStart_ = position;
@@ -351,20 +412,12 @@ private:
             clickBlocked_ = mouse->modifiers() != Qt::NoModifier
                 || !clickOrigin_->containsDefaultClick(clickOrigin_->mapFromGlobal(position))
                 || isPostDragControl(widget, clickOrigin_.data());
-            if (auto* edit = qobject_cast<QTextEdit*>(widget->parentWidget())) {
-                const QString name = edit->objectName();
-                if (edit->viewport() == widget
-                    && (name == QStringLiteral("messageRichText")
-                        || name == QStringLiteral("messageQuoteRichText"))) {
-                    clickOnText_ = true;
-                    if (auto* browser = qobject_cast<QTextBrowser*>(edit)) {
-                        clickBlocked_ = clickBlocked_ || !browser->anchorAt(
-                            widget->mapFromGlobal(position)).isEmpty();
-                    }
+            clickOnText_ = isPostTextViewport(widget);
+            if (clickOnText_) {
+                if (auto* browser = qobject_cast<QTextBrowser*>(widget->parentWidget())) {
+                    clickBlocked_ = clickBlocked_ || !browser->anchorAt(
+                        widget->mapFromGlobal(position)).isEmpty();
                 }
-            } else if (auto* plainEdit = qobject_cast<QPlainTextEdit*>(widget->parentWidget())) {
-                clickOnText_ = plainEdit->viewport() == widget
-                    && plainEdit->objectName() == QStringLiteral("messageCodeBlock");
             }
         }
         if (clickOrigin_ && !clickBlocked_
@@ -441,12 +494,16 @@ private:
     QPointer<PostWidget> clickOrigin_;
     QPointer<QWidget> clickReceiver_;
     QPointer<PostWidget> pendingClick_;
+    QPointer<QWidget> doubleClickViewport_;
+    QPoint doubleClickPosition_;
+    QElapsedTimer doubleClickElapsed_;
     QPoint clickStart_;
     QTimer clickTimer_;
     bool clickEligible_ = false;
     bool clickMoved_ = false;
     bool clickReleaseSeen_ = false;
     bool clickOnText_ = false;
+    bool clickExtendsTextSelection_ = false;
     bool clickBlocked_ = false;
 
     QPointer<PostWidget> dragOrigin_;

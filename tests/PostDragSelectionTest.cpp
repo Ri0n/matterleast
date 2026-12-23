@@ -3,6 +3,7 @@
 #include <QAction>
 #include <QBuffer>
 #include <QContextMenuEvent>
+#include <QMouseEvent>
 #include <QMenu>
 #include <QTimer>
 #include <QJsonArray>
@@ -776,6 +777,55 @@ private slots:
             browser->viewport()->mapTo(&window, firstLineRect(browser).center().toPoint()));
         QTRY_COMPARE(activation.size(), 2);
         QCOMPARE(activation.at(1).at(0).toString(), RootId);
+        QTest::qWait(QApplication::doubleClickInterval() + 30);
+
+        // Deliver the explicit double-click/third-press sequence to the text
+        // viewport. Window-level QTest clicks may synthesize different click
+        // counts depending on platform timestamps.
+        auto* viewport = browser->viewport();
+        const auto line = firstLineRect(browser);
+        const QPoint textPoint(qRound(line.left()) + 5, qRound(line.center().y()));
+        const auto sendTextEvent = [&](QEvent::Type type) {
+            QMouseEvent event(type, QPointF(textPoint), QPointF(viewport->mapTo(&window, textPoint)),
+                              QPointF(viewport->mapToGlobal(textPoint)), Qt::LeftButton,
+                              type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+                              Qt::NoModifier);
+            QApplication::sendEvent(viewport, &event);
+        };
+        const auto textClick = [&] {
+            sendTextEvent(QEvent::MouseButtonPress);
+            sendTextEvent(QEvent::MouseButtonRelease);
+        };
+        const auto doubleClickWord = [&] {
+            textClick();
+            sendTextEvent(QEvent::MouseButtonDblClick);
+            sendTextEvent(QEvent::MouseButtonRelease);
+        };
+        doubleClickWord();
+        const auto word = browser->textCursor().selectedText();
+        QVERIFY(!word.trimmed().isEmpty());
+        textClick();
+        QVERIFY(browser->textCursor().selectedText().trimmed().size() > word.trimmed().size());
+        QTest::qWait(QApplication::doubleClickInterval() + 30);
+        QCOMPARE(activation.size(), 2);
+
+        // Reproduce a third release which the editor leaves unselected and
+        // propagates to the enclosing post (for example after a selection reset).
+        doubleClickWord();
+        sendTextEvent(QEvent::MouseButtonPress);
+        auto cursor = browser->textCursor();
+        cursor.clearSelection();
+        browser->setTextCursor(cursor);
+        sendTextEvent(QEvent::MouseButtonRelease);
+        QVERIFY(browser->textCursor().selectedText().trimmed().size() > word.trimmed().size());
+        QTest::qWait(QApplication::doubleClickInterval() + 30);
+        QCOMPARE(activation.size(), 2);
+
+        // The next independent click still opens the thread after the usual delay.
+        QTest::mouseClick(handle, Qt::LeftButton, {}, viewport->mapTo(&window, textPoint));
+        QCOMPARE(activation.size(), 2);
+        QTRY_COMPARE(activation.size(), 3);
+        QCOMPARE(activation.at(2).at(0).toString(), RootId);
     }
 
     void clickOnImageStillOpensPreview()
