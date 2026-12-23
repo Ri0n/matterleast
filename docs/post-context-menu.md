@@ -13,8 +13,10 @@ Consequences:
 ## Keyboard actions
 
 While the post menu is open, E edits, R replies, F forwards, L copies the message link,
-U marks unread, S toggles saved state and P toggles pinning. Only enabled actions
-offered by this menu participate. Letter shortcuts do not belong to the composer.
+U marks unread, S toggles saved state, T toggles thread following and P toggles
+pinning. Alt+F, M and a message label open this menu without an attachment target.
+Only enabled actions offered by this menu participate. Letter shortcuts do not
+belong to the composer.
 
 ## Target resolution
 

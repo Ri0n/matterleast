@@ -2988,8 +2988,13 @@ private slots:
         QCOMPARE(server.followMutations, (QList<QByteArray>{"PUT", "DELETE"}));
     }
 
-    void summaryBellResolvesAndTogglesWithoutMenu()
+    void followedRootRestoresHeaderAndUsesBubbleCorner()
     {
+        auto* theme = MLOptions::instance()->optionObject<QString>(
+            CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
+        const auto previous = theme->value();
+        const auto restore = qScopeGuard([&] { theme->setValue(previous); });
+        theme->setValue(QStringLiteral("modern"));
         Server server;
         server.threadSnapshotFixture = true;
         server.emptyThreadSnapshot = true;
@@ -3006,30 +3011,40 @@ private slots:
         QVERIFY(root);
         ChatArea area(&fixture.account, *channel, QStringLiteral("team"), false);
         PostWidget widget(fixture.account, *root, nullptr, &area);
-        auto* bell = widget.findChild<QPushButton*>("threadSummaryFollowButton");
-        QVERIFY(bell);
-        const auto bellSize = bell->size();
-        QVERIFY(!bell->isEnabled());
+        widget.setAuthorRunContinuation(true);
         widget.resize(480, 240);
         widget.show();
-        QCOMPARE(bell->size(), bellSize);
-        QTRY_VERIFY(bell->isEnabled());
-        QCOMPARE(bell->size(), bellSize);
+        auto* bell = widget.findChild<QPushButton*>("postThreadFollowButton");
+        QVERIFY(bell);
+        auto& service = ThreadFollowService::instance(backend);
+        QTRY_VERIFY(service.cachedFollowing(root->id).has_value());
         QCOMPARE(server.membershipRequests, 1);
-        QCOMPARE(bell->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/bell"));
-        QVERIFY(bell->property(ThemeIconSubtextProperty).toBool());
-        QTest::mouseClick(bell, Qt::LeftButton);
-        QVERIFY(!bell->isEnabled());
-        QCOMPARE(bell->size(), bellSize);
-        QTRY_VERIFY(bell->isEnabled());
-        QCOMPARE(bell->size(), bellSize);
-        QCOMPARE(server.followMutations, QList<QByteArray>{"PUT"});
-        QCOMPARE(bell->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/bell-filled"));
-        QVERIFY(bell->property(ThemeIconSubtextProperty).toBool());
-        QTest::mouseClick(bell, Qt::LeftButton);
-        QTRY_VERIFY(bell->isEnabled());
+        QVERIFY(widget.authorRunContinuation());
+        QVERIFY(!widget.findChild<QLabel*>("postFollowIndicator"));
+        bell->click();
+        QTRY_VERIFY(!widget.authorRunContinuation());
+        auto* indicator = widget.findChild<QLabel*>("postFollowIndicator");
+        auto* time = widget.findChild<QLabel*>("time");
+        QVERIFY(time && time->isVisible() && indicator && indicator->isVisible());
+        QTRY_VERIFY(indicator->x() > time->geometry().right());
+        theme->setValue(QStringLiteral("bubble"));
+        auto* body = indicator->parentWidget();
+        const int inset = body->layout()->contentsMargins().bottom();
+        QTRY_COMPARE(indicator->y(), inset);
+        QTRY_COMPARE(body->width() - indicator->geometry().right() - 1, inset);
+        theme->setValue(QStringLiteral("modern"));
+        QTRY_VERIFY(indicator->x() > time->geometry().right());
+        QTimer::singleShot(0, &widget, [&widget] {
+            for (auto* menu : widget.findChildren<QMenu*>()) {
+                if (!menu->isVisible()) continue;
+                QTest::keyClick(menu, Qt::Key_T);
+                menu->close();
+            }
+        });
+        widget.openHintMenu(widget.mapToGlobal(widget.rect().center()));
+        QTRY_VERIFY(widget.authorRunContinuation());
+        QVERIFY(indicator->isHidden());
         QCOMPARE(server.followMutations, (QList<QByteArray>{"PUT", "DELETE"}));
-        QCOMPARE(bell->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/bell"));
         QCOMPARE(server.membershipRequests, 1);
     }
 
@@ -3056,11 +3071,10 @@ private slots:
         PostWidget widget(fixture.account, *root, nullptr, &area);
         auto* count = widget.findChild<QLabel*>("threadSummaryCount");
         QVERIFY(count);
-        auto* bell = widget.findChild<QPushButton*>("threadSummaryFollowButton");
-        QVERIFY(bell && bell->isHidden());
         emit backend.onAllTeamChannelsPopulated();
         fixture.account.following().refreshThreads();
         QTRY_VERIFY(count->font().bold());
+        QVERIFY(!widget.findChild<QLabel*>("postFollowIndicator"));
         server.emptyThreadSnapshot = true;
         fixture.account.following().refreshThreads();
         QTRY_VERIFY(!count->font().bold());

@@ -32,7 +32,7 @@ struct Target {
     QPoint position;
 };
 
-QVector<Target> visibleTargets(ChatLogWidget& log)
+QVector<Target> visibleTargets(ChatLogWidget& log, bool menus)
 {
     QVector<Target> result;
     const auto range = log.visibleRange();
@@ -41,7 +41,7 @@ QVector<Target> visibleTargets(ChatLogWidget& log)
         auto* row = log.itemWidget(i);
         if (!row || !row->isVisible()) continue;
         if (auto* post = qobject_cast<PostWidget*>(row)) {
-            if (auto* anchor = post->threadHintAnchor()) {
+            if (auto* anchor = menus ? post->menuHintAnchor() : post->threadHintAnchor()) {
                 const auto clip = anchor->visibleRegion();
                 if (anchor->isVisible() && !clip.isEmpty()) {
                     // Anchor to an actual visible part, even on clipped rows.
@@ -58,6 +58,7 @@ QVector<Target> visibleTargets(ChatLogWidget& log)
                 }
             }
         }
+        if (menus) continue;
         for (auto* browser : row->findChildren<QTextBrowser*>(QStringLiteral("messageRichText"))) {
             auto* view = browser->viewport();
             const auto clip = view->visibleRegion();
@@ -142,7 +143,7 @@ private:
     {
         if (dismissed || !log) return;
         clearTargets();
-        targets = visibleTargets(*log);
+        targets = visibleTargets(*log, menus);
         hints = LinkHints(int(targets.size()));
         for (const auto& target : targets) {
             if (target.browser) {
@@ -247,6 +248,14 @@ private:
             return true;
         }
         if (key->isAutoRepeat()) return true;
+        if (!(key->modifiers() & (Qt::ControlModifier | Qt::MetaModifier | Qt::AltModifier))
+            && (key->key() == Qt::Key_M
+                || key->text().compare(QStringLiteral("ь"), Qt::CaseInsensitive) == 0)) {
+            menus = !menus;
+            refreshTimer.stop();
+            rebuild();
+            return true;
+        }
         if (key->key() == Qt::Key_Escape) {
             dismiss();
         } else if (key->key() == Qt::Key_Backspace) {
@@ -272,9 +281,11 @@ private:
                 return true;
             if (target.browser && target.browser->anchorAt(target.local) == target.identity) {
                 target.browser->anchorClicked(QUrl(target.identity));
-            } else if (target.post && target.post->post.id == target.identity
-                       && target.post->threadHintAnchor() == target.anchor) {
-                target.post->openThreadWindow();
+            } else if (target.post && target.post->post.id == target.identity) {
+                if (menus && target.post->menuHintAnchor() == target.anchor)
+                    target.post->openHintMenu(target.anchor->mapToGlobal(target.local));
+                else if (!menus && target.post->threadHintAnchor() == target.anchor)
+                    target.post->openThreadWindow();
             }
         }
         return true;
@@ -284,7 +295,7 @@ private:
     {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
-        painter.setBrush(QColor(255, 216, 64));
+        painter.setBrush(menus ? QColor(126, 223, 224) : QColor(255, 216, 64));
         painter.setPen(Qt::black);
         const auto metrics = fontMetrics();
         if (targets.isEmpty() && !refreshTimer.isActive()) {
@@ -321,6 +332,7 @@ private:
     QVector<QMetaObject::Connection> documentConnections;
     LinkHints hints;
     QTimer refreshTimer;
+    bool menus = false;
     bool forwardingKey = false;
     bool dismissed = false;
     int composerFocusKey = -1;

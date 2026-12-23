@@ -35,7 +35,6 @@
 #include <QMouseEvent>
 #include <QPalette>
 #include <QPointer>
-#include <QPushButton>
 #include <QSet>
 
 #include <QTimer>
@@ -65,7 +64,7 @@ constexpr int MaxParticipantAvatars = 5;
 } // namespace
 
 ThreadSummaryWidget::ThreadSummaryWidget(Backend* backend, BackendChannel& channel,
-                                         BackendPost& rootPost, QPushButton* subscription,
+                                         BackendPost& rootPost,
                                          QWidget* parent, Account* account)
     : QWidget(parent)
     , _account(account)
@@ -73,7 +72,6 @@ ThreadSummaryWidget::ThreadSummaryWidget(Backend* backend, BackendChannel& chann
     , rootId(rootPost.id)
     , layout(new QHBoxLayout(this))
     , chip(new QWidget(this))
-    , followButton(subscription)
     , chipLayout(new QHBoxLayout(chip))
 {
     setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
@@ -85,7 +83,6 @@ ThreadSummaryWidget::ThreadSummaryWidget(Backend* backend, BackendChannel& chann
     chip->setToolTip(tr("Open thread"));
     chip->setAccessibleName(tr("Open thread"));
     chip->installEventFilter(this);
-    followButton->installEventFilter(this);
 
     chipIcon = new QLabel(chip);
     chipIcon->setObjectName(QStringLiteral("threadSummaryIcon"));
@@ -102,9 +99,10 @@ ThreadSummaryWidget::ThreadSummaryWidget(Backend* backend, BackendChannel& chann
 
     auto* options = MLOptions::instance();
     auto* showFollow = options->optionObject(SHOW_THREAD_FOLLOW_ICON, true);
-    if (!showFollow->value().toBool()) followButton->hide();
-    connect(showFollow, &MLOptionObject::changed, followButton,
-            [subscription](const QVariant& value) { subscription->setVisible(value.toBool()); });
+    connect(showFollow, &MLOptionObject::changed, this, [this] {
+        subscriptionRequested_ = false;
+        chip->update();
+    });
     connect(options->optionObject(SHOW_LAST_REPLY_TIME, false), &MLOptionObject::changed,
             this, &ThreadSummaryWidget::refreshReplyTime);
     connect(options->optionObject(THREAD_RELATIVE_TIMESTAMPS, THREAD_RELATIVE_TIMESTAMPS_DEFAULT),
@@ -140,7 +138,6 @@ void ThreadSummaryWidget::setReplyChipFirst(bool first)
         layout->removeWidget(separator);
         layout->removeWidget(replyTime);
     }
-    layout->removeWidget(followButton);
     positionControls();
     updateGeometry();
 }
@@ -153,7 +150,6 @@ void ThreadSummaryWidget::positionControls()
         layout->insertWidget(index++, separator, 0, Qt::AlignVCenter);
         layout->insertWidget(index++, replyTime, 0, Qt::AlignVCenter);
     }
-    layout->insertWidget(index, followButton, 0, Qt::AlignVCenter);
 }
 
 void ThreadSummaryWidget::setSession(Backend* session)
@@ -163,28 +159,31 @@ void ThreadSummaryWidget::setSession(Backend* session)
     backend = session;
     if (backend) {
         connect(backend, &Backend::onRealtimeRecovered, this, [this] {
-            if (retired_ || !requestedReplyCount_) return;
+            if (retired_) return;
+            subscriptionRequested_ = false;
             requestedReplyCount_ = 0;
             chip->update();
         });
     }
     requestedReplyCount_ = 0;
     subscriptionRequested_ = false;
-    followButton->update();
+    chip->update();
     refresh();
 }
 
 bool ThreadSummaryWidget::eventFilter(QObject* watched, QEvent* event)
 {
-    if (watched == followButton && event && event->type() == QEvent::Hide)
+    if (watched == chip && event && event->type() == QEvent::Hide)
         subscriptionRequested_ = false;
     // Long lists materialize a buffer outside the viewport. Only resolve bells
     // that stay on screen long enough to be useful during scrolling.
-    if (watched == followButton && event && event->type() == QEvent::Paint
-        && backend && !retired_ && !subscriptionRequested_) {
+    if (watched == chip && event && event->type() == QEvent::Paint
+        && backend && !retired_ && !subscriptionRequested_
+        && MLOptions::instance()->value<bool>(SHOW_THREAD_FOLLOW_ICON, true)) {
         subscriptionRequested_ = true;
         QTimer::singleShot(120, this, [this] {
-            if (!backend || retired_ || followButton->visibleRegion().isEmpty()) {
+            if (!backend || retired_ || chip->visibleRegion().isEmpty()
+                || !MLOptions::instance()->value<bool>(SHOW_THREAD_FOLLOW_ICON, true)) {
                 subscriptionRequested_ = false;
                 return;
             }
@@ -349,8 +348,6 @@ void ThreadSummaryWidget::applyPresentationFont()
     chip->setFont(font());
     const int boxExtent = ReactionChipStyle::iconBoxExtent(font());
     chipIcon->setFixedSize(boxExtent, boxExtent);
-    const int height = ReactionChipStyle::chipHeight(font());
-    followButton->setFixedSize(height, height);
     auto countFont = ReactionChipStyle::countFont(font());
     countFont.setBold(unreadEmphasis_);
     chipCount->setFont(countFont);
@@ -386,7 +383,6 @@ void ThreadSummaryWidget::refreshTheme()
 
     const QColor iconColor = currentPalette.color(unreadEmphasis_ ? QPalette::Text : QPalette::WindowText);
     const int extent = ReactionChipStyle::iconExtent(font());
-    followButton->setIconSize(QSize(extent, extent));
     iconDpr_ = chipIcon->devicePixelRatioF();
     chipIcon->setPixmap(IconUtils::tintedSymbolicPixmap(
         QStringLiteral(":/icons/message-balloon"), iconColor, QSize(extent, extent), iconDpr_));
@@ -401,7 +397,7 @@ void ThreadSummaryWidget::rebuildParticipantAvatars()
     while (layout->count() > 0) {
         QLayoutItem* item = layout->takeAt(0);
         QWidget* widget = item ? item->widget() : nullptr;
-        if (widget && widget != chip && widget != followButton && widget != separator && widget != replyTime) {
+        if (widget && widget != chip && widget != separator && widget != replyTime) {
             widget->hide();
             widget->setEnabled(false);
             widget->deleteLater();

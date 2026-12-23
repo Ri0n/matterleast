@@ -81,6 +81,9 @@ In a channel, visible interactive messages also get a thread-opening hint,
 anchored to the reply-count chip when visible or otherwise to the message body
 (including roots without replies). Type the letters on the yellow badge to
 activate the same link or thread action as a click.
+M (Ь on the Russian layout) toggles message menu hints. Type a teal label to
+open that message's context menu in either a channel or a thread. T (Е) toggles
+the thread subscription once membership is known.
 Backspace removes the last letter. Escape cancels without closing the chat.
 I (Ш on the Russian layout) exits hint mode and focuses that conversation's
 composer without typing the key or altering its draft.

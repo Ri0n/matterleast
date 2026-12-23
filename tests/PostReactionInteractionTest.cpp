@@ -272,23 +272,18 @@ private slots:
         auto* chip = summary->openThreadControl();
         auto* row = static_cast<QWidget*>(summary)->layout();
         QVERIFY(chip && row);
-        QCOMPARE(row->count(), 4);
+        QCOMPARE(row->count(), 3);
         QCOMPARE(row->itemAt(2)->widget(), chip);
-        auto* bell = summary->findChild<QPushButton*>("threadSummaryFollowButton");
-        QVERIFY(bell);
-        QCOMPARE(row->itemAt(3)->widget(), bell);
-        QVERIFY(bell->isHidden());
+        QVERIFY(!summary->findChild<QPushButton*>("threadSummaryFollowButton"));
         showFollow->setValue(true);
-        QCOMPARE(bell->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/bell"));
         auto* firstParticipant = row->itemAt(0)->widget();
         auto* secondParticipant = row->itemAt(1)->widget();
 
         option->setValue(true);
-        QCOMPARE(row->count(), 4);
+        QCOMPARE(row->count(), 3);
         QCOMPARE(row->itemAt(0)->widget(), chip);
-        QCOMPARE(row->itemAt(1)->widget(), bell);
-        QCOMPARE(row->itemAt(2)->widget(), firstParticipant);
-        QCOMPARE(row->itemAt(3)->widget(), secondParticipant);
+        QCOMPARE(row->itemAt(1)->widget(), firstParticipant);
+        QCOMPARE(row->itemAt(2)->widget(), secondParticipant);
 
         auto* reactions = widget.findChild<PostReactionList*>();
         QVERIFY(reactions);
@@ -322,11 +317,8 @@ private slots:
 
         // Live participant updates must preserve the chosen order.
         summary->refresh();
-        QCOMPARE(row->count(), 4);
+        QCOMPARE(row->count(), 3);
         QCOMPARE(row->itemAt(0)->widget(), chip);
-        QCOMPARE(row->itemAt(1)->widget(), bell);
-        QVERIFY(bell->isVisible());
-        QVERIFY(!bell->geometry().intersects(chip->geometry()));
         const auto originalFont = summary->font();
         for (int points : {8, 19, 0}) {
             auto font = originalFont;
@@ -334,23 +326,9 @@ private slots:
             summary->setFont(font);
             QApplication::processEvents(QEventLoop::AllEvents, 100);
             const auto icon = threadIcon->pixmap(Qt::ReturnByValue);
-            QCOMPARE(bell->iconSize(), icon.size() / icon.devicePixelRatio());
-            QCOMPARE(bell->height(), chip->height());
-            QCOMPARE(bell->geometry().center().y(), chip->geometry().center().y());
-            const auto withBell = summary->sizeHint();
-            const int messageHeight = widget.sizeHint().height();
-            showFollow->setValue(false);
-            QApplication::processEvents(QEventLoop::AllEvents, 100);
-            QVERIFY(!bell->isVisible());
+            QVERIFY(!icon.isNull());
             QVERIFY(chip->isVisible());
-            QVERIFY(summary->sizeHint().width() < withBell.width());
-            QCOMPARE(summary->sizeHint().height(), withBell.height());
-            QCOMPARE(widget.sizeHint().height(), messageHeight);
-            showFollow->setValue(true);
-            QApplication::processEvents(QEventLoop::AllEvents, 100);
-            QVERIFY(bell->isVisible());
-            QCOMPARE(summary->sizeHint(), withBell);
-            QCOMPARE(widget.sizeHint().height(), messageHeight);
+            QCOMPARE(row->count(), 3);
         }
         auto* showTime = MLOptions::instance()->optionObject(SHOW_LAST_REPLY_TIME, false);
         auto* relative = MLOptions::instance()->optionObject(THREAD_RELATIVE_TIMESTAMPS, THREAD_RELATIVE_TIMESTAMPS_DEFAULT);
@@ -383,7 +361,6 @@ private slots:
         QCOMPARE(time->parentWidget(), summary);
         QVERIFY(chip->geometry().right() < dot->x());
         QVERIFY(dot->geometry().right() < time->x());
-        QVERIFY(time->geometry().right() < bell->x());
         auto* shortcut = MLOptions::instance()->optionObject(ThreadNavigation::middleClickKey, true);
         const auto savedShortcut = shortcut->value();
         const auto restoreShortcut = qScopeGuard([&] { shortcut->setValue(savedShortcut); });
@@ -402,9 +379,16 @@ private slots:
         auto* floating = widget.findChild<QPushButton*>("postThreadFollowButton");
         QVERIFY(floating);
         QCOMPARE(floating->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/bell-filled"));
-        QTRY_VERIFY(bell->isEnabled());
-        QCOMPARE(bell->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/bell-filled"));
-        QVERIFY(bell->property(ThemeIconSubtextProperty).toBool());
+        auto* indicator = widget.findChild<QLabel*>("postFollowIndicator");
+        QVERIFY(indicator && indicator->isVisible());
+        QVERIFY(indicator->testAttribute(Qt::WA_TransparentForMouseEvents));
+        QVERIFY(!indicator->pixmap(Qt::ReturnByValue).isNull());
+        const auto summarySize = summary->sizeHint();
+        showFollow->setValue(false);
+        QVERIFY(indicator->isHidden());
+        QCOMPARE(summary->sizeHint(), summarySize);
+        showFollow->setValue(true);
+        QVERIFY(indicator->isVisible());
         const auto checkSummary = [=](bool bold) {
             const int extent = ReactionChipStyle::iconExtent(summary->font());
             const auto color = qApp->palette().color(bold ? QPalette::Text : QPalette::PlaceholderText);
@@ -438,9 +422,16 @@ private slots:
                 palette.setColor(QPalette::Window, QColor(base, base, base));
                 palette.setColor(QPalette::Text, QColor(255 - base, 255 - base, 255 - base));
                 palette.setColor(QPalette::PlaceholderText, QColor(128, 128, 128));
+                palette.setColor(QPalette::WindowText, palette.color(QPalette::Text));
                 qApp->setPalette(palette);
                 QApplication::processEvents();
                 checkSummary(true);
+                auto* clock = widget.findChild<QLabel*>("time");
+                QVERIFY(clock);
+                const auto expected = IconUtils::tintedSymbolicPixmap(
+                    QStringLiteral(":/icons/bell-filled"), clock->palette().color(QPalette::WindowText),
+                    indicator->size(), indicator->devicePixelRatioF());
+                QCOMPARE(indicator->pixmap(Qt::ReturnByValue).toImage(), expected.toImage());
             }
         }
         entries.last().unreadReplies = 0;
@@ -452,8 +443,7 @@ private slots:
         service.applyServerFollowingState("team-a", root->id, false);
         QCOMPARE(floating->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/bell"));
         checkSummary(false);
-        QCOMPARE(bell->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/bell"));
-        QVERIFY(bell->property(ThemeIconSubtextProperty).toBool());
+        QVERIFY(indicator->isHidden());
         QCOMPARE(opened.size(), 0);
         QTest::mouseClick(chip, Qt::LeftButton);
         QCOMPARE(opened.size(), 1);
@@ -461,7 +451,7 @@ private slots:
         QTest::mouseClick(chip, Qt::MiddleButton);
         QCOMPARE(middle.size(), 1);
         option->setValue(false);
-        QCOMPARE(row->count(), 6);
+        QCOMPARE(row->count(), 5);
         QCOMPARE(row->itemAt(3)->widget(), dot);
         QCOMPARE(row->itemAt(4)->widget(), time);
         showTime->setValue(false);

@@ -56,6 +56,7 @@ namespace Ui {
 class PostWidget;
 }
 
+class QAction;
 class QMenu;
 
 namespace Mattermost {
@@ -118,6 +119,8 @@ public:
     void clearTextSelection(const QWidget* receiver = nullptr);
     void activateDefault();
     QWidget* threadHintAnchor() const;
+    QWidget* menuHintAnchor() const;
+    void openHintMenu(const QPoint& globalPos);
     bool scheduledActionsEnabled() const { return scheduledActions_; }
     bool containsDefaultClick(const QPoint& position) const;
     // Comfortable timeline width including post chrome, not sidebar or window
@@ -239,13 +242,13 @@ private:
     friend class ReactionQuickBarController;
     friend class PostListWidget;
 
-    void showPostContextMenu(const QPoint& globalPos);
+    void showPostContextMenu(const QPoint& globalPos, bool resolveHit = true);
     void handleThreadMiddleClick();
     void beginQuotedReply();
     QString postThreadFollowTeam() const;
     ThreadFollowModel* threadFollowModel();
     void bindFollowAffordance(QPushButton* button);
-    void addThreadFollowAction(QMenu& menu);
+    QAction* addThreadFollowAction(QMenu& menu);
     void toggleThreadFollowing();
     void showThreadFollowFailure();
     static QString threadFollowActionText(bool known, bool following, bool loading, bool resolveOnClick = false);
@@ -258,8 +261,12 @@ private:
     PostListWidget* postListWidget() const;
     void updateTimestampPresentation();
     void updateTimestampPalette();
+    int headerMarkerIndex() const;
     void updateEditedIndicator();
     void updatePriorityIndicator();
+    void setThreadFollowed(bool followed);
+    void updateFollowIndicator();
+    void updateFollowPixmap();
     void updateReceiptIndicator();
     void updateContinuationChrome(bool showTime);
     void applyChatTheme(const QString& theme);
@@ -349,6 +356,9 @@ private:
     QLabel*                            continuationTime_ = nullptr;
     QLabel*                            editedIndicator_ = nullptr;
     QLabel*                            priorityIndicator_ = nullptr;
+    bool                               threadFollowed_ = false;
+    qreal                              followIndicatorDpr_ = 0;
+    QLabel*                            followIndicator_ = nullptr;
     QLabel*                            receiptIndicator_ = nullptr;
     QLabel*                            statusEmojiLabel_ = nullptr;
     QLabel*                            forwardedInfoLabel_ = nullptr;

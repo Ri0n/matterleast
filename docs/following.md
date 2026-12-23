@@ -286,9 +286,12 @@ first under the same per-root pending mutation guard. A failed lookup cannot
 send a follow or unfollow command. The context menu and tooltip share action
 labels. Standalone and list-owned buttons use the same command path.
 
-Desktop thread summaries show a filled bell for following and a secondary-text outline for
-unfollowed threads. A click toggles the subscription directly. Unknown and pending states
-disable the action. The bell resolves membership after 120 ms of viewport exposure.
+A confirmed subscription marks the channel root even before the first reply.
+Bubble places a passive bell above the delivery mark with the same inset.
+Modern places it after the time, restoring a continuation's header only while
+the indicator is shown. The reply chip has no subscription action. With the
+indicator enabled, roots with replies resolve membership after 120 ms of chip
+exposure. Other roots use existing session state without a per-post request.
 A confirmed Following snapshot establishes positive membership only, because the normal list
 is paginated. Other roots share in-flight lookups in the session's ThreadFollowService and
 reuse up to 512 direct results for one minute. Realtime recovery clears these cached results.

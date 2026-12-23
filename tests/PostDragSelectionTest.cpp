@@ -405,6 +405,33 @@ private slots:
         QCOMPARE(toggled.takeFirst().first().toString(), ImagePostId);
     }
 
+    void menuHintsTargetMessagesInChannelAndThread()
+    {
+        for (bool channelMode : {true, false}) {
+            Thread chat;
+            openThread(chat, QStringLiteral("https://example.invalid/"), false, channelMode);
+            if (QTest::currentTestFailed()) return;
+            QSignalSpy toggled(chat.area.get(), &ChatArea::threadToggleRequested);
+            chat.area->openLinkHints();
+            QTest::keyClick(chat.area.get(), Qt::Key_M);
+            bool found = false;
+            QTimer inspect;
+            inspect.setSingleShot(true);
+            connect(&inspect, &QTimer::timeout, chat.area.get(), [&] {
+                auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                if (!menu) return;
+                auto* follow = menu->findChild<QAction*>("postThreadFollowAction");
+                found = menu->parentWidget() == chat.secondPost && follow
+                    && follow->shortcut() == QKeySequence(Qt::Key_T);
+                menu->close();
+            });
+            inspect.start(0);
+            QTest::keyClick(chat.area.get(), Qt::Key_S);
+            QVERIFY(found);
+            QCOMPARE(toggled.size(), 0);
+        }
+    }
+
     void linkHintsKeepModeWhileScrolling()
     {
         Thread thread;

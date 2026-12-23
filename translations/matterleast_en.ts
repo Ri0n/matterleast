@@ -4,7 +4,7 @@
 <context>
     <name>ApplicationSettings</name>
     <message>
-        <source>Show follow icon next to reply count</source>
+        <source>Show a bell on followed threads</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

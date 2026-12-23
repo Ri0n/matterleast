@@ -4,8 +4,8 @@
 <context>
     <name>ApplicationSettings</name>
     <message>
-        <source>Show follow icon next to reply count</source>
-        <translation>Показывать значок подписки рядом с числом ответов</translation>
+        <source>Show a bell on followed threads</source>
+        <translation>Показывать колокольчик у обсуждений, на которые я подписан</translation>
     </message>
     <message>
         <source>Show last reply time next to reply count</source>

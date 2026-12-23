@@ -105,7 +105,7 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
     if (features.desktop) {
         add(SHOW_LAST_REPLY_TIME, QT_TRANSLATE_NOOP("ApplicationSettings", "Show last reply time next to reply count"),
             "boolean", false, {{"objectName", "showLastReplyTime"}});
-        add(SHOW_THREAD_FOLLOW_ICON, QT_TRANSLATE_NOOP("ApplicationSettings", "Show follow icon next to reply count"),
+        add(SHOW_THREAD_FOLLOW_ICON, QT_TRANSLATE_NOOP("ApplicationSettings", "Show a bell on followed threads"),
             "boolean", true, {{"objectName", "showThreadFollowIcon"}});
     }
     section("appearance", QT_TRANSLATE_NOOP("ApplicationSettings", "Appearance"), QT_TRANSLATE_NOOP("ApplicationSettings", "Emoji"),
