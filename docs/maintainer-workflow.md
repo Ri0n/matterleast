@@ -51,6 +51,10 @@ fixtures at CMake configure time; Qt TLS and the QCA OpenSSL backend alone
 do not guarantee that the CLI is installed. This is a build/test dependency,
 not a new runtime package requirement.
 
+The Debian 13 terminal package builds bundled QCA even though the desktop
+package uses system QCA. Install `libssl-dev` explicitly before configuring
+the terminal build so the OpenSSL provider has headers and link libraries.
+
 Normal releases start by creating `release/vX.Y[.Z]` at reviewed master HEAD.
 This is a temporary publication request, not a maintenance branch. The release
 workflow creates the immutable tag only after verifying package artifacts,
