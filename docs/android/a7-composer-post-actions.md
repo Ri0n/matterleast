@@ -118,3 +118,5 @@ ConversationActionsMenuTest and ThreadTabsIntegrationTest passed on desktop Qt 6
 including draft preservation and explicit versus automatic thread destinations.
 
 The full picker previously used Quick text for Unicode while ranked reactions opted into fixed-size rasters. On one Android 17 device only the grid appeared displaced. EmojiGlyph now uses the existing reaction image provider whenever a raster URL is supplied. Custom images retain priority and unavailable images retain the text fallback. Grid geometry, account scope and selected wire names are unchanged. The Quick smoke test checks the first smiley delegate and its dimensions. CI and device verification pending.
+
+The picker previously fit 7 × 5 full cells at 320 logical pixels. The grid now divides the width into columns of at least 38 logical pixels and requests seven complete rows. The reaction popup can use up to 440 logical pixels. Unicode artwork has built-in margins, so both reaction surfaces use a larger extent for Unicode than for custom images. The existing Quick smoke checks 8 × 7 cells at width 320. CI and physical device checks pending.

@@ -61,18 +61,23 @@ ColumnLayout {
         id: grid
         objectName: "emojiPickerGrid"
         Layout.fillWidth: true
-        Layout.preferredHeight: 240
+        Layout.preferredHeight: 7 * cellHeight
         clip: true
-        cellWidth: Math.max(42, width / Math.max(1, Math.floor(width / 42)))
-        cellHeight: 46
+        cellWidth: Math.max(1, width) / Math.max(1, Math.floor(width / cellHeight))
+        cellHeight: 38
         model: picker.active
             ? picker.controller.emojiChoices(search.text, category.currentIndex, skin.currentIndex, picker.controller.emojiRevision, gender.currentIndex) : []
         delegate: ToolButton {
             required property var modelData
             width: grid.cellWidth
             height: grid.cellHeight
+            padding: 0
             Accessible.name: String(modelData.name)
-            contentItem: EmojiGlyph { presentation: modelData }
+            contentItem: EmojiGlyph {
+                presentation: modelData
+                // Unicode rasters include transparent margins. Custom images can be full bleed.
+                glyphExtent: String(modelData.image || "") ? 30 : 36
+            }
             onClicked: picker.picked(String(modelData.name))
         }
         ScrollBar.vertical: ScrollBar {}

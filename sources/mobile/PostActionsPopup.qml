@@ -137,7 +137,7 @@ Popup {
     readonly property real usableHeight: Math.max(0, parent.height - keyboardInset)
     x: Math.round((parent.width - width) / 2)
     y: mode === "actions" ? usableHeight - height - 12 : Math.round((usableHeight - height) / 2)
-    width: Math.min(340, parent.width - 24)
+    width: mode === "react" ? Math.min(440, parent.width - 16) : Math.min(340, parent.width - 24)
     height: Math.min(Math.max(0, usableHeight - 24), content.implicitHeight + 20)
     padding: 10
     modal: true
@@ -442,17 +442,19 @@ Popup {
                 visible: popup.mode === "react"
                 Flow {
                     width: parent.width
-                    spacing: 4
+                    spacing: 2
                     Repeater {
                         model: popup.opened && reactionPanel.visible
                             ? popup.controller.rankedReactions(popup.controller.emojiRevision) : []
                         delegate: ToolButton {
                             required property var modelData
-                            width: 44
-                            height: 44
+                            width: 38
+                            height: 38
+                            padding: 0
                             Accessible.name: String(modelData.name)
                             contentItem: EmojiGlyph {
                                 presentation: modelData
+                                glyphExtent: String(modelData.image || "") ? 30 : 36
                             }
                             onClicked: popup.invoke("react", String(modelData.name))
                         }
