@@ -1823,7 +1823,7 @@ void PostWidget::updateFollowPixmap()
     followIndicatorDpr_ = devicePixelRatioF();
     followIndicator_->setPixmap(IconUtils::tintedSymbolicPixmap(
         QStringLiteral(":/icons/bell-filled"), ui->time->palette().color(QPalette::WindowText),
-        followIndicator_->size(), followIndicatorDpr_));
+        followIndicator_->contentsRect().size(), followIndicatorDpr_));
 }
 
 void PostWidget::updateFollowIndicator()
@@ -1840,8 +1840,17 @@ void PostWidget::updateFollowIndicator()
     }
     const bool wasShown = !followIndicator_->isHidden();
     if (show) {
-        const int size = qMax(10, QFontMetrics(ui->time->font()).capHeight() + 3);
-        followIndicator_->setFixedSize(size, size);
+        const auto metrics = ui->time->fontMetrics();
+        const int size = qMax(10, metrics.capHeight() + 3);
+        int padding = 0;
+        if (!bubbleTheme_) {
+            // Align the icon with the ink of the clock digits. A one-sided
+            // margin shifts the centre by half its size within a centred row.
+            const auto digits = metrics.tightBoundingRect(QStringLiteral("0123456789"));
+            padding = metrics.ascent() - metrics.descent() + 2 * digits.y() + digits.height();
+        }
+        followIndicator_->setContentsMargins(0, qMax(0, padding), 0, qMax(0, -padding));
+        followIndicator_->setFixedSize(size, size + qAbs(padding));
         updateFollowPixmap();
         const int index = ui->horizontalLayout->indexOf(ui->time) + 1;
         const int current = ui->horizontalLayout->indexOf(followIndicator_);

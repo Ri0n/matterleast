@@ -430,7 +430,7 @@ private slots:
                 QVERIFY(clock);
                 const auto expected = IconUtils::tintedSymbolicPixmap(
                     QStringLiteral(":/icons/bell-filled"), clock->palette().color(QPalette::WindowText),
-                    indicator->size(), indicator->devicePixelRatioF());
+                    indicator->contentsRect().size(), indicator->devicePixelRatioF());
                 QCOMPARE(indicator->pixmap(Qt::ReturnByValue).toImage(), expected.toImage());
             }
         }

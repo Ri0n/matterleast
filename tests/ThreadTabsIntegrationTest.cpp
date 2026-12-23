@@ -3027,7 +3027,27 @@ private slots:
         auto* time = widget.findChild<QLabel*>("time");
         QVERIFY(time && time->isVisible() && indicator && indicator->isVisible());
         QTRY_VERIFY(indicator->x() > time->geometry().right());
+        auto* fontOption = MLOptions::instance()->optionObject<QString>(
+            CHAT_FONT, QApplication::font().toString());
+        const auto oldFont = fontOption->value();
+        const auto restoreFont = qScopeGuard([&] { fontOption->setValue(oldFont); });
+        for (int points : {16, 11, 8}) {
+            auto font = QApplication::font();
+            font.setPointSize(points);
+            fontOption->setValue(font.toString());
+            const auto metrics = time->fontMetrics();
+            const auto digits = metrics.tightBoundingRect(QStringLiteral("0123456789"));
+            const auto aligned = [&] {
+                const qreal baseline = time->y() + (time->height() - metrics.height()) / 2.0
+                    + metrics.ascent();
+                const qreal digitCentre = baseline + QRectF(digits).center().y();
+                const qreal bellCentre = indicator->y() + QRectF(indicator->contentsRect()).center().y();
+                return qAbs(bellCentre - digitCentre) <= 0.5;
+            };
+            QTRY_VERIFY(aligned());
+        }
         theme->setValue(QStringLiteral("bubble"));
+        QCOMPARE(indicator->contentsRect(), indicator->rect());
         auto* body = indicator->parentWidget();
         const int inset = body->layout()->contentsMargins().bottom();
         QTRY_COMPARE(indicator->y(), inset);
