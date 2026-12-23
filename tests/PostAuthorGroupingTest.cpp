@@ -465,6 +465,21 @@ private slots:
         }
         QCOMPARE(author->font().pointSizeF(), expected.pointSizeF());
         QVERIFY(author->font().bold());
+
+        auto* header = widget.findChild<QHBoxLayout*>(QStringLiteral("horizontalLayout"));
+        QVERIFY(header);
+        auto* fontOption = MLOptions::instance()->optionObject<QString>(
+            CHAT_FONT, QApplication::font().toString());
+        const auto savedFont = fontOption->value();
+        const auto restoreFont = qScopeGuard([&] { fontOption->setValue(savedFont); });
+        auto font = expected;
+        font.setPointSize(9);
+        fontOption->setValue(font.toString());
+        const int smallGap = header->contentsMargins().bottom();
+        QVERIFY(smallGap > 0);
+        font.setPointSize(18);
+        fontOption->setValue(font.toString());
+        QVERIFY(header->contentsMargins().bottom() > smallGap);
     }
 
     void bubbleWidthSettingUpdatesExistingPost()
@@ -769,8 +784,10 @@ private slots:
         QVERIFY(header);
         QVERIFY(!outgoing.findChild<QLabel*>(QStringLiteral("postReceiptIndicator")));
         QVERIFY(!incoming.findChild<QLabel*>(QStringLiteral("postReceiptIndicator")));
+        QCOMPARE(header->contentsMargins().bottom(), 0);
 
         option->setValue(QStringLiteral("bubble"));
+        QVERIFY(header->contentsMargins().bottom() > 0);
         auto* receipt = outgoing.findChild<QLabel*>(QStringLiteral("postReceiptIndicator"));
         QVERIFY(receipt && !receipt->isHidden());
         QCOMPARE(receipt->property("receiptState").toInt(), 1);
@@ -790,6 +807,7 @@ private slots:
 
         option->setValue(QStringLiteral("modern"));
         QVERIFY(outgoing.authorRunContinuation());
+        QCOMPARE(header->contentsMargins().bottom(), 0);
         QVERIFY(receipt->isHidden());
         QCOMPARE(header->indexOf(receipt), -1);
         QCOMPARE(outgoing.findChild<QWidget*>(QStringLiteral("postBody")), outBody);

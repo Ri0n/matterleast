@@ -42,6 +42,9 @@ The author label in `PostWidget` uses `CHAT_FONT` at the same point size as
 the message body with bold weight. Do not reintroduce Designer's old 8 pt /
 16 px maximum-height constraints, which clip larger configured chat fonts.
 Timestamps intentionally use a smaller font derived from the author label.
+Full desktop post headers have a small bottom margin of one quarter of the
+chat font's height (at least 2 logical pixels) in Modern and Bubble.
+Modern author-run continuations have no header margin.
 
 Timestamp presentation follows the surface: channel/DM/GM posts show a
 locale-formatted clock, while thread posts retain relative timestamps.

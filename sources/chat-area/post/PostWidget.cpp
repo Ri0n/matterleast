@@ -1878,7 +1878,7 @@ void PostWidget::updateReceiptIndicator()
     const QFontMetrics metrics(ui->time->font());
     const int markHeight = qMax(7, qRound((metrics.xHeight() + metrics.capHeight()) / 2.0));
     const int readWidth = qRound(markHeight * 1.62);
-    updateBubbleHeader();
+    updateHeaderLayout();
     if (presentationMode_ == PresentationMode::Pending) {
         if (!pendingDeliveryIndicator_)
             return;
@@ -1995,7 +1995,7 @@ void PostWidget::updateReceiptIndicator()
     updateContinuationChrome(hoverActionsWanted_);
 }
 
-void PostWidget::updateBubbleHeader()
+void PostWidget::updateHeaderLayout()
 {
     const bool show = bubbleTheme_ && followIndicator_ && !followIndicator_->isHidden();
     // The bell occupies only the header. The 4px gap to the text is
@@ -2003,16 +2003,21 @@ void PostWidget::updateBubbleHeader()
     const int width = show ? followIndicator_->width() : 0;
     const int height = show ? followIndicator_->height() : 0;
     auto* header = ui->horizontalLayout;
-    const int savedWidth = header->contentsMargins().right();
+    // Separate the author header from the first content row by a small,
+    // font-relative gap. Continuations have no header and keep their old spacing.
+    const int gap = authorRunContinuation_ ? 0
+        : qMax(2, qRound(QFontMetrics(chatFont_, this).height() * 0.25));
+    const QMargins margins(0, 0, width, gap);
     const int savedHeight = bubbleHeaderSpacer_ ? bubbleHeaderSpacer_->sizeHint().height() : 0;
-    if (savedWidth == width && savedHeight == height)
+    if (header->contentsMargins() == margins && savedHeight == height)
         return;
-    if (!bubbleHeaderSpacer_) {
+    if (height && !bubbleHeaderSpacer_) {
         bubbleHeaderSpacer_ = new QSpacerItem(0, 0, QSizePolicy::Fixed, QSizePolicy::Fixed);
         header->addSpacerItem(bubbleHeaderSpacer_);
     }
-    bubbleHeaderSpacer_->changeSize(0, height, QSizePolicy::Fixed, QSizePolicy::Fixed);
-    header->setContentsMargins(0, 0, width, 0);
+    if (bubbleHeaderSpacer_)
+        bubbleHeaderSpacer_->changeSize(0, height, QSizePolicy::Fixed, QSizePolicy::Fixed);
+    header->setContentsMargins(margins);
     header->invalidate();
     updateGeometry();
     emit dimensionsChanged();

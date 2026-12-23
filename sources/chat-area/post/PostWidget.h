@@ -272,7 +272,7 @@ private:
     void updateContinuationChrome(bool showTime);
     void applyChatTheme(const QString& theme);
     void updateBubbleWidth();
-    void updateBubbleHeader();
+    void updateHeaderLayout();
     void scheduleBubbleFooter();
     void updateBubbleFooter();
     void rebuildPostRow(bool trailing);
