@@ -1,0 +1,24 @@
+name: Verify macOS release jobs
+on:
+  push:
+    branches: [ci/verify-dual-dmg]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  macos_cross:
+    name: macOS DMGs / osxcross
+    uses: ./.github/workflows/macos-cross.yml
+    with:
+      version: '3.5'
+
+  macos:
+    name: macOS ARM tests and DMG audits
+    needs: macos_cross
+    uses: ./.github/workflows/macos.yml
+    with:
+      architecture: arm64
+      version: '3.5'
+      package: false
+      audit_cross_images: true
+
