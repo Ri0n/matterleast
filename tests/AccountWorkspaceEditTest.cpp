@@ -334,7 +334,9 @@ private slots:
         QVERIFY(layouts);
         QVERIFY(add);
         QVERIFY(toolbar);
-        QCOMPARE(toolbar->height(), 34);
+        // The layout assigns the toolbar height when the page is shown.
+        page.show();
+        QTRY_COMPARE(toolbar->height(), 34);
         QCOMPARE(page.layout()->count(), 2); // Toolbar + tree; no footer controls.
         QVERIFY(add->text().isEmpty());
         QVERIFY(layouts->text().isEmpty());
