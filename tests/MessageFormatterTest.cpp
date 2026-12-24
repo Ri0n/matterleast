@@ -274,8 +274,8 @@ private slots:
     {
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
         const auto source = QStringLiteral(
-            "**🌿 Example!**\n\nBody\n\n_Sample?_\r\n\r\nEnd");
-        const auto expected = QStringLiteral("🌿 Example!\n\nBody\n\nSample?\n\nEnd");
+            "**🌿 Example!**\n\nBody\n\n*Sample?*\r\n\r\n_Label!_\n\nEnd");
+        const auto expected = QStringLiteral("🌿 Example!\n\nBody\n\nSample?\n\nLabel!\n\nEnd");
         QTextDocument document;
         MessageFormatter::buildMarkdownDocument(document, source);
         QCOMPARE(document.toPlainText(), expected);
