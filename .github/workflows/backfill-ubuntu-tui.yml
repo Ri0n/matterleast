@@ -1,0 +1,95 @@
+name: Backfill Ubuntu TUI for v3.5
+on:
+  push:
+    branches: [ci/backfill-v3.5-ubuntu-tui]
+permissions:
+  contents: read
+concurrency: backfill-ubuntu-tui-v3-5
+jobs:
+  ubuntu_tui:
+    name: Ubuntu ${{ matrix.release }} — TUI DEB
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['24.04', '26.04']
+    runs-on: ubuntu-${{ matrix.release }}
+    timeout-minutes: 40
+    steps:
+      - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
+        with:
+          ref: '4de3d3293b4723a65d60c6faa16efef6d3645c40'
+          version: '3.5'
+      - name: Build and verify Ubuntu terminal package
+        shell: bash
+        env:
+          TARGET_RELEASE: ${{ matrix.release }}
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+          test "$VERSION_ID" = "$TARGET_RELEASE"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build dpkg-dev \
+            libssl-dev pkg-config qt6-base-dev qt6-websockets-dev libqt6sql6-sqlite qt6-tools-dev \
+            qt6-l10n-tools qtkeychain-qt6-dev libtermpaint-dev
+          cmake -S . -B tui-deb -G Ninja -DCMAKE_BUILD_TYPE=Release -DQT_6=ON \
+            -DMATTERLEAST_BUILD_TUI=ON -DBUILD_TESTING=OFF -DMATTERLEAST_BUNDLED_QCA=ON \
+            -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Gui=ON
+          cmake --build tui-deb --target matterleast-tui --parallel 4
+          cmake --install tui-deb --prefix "$PWD/tui-stage"
+          version=$(tr -d '[:space:]' < tui-deb/matterleast-version.txt)
+          mkdir -p package
+          tui="./package/matterleast-${version}-tui-ubuntu-${TARGET_RELEASE}-amd64.deb"
+          bash scripts/package-tui-deb.sh tui-stage/bin/matterleast-tui "$tui"
+          test "$(dpkg-deb -f "$tui" Version)" = "$version"
+          test "$(dpkg-deb -f "$tui" Architecture)" = amd64
+          sudo apt-get install -y --no-install-recommends "$tui"
+          /usr/bin/matterleast-tui --no-color --diagnostics
+      - uses: actions/upload-artifact@v7
+        with:
+          name: matterleast-tui-ubuntu-${{ matrix.release }}-amd64
+          path: package/matterleast-*-tui-ubuntu-${{ matrix.release }}-amd64.deb
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: ubuntu_tui
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: matterleast-tui-ubuntu-*
+          merge-multiple: true
+          path: assets
+      - name: Wait for the release audit, then append and verify the two DEBs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EXPECTED: '4de3d3293b4723a65d60c6faa16efef6d3645c40'
+        run: |
+          set -euo pipefail
+          for i in {1..180}; do
+            state=$(gh api "repos/$GH_REPO/actions/runs/51638615604" --jq '.conclusion // .status')
+            case "$state" in
+              success) break ;;
+              queued|in_progress|waiting|pending|requested) sleep 30 ;;
+              *) echo "Release state: $state"; exit 1 ;;
+            esac
+          done
+          test "$state" = success
+          test "$(gh api "repos/$GH_REPO/commits/v3.5" --jq .sha)" = "$EXPECTED"
+          test "$(gh release view v3.5 --json isDraft --jq .isDraft)" = false
+          mkdir verify
+          for distro in 24.04 26.04; do
+            file="matterleast-3.5-tui-ubuntu-$distro-amd64.deb"
+            test "$(dpkg-deb -f "assets/$file" Version)" = 3.5
+            test "$(dpkg-deb -f "assets/$file" Architecture)" = amd64
+            if ! gh release download v3.5 -p "$file" -D verify; then
+              gh release upload v3.5 "assets/$file"
+              gh release download v3.5 -p "$file" -D verify
+            fi
+            cmp "assets/$file" "verify/$file"
+          done
