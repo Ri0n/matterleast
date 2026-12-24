@@ -2029,7 +2029,11 @@ private slots:
 
         auto* close = replacement->findChild<QToolButton*>(QStringLiteral("threadCloseButton"));
         QVERIFY(close);
-        QCOMPARE(close->text(), QString::fromUtf8("×"));
+        auto* detach = replacement->findChild<QToolButton*>(QStringLiteral("threadPresentationButton"));
+        QVERIFY(detach);
+        QVERIFY(!close->icon().isNull());
+        QCOMPARE(close->iconSize(), detach->iconSize());
+        QCOMPARE(close->toolButtonStyle(), Qt::ToolButtonIconOnly);
         close->click();
         QTRY_VERIFY(stack->isHidden());
         // Qt 5 may update splitter geometry on the next layout event.
@@ -3764,7 +3768,7 @@ private slots:
             return false;
         };
         for (auto* area : {tabbed, docked}) {
-            for (const auto* name : {"threadTabButton", "threadPresentationButton"}) {
+            for (const auto* name : {"threadTabButton", "threadPresentationButton", "threadCloseButton"}) {
                 auto* button = area->findChild<QToolButton*>(QString::fromLatin1(name));
                 QVERIFY(button);
                 QTRY_VERIFY(hasTint(button, lavender.color(QPalette::ButtonText)));
@@ -3807,7 +3811,7 @@ private slots:
                 QTRY_VERIFY(title->text().contains(expected.color(QPalette::Link).name()));
                 if (!topic->text().isEmpty())
                     QTRY_VERIFY(topic->text().contains(expected.color(QPalette::WindowText).name()));
-                for (const auto* name : {"threadTabButton", "threadPresentationButton"}) {
+                for (const auto* name : {"threadTabButton", "threadPresentationButton", "threadCloseButton"}) {
                     auto* button = area->findChild<QToolButton*>(QString::fromLatin1(name));
                     QVERIFY(button);
                     QTRY_VERIFY(hasTint(button, expected.color(QPalette::ButtonText)));

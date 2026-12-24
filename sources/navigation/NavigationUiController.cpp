@@ -2126,9 +2126,8 @@ void NavigationUiController::ensureThreadButton(ChatArea* area)
     if (!closeButton) {
         closeButton = makeCloseButton(area, tr("Close thread"));
         closeButton->setObjectName(QStringLiteral("threadCloseButton"));
-        followInterfaceFont(closeButton, [closeButton](const QFont& font) {
-            closeButton->setFont(font);
-        });
+        closeButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        sizeInterfaceAction(closeButton, 16);
         addHeaderButton(closeButton);
 
         threadCloseOwners.insert(area);
@@ -2178,6 +2177,9 @@ void NavigationUiController::refreshThreadButtonIcons(ChatArea* area)
         button->setIcon(threadHeaderIcon(palette, true));
     if (auto* button = area->findChild<QToolButton*>(QStringLiteral("threadTabButton")))
         button->setIcon(threadHeaderIcon(palette, false));
+    if (auto* button = area->findChild<QToolButton*>(QStringLiteral("threadCloseButton")))
+        button->setIcon(IconUtils::tintedSymbolicIcon(QStringLiteral(":/icons/close"),
+                                                      palette.color(QPalette::ButtonText)));
 }
 
 void NavigationUiController::attachThread(ChatArea* area)
