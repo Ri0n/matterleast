@@ -11,6 +11,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QScopedValueRollback>
+#include <QMenu>
+#include <QProxyStyle>
 #include <QStyle>
 #include <QStyleHints>
 #include <QTimer>
@@ -20,6 +22,23 @@ namespace Mattermost {
 namespace {
 constexpr char ServerModeProperty[] = "_matterleast_serverColorMode";
 constexpr char EffectiveSchemeProperty[] = "_matterleast_effectiveColorScheme";
+
+// QMenu uses this metric both for the icon column and when painting actions.
+// Keep the platform's other metrics and drawing, including selection feedback.
+class MenuIconStyle final : public QProxyStyle
+{
+public:
+    using QProxyStyle::QProxyStyle;
+
+    int pixelMetric(PixelMetric metric, const QStyleOption* option,
+                    const QWidget* widget) const override
+    {
+        const int native = QProxyStyle::pixelMetric(metric, option, widget);
+        if (metric == PM_SmallIconSize && widget)
+            return qMax(native, widget->fontMetrics().height() - 4);
+        return native;
+    }
+};
 
 class ApplicationAppearance final : public QObject
 {
@@ -50,6 +69,17 @@ public:
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override
     {
+        if (event->type() == QEvent::Polish) {
+            auto* menu = qobject_cast<QMenu*>(watched);
+            if (menu && !menu->testAttribute(Qt::WA_SetStyle)) {
+                // QProxyStyle takes ownership of its base. Never pass app_.style() itself.
+                if (!menuStyle_) {
+                    menuStyle_ = new MenuIconStyle(app_.style()->objectName());
+                    menuStyle_->setParent(this);
+                }
+                menu->setStyle(menuStyle_);
+            }
+        }
         if (watched == &app_ && event->type() == QEvent::DynamicPropertyChange
             && static_cast<QDynamicPropertyChangeEvent*>(event)->propertyName() == ServerModeProperty
             && MLOptions::instance()->value<QString>(APPEARANCE_DESKTOP_MODE) == QLatin1String("server"))
@@ -134,6 +164,7 @@ private:
     }
 
     QApplication& app_;
+    MenuIconStyle* menuStyle_ = nullptr;
     bool systemDark_ = false;
     bool overridden_ = false;
     bool applying_ = false;

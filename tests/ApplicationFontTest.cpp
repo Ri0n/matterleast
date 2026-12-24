@@ -2,6 +2,8 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLabel>
+#include <QMenu>
+#include <QPixmap>
 #include <QGroupBox>
 #include <QComboBox>
 #include <QLineEdit>
@@ -910,6 +912,7 @@ private slots:
         options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, QStringLiteral(""));
         const auto native = QApplication::palette();
         initializeApplicationAppearance(*qApp);
+        verifyMenuIconColumnFollowsFont();
         for (const auto& mode : {QStringLiteral("light"), QStringLiteral("dark")}) {
             options->setValue(APPEARANCE_DESKTOP_MODE, mode);
             // Appearance changes are queued to avoid palette changes inside option signals.
@@ -937,6 +940,30 @@ private slots:
         options->setValue(APPEARANCE_DESKTOP_MODE, savedMode);
     }
 
+private:
+    static void verifyMenuIconColumnFollowsFont()
+    {
+        QMenu menu;
+        auto* submenu = menu.addMenu(QStringLiteral("Group"));
+        QPixmap image(96, 96);
+        image.fill(Qt::red);
+        for (auto* popup : {&menu, submenu}) {
+            auto* action = popup->addAction(QIcon(image), QStringLiteral("Action"));
+            popup->ensurePolished();
+            const auto extent = [popup](int points) {
+                QFont font = popup->font();
+                font.setPointSize(points);
+                popup->setFont(font);
+                popup->resize(popup->sizeHint());
+                return popup->style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, popup);
+            };
+            const int small = extent(9);
+            const int large = extent(26);
+            QVERIFY(large > small);
+            QVERIFY(popup->actionGeometry(action).height() >= large);
+            QCOMPARE(extent(9), small);
+        }
+    }
 };
 
 QTEST_MAIN(ApplicationFontTest)
