@@ -628,7 +628,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
         } else {
             QStyledItemDelegate::paint(painter, labelOption, index);
         }
-        const auto drawAction = [painter, &content](const QString& resource,
+        const auto drawAction = [painter, &content, actionExtent](const QString& resource,
                                                     int slot,
                                                     bool actionHovered) {
             const QRect hitRect(content.rect.right()
