@@ -80,44 +80,21 @@ public:
     using QTabBar::QTabBar;
 
 protected:
-    static constexpr int edgeGap = 8;
-
-    bool eventFilter(QObject* watched, QEvent* event) override
-    {
-        if (event->type() == QEvent::Move || event->type() == QEvent::Show) {
-            auto* holder = qobject_cast<QWidget*>(watched);
-            if (holder && holder->parentWidget() == this) {
-                const int tab = tabAt(holder->geometry().center());
-                if (tab >= 0 && tabButton(tab, RightSide) == holder) {
-                    // Qt styles inset side widgets differently. Measure the actual trailing edge.
-                    auto* button = holder->findChild<QToolButton*>();
-                    const int x = tabRect(tab).right() + 1 - edgeGap - holder->x() - button->width();
-                    button->move(qBound(0, x, holder->width() - button->width()), 0);
-                }
-            }
-        }
-        return QTabBar::eventFilter(watched, event);
-    }
-
     void tabInserted(int tab) override
     {
         QTabBar::tabInserted(tab);
-        auto* holder = new QWidget(this);
-        auto* close = makeCloseButton(holder, QCoreApplication::translate("Shortcuts", "Close tab"));
+        auto* close = makeCloseButton(this, QCoreApplication::translate("Shortcuts", "Close tab"));
         close->setFocusPolicy(Qt::NoFocus);
         close->setProperty(ThemeTabCloseProperty, true);
-        const auto resizeClose = [close, holder](const QFont& font) {
+        followInterfaceFont(close, [close](const QFont& font) {
             close->setFont(font);
             close->resize(close->sizeHint());
-            holder->resize(close->width() + edgeGap, close->height());
-        };
-        followInterfaceFont(close, resizeClose);
-        holder->installEventFilter(this);
-        setTabButton(tab, QTabBar::RightSide, holder);
-        connect(close, &QToolButton::clicked, this, [this, holder] {
+        });
+        setTabButton(tab, QTabBar::RightSide, close);
+        connect(close, &QToolButton::clicked, this, [this, close] {
             // Tabs can move after the button is created.
             for (int i = 0; i < count(); ++i) {
-                if (tabButton(i, QTabBar::RightSide) == holder) {
+                if (tabButton(i, QTabBar::RightSide) == close) {
                     tabCloseRequested(i);
                     return;
                 }
@@ -399,9 +376,6 @@ void NavigationUiController::setupThreadPane()
     navigationTabs = new NavigationTabBar(contentHost);
     navigationTabs->setObjectName(QStringLiteral("navigationTabs"));
     navigationTabs->setDocumentMode(true);
-    navigationTabs->setStyleSheet(QStringLiteral(
-        "QTabBar::tab { padding: 4px 0px 6px 12px; border-top: 2px solid transparent; } "
-        "QTabBar::tab:selected { border-top-color: palette(highlight); }"));
     followInterfaceFont(navigationTabs, [bar = navigationTabs](const QFont& font) {
         bar->setFont(font);
     });

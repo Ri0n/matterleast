@@ -1654,8 +1654,7 @@ private slots:
     void sessionRestoresTabOrderDockAndDetachedWindow()
     {
         const auto tabCloseButton = [](QTabBar* bar, int index) {
-            auto* holder = bar->tabButton(index, QTabBar::RightSide);
-            return holder ? holder->findChild<QToolButton*>() : nullptr;
+            return qobject_cast<QToolButton*>(bar->tabButton(index, QTabBar::RightSide));
         };
         Server server;
         server.startupChannels = true;
@@ -1770,16 +1769,8 @@ private slots:
             QVERIFY(close && close->isVisible());
             QTRY_COMPARE(tabs->childAt(close->mapTo(tabs, close->rect().center())), close);
             QVERIFY(tabs->tabRect(1).contains(close->mapTo(tabs, close->rect().center())));
-            const int gap = tabs->tabRect(1).right() - close->mapTo(tabs, close->rect().topRight()).x();
-            QCOMPARE(gap, 8);
-            // Reproduce the differing side-widget insets used by desktop styles.
-            auto* holder = close->parentWidget();
-            const QPoint original = holder->pos();
-            for (int inset : {5, 1}) {
-                holder->move(tabs->tabRect(1).right() + 1 - holder->width() - inset, original.y());
-                QCOMPARE(tabs->tabRect(1).right() - close->mapTo(tabs, close->rect().topRight()).x(), 8);
-            }
-            holder->move(original);
+            QVERIFY(tabs->styleSheet().isEmpty());
+            QVERIFY(tabs->tabRect(1).contains(close->geometry()));
             {
                 // View changes insert tabs directly while the bar's signals are blocked.
                 QSignalBlocker blocker(tabs);
