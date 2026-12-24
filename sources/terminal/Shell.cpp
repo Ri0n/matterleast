@@ -140,6 +140,10 @@ bool Shell::start()
         if (ok) { rebuild(); QTimer::singleShot(0, this, &Shell::openRestoredWorkspace); }
         else notice(tr("Cannot load account catalog"));
     });
+    connect(&startup, &ApplicationStartup::cachedSidebarReady, this, [this] {
+        if (initialScreen && page == Page::Servers && !busy && valid)
+            openChannels();
+    });
     connect(&startup, &ApplicationStartup::migrationFailed, this, [this](ApplicationStartup::MigrationError e) {
         valid = false;
         notice(e == ApplicationStartup::MigrationError::UnsupportedVersion

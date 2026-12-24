@@ -48,6 +48,8 @@ signals:
     // Frontends decide how to present the credential form.
     void firstAccountRequired();
     void activeBackendReady();
+    // Presentation only. Never implies an authenticated backend.
+    void cachedSidebarReady();
 
 private:
     AccountManager& accounts() const;

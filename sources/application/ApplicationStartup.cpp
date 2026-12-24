@@ -24,6 +24,9 @@
 
 #include "application/ApplicationRuntime.h"
 #include "backend/AccountManager.h"
+#include "backend/Account.h"
+#include "backend/Backend.h"
+#include "backend/Storage.h"
 
 namespace Mattermost {
 
@@ -70,6 +73,27 @@ void ApplicationStartup::start()
             else
                 emit firstAccountRequired();
             return;
+        }
+        // The first cached account in the initial view can open Channels.
+        // Stop watching on navigation or live startup, including merged views.
+        for (const auto& view : accounts().layout().views) {
+            if (view.id != accounts().activeViewId())
+                continue;
+            auto* watch = new QObject(this);
+            connect(&accounts(), &AccountManager::activeViewChanged, watch, &QObject::deleteLater);
+            for (const auto& id : view.accountIds) {
+                auto* owner = accounts().account(id);
+                if (!owner)
+                    continue;
+                connect(owner, &Account::sessionChanged, watch, &QObject::deleteLater);
+                connect(owner, &Account::sidebarSnapshotChanged, watch, [this, watch, owner, viewId = view.id] {
+                    if (accounts().activeViewId() != viewId || owner->storage()->teams.empty() || accounts().activeBackend())
+                        return;
+                    delete watch;
+                    emit cachedSidebarReady();
+                });
+            }
+            break;
         }
         // Restore all accounts in the active profile, not only the visible view.
         accounts().restoreActiveProfile();

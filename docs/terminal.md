@@ -2,7 +2,7 @@
 
 Run `matterleast-tui` in a foreground UTF-8 terminal. The Linux client uses
 ApplicationRuntime and the shared workspace tree for server management.
-A restored connection opens Channels automatically unless you already started
+A matching cached sidebar or restored connection opens Channels automatically unless you already started
 using another screen. On Servers, Enter activates the selected workspace and
 opens Channels regardless of connection state. F3 opens Channels for the active workspace.
 Ctrl+L resynchronizes dimensions and repaints the screen.

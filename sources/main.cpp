@@ -161,6 +161,7 @@ private:
     AccountNotifications accountNotifications;
     std::unique_ptr<MainWindow> mainWindow;
     QPointer<LoginDialog> loginDialog;
+    QString cachedStartupSelection;
     TrayWindowController trayWindow;
 };
 
@@ -328,6 +329,11 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
         trayBadges.watch(*account);
         accountNotifications.watch(*account);
         ensureMainWindow();
+        // A late login must not undo navigation after a cached startup.
+        if (cachedStartupSelection == account->id()) {
+            cachedStartupSelection.clear();
+            return;
+        }
         // The window synchronizes the catalog and selection from the manager.
         // Raise it only after its account-connected observer has run.
         QMetaObject::invokeMethod(this, [this, id = account->id()] {
@@ -392,6 +398,17 @@ void MattermostApplication::start()
     connect(&runtime.startup(), &ApplicationStartup::firstAccountRequired, this, [this] {
         if (runtime.accounts().empty() && !loginDialog)
             openLoginWindow();
+    });
+    connect(&runtime.startup(), &ApplicationStartup::cachedSidebarReady, this, [this] {
+        cachedStartupSelection = runtime.accounts().selectedAccountId();
+        if (auto* selected = runtime.accounts().account(cachedStartupSelection)) {
+            connect(selected, &Account::stateChanged, this, [this, selected] {
+                if (selected->state() == AccountConnectionState::AuthenticationRequired
+                    || selected->state() == AccountConnectionState::Disconnected)
+                    cachedStartupSelection.clear();
+            });
+        }
+        mainWindow->showChannelsSidebar();
     });
     connect(&runtime.startup(), &ApplicationStartup::activeBackendReady, this,
             [this] { mainWindow->showChannelsSidebar(); });
