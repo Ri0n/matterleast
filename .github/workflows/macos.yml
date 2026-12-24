@@ -1,8 +1,7 @@
 name: macOS desktop
 
 on:
-  # Packages and manual CI use Intel. A standalone dispatch can also run
-  # the complete native ARM test suite.
+  # Release and manual CI run the native suite on Apple Silicon.
   workflow_dispatch:
     inputs:
       version:
@@ -29,8 +28,8 @@ on:
       package:
         type: boolean
         default: false
-      audit_cross_arm64:
-        description: Mount and audit the ARM64 artifact from this workflow run on Intel
+      audit_cross_images:
+        description: Audit both cross-built images and launch the ARM app on Apple Silicon
         type: boolean
         default: false
 
@@ -106,20 +105,21 @@ jobs:
         id: version
         with:
           version: ${{ inputs.version }}
-      - name: Download cross-built ARM disk image
-        if: inputs.audit_cross_arm64
+      - name: Download cross-built disk images
+        if: inputs.audit_cross_images
         uses: actions/download-artifact@v7
         with:
-          name: matterleast-macos-arm64
+          pattern: matterleast-macos-*
+          merge-multiple: true
           path: cross-package
-      - name: Audit cross-built ARM disk image using Apple tooling
-        if: inputs.audit_cross_arm64
+      - name: Verify both DMGs and launch the shipped ARM application
+        if: inputs.audit_cross_images
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          test "$(uname -m)" = x86_64
-          bash scripts/audit-macos-dmg.sh "cross-package/matterleast-${VERSION}-macos-arm64.dmg" arm64
+          bash scripts/audit-macos-dmg.sh "cross-package/matterleast-${VERSION}-macos-x86_64.dmg" x86_64
+          bash scripts/audit-macos-dmg.sh "cross-package/matterleast-${VERSION}-macos-arm64.dmg" arm64 --smoke
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:

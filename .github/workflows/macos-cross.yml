@@ -1,4 +1,4 @@
-name: macOS ARM64 cross-build
+name: macOS cross-build
 
 on:
   workflow_dispatch:
@@ -7,32 +7,32 @@ on:
         description: Optional MatterLeast version override
         type: string
         default: ""
-      audit_on_intel:
-        description: Verify the finished image with Apple tooling on Intel
+      audit_images:
+        description: Mount both disk images on Apple Silicon
         type: boolean
         default: true
       verify_arm_runtime:
-        description: Launch the finished image on Apple Silicon (requires an ARM runner)
+        description: Also launch the ARM application during the Apple audit
         type: boolean
-        default: false
+        default: true
   workflow_call:
     inputs:
       version:
         type: string
         default: ""
-      audit_on_intel:
-        type: boolean
-        default: false
-      verify_arm_runtime:
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 jobs:
   cross-build:
-    name: Build and package ARM DMG on Linux
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+    name: Build and package ${{ matrix.arch }} DMG on Linux
+    env:
+      ARCH: ${{ matrix.arch }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     outputs:
@@ -43,7 +43,7 @@ jobs:
         with:
           persist-credentials: false
           version: ${{ inputs.version }}
-      - name: Download locked ARM QCA / OpenSSL SDK
+      - name: Download locked target QCA / OpenSSL SDK
         id: sdk
         shell: bash
         env:
@@ -51,14 +51,14 @@ jobs:
         run: |
           set -euo pipefail
           read -r tag commit digest qt < <(python3 -c '
-          import json
+          import json, os
           lock = json.load(open("dependencies.lock.json"))
           print(lock["qca"]["tag"], lock["qca"]["commit"],
-                lock["macos_qca_sdk"]["sha256"]["arm64"], lock["macos_qca_sdk"]["qt_version"])
+                lock["macos_qca_sdk"]["sha256"][os.environ["ARCH"]], lock["macos_qca_sdk"]["qt_version"])
           ')
           gh api "repos/psi-im/qca/git/ref/tags/$tag" | jq -e --arg sha "$commit" \
             '.object.type == "commit" and .object.sha == $sha' >/dev/null
-          asset="qca3-qt6-macos-arm64.zip"
+          asset="qca3-qt6-macos-$ARCH.zip"
           root="$PWD/.osxcross-qca"
           downloads="$(mktemp -d)"
           trap 'rm -rf "$downloads"' EXIT
@@ -95,9 +95,9 @@ jobs:
         id: ccache
         with:
           path: .ccache-osxcross
-          key: osxcross-arm64-qt${{ steps.sdk.outputs.qt_version }}-${{ hashFiles('.github/workflows/macos-cross.yml', '.github/osxcross/build.sh') }}-${{ github.sha }}
+          key: osxcross-${{ matrix.arch }}-qt${{ steps.sdk.outputs.qt_version }}-${{ hashFiles('.github/workflows/macos-cross.yml', '.github/osxcross/build.sh') }}-${{ github.sha }}
           restore-keys: |
-            osxcross-arm64-qt${{ steps.sdk.outputs.qt_version }}-${{ hashFiles('.github/workflows/macos-cross.yml', '.github/osxcross/build.sh') }}-
+            osxcross-${{ matrix.arch }}-qt${{ steps.sdk.outputs.qt_version }}-${{ hashFiles('.github/workflows/macos-cross.yml', '.github/osxcross/build.sh') }}-
       - name: Cross-compile MatterLeast
         id: build
         run: |
@@ -105,7 +105,7 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -e CCACHE_DIR=/src/.ccache-osxcross -e CCACHE_MAXSIZE=2G \
             -v "$PWD:/src" -w /src "${{ steps.cross.outputs.image }}" \
-            bash .github/osxcross/build.sh
+            bash .github/osxcross/build.sh "$ARCH"
       - uses: actions/cache/save@v5
         if: ${{ always() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && steps.ccache.outputs.cache-hit != 'true' }}
         with:
@@ -115,36 +115,16 @@ jobs:
         run: |
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -v "$PWD:/src" -w /src "${{ steps.cross.outputs.image }}" \
-            bash .github/osxcross/package.sh
+            bash .github/osxcross/package.sh "$ARCH"
       - uses: actions/upload-artifact@v7
         with:
-          name: matterleast-macos-arm64
-          path: package/*.dmg
+          name: matterleast-macos-${{ matrix.arch }}
+          path: package/matterleast-${{ steps.version.outputs.version }}-macos-${{ matrix.arch }}.dmg
           if-no-files-found: error
 
-  # Regular CI / Packages audit this artifact on the existing Intel build
-  # runner. A standalone dispatch can also request Apple's audit without
-  # compiling again, or optionally launch the actual cross-built app on ARM.
   audit-dmg:
-    if: inputs.audit_on_intel
-    name: Mount and audit ARM DMG on Intel (no compile)
-    needs: cross-build
-    runs-on: macos-15-intel
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
-        with:
-          name: matterleast-macos-arm64
-          path: package
-      - name: Native disk image and signature audit
-        env:
-          VERSION: ${{ needs.cross-build.outputs.version }}
-        run: bash scripts/audit-macos-dmg.sh "package/matterleast-${VERSION}-macos-arm64.dmg" arm64
-
-  smoke-arm:
-    if: inputs.verify_arm_runtime
-    name: Launch cross-built app on Apple Silicon (no compile)
+    if: inputs.audit_images
+    name: Audit both cross-built DMGs
     needs: cross-build
     runs-on: macos-15
     timeout-minutes: 10
@@ -152,9 +132,13 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
         with:
-          name: matterleast-macos-arm64
-          path: package
-      - name: Relocated ARM app startup and TLS backend smoke
+          pattern: matterleast-macos-*
+          merge-multiple: true
+          path: cross-package
+      - name: Native disk image and signature audit
         env:
           VERSION: ${{ needs.cross-build.outputs.version }}
-        run: bash scripts/audit-macos-dmg.sh "package/matterleast-${VERSION}-macos-arm64.dmg" arm64 --smoke
+          ARM_MODE: ${{ inputs.verify_arm_runtime && '--smoke' || '--audit-only' }}
+        run: |
+          bash scripts/audit-macos-dmg.sh "cross-package/matterleast-${VERSION}-macos-x86_64.dmg" x86_64
+          bash scripts/audit-macos-dmg.sh "cross-package/matterleast-${VERSION}-macos-arm64.dmg" arm64 "$ARM_MODE"

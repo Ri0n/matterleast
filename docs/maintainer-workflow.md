@@ -31,11 +31,11 @@ Commit/PR CI is primarily a compatibility gate, with these build/test targets:
   runs on a virtual KWin Wayland screen. CTest uses the offscreen plugin,
   so this check invokes the test binary directly to exercise focus return.
 - Windows 2025 with Qt 6.12.0.
-- Ubuntu-hosted osxcross with Qt 6.12.1 for the macOS ARM64 DMG build
+- Ubuntu-hosted osxcross with Qt 6.12.1 for both macOS DMG builds
   and Linux-side bundle checks.
 
-Push and pull request runs skip the native Intel job, including pushes to
-`master`. Dispatch CI manually for the full native suite and both images.
+Push and pull request runs skip the native Apple Silicon job, including pushes to
+`master`. Dispatch CI manually for the native suite and Apple image audits.
 Nightly and release packaging also run the native suite before publication.
 
 Keep full multiplatform release packaging out of commit CI. The Debian 13
@@ -157,19 +157,19 @@ the existing request-count limits remain unchanged.
 ### macOS application bundles
 
 Both macOS DMGs target macOS 14.4 with pinned Qt 6.12.1. CI and Packages
-build the ARM64 DMG in a Linux osxcross container.
+build both DMGs in a Linux osxcross container.
 The toolkit builds the image and generates the CMake toolchain. MatterLeast
 selects the locked Qt version, QCA SDK and deployment target and handles
 bundle layout, signing and DMG verification in `.github/osxcross/`.
-Manual CI and Packages follow this with one native Intel macOS 15 job.
-It mounts and audits the finished ARM64 image with Apple tools, builds the
-x86_64 app, runs the native unit and integration tests, checks that the
-deployed app launches and packages the Intel DMG. The two artifacts retain
-their standard names. Routine runs do not allocate Apple Silicon runners.
+Manual CI and Packages use one Apple Silicon runner to mount both images,
+verify signatures and dependencies with Apple tooling, launch the relocated
+ARM64 application, and run the native ARM64 unit and integration suite.
+Only the two Linux-produced images are published. The native build is for
+testing and does not replace either artifact.
 
 The cross workflow `.github/workflows/macos-cross.yml` uses matching target
-Qt and Linux host Qt tools, imports the released ARM QCA SDK and shared
-OpenSSL runtime, and saves a separate ccache before packaging. Linux host moc
+Qt and Linux host Qt tools, imports the released architecture-specific QCA SDK and shared
+OpenSSL runtime, and saves a separate ccache per architecture before packaging. Linux host moc
 needs an explicit target-framework search path: its macOS-only fallback for
 CMake's framework -I arguments is not compiled into the Linux executable.
 The cross deployment walks Mach-O load commands, stages Qt frameworks and
@@ -180,14 +180,10 @@ disposable signed binary copy is mutated and must fail with a code digest
 mismatch. Packages still require the native Apple signature audit.
 Zapp creates the HFS+/UDIF image without a loop device or privileged container.
 
-The native Intel audit cannot execute ARM64 code. To verify the *actual cross-built*
-ARM64 application at runtime, dispatch the cross workflow with
-`verify_arm_runtime` enabled: it allocates an Apple Silicon runner only for
-mounting the image and running the relocated app smoke test. For a full native
-ARM64 compilation and unit/integration suite, dispatch the existing
-`.github/workflows/macos.yml` workflow with architecture arm64. These checks
-are intentionally manual until Apple Silicon runners are reliably available;
-cross-build and Intel audit are not evidence of ARM64 execution.
+Standalone cross builds audit both images and smoke-test ARM64 by default.
+The Intel image is structurally verified on Apple Silicon without executing
+Intel code. For native Intel testing, dispatch `.github/workflows/macos.yml`
+with architecture `x86_64`. No scheduled or release job requires an Intel host.
 
 The native macOS job uses the same pinned, SHA-256-verified upstream universal ccache
 binary as Psi's macOS profile. Do not install ccache via Homebrew: missing Intel

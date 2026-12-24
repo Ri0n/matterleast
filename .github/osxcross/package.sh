@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-arch=arm64
+arch="${1:?Expected arm64 or x86_64}"
 version=$(cat .version)
 test "$(cat build-osxcross/matterleast-version.txt)" = "$version"
 target=$(python3 -c 'import json; print(json.load(open("dependencies.lock.json"))["macos_openssl"]["deployment_target"])')

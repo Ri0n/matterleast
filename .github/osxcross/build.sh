@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compile the shipped Widgets client, not host-executable tests.
 set -euo pipefail
-arch=arm64
+arch="${1:?Expected arm64 or x86_64}"
 qca="$PWD/.osxcross-qca"
 target=$(python3 -c 'import json; print(json.load(open("dependencies.lock.json"))["macos_openssl"]["deployment_target"])')
 python3 scripts/macos_macho.py "$arch" "$target" \
