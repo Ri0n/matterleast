@@ -86,7 +86,7 @@ void drawSymbol(QPainter& painter, const QRect& glyph, const QIcon& icon, const 
     painter.drawPixmap(glyph.topLeft(), mask);
 }
 
-void drawChannelBadge(QPainter& painter, const QRect& rect, const QIcon& icon,
+void drawChannelBadge(QPainter& painter, const QRect& rect, const QRect& glyph, const QIcon& icon,
                       const QPalette& palette, bool selected, bool muted, bool unread)
 {
     const QColor background = palette.color(selected ? QPalette::Highlight : QPalette::Window);
@@ -108,7 +108,6 @@ void drawChannelBadge(QPainter& painter, const QRect& rect, const QIcon& icon,
     painter.drawEllipse(rect);
 
     // Tint the complete high-DPI mask once, including all stroke junctions.
-    const QRect glyph = rect.adjusted(3, 3, -3, -3);
     drawSymbol(painter, glyph, icon, ink);
 }
 
@@ -723,10 +722,13 @@ void ChannelItemDelegate::paint(QPainter* painter,
     if (!icon.isNull() || expanded) {
         const int extent = (expanded ? ExpandedAvatarSize : AvatarSize) + growth;
         const QRect iconRect(textLeft, contentRect.center().y() - extent / 2, extent, extent);
-        // Keep the common avatar slot and align the magnifier optically
-        // with the smaller wire-style lock/group glyphs.
-        const int inset = index.data(SidebarItem::DestinationRole).toInt() == SidebarItem::SavedSearchDestination
-            ? (AvatarSize - SavedSearchIconSize) / 2 : 0;
+        // The balloon fills more of its view box than the lock and group.
+        // Keep 24/26 px glyphs in a 36 px disc and scale the padding with it.
+        int inset = 0;
+        if (expanded)
+            inset = qRound(extent * (thread ? 6.0 : 5.0) / ExpandedAvatarSize);
+        else if (index.data(SidebarItem::DestinationRole).toInt() == SidebarItem::SavedSearchDestination)
+            inset = (AvatarSize - SavedSearchIconSize) / 2;
         const QRect glyphRect = iconRect.adjusted(inset, inset, -inset, -inset);
 
         const bool avatar = !thread && type == BackendChannel::directChannel;
@@ -742,7 +744,8 @@ void ChannelItemDelegate::paint(QPainter* painter,
             painter->setClipPath(clip);
         }
         if (expanded && !avatar) {
-            drawChannelBadge(*painter, iconRect, icon, content.palette, selected, muted, unread);
+            drawChannelBadge(*painter, iconRect, glyphRect, icon, content.palette,
+                             selected, muted, unread);
         } else {
             if (conversation && !avatar)
                 painter->setOpacity(painter->opacity() * rowOpacity);

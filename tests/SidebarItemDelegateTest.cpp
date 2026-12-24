@@ -411,6 +411,9 @@ private slots:
                     QVERIFY2(AppearancePalette::contrastRatio(row, disc) > 1.08, qPrintable(context));
                     QCOMPARE(image.pixelColor(9, 14), row);
                     QCOMPARE(image.pixelColor(26, 46), disc);
+                    // Keep clear space beside the balloon and above the lock.
+                    QCOMPARE(image.pixelColor(14, 31), disc);
+                    QCOMPARE(image.pixelColor(26, 20), disc);
                     qreal contrast = 1;
                     for (int y = 18; y <= 44; ++y)
                         for (int x = 13; x <= 38; ++x)
