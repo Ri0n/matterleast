@@ -399,7 +399,9 @@ void NavigationUiController::setupThreadPane()
     navigationTabs = new NavigationTabBar(contentHost);
     navigationTabs->setObjectName(QStringLiteral("navigationTabs"));
     navigationTabs->setDocumentMode(true);
-    navigationTabs->setStyleSheet(QStringLiteral("QTabBar::tab { padding: 6px 0px 6px 12px; }"));
+    navigationTabs->setStyleSheet(QStringLiteral(
+        "QTabBar::tab { padding: 4px 0px 6px 12px; border-top: 2px solid transparent; } "
+        "QTabBar::tab:selected { border-top-color: palette(highlight); }"));
     followInterfaceFont(navigationTabs, [bar = navigationTabs](const QFont& font) {
         bar->setFont(font);
     });
