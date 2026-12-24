@@ -4356,7 +4356,7 @@ ListModel {
                 app.exit(1);
                 return;
             }
-            {
+            for (bool interacted : {true, false}) {
                 // Recreate the catalog with B first. Both accounts have a team
                 // with the same ID, and A's team arrives after initial binding.
                 auto restarted = runtime.accounts().layout();
@@ -4373,21 +4373,27 @@ ListModel {
                 auto* first = freshManager.account(QStringLiteral("a"));
                 auto* second = freshManager.account(QStringLiteral("b"));
                 if (!first || !second) { app.exit(1); return; }
-                first->storage()->addTeam({{"id", "early-team"}, {"name", "early"}, {"display_name", "Early team"}});
+                if (!interacted)
+                    first->storage()->addTeam({{"id", "early-team"}, {"name", "early"}, {"display_name", "Early team"}});
                 second->storage()->addTeam({{"id", "same-team"}, {"name", "team"}, {"display_name", "Team B"}});
                 Mattermost::MobileController restored(freshManager);
                 restored.restoreWorkspaceSelection();
                 if (restored.accountId() != QStringLiteral("a")
-                    || restored.sidebarTeamIdentity() != QStringLiteral("a/early-team")) {
+                    || restored.sidebarTeamIdentity() != (interacted ? QStringLiteral("b/same-team")
+                                                                      : QStringLiteral("a/early-team"))) {
                     qWarning("Merged sidebar smoke: lost selected team owner on restart");
                     app.exit(1);
                     return;
                 }
+                if (interacted)
+                    restored.cancelSidebarRestore();
                 first->storage()->addTeam({{"id", "same-team"}, {"name", "team"}, {"display_name", "Team A"}});
                 restored.setConversationSearch(QStringLiteral("example"));
                 restored.setConversationSearch({});
-                if (!waitFor([&] { return restored.sidebarTeamIdentity() == QStringLiteral("a/same-team"); })) {
-                    qWarning("Merged sidebar smoke: late team failed to replace temporary fallback");
+                const auto expectedTeam = interacted ? QStringLiteral("b/same-team") : QStringLiteral("a/same-team");
+                if (!waitFor([&] { return restored.sidebarTeamCount() == (interacted ? 2 : 3); })
+                    || restored.sidebarTeamIdentity() != expectedTeam) {
+                    qWarning("Merged sidebar smoke: delayed restore ignored the first interaction");
                     app.exit(1);
                     return;
                 }

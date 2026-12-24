@@ -303,6 +303,7 @@ MobileController::MobileController(AccountManager& manager)
     connect(&_manager, &AccountManager::activeViewChanged, &_userGroups, &UserGroupsModel::clear);
     connect(&_manager, &AccountManager::activeViewChanged, this, [this] {
         _pendingSidebarTeam = {};
+        _keepSidebarFallback = false;
         emit activeViewChanged();
     });
     connect(&_manager, &AccountManager::layoutChanged, this, &MobileController::accountsChanged);
@@ -336,6 +337,7 @@ void MobileController::restoreWorkspaceSelection(bool preferSavedAccount)
     const auto view = _manager.activeViewId();
     const auto saved = MLOptions::instance()->value<QStringList>(sidebarTeamOption(view));
     _pendingSidebarTeam = {};
+    _keepSidebarFallback = false;
     if (!_channel && !view.isEmpty() && saved.size() == 2
         && !saved.first().isEmpty() && !saved.last().isEmpty()) {
         if (preferSavedAccount)
@@ -1321,6 +1323,7 @@ void MobileController::bindAccount(Account* account)
     delete _accountContext;
     _accountContext = nullptr;
     _account = account;
+    _keepSidebarFallback = false;
     if (!account || _pendingSidebarTeam.first != account->id())
         _pendingSidebarTeam = {};
     _composerTeamContext.clear();
@@ -1581,6 +1584,14 @@ int MobileController::sidebarTeamPosition() const
     return sidebarTeamKeys().indexOf(_sidebarProxy.selectedTeam()) + 1;
 }
 
+void MobileController::cancelSidebarRestore()
+{
+    _pendingSidebarTeam = {};
+    // A fallback can belong to a different account. Keep its visible page
+    // stable without rebinding the account under a running gesture.
+    _keepSidebarFallback = true;
+}
+
 void MobileController::synchronizeSidebarTeam()
 {
     const auto keys = sidebarTeamKeys();
@@ -1592,8 +1603,10 @@ void MobileController::synchronizeSidebarTeam()
     }
     MobileSidebarProxy::TeamKey desired{accountId(), _composerTeamContext};
     bool waitingForTeam = false;
+    const auto current = _sidebarProxy.selectedTeam();
+    if (_keepSidebarFallback && !_channel && current.first != accountId() && keys.contains(current))
+        desired = current;
     if (!keys.contains(desired)) {
-        const auto current = _sidebarProxy.selectedTeam();
         if (current.first == accountId() && keys.contains(current))
             desired = current;
         else {
@@ -1684,22 +1697,25 @@ bool MobileController::selectSidebarTeam(const QString& account, const QString& 
     const MobileSidebarProxy::TeamKey target{account, team};
     if (!sidebarTeamKeys().contains(target))
         return false;
-    if (target == _sidebarProxy.selectedTeam() && _pendingSidebarTeam.second.isEmpty())
-        return false;
-    cancelPendingNavigation();
-    saveHistoryLocation();
-    if (target.first != accountId() && !bindVisibleAccount(target.first))
-        return false;
+    const bool changed = target != _sidebarProxy.selectedTeam() || target.first != accountId();
+    if (changed) {
+        cancelPendingNavigation();
+        saveHistoryLocation();
+        if (target.first != accountId() && !bindVisibleAccount(target.first))
+            return false;
+    }
     _pendingSidebarTeam = {};
-    _composerTeamContext = target.second;
-    synchronizeSidebarTeam();
-    // Only explicit swipes/menu choices write the preference. Startup
-    // fallback, searches and notification routing must never overwrite it.
+    _keepSidebarFallback = false;
+    if (changed) {
+        _composerTeamContext = target.second;
+        synchronizeSidebarTeam();
+        recordHistoryLocation();
+    }
+    // Only explicit choices (including confirming a fallback) are persisted.
     const auto view = _manager.activeViewId();
     if (!view.isEmpty() && _sidebarProxy.selectedTeam() == target)
         MLOptions::instance()->setValue<QStringList>(sidebarTeamOption(view), {target.first, target.second});
-    recordHistoryLocation();
-    return true;
+    return changed;
 }
 
 QVariantMap MobileController::sidebarTeamTarget() const
@@ -2471,6 +2487,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     qCDebug(lcMobileOpen) << "OPEN_CLOSE_PREVIOUS" << id << "elapsedMs="
         << (elapsed.isValid() ? elapsed.elapsed() : 0);
     _pendingSidebarTeam = {};
+    _keepSidebarFallback = false;
     _channel = channel;
     _rootId = rootId;
     _draftSession.bind(_account->drafts(), channel->id, rootId);

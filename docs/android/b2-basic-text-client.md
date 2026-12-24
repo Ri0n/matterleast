@@ -181,8 +181,10 @@ Explicit server navigation takes priority and connection startup is unchanged.
 
 Keep the saved choice pending until the matching team appears in the sidebar.
 A partial catalog or unavailable team uses the existing bounded wait and
-fallback without overwriting the preference. A new choice or opening a
-conversation supersedes pending restoration. Quick smoke recreates the
+fallback without overwriting the preference. The first touch, mouse press,
+wheel or key press cancels the delayed switch, including when the fallback
+belongs to another server. The input continues to Quick. A new choice or
+opening a conversation also supersedes pending restoration. Quick smoke recreates the
 manager and controller for single and merged views, including identical
 team IDs on different servers and late catalog arrival. CI and physical
 Android restart verification are pending.

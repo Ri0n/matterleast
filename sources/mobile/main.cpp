@@ -60,8 +60,8 @@ namespace {
 class MobileActivitySource final : public QObject
 {
 public:
-    explicit MobileActivitySource(Mattermost::UserActivityMonitor& monitor)
-        : monitor_(monitor)
+    MobileActivitySource(Mattermost::UserActivityMonitor& monitor, Mattermost::MobileController& controller)
+        : monitor_(monitor), controller_(controller)
     {
         qGuiApp->installEventFilter(this);
         connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
@@ -76,6 +76,11 @@ public:
 protected:
     bool eventFilter(QObject*, QEvent* event) override
     {
+        // Stop startup navigation before Quick delivers the first press,
+        // including a press that later becomes a scroll. Never consume it.
+        if (event->type() == QEvent::TouchBegin || event->type() == QEvent::MouseButtonPress
+            || event->type() == QEvent::Wheel || event->type() == QEvent::KeyPress)
+            controller_.cancelSidebarRestore();
         if (qGuiApp->applicationState() != Qt::ApplicationActive) return false;
         switch (event->type()) {
         case QEvent::TouchBegin:
@@ -94,6 +99,7 @@ protected:
     }
 private:
     Mattermost::UserActivityMonitor& monitor_;
+    Mattermost::MobileController& controller_;
 };
 
 // Handle platform Back before Quick's focused control or shortcut dispatcher
@@ -311,7 +317,6 @@ int main(int argc, char** argv)
     Mattermost::ApplicationTranslations translations;
     Mattermost::initializeCrypto();
     Mattermost::ApplicationRuntime runtime;
-    MobileActivitySource activitySource(runtime.activity());
 #ifdef Q_OS_ANDROID
     auto callsSession = std::make_unique<CallsSession>(androidCallsMediaFactory());
     auto* callsSessionPtr = callsSession.get();
@@ -324,6 +329,7 @@ int main(int argc, char** argv)
     if (!QSslSocket::supportsSsl())
         qWarning("No Qt TLS backend available; HTTPS sign-in will not work");
     Mattermost::MobileController controller(runtime.accounts());
+    MobileActivitySource activitySource(runtime.activity(), controller);
 #ifdef Q_OS_ANDROID
     Mattermost::AndroidNotifications nativeNotifications(controller, runtime.plugins());
 #ifdef MATTERLEAST_ANDROID_FCM
