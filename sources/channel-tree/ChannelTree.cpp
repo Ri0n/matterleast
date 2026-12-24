@@ -383,7 +383,7 @@ bool ChannelTree::setVisibleAccountRoots(const QStringList& accountIds,
     // This can remove server DM category rows; do it only after the saved
     // selection pointer above has been inspected, never before.
     for (const QString& id : accountIds)
-        if (backendForAccount(id))
+        if (_sources.contains(id))
             synchronizeAccountSidebar(id);
     refreshMergedConversations();
     return true;
@@ -438,7 +438,7 @@ void ChannelTree::attachTeamToAccountRoot(SidebarTreeNode* team)
 bool ChannelTree::registerAccount(Account& account)
 {
     if (_accountManager)
-        return _accountManager->account(account.id()) == &account;
+        return _accountManager->account(account.id()) == &account && _sources.admitAccount(account);
     // Standalone sidebar fixtures have no catalog; record their explicit owner.
     auto existing = _attachedAccounts.value(account.id());
     if (existing && existing != &account)
@@ -563,6 +563,12 @@ void ChannelTree::addTeam (Backend& backend, BackendTeam& team)
     auto* account = accountForId(key.first);
     if (!account || account->backend() != &backend)
         return;
+    projectTeam(key.first, team);
+}
+
+void ChannelTree::projectTeam(const QString& accountId, BackendTeam& team)
+{
+    const ScopedId key{accountId, team.id};
     if (sidebarDragActive) {
         deferredChanges.accountSnapshots.insert(key.first);
         _sources.observeTeam(key.first, team);
@@ -622,14 +628,14 @@ void ChannelTree::synchronizeAccountSidebar(const QString& accountId)
         deferredChanges.accountSnapshots.insert(accountId);
         return;
     }
-    Backend* owner = backendForAccount(accountId);
+    auto* owner = _sources.account(accountId);
     if (!owner)
         return;
-    auto& storage = owner->getStorage();
+    auto& storage = *owner->storage();
     // Idempotent and scoped: do not re-query teams/channels, and do not
     // iterate an unrelated account's storage on a view switch.
     for (auto& entry : storage.teams)
-        addTeam(*owner, entry.second);
+        projectTeam(accountId, entry.second);
 
     const QList<ScopedId> keys = sidebarModel()->teamRows().keys();
     for (const ScopedId& key : keys) {
@@ -645,7 +651,7 @@ void ChannelTree::synchronizeAccountSidebar(const QString& accountId)
         if (it.key().first != accountId || !it.value())
             continue;
         if (const SidebarTeamState* state = sidebar->teamState(it.key().second)) {
-            reconcileTeamSidebar(*owner, *it.value(), *state);
+            reconcileTeamSidebar(accountId, *sidebar, *it.value(), *state);
             emit teamSidebarPopulated(it.key().second);
         }
     }

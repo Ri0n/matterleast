@@ -39,7 +39,8 @@ public:
     // Start once per session, when the protocol begins loading its catalog.
     void startSessionProjection();
     QJsonObject sidebarSnapshot() const;
-    void restoreSidebarSnapshot(const QJsonObject& snapshot, const QJsonObject& catalog);
+    void restoreSidebarSnapshot(const QJsonObject& snapshot, const QJsonObject& catalog,
+                                const QString& savedUserId = {});
     void clear();
 
     // Local desktop rules never alter server unread or mention semantics.

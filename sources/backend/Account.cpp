@@ -70,7 +70,7 @@ int retryDelayMs(int failures)
 
 // One serial queue per active account. Workers only see immutable JSON and
 // paths. Draining the queue before removal fences late writes after logout.
-struct Account::SidebarCache {
+struct Account::SidebarCache : QObject {
     explicit SidebarCache(const QString& accountId) : path(sidebarCachePath(accountId))
     {
         io.setMaxThreadCount(1);
@@ -87,18 +87,22 @@ struct Account::SidebarCache {
         return bytes.size() <= MaxSidebarCacheBytes ? bytes : QByteArray{};
     }
 
-    void prefetch()
+    void prefetch(std::function<void()> ready)
     {
         if (path.isEmpty())
             return;
-        io.start(QRunnable::create([this] {
+        io.start(QRunnable::create([this, ready = std::move(ready)] {
             const auto bytes = read(path);
             if (bytes.isEmpty()) return;
             auto parsed = QJsonDocument::fromJson(bytes).object();
             digest = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
             std::lock_guard lock(seedMutex);
-            if (!seedConsumed)
-                seed = std::move(parsed);
+            if (seedConsumed)
+                return;
+            seed = std::move(parsed);
+            // The cache owns the queued delivery, so invalidation cancels it.
+            if (ready)
+                QMetaObject::invokeMethod(this, ready, Qt::QueuedConnection);
         }));
     }
 
@@ -431,7 +435,7 @@ void Account::setState(AccountConnectionState state)
     emit stateChanged();
 }
 
-Backend* Account::createPendingBackend(const QString& explicitServer)
+Backend* Account::createPendingBackend(const QString& explicitServer, bool restoreSaved)
 {
     if (_session)
         return nullptr;
@@ -440,12 +444,22 @@ Backend* Account::createPendingBackend(const QString& explicitServer)
         ? accountIdentityKey(explicitServer.isEmpty() ? configuration->serverBaseUrl : explicitServer,
                              configuration->serverUserId)
         : QString();
+    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity));
     if (!_sidebarCache && !expectedIdentity.isEmpty() && _storage->teams.empty()
         && _storage->channels.isEmpty()) {
         _sidebarCache = std::make_unique<SidebarCache>(id());
-        _sidebarCache->prefetch();
+        std::function<void()> ready;
+        if (restoreSaved) {
+            ready = [this, created, expectedIdentity] {
+                const auto* saved = record();
+                if (!created || pendingBackend() != created.data() || !saved
+                    || accountIdentityKey(saved->serverBaseUrl, saved->serverUserId) != expectedIdentity)
+                    return;
+                loadSidebarCache(expectedIdentity, saved->serverUserId);
+            };
+        }
+        _sidebarCache->prefetch(std::move(ready));
     }
-    const QPointer<Backend> created(new Backend(this, _storage, expectedIdentity));
     _session = created;
     setState(AccountConnectionState::Connecting);
     return pendingBackend() == created.data() ? created.data() : nullptr;
@@ -556,7 +570,7 @@ void Account::restoreSavedSession()
     const QString server = configuration->serverBaseUrl;
     const QString login = configuration->loginName;
     qCInfo(accountRestoreLog) << "Starting session restoration for account" << id();
-    Backend* candidate = createPendingBackend();
+    Backend* candidate = createPendingBackend({}, true);
     if (!candidate)
         return;
 
@@ -620,6 +634,16 @@ void Account::restoreFailed(bool retryable)
 {
     qCInfo(accountRestoreLog) << "ACCOUNT_RESTORE_FAILED" << id()
         << "retryable=" << retryable;
+    if (!retryable) {
+        // A rejected saved identity invalidates this account's seed, including
+        // a disk read whose completion is still queued on the account thread.
+        clearSidebarCache();
+        if (!_storage->teams.empty() || !_storage->channels.isEmpty()) {
+            clearSessionServices();
+            _storage->reset();
+            emit sidebarSnapshotChanged();
+        }
+    }
     cancelPending(retryable ? AccountConnectionState::Unavailable
                             : AccountConnectionState::AuthenticationRequired);
     // State observers may have changed the profile synchronously.
@@ -817,17 +841,18 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
     return true;
 }
 
-void Account::loadSidebarCache(const QString& identity)
+void Account::loadSidebarCache(const QString& identity, const QString& savedUserId)
 {
-    // finishLogin calls this only after verifying and adopting the remote
-    // identity. A cached catalog never initiates login or authorizes access.
-    if (identity.isEmpty() || !_storage->loginUser)
+    // A saved identity can seed presentation, never login or cache writes.
+    const bool provisional = !savedUserId.isEmpty();
+    if (identity.isEmpty() || (provisional ? bool(_storage->loginUser) : !_storage->loginUser))
         return;
     const auto scope = QString::fromLatin1(
         QCryptographicHash::hash(identity.toUtf8(), QCryptographicHash::Sha256).toHex());
     if (!_sidebarCacheIdentity.isEmpty() && scope != _sidebarCacheIdentity)
         clearSidebarCache();
-    _sidebarCacheIdentity = scope;
+    if (!provisional)
+        _sidebarCacheIdentity = scope;
     if (!_sidebarCache) {
         _sidebarCache = std::make_unique<SidebarCache>(id());
         return; // New local account, no saved workspace identity to restore.
@@ -839,7 +864,9 @@ void Account::loadSidebarCache(const QString& identity)
         || snapshot.value("identity").toString() != scope || !snapshot.value("sidebar").isObject())
         return;
     conversations().restoreSidebarSnapshot(snapshot.value("sidebar").toObject(),
-                                             snapshot.value("catalog").toObject());
+                                             snapshot.value("catalog").toObject(), savedUserId);
+    if (provisional && (!_storage->teams.empty() || !_storage->channels.isEmpty()))
+        emit sidebarSnapshotChanged();
 }
 
 void Account::recoverNotificationLabels()

@@ -32,6 +32,7 @@ public:
     bool attach(Account& account, Backend& backend);
     // Queues watch the account even when no transport is admitted.
     bool watchAccount(Account& account);
+    bool admitAccount(Account& account);
     Account* account(const QString& id) const;
     bool observeUser(const QString& id, BackendUser& user);
     void detach(const QString& id, bool retainAccount);
@@ -102,7 +103,6 @@ private:
         QSet<BackendChannel*> channels;
         QMap<QString, QPointer<BackendUser>> users;
     };
-    bool admitAccount(Account& account);
     void observeDirectUser(const QString& id, const BackendChannel& channel);
     void updateUserData(SidebarTreeModel& model, const QString& id, const QString& userId);
     QMap<QString, Source> _sources;

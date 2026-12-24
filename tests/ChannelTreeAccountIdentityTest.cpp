@@ -14,6 +14,12 @@
 #include <QScopeGuard>
 #include "channel-tree/ChannelItemDelegate.h"
 #include "backend/Backend.h"
+#include "backend/AccountIdentity.h"
+#include <QCryptographicHash>
+#include <QStandardPaths>
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
 #include "AccountTestSession.h"
 #include "FakeMattermostServer.h"
 #include "backend/ConversationsManager.h"
@@ -51,6 +57,77 @@ class ChannelTreeAccountIdentityTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void savedSidebarBeforeLogin_data()
+    {
+        QTest::addColumn<bool>("waitForSeed");
+        QTest::newRow("saved owner") << true;
+        QTest::newRow("rejected before disk delivery") << false;
+    }
+
+    void savedSidebarBeforeLogin()
+    {
+        QFETCH(bool, waitForSeed);
+        const auto server = QStringLiteral("https://sidebar.example.org/");
+        WorkspaceLayout layout;
+        const auto id = layout.upsertAuthenticatedAccount(server, QStringLiteral("owner"),
+            QStringLiteral("alice"), QStringLiteral("Work"));
+        AccountManager manager;
+        QVERIFY(manager.load(layout.toJson()));
+        auto* account = manager.account(id);
+        QVERIFY(account);
+        const auto hash = [](const QString& value) {
+            return QString::fromLatin1(QCryptographicHash::hash(value.toUtf8(), QCryptographicHash::Sha256).toHex());
+        };
+        const auto dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
+            + QStringLiteral("/sidebar-accounts");
+        QVERIFY(QDir().mkpath(dir));
+        QFile file(dir + QLatin1Char('/') + hash(id) + QStringLiteral(".json"));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+        const auto cleanup = qScopeGuard([&] { file.remove(); });
+        const QJsonObject team{{"id", "space"}, {"display_name", "Cached team"}, {"name", "space"}};
+        const QJsonObject channel{{"id", "room"}, {"type", "O"}, {"team_id", "space"}, {"name", "room"}};
+        const QJsonObject dm{{"id", "dm"}, {"type", "D"}, {"name", "peer"}, {"display_name", "Peer"}};
+        const QJsonObject group{{"id", "gm"}, {"type", "G"}, {"name", "group"}, {"display_name", "A, B"}};
+        const QJsonObject catalog{{"teams", QJsonArray{team}}, {"channels", QJsonArray{channel, dm, group}},
+                                  {"users", QJsonArray{}}};
+        const QJsonObject categories{{"categories", QJsonArray{}}, {"order", QJsonArray{}}};
+        const QJsonObject sidebar{{"teams", QJsonObject{{"space", categories}}},
+                                  {"memberships", QJsonArray{}}, {"preferences", QJsonArray{}}};
+        const auto identity = accountIdentityKey(server, QStringLiteral("owner"));
+        const QJsonObject snapshot{{"version", 1}, {"identity", hash(identity)},
+                                   {"catalog", catalog}, {"sidebar", sidebar}};
+        const auto bytes = QJsonDocument(snapshot).toJson();
+        QCOMPARE(file.write(bytes), qint64(bytes.size()));
+        file.close();
+
+        ChannelTree tree;
+        tree.setAccountManager(manager);
+        QVERIFY(tree.registerAccount(*account));
+        QVERIFY(tree.setVisibleAccountRoots({id}));
+        QVERIFY(AccountTestSession::beginSavedRestore(*account));
+        auto& storage = *account->storage();
+        if (waitForSeed) {
+            QTRY_VERIFY(storage.getTeamById(QStringLiteral("space")));
+            QCOMPARE(tree.sidebarModel()->teamRows().size(), 1);
+            QVERIFY(!account->backend());
+            QVERIFY(!storage.loginUser);
+            QVERIFY(storage.channelMembershipUnconfirmed(QStringLiteral("room")));
+            QVERIFY(storage.getDirectChannelByUserId(QStringLiteral("peer")));
+            QVERIFY(storage.channelMembershipUnconfirmed(QStringLiteral("dm")));
+            auto* gm = storage.getChannelById(QStringLiteral("gm"));
+            QVERIFY(gm);
+            QCOMPARE(gm->display_name, QStringLiteral("A, B"));
+            QVERIFY(storage.channelMembershipUnconfirmed(gm->id));
+        }
+        AccountTestSession::rejectSavedRestore(*account);
+        QCoreApplication::processEvents();
+        QVERIFY(!file.exists());
+        QVERIFY(storage.teams.empty());
+        QVERIFY(storage.channels.isEmpty());
+        QVERIFY(tree.sidebarModel()->teamRows().isEmpty());
+        QVERIFY(!account->conversations().teamState(QStringLiteral("space")));
+    }
+
     void visiblePresenceRecoversWithoutOpeningDirectChat()
     {
         Test::FakeMattermostServer server("self");
@@ -579,7 +656,7 @@ private slots:
         QVERIFY(!sidebar.visibleDirectConversationIds().contains(
             QStringLiteral("self-channel")));
 
-        // A matching directory search must not be constrained to the 40
+        // A waitForSeed directory search must not be constrained to the 40
         // most recent conversations or to any team's sidebar categories.
         sidebar.setConversationSearchTerm(
             QStringLiteral("user-0"));

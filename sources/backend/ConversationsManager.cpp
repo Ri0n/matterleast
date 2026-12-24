@@ -243,7 +243,8 @@ QJsonObject ConversationsManager::sidebarSnapshot() const
             {"collapsedThreads", collapsedThreadsConfig}};
 }
 
-void ConversationsManager::restoreSidebarSnapshot(const QJsonObject& snapshot, const QJsonObject& catalog)
+void ConversationsManager::restoreSidebarSnapshot(const QJsonObject& snapshot, const QJsonObject& catalog,
+                                                   const QString& savedUserId)
 {
     if (backend || !categoriesByTeam.isEmpty() || !snapshot.value("teams").isObject()
         || !snapshot.value("memberships").isArray() || !snapshot.value("preferences").isArray())
@@ -278,7 +279,7 @@ void ConversationsManager::restoreSidebarSnapshot(const QJsonObject& snapshot, c
     }
 
     // Validate both parts before publishing any provisional data.
-    if (!storage_.restoreSidebarCatalog(catalog))
+    if (!storage_.restoreSidebarCatalog(catalog, savedUserId))
         return;
     categoriesByTeam = std::move(restored);
     collapsedThreadsConfig = snapshot.value("collapsedThreads").toString();

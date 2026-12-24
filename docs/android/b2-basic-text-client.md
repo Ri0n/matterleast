@@ -189,4 +189,4 @@ manager and controller for single and merged views, including identical
 team IDs on different servers and late catalog arrival. CI and physical
 Android restart verification are pending.
 
-Quick uses the [shared account snapshot](a4-sidebar.md#restart-and-reconnect) after login verification. The application asks each account to flush pending changes when hidden or suspended. The local collapse preference participates in reconciliation, and batched profile completions share one avatar revision per event-loop turn. Quick smoke covers an unchanged refresh and removal of a top-level team. Device verification with slow catalog responses remains open.
+Quick uses the [shared account snapshot](a4-sidebar.md#restart-and-reconnect) during saved login, so the selected space can appear before the server responds. The application asks each account to flush pending changes when hidden or suspended. The local collapse preference participates in reconciliation, and batched profile completions share one avatar revision per event-loop turn. Quick smoke covers an unchanged refresh and removal of a top-level team. Device verification with slow catalog responses remains open.

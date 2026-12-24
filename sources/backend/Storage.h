@@ -80,7 +80,7 @@ public:
     void reconcileOwnTeams(const QJsonArray& snapshot);
     void reconcileOwnChannels(const QJsonArray& snapshot);
     QJsonObject sidebarCatalog() const;
-    bool restoreSidebarCatalog(const QJsonObject& catalog);
+    bool restoreSidebarCatalog(const QJsonObject& catalog, const QString& savedUserId = {});
 
     // Materialize one channel from the account-wide catalog, never replacing
     // an existing BackendChannel referenced by a live conversation.

@@ -34,6 +34,16 @@ public:
         return window.synchronizeAccountSession(account);
     }
 
+    static Backend* beginSavedRestore(Account& account)
+    {
+        return account.createPendingBackend({}, true);
+    }
+
+    static void rejectSavedRestore(Account& account)
+    {
+        account.restoreFailed(false);
+    }
+
     static void retire(Account& account)
     {
         account.suspendBackend();

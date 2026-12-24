@@ -255,6 +255,7 @@ private:
     void handleChannelUpdated(const QString& accountId, const QString& channelId);
     void updateDirectUserVisuals(const QString& accountId, const BackendUser& user);
     void updateDirectCustomStatusForAccount(const QString& accountId, const BackendUser& user);
+    void projectTeam(const QString& accountId, BackendTeam& team);
     void reconcileTeamSidebar(Backend& backend, SidebarTreeNode& teamItem,
                               const SidebarTeamState& state);
     void reconcileTeamSidebar(const QString& accountId, ConversationsManager& sidebar,

@@ -98,6 +98,7 @@ signals:
     void savedSearchesChanged();
     // Published only for authenticated sessions, and cleared on retirement.
     void sessionChanged(Backend* session);
+    void sidebarSnapshotChanged();
     // Optional frontend services invalidate account-bound data before retirement.
     void retainedDataClearing();
     void typingReset();
@@ -111,7 +112,7 @@ private:
     Account(const QString& id, AccountManager& manager);
     void setState(AccountConnectionState state);
     Backend* pendingBackend() const;
-    Backend* createPendingBackend(const QString& explicitServer = {});
+    Backend* createPendingBackend(const QString& explicitServer = {}, bool restoreSaved = false);
     bool finishLogin(QString loginName, QString displayName, bool persistToken,
                      bool allowServerChange = false);
     void restoreSavedSession();
@@ -131,7 +132,7 @@ private:
     void releaseBackend();
     void retireSession();
     void clearSessionServices();
-    void loadSidebarCache(const QString& identity);
+    void loadSidebarCache(const QString& identity, const QString& savedUserId = {});
     void scheduleSidebarCache();
     void saveSidebarCache();
     void clearSidebarCache();

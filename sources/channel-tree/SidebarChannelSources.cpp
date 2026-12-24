@@ -109,6 +109,9 @@ bool SidebarChannelSources::admitAccount(Account& account)
         detach(id, false);
         emit accountRemoved(id);
     });
+    connect(&account, &Account::sidebarSnapshotChanged, context, [this, id] {
+        emit catalogReady(id);
+    });
     connect(&account, &Account::savedSearchesChanged, context, [this, id] {
         const auto* owner = this->account(id);
         if (!owner)
