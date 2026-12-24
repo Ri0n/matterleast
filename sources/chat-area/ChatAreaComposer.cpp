@@ -65,8 +65,6 @@ namespace Mattermost {
 namespace {
 
 constexpr int LoadingIndicatorDelayMs = 150;
-constexpr int ActionButtonExtent = 30;
-constexpr int ActionIconExtent = 24;
 } // namespace
 
 void ChatArea::setupComposerUi()
@@ -89,6 +87,7 @@ void ChatArea::setupComposerUi()
     bindTip(ui->formatCodeBlockButton, Shortcuts::CodeBlock);
     // A single panel switches between the floating overlay and the dock row
     // above the entire composer footer (including staged attachments).
+    trackFormattingToolbar(ui->formattingToolbar);
     auto* formattingOverlay = new FormattingToolbarOverlay(
         *this, *ui->outgoingPostCreator, *ui->formattingToolbar,
         *ui->footerLayout);
@@ -105,8 +104,7 @@ void ChatArea::setupComposerUi()
     previewToggle->setCheckable(true);
     previewToggle->setFlat(true);
     previewToggle->setFocusPolicy(Qt::NoFocus);
-    previewToggle->setFixedSize(30, 30);
-    previewToggle->setIconSize(QSize(19, 19));
+    sizeInterfaceAction(previewToggle, 19, {30, 30});
     previewToggle->setToolTip(tr("Show Markdown preview"));
     previewToggle->setAccessibleName(tr("Toggle Markdown preview"));
 
@@ -137,8 +135,7 @@ void ChatArea::setupComposerUi()
     pinToggle->setCheckable(true);
     pinToggle->setFlat(true);
     pinToggle->setFocusPolicy(Qt::NoFocus);
-    pinToggle->setFixedSize(30, 30);
-    pinToggle->setIconSize(QSize(19, 19));
+    sizeInterfaceAction(pinToggle, 19, {30, 30});
     pinToggle->setToolTip(tr("Pin toolbar"));
     pinToggle->setAccessibleName(tr("Pin toolbar"));
     formattingOverlay->installPin(*pinToggle, *ui->composerPanelLayout);
@@ -226,16 +223,14 @@ void ChatArea::setupComposerUi()
     });
 
     auto configureActionButton = [](QPushButton& button) {
-        button.setFixedSize(ActionButtonExtent, ActionButtonExtent);
+        sizeInterfaceAction(&button, 24, {30, 30});
         button.setCursor(Qt::PointingHandCursor);
     };
 
     ui->addEmojiButton->setText(QString());
-    ui->addEmojiButton->setIconSize(QSize(ActionIconExtent, ActionIconExtent));
     configureActionButton(*ui->addEmojiButton);
 
     ui->attachButton->setText(QString());
-    ui->attachButton->setIconSize(QSize(ActionIconExtent, ActionIconExtent));
     ui->attachButton->setToolTip(tr("Add"));
     ui->attachButton->setAccessibleName(tr("Add"));
     configureActionButton(*ui->attachButton);
@@ -281,16 +276,13 @@ void ChatArea::setupComposerUi()
     ui->attachButton->setMenu(attachMenu);
 
     configureActionButton(*ui->sendButton);
-    // The send slot also renders the voice-recording microphone. Match the
-    // adjacent emoji button's logical icon size (including on HiDPI screens).
-    ui->sendButton->setIconSize(ui->addEmojiButton->iconSize());
-    QFont sendFont = ui->sendButton->font();
-    if (sendFont.pointSizeF() > 0.0) {
-        sendFont.setPointSizeF(sendFont.pointSizeF() + 2.0);
-    } else if (sendFont.pixelSize() > 0) {
-        sendFont.setPixelSize(sendFont.pixelSize() + 3);
-    }
-    ui->sendButton->setFont(sendFont);
+    followInterfaceFont(ui->sendButton, [this](QFont font) {
+        if (font.pointSizeF() > 0)
+            font.setPointSizeF(font.pointSizeF() + 2);
+        else if (font.pixelSize() > 0)
+            font.setPixelSize(font.pixelSize() + 3);
+        ui->sendButton->setFont(font);
+    });
 
     // No textual status belongs to the left of the input: it changes the
     // editor's horizontal geometry. Transient send and history-loading state

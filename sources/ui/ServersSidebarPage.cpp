@@ -599,8 +599,7 @@ ServersSidebarPage::ServersSidebarPage(AccountManager& accounts, QWidget* parent
     auto* add = new ThemeIconButton(toolbar);
     add->setObjectName(QStringLiteral("serversAdd"));
     add->setProperty(ThemeIconToolbarProperty, true);
-    add->setIconSize(QSize(20, 20));
-    add->setFixedSize(30, 28);
+    sizeInterfaceAction(add, 20, {30, 28});
     add->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/add"));
     add->setToolTip(tr("Add server"));
     add->setAccessibleName(tr("Add server"));
@@ -608,8 +607,7 @@ ServersSidebarPage::ServersSidebarPage(AccountManager& accounts, QWidget* parent
     auto* editLayout = new ThemeIconButton(toolbar);
     editLayout->setObjectName(QStringLiteral("serversEditLayout"));
     editLayout->setProperty(ThemeIconToolbarProperty, true);
-    editLayout->setIconSize(QSize(20, 20));
-    editLayout->setFixedSize(28, 28);
+    sizeInterfaceAction(editLayout, 20, {28, 28});
     editLayout->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/menu-settings"));
     editLayout->setToolTip(tr("Edit layout"));
     editLayout->setAccessibleName(tr("Edit layout"));

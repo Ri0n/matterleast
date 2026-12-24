@@ -1,4 +1,7 @@
 #include <QSet>
+#include <QScopeGuard>
+#include "Settings.h"
+#include "options/MLOptions.h"
 #include <QtTest>
 
 #include <QApplication>
@@ -799,6 +802,53 @@ private slots:
         const QPixmap cachedAgain = cache.raster(
             QStringLiteral(":/icons/link"), logicalSize, 1.5);
         QCOMPARE(cachedAgain.cacheKey(), oneAndHalfX.cacheKey());
+    }
+
+    void interfaceFontPreviewResizesFormattingAndRestoresControls()
+    {
+        auto* options = MLOptions::instance();
+        const QFont original = QApplication::font();
+        const QString saved = options->value<QString>(INTERFACE_FONT);
+        const auto restore = qScopeGuard([=] {
+            options->setValue<QString>(INTERFACE_FONT, saved);
+            QApplication::setFont(original);
+        });
+        const auto preview = [=](int points) {
+            QFont font = original;
+            font.setPointSize(points);
+            QApplication::setFont(font);
+            options->setValue<QString>(INTERFACE_FONT, font.toString());
+            QCoreApplication::processEvents();
+        };
+        preview(9);
+        QWidget toolbar;
+        toolbar.setObjectName(QStringLiteral("formattingToolbar"));
+        auto* layout = new QHBoxLayout(&toolbar);
+        ThemeIconButton bold(&toolbar);
+        bold.setObjectName(QStringLiteral("formatBoldButton"));
+        bold.setText(QStringLiteral("B"));
+        layout->addWidget(&bold);
+        ThemeIconButton link(&toolbar);
+        link.setObjectName(QStringLiteral("formatLinkButton"));
+        layout->addWidget(&link);
+        ThemeIconButton action;
+        sizeInterfaceAction(&action, 19, {30, 30});
+        trackFormattingToolbar(&toolbar);
+        toolbar.show();
+        QCoreApplication::processEvents();
+        const QSize small = bold.minimumSize();
+        const QSize glyph = link.iconSize();
+        const QSize control = action.size();
+        preview(26);
+        QCOMPARE(bold.font().pointSize(), 26);
+        QVERIFY(bold.font().bold());
+        QVERIFY(bold.minimumHeight() > small.height());
+        QVERIFY(link.iconSize().width() > glyph.width());
+        QVERIFY(action.width() > control.width());
+        preview(9);
+        QCOMPARE(bold.minimumSize(), small);
+        QCOMPARE(link.iconSize(), glyph);
+        QCOMPARE(action.size(), control);
     }
 
     void formattingToolbarRowsContainFullButtonsWithNativeLayoutMargins()

@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <functional>
 #include <QPixmap>
 #include <QPushButton>
 #include <QString>
@@ -16,6 +17,11 @@ class QPaintEvent;
 class QWidget;
 
 namespace Mattermost {
+
+// Track the interface preference even across styled or reparented containers.
+void followInterfaceFont(QWidget* context, std::function<void(const QFont&)> apply);
+void trackFormattingToolbar(QWidget* toolbar);
+void sizeInterfaceAction(QAbstractButton* button, int icon, QSize control = {});
 
 class ThemeToolButton final : public QToolButton
 {

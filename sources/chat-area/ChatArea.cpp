@@ -279,10 +279,7 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
     if (!root_id.isEmpty() && !teamId.isEmpty()) {
         threadFollowButton = new ThemeIconButton(this);
         threadFollowButton->setObjectName(QStringLiteral("threadFollowButton"));
-        threadFollowButton->setFixedSize(HeaderActionIconExtent + 8,
-                                         HeaderActionIconExtent + 8);
-        threadFollowButton->setIconSize(QSize(HeaderActionIconExtent,
-                                              HeaderActionIconExtent));
+        sizeInterfaceAction(threadFollowButton, HeaderActionIconExtent, {24, 24});
         threadFollowButton->setProperty(ThemeIconResourceProperty,
                                         QStringLiteral(":/icons/bell"));
         threadFollowButton->setEnabled(false);
@@ -435,7 +432,7 @@ void ChatArea::retireThreadSource()
 void ChatArea::updateHeaderTitleFont()
 {
     // Start from the interface font on each preview, including rollback.
-    QFont title = font();
+    QFont title = QApplication::font();
     title.setBold(true);
     if (title.pointSizeF() > 0)
         title.setPointSizeF(title.pointSizeF() + 2.0);
@@ -446,7 +443,10 @@ void ChatArea::updateHeaderTitleFont()
 
 void ChatArea::setupHeaderUi()
 {
-    updateHeaderTitleFont();
+    followInterfaceFont(this, [this](const QFont& font) {
+        ui->statusLabel->setFont(font);
+        updateHeaderTitleFont();
+    });
     auto* divider = new QWidget(this);
     divider->setObjectName(QStringLiteral("chatHeaderDivider"));
     divider->setFixedHeight(1);
@@ -460,8 +460,7 @@ void ChatArea::setupHeaderUi()
     auto configureCountButton = [](QToolButton& button) {
         button.setAutoRaise(true);
         button.setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        button.setIconSize(QSize(HeaderActionIconExtent,
-                                 HeaderActionIconExtent));
+        sizeInterfaceAction(&button, HeaderActionIconExtent);
         button.setCursor(Qt::PointingHandCursor);
     };
 
@@ -479,7 +478,7 @@ void ChatArea::setupHeaderUi()
         chatCallButton->setObjectName(QStringLiteral("chatCallButton"));
         chatCallButton->setAutoRaise(true);
         chatCallButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
-        chatCallButton->setIconSize(QSize(HeaderActionIconExtent, HeaderActionIconExtent));
+        sizeInterfaceAction(chatCallButton, HeaderActionIconExtent);
         chatCallButton->setCursor(Qt::PointingHandCursor);
         ui->propertieslLayout->addWidget(chatCallButton, 0, Qt::AlignVCenter);
         connect(chatCallButton, &QToolButton::clicked, this, [this, &calls] {
@@ -505,8 +504,7 @@ void ChatArea::setupHeaderUi()
     chatActionsButton->setObjectName(QStringLiteral("chatActionsButton"));
     chatActionsButton->setAutoRaise(true);
     chatActionsButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    chatActionsButton->setIconSize(QSize(HeaderActionIconExtent,
-                                         HeaderActionIconExtent));
+    sizeInterfaceAction(chatActionsButton, HeaderActionIconExtent);
     chatActionsButton->setCursor(Qt::PointingHandCursor);
     chatActionsButton->setPopupMode(QToolButton::InstantPopup);
     chatActionsButton->setMenu(chatActionsMenu);

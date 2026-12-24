@@ -91,6 +91,12 @@ No runtime custom emoji are entered into the shared reverse lookup.
 
 Channel-header link hover tests deliver local `QMouseEvent` and `QHelpEvent` directly to the real QLabel instead of moving the system cursor with `QTest::mouseMove()`. This keeps anchor hit testing, `linkHovered` and tooltip behavior under test without relying on native-window activation or pointer delivery on the Windows/offscreen CI platforms.
 
+On desktop, the interface font also drives navigation tabs, header actions,
+sidebar decorations and composer controls. Formatting buttons retain their
+individual emphasis and wrap as the toolbar grows. Recompute sizes from the
+original dimensions on every preview, including rollback. Message avatars
+keep their own size setting.
+
 ## Desktop chat themes (#514)
 
 Appearance → Chat theme is a Widgets-only, live-preview option independent of

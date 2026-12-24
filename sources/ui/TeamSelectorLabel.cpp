@@ -188,7 +188,7 @@ QWidget* TeamSelectorLabel::createTeamToolbar(QWidget* parent, QWidget* leadingC
     previous->setText(QStringLiteral("‹"));
     previous->setToolTip(tr("Previous teams"));
     previous->setAutoRaise(true);
-    previous->setFixedSize(17, 26);
+    sizeInterfaceAction(previous, 16, {17, 26});
     previous->hide();
     outer->addWidget(previous);
 
@@ -208,7 +208,7 @@ QWidget* TeamSelectorLabel::createTeamToolbar(QWidget* parent, QWidget* leadingC
     next->setText(QStringLiteral("›"));
     next->setToolTip(tr("More teams"));
     next->setAutoRaise(true);
-    next->setFixedSize(17, 26);
+    sizeInterfaceAction(next, 16, {17, 26});
     next->hide();
     outer->addWidget(next);
 
@@ -241,9 +241,8 @@ QWidget* TeamSelectorLabel::createTeamToolbar(QWidget* parent, QWidget* leadingC
 
     auto* add = new ThemeToolButton(bar);
     add->setObjectName(QStringLiteral("teamToolbarAdd"));
-    add->setIconSize(QSize(20, 20));
+    sizeInterfaceAction(add, 20, {36, 28});
     add->setAutoRaise(true);
-    add->setFixedSize(36, 28);
     add->setToolTip(tr("Add or browse conversations and teams"));
     add->setAccessibleName(tr("Add or browse conversations and teams"));
     add->setPopupMode(QToolButton::InstantPopup);
@@ -409,7 +408,6 @@ void TeamSelectorLabel::rebuildTeamToolbar()
         for (int i = 0; i < _teamButtonsLayout->count(); ++i) {
             QWidget* widget = _teamButtonsLayout->itemAt(i)->widget();
             if (!widget) continue;
-            minimumWidth += widget->width() + _teamButtonsLayout->spacing();
             if (auto* button = qobject_cast<QToolButton*>(widget)) {
                 button->setFixedHeight(buttonHeight);
                 const QString id = button->property("teamId").toString();
@@ -426,6 +424,7 @@ void TeamSelectorLabel::rebuildTeamToolbar()
                     break;
                 }
             }
+            minimumWidth += widget->width() + _teamButtonsLayout->spacing();
         }
         _teamButtonsHost->setMinimumWidth(std::max(1, minimumWidth));
         updateTeamToolbarSelection();

@@ -107,6 +107,11 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
 	LOG_DEBUG("MainWindow create start");
 
 	ui->setupUi(this);
+    sizeInterfaceAction(ui->searchButton, 20, {32, 32});
+    sizeInterfaceAction(ui->toolButton, 20, {32, 32});
+    followInterfaceFont(ui->lefttop_frame, [this](const QFont& font) {
+        ui->lefttop_frame->setFixedHeight(qMax(68, QFontMetrics(font).height() * 2 + 8));
+    });
 	setupChannelTabs();
     ui->lefttop_frame->installEventFilter(this);
     refreshSidebarHeaderIcons();
@@ -645,6 +650,10 @@ void MainWindow::setupChannelTabs()
 
 	channelTabs = new SidebarTabWidget(ui->centralwidget);
 	channelTabs->setObjectName(QStringLiteral("sidebarTabs"));
+    followInterfaceFont(channelTabs, [this](const QFont& font) {
+        const int extent = qMax(16, QFontMetrics(font).height() - 4);
+        channelTabs->setIconSize(QSize(extent, extent));
+    });
 	channelTabs->setDocumentMode(true);
 	channelTabs->setSizePolicy(ui->channelList->sizePolicy());
 
@@ -660,8 +669,7 @@ void MainWindow::setupChannelTabs()
 	unreadFilterButton->setCheckable(true);
 	unreadFilterButton->setAutoRaise(true);
 	unreadFilterButton->setProperty(ThemeIconToolbarProperty, true);
-	unreadFilterButton->setFixedSize(28, 28);
-	unreadFilterButton->setIconSize(QSize(20, 20));
+    sizeInterfaceAction(unreadFilterButton, 20, {28, 28});
 	unreadFilterButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
 	unreadFilterButton->setToolTip(tr("Show unread only"));
 	unreadFilterButton->setAccessibleName(tr("Show unread only"));
@@ -692,8 +700,7 @@ void MainWindow::setupChannelTabs()
         button->setObjectName(name);
         button->setIcon(icon);
         button->setProperty(ThemeIconToolbarProperty, true);
-        button->setFixedSize(28, 28);
-        button->setIconSize(QSize(20, 20));
+        sizeInterfaceAction(button, 20, {28, 28});
         button->setCheckable(true);
         button->setAccessibleName(title);
         button->setToolTip(title + QLatin1Char('\n') + tooltip);
@@ -712,8 +719,7 @@ void MainWindow::setupChannelTabs()
     markActivityRead->setObjectName(QStringLiteral("markActivityReadButton"));
     markActivityRead->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/mark-all-read"));
     markActivityRead->setProperty(ThemeIconToolbarProperty, true);
-    markActivityRead->setFixedSize(28, 28);
-    markActivityRead->setIconSize(QSize(20, 20));
+    sizeInterfaceAction(markActivityRead, 20, {28, 28});
     markActivityRead->setToolTip(tr("Mark all as read"));
     markActivityRead->setAccessibleName(tr("Mark all as read"));
     markActivityRead->setEnabled(false);

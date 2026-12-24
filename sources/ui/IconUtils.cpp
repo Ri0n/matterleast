@@ -74,7 +74,7 @@ QIcon IconUtils::tintedIcon(const QIcon& source, const QColor& color)
     }
 
     QIcon icon;
-    for (int size : {16, 20, 22, 24, 32, 48}) {
+    for (int size : {16, 20, 22, 24, 32, 48, 64, 96}) {
         QPixmap pixmap = source.pixmap(size, size);
         if (pixmap.isNull()) {
             continue;
@@ -112,7 +112,7 @@ QIcon IconUtils::tintedSymbolicIcon(const QString& path, const QColor& color)
     // plugin even when the SVG is embedded in qrc. Render through QtSvg
     // directly so icon-only controls never disappear on minimal systems.
     QIcon result;
-    for (int size : {16, 20, 22, 24, 32, 48}) {
+    for (int size : {16, 20, 22, 24, 32, 48, 64, 96}) {
         const auto pixmap = tintedSymbolicPixmap(path, color, QSize(size, size), 1.0);
         if (!pixmap.isNull())
             result.addPixmap(pixmap);

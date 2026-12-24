@@ -280,8 +280,7 @@ PostWidget::PostWidget(Account& account,
         inlineThreadButton_->setAccessibleName(tr("Open thread"));
         inlineThreadButton_->setToolTip(tr("Open thread"));
         inlineThreadButton_->setCursor(Qt::PointingHandCursor);
-        inlineThreadButton_->setIconSize(QSize(16, 16));
-        inlineThreadButton_->setFixedSize(22, 22);
+        sizeInterfaceAction(inlineThreadButton_, 16, {22, 22});
         refreshInlineThreadButton();
         connect(inlineThreadButton_, &QPushButton::clicked, this, &PostWidget::openThreadWindow);
         ui->horizontalLayout->insertWidget(index, inlineThreadButton_, 0, Qt::AlignVCenter);
@@ -2238,8 +2237,7 @@ QPushButton* PostWidget::createHoverButton(QWidget* parent, const QString& resou
     button->setProperty(ThemeIconResourceProperty, resource);
     button->setProperty(ThemeIconToolbarProperty, true);
     button->setFlat(true);
-    button->setFixedSize(28, 28);
-    button->setIconSize(QSize(16, 16));
+    sizeInterfaceAction(button, resource == QStringLiteral(":/icons/bell") ? 18 : 16, {28, 28});
     button->setToolTip(tooltip);
     button->setAccessibleName(tooltip);
     return button;
@@ -2250,7 +2248,6 @@ QPushButton* PostWidget::createThreadFollowButton(QWidget* parent)
     auto* button = createHoverButton(parent, QStringLiteral(":/icons/bell"), tr("Thread subscription"));
     button->setObjectName(QStringLiteral("postThreadFollowButton"));
     button->setProperty(ThemeIconSubtextProperty, true);
-    button->setIconSize(QSize(18, 18));
     return button;
 }
 

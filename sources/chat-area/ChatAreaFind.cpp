@@ -31,8 +31,7 @@ ThemeIconButton* findButton(QWidget* parent, const char* icon, const QString& la
     button->setObjectName(QString::fromLatin1(name));
     button->setProperty(ThemeIconResourceProperty, QString::fromLatin1(icon));
     button->setProperty(ThemeIconToolbarProperty, true);
-    button->setFixedSize(28, 28);
-    button->setIconSize(QSize(16, 16));
+    sizeInterfaceAction(button, 16, {28, 28});
     button->setToolTip(label);
     button->setAccessibleName(label);
     return button;

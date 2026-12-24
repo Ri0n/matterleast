@@ -28,7 +28,13 @@ inline void paintButtonFeedback(QPainter& painter, const QAbstractButton& button
     const QColor accent = button.palette().color(QPalette::Highlight);
     if (selected || interacting) {
         QColor fill = accent;
-        const qreal opacity = solid ? 1.0 : selected ? 0.24 : button.isDown() ? 0.26 : 0.14;
+        if (solid && interacting) {
+            const int factor = button.isDown() ? 130 : 115;
+            fill = accent.lightness() > 127 ? accent.darker(factor) : accent.lighter(factor);
+        }
+        const qreal opacity = solid ? 1.0
+            : selected ? (interacting ? (button.isDown() ? 0.44 : 0.34) : 0.24)
+                       : (button.isDown() ? 0.26 : 0.14);
         if (tabClose) {
             const bool dark = button.palette().color(QPalette::Window).lightness() < 128;
             static const QColor darkThemeCloseColor(255, 92, 98);

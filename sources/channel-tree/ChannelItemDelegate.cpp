@@ -65,7 +65,14 @@ QColor blend(const QColor& base, const QColor& ink, int percent)
 void drawSymbol(QPainter& painter, const QRect& glyph, const QIcon& icon, const QColor& ink)
 {
     const qreal scale = painter.device()->devicePixelRatioF();
-    QPixmap mask(glyph.size() * scale);
+    const QString key = QStringLiteral("matterleast.sidebar/%1/%2/%3/%4")
+        .arg(icon.cacheKey()).arg(glyph.width()).arg(ink.rgba()).arg(qRound(scale * 1000));
+    QPixmap mask;
+    if (QPixmapCache::find(key, &mask)) {
+        painter.drawPixmap(glyph.topLeft(), mask);
+        return;
+    }
+    mask = QPixmap(glyph.size() * scale);
     mask.setDevicePixelRatio(scale);
     mask.fill(Qt::transparent);
     {
@@ -75,6 +82,7 @@ void drawSymbol(QPainter& painter, const QRect& glyph, const QIcon& icon, const 
         layer.setCompositionMode(QPainter::CompositionMode_SourceIn);
         layer.fillRect(bounds, ink);
     }
+    QPixmapCache::insert(key, mask);
     painter.drawPixmap(glyph.topLeft(), mask);
 }
 
@@ -455,9 +463,10 @@ QSize ChannelItemDelegate::sizeHint(const QStyleOptionViewItem& option,
     // needs another pixel of clearance at the row edge.
     const int kind = index.data(SidebarItem::KindRole).toInt();
     const bool expanded = !compact && (kind == SidebarItem::Channel || kind == SidebarItem::Thread);
-    const int avatarHeight = (expanded ? ExpandedAvatarSize : AvatarSize)
+    const int growth = qMax(0, option.fontMetrics.height() - 20);
+    const int avatarHeight = (expanded ? ExpandedAvatarSize : AvatarSize) + growth
         + 2 * qMax(RowVerticalPadding, StatusBadgeOutset + 2);
-    const int actionHeight = qMax(CategoryActionExtent, MuteIconSize)
+    const int actionHeight = qMax(CategoryActionExtent, MuteIconSize) + growth
         + 2 * RowVerticalPadding;
     QStyleOptionViewItem resolved(option);
     initStyleOption(&resolved, index);
@@ -492,6 +501,10 @@ void ChannelItemDelegate::paint(QPainter* painter,
     }
 
     const qreal collapse = geometry.collapse;
+    const int growth = qMax(0, option.fontMetrics.height() - 20);
+    const int actionExtent = qMin(CategoryActionHitWidth - 4, CategoryActionExtent + growth);
+    const int statusSize = StatusSize + growth / 2;
+    const int muteExtent = MuteIconSize + growth;
     QStyleOptionViewItem content(option);
     const bool server = !compact && index.data(SidebarItem::KindRole).toInt() == SidebarItem::AccountRoot;
     // Indentation and edge padding belong to the foreground only.
@@ -622,9 +635,9 @@ void ChannelItemDelegate::paint(QPainter* painter,
                                     - (slot + 1) * CategoryActionHitWidth + 1,
                                 content.rect.top(), CategoryActionHitWidth,
                                 content.rect.height());
-            const QRect iconRect(hitRect.center().x() - CategoryActionExtent / 2,
-                                 hitRect.center().y() - CategoryActionExtent / 2,
-                                 CategoryActionExtent, CategoryActionExtent);
+            const QRect iconRect(hitRect.center().x() - actionExtent / 2,
+                                 hitRect.center().y() - actionExtent / 2,
+                                 actionExtent, actionExtent);
             painter->save();
             painter->setOpacity(painter->opacity() * (actionHovered ? 1.0 : 0.48));
             symbolicDestinationIcon(resource, content.palette.color(
@@ -698,14 +711,17 @@ void ChannelItemDelegate::paint(QPainter* painter,
     }
 
     if (icon.isNull()) {
-        icon = ChannelIcons::conversation(type);
+        static QHash<int, QIcon> fallback;
+        if (!fallback.contains(type))
+            fallback.insert(type, ChannelIcons::conversation(type));
+        icon = fallback.value(type);
     }
 
     QRect contentRect = content.rect.adjusted(HorizontalMargin, 0, -HorizontalMargin, 0);
     int textLeft = contentRect.left();
 
     if (!icon.isNull() || expanded) {
-        const int extent = expanded ? ExpandedAvatarSize : AvatarSize;
+        const int extent = (expanded ? ExpandedAvatarSize : AvatarSize) + growth;
         const QRect iconRect(textLeft, contentRect.center().y() - extent / 2, extent, extent);
         // Keep the common avatar slot and align the magnifier optically
         // with the smaller wire-style lock/group glyphs.
@@ -740,10 +756,10 @@ void ChannelItemDelegate::paint(QPainter* painter,
         painter->restore();
 
         if (!status.isEmpty()) {
-            const QRect statusRect(iconRect.right() + 1 + StatusBadgeOutset - StatusSize,
-                                   iconRect.bottom() + 1 + StatusBadgeOutset - StatusSize,
-                                   StatusSize,
-                                   StatusSize);
+            const QRect statusRect(iconRect.right() + 1 + StatusBadgeOutset - statusSize,
+                                   iconRect.bottom() + 1 + StatusBadgeOutset - statusSize,
+                                   statusSize,
+                                   statusSize);
             const QColor badgeBackground = selected
                 ? content.palette.color(QPalette::Highlight)
                 : content.palette.color(QPalette::Window);
@@ -755,10 +771,10 @@ void ChannelItemDelegate::paint(QPainter* painter,
 
     int textRight = contentRect.right();
     if (index.data(SidebarItem::MutedRole).toBool()) {
-        const QRect muteRect(textRight - MuteIconSize + 1,
-                             contentRect.center().y() - MuteIconSize / 2,
-                             MuteIconSize,
-                             MuteIconSize);
+        const QRect muteRect(textRight - muteExtent + 1,
+                             contentRect.center().y() - muteExtent / 2,
+                             muteExtent,
+                             muteExtent);
         const auto* style = content.widget ? content.widget->style() : QApplication::style();
         IconUtils::mutedIcon(*style).paint(painter, muteRect);
         textRight = muteRect.left() - ItemSpacing;
