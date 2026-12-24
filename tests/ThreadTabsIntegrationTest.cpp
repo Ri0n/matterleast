@@ -1643,6 +1643,11 @@ private slots:
         auto* right = dialog->findChild<QPushButton*>(QStringLiteral("rotateRight"));
         attach = dialog->findChild<QPushButton*>(QStringLiteral("attachImage"));
         QVERIFY(canvas && right && attach);
+        for (const auto* name : {"rotateLeft", "rotateRight", "resetImage", "attachImage"}) {
+            auto* action = dialog->findChild<QPushButton*>(QString::fromLatin1(name));
+            QVERIFY(action);
+            QVERIFY(!action->icon().pixmap(action->iconSize()).isNull());
+        }
         QTRY_VERIFY(canvas->isVisible());
         const QPoint center = canvas->rect().center();
         const int quarter = (qMin(canvas->width(), canvas->height()) - 20) / 4;

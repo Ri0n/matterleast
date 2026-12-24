@@ -2,8 +2,12 @@
 #include "AttachmentImageDialog.h"
 
 #include "backend/AttachmentUploadService.h"
+#include "ui/IconUtils.h"
+#include "ui/ThemeIconWidgets.h"
 
 #include <QDialogButtonBox>
+#include <QEvent>
+#include <QIcon>
 #include <QImageReader>
 #include <QLabel>
 #include <QMouseEvent>
@@ -11,6 +15,7 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QSaveFile>
+#include <QStyle>
 #include <QThread>
 #include <QVBoxLayout>
 #include <functional>
@@ -18,6 +23,34 @@
 
 namespace Mattermost {
 namespace {
+
+class ImageActionButton final : public QPushButton
+{
+public:
+    ImageActionButton(const QString& text, const QString& resource, QWidget* parent)
+        : QPushButton(text, parent), resource_(resource)
+    {
+        sizeInterfaceAction(this, 16);
+        refreshIcon();
+    }
+
+protected:
+    void changeEvent(QEvent* event) override
+    {
+        QPushButton::changeEvent(event);
+        if (event->type() == QEvent::PaletteChange || event->type() == QEvent::StyleChange)
+            refreshIcon();
+    }
+
+private:
+    void refreshIcon()
+    {
+        const auto color = palette().color(QPalette::Active, QPalette::ButtonText);
+        setIcon(IconUtils::tintedSymbolicIcon(resource_, color));
+    }
+
+    const QString resource_;
+};
 
 // Crop coordinates are pixel boundaries in the rotated image, never preview pixels.
 class CropCanvas final : public QWidget
@@ -258,9 +291,10 @@ AttachmentImageDialog::AttachmentImageDialog(QWidget* parent, const QString& pat
     layout->addWidget(canvas, 1);
     auto* actions = new QHBoxLayout;
     layout->addLayout(actions);
-    auto* left = new QPushButton(tr("Rotate left"), this);
-    auto* right = new QPushButton(tr("Rotate right"), this);
-    auto* reset = new QPushButton(tr("Reset"), this);
+    auto* left = new ImageActionButton(tr("Rotate left"), QStringLiteral(":/icons/rotate-left"), this);
+    auto* right = new ImageActionButton(tr("Rotate right"), QStringLiteral(":/icons/rotate-right"), this);
+    auto* reset = new ImageActionButton(tr("Reset"), QStringLiteral(":/icons/refresh"), this);
+    reset->setObjectName(QStringLiteral("resetImage"));
     right->setObjectName(QStringLiteral("rotateRight"));
     left->setObjectName(QStringLiteral("rotateLeft"));
     for (auto* button : {left, right, reset}) {
@@ -272,7 +306,12 @@ AttachmentImageDialog::AttachmentImageDialog(QWidget* parent, const QString& pat
     auto* dimensions = new QLabel(this);
     actions->addWidget(dimensions);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, this);
-    auto* attach = buttons->addButton(tr("Attach"), QDialogButtonBox::AcceptRole);
+    auto* attach = new ImageActionButton(tr("Attach"), QStringLiteral(":/icons/paperclip"), buttons);
+    buttons->addButton(attach, QDialogButtonBox::AcceptRole);
+    auto* cancel = buttons->button(QDialogButtonBox::Cancel);
+    if (cancel->icon().isNull())
+        cancel->setIcon(cancel->style()->standardIcon(QStyle::SP_DialogCancelButton));
+    sizeInterfaceAction(cancel, 16);
     attach->setObjectName(QStringLiteral("attachImage"));
     attach->setDefault(true);
     attach->setEnabled(false);
