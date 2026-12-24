@@ -587,18 +587,18 @@ ServersSidebarPage::ServersSidebarPage(AccountManager& accounts, QWidget* parent
     layout->setContentsMargins(4, 5, 4, 4);
     layout->setSpacing(5);
 
-    // Mirror the Channels/Unread header toolbar: 34px total, 28px tools.
+    // Let the tallest action determine the row height during live font previews.
     auto* toolbar = new QWidget(this);
     toolbar->setObjectName(QStringLiteral("serversToolbar"));
-    toolbar->setFixedHeight(34);
     auto* toolbarLayout = new QHBoxLayout(toolbar);
-    toolbarLayout->setContentsMargins(4, 2, 4, 2);
+    toolbarLayout->setContentsMargins(4, 3, 4, 3);
     toolbarLayout->setSpacing(3);
     // The tab already names this surface; keep its toolbar icon-only.
     toolbarLayout->addStretch();
     auto* add = new ThemeIconButton(toolbar);
     add->setObjectName(QStringLiteral("serversAdd"));
     add->setProperty(ThemeIconToolbarProperty, true);
+    add->setAttribute(Qt::WA_LayoutUsesWidgetRect);
     sizeInterfaceAction(add, 20, {30, 28});
     add->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/add"));
     add->setToolTip(tr("Add server"));
@@ -607,6 +607,7 @@ ServersSidebarPage::ServersSidebarPage(AccountManager& accounts, QWidget* parent
     auto* editLayout = new ThemeIconButton(toolbar);
     editLayout->setObjectName(QStringLiteral("serversEditLayout"));
     editLayout->setProperty(ThemeIconToolbarProperty, true);
+    editLayout->setAttribute(Qt::WA_LayoutUsesWidgetRect);
     sizeInterfaceAction(editLayout, 20, {28, 28});
     editLayout->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/menu-settings"));
     editLayout->setToolTip(tr("Edit layout"));
