@@ -83,6 +83,11 @@ namespace {
 Q_LOGGING_CATEGORY(lcMobileOpen, "mattermost.timeline.mobile", QtWarningMsg)
 constexpr int MobileContextPerSide = 10;
 
+QString sidebarTeamOption(const QString& view)
+{
+    return QStringLiteral("mobile/sidebarTeam/") + QString::fromLatin1(view.toUtf8().toHex());
+}
+
 bool isInlineImagePath(const QString& path)
 {
     return QMimeDatabase().mimeTypeForFile(path, QMimeDatabase::MatchExtension)
@@ -296,7 +301,10 @@ MobileController::MobileController(AccountManager& manager)
     connect(&_manager.listModel(), &QAbstractItemModel::rowsRemoved, this, &MobileController::accountsChanged);
     connect(&_manager.listModel(), &QAbstractItemModel::modelReset, this, &MobileController::accountsChanged);
     connect(&_manager, &AccountManager::activeViewChanged, &_userGroups, &UserGroupsModel::clear);
-    connect(&_manager, &AccountManager::activeViewChanged, this, &MobileController::activeViewChanged);
+    connect(&_manager, &AccountManager::activeViewChanged, this, [this] {
+        _pendingSidebarTeam = {};
+        emit activeViewChanged();
+    });
     connect(&_manager, &AccountManager::layoutChanged, this, &MobileController::accountsChanged);
     connect(&_manager, &AccountManager::layoutChanged, this, &MobileController::historyChanged);
     connect(this, &MobileController::accountChanged, this, &MobileController::historyChanged);
@@ -321,10 +329,20 @@ MobileController::~MobileController()
 QAbstractItemModel* MobileController::workspace() const { return _manager.workspaceTreeModel(); }
 QString MobileController::activeViewId() const { return _manager.activeViewId(); }
 
-void MobileController::restoreWorkspaceSelection()
+void MobileController::restoreWorkspaceSelection(bool preferSavedAccount)
 {
-    // ApplicationStartup owns connection restoration. Binding the view must
-    // not issue a second explicit restore or override the saved active view.
+    // ApplicationStartup owns connection restoration. Restrict the saved
+    // account to the active view, even if it still exists in another profile.
+    const auto view = _manager.activeViewId();
+    const auto saved = MLOptions::instance()->value<QStringList>(sidebarTeamOption(view));
+    _pendingSidebarTeam = {};
+    if (!_channel && !view.isEmpty() && saved.size() == 2
+        && !saved.first().isEmpty() && !saved.last().isEmpty()) {
+        if (preferSavedAccount)
+            _manager.activateView(view, saved.first());
+        if (saved.first() == _manager.selectedAccountId())
+            _pendingSidebarTeam = {saved.first(), saved.last()};
+    }
     bindAccount(_manager.account(_manager.selectedAccountId()));
     recordHistoryLocation();
 }
@@ -337,7 +355,7 @@ void MobileController::openWorkspace(const QString& viewId, const QString& accou
         closeChannel();
     if (!_manager.activateView(viewId, accountId))
         return;
-    restoreWorkspaceSelection();
+    restoreWorkspaceSelection(accountId.isEmpty());
 }
 
 void MobileController::toggleServerConnection(const QString& viewId, const QString& accountId)
@@ -1303,6 +1321,8 @@ void MobileController::bindAccount(Account* account)
     delete _accountContext;
     _accountContext = nullptr;
     _account = account;
+    if (!account || _pendingSidebarTeam.first != account->id())
+        _pendingSidebarTeam = {};
     _composerTeamContext.clear();
     _initialTeamWait.stop();
     if (account && account->storage()->teams.empty())
@@ -1564,6 +1584,12 @@ int MobileController::sidebarTeamPosition() const
 void MobileController::synchronizeSidebarTeam()
 {
     const auto keys = sidebarTeamKeys();
+    // A partial catalog can display a fallback while the saved team loads.
+    // Consume the preference once, so later refreshes respect navigation.
+    if (!_channel && !_pendingSidebarTeam.second.isEmpty() && keys.contains(_pendingSidebarTeam)) {
+        _composerTeamContext = _pendingSidebarTeam.second;
+        _pendingSidebarTeam = {};
+    }
     MobileSidebarProxy::TeamKey desired{accountId(), _composerTeamContext};
     bool waitingForTeam = false;
     if (!keys.contains(desired)) {
@@ -1656,14 +1682,22 @@ bool MobileController::selectSidebarTeam(const QString& account, const QString& 
         || _queueMode != 0 || busy() || voiceBusy() || importingFiles())
         return false;
     const MobileSidebarProxy::TeamKey target{account, team};
-    if (!sidebarTeamKeys().contains(target) || target == _sidebarProxy.selectedTeam())
+    if (!sidebarTeamKeys().contains(target))
+        return false;
+    if (target == _sidebarProxy.selectedTeam() && _pendingSidebarTeam.second.isEmpty())
         return false;
     cancelPendingNavigation();
     saveHistoryLocation();
     if (target.first != accountId() && !bindVisibleAccount(target.first))
         return false;
+    _pendingSidebarTeam = {};
     _composerTeamContext = target.second;
     synchronizeSidebarTeam();
+    // Only explicit swipes/menu choices write the preference. Startup
+    // fallback, searches and notification routing must never overwrite it.
+    const auto view = _manager.activeViewId();
+    if (!view.isEmpty() && _sidebarProxy.selectedTeam() == target)
+        MLOptions::instance()->setValue<QStringList>(sidebarTeamOption(view), {target.first, target.second});
     recordHistoryLocation();
     return true;
 }
@@ -2436,6 +2470,7 @@ void MobileController::openConversation(const QString& id, const QString& rootId
     closeChannel(true, retainParent);
     qCDebug(lcMobileOpen) << "OPEN_CLOSE_PREVIOUS" << id << "elapsedMs="
         << (elapsed.isValid() ? elapsed.elapsed() : 0);
+    _pendingSidebarTeam = {};
     _channel = channel;
     _rootId = rootId;
     _draftSession.bind(_account->drafts(), channel->id, rootId);

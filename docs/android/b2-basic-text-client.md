@@ -172,4 +172,19 @@ All four workflows passed at 2ed4136; maintainer verified real-device sign-in, c
 
 ## Sidebar startup
 
+The account catalog restores the active view but initially selects its first
+account. Quick now remembers the last team explicitly selected by a title
+swipe or menu choice in each view. MobileController stores the local account
+ID and team ID together in MLOptions under a view-specific key. On restart
+it asks AccountManager to select that account within the current view only.
+Explicit server navigation takes priority and connection startup is unchanged.
+
+Keep the saved choice pending until the matching team appears in the sidebar.
+A partial catalog or unavailable team uses the existing bounded wait and
+fallback without overwriting the preference. A new choice or opening a
+conversation supersedes pending restoration. Quick smoke recreates the
+manager and controller for single and merged views, including identical
+team IDs on different servers and late catalog arrival. CI and physical
+Android restart verification are pending.
+
 Quick uses the [shared account snapshot](a4-sidebar.md#restart-and-reconnect) after login verification. The application asks each account to flush pending changes when hidden or suspended. The local collapse preference participates in reconciliation, and batched profile completions share one avatar revision per event-loop turn. Quick smoke covers an unchanged refresh and removal of a top-level team. Device verification with slow catalog responses remains open.

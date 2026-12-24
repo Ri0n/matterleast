@@ -4356,6 +4356,48 @@ ListModel {
                 app.exit(1);
                 return;
             }
+            {
+                // Recreate the catalog with B first. Both accounts have a team
+                // with the same ID, and A's team arrives after initial binding.
+                auto restarted = runtime.accounts().layout();
+                for (auto& view : restarted.views) {
+                    if (view.id == restarted.activeViewId)
+                        view.accountIds = QStringList{QStringLiteral("b"), QStringLiteral("a")};
+                }
+                Mattermost::AccountManager freshManager;
+                if (!freshManager.load(restarted.toJson()) || freshManager.selectedAccountId() != QStringLiteral("b")) {
+                    qWarning("Merged sidebar smoke: restart fixture did not default to B");
+                    app.exit(1);
+                    return;
+                }
+                auto* first = freshManager.account(QStringLiteral("a"));
+                auto* second = freshManager.account(QStringLiteral("b"));
+                if (!first || !second) { app.exit(1); return; }
+                first->storage()->addTeam({{"id", "early-team"}, {"name", "early"}, {"display_name", "Early team"}});
+                second->storage()->addTeam({{"id", "same-team"}, {"name", "team"}, {"display_name", "Team B"}});
+                Mattermost::MobileController restored(freshManager);
+                restored.restoreWorkspaceSelection();
+                if (restored.accountId() != QStringLiteral("a")
+                    || restored.sidebarTeamIdentity() != QStringLiteral("a/early-team")) {
+                    qWarning("Merged sidebar smoke: lost selected team owner on restart");
+                    app.exit(1);
+                    return;
+                }
+                first->storage()->addTeam({{"id", "same-team"}, {"name", "team"}, {"display_name", "Team A"}});
+                restored.setConversationSearch(QStringLiteral("example"));
+                restored.setConversationSearch({});
+                if (!waitFor([&] { return restored.sidebarTeamIdentity() == QStringLiteral("a/same-team"); })) {
+                    qWarning("Merged sidebar smoke: late team failed to replace temporary fallback");
+                    app.exit(1);
+                    return;
+                }
+                restored.openWorkspace(QStringLiteral("vab"), QStringLiteral("b"));
+                if (restored.sidebarTeamIdentity() != QStringLiteral("b/same-team")) {
+                    qWarning("Merged sidebar smoke: saved team overrode explicit navigation");
+                    app.exit(1);
+                    return;
+                }
+            }
             // Merged DM/GM is a local group, not a server category.
             if (sharedDms.data(CategoryCollapsedRole).toBool()) {
                 qWarning("Merged sidebar smoke: new shared DM group must be expanded");
@@ -4783,6 +4825,22 @@ ListModel {
                 qWarning("Single-account sidebar smoke: tree root did not follow team selection");
                 app.exit(1);
                 return;
+            }
+            {
+                const auto selected = controller.sidebarTeamIdentity();
+                Mattermost::AccountManager freshManager;
+                if (!freshManager.load(runtime.accounts().layout().toJson())) { app.exit(1); return; }
+                auto* owner = freshManager.account(QStringLiteral("a"));
+                if (!owner) { app.exit(1); return; }
+                owner->storage()->addTeam({{"id", "same-team"}, {"name", "team"}, {"display_name", "Team A"}});
+                owner->storage()->addTeam({{"id", "another-team"}, {"name", "another"}, {"display_name", "Another team"}});
+                Mattermost::MobileController restored(freshManager);
+                restored.restoreWorkspaceSelection();
+                if (restored.sidebarTeamIdentity() != selected) {
+                    qWarning("Single-account sidebar smoke: selected team lost on restart");
+                    app.exit(1);
+                    return;
+                }
             }
             controller.back();
             QTimer::singleShot(250, &app, [&app, &qmlWarnings] { app.exit(qmlWarnings ? 1 : 0); });
