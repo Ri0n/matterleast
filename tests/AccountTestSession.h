@@ -39,9 +39,9 @@ public:
         return account.createPendingBackend({}, true);
     }
 
-    static void rejectSavedRestore(Account& account)
+    static void failSavedRestore(Account& account, bool retryable)
     {
-        account.restoreFailed(false);
+        account.restoreFailed(retryable);
     }
 
     static void retire(Account& account)

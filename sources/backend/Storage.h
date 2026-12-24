@@ -80,6 +80,8 @@ public:
     void reconcileOwnTeams(const QJsonArray& snapshot);
     void reconcileOwnChannels(const QJsonArray& snapshot);
     QJsonObject sidebarCatalog() const;
+    // Display only. A cached owner never authorizes session operations.
+    const BackendChannel* sidebarPersonalChannel() const;
     bool restoreSidebarCatalog(const QJsonObject& catalog, const QString& savedUserId = {});
 
     // Materialize one channel from the account-wide catalog, never replacing
@@ -133,6 +135,7 @@ private:
     AttachmentUploadLimits attachmentLimits_;
     QSet<QString> ownChannelIds_;
     QSet<QString> unconfirmedChannels_;
+    QString sidebarOwnerId_;
 };
 
 } /* namespace Mattermost */

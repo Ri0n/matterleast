@@ -949,12 +949,12 @@ QStringList ConversationsManager::visibleDirectConversationIds(const BackendChan
     }
 
     QVector<Candidate> candidates;
+    const auto* personal = storage.sidebarPersonalChannel();
     const auto consider = [&](const BackendChannel* channel) {
         if (!channel || (channel->type != BackendChannel::directChannel
                           && channel->type != BackendChannel::groupChannel))
             return;
-        if (channel->type == BackendChannel::directChannel
-            && storage.loginUser && channel->name == storage.loginUser->id)
+        if (channel == personal)
             return; // Self DM has a dedicated Personal destination.
         if (channel->delete_at != 0)
             return;
@@ -1148,10 +1148,11 @@ QStringList ConversationsManager::visibleChannelIds(const SidebarCategory& categ
         QSet<QString> seen;
         for (const QString& id : result) seen.insert(id);
         QVector<BackendChannel*> matchesOutsideSidebar;
+        const auto* personal = storage_.sidebarPersonalChannel();
         for (auto it = storage_.directChannelsByUser.cbegin();
              it != storage_.directChannelsByUser.cend(); ++it) {
             BackendChannel* channel = it.value();
-            if (channel && channel->name != currentUserId()
+            if (channel && channel != personal
                 && channel->delete_at == 0
                 && !seen.contains(channel->id) && matchesSearch(channel)) {
                 matchesOutsideSidebar.push_back(channel);

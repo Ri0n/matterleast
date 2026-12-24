@@ -452,7 +452,11 @@ Backend* Account::createPendingBackend(const QString& explicitServer, bool resto
         if (restoreSaved) {
             ready = [this, created, expectedIdentity] {
                 const auto* saved = record();
-                if (!created || pendingBackend() != created.data() || !saved
+                // A locked keyring may have scheduled a retry before disk I/O
+                // completed. The profile still owns this saved identity.
+                const bool retrying = _state == AccountConnectionState::Unavailable
+                    && _retryTimer.isActive() && _manager.activeProfileAccountIds().contains(id());
+                if ((!retrying && (!created || pendingBackend() != created.data())) || !saved
                     || accountIdentityKey(saved->serverBaseUrl, saved->serverUserId) != expectedIdentity)
                     return;
                 loadSidebarCache(expectedIdentity, saved->serverUserId);
@@ -635,6 +639,8 @@ void Account::restoreFailed(bool retryable)
     qCInfo(accountRestoreLog) << "ACCOUNT_RESTORE_FAILED" << id()
         << "retryable=" << retryable;
     if (!retryable) {
+        if (pendingBackend())
+            retireSession();
         // A rejected saved identity invalidates this account's seed, including
         // a disk read whose completion is still queued on the account thread.
         clearSidebarCache();
@@ -845,7 +851,8 @@ void Account::loadSidebarCache(const QString& identity, const QString& savedUser
 {
     // A saved identity can seed presentation, never login or cache writes.
     const bool provisional = !savedUserId.isEmpty();
-    if (identity.isEmpty() || (provisional ? bool(_storage->loginUser) : !_storage->loginUser))
+    if (identity.isEmpty() || (provisional && _storage->loginUser)
+        || (!provisional && !_storage->loginUser))
         return;
     const auto scope = QString::fromLatin1(
         QCryptographicHash::hash(identity.toUtf8(), QCryptographicHash::Sha256).toHex());

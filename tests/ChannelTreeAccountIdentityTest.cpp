@@ -60,13 +60,16 @@ private slots:
     void savedSidebarBeforeLogin_data()
     {
         QTest::addColumn<bool>("waitForSeed");
-        QTest::newRow("saved owner") << true;
-        QTest::newRow("rejected before disk delivery") << false;
+        QTest::addColumn<bool>("retry");
+        QTest::newRow("saved owner") << true << false;
+        QTest::newRow("keyring temporarily unavailable") << true << true;
+        QTest::newRow("rejected before disk delivery") << false << false;
     }
 
     void savedSidebarBeforeLogin()
     {
         QFETCH(bool, waitForSeed);
+        QFETCH(bool, retry);
         const auto server = QStringLiteral("https://sidebar.example.org/");
         WorkspaceLayout layout;
         const auto id = layout.upsertAuthenticatedAccount(server, QStringLiteral("owner"),
@@ -87,8 +90,9 @@ private slots:
         const QJsonObject team{{"id", "space"}, {"display_name", "Cached team"}, {"name", "space"}};
         const QJsonObject channel{{"id", "room"}, {"type", "O"}, {"team_id", "space"}, {"name", "room"}};
         const QJsonObject dm{{"id", "dm"}, {"type", "D"}, {"name", "peer"}, {"display_name", "Peer"}};
+        const QJsonObject self{{"id", "personal"}, {"type", "D"}, {"name", "owner"}};
         const QJsonObject group{{"id", "gm"}, {"type", "G"}, {"name", "group"}, {"display_name", "A, B"}};
-        const QJsonObject catalog{{"teams", QJsonArray{team}}, {"channels", QJsonArray{channel, dm, group}},
+        const QJsonObject catalog{{"teams", QJsonArray{team}}, {"channels", QJsonArray{channel, dm, group, self}},
                                   {"users", QJsonArray{}}};
         const QJsonObject categories{{"categories", QJsonArray{}}, {"order", QJsonArray{}}};
         const QJsonObject sidebar{{"teams", QJsonObject{{"space", categories}}},
@@ -106,11 +110,16 @@ private slots:
         QVERIFY(tree.setVisibleAccountRoots({id}));
         QVERIFY(AccountTestSession::beginSavedRestore(*account));
         auto& storage = *account->storage();
+        if (retry)
+            AccountTestSession::failSavedRestore(*account, true);
         if (waitForSeed) {
             QTRY_VERIFY(storage.getTeamById(QStringLiteral("space")));
             QCOMPARE(tree.sidebarModel()->teamRows().size(), 1);
             QVERIFY(!account->backend());
             QVERIFY(!storage.loginUser);
+            QVERIFY(storage.sidebarPersonalChannel());
+            QCOMPARE(storage.sidebarPersonalChannel()->id, QStringLiteral("personal"));
+            QVERIFY(!account->conversations().visibleDirectConversationIds().contains(QStringLiteral("personal")));
             QVERIFY(storage.channelMembershipUnconfirmed(QStringLiteral("room")));
             QVERIFY(storage.getDirectChannelByUserId(QStringLiteral("peer")));
             QVERIFY(storage.channelMembershipUnconfirmed(QStringLiteral("dm")));
@@ -119,7 +128,9 @@ private slots:
             QCOMPARE(gm->display_name, QStringLiteral("A, B"));
             QVERIFY(storage.channelMembershipUnconfirmed(gm->id));
         }
-        AccountTestSession::rejectSavedRestore(*account);
+        if (retry)
+            QVERIFY(AccountTestSession::beginSavedRestore(*account));
+        AccountTestSession::failSavedRestore(*account, false);
         QCoreApplication::processEvents();
         QVERIFY(!file.exists());
         QVERIFY(storage.teams.empty());

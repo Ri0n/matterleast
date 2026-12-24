@@ -592,8 +592,7 @@ static SidebarTeamProjection projectTeamChannels(Account& account, const Sidebar
     auto& storage = *account.storage();
     if (current && &current->storage != &storage)
         current = nullptr;
-    const auto* personal = storage.loginUser
-        ? storage.getDirectChannelByUserId(storage.loginUser->id) : nullptr;
+    const auto* personal = storage.sidebarPersonalChannel();
     return projectSidebarTeam(
         state, merged, sidebar.conversationSearchActive(),
         personal ? personal->id : QString(),
@@ -659,8 +658,7 @@ SidebarTeamReconcileResult SidebarChannelSources::reconcileTeam(
         return {};
     auto& storage = *owner->storage();
     auto& sidebar = owner->conversations();
-    const auto* personal = storage.loginUser
-        ? storage.getDirectChannelByUserId(storage.loginUser->id) : nullptr;
+    const auto* personal = storage.sidebarPersonalChannel();
     const auto projection = projectTeamChannels(*owner, state, merged, current);
     SidebarTeamReconcileInput input;
     input.destinationLabels = destinationLabels;

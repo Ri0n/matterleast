@@ -80,6 +80,7 @@ void Storage::reset ()
     localPostDeleteTracker.clear();
     ownChannelIds_.clear();
     unconfirmedChannels_.clear();
+    sidebarOwnerId_.clear();
 	teams.clear();
 
 	directChannels.channels.clear();
@@ -325,6 +326,12 @@ QJsonObject Storage::sidebarCatalog() const
     return {{"teams", teamData}, {"channels", channelData}, {"users", userData}};
 }
 
+const BackendChannel* Storage::sidebarPersonalChannel() const
+{
+    const auto& id = loginUser ? loginUser->id : sidebarOwnerId_;
+    return id.isEmpty() ? nullptr : getDirectChannelByUserId(id);
+}
+
 bool Storage::restoreSidebarCatalog(const QJsonObject& catalog, const QString& savedUserId)
 {
     // A provisional catalog has no login user. Never synthesize one from disk.
@@ -376,6 +383,7 @@ bool Storage::restoreSidebarCatalog(const QJsonObject& catalog, const QString& s
             user->cachedSidebarProfile = true;
         }
     }
+    sidebarOwnerId_ = ownerId;
     reconcileOwnTeams(teamData);
     // Cached direct names are already peer IDs and group labels are final.
     // Live reconciliation must still remove missing channels and confirm
