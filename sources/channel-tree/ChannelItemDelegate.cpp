@@ -463,10 +463,9 @@ QSize ChannelItemDelegate::sizeHint(const QStyleOptionViewItem& option,
     // needs another pixel of clearance at the row edge.
     const int kind = index.data(SidebarItem::KindRole).toInt();
     const bool expanded = !compact && (kind == SidebarItem::Channel || kind == SidebarItem::Thread);
-    const int growth = qMax(0, option.fontMetrics.height() - 20);
-    const int avatarHeight = (expanded ? ExpandedAvatarSize : AvatarSize) + growth
+    const int avatarHeight = (expanded ? ExpandedAvatarSize : AvatarSize)
         + 2 * qMax(RowVerticalPadding, StatusBadgeOutset + 2);
-    const int actionHeight = qMax(CategoryActionExtent, MuteIconSize) + growth
+    const int actionHeight = qMax(CategoryActionExtent, MuteIconSize)
         + 2 * RowVerticalPadding;
     QStyleOptionViewItem resolved(option);
     initStyleOption(&resolved, index);
@@ -501,7 +500,8 @@ void ChannelItemDelegate::paint(QPainter* painter,
     }
 
     const qreal collapse = geometry.collapse;
-    const int growth = qMax(0, option.fontMetrics.height() - 20);
+    // Grow within the line already reserved by sizeHint, keeping drag gaps independent.
+    const int growth = qMax(0, option.fontMetrics.height() - AvatarSize);
     const int actionExtent = qMin(CategoryActionHitWidth - 4, CategoryActionExtent + growth);
     const int statusSize = StatusSize + growth / 2;
     const int muteExtent = MuteIconSize + growth;

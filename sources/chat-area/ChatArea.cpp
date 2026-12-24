@@ -432,7 +432,7 @@ void ChatArea::retireThreadSource()
 void ChatArea::updateHeaderTitleFont()
 {
     // Start from the interface font on each preview, including rollback.
-    QFont title = QApplication::font();
+    QFont title = font();
     title.setBold(true);
     if (title.pointSizeF() > 0)
         title.setPointSizeF(title.pointSizeF() + 2.0);
@@ -444,6 +444,7 @@ void ChatArea::updateHeaderTitleFont()
 void ChatArea::setupHeaderUi()
 {
     followInterfaceFont(this, [this](const QFont& font) {
+        setFont(font);
         ui->statusLabel->setFont(font);
         updateHeaderTitleFont();
     });
