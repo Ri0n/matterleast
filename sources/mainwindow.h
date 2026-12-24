@@ -170,7 +170,6 @@ private:
     QHash<Account*, AccountPresentation> _accountPresentations;
     QPointer<Backend> _profileBackend;
     QObject* _profileSubscriptions = nullptr;
-    QFont _defaultProfileStatusFont;
 	QSplitter*							sidebarSplitter = nullptr;
 	QTabWidget*							channelTabs = nullptr;
 	QWidget*							channelsPage = nullptr;

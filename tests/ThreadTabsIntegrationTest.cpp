@@ -969,6 +969,48 @@ private slots:
         QCOMPARE(activated, 0);
     }
 
+    void profileStatusResizesWithInterfaceFont()
+    {
+        Backend backend;
+        auto* user = AccountTestSession::seedLoginUser(
+            backend, QJsonObject{{"id", "user"}, {"username", "tester"}});
+        QVERIFY(user);
+        user->props.customStatus.emoji = QStringLiteral("coffee");
+        user->props.customStatus.text = QStringLiteral("Break");
+
+        auto* option = MLOptions::instance()->optionObject<QString>(INTERFACE_FONT, QString());
+        const auto saved = option->value();
+        const QFont original = QApplication::font();
+        const auto restore = qScopeGuard([&] {
+            QApplication::setFont(original);
+            option->setValue(saved);
+        });
+        const auto preview = [&](int points) {
+            QFont font = original;
+            font.setPointSize(points);
+            QApplication::setFont(font);
+            option->setValue(font.toString());
+        };
+        preview(26);
+        QSystemTrayIcon tray;
+        MainWindow window(nullptr, tray);
+        window.setProfileBackend(&backend);
+        auto* header = window.findChild<QWidget*>(QStringLiteral("lefttop_frame"));
+        QVERIFY(header);
+        auto* status = header->findChild<QLabel*>(QStringLiteral("statusLabel"));
+        QVERIFY(status);
+        QVERIFY(status->text().contains(QStringLiteral("Break")));
+        const auto large = status->text();
+        preview(9);
+        QCOMPARE(status->font().pointSize(), 9);
+        const auto small = status->text();
+        QVERIFY(small != large);
+        preview(26);
+        QCOMPARE(status->text(), large);
+        preview(9);
+        QCOMPARE(status->text(), small);
+    }
+
     void profileHeaderCanChangeAccountsWithoutReplacingNavigation()
     {
         Backend first;

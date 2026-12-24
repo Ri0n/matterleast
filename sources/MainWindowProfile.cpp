@@ -58,7 +58,7 @@ void MainWindow::setProfileBackend(Backend* source)
         avatar->setToolTip(QString());
         avatar->setEnabled(false);
         ui->usernameLabel->clear();
-        ui->statusLabel->setFont(_defaultProfileStatusFont);
+        ui->statusLabel->setFont(ui->usernameLabel->font());
         ui->statusLabel->setContentsMargins(0, 0, 0, 0);
         ui->statusLabel->clear();
         ui->statusLabel->setToolTip(QString());
@@ -133,11 +133,11 @@ void MainWindow::refreshProfileHeader()
     // A narrow sidebar may clip the rich-text label; retain the full status.
     ui->statusLabel->setToolTip(custom.text.isEmpty() ? QString()
         : QStringLiteral("<qt>%1</qt>").arg(custom.text.toHtmlEscaped()));
+    const QFont statusFont = ui->usernameLabel->font();
     const bool emojiOnly = isEmojiOnlyCustomStatus(custom.emoji, custom.text);
     ui->statusLabel->setFont(emojiOnly
-        ? EmojiPresentation::fontForMode(_defaultProfileStatusFont,
-                                        EmojiPresentation::Mode::StatusJumbo)
-        : _defaultProfileStatusFont);
+        ? EmojiPresentation::fontForMode(statusFont, EmojiPresentation::Mode::StatusJumbo)
+        : statusFont);
     ui->statusLabel->setContentsMargins(custom.emoji.isEmpty() ? 0 : 8, 0, 0, 0);
     if (custom.emoji.isEmpty()) {
         ui->statusLabel->setText(custom.text.isEmpty() ? user->status : custom.text);
@@ -151,14 +151,14 @@ void MainWindow::refreshProfileHeader()
                                 : QStringLiteral(":%1:").arg(custom.emoji.toHtmlEscaped());
     if (icon.contains(QStringLiteral("<img"), Qt::CaseInsensitive)) {
         icon = EmojiPresentation::normalizeHtml(
-            icon, _defaultProfileStatusFont,
+            icon, statusFont,
             emojiOnly ? EmojiPresentation::Mode::StatusJumbo : EmojiPresentation::Mode::StatusInline,
             registry);
     } else {
         icon = icon.toHtmlEscaped();
         if (!emojiOnly && presentation) {
             const QFont font = EmojiPresentation::fontForMode(
-                _defaultProfileStatusFont, EmojiPresentation::Mode::StatusInline);
+                statusFont, EmojiPresentation::Mode::StatusInline);
             const QString size = font.pointSizeF() > 0
                 ? QString::number(font.pointSizeF()) + QStringLiteral("pt")
                 : QString::number(font.pixelSize()) + QStringLiteral("px");
@@ -175,7 +175,7 @@ void MainWindow::refreshProfileHeader()
     if (imageSource.isEmpty())
         return;
     const auto size = EmojiPresentation::imageSize(
-        imageSource, _defaultProfileStatusFont,
+        imageSource, statusFont,
         emojiOnly ? EmojiPresentation::Mode::StatusJumbo : EmojiPresentation::Mode::StatusInline);
     static const QRegularExpression sourceExpression(
         QStringLiteral(R"(\bsrc\s*=\s*["']([^"']+)["'])"));

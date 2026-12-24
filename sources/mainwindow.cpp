@@ -111,6 +111,10 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
     sizeInterfaceAction(ui->toolButton, 20, {32, 32});
     followInterfaceFont(ui->lefttop_frame, [this](const QFont& font) {
         ui->lefttop_frame->setFixedHeight(qMax(68, QFontMetrics(font).height() * 2 + 8));
+        ui->usernameLabel->setFont(font);
+        // Status HTML and animated frames embed the emoji size.
+        if (_profileBackend)
+            refreshProfileHeader();
     });
 	setupChannelTabs();
     ui->lefttop_frame->installEventFilter(this);
@@ -202,7 +206,6 @@ MainWindow::MainWindow(QWidget* parent, QSystemTrayIcon& trayIcon)
 
     // These widgets belong to the window and are created even when every
     // account is offline. Session attachment only enables their actions.
-    _defaultProfileStatusFont = ui->statusLabel->font();
     ui->usericon_label->clear();
     ui->usericon_label->setEnabled(false);
     DesktopPlugins::attachProfileAvatar(*ui->usericon_label, *ui->verticalLayout);
