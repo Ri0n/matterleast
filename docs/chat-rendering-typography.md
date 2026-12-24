@@ -100,6 +100,19 @@ original dimensions on every preview, including rollback. The composer
 placeholder and typed text both use the chat font. Message avatars keep
 their own size setting.
 
+## Desktop image attachments
+
+The desktop composer opens a crop and quarter-turn editor for a single image
+from the file picker, inline Markdown action, local drop or clipboard. The
+selection uses full-resolution pixel boundaries after orientation correction.
+Confirm before staging any upload or inserting Markdown. Cancel leaves the
+draft untouched. An unchanged file keeps its original bytes. Clipboard pixels
+and edited images use the durable managed PNG path shared with draft recovery
+and the outbox. Editing an animation exports its first frame with a warning.
+Unsupported files and batches keep their existing attachment path. A file
+without a usable preview (including images above 50 megapixels) can still
+be attached unchanged. Restoring a draft never reopens the editor.
+
 ## Desktop chat themes (#514)
 
 Appearance → Chat theme is a Widgets-only, live-preview option independent of

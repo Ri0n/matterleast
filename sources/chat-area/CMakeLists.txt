@@ -39,6 +39,8 @@ if(TARGET matterleast-widgets)
         "${CMAKE_CURRENT_SOURCE_DIR}/InlineThreadExcerpt.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/QuotedPostPreview.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/QuotedReplyController.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/outgoing-post/AttachmentImageDialog.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/outgoing-post/AttachmentImageDialog.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/outgoing-post/MessageTextEditWidget.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/outgoing-post/NewPollDialog.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/outgoing-post/OutgoingAttachmentList.cpp"

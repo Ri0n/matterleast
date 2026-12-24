@@ -9,8 +9,10 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHash>
+#include <QImageReader>
 #include <QTextCursor>
 
+#include "AttachmentImageDialog.h"
 #include "LocalAttachmentMarkdown.h"
 #include "OutgoingAttachmentList.h"
 
@@ -22,14 +24,49 @@ void OutgoingPostCreator::insertImages()
         tr("Insert image"),
         QString(),
         tr("Images (*.png *.jpg *.jpeg *.gif *.webp *.bmp *.svg);;All files (*)"));
-    if (files.isEmpty()) {
-        return;
-    }
+    attachFiles(files, true);
+}
 
+// Only explicit user actions come here. Draft recovery and outbox retries
+// already have their final paths and must never open another editor.
+void OutgoingPostCreator::attachFiles(QStringList files, bool insertMarkdown)
+{
+    if (files.isEmpty() || !canAttachMimeFiles()) return;
+    if (files.size() == 1 && !QImageReader::imageFormat(files.first()).isEmpty()) {
+        editImage(files.first(), {}, insertMarkdown);
+    } else if (insertMarkdown) {
+        insertImageFiles(files);
+    } else {
+        createAttachmentList(files);
+    }
+}
+
+void OutgoingPostCreator::editImage(const QString& path, const QImage& image, bool insertMarkdown)
+{
+    if (!canAttachMimeFiles()) return;
+    auto* dialog = new AttachmentImageDialog(this, path, image);
+    connect(dialog, &QDialog::accepted, this,
+            [this, dialog, insertMarkdown, generation = sessionGeneration_,
+             target = channel, root = root_id, editing = postToEdit] {
+        if (generation != sessionGeneration_ || target != channel || root != root_id
+            || editing != postToEdit
+            || !canAttachMimeFiles()) return;
+        const QString file = dialog->takeFile();
+        if (file.isEmpty()) return;
+        QStringList files {file};
+        if (insertMarkdown)
+            insertImageFiles(files);
+        else
+            createAttachmentList(files);
+    });
+    dialog->open();
+}
+
+void OutgoingPostCreator::insertImageFiles(QStringList files)
+{
     const int previousCount = attachmentList
         ? static_cast<int>(attachmentList->attachments().size()) : 0;
-    QStringList attachmentFiles = files;
-    createAttachmentList(attachmentFiles);
+    createAttachmentList(files);
     if (!attachmentList) {
         return;
     }

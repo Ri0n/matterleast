@@ -12477,4 +12477,51 @@ Failed to change plugin state.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
+<context>
+    <name>Mattermost::AttachmentImageDialog</name>
+    <message>
+        <source>Edit image</source>
+        <translation>Edit image</translation>
+    </message>
+    <message>
+        <source>Loading image…</source>
+        <translation>Loading image…</translation>
+    </message>
+    <message>
+        <source>Rotate left</source>
+        <translation>Rotate left</translation>
+    </message>
+    <message>
+        <source>Rotate right</source>
+        <translation>Rotate right</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>Reset</translation>
+    </message>
+    <message>
+        <source>Attach</source>
+        <translation>Attach</translation>
+    </message>
+    <message>
+        <source>Preview unavailable. You can attach the original file.</source>
+        <translation>Preview unavailable. You can attach the original file.</translation>
+    </message>
+    <message>
+        <source>Edits will attach the first frame as a still PNG.</source>
+        <translation>Edits will attach the first frame as a still PNG.</translation>
+    </message>
+    <message>
+        <source>Drag to crop. Move the selection or drag its edges to resize.</source>
+        <translation>Drag to crop. Move the selection or drag its edges to resize.</translation>
+    </message>
+    <message>
+        <source>Preparing image…</source>
+        <translation>Preparing image…</translation>
+    </message>
+    <message>
+        <source>Could not save the image. Check free space and try again.</source>
+        <translation>Could not save the image. Check free space and try again.</translation>
+    </message>
+</context>
 </TS>

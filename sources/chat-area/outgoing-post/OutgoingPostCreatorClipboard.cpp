@@ -55,12 +55,19 @@ bool OutgoingPostCreator::attachOversizedPaste(const QString& text)
     return true;
 }
 
+bool OutgoingPostCreator::canInsertFromMimeData(const QMimeData* source) const
+{
+    if (source && (hasLocalFileUrls(source) || source->hasImage()))
+        return canAttachMimeFiles();
+    return MessageTextEditWidget::canInsertFromMimeData(source);
+}
+
 void OutgoingPostCreator::insertFromMimeData(const QMimeData* source)
 {
     // File-manager paste and drag/drop both carry text/uri-list. Prefer
     // actual local files even if the MIME data also advertises text or images.
     if (hasLocalFileUrls(source)) {
-        attachLocalFiles(source);
+        attachDroppedFiles(source);
         return;
     }
 
@@ -95,22 +102,7 @@ void OutgoingPostCreator::insertFromMimeData(const QMimeData* source)
         return;
     }
 
-    const QString filePath = AttachmentUploadService::newClipboardFilePath();
-    if (filePath.isEmpty()) {
-        qWarning() << "Cannot create durable directory for pasted image";
-        MessageTextEditWidget::insertFromMimeData(source);
-        return;
-    }
-
-    if (!image.save(filePath, "PNG")) {
-        AttachmentUploadService::removeManagedLocalFile(filePath);
-        qWarning() << "Cannot encode pasted clipboard image as PNG";
-        MessageTextEditWidget::insertFromMimeData(source);
-        return;
-    }
-
-    QStringList files {filePath};
-    createAttachmentList(files);
+    editImage({}, image, false);
 }
 
 } // namespace Mattermost

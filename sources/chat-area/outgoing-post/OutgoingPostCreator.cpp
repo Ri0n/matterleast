@@ -633,7 +633,7 @@ void OutgoingPostCreator::onAttachButtonClick()
 	if (files.empty()) {
 		return;
 	}
-	createAttachmentList(files);
+    attachFiles(files);
 }
 
 bool OutgoingPostCreator::beginScheduledEdit(const QJsonObject& post)
@@ -1134,10 +1134,15 @@ bool OutgoingPostCreator::canAttachMimeFiles() const
         && !isScheduledEditing();
 }
 
-bool OutgoingPostCreator::attachLocalFiles(const QMimeData* source)
+bool OutgoingPostCreator::attachDroppedFiles(const QMimeData* source)
 {
-    if (!canAttachMimeFiles() || !hasLocalFileUrls(source))
+    if (!canAttachMimeFiles() || !source)
         return false;
+    if (!hasLocalFileUrls(source)) {
+        if (!source->hasImage()) return false;
+        insertFromMimeData(source);
+        return true;
+    }
 
     QStringList files;
     const auto urls = source->urls();
@@ -1151,13 +1156,13 @@ bool OutgoingPostCreator::attachLocalFiles(const QMimeData* source)
     if (files.isEmpty())
         return false;
 
-    createAttachmentList(files);
+    attachFiles(files);
     return true;
 }
 
 void OutgoingPostCreator::onDragEnterEvent(QDragEnterEvent* event)
 {
-    if (hasLocalFileUrls(event->mimeData()) && canAttachMimeFiles()
+    if ((hasLocalFileUrls(event->mimeData()) || event->mimeData()->hasImage()) && canAttachMimeFiles()
         && (event->possibleActions() & Qt::CopyAction)) {
         event->setDropAction(Qt::CopyAction);
         event->accept();
@@ -1168,7 +1173,7 @@ void OutgoingPostCreator::onDragEnterEvent(QDragEnterEvent* event)
 
 void OutgoingPostCreator::onDragMoveEvent(QDragMoveEvent* event)
 {
-    if (hasLocalFileUrls(event->mimeData()) && canAttachMimeFiles()
+    if ((hasLocalFileUrls(event->mimeData()) || event->mimeData()->hasImage()) && canAttachMimeFiles()
         && (event->possibleActions() & Qt::CopyAction)) {
         event->setDropAction(Qt::CopyAction);
         event->accept();
@@ -1180,7 +1185,7 @@ void OutgoingPostCreator::onDragMoveEvent(QDragMoveEvent* event)
 void OutgoingPostCreator::onDropEvent(QDropEvent* event)
 {
     if ((event->possibleActions() & Qt::CopyAction)
-        && attachLocalFiles(event->mimeData())) {
+        && attachDroppedFiles(event->mimeData())) {
         event->setDropAction(Qt::CopyAction);
         event->accept();
     } else {
@@ -1192,7 +1197,7 @@ void OutgoingPostCreator::onDropEvent(QDropEvent* event)
 // default text insertion; normal text and remote URLs retain editor behaviour.
 void OutgoingPostCreator::dragEnterEvent(QDragEnterEvent* event)
 {
-    if (hasLocalFileUrls(event->mimeData()))
+    if (hasLocalFileUrls(event->mimeData()) || event->mimeData()->hasImage())
         onDragEnterEvent(event);
     else
         MessageTextEditWidget::dragEnterEvent(event);
@@ -1200,7 +1205,7 @@ void OutgoingPostCreator::dragEnterEvent(QDragEnterEvent* event)
 
 void OutgoingPostCreator::dragMoveEvent(QDragMoveEvent* event)
 {
-    if (hasLocalFileUrls(event->mimeData()))
+    if (hasLocalFileUrls(event->mimeData()) || event->mimeData()->hasImage())
         onDragMoveEvent(event);
     else
         MessageTextEditWidget::dragMoveEvent(event);
@@ -1208,7 +1213,7 @@ void OutgoingPostCreator::dragMoveEvent(QDragMoveEvent* event)
 
 void OutgoingPostCreator::dropEvent(QDropEvent* event)
 {
-    if (hasLocalFileUrls(event->mimeData()))
+    if (hasLocalFileUrls(event->mimeData()) || event->mimeData()->hasImage())
         onDropEvent(event);
     else
         MessageTextEditWidget::dropEvent(event);

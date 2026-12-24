@@ -20,6 +20,8 @@
 #include <QPalette>
 #include <QLayout>
 #include <QImage>
+#include <QDialog>
+#include <QTransform>
 #include <QCryptographicHash>
 #include <QLoggingCategory>
 #include <QStandardPaths>
@@ -1600,6 +1602,64 @@ private slots:
         editor->onDropEvent(&invalidDrop);
         QVERIFY(!invalidDrop.isAccepted());
         QCOMPARE(int(editor->previewAttachments().size()), 2);
+
+        // A single image waits for confirmation, even with existing attachments.
+        const QString photo = directory.filePath(QStringLiteral("image.png"));
+        QImage image(80, 80, QImage::Format_RGB32);
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x)
+                image.setPixel(x, y, qRgb(x, y, 0));
+        QVERIFY(image.save(photo));
+        QMimeData single;
+        single.setUrls({QUrl::fromLocalFile(photo)});
+        const auto dropImage = [&](QMimeData* data) {
+            QDropEvent event(QPointF(4, 4), Qt::CopyAction, data, Qt::LeftButton, Qt::NoModifier);
+            editor->onDropEvent(&event);
+            return editor->findChild<QDialog*>(QStringLiteral("attachmentImageDialog"));
+        };
+        QPointer<QDialog> dialog = dropImage(&single);
+        QVERIFY(dialog);
+        QCOMPARE(int(editor->previewAttachments().size()), 2);
+        dialog->reject();
+        QTRY_VERIFY(dialog.isNull());
+        QCOMPARE(int(editor->previewAttachments().size()), 2);
+
+        dialog = dropImage(&single);
+        QVERIFY(dialog);
+        auto* attach = dialog->findChild<QPushButton*>(QStringLiteral("attachImage"));
+        QVERIFY(attach);
+        QTRY_VERIFY(attach->isEnabled());
+        attach->click();
+        QTRY_VERIFY(dialog.isNull());
+        QCOMPARE(int(editor->previewAttachments().size()), 3);
+        QCOMPARE(editor->previewAttachments().last().path, photo);
+
+        // Raw image MIME data uses the same path as a clipboard screenshot.
+        QMimeData pixels;
+        pixels.setImageData(image);
+        dialog = dropImage(&pixels);
+        QVERIFY(dialog);
+        auto* canvas = dialog->findChild<QWidget*>(QStringLiteral("attachmentCropCanvas"));
+        auto* right = dialog->findChild<QPushButton*>(QStringLiteral("rotateRight"));
+        attach = dialog->findChild<QPushButton*>(QStringLiteral("attachImage"));
+        QVERIFY(canvas && right && attach);
+        QTRY_VERIFY(canvas->isVisible());
+        const QPoint center = canvas->rect().center();
+        const int quarter = (qMin(canvas->width(), canvas->height()) - 20) / 4;
+        QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, center - QPoint(quarter, quarter));
+        QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, center + QPoint(quarter, 0));
+        right->click();
+        attach->click();
+        QTRY_COMPARE(int(editor->previewAttachments().size()), 4);
+        const auto edited = editor->previewAttachments().last().path;
+        QVERIFY(AttachmentUploadService::isManagedLocalFile(edited));
+        const QImage result(edited);
+        const auto expected = image.copy(20, 20, 40, 20).transformed(QTransform().rotate(90));
+        QCOMPARE(result.size(), expected.size());
+        QCOMPARE(result.pixel(0, 0), expected.pixel(0, 0));
+        QCOMPARE(result.pixel(19, 39), expected.pixel(19, 39));
+        QCOMPARE(editor->toPlainText(), QStringLiteral("draft text"));
+        QCOMPARE(QImage(photo).pixel(0, 0), image.pixel(0, 0));
     }
 
     void sidebarAndComposerMenusHaveSymbolicIcons()

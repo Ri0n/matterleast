@@ -44,6 +44,7 @@ class QEvent;
 class QFrame;
 class QJsonObject;
 class QMimeData;
+class QImage;
 class QPushButton;
 class QTimer;
 class QVariantAnimation;
@@ -155,12 +156,16 @@ protected:
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dragMoveEvent(QDragMoveEvent* event) override;
     void dropEvent(QDropEvent* event) override;
-	void insertFromMimeData(const QMimeData* source) override;
+    bool canInsertFromMimeData(const QMimeData* source) const override;
+    void insertFromMimeData(const QMimeData* source) override;
 
 private:
     static bool hasLocalFileUrls(const QMimeData* source);
     bool canAttachMimeFiles() const;
-    bool attachLocalFiles(const QMimeData* source);
+    bool attachDroppedFiles(const QMimeData* source);
+    void attachFiles(QStringList files, bool insertMarkdown = false);
+    void editImage(const QString& path, const QImage& image, bool insertMarkdown);
+    void insertImageFiles(QStringList files);
     int maxPostSize() const;
     bool attachOversizedPaste(const QString& text);
     void bindSession(Backend* session);

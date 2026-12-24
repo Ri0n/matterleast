@@ -12773,4 +12773,51 @@ Failed to change plugin state.</source>
         <translation>Показать токен</translation>
     </message>
 </context>
+<context>
+    <name>Mattermost::AttachmentImageDialog</name>
+    <message>
+        <source>Edit image</source>
+        <translation>Редактирование изображения</translation>
+    </message>
+    <message>
+        <source>Loading image…</source>
+        <translation>Загрузка изображения…</translation>
+    </message>
+    <message>
+        <source>Rotate left</source>
+        <translation>Повернуть влево</translation>
+    </message>
+    <message>
+        <source>Rotate right</source>
+        <translation>Повернуть вправо</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>Сбросить</translation>
+    </message>
+    <message>
+        <source>Attach</source>
+        <translation>Прикрепить</translation>
+    </message>
+    <message>
+        <source>Preview unavailable. You can attach the original file.</source>
+        <translation>Предпросмотр недоступен. Можно прикрепить исходный файл.</translation>
+    </message>
+    <message>
+        <source>Edits will attach the first frame as a still PNG.</source>
+        <translation>После редактирования будет прикреплён только первый кадр в формате PNG.</translation>
+    </message>
+    <message>
+        <source>Drag to crop. Move the selection or drag its edges to resize.</source>
+        <translation>Выделите область мышью. Рамку можно передвигать и растягивать за края.</translation>
+    </message>
+    <message>
+        <source>Preparing image…</source>
+        <translation>Подготовка изображения…</translation>
+    </message>
+    <message>
+        <source>Could not save the image. Check free space and try again.</source>
+        <translation>Не удалось сохранить изображение. Проверьте свободное место и повторите попытку.</translation>
+    </message>
+</context>
 </TS>
