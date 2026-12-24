@@ -33,6 +33,11 @@ on:
         required: false
         type: string
         default: ''
+      include_ubuntu_tui:
+        description: Build Ubuntu terminal packages for stable releases
+        required: false
+        type: boolean
+        default: false
       include_ubuntu_2610:
         description: Include the additional non-LTS Ubuntu release package
         required: false
@@ -283,7 +288,7 @@ jobs:
 
   ubuntu_tui:
     name: Ubuntu ${{ matrix.release }} — TUI DEB
-    if: inputs.update_channel == 'nightly'
+    if: inputs.update_channel == 'nightly' || inputs.include_ubuntu_tui
     strategy:
       fail-fast: false
       matrix:

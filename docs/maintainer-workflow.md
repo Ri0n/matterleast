@@ -51,6 +51,11 @@ fixtures at CMake configure time; Qt TLS and the QCA OpenSSL backend alone
 do not guarantee that the CLI is installed. This is a build/test dependency,
 not a new runtime package requirement.
 
+Stable and nightly builds publish amd64 terminal DEBs for Ubuntu 24.04,
+Ubuntu 26.04 and Debian 13. Release passes `include_ubuntu_tui` to Packages
+and requires both Ubuntu DEBs in the exact asset list before publication.
+Manual stable Packages runs keep their default target set.
+
 The Debian 13 terminal package builds bundled QCA even though the desktop
 package uses system QCA. Install `libssl-dev` explicitly before configuring
 the terminal build so the OpenSSL provider has headers and link libraries.

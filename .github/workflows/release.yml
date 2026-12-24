@@ -81,6 +81,7 @@ jobs:
     with:
       version: ${{ needs.version.outputs.version }}
       include_ubuntu_2610: true
+      include_ubuntu_tui: true
 
   ios:
     name: Build unsigned iOS release
@@ -147,6 +148,8 @@ jobs:
             "matterleast-${VERSION}-ubuntu-26.10-amd64-calls-gstreamer.deb"
             "matterleast-${VERSION}-ubuntu-26.10-amd64-calls-gstreamer-dbgsym.deb"
             "matterleast-${VERSION}-debian-13-amd64.deb"
+            "matterleast-${VERSION}-tui-ubuntu-24.04-amd64.deb"
+            "matterleast-${VERSION}-tui-ubuntu-26.04-amd64.deb"
             "matterleast-${VERSION}-tui-debian-13-amd64.deb"
             "matterleast-${VERSION}-debian-13-amd64-dbgsym.deb"
             "matterleast-${VERSION}-debian-13-amd64-dev.deb"
