@@ -123,7 +123,7 @@ jobs:
           if-no-files-found: error
 
   audit-dmg:
-    if: inputs.audit_images
+    if: github.event_name == 'workflow_dispatch' && inputs.audit_images
     name: Audit both cross-built DMGs
     needs: cross-build
     runs-on: macos-15

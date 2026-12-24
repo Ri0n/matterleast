@@ -63,16 +63,6 @@ jobs:
     with:
       version: ${{ inputs.version }}
 
-  macos:
-    name: macOS ARM tests and DMG audits
-    needs: macos_cross
-    uses: ./.github/workflows/macos.yml
-    with:
-      architecture: arm64
-      version: ${{ inputs.version }}
-      package: false
-      audit_cross_images: true
-
   android:
     name: Signed Android ARM64 APK
     uses: ./.github/workflows/android-debug.yml

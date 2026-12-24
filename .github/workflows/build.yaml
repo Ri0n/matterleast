@@ -22,7 +22,6 @@ jobs:
 
   macos:
     name: macOS ARM tests and DMG audits
-    # Nightly and release packaging already run this native suite.
     if: github.event_name == 'workflow_dispatch'
     needs: macos_cross
     uses: ./.github/workflows/macos.yml

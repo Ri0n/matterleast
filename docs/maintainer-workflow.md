@@ -36,7 +36,7 @@ Commit/PR CI is primarily a compatibility gate, with these build/test targets:
 
 Push and pull request runs skip the native Apple Silicon job, including pushes to
 `master`. Dispatch CI manually for the native suite and Apple image audits.
-Nightly and release packaging also run the native suite before publication.
+Nightly and stable packages require both Linux cross-builds. Native macOS checks run only on manual dispatch.
 
 Keep full multiplatform release packaging out of commit CI. The Debian 13
 test-package job is the narrow exception because it catches package metadata
@@ -161,7 +161,7 @@ build both DMGs in a Linux osxcross container.
 The toolkit builds the image and generates the CMake toolchain. MatterLeast
 selects the locked Qt version, QCA SDK and deployment target and handles
 bundle layout, signing and DMG verification in `.github/osxcross/`.
-Manual CI and Packages use one Apple Silicon runner to mount both images,
+Manual CI uses one Apple Silicon runner to mount both images,
 verify signatures and dependencies with Apple tooling, launch the relocated
 ARM64 application, and run the native ARM64 unit and integration suite.
 Only the two Linux-produced images are published. The native build is for
@@ -177,13 +177,13 @@ runtime plugins, thins binaries, rewrites rpaths and signs the relocated
 bundle with rcodesign. The pinned rcodesign verifier reports an empty CMS
 blob for an ad-hoc signature. Only its exact known report is accepted; a
 disposable signed binary copy is mutated and must fail with a code digest
-mismatch. Packages still require the native Apple signature audit.
+mismatch. Apple signature verification is available through manual CI.
 Zapp creates the HFS+/UDIF image without a loop device or privileged container.
 
 Standalone cross builds audit both images and smoke-test ARM64 by default.
 The Intel image is structurally verified on Apple Silicon without executing
 Intel code. For native Intel testing, dispatch `.github/workflows/macos.yml`
-with architecture `x86_64`. No scheduled or release job requires an Intel host.
+with architecture `x86_64`. No scheduled or release job requires a macOS host.
 
 The native macOS job uses the same pinned, SHA-256-verified upstream universal ccache
 binary as Psi's macOS profile. Do not install ccache via Homebrew: missing Intel
@@ -224,8 +224,8 @@ on the native runner, confirming that QtNetwork selects the pinned OpenSSL
 runtime from the bundle (no dyld search-path overrides) and a real bundled
 seasonal plugin loads before graceful shutdown. Unpackaged tests use the SDK
 library/plugin directories; the local HTTPS/WSS CA test requires TLS 1.3 in
-the macOS job. The package job also mounts the final DMG read-only and
-checks its app signature and Applications link. The cross DMG follows the same
+the macOS job. The manual native package job also mounts the final DMG read-only and
+checks its app signature and Applications link. Manual CI checks both cross-built DMGs with the same
 native audit through `scripts/audit-macos-dmg.sh`. Both stable and rolling nightly
 assets are required by publication and participate in existing retention.
 Existing Windows manifest identity and promotion are unchanged; macOS does not

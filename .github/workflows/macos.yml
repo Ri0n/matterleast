@@ -1,7 +1,7 @@
 name: macOS desktop
 
 on:
-  # Release and manual CI run the native suite on Apple Silicon.
+  # Manual CI runs the native suite on Apple Silicon.
   workflow_dispatch:
     inputs:
       version:
