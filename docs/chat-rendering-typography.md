@@ -28,6 +28,8 @@ In shared Markdown rendering, one newline in prose remains a line break.
 One or more blank lines between prose paragraphs produce one visible empty
 line, even with paragraph margins cleared. Preserve the Markdown paragraph
 boundary and skip fenced code verbatim so copied snippets retain blank lines.
+A synthetic line break must preserve closing emphasis after punctuation
+(e.g. `**Example!**`) without adding spaces to copied text.
 
 Blank source lines separating successive quoted paragraphs remain inside
 one quote widget so the left border is continuous, including when expanded.

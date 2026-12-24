@@ -412,6 +412,12 @@ QString preserveUserLineBreaks(const QString& text)
             if (next < text.size()) {
                 while (result.endsWith(QLatin1Char(' ')) || result.endsWith(QLatin1Char('\t')))
                     result.chop(1);
+                // MD4C can treat U+2028 as a word character. After punctuation
+                // that prevents a final emphasis run from closing. An empty
+                // inline link supplies a punctuation boundary with no visible
+                // text or trailing space in the rendered paragraph.
+                if (result.endsWith(QLatin1Char('*')) || result.endsWith(QLatin1Char('_')))
+                    result += QStringLiteral("[]()");
                 result += QChar(QChar::LineSeparator);
             }
         }

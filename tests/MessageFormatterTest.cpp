@@ -270,6 +270,27 @@ private slots:
 #endif
     }
 
+    void emphasisAfterPunctuationBeforeBlankLine()
+    {
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+        const auto source = QStringLiteral(
+            "**🌿 Example!**\n\nBody\n\n_Sample?_\r\n\r\nEnd");
+        const auto expected = QStringLiteral("🌿 Example!\n\nBody\n\nSample?\n\nEnd");
+        QTextDocument document;
+        MessageFormatter::buildMarkdownDocument(document, source);
+        QCOMPARE(document.toPlainText(), expected);
+        const auto title = document.find(QStringLiteral("Example!"));
+        QVERIFY(!title.isNull());
+        QVERIFY(title.charFormat().fontWeight() >= QFont::Bold);
+        QVERIFY(!document.find(QStringLiteral("Body")).charFormat().font().bold());
+        QVERIFY(document.find(QStringLiteral("Sample?")).charFormat().fontItalic());
+        QTextDocument rendered;
+        rendered.setHtml(MessageFormatter::formatMessageText(source));
+        QCOMPARE(rendered.toPlainText(), expected);
+        QVERIFY(rendered.find(QStringLiteral("Example!")).charFormat().font().bold());
+#endif
+    }
+
     void quotedLineBreaksRemainVisible()
     {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
