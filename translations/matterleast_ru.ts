@@ -7911,30 +7911,6 @@ Channel: %3</source>
 <context>
     <name>Mattermost::PostWidget</name>
     <message>
-        <source>Thread subscription</source>
-        <translation>Подписка на обсуждение</translation>
-    </message>
-    <message>
-        <source>Checking thread subscription…</source>
-        <translation>Проверка подписки на обсуждение…</translation>
-    </message>
-    <message>
-        <source>Thread subscription unavailable</source>
-        <translation>Подписка на обсуждение недоступна</translation>
-    </message>
-    <message>
-        <source>Follow thread</source>
-        <translation>Подписаться на обсуждение</translation>
-    </message>
-    <message>
-        <source>Unfollow thread</source>
-        <translation>Отписаться от обсуждения</translation>
-    </message>
-    <message>
-        <source>Could not change thread subscription.</source>
-        <translation>Не удалось изменить подписку на обсуждение.</translation>
-    </message>
-    <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="257"/>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="258"/>
         <source>Select message</source>
@@ -8039,32 +8015,32 @@ Channel: %3</source>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2100"/>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2115"/>
         <source>Thread subscription</source>
-        <translation>Подписка на ветку</translation>
+        <translation>Подписка на обсуждение</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2116"/>
         <source>Could not change thread subscription.</source>
-        <translation>Не удалось изменить подписку на ветку.</translation>
+        <translation>Не удалось изменить подписку на обсуждение.</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2125"/>
         <source>Checking thread subscription…</source>
-        <translation>Проверка подписки на ветку…</translation>
+        <translation>Проверка подписки на обсуждение…</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2126"/>
         <source>Thread subscription unavailable</source>
-        <translation>Подписка на ветку недоступна</translation>
+        <translation>Подписка на обсуждение недоступна</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2127"/>
         <source>Unfollow thread</source>
-        <translation>Отписаться от ветки</translation>
+        <translation>Отписаться от обсуждения</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2127"/>
         <source>Follow thread</source>
-        <translation>Подписаться на ветку</translation>
+        <translation>Подписаться на обсуждение</translation>
     </message>
     <message>
         <location filename="../sources/chat-area/post/PostWidget.cpp" line="2192"/>
@@ -10725,10 +10701,6 @@ Option 3
         <translation>Классический</translation>
     </message>
     <message>
-        <source>Inline threads</source>
-        <translation>Обсуждения в ленте</translation>
-    </message>
-    <message>
         <source>Latest response</source>
         <translation>По последнему ответу</translation>
     </message>
@@ -11317,7 +11289,7 @@ Failed to change plugin state.</source>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="328"/>
         <source>Inline threads</source>
-        <translation>Показывать ответы в основном чате</translation>
+        <translation>Обсуждения в ленте</translation>
     </message>
     <message>
         <location filename="../sources/ui/ConversationActionsMenu.cpp" line="458"/>

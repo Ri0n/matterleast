@@ -448,7 +448,7 @@ void ThemeIconButton::paintEvent(QPaintEvent* event)
                     _renderedPixmap.setDevicePixelRatio(currentDpr);
                     tintPixmap(_renderedPixmap, color);
                 }
-            } else if (formattingIcon || toolbarAction) {
+            } else if (toolbarAction || isFormattingToolbarIcon(objectName())) {
                 _renderedPixmap = SvgRasterCache::instance().raster(
                     resource, targetSize, currentDpr);
                 tintPixmap(_renderedPixmap, color);
