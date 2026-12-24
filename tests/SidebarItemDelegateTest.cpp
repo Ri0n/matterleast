@@ -820,6 +820,9 @@ private slots:
             const int extent = compact ? 24 : 36;
             const int top = pending.rect().center().y() - extent / 2;
             QCOMPARE(pending.pixelColor(9, top + 1), pending.pixelColor(6, top + 1));
+            // A smaller square inside the clip also has empty corners and a filled center.
+            QCOMPARE(pending.pixelColor(10, top + extent / 2), QColor(Qt::red));
+            QCOMPARE(pending.pixelColor(8 + extent / 2, top + 2), QColor(Qt::red));
             QCOMPARE(pending.pixelColor(8 + extent / 2, top + extent / 2), QColor(Qt::red));
             // The presence badge changes only the bottom right.
             const QRect upper(8, top, extent, extent / 2);
