@@ -117,6 +117,7 @@ void ChannelActivityTracker::setMembership(const QString& channelId, uint64_t la
 
     if (!staleMembership) {
         entry.urgentMentionCount = urgentMentionCount;
+        entry.liveRootMentions = entry.liveReplyMentions = 0;
         entry.mentionCount = mentionCount;
         entry.rootMentionCount = rootMentionCount;
         entry.hasRootMentionCount = hasRootMentionCount;
@@ -135,10 +136,12 @@ void ChannelActivityTracker::reconcileObservedActivity(const QString& channelId)
     // For CRT, replies retain their separate runtime state until acknowledged.
     it->runtimeUnreadActivity = false;
     it->runtimeUrgent = false;
+    it->liveRootMentions = 0;
     it->runtimeMentioned = false;
     if (!it->rootUnreadMode) {
         it->runtimeReplyUnreadActivity = false;
         it->runtimeReplyUrgent = false;
+        it->liveReplyMentions = 0;
         it->runtimeReplyMentioned = false;
     }
 }
@@ -240,9 +243,11 @@ void ChannelActivityTracker::recordPost(const QString& channelId, uint64_t creat
     // selected domain without losing or inventing WS activity.
     if (mentioned) {
         if (threadReply) {
+            ++entry.liveReplyMentions;
             entry.runtimeReplyUrgent |= urgent;
             entry.runtimeReplyMentioned = true;
         } else {
+            ++entry.liveRootMentions;
             entry.runtimeUrgent |= urgent;
             entry.runtimeMentioned = true;
         }
@@ -292,6 +297,7 @@ void ChannelActivityTracker::recordViewed(const QString& channelId, uint64_t vie
         entry.runtimeUnreadActivity = false;
         entry.serverMentioned = false;
         entry.runtimeUrgent = false;
+        entry.liveRootMentions = 0;
         entry.runtimeMentioned = false;
         return;
     }
@@ -314,8 +320,10 @@ void ChannelActivityTracker::recordViewed(const QString& channelId, uint64_t vie
     entry.runtimeReplyUnreadActivity = false;
     entry.serverMentioned = false;
     entry.runtimeUrgent = false;
+    entry.liveRootMentions = 0;
     entry.runtimeMentioned = false;
     entry.runtimeReplyUrgent = false;
+    entry.liveReplyMentions = 0;
     entry.runtimeReplyMentioned = false;
 }
 
@@ -380,8 +388,10 @@ void ChannelActivityTracker::markUnread(const QString& channelId,
         ? rootMentionCount > 0
         : mentionCount > 0;
     entry.runtimeUrgent = false;
+    entry.liveRootMentions = 0;
     entry.runtimeMentioned = false;
     entry.runtimeReplyUrgent = false;
+    entry.liveReplyMentions = 0;
     entry.runtimeReplyMentioned = false;
 }
 
@@ -421,8 +431,10 @@ void ChannelActivityTracker::setMentioned(const QString& channelId, bool mention
         it->rootMentionCount = 0;
         it->serverMentioned = false;
         it->runtimeUrgent = false;
+        it->liveRootMentions = 0;
         it->runtimeMentioned = false;
         it->runtimeReplyUrgent = false;
+        it->liveReplyMentions = 0;
         it->runtimeReplyMentioned = false;
     }
 }
@@ -481,6 +493,17 @@ uint64_t ChannelActivityTracker::unreadCount(const QString& channelId,
     }
     const uint64_t gap = total - read;
     return gap - std::min(gap, ownCredit);
+}
+
+uint64_t ChannelActivityTracker::unreadMentionCount(const QString& channelId) const
+{
+    const auto it = entries.constFind(channelId);
+    if (it == entries.cend() || !hasMention(channelId))
+        return 0;
+    const auto server = it->rootUnreadMode && it->hasRootMentionCount
+        ? it->rootMentionCount : it->mentionCount;
+    const auto live = it->liveRootMentions + (it->rootUnreadMode ? 0 : it->liveReplyMentions);
+    return std::max<uint64_t>(1, (it->serverMentioned ? server : 0) + live);
 }
 
 bool ChannelActivityTracker::hasMention(const QString& channelId) const

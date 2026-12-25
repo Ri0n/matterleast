@@ -89,6 +89,7 @@ enum Role {
     CustomStatusImageSourceRole, // Local desktop animation source; never a wire identity
     ThreadTitleRole,
     ThreadSnippetRole,
+    UnreadMentionCountRole,
 };
 
 } // namespace SidebarItem

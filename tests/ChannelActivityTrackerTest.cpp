@@ -41,6 +41,26 @@ class ChannelActivityTrackerTest : public QObject
     Q_OBJECT
 
 private slots:
+    void mentionBadgeFollowsRootModeAndMembership()
+    {
+        ChannelActivityTracker tracker;
+        const QString id = QStringLiteral("channel");
+        setMembership(tracker, 1000, 5, 5, true, 4, 2);
+        synchronize(tracker, 2000, 10, 8, true, true);
+        QCOMPARE(tracker.unreadMentionCount(id), uint64_t(2));
+        tracker.recordPost(id, 3000, false, true, true, "reply");
+        QCOMPARE(tracker.unreadMentionCount(id), uint64_t(2));
+        tracker.recordPost(id, 4000, false, false, true, "root");
+        QCOMPARE(tracker.unreadMentionCount(id), uint64_t(3));
+        synchronize(tracker, 4000, 12, 9, true, false);
+        QCOMPARE(tracker.unreadMentionCount(id), uint64_t(6));
+        setMembership(tracker, 1000, 5, 5, true, 6, 3);
+        synchronize(tracker, 4000, 12, 9);
+        QCOMPARE(tracker.unreadMentionCount(id), uint64_t(6));
+        tracker.recordViewed(id, 5000, 12, 9, true);
+        QCOMPARE(tracker.unreadMentionCount(id), uint64_t(0));
+    }
+
     void urgentMentionLifecycle()
     {
         ChannelActivityTracker tracker;

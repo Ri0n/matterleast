@@ -931,6 +931,8 @@ private slots:
         QVERIFY(proxy);
         QComboBox combo;
         QTabWidget tabs;
+        combo.show();
+        tabs.show();
         for (const auto& mode : {QStringLiteral("light"), QStringLiteral("dark")}) {
             options->setValue(APPEARANCE_DESKTOP_MODE, mode);
             // Appearance changes are queued to avoid palette changes inside option signals.
@@ -938,9 +940,9 @@ private slots:
             const auto expected = AppearancePalette::builtinForScheme(mode).widgetPalette();
             QCOMPARE(QApplication::palette().color(QPalette::Window), expected.color(QPalette::Window));
             QCOMPARE(QApplication::palette().color(QPalette::WindowText), expected.color(QPalette::WindowText));
-            QCOMPARE(combo.palette().color(QPalette::Button), expected.color(QPalette::Button));
-            QCOMPARE(tabs.palette().color(QPalette::WindowText), expected.color(QPalette::WindowText));
-            QCOMPARE(menu.palette().color(QPalette::Text), expected.color(QPalette::Text));
+            QTRY_COMPARE(combo.palette().color(QPalette::Button), expected.color(QPalette::Button));
+            QTRY_COMPARE(tabs.palette().color(QPalette::WindowText), expected.color(QPalette::WindowText));
+            QTRY_COMPARE(menu.palette().color(QPalette::Text), expected.color(QPalette::Text));
 #ifdef Q_OS_WIN
             if (originalStyle.startsWith(QLatin1String("windows"))) {
                 QCOMPARE(combo.style()->objectName(), QStringLiteral("fusion"));

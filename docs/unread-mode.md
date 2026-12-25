@@ -10,6 +10,12 @@ compact. On first use Activity copies the prior Channels setting once.
 Expanded rows show previews. Activity threads use the message balloon in
 both layouts, independent of their parent channel type.
 
+Desktop channel rows use bold text for unread activity. The trailing badge
+uses the membership mention counter (root mentions in collapsed-thread mode
+when available), including direct and group notifications. Live increments
+are replaced by the next accepted snapshot. Threads use their own unread
+mentions. Zero has no badge, and counts above 99 display as 99+.
+
 ## Activity tab (issue #277)
 
 The second left-sidebar tab is **Activity** (formerly **Unread**). It has

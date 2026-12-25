@@ -596,6 +596,9 @@ void SidebarQueueSources::reconcile(const Projection& projection)
             item.setData(SidebarItem::TeamIdRole, entry.teamId);
             item.setData(SidebarItem::UnreadRole, row.attention);
             item.setData(SidebarItem::MentionedRole, entry.mentioned || entry.unreadMentions > 0);
+            const qulonglong mentions = entry.isThread() ? qMax(0, entry.unreadMentions)
+                : owner->conversations().unreadMentionCount(entry.channelId);
+            item.setData(SidebarItem::UnreadMentionCountRole, mentions);
             item.setData(SidebarItem::MutedRole, entry.muted);
             item.setData(SidebarItem::UrgentRole, entry.urgent);
             item.setData(SidebarItem::ChannelTypeRole,

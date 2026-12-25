@@ -24,6 +24,7 @@ struct SidebarChannelData {
     bool muted = false;
     bool unread = false;
     bool mentioned = false;
+    qulonglong unreadMentions = 0;
 };
 
 // Update the same semantic roles for newly reconciled and live channel rows.

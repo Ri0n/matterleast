@@ -161,6 +161,7 @@ void applySidebarChannelData(SidebarTreeNode& row, const SidebarChannelData& dat
     row.setData(SidebarItem::MutedRole, data.muted);
     row.setData(SidebarItem::UnreadRole, data.unread);
     row.setData(SidebarItem::MentionedRole, data.mentioned);
+    row.setData(SidebarItem::UnreadMentionCountRole, data.unreadMentions);
 }
 
 SidebarTreeNode* sidebarPersonalRow(SidebarTreeNode& team)

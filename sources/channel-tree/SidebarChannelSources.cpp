@@ -526,9 +526,12 @@ void SidebarChannelSources::bindActivity(SidebarTreeModel& model)
             auto* account = it != _sources.cend() ? it->account.data() : nullptr;
             if (!account)
                 return;
-            if (const auto* channel = account->storage()->getChannelById(channelId))
-                model.setChannelRole({id, channelId}, SidebarItem::UnreadRole,
-                                     account->conversations().isChannelUnread(*channel));
+            if (const auto* channel = account->storage()->getChannelById(channelId)) {
+                const auto& sidebar = account->conversations();
+                model.setChannelRole({id, channelId}, SidebarItem::UnreadRole, sidebar.isChannelUnread(*channel));
+                model.setChannelRole({id, channelId}, SidebarItem::UnreadMentionCountRole,
+                                     qulonglong(sidebar.unreadMentionCount(channelId)));
+            }
         });
     connect(this, &SidebarChannelSources::channelActivityReset, &model,
         [this, &model](const QString& id) {
@@ -544,6 +547,8 @@ void SidebarChannelSources::bindActivity(SidebarTreeModel& model)
                 if (const auto* channel = account->storage()->getChannelById(key.second)) {
                     model.setChannelRole(key, SidebarItem::UnreadRole, sidebar.isChannelUnread(*channel));
                     model.setChannelRole(key, SidebarItem::MentionedRole, sidebar.hasUnreadMention(key.second));
+                    model.setChannelRole(key, SidebarItem::UnreadMentionCountRole,
+                                         qulonglong(sidebar.unreadMentionCount(key.second)));
                 }
             }
         });
@@ -577,6 +582,7 @@ SidebarChannelData SidebarChannelSources::channelData(const BackendChannel& chan
     data.muted = sidebar.isChannelMuted(channel);
     data.unread = sidebar.isChannelUnread(channel);
     data.mentioned = sidebar.hasUnreadMention(channel.id);
+    data.unreadMentions = sidebar.unreadMentionCount(channel.id);
     if (channel.type == BackendChannel::directChannel) {
         data.user = userData(channel.storage.getUserById(channel.name));
         data.user.id = channel.name;

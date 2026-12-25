@@ -820,6 +820,32 @@ void ChannelItemDelegate::paint(QPainter* painter,
                                 previewEmojiRegistry ? previewEmojiRegistry(index) : nullptr);
         painter->restore();
     }
+    const auto mentions = index.data(SidebarItem::UnreadMentionCountRole).toULongLong();
+    if (mentions) {
+        const QString label = mentions > 99 ? QStringLiteral("99+") : QString::number(mentions);
+        QFont badgeFont = font;
+        badgeFont.setBold(true);
+        badgeFont.setPixelSize(qMax(9, metrics.height() * 2 / 3));
+        const QFontMetrics badgeMetrics(badgeFont);
+        const int height = qMin(contentRect.height(), badgeMetrics.height() + 2);
+        const int width = qMax(height, badgeMetrics.horizontalAdvance(label) + 10);
+        if (height > 0 && textRect.width() >= width) {
+            QRect badge(0, 0, width, height);
+            badge.moveCenter(textRect.center());
+            badge.moveRight(textRect.right());
+            badge.moveTop(qBound(contentRect.top(), badge.top(), contentRect.bottom() - height + 1));
+            painter->save();
+            painter->setFont(badgeFont);
+            painter->setRenderHint(QPainter::Antialiasing);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(content.palette.brush(selected ? QPalette::HighlightedText : QPalette::Highlight));
+            painter->drawRoundedRect(badge, height / 2., height / 2.);
+            painter->setPen(content.palette.color(selected ? QPalette::Highlight : QPalette::HighlightedText));
+            painter->drawText(badge, Qt::AlignCenter, label);
+            painter->restore();
+            textRect.setWidth(qMax(0, textRect.width() - width - ItemSpacing));
+        }
+    }
     const QPixmap statusEmoji = index.data(
         SidebarItem::CustomStatusEmojiRole).value<QPixmap>();
     const int emojiSize = qMin(metrics.height(), 18);

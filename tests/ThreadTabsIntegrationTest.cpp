@@ -6317,9 +6317,17 @@ private slots:
         // Read changes must not rerun category decoration or rebuild the tree.
         const QPersistentModelIndex stable(tree->indexFromItem(row));
         parent->setData(Qt::ToolTipRole, QStringLiteral("Category A"));
+        const auto badge = [row] { return row->data(SidebarItem::UnreadMentionCountRole).toInt(); };
         sidebar.applyServerPostUnread(channel->id, {{"channel_id", channel->id}, {"msg_count", 0}});
         QVERIFY(!tree->isNodeHidden(row) && !tree->isNodeHidden(parent));
+        QCOMPARE(badge(), 0);
+        for (int mentions : {2, 1}) {
+            sidebar.applyServerPostUnread(channel->id, {{"channel_id", channel->id},
+                {"msg_count", 0}, {"mention_count", mentions}});
+            QCOMPARE(badge(), mentions);
+        }
         sidebar.markChannelViewedLocally(*channel);
+        QCOMPARE(badge(), 0);
         QVERIFY(tree->isNodeHidden(row) && tree->isNodeHidden(parent));
         QCOMPARE(tree->itemFromIndex(stable), row);
         QCOMPARE(parent->data(Qt::ToolTipRole).toString(), QStringLiteral("Category A"));

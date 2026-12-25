@@ -45,6 +45,9 @@ public:
         QHash<QString, quint64> liveRoots;
         uint64_t mentionCount = 0;
         uint64_t rootMentionCount = 0;
+        // Live badge increments since the last membership snapshot are not persisted.
+        uint64_t liveRootMentions = 0;
+        uint64_t liveReplyMentions = 0;
 
         // A websocket own-post event can arrive before Mattermost advances the
         // membership read counters. Keep those already-read posts as a local
@@ -126,6 +129,7 @@ public:
             || (!it->rootUnreadMode && it->runtimeReplyUrgent));
     }
     bool hasMention(const QString& channelId) const;
+    uint64_t unreadMentionCount(const QString& channelId) const;
     /** Whether CRT root counters, rather than all-message counters, define parent unread state. */
     bool usesRootUnreadCounts(const QString& channelId) const;
     uint64_t activityTime(const QString& channelId) const;

@@ -99,6 +99,10 @@ public:
         return activityTracker.hasUrgentMention(channelId);
     }
     bool hasUnreadMention(const QString& channelId) const;
+    uint64_t unreadMentionCount(const QString& channelId) const
+    {
+        return activityTracker.unreadMentionCount(channelId);
+    }
     void setChannelMentioned(const QString& channelId, bool mentioned);
 
     // Candidate index only. Recheck channel lifetime, visibility and read policy at use.
