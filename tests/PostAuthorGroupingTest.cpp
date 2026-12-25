@@ -877,7 +877,8 @@ private slots:
             const auto palette = colors.widgetPalette();
             sidebar.setPalette(palette);
             chat.setPalette(palette);
-            QCOMPARE(center(sidebar.viewport()), palette.color(composer.viewport()->backgroundRole()));
+            QCOMPARE(center(sidebar.viewport()), palette.color(QPalette::Base));
+            QCOMPARE(composer.viewport()->backgroundRole(), QPalette::Window);
             QCOMPARE(center(chat.viewport()), id == QLatin1String("twilight")
                 ? colors.chat.background : palette.color(QPalette::Base));
         }
