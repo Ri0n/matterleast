@@ -169,6 +169,7 @@ private:
     int maxPostSize() const;
     bool attachOversizedPaste(const QString& text);
     void bindSession(Backend* session);
+    void checkPostingPermission();
     void cancelScheduledEdit();
     void submitScheduledEdit(qint64 time, bool sendNow = false);
 	void createAttachmentList(QStringList& files);
@@ -223,6 +224,10 @@ private:
     QMetaObject::Connection sessionEndingConnection_;
     QMetaObject::Connection sessionDestroyedConnection_;
     quint64 sessionGeneration_ = 0;
+    qint64 nextPermissionCheck_ = 0;
+    bool checkingPermission_ = false;
+    bool postingDenied_ = false;
+    bool permissionLocked_ = false;
     QJsonObject scheduledEdit_;
     QString scheduledPreviousDraftKey_;
     bool scheduledEditBusy_ = false;

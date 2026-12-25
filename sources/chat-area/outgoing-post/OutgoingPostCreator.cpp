@@ -536,10 +536,33 @@ void OutgoingPostCreator::init(Account& account,
     updateSendButtonState();
 }
 
+void OutgoingPostCreator::checkPostingPermission()
+{
+    if (!backend || !channel || !channel->team || checkingPermission_
+        || !backend->getStorage().loginUser || backend->getLoginUser().roles.join(QLatin1Char(' ')).trimmed().isEmpty()
+        || QDateTime::currentMSecsSinceEpoch() < nextPermissionCheck_) return;
+
+    checkingPermission_ = true;
+    updateSendButtonState();
+    QPointer<OutgoingPostCreator> guard(this);
+    const auto generation = sessionGeneration_;
+    backend->checkPostingPermission(*channel, [guard, generation](Backend::PostingPermission result) {
+        if (!guard || guard->sessionGeneration_ != generation) return;
+        guard->checkingPermission_ = false;
+        guard->postingDenied_ = result == Backend::PostingPermission::Denied;
+        // Avoid repeating membership requests on rapid tab switches.
+        guard->nextPermissionCheck_ = QDateTime::currentMSecsSinceEpoch() + 60000;
+        guard->updateSendButtonState();
+    });
+}
+
 void OutgoingPostCreator::bindSession(Backend* session)
 {
     if (backend == session && (session || !sessionEndingConnection_)) return;
     ++sessionGeneration_;
+    nextPermissionCheck_ = 0;
+    checkingPermission_ = false;
+    postingDenied_ = false;
     disconnect(uploadConnection_);
     disconnect(sessionEndingConnection_);
     disconnect(sessionDestroyedConnection_);
@@ -584,6 +607,7 @@ void OutgoingPostCreator::bindSession(Backend* session)
                 }
             }
         });
+    if (isVisible()) checkPostingPermission();
     // Local files in the unsent draft retain their IDs. Re-stage only files
     // not handed to an in-flight edit/poll operation.
     if (attachmentList && !outgoingPostData) {
@@ -814,6 +838,7 @@ void OutgoingPostCreator::submitComposer(qint64 scheduledAt)
         submitScheduledEdit(scheduledAt);
         return;
     }
+    if (!isEditingPost() && (postingDenied_ || checkingPermission_)) return;
     // Sending still requires a session. Leave the draft and any retry
     // snapshot intact when the transport is absent.
     if (!backend || !channel) {
@@ -1527,7 +1552,21 @@ void OutgoingPostCreator::updateSendButtonState()
     }
 #endif
 
-	attachButton->setDisabled(outgoingPostData != nullptr || isScheduledEditing());
+    const bool denied = !editing && postingDenied_;
+    const bool blocked = denied || (!editing && checkingPermission_);
+    const bool lockEditor = denied && !outgoingPostData
+#ifdef MATTERLEAST_VOICE_RECORDING
+        && !recording && !finishingVoice
+#endif
+        ;
+    if (lockEditor != permissionLocked_) {
+        permissionLocked_ = lockEditor;
+        setReadOnly(lockEditor);
+        if (!editing)
+            setPlaceholderText(lockEditor ? tr("This channel is read-only") : tr("Write a message"));
+    }
+    if (addEmojiButton) addEmojiButton->setDisabled(denied);
+    attachButton->setDisabled(outgoingPostData != nullptr || isScheduledEditing() || denied);
 	if (!outgoingPostData) {
 		attachButton->setToolTip(tr("Add"));
 	} else {
@@ -1550,6 +1589,14 @@ void OutgoingPostCreator::updateSendButtonState()
             && (!toPlainText().trimmed().isEmpty() || !scheduledEdit_.value(QStringLiteral("file_ids")).toArray().isEmpty());
         tooltipText = tr("Save scheduled message · Esc to cancel");
     }
+    if (blocked && !outgoingPostData
+#ifdef MATTERLEAST_VOICE_RECORDING
+        && !recording && !finishingVoice
+#endif
+    ) {
+        sendButtonEnabled = false;
+        tooltipText = denied ? tr("This channel is read-only") : tr("Checking posting permissions…");
+    }
 	sendButton->setDisabled(!sendButtonEnabled);
 	sendButton->setToolTip(tooltipText);
 }
@@ -1557,7 +1604,8 @@ void OutgoingPostCreator::updateSendButtonState()
 #ifdef MATTERLEAST_VOICE_RECORDING
 bool OutgoingPostCreator::canOfferVoiceRecording() const
 {
-    return backend && VoiceRecordingPolicy::canOfferMicrophone(
+    return backend && !postingDenied_ && !checkingPermission_
+        && VoiceRecordingPolicy::canOfferMicrophone(
         !toPlainText().isEmpty(), attachmentList != nullptr,
         isEditingPost(), outgoingPostData != nullptr)
         && !(voiceRecorder_ && (voiceRecorder_->active()
@@ -2262,6 +2310,7 @@ bool OutgoingPostCreator::event(QEvent* event)
             == QByteArray(PostProps::ReplyToPostId);
 
     const bool handled = MessageTextEditWidget::event(event);
+    if (event && event->type() == QEvent::Show) checkPostingPermission();
     if (replyPropertyChanged) {
         schedulePersistentDraftSave();
     }

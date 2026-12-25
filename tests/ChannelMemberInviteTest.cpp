@@ -34,6 +34,7 @@
 #include "backend/Storage.h"
 #include "backend/types/BackendChannel.h"
 #include "chat-area/ChatArea.h"
+#include "chat-area/outgoing-post/OutgoingPostCreator.h"
 #include "chat-area/ChatLogWidget.h"
 #include "chat-area/post/PostWidget.h"
 #include "post-collection/PostCollectionView.h"
@@ -80,6 +81,7 @@ public:
     QVector<QUrlQuery> memberPageQueries;
     int roleBatchRequests = 0;
     QJsonArray roleBatchIds;
+    int postRequests = 0;
     int roleMutations = 0;
     bool denyRoleChange = false;
     QHash<QString, bool> adminOverrides;
@@ -143,6 +145,7 @@ public:
                     const QUrl url(QString::fromUtf8(request.value(1)));
                     const QString path = url.path();
                     paths.append(path);
+                    if (request.value(0) == "POST" && path.endsWith("/posts")) ++postRequests;
                     const auto input = QJsonDocument::fromJson(data.mid(headerEnd + 4, length));
                     int status = 200;
                     QJsonDocument response(QJsonObject {});
@@ -308,6 +311,65 @@ class ChannelMemberInviteTest : public QObject
     Q_OBJECT
 private slots:
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
+
+    void postingPermission_data()
+    {
+        QTest::addColumn<bool>("isPublic");
+        QTest::addColumn<QString>("role");
+        QTest::addColumn<QString>("right");
+        QTest::addColumn<bool>("fail");
+        QTest::addColumn<int>("expected");
+        using P = Backend::PostingPermission;
+        QTest::newRow("channel") << false << "custom_channel" << "create_post" << false << int(P::Allowed);
+        QTest::newRow("public") << true << "custom_team" << "create_post_public" << false << int(P::Allowed);
+        QTest::newRow("private") << false << "custom_team" << "create_post_public" << false << int(P::Denied);
+        QTest::newRow("scope") << true << "custom_channel" << "create_post_public" << false << int(P::Denied);
+        QTest::newRow("lookup-failed") << true << "custom_team" << "create_post" << true << int(P::Unknown);
+    }
+
+    void postingPermission()
+    {
+        QFETCH(bool, isPublic);
+        QFETCH(QString, role);
+        QFETCH(QString, right);
+        QFETCH(bool, fail);
+        QFETCH(int, expected);
+        MemberServer server;
+        QVERIFY(server.start());
+        server.grantingRole = role;
+        server.permission = right;
+        server.failRoles = fail;
+        Backend backend;
+        backend.networkSession().setHost(server.baseUrl());
+        auto* channel = makeChannel(backend, isPublic ? QStringLiteral("O") : QStringLiteral("P"));
+        QVERIFY(channel);
+        int result = -1;
+        backend.checkPostingPermission(*channel, [&](Backend::PostingPermission value) { result = int(value); });
+        QTRY_COMPARE(result, expected);
+    }
+
+    void readOnlyComposerKeepsDraft()
+    {
+        MemberServer server;
+        QVERIFY(server.start());
+        SingleAccountTestSession fixture(QStringLiteral("fixture-account"));
+        auto& [accountManager, account, backendSession, backend] = fixture;
+        backend.networkSession().setHost(server.baseUrl());
+        auto* channel = makeChannel(backend);
+        QVERIFY(channel);
+        ChatArea area(&account, *channel, QString(), false);
+        auto* composer = area.findChild<OutgoingPostCreator*>();
+        QVERIFY(composer);
+        area.show();
+        composer->setPlainText(QStringLiteral("Draft A"));
+        composer->sendPostButtonAction();
+        QCOMPARE(composer->toPlainText(), QStringLiteral("Draft A"));
+        QTRY_VERIFY(composer->isReadOnly());
+        QVERIFY(server.requestedRoles.contains("custom_channel"));
+        composer->sendPostButtonAction();
+        QCOMPARE(composer->toPlainText(), QStringLiteral("Draft A"));
+        QCOMPARE(server.postRequests, 0);
+    }
 
     void shortRandomMemberPageCannotRedefineLargeCount()
     {

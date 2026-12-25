@@ -29,40 +29,77 @@ void Backend::hasChannelPermissions(BackendChannel& channel,
                                     const QStringList& required,
                                     std::function<void(bool)> callback)
 {
+    resolveChannelPermissions(channel, [required, callback](const QSet<QString>& granted, bool) {
+        for (const auto& permission : required) {
+            if (!granted.contains(permission)) {
+                callback(false);
+                return;
+            }
+        }
+        callback(!required.isEmpty());
+    });
+}
+
+void Backend::checkPostingPermission(BackendChannel& channel,
+                                     std::function<void(PostingPermission)> callback)
+{
+    const bool isPublic = channel.type == BackendChannel::publicChannel;
+    resolveChannelPermissions(channel, [isPublic, callback](const QSet<QString>& granted, bool complete) {
+        if (granted.contains(QStringLiteral("create_post"))
+            || (isPublic && granted.contains(QStringLiteral("create_post_public")))) {
+            callback(PostingPermission::Allowed);
+        } else {
+            callback(complete ? PostingPermission::Denied : PostingPermission::Unknown);
+        }
+    });
+}
+
+void Backend::resolveChannelPermissions(BackendChannel& channel,
+    std::function<void(const QSet<QString>&, bool)> callback)
+{
     if (!teamChannel(channel)) {
-        callback(false);
+        callback({}, false);
         return;
     }
 
     struct RoleLookup {
         QStringList names;
+        QStringList teamRoles;
+        bool complete = false;
         int pending = 2;
     };
     auto state = std::make_shared<RoleLookup>();
     state->names = getLoginUser().roles.join(QLatin1Char(' ')).split(
         QLatin1Char(' '), Qt::SkipEmptyParts);
+    state->teamRoles = state->names;
+    state->complete = !state->names.isEmpty();
     const QString userId = getLoginUser().id;
     const QString host = networkSession().host();
     QPointer<Backend> guard(this);
     QPointer<BackendChannel> channelGuard(&channel);
     const auto membershipLoaded =
-        [guard, channelGuard, state, userId, host, required, callback]
-        (QVariant status, const QJsonDocument& doc) {
+        [guard, channelGuard, state, userId, host, callback]
+        (bool team, QVariant status, const QJsonDocument& doc) {
         if (!guard || !channelGuard) return;
         if (status.toInt() == QNetworkReply::NoError && doc.isObject()
             && doc.object().value(QStringLiteral("user_id")).toString() == userId
             && doc.object().value(QStringLiteral("delete_at")).toDouble() == 0) {
-            state->names.append(doc.object().value(QStringLiteral("roles")).toString()
-                                    .split(QLatin1Char(' '), Qt::SkipEmptyParts));
+            const auto roles = doc.object().value(QStringLiteral("roles")).toString()
+                                   .split(QLatin1Char(' '), Qt::SkipEmptyParts);
+            if (roles.isEmpty()) state->complete = false;
+            state->names.append(roles);
+            if (team) state->teamRoles.append(roles);
+        } else {
+            state->complete = false;
         }
         if (--state->pending != 0) return;
         if (guard->getLoginUser().id != userId || guard->networkSession().host() != host) {
-            callback(false);
+            callback({}, false);
             return;
         }
         state->names.removeDuplicates();
         if (state->names.isEmpty()) {
-            callback(false);
+            callback({}, false);
             return;
         }
         // Membership responses contain the effective scheme/custom role names.
@@ -72,40 +109,46 @@ void Backend::hasChannelPermissions(BackendChannel& channel,
         for (const QString& name : std::as_const(state->names)) names.append(name);
         NetworkRequest request(guard->networkSession(), QStringLiteral("roles/names"));
         guard->httpConnector.post(request, names, HttpResponseCallback(
-            [guard, channelGuard, userId, host, required, callback]
+            [guard, channelGuard, userId, host, state, callback]
             (QVariant roleStatus, const QJsonDocument& roles) {
             if (!guard || !channelGuard) return;
             QSet<QString> granted;
+            auto missing = state->names;
             if (guard->getLoginUser().id == userId && guard->networkSession().host() == host
                 && teamChannel(*channelGuard)
                 && roleStatus.toInt() == QNetworkReply::NoError && roles.isArray()) {
                 for (const QJsonValue& value : roles.array()) {
                     const auto role = value.toObject();
-                    if (role.value(QStringLiteral("delete_at")).toDouble() != 0) {
+                    const QString name = role.value(QStringLiteral("name")).toString();
+                    if (!missing.contains(name) || !role.value(QStringLiteral("permissions")).isArray()
+                        || role.value(QStringLiteral("delete_at")).toDouble() != 0) {
                         continue;
                     }
+                    missing.removeOne(name);
                     for (const QJsonValue& permission :
                          role.value(QStringLiteral("permissions")).toArray()) {
+                        if (!permission.isString()) {
+                            state->complete = false;
+                            continue;
+                        }
+                        // The public-channel fallback is a team-scoped permission.
+                        if (permission.toString() == QStringLiteral("create_post_public")
+                            && !state->teamRoles.contains(name)) continue;
                         granted.insert(permission.toString());
                     }
                 }
             }
-            bool allowed = true;
-            for (const QString& permission : required) {
-                if (!granted.contains(permission)) {
-                    allowed = false;
-                    break;
-                }
-            }
-            callback(allowed);
+            callback(granted, state->complete && missing.isEmpty());
         }));
     };
     NetworkRequest channelRequest(_networkSession, QStringLiteral("channels/") + channel.id
         + QStringLiteral("/members/") + userId);
-    httpConnector.get(channelRequest, HttpResponseCallback(membershipLoaded));
+    httpConnector.get(channelRequest, HttpResponseCallback(
+        [membershipLoaded](QVariant status, const QJsonDocument& doc) { membershipLoaded(false, status, doc); }));
     NetworkRequest teamRequest(_networkSession, QStringLiteral("teams/") + channel.team->id
         + QStringLiteral("/members/") + userId);
-    httpConnector.get(teamRequest, HttpResponseCallback(membershipLoaded));
+    httpConnector.get(teamRequest, HttpResponseCallback(
+        [membershipLoaded](QVariant status, const QJsonDocument& doc) { membershipLoaded(true, status, doc); }));
 }
 
 void Backend::canAddChannelMembers(BackendChannel& channel,

@@ -6939,6 +6939,14 @@ Channel: %3</source>
 <context>
     <name>Mattermost::OutgoingPostCreator</name>
     <message>
+        <source>This channel is read-only</source>
+        <translation>Этот канал доступен только для чтения</translation>
+    </message>
+    <message>
+        <source>Checking posting permissions…</source>
+        <translation>Проверяем право на отправку сообщений…</translation>
+    </message>
+    <message>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="284"/>
         <location filename="../sources/chat-area/outgoing-post/OutgoingPostCreator.cpp" line="776"/>
         <source>Write a message</source>
