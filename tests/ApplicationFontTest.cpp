@@ -911,6 +911,7 @@ private slots:
         options->setValue(APPEARANCE_SYSTEM_LIGHT_SCHEME, QStringLiteral(""));
         options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, QStringLiteral(""));
         const auto native = QApplication::palette();
+        const auto originalStyle = QApplication::style()->objectName();
         initializeApplicationAppearance(*qApp);
         verifyMenuIconColumnFollowsFont();
         for (const auto& mode : {QStringLiteral("light"), QStringLiteral("dark")}) {
@@ -921,6 +922,17 @@ private slots:
             QCOMPARE(QApplication::palette().color(QPalette::Window), expected.color(QPalette::Window));
             QCOMPARE(QApplication::palette().color(QPalette::WindowText), expected.color(QPalette::WindowText));
         }
+        options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, QStringLiteral("nordic"));
+        QTRY_COMPARE(effectiveApplicationColorScheme(), QStringLiteral("nordic"));
+        const auto nordic = AppearancePalette::builtinForScheme(QStringLiteral("nordic"));
+        QCOMPARE(QApplication::palette().color(QPalette::ButtonText), nordic.text);
+#ifdef Q_OS_MACOS
+        if ((originalStyle == QLatin1String("macos") || originalStyle == QLatin1String("macintosh"))
+            && native.color(QPalette::Window).lightness() >= 128)
+            QCOMPARE(QApplication::style()->objectName(), QStringLiteral("fusion"));
+#endif
+        options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, QString());
+        QTRY_COMPARE(effectiveApplicationColorScheme(), QStringLiteral("dark"));
         auto dark = AppearancePalette::builtinForScheme(QStringLiteral("dark"));
         dark.unreadChannel = QColor("#123456");
         AppearanceCatalog catalog;
@@ -929,6 +941,7 @@ private slots:
         QTRY_COMPARE(qApp->property(UnreadChannelProperty).value<QColor>(), dark.unreadChannel);
         options->setValue(APPEARANCE_DESKTOP_MODE, QStringLiteral("default"));
         QTRY_COMPARE(effectiveApplicationColorScheme(), QStringLiteral("default"));
+        QCOMPARE(QApplication::style()->objectName(), originalStyle);
         QVERIFY(!qApp->property(UnreadChannelProperty).value<QColor>().isValid());
         QCOMPARE(QApplication::palette().color(QPalette::Window), native.color(QPalette::Window));
         QCOMPARE(QApplication::palette().color(QPalette::WindowText), native.color(QPalette::WindowText));

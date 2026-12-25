@@ -15,6 +15,9 @@
 #include <QProxyStyle>
 #include <QStyle>
 #include <QStyleHints>
+#ifdef Q_OS_MACOS
+#include <QStyleFactory>
+#endif
 #include <QTimer>
 #include <QTreeView>
 
@@ -115,6 +118,28 @@ private:
         });
     }
 
+#ifdef Q_OS_MACOS
+    void syncMacStyle(bool mismatch)
+    {
+        // Cocoa controls can use the system ink for arrows, checks and button
+        // text even after a contrasting application palette has been installed.
+        const bool usingFallback = !savedMacStyle_.isEmpty();
+        if (mismatch == usingFallback)
+            return;
+        const auto current = app_.style()->objectName();
+        if (mismatch && current != QLatin1String("macos") && current != QLatin1String("macintosh"))
+            return;
+        const auto target = mismatch ? QStringLiteral("Fusion") : savedMacStyle_;
+        if (!QApplication::setStyle(target))
+            return;
+        savedMacStyle_ = mismatch ? current : QString();
+        if (menuStyle_)
+            menuStyle_->setBaseStyle(QStyleFactory::create(target));
+    }
+
+    QString savedMacStyle_;
+#endif
+
     void apply()
     {
         if (applying_)
@@ -139,6 +164,9 @@ private:
         // Publish before palette events: bubbles and wallpaper must resolve
         // the same scheme as the chrome, without rewriting persisted options.
         app_.setProperty(EffectiveSchemeProperty, effective);
+#ifdef Q_OS_MACOS
+        syncMacStyle(custom && AppearanceScheme::isDarkScheme(effective) != systemDark_);
+#endif
         QColor unread;
         if (custom) {
             const auto appearance = AppearancePalette::forScheme(effective);

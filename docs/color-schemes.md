@@ -35,7 +35,13 @@ unmodified native palette. Forced modes always use the matching custom or
 built-in palette, independently of Qt version and native platform support.
 The inactive mapping is disabled, not erased; returning to Auto restores
 both saved mappings. The app observes the OS color-scheme hint without
-overriding it. An invalid or missing forced mapping falls back to the matching
+overriding it. On macOS, when a forced or server-selected scheme conflicts
+with the system light/dark mode, the desktop switches native macOS controls
+to Fusion so their indicators and text use the same palette. Matching modes
+and Auto restore the original native style. Explicit alternative widget styles
+are left alone.
+
+An invalid or missing forced mapping falls back to the matching
 built-in, including when a built-in override has been reclassified.
 A one-time migration from the old global palette preserves manual selection
 by moving it into the corresponding mapping and selecting its mode; the
