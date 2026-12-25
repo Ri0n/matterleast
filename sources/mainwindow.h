@@ -152,6 +152,11 @@ private:
     void showCollectionPage(PostCollectionView* page);
     void openDraftForBackend(Backend& source, const QString& channelId,
                              const QString& rootId, const QString& draftKey);
+    QWidget* createDestinationBar(QWidget* parent);
+    Account* destinationAccount() const;
+    void refreshDestinationBar();
+    void refreshSidebarBackground();
+    QHash<int, ThemeIconButton*> destinationButtons;
     void refreshSidebarHeaderIcons();
 	void refreshUnreadFilterIcon ();
     void restoreSidebarState();

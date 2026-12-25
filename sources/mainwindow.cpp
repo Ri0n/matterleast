@@ -465,6 +465,7 @@ void MainWindow::selectPresentationBackend(Backend* source)
 {
     if (source && !admitsNavigationBackend(*source)) return;
     _backend = source;
+    refreshDestinationBar();
     if (_profileBackend != source) setProfileBackend(source);
     ui->searchButton->setEnabled(source);
     if (auto* action = mainMenu->findChild<QAction*>(QStringLiteral("sidebarUserGroupsAction")))
@@ -480,6 +481,7 @@ void MainWindow::setVisibleAccounts(const QStringList& ids,
     ui->channelList->setVisibleAccountRoots(ids, labels);
     ui->channelList->setMergedConversationSorting(sorting);
     ui->teamSelectorLabel->refreshPresentation();
+    refreshDestinationBar();
     applySidebarSearch();
 }
 
@@ -895,6 +897,9 @@ void MainWindow::setupChannelTabs()
     }
 #endif
 
+    leftLayout->addWidget(createDestinationBar(leftSidebar));
+    refreshSidebarBackground();
+
 	sidebarSplitter = new ThinSplitter(Qt::Horizontal, ui->centralwidget);
 	sidebarSplitter->setChildrenCollapsible(false);
 	sidebarSplitter->setOpaqueResize(true);
@@ -1164,10 +1169,8 @@ void MainWindow::applyChannelUnreadFilter(const QString& changedAccount, const Q
             auto* row = team->childNode(i);
             const int kind = row->data(SidebarItem::KindRole).toInt();
             if (kind == SidebarItem::VirtualDestination) {
-                const bool visible = SidebarUnreadPolicy::virtualDestinationVisible(
-                    textFilterActive, row->text().contains(filterText, Qt::CaseInsensitive));
-                tree->setNodeHidden(row, !visible);
-                hasVisibleRows = hasVisibleRows || visible;
+                // Direct team destinations have permanent buttons outside the filter.
+                tree->setNodeHidden(row, true);
                 continue;
             }
             if (kind != SidebarItem::Category) continue;
@@ -1603,6 +1606,7 @@ void MainWindow::changeEvent(QEvent* event)
         // buttons. IconUtils produces tinted QPixmaps, not live SVG icons.
         QTimer::singleShot(0, this, [this] {
             refreshSidebarHeaderIcons();
+            refreshSidebarBackground();
             refreshUnreadFilterIcon();
             // The mute glyph is supplied by the current Qt style, just like
             // the sidebar row indicator. Re-resolve it on style changes.

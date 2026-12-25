@@ -36,6 +36,7 @@ inline constexpr char ComposerBusyTextProperty[] = "_mmqt_composer_busy_text";
 inline constexpr char ComposerMessageLoadingProperty[] = "_mmqt_composer_message_loading";
 inline constexpr char ThemeTabCloseProperty[] = "_mmqt_tab_close";
 inline constexpr char ThemeIconResourceProperty[] = "_mmqt_theme_icon_resource";
+inline constexpr char ThemeIconCountProperty[] = "_mmqt_theme_icon_count";
 inline constexpr char ThemeIconSubtextProperty[] = "_mmqt_theme_icon_subtext";
 inline constexpr char ThemeIconBusyProperty[] = "_mmqt_theme_icon_busy";
 // Opt in to compact toolbar chrome, persistent checked fill and normal enabled foreground.

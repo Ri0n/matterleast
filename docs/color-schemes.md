@@ -95,7 +95,10 @@ media controls retain a translucent surface beneath the interaction tint.
 
 ## Desktop backgrounds
 
-The sidebar and composer use the inherited `QPalette::Window` brush.
+The sidebar header, shortcut footer and composer use the inherited
+`QPalette::Window` brush. In light themes the Channels and Activity lists
+use the same background color as the chat, without its wallpaper. Dark
+themes keep the inherited Window brush.
 Desktop post lists, including the channel and thread, use `QPalette::Base`
 in Native and unedited Light and Dark schemes. Named presets and saved
 overrides keep their own chat background. The scheme editor previews the

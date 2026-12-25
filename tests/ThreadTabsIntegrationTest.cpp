@@ -66,6 +66,7 @@
 #include "backend/ConversationsManager.h"
 #include "channel-tree/SidebarUnreadPreview.h"
 #include "backend/PostRepository.h"
+#include "backend/DraftService.h"
 #include "backend/PostCreateService.h"
 #include "backend/AttachmentUploadService.h"
 #include "backend/PublicChannelDirectory.h"
@@ -1370,7 +1371,12 @@ private slots:
         auto* list = window.findChild<ChannelQuickList*>("unreadSidebarList");
         auto* tree = window.findChild<ChannelTree*>("channelList");
         QVERIFY(tabs && activity && list && tree);
+        auto* bar = window.findChild<QWidget*>("sidebarDestinationBar");
+        QVERIFY(bar && bar->isVisible());
+        const int barHeight = bar->height();
         tabs->setCurrentWidget(activity);
+        QVERIFY(bar->isVisible());
+        QCOMPARE(bar->height(), barHeight);
         list->setUnreadFilters({false, true, false});
         QTRY_VERIFY(list->isVisible() && list->topLevelItemCount() == 1);
 
@@ -6153,6 +6159,41 @@ private slots:
         QTRY_VERIFY(publicPage->isVisible());
     }
 
+    void lightSidebarUsesTheChatSurface()
+    {
+        const auto savedPalette = QApplication::palette();
+        const char* key = "_matterleast_effectiveColorScheme";
+        const auto savedScheme = qApp->property(key);
+        const auto restore = qScopeGuard([&] {
+            qApp->setProperty(key, savedScheme);
+            QApplication::setPalette(savedPalette);
+        });
+        QSystemTrayIcon tray;
+        MainWindow window(nullptr, tray);
+        auto* tree = window.findChild<ChannelTree*>("channelList");
+        auto* activity = window.findChild<ChannelQuickList*>("unreadSidebarList");
+        auto* bar = window.findChild<QWidget*>("sidebarDestinationBar");
+        QVERIFY(tree && activity && bar);
+        for (const QString& scheme : {QStringLiteral("light"), QStringLiteral("lavender"),
+                                      QStringLiteral("sandstone"), QStringLiteral("lagoon"),
+                                      QStringLiteral("nordic"), QStringLiteral("default")}) {
+            qApp->setProperty(key, scheme);
+            const auto colors = AppearancePalette::forScheme(scheme);
+            auto palette = colors.widgetPalette();
+            if (scheme == QStringLiteral("default")) {
+                palette.setColor(QPalette::Window, QColor(233, 234, 235));
+                palette.setColor(QPalette::Base, QColor(255, 255, 255));
+            }
+            QApplication::setPalette(palette);
+            const QColor expected = scheme == QStringLiteral("nordic") ? colors.window
+                : (scheme == QStringLiteral("light") || scheme == QStringLiteral("default"))
+                    ? palette.color(QPalette::Base) : colors.chat.background;
+            QTRY_COMPARE(tree->viewport()->palette().color(QPalette::Window), expected);
+            QTRY_COMPARE(activity->viewport()->palette().color(QPalette::Window), expected);
+            QCOMPARE(bar->palette().color(QPalette::Window), palette.color(QPalette::Window));
+        }
+    }
+
     void channelReadUpdatesOnlyItsOwnFilteredRowsAndAncestors()
     {
         SingleAccountTestSession fixture(QStringLiteral("sidebar-filter"));
@@ -6189,6 +6230,25 @@ private slots:
         auto* row = rows.front();
         auto* parent = row->parentNode();
         QVERIFY(parent && tree->isNodeHidden(row) && tree->isNodeHidden(parent));
+
+        auto* bar = window.findChild<QWidget*>("sidebarDestinationBar");
+        QVERIFY(bar);
+        QCOMPARE(bar->findChildren<QPushButton*>().size(), 4);
+        const int footerHeight = bar->height();
+        for (int kind : {SidebarItem::PersonalDestination, SidebarItem::DraftsDestination,
+                         SidebarItem::SavedDestination, SidebarItem::RecentMentionsDestination}) {
+            auto* destination = tree->destinationRow(account.id(), kind);
+            QVERIFY(destination && tree->isNodeHidden(destination));
+        }
+        auto* drafts = bar->findChild<QPushButton*>("sidebarDrafts");
+        QVERIFY(drafts && drafts->isEnabled());
+        const auto count = [drafts] { return drafts->property(ThemeIconCountProperty).toInt(); };
+        const int before = count();
+        account.drafts().updateDraft(channel->id, {}, QStringLiteral("Sample draft"), {});
+        QTRY_COMPARE(count(), before + 1);
+        account.drafts().removeDraft(channel->id, {});
+        QTRY_COMPARE(count(), before);
+        QCOMPARE(bar->height(), footerHeight);
 
         // Read changes must not rerun category decoration or rebuild the tree.
         const QPersistentModelIndex stable(tree->indexFromItem(row));
@@ -6423,8 +6483,12 @@ private slots:
         };
         auto* retainedTeam = teamRow();
         QVERIFY(retainedTeam);
+        // The visible chat belongs to B while the header still belongs to A.
+        auto* draftsButton = window.findChild<QPushButton*>("sidebarDrafts");
+        QVERIFY(draftsButton && draftsButton->isEnabled());
+        draftsButton->click();
+        QVERIFY(draftsButton->isChecked());
         // A materialized collection belongs to Account, not its transport.
-        window.openAccountDestination(accountB, SidebarItem::DraftsDestination, {});
         QPointer<PostCollectionView> retainedDrafts(
             qobject_cast<PostCollectionView*>(stack->currentWidget()));
         QVERIFY(retainedDrafts);
@@ -6463,6 +6527,8 @@ private slots:
         auto* saved = qobject_cast<PostCollectionView*>(stack->currentWidget());
         QVERIFY(saved && saved->account() == &accountB);
         QCOMPARE(saved->viewMode(), PostCollectionView::Mode::Saved);
+        QVERIFY(!draftsButton->isChecked());
+        QVERIFY(window.findChild<QPushButton*>("sidebarSaved")->isChecked());
         window.openAccountDestination(accountB, SidebarItem::RecentMentionsDestination, {});
         auto* mentions = qobject_cast<PostCollectionView*>(stack->currentWidget());
         QVERIFY(mentions && mentions->account() == &accountB);

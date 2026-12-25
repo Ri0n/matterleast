@@ -6,7 +6,17 @@ Mentions, and message search.
 
 ## Fixed local destination block
 
-Each team starts with a fixed local presentation block, before every Mattermost server category:
+On desktop the four shortcuts live in a fixed footer below the sidebar tabs.
+From left to right they are Personal, Drafts, Saved and Recent Mentions.
+The current page determines the account in merged views, falling back to
+the selected server. Right-click a shortcut to choose a different account.
+Drafts uses that account's DraftCountRole, with no badge at zero. The footer
+uses default single-line composer geometry, independent of draft height or
+the user's minimum. Text and unread filters never hide the buttons.
+
+Each team retains its logical destination block before every server category.
+Desktop hides these direct children but reuses their IDs and activation paths.
+Saved searches under Favorites remain visible. The shared model order is:
 
 ```text
 Personal
@@ -34,9 +44,7 @@ This structural distinction is important:
   category without recreating surviving rows;
 - `clearTeamSidebar()` destroys direct virtual rows through the normal ownership-aware cleanup path, so
   a materialized Personal `ChatArea` cannot outlive its team row;
-- Unread mode filters server channels only. The fixed destinations remain available; an explicit text
-  filter may still hide a destination whose label does not match, and a visible destination keeps its
-  team visible;
+- fixed shortcuts do not keep empty filtered desktop teams visible;
 - palette-dependent destination presentation is refreshed directly from the team-level rows.
 
 Any code iterating `TeamItem::children` must inspect `KindRole`. A direct child is no longer necessarily

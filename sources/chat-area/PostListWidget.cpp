@@ -285,8 +285,7 @@ void PostListWidget::refreshChatWallpaper()
     const QString scheme = effectiveApplicationColorScheme();
     const bool manual = AppearanceScheme::isManualScheme(scheme);
     const auto colors = AppearancePalette::forScheme(scheme);
-    chatBackground_ = AppearanceScheme::desktopChatUsesBase(scheme, AppearanceCatalog::current())
-        ? QColor() : colors.chat.background;
+    chatBackground_ = desktopChatBackground(scheme, colors);
     {
         const auto mode = bubbleTheme_
             ? MLOptions::instance()->value<QString>(CHAT_BUBBLE_WALLPAPER_MODE,

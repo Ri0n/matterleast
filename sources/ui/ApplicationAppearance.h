@@ -24,4 +24,6 @@ QString serverAppearanceMode(const QJsonArray& preferences);
 void updateServerAppearance(const QJsonArray& preferences);
 void initializeApplicationAppearance(QApplication& app);
 QString effectiveApplicationColorScheme();
+// Invalid means use the native Base brush.
+QColor desktopChatBackground(const QString& scheme, const AppearancePalette& colors);
 }

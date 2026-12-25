@@ -158,6 +158,8 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
         auto* row = teamItem.childNode(i);
         if (row->data(ItemKindRole).toInt() == CategoryItemKind)
             setNodeExpanded(row, branchExpandedForPresentation(*row));
+        else if (row->data(ItemKindRole).toInt() == VirtualDestinationItemKind)
+            setNodeHidden(row, true);
     }
 
     setNodeExpanded(&teamItem, !SidebarChannelSources::branchCollapsed(_accountManager, teamItem));

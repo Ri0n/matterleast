@@ -26,6 +26,7 @@
 #include <QFile>
 #include <QFrame>
 #include <QFont>
+#include "ComposerMetrics.h"
 #include <QApplication>
 #include <QTextDocument>
 #include "Settings.h"
@@ -223,7 +224,7 @@ void ChatArea::setupComposerUi()
     });
 
     auto configureActionButton = [](QPushButton& button) {
-        sizeInterfaceAction(&button, 24, {30, 30});
+        sizeInterfaceAction(&button, 24, {ComposerMetrics::ActionSize, ComposerMetrics::ActionSize});
         button.setCursor(Qt::PointingHandCursor);
     };
 
@@ -304,8 +305,7 @@ void ChatArea::setupComposerUi()
             selected = QApplication::font();
         ui->outgoingPostCreator->setFont(selected);
         ui->outgoingPostCreator->document()->setDefaultFont(selected);
-        const int padding = std::max(
-            2, QFontMetrics(selected).lineSpacing() * 2 / 5);
+        const int padding = ComposerMetrics::padding(selected);
         ui->composerLayout->setContentsMargins(3, padding, 0, padding);
         ui->outgoingPostCreator->updateGeometry();
     };

@@ -477,6 +477,26 @@ void ThemeIconButton::paintEvent(QPaintEvent* event)
                                   qRound(topLeft.y() * dpr) / dpr);
             }
             painter.drawPixmap(topLeft, _renderedPixmap);
+            const int count = property(ThemeIconCountProperty).toInt();
+            if (count > 0) {
+                QFont badgeFont = font();
+                badgeFont.setPixelSize(qMax(9, targetSize.height() / 2));
+                badgeFont.setBold(true);
+                painter.setFont(badgeFont);
+                const QFontMetrics metrics(badgeFont);
+                const QString label = count > 99 ? QStringLiteral("99+") : QString::number(count);
+                const int h = metrics.height() + 2;
+                const int w = qMax(h, metrics.horizontalAdvance(label) + 6);
+                const QRect badge(qMin(width() - w, (width() + targetSize.width()) / 2 - 3),
+                                  qMax(0, (height() - targetSize.height() - h) / 2), w, h);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(currentPalette.brush(checkedToolbarAction
+                    ? QPalette::HighlightedText : QPalette::Highlight));
+                painter.drawRoundedRect(badge, h / 2., h / 2.);
+                painter.setPen(currentPalette.color(checkedToolbarAction
+                    ? QPalette::Highlight : QPalette::HighlightedText));
+                painter.drawText(badge, Qt::AlignCenter, label);
+            }
         }
         return;
     }

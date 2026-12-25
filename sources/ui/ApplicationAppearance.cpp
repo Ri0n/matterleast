@@ -211,6 +211,12 @@ void initializeApplicationAppearance(QApplication& app)
     new ApplicationAppearance(app);
 }
 
+QColor desktopChatBackground(const QString& scheme, const AppearancePalette& colors)
+{
+    return AppearanceScheme::desktopChatUsesBase(scheme, AppearanceCatalog::current())
+        ? QColor() : colors.chat.background;
+}
+
 QString effectiveApplicationColorScheme()
 {
     if (qApp) {

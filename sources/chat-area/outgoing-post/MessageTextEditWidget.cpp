@@ -16,6 +16,7 @@
 #include "ui/ShortcutBindings.h"
 #include "MessageTextEditWidget.h"
 #include "ComposerMarkdown.h"
+#include "chat-area/ComposerMetrics.h"
 #include "backend/emoji/ClassicSmiley.h"
 #include "backend/emoji/EmojiInfo.h"
 #include <QTextFragment>
@@ -218,7 +219,7 @@ MessageTextEditWidget::MessageTextEditWidget(QWidget* parent)
     setAutoFillBackground(true);
     viewport()->setBackgroundRole(QPalette::Window);
     viewport()->setAutoFillBackground(true);
-    document()->setDocumentMargin(3.0);
+    document()->setDocumentMargin(ComposerMetrics::DocumentMargin);
     auto* spellHighlighter = new SpellHighlighter(document());
     auto* spellEnabled = MLOptions::instance()->optionObject<bool>(
         SPELLCHECK_ENABLED, SPELLCHECK_ENABLED_DEFAULT);

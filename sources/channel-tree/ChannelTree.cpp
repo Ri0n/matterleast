@@ -1259,6 +1259,41 @@ void ChannelTree::activateChannelItem(SidebarTreeNode* item)
                          item->data(ItemTeamIdRole).toString(), accountId);
 }
 
+SidebarTreeNode* ChannelTree::destinationRow(const QString& accountId, int destination) const
+{
+    if (accountId.isEmpty() || !accountVisible(accountId))
+        return nullptr;
+    const auto& teams = sidebarModel()->teamRows();
+    auto* team = teams.value({accountId, selectedTeamForAccount(accountId)});
+    if (!team) {
+        for (auto it = teams.cbegin(); it != teams.cend(); ++it) {
+            if (it.key().first == accountId) {
+                team = it.value();
+                break;
+            }
+        }
+    }
+    for (int i = 0; team && i < team->childCount(); ++i) {
+        auto* row = team->childNode(i);
+        if (row->data(ItemKindRole).toInt() == VirtualDestinationItemKind
+            && row->data(ItemDestinationRole).toInt() == destination)
+            return row;
+    }
+    return nullptr;
+}
+
+void ChannelTree::openDestination(const QString& accountId, int destination)
+{
+    auto* row = destinationRow(accountId, destination);
+    if (!row || sidebarDragActive)
+        return;
+    // Retain the logical selection for the asynchronous self-DM creation guard.
+    if (currentItem() == row)
+        activateChannelItem(row);
+    else
+        setCurrentItem(row);
+}
+
 void ChannelTree::activateVirtualDestination(SidebarTreeNode* item)
 {
     if (!item || item->data(ItemKindRole).toInt() != VirtualDestinationItemKind)
