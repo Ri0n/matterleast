@@ -172,12 +172,12 @@ QWidget* MainWindow::createDestinationBar(QWidget* parent)
     connect(ui->chatAreaStackedWidget, &QStackedWidget::currentChanged, this, &MainWindow::refreshDestinationBar);
     connect(tree, &ChannelTree::teamSidebarPopulated, this, &MainWindow::refreshDestinationBar);
     connect(tree, &ChannelTree::teamSelectionChanged, this, &MainWindow::refreshDestinationBar);
-    connect(tree->model(), &QAbstractItemModel::dataChanged, bar,
+    connect(tree->model(), &QAbstractItemModel::dataChanged, this,
             [this](const QModelIndex&, const QModelIndex&, const QVector<int>& roles) {
         if (roles.contains(SidebarItem::DraftCountRole))
-            refreshDestinationBar();
+            QTimer::singleShot(0, this, &MainWindow::refreshDestinationBar);
     });
-    connect(tree->model(), &QAbstractItemModel::rowsRemoved, bar, [this](const QModelIndex& parent) {
+    connect(tree->model(), &QAbstractItemModel::rowsRemoved, this, [this](const QModelIndex& parent) {
         if (!parent.isValid() || parent.data(SidebarItem::KindRole).toInt() == SidebarItem::AccountRoot)
             QTimer::singleShot(0, this, &MainWindow::refreshDestinationBar);
     });

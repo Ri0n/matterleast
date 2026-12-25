@@ -1429,7 +1429,10 @@ private slots:
         const auto unreadBadge = [log] {
             return log->property("mattermostOverlayBottomBadgeText").toString().toInt();
         };
-        QTRY_VERIFY(!log->hasPendingRequests() && unreadBadge() > 0 && unreadBadge() < 18);
+        QTRY_VERIFY2(!log->hasPendingRequests() && unreadBadge() > 0 && unreadBadge() < 18,
+                     qPrintable(QStringLiteral("badge=%1 pending=%2 height=%3 active=%4")
+                         .arg(unreadBadge()).arg(log->hasPendingRequests())
+                         .arg(log->height()).arg(window.isActiveWindow())));
         QCOMPARE(navigation.findThread(channel->id, server.unreadRootTarget) != nullptr, openThread);
         QVERIFY(!sawTail);
         QVERIFY(!log->isAtEnd());

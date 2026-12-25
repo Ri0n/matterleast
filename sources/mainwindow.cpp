@@ -496,6 +496,8 @@ void MainWindow::showStartupError(const QString& message)
 
 MainWindow::~MainWindow()
 {
+    // Editors can flush drafts while the child widgets are being destroyed.
+    disconnect(ui->channelList->model(), nullptr, this, nullptr);
     // QObject destroys child widgets only after this destructor body returns.
     // Finalize navigation now while every thread stack and ChatArea is valid;
     // otherwise ChatArea::destroyed synchronously triggers session updates
