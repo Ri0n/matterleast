@@ -39,6 +39,7 @@ private:
                 {"c", tr("Connect")},
                 {"d", tr("Disconnect")},
                 {"l", tr("Log out")},
+                {"s", tr("Remember session without keyring")},
                 {"", tr("Sign in")},
                 {"Tab", tr("Next field")},
                 {"F4  Ctrl+S", tr("Sign in")},

@@ -106,6 +106,8 @@ def exercise_client(home, mode):
     if mode == "browse":
         local["TZ"] = "JST-9"  # Fixture epoch 1700000000 is 07:13 local time.
     args = [client, "--language", "ru", "--no-color"] if mode == "russian" else [client]
+    if mode == "local_session":
+        args += ["--profile", "lab-a"]
     if mode == "restart":
         local["DBUS_SESSION_BUS_ADDRESS"] = env["DBUS_SESSION_BUS_ADDRESS"]
         args += ["--profile", "restart"]
@@ -140,10 +142,24 @@ def exercise_client(home, mode):
         raise AssertionError((mode, marker, child.poll(), len(transcript), seen,
                               sorted(server.routes) if server and server.browse else []))
 
+    def restart_client():
+        nonlocal master, slave, child, before, flags
+        os.close(master)
+        os.close(slave)
+        master, slave = pty.openpty()
+        before = termios.tcgetattr(slave)
+        flags = fcntl.fcntl(slave, fcntl.F_GETFL)
+        resize(slave, 24, 110)
+        server.identity.clear()
+        child = subprocess.Popen(args, stdin=slave, stdout=slave, stderr=subprocess.PIPE,
+                                 env=local, preexec_fn=controlling_tty)
+        wait(b"FixtureTown")
+        assert server.identity.wait(4)
+
     try:
         wait("Пароль".encode() if mode == "russian" else b"Cannot load" if mode == "invalid" else b"Password")
         assert not termios.tcgetattr(slave)[3] & termios.ECHO
-        if mode in ("login", "cancel", "pending", "switch", "browse", "sidebar", "tall", "send", "read", "open_read", "restart", "expired", "outage", "reconnect", "split_read", "long_read", "neighbors", "files"):
+        if mode in ("login", "local_session", "cancel", "pending", "switch", "browse", "sidebar", "tall", "send", "read", "open_read", "restart", "expired", "outage", "reconnect", "split_read", "long_read", "neighbors", "files"):
             server = start_server(mode)
             if mode in ("outage", "reconnect"):
                 stream = subprocess.Popen([stream_fixture], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
@@ -155,10 +171,40 @@ def exercise_client(home, mode):
             os.write(master, b"y")
             wait(b"Signing")
             assert server.identity.wait(4)
-            if mode in ("login", "switch", "browse", "sidebar", "tall", "send", "read", "open_read", "restart", "expired", "outage", "reconnect", "split_read", "long_read", "neighbors", "files"):
+            if mode in ("login", "local_session", "switch", "browse", "sidebar", "tall", "send", "read", "open_read", "restart", "expired", "outage", "reconnect", "split_read", "long_read", "neighbors", "files"):
                 server.release.set()
                 wait(b"Signed in")
-                if mode == "restart":
+                if mode == "local_session":
+                    if b"s Remember session" not in transcript:
+                        wait(b"s Remember session")
+                    location = Path(home) / "config/matterleast-tui/MatterLeastTui-lab-a/sessions"
+                    os.write(master, b"s")
+                    wait(b"host ID")
+                    os.write(master, b"\r")
+                    wait(b"s Remember session")
+                    assert not list(location.glob("*"))
+                    os.write(master, b"s")
+                    wait(b"host ID")
+                    os.write(master, b"y")
+                    wait(b"Session saved locally")
+                    saved, = location.iterdir()
+                    assert saved.stat().st_mode & 0o077 == 0
+                    assert b"private-test-value" not in saved.read_bytes()
+                    os.write(master, b"\x1b[21~")
+                    wait(None)
+                    assert child.wait(timeout=3) == 0
+                    assert b"private-test-value" not in child.stderr.read()
+                    restart_client()
+                    os.write(master, b"\x1bOQ")
+                    wait(b"Enter Open")
+                    os.write(master, b"l")
+                    wait(b"Press y")
+                    os.write(master, b"y")
+                    deadline = time.monotonic() + 4
+                    while saved.exists() and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    assert not saved.exists()
+                elif mode == "restart":
                     os.write(master, b"\x1bOR")
                     wait(b"FixtureTown")
                     os.write(master, b"/fixture\r")
@@ -173,16 +219,7 @@ def exercise_client(home, mode):
                     assert not server.sent and not server.drafts
                     child.kill()
                     child.wait()
-                    os.close(master)
-                    os.close(slave)
-                    master, slave = pty.openpty()
-                    before = termios.tcgetattr(slave)
-                    resize(slave, 24, 110)
-                    server.identity.clear()
-                    child = subprocess.Popen(args, stdin=slave, stdout=slave, stderr=subprocess.PIPE,
-                                             env=local, preexec_fn=controlling_tty)
-                    wait(b"FixtureTown")
-                    assert server.identity.wait(4)
+                    restart_client()
                     os.write(master, b"/fixture\r")
                     wait(b"RootBeacon")
                     os.write(master, b"jt")
@@ -734,7 +771,7 @@ with tempfile.TemporaryDirectory() as home:
     for mode in ("russian", "interactive", signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         exercise_client(home, mode)
 
-for mode in ("login", "cancel", "pending", "invalid", "switch", "browse", "sidebar", "tall", "send", "read", "open_read", "expired", "outage", "reconnect", "split_read", "long_read", "neighbors", "files"):
+for mode in ("login", "local_session", "cancel", "pending", "invalid", "switch", "browse", "sidebar", "tall", "send", "read", "open_read", "expired", "outage", "reconnect", "split_read", "long_read", "neighbors", "files"):
     with tempfile.TemporaryDirectory() as home:
         config = Path(home) / "config/matterleast-tui/MatterLeastTui-default.conf"
         if mode == "invalid":

@@ -4,6 +4,7 @@
 #include "ConversationBrowser.h"
 #include "application/ApplicationRuntime.h"
 #include "backend/Account.h"
+#include "backend/Backend.h"
 
 namespace Mattermost {
 
@@ -115,6 +116,17 @@ void Shell::paint()
         frame.clear();
         shortcuts.paint(frame, terminal.size(), true);
         return terminal.present(std::move(frame), ++ticket);
+    } else if (page == Page::ConfirmLocal) {
+        const auto* item = runtime.accounts().accountForBackend(confirmationTarget.data());
+        const auto* saved = item ? item->record() : nullptr;
+        line(1, tr("Remember session on this host?"), Style::Accent);
+        if (saved) {
+            line(2, saved->serverBaseUrl);
+            line(3, saved->loginName);
+        }
+        line(5, tr("Anyone with the profile files and"), Style::Warning);
+        line(6, tr("host ID can recover the token."), Style::Warning);
+        hints = tr(" y Save   Enter/Esc No");
     } else if (page == Page::ConfirmHttp || page == Page::ConfirmLogout) {
         line(2, page == Page::ConfirmHttp ? fields[0] : rows.value(selected).title, Style::Warning);
         line(4, tr("Press y to confirm or Esc to cancel"));
@@ -130,7 +142,9 @@ void Shell::paint()
         if (item && item->record()) {
             line(wide ? 4 : h - 4, item->record()->serverBaseUrl);
             line(wide ? 5 : h - 3, item->record()->loginName + "   " + row.status, Style::Accent);
-            if (!item->backend() && item->state() == AccountConnectionState::AuthenticationRequired)
+            if (item->backend() && unsavedSessions.contains(row.account))
+                hints = tr(" s Remember session   Enter Open");
+            else if (!item->backend() && item->state() == AccountConnectionState::AuthenticationRequired)
                 hints = tr(" e Sign in again   F3 Channels   L Layout   F10 Quit");
             else if (wide) {
                 if (item->backend()) line(8, tr("d Disconnect   l Logout"));

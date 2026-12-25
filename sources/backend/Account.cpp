@@ -1,5 +1,6 @@
 #include "Account.h"
 #include "options/MLOptions.h"
+#include "options/StorageProfile.h"
 
 #include "AccountManager.h"
 #include "backend/AccountIdentity.h"
@@ -79,6 +80,8 @@ QByteArray localTokenKey(const WorkspaceLayout::Account& record)
     if (machine.isEmpty() || identity.isEmpty()) return {};
     QCryptographicHash hash(QCryptographicHash::Sha256);
     hash.addData(QByteArrayLiteral("matterleast-local-session-v1"));
+    const auto& profile = StorageProfile::current();
+    if (profile.isolated()) hash.addData(profile.keychainService().toUtf8());
     for (const auto& part : {machine, record.id.toUtf8(), identity.toUtf8(), record.loginName.toUtf8()}) {
         hash.addData(QByteArray::number(part.size()) + ':' + part);
     }
