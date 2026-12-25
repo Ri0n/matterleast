@@ -501,6 +501,11 @@ void Account::login(BackendLoginData credentials, QString displayName,
         if (done) done(false, {});
         return;
     }
+    // Explicit credentials supersede a keyring lookup, never a live login.
+    // The read callback checks the pending Backend before applying its result.
+    if (_readingSavedToken)
+        retireSession();
+    cancelRetry();
     auto* session = createPendingBackend(allowServerChange ? credentials.domain : QString());
     if (!session) {
         if (done) done(false, {});
@@ -580,11 +585,13 @@ void Account::restoreSavedSession()
 
     const QPointer<Account> guard(this);
     const QPointer<Backend> session(candidate);
+    _readingSavedToken = true;
     SessionTokenStore::read(this, server, login,
         [guard, session, server, login](SessionTokenStore::ReadStatus status,
                                        const QString& token) {
         if (!guard || !session || guard->pendingBackend() != session.data())
             return;
+        guard->_readingSavedToken = false;
         qCInfo(accountRestoreLog) << "Saved session keyring lookup for account"
             << guard->id()
             << (status == SessionTokenStore::ReadStatus::Found ? "found"
@@ -653,7 +660,8 @@ void Account::restoreFailed(bool retryable)
     cancelPending(retryable ? AccountConnectionState::Unavailable
                             : AccountConnectionState::AuthenticationRequired);
     // State observers may have changed the profile synchronously.
-    if (retryable && _manager.activeProfileAccountIds().contains(id())
+    if (retryable && state() == AccountConnectionState::Unavailable
+        && _manager.activeProfileAccountIds().contains(id())
         && _manager._suspendingProfileAccounts.isEmpty())
         scheduleRetry();
     else
@@ -996,6 +1004,7 @@ void Account::retireSession()
 {
     auto* session = _session.data();
     Q_ASSERT(session);
+    _readingSavedToken = false;
     _session.clear();
     emit typingReset();
     disconnect(&session->preferences(), nullptr, this, nullptr);

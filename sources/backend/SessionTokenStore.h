@@ -25,7 +25,7 @@ public:
                        const QString& username);
 
     // Explicit process-local test backend; never selected by application settings.
-    static void useInMemoryBackendForTests();
+    static void useInMemoryBackendForTests(bool available = true);
 
     // Deterministic opaque key identity. Root URLs with/without a trailing
     // slash must resolve to the same stored session, on Qt5 and Qt6 alike.

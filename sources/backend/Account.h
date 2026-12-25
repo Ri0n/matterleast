@@ -77,6 +77,7 @@ public:
                                          QObject& owner, ChannelHistoryMode mode = ChannelHistoryMode::Collapsed, bool latest = false);
     void retainThreadPostSource(BackendChannel& channel, AbstractPostSource& source);
     bool loginInProgress() const { return _state == AccountConnectionState::Connecting; }
+    bool readingSavedToken() const { return _readingSavedToken; }
     const LoginFailure& lastLoginFailure() const { return _lastLoginFailure; }
     // Login is a transition of an existing Account, not a registration.
     enum class CredentialError { None, InvalidServer, MissingCredentials };
@@ -158,6 +159,7 @@ private:
     std::unique_ptr<AttachmentService> _attachments;
     // The only owned session. Connecting hides its unverified identity.
     QPointer<Backend> _session;
+    bool _readingSavedToken = false;
     QTimer _retryTimer;
     QTimer _sidebarCacheTimer;
     QString _sidebarCacheIdentity;

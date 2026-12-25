@@ -24,6 +24,7 @@
 namespace Mattermost {
 namespace {
 std::unique_ptr<QHash<QString, QString>> testTokens;
+bool testStoreAvailable = true;
 #ifdef MATTERLEAST_HAVE_KEYCHAIN
 // libsecret/QtKeychain can still deliver the completion after the requesting
 // Account has been destroyed. A job must not be owned by that short-lived
@@ -87,8 +88,9 @@ QString legacyKeyFor(const QString& server, const QString& username)
 }
 }
 
-void SessionTokenStore::useInMemoryBackendForTests()
+void SessionTokenStore::useInMemoryBackendForTests(bool available)
 {
+    testStoreAvailable = available;
     testTokens = std::make_unique<QHash<QString, QString>>();
 }
 
@@ -119,8 +121,10 @@ void SessionTokenStore::read(QObject* context, const QString& server,
     }
     if (testTokens) {
         const auto token = testTokens->value(keyFor(server, username));
-        QTimer::singleShot(0, context, [callback = std::move(callback), token] {
-            if (callback) callback(token.isEmpty() ? ReadStatus::NotFound : ReadStatus::Found, token);
+        const auto status = !testStoreAvailable ? ReadStatus::Unavailable
+            : token.isEmpty() ? ReadStatus::NotFound : ReadStatus::Found;
+        QTimer::singleShot(0, context, [callback = std::move(callback), token, status] {
+            if (callback) callback(status, token);
         });
         return;
     }
@@ -160,9 +164,10 @@ void SessionTokenStore::write(QObject* context, const QString& server,
         return;
     }
     if (testTokens) {
-        testTokens->insert(keyFor(server, username), token);
-        QTimer::singleShot(0, context, [callback = std::move(callback)] {
-            if (callback) callback(true);
+        if (testStoreAvailable)
+            testTokens->insert(keyFor(server, username), token);
+        QTimer::singleShot(0, context, [callback = std::move(callback), success = testStoreAvailable] {
+            if (callback) callback(success);
         });
         return;
     }
