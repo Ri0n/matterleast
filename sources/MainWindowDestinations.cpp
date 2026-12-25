@@ -198,7 +198,8 @@ void MainWindow::refreshSidebarBackground()
 
     // Keep the frame, scroll bars and surrounding controls on their native palette.
     for (auto* viewport : {ui->channelList->viewport(), recentChannels->viewport()}) {
-        viewport->setBackgroundRole(QPalette::Base);
+        // Breeze can disable filling when polishing a Window-role viewport.
+        viewport->setAutoFillBackground(true);
         viewport->setPalette(surface);
     }
 }

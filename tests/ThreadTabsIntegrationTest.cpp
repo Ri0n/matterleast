@@ -6235,6 +6235,11 @@ private slots:
         auto* activity = window.findChild<ChannelQuickList*>("unreadSidebarList");
         auto* bar = window.findChild<QWidget*>("sidebarDestinationBar");
         QVERIFY(tree && activity && bar);
+        auto* tabs = window.findChild<QTabWidget*>("sidebarTabs");
+        auto* activityPage = window.findChild<QWidget*>("unreadSidebarPage");
+        QVERIFY(tabs && activityPage);
+        window.resize(900, 600);
+        window.show();
         for (const QString& scheme : {QStringLiteral("light"), QStringLiteral("lavender"),
                                       QStringLiteral("sandstone"), QStringLiteral("lagoon"),
                                       QStringLiteral("nordic"), QStringLiteral("default")}) {
@@ -6242,6 +6247,9 @@ private slots:
             const auto colors = AppearancePalette::forScheme(scheme);
             auto palette = colors.widgetPalette();
             if (scheme == QStringLiteral("default")) {
+                // Simulate a style that left both viewports transparent during polish.
+                tree->viewport()->setAutoFillBackground(false);
+                activity->viewport()->setAutoFillBackground(false);
                 palette.setColor(QPalette::Window, QColor(233, 234, 235));
                 palette.setColor(QPalette::Base, QColor(255, 255, 255));
             }
@@ -6252,12 +6260,18 @@ private slots:
                     || scheme == QStringLiteral("nordic") ? palette.color(QPalette::Base) : colors.chat.background;
             for (auto* viewport : {tree->viewport(), activity->viewport()}) {
                 QCOMPARE(viewport->backgroundRole(), QPalette::Base);
+                QTRY_VERIFY(viewport->autoFillBackground());
                 QTRY_COMPARE(viewport->palette().color(QPalette::Base), expected);
                 QCOMPARE(viewport->palette().color(QPalette::Window),
                          viewport->parentWidget()->palette().color(QPalette::Window));
-                const auto image = viewport->grab().toImage();
-                QVERIFY(!image.isNull());
-                QCOMPARE(image.pixelColor(image.width() / 2, image.height() - 2), expected);
+                if (viewport == tree->viewport())
+                    window.showChannelsSidebar();
+                else
+                    tabs->setCurrentWidget(activityPage);
+                QTRY_VERIFY(viewport->isVisible());
+                const auto image = window.grab().toImage();
+                const auto point = viewport->mapTo(&window, viewport->rect().center());
+                QCOMPARE(image.pixelColor(point * image.devicePixelRatio()), expected);
             }
             QCOMPARE(bar->palette().color(QPalette::Window),
                      bar->parentWidget()->palette().color(QPalette::Window));

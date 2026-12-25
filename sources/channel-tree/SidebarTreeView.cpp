@@ -38,7 +38,7 @@ SidebarTreeView::SidebarTreeView(QWidget* parent)
     : QTreeView(parent), _model(new SidebarTreeModel(this))
 {
     setBackgroundRole(QPalette::Window);
-    viewport()->setBackgroundRole(QPalette::Window);
+    viewport()->setBackgroundRole(QPalette::Base);
     QTreeView::setModel(_model);
     connect(this, &QTreeView::expanded, this, [this](const QModelIndex& index) {
         emit itemExpanded(itemFromIndex(index));
