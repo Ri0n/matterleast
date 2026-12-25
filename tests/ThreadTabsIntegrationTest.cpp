@@ -6248,11 +6248,17 @@ private slots:
             // Scope the simulated palette to this window. ApplicationAppearance
             // owns the process palette and can restore it on the next event.
             window.setPalette(palette);
-            const QColor expected = scheme == QStringLiteral("nordic") ? colors.window
-                : (scheme == QStringLiteral("light") || scheme == QStringLiteral("default"))
-                    ? palette.color(QPalette::Base) : colors.chat.background;
-            QTRY_COMPARE(tree->viewport()->palette().color(QPalette::Window), expected);
-            QTRY_COMPARE(activity->viewport()->palette().color(QPalette::Window), expected);
+            const auto expected = scheme == QStringLiteral("light") || scheme == QStringLiteral("default")
+                    || scheme == QStringLiteral("nordic") ? palette.color(QPalette::Base) : colors.chat.background;
+            for (auto* viewport : {tree->viewport(), activity->viewport()}) {
+                QCOMPARE(viewport->backgroundRole(), QPalette::Base);
+                QTRY_COMPARE(viewport->palette().color(QPalette::Base), expected);
+                QCOMPARE(viewport->palette().color(QPalette::Window),
+                         viewport->parentWidget()->palette().color(QPalette::Window));
+                const auto image = viewport->grab().toImage();
+                QVERIFY(!image.isNull());
+                QCOMPARE(image.pixelColor(image.width() / 2, image.height() - 2), expected);
+            }
             QCOMPARE(bar->palette().color(QPalette::Window),
                      bar->parentWidget()->palette().color(QPalette::Window));
         }

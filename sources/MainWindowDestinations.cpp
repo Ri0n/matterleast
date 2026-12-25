@@ -193,14 +193,14 @@ void MainWindow::refreshSidebarBackground()
     const auto scheme = effectiveApplicationColorScheme();
     const auto background = desktopChatBackground(scheme, AppearancePalette::forScheme(scheme));
     QPalette surface;
-    if (palette().color(QPalette::Window).lightness() >= 128) {
-        for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
-            surface.setBrush(group, QPalette::Window, background.isValid()
-                ? QBrush(background) : palette().brush(group, QPalette::Base));
-        }
+    if (background.isValid() && palette().color(QPalette::Window).lightness() >= 128)
+        surface.setColor(QPalette::Base, background);
+
+    // Keep the frame, scroll bars and surrounding controls on their native palette.
+    for (auto* viewport : {ui->channelList->viewport(), recentChannels->viewport()}) {
+        viewport->setBackgroundRole(QPalette::Base);
+        viewport->setPalette(surface);
     }
-    ui->channelList->setPalette(surface);
-    recentChannels->setPalette(surface);
 }
 
 } // namespace Mattermost
