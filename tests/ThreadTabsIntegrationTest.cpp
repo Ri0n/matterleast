@@ -1375,10 +1375,12 @@ private slots:
         QVERIFY(bar && bar->isVisible());
         const int barHeight = bar->height();
         tabs->setCurrentWidget(activity);
-        QVERIFY(bar->isVisible());
-        QCOMPARE(bar->height(), barHeight);
         list->setUnreadFilters({false, true, false});
         QTRY_VERIFY(list->isVisible() && list->topLevelItemCount() == 1);
+        QVERIFY(bar->isVisible());
+        QCOMPARE(bar->height(), barHeight);
+        QCOMPARE(bar->minimumHeight(), barHeight);
+        QCOMPARE(bar->maximumHeight(), barHeight);
 
         // Observe activation itself, before the next event-loop turn can
         // conceal a transient newest position by jumping to the target.

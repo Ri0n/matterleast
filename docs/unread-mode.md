@@ -134,8 +134,9 @@ matchesText && matchesUnread
 
 The toggle is a presentation filter and never changes Mattermost read state.
 The active channel can temporarily remain visible even when it is read, to
-prevent its selected row from disappearing mid-click. Virtual destinations are
-not removed by the unread gate, but still obey the explicit text filter.
+prevent its selected row from disappearing mid-click. The fixed desktop shortcuts
+for Personal, Drafts, Saved and Recent Mentions stay available on both tabs
+regardless of the unread gate or text filter.
 
 `ConversationsManager` owns authoritative channel unread/mute state;
 `FollowingModel` owns the followed conversation/thread queue.
