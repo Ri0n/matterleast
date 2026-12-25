@@ -273,12 +273,7 @@ ChannelTree::ChannelTree (QWidget* parent)
         return isExpanded(index) && !categoryIsCollapsed(itemFromIndex(index));
     };
     setItemDelegate(_channelDelegate);
-    const auto updateIndentation = [this] {
-        setIndentation(_channelDelegate->compact ? 8 : 0);
-    };
-    connect(MLOptions::instance()->optionObject<bool>(SIDEBAR_COMPACT, true),
-            &MLOptionObject::changed, this, updateIndentation);
-    updateIndentation();
+    setIndentation(0);
     const auto refreshPreviews = [this] {
         if (!_channelDelegate->compact) viewport()->update();
     };

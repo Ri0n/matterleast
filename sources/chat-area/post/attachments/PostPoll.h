@@ -40,6 +40,8 @@ public:
     explicit PostPoll(Backend* session, const BackendPost& post, BackendPoll& poll, QWidget* parent = nullptr);
     void setSession(Backend* session);
     ~PostPoll();
+protected:
+    bool event(QEvent* event) override;
 private:
     Ui::PostPoll* ui_;
     QPointer<Backend> backend_;

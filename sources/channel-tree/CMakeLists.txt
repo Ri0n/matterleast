@@ -20,7 +20,6 @@ if(TARGET matterleast-widgets)
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelQuickList.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelTree.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelTreeBackend.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/ChannelTreeBranches.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelTreeChannelUpdates.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelTreeDragVisuals.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelTreeMenus.cpp"

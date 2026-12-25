@@ -255,6 +255,21 @@ void PostPoll::refreshButtons()
         parent->updateGeometry();
 }
 
+bool PostPoll::event(QEvent* event)
+{
+    const bool handled = QFrame::event(event);
+    if (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest) {
+        // The list also measures sizeHint(), whose wrapped labels can assume
+        // a much narrower card. Use the width actually assigned by the bubble.
+        if (auto* box = layout()) {
+            const int wanted = box->totalHeightForWidth(width());
+            if (wanted > 0 && (minimumHeight() != wanted || maximumHeight() != wanted))
+                setFixedHeight(wanted);
+        }
+    }
+    return handled;
+}
+
 PostPoll::~PostPoll()
 {
     delete ui_;

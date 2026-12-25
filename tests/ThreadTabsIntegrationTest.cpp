@@ -1078,7 +1078,7 @@ private slots:
         QVERIFY(tree);
         QCOMPARE(tree->indentation(), 0);
         compact->setValue(true);
-        QCOMPARE(tree->indentation(), 8);
+        QCOMPARE(tree->indentation(), 0);
         compact->setValue(false);
         QCOMPARE(tree->indentation(), 0);
         account.navigation().openChannel("channel");
@@ -5190,7 +5190,8 @@ private slots:
         auto* root = channel->addPost(post(101));
         QVERIFY(root);
         root->poll = std::make_unique<BackendPoll>(QStringLiteral("poll-id"), QJsonObject{});
-        root->poll->title = QStringLiteral("Question");
+        root->poll->title = QStringLiteral("Which option should be selected by default for new users?");
+        root->poll->text = QStringLiteral("**Settings**: anonymous, progress, multiple choices\n**Votes**: 3");
         root->poll->options = {{QStringLiteral("First"), {}, QStringLiteral("vote1")},
                                {QStringLiteral("Second"), {}, QStringLiteral("vote2")}};
         ChatArea area(&fixture.account, *channel, QStringLiteral("team"), false);
@@ -5209,6 +5210,25 @@ private slots:
         QVERIFY(unread);
         QTRY_COMPARE(unread->height(), unread->sizeHint().height());
         QCOMPARE(day->height(), day->sizeHint().height());
+
+        auto* card = widget.findChild<QWidget*>("PostPoll");
+        auto* author = widget.findChild<QLabel*>("authorName");
+        QVERIFY(card && author);
+        const auto fits = [&] {
+            // Use the same competing hints as LongListWidget.
+            widget.resize(widget.width(), qMax(widget.sizeHint().height(),
+                                               widget.heightForWidth(widget.width())));
+            widget.layout()->activate();
+            return card->height() == card->layout()->totalHeightForWidth(card->width())
+                && author->y() <= author->fontMetrics().height()
+                && card->y() - author->geometry().bottom() <= author->fontMetrics().height();
+        };
+        QTRY_VERIFY(fits());
+        const int wide = card->height();
+        widget.resize(300, widget.height());
+        QTRY_VERIFY(fits() && card->height() > wide);
+        widget.resize(640, widget.height());
+        QTRY_VERIFY(fits() && card->height() == wide);
     }
 
     void threadTimelineHasDaySeparatorsAndRetainsRelativeTimestamps()

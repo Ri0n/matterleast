@@ -505,7 +505,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
     const int statusSize = StatusSize + growth / 2;
     const int muteExtent = MuteIconSize + growth;
     QStyleOptionViewItem content(option);
-    const bool server = !compact && index.data(SidebarItem::KindRole).toInt() == SidebarItem::AccountRoot;
+    const bool server = index.data(SidebarItem::KindRole).toInt() == SidebarItem::AccountRoot;
     // Indentation and edge padding belong to the foreground only.
     QRect rowBackground = option.rect.adjusted(0, geometry.before, 0, -geometry.after);
     if (view_) {
@@ -541,7 +541,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
         && content.state.testFlag(QStyle::State_MouseOver);
     // Keep native item styles from adding a second hover background.
     content.state &= ~QStyle::State_MouseOver;
-    if (server && !selected) {
+    if (server && !compact && !selected) {
         painter->fillRect(rowBackground, content.palette.brush(QPalette::Window));
         auto tint = content.palette.color(QPalette::Highlight);
         tint.setAlphaF(0.18f);
@@ -575,13 +575,13 @@ void ChannelItemDelegate::paint(QPainter* painter,
             if (index.data(SidebarItem::MutedRole).toBool())
                 foreground.setAlphaF(foreground.alphaF() * 0.65);
             QRect textRect = labelOption.rect.adjusted(HorizontalMargin, 0, -HorizontalMargin, 0);
-            if (!compact) {
+            {
                 const auto* style = content.widget ? content.widget->style() : QApplication::style();
-                if (!server) {
+                if (!compact && !server) {
                     labelOption.font = secondaryFont(labelOption.font);
                     if (!selected) foreground.setAlphaF(foreground.alphaF() * 0.78f);
                 }
-                labelOption.font.setBold(true);
+                if (!compact) labelOption.font.setBold(true);
                 const bool rtl = content.direction == Qt::RightToLeft;
                 const auto takeSlot = [&](int size) {
                     QRect slot(textRect.left(), textRect.center().y() - size / 2, size, size);

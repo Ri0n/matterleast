@@ -230,8 +230,6 @@ protected:
 	void dropEvent(QDropEvent* event) override;
     void changeEvent(QEvent* event) override;
     void drawBranches(QPainter*, const QRect&, const QModelIndex&) const override {}
-    void drawRow(QPainter* painter, const QStyleOptionViewItem& row,
-                      const QModelIndex& index) const override;
 
 private:
     void attachTeamToAccountRoot(SidebarTreeNode* team);
