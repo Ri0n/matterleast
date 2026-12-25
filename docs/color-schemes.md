@@ -38,8 +38,12 @@ both saved mappings. The app observes the OS color-scheme hint without
 overriding it. On macOS, when a forced or server-selected scheme conflicts
 with the system light/dark mode, the desktop switches native macOS controls
 to Fusion so their indicators and text use the same palette. Matching modes
-and Auto restore the original native style. Explicit alternative widget styles
-are left alone.
+and Auto restore the original native style.
+
+On Windows, built-in and user-defined palettes use Fusion for native controls
+and menus, including when Auto selects a mapped scheme. Returning to the
+unmodified system palette restores the startup style. Explicit alternative
+widget styles are left alone.
 
 An invalid or missing forced mapping falls back to the matching
 built-in, including when a built-in override has been reclassified.

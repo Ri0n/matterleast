@@ -15,7 +15,7 @@
 #include <QProxyStyle>
 #include <QStyle>
 #include <QStyleHints>
-#ifdef Q_OS_MACOS
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
 #include <QStyleFactory>
 #endif
 #include <QTimer>
@@ -118,26 +118,32 @@ private:
         });
     }
 
-#ifdef Q_OS_MACOS
-    void syncMacStyle(bool mismatch)
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
+    void syncNativeStyle(bool useFusion)
     {
-        // Cocoa controls can use the system ink for arrows, checks and button
-        // text even after a contrasting application palette has been installed.
-        const bool usingFallback = !savedMacStyle_.isEmpty();
-        if (mismatch == usingFallback)
+        const bool usingFallback = !savedNativeStyle_.isEmpty();
+        if (useFusion == usingFallback)
             return;
         const auto current = app_.style()->objectName();
-        if (mismatch && current != QLatin1String("macos") && current != QLatin1String("macintosh"))
-            return;
-        const auto target = mismatch ? QStringLiteral("Fusion") : savedMacStyle_;
+        if (useFusion) {
+#ifdef Q_OS_WIN
+            if (current != QLatin1String("windows11") && current != QLatin1String("windowsvista")
+                && current != QLatin1String("windows"))
+                return;
+#else
+            if (current != QLatin1String("macos") && current != QLatin1String("macintosh"))
+                return;
+#endif
+        }
+        const auto target = useFusion ? QStringLiteral("Fusion") : savedNativeStyle_;
         if (!QApplication::setStyle(target))
             return;
-        savedMacStyle_ = mismatch ? current : QString();
+        savedNativeStyle_ = useFusion ? current : QString();
         if (menuStyle_)
             menuStyle_->setBaseStyle(QStyleFactory::create(target));
     }
 
-    QString savedMacStyle_;
+    QString savedNativeStyle_;
 #endif
 
     void apply()
@@ -164,8 +170,12 @@ private:
         // Publish before palette events: bubbles and wallpaper must resolve
         // the same scheme as the chrome, without rewriting persisted options.
         app_.setProperty(EffectiveSchemeProperty, effective);
-#ifdef Q_OS_MACOS
-        syncMacStyle(custom && AppearanceScheme::isDarkScheme(effective) != systemDark_);
+#ifdef Q_OS_WIN
+        // Native combo boxes, tabs and menus can mix system brushes with the
+        // app palette even when both schemes have the same light/dark mode.
+        syncNativeStyle(custom);
+#elif defined(Q_OS_MACOS)
+        syncNativeStyle(custom && AppearanceScheme::isDarkScheme(effective) != systemDark_);
 #endif
         QColor unread;
         if (custom) {

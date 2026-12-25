@@ -727,7 +727,7 @@ int main( int argc, char *argv[])
     // Windows 10 defaults to the windowsvista widget style, which paints
     // light controls even when Qt detects the system's dark palette.
     // Fusion honors both palettes and follows runtime theme changes.
-    // Keep the native, dark-mode-aware windows11 style on Windows 11.
+    // On Windows 11 ApplicationAppearance keeps the native style for the system palette.
     if (QOperatingSystemVersion::current() < QOperatingSystemVersion::Windows11)
         QApplication::setStyle(QStringLiteral("Fusion"));
 #endif

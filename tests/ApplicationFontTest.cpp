@@ -3,6 +3,7 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QMenu>
+#include <QProxyStyle>
 #include <QPixmap>
 #include <QGroupBox>
 #include <QComboBox>
@@ -910,10 +911,26 @@ private slots:
         options->setValue(APPEARANCE_DESKTOP_MODE, QStringLiteral("default"));
         options->setValue(APPEARANCE_SYSTEM_LIGHT_SCHEME, QStringLiteral(""));
         options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, QStringLiteral(""));
+#ifdef Q_OS_WIN
+        // Offscreen runs can start with Fusion and miss the native transition.
+        const auto startupStyle = QApplication::style()->objectName();
+        const auto restoreStyle = qScopeGuard([&] {
+            if (QApplication::style()->objectName() != startupStyle)
+                QApplication::setStyle(startupStyle);
+        });
+        if (startupStyle == QLatin1String("fusion"))
+            QVERIFY(QApplication::setStyle(QStringLiteral("windows")));
+#endif
         const auto native = QApplication::palette();
         const auto originalStyle = QApplication::style()->objectName();
         initializeApplicationAppearance(*qApp);
         verifyMenuIconColumnFollowsFont();
+        QMenu menu;
+        menu.ensurePolished();
+        auto* proxy = qobject_cast<QProxyStyle*>(menu.style());
+        QVERIFY(proxy);
+        QComboBox combo;
+        QTabWidget tabs;
         for (const auto& mode : {QStringLiteral("light"), QStringLiteral("dark")}) {
             options->setValue(APPEARANCE_DESKTOP_MODE, mode);
             // Appearance changes are queued to avoid palette changes inside option signals.
@@ -921,6 +938,16 @@ private slots:
             const auto expected = AppearancePalette::builtinForScheme(mode).widgetPalette();
             QCOMPARE(QApplication::palette().color(QPalette::Window), expected.color(QPalette::Window));
             QCOMPARE(QApplication::palette().color(QPalette::WindowText), expected.color(QPalette::WindowText));
+            QCOMPARE(combo.palette().color(QPalette::Button), expected.color(QPalette::Button));
+            QCOMPARE(tabs.palette().color(QPalette::WindowText), expected.color(QPalette::WindowText));
+            QCOMPARE(menu.palette().color(QPalette::Text), expected.color(QPalette::Text));
+#ifdef Q_OS_WIN
+            if (originalStyle.startsWith(QLatin1String("windows"))) {
+                QCOMPARE(combo.style()->objectName(), QStringLiteral("fusion"));
+                QCOMPARE(tabs.style()->objectName(), QStringLiteral("fusion"));
+                QCOMPARE(proxy->baseStyle()->objectName(), QStringLiteral("fusion"));
+            }
+#endif
         }
         options->setValue(APPEARANCE_SYSTEM_DARK_SCHEME, QStringLiteral("nordic"));
         QTRY_COMPARE(effectiveApplicationColorScheme(), QStringLiteral("nordic"));
@@ -942,6 +969,7 @@ private slots:
         options->setValue(APPEARANCE_DESKTOP_MODE, QStringLiteral("default"));
         QTRY_COMPARE(effectiveApplicationColorScheme(), QStringLiteral("default"));
         QCOMPARE(QApplication::style()->objectName(), originalStyle);
+        QCOMPARE(proxy->baseStyle()->objectName(), originalStyle);
         QVERIFY(!qApp->property(UnreadChannelProperty).value<QColor>().isValid());
         QCOMPARE(QApplication::palette().color(QPalette::Window), native.color(QPalette::Window));
         QCOMPARE(QApplication::palette().color(QPalette::WindowText), native.color(QPalette::WindowText));
