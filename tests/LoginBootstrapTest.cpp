@@ -94,6 +94,9 @@ private slots:
         LoginDialog dialog(nullptr);
         dialog.show();
         QCoreApplication::processEvents();
+        auto* signIn = dialog.findChild<QPushButton*>(QStringLiteral("login_pushButton"));
+        QVERIFY(signIn);
+        QVERIFY(signIn->isDefault());
         const QStringList names{
             QStringLiteral("domain_lineEdit"), QStringLiteral("serverDisplayName"),
             QStringLiteral("personalAccessTokenCheck"), QStringLiteral("username_lineEdit"),
