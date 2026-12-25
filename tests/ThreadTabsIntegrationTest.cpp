@@ -1362,7 +1362,9 @@ private slots:
         window.setVisibleAccounts({account.id()}, {}, QStringLiteral("recent"));
         QVERIFY(AccountTestSession::present(window, account));
         window.selectPresentationBackend(&fixture.backend);
-        window.resize(1100, 480);
+        // The target (5) includes a divider and replies. Leave room below
+        // its center for the bottom of the first counted root (6).
+        window.resize(1100, 700);
         window.show();
         window.activateWindow();
         QTRY_VERIFY(window.isActiveWindow());
@@ -1425,6 +1427,8 @@ private slots:
             return divider && !divider->isHidden();
         };
         QTRY_VERIFY(targetHasDivider());
+        QTRY_VERIFY(log->itemVisibility(log->source()->indexOfPost(channelPostId(6)))
+                        .testFlag(LongListWidget::ItemVisibility::Bottom));
         // Wait for real viewport read progress, leaving unseen roots unread.
         const auto unreadBadge = [log] {
             return log->property("mattermostOverlayBottomBadgeText").toString().toInt();
@@ -6166,13 +6170,9 @@ private slots:
 
     void lightSidebarUsesTheChatSurface()
     {
-        const auto savedPalette = QApplication::palette();
         const char* key = "_matterleast_effectiveColorScheme";
         const auto savedScheme = qApp->property(key);
-        const auto restore = qScopeGuard([&] {
-            qApp->setProperty(key, savedScheme);
-            QApplication::setPalette(savedPalette);
-        });
+        const auto restore = qScopeGuard([&] { qApp->setProperty(key, savedScheme); });
         QSystemTrayIcon tray;
         MainWindow window(nullptr, tray);
         auto* tree = window.findChild<ChannelTree*>("channelList");
@@ -6189,13 +6189,16 @@ private slots:
                 palette.setColor(QPalette::Window, QColor(233, 234, 235));
                 palette.setColor(QPalette::Base, QColor(255, 255, 255));
             }
-            QApplication::setPalette(palette);
+            // Scope the simulated palette to this window. ApplicationAppearance
+            // owns the process palette and can restore it on the next event.
+            window.setPalette(palette);
             const QColor expected = scheme == QStringLiteral("nordic") ? colors.window
                 : (scheme == QStringLiteral("light") || scheme == QStringLiteral("default"))
                     ? palette.color(QPalette::Base) : colors.chat.background;
             QTRY_COMPARE(tree->viewport()->palette().color(QPalette::Window), expected);
             QTRY_COMPARE(activity->viewport()->palette().color(QPalette::Window), expected);
-            QCOMPARE(bar->palette().color(QPalette::Window), palette.color(QPalette::Window));
+            QCOMPARE(bar->palette().color(QPalette::Window),
+                     bar->parentWidget()->palette().color(QPalette::Window));
         }
     }
 
