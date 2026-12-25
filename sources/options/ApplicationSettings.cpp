@@ -328,7 +328,7 @@ QVariantList descriptors(const ApplicationSettingsFeatures& features)
     section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Categories"));
     if (features.desktop) {
         add(SIDEBAR_COMPACT, QT_TRANSLATE_NOOP("ApplicationSettings", "Compact Channels"), "boolean", true);
-        add(ACTIVITY_COMPACT, QT_TRANSLATE_NOOP("ApplicationSettings", "Compact Activity"), "boolean", true);
+        add(ACTIVITY_COMPACT, QT_TRANSLATE_NOOP("ApplicationSettings", "Compact Activity"), "boolean", ACTIVITY_COMPACT_DEFAULT);
     }
     add(SHOW_UNREAD_IN_COLLAPSED, QT_TRANSLATE_NOOP("ApplicationSettings", "Show unread chats in collapsed categories"), "boolean", false);
     section("sidebar", QT_TRANSLATE_NOOP("ApplicationSettings", "Sidebar"), QT_TRANSLATE_NOOP("ApplicationSettings", "Activity"));

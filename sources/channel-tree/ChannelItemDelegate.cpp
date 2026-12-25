@@ -286,7 +286,9 @@ ChannelItemDelegate::ChannelItemDelegate(QObject* parent, const char* compactKey
 {
     if (!view_)
         return;
-    auto* mode = MLOptions::instance()->optionObject<bool>(compactKey ? compactKey : SIDEBAR_COMPACT, true);
+    const auto key = QString::fromLatin1(compactKey ? compactKey : SIDEBAR_COMPACT);
+    auto* mode = MLOptions::instance()->optionObject<bool>(
+        key, key == QLatin1String(ACTIVITY_COMPACT) ? ACTIVITY_COMPACT_DEFAULT : true);
     compact = mode->value().toBool();
     connect(mode, &MLOptionObject::changed, this, [this, mode] {
         compact = mode->value().toBool();

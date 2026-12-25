@@ -743,10 +743,6 @@ void MainWindow::setupChannelTabs()
     _unreadChannelsButton->setChecked(savedFilters.channels);
     _unreadMutedButton->setChecked(savedFilters.muted);
 
-    // Snapshot the former shared preference before either tab can be edited.
-    auto* sidebarOptions = MLOptions::instance();
-    if (!sidebarOptions->contains(ACTIVITY_COMPACT))
-        sidebarOptions->setValue(ACTIVITY_COMPACT, sidebarOptions->value<bool>(SIDEBAR_COMPACT, true));
     recentChannels = new ChannelQuickList(_unreadPage);
     recentChannels->setObjectName(QStringLiteral("unreadSidebarList"));
     unreadLayout->addWidget(recentChannels, 1);

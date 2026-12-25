@@ -5,8 +5,8 @@ nor marks messages read.
 
 ## Desktop sidebar density
 
-Channels and Activity have independent compact settings. Both default to
-compact. On first use Activity copies the prior Channels setting once.
+Channels and Activity have independent compact settings. Channels defaults to
+compact and Activity to expanded. Existing saved choices take precedence.
 Expanded rows show previews. Activity threads use the message balloon in
 both layouts, independent of their parent channel type.
 

@@ -165,7 +165,9 @@ private slots:
         QListView tree, list;
         ChannelItemDelegate channels(&tree), activity(&list, ACTIVITY_COMPACT);
         auto* first = MLOptions::instance()->optionObject<bool>(SIDEBAR_COMPACT, true);
-        auto* second = MLOptions::instance()->optionObject<bool>(ACTIVITY_COMPACT, true);
+        auto* second = MLOptions::instance()->optionObject<bool>(ACTIVITY_COMPACT, ACTIVITY_COMPACT_DEFAULT);
+        if (!MLOptions::instance()->contains(ACTIVITY_COMPACT))
+            QVERIFY(!activity.compact);
         const auto savedFirst = first->value(), savedSecond = second->value();
         for (bool a : {true, false}) {
             for (bool b : {true, false}) {
