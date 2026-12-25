@@ -92,6 +92,11 @@ void ChatArea::setupComposerUi()
     auto* formattingOverlay = new FormattingToolbarOverlay(
         *this, *ui->outgoingPostCreator, *ui->formattingToolbar,
         *ui->footerLayout);
+    connect(ui->outgoingPostCreator, &OutgoingPostCreator::composerHiddenByPermission,
+            this, [this, formattingOverlay](bool hidden) {
+        if (hidden) formattingOverlay->setExpanded(false);
+        ui->composerPanel->setHidden(hidden);
+    });
     connect(ui->outgoingPostCreator,
             &MessageTextEditWidget::formattingToolbarVisibilityChanged,
             formattingOverlay, &FormattingToolbarOverlay::setExpanded);

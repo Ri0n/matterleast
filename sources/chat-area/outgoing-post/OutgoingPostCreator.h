@@ -80,6 +80,7 @@ public:
 	          QPushButton& attachButton,
 	          QPushButton& addEmojiButton,
 	          QPushButton& sendButton);
+    void checkPostingPermission();
 	void setRootId(QString id);
     const QString& inlineReplyRoot() const { return inlineRoot; }
     bool canReplyInline() { return !isReadOnly() && !isEditingPost() && !outgoingPostData; }
@@ -145,6 +146,7 @@ public slots:
     }
 
 signals:
+    void composerHiddenByPermission(bool hidden);
     void inlineReplySent(const QString& id);
 	void postEditFinished ();
     void previewAttachmentsChanged();
@@ -169,7 +171,6 @@ private:
     int maxPostSize() const;
     bool attachOversizedPaste(const QString& text);
     void bindSession(Backend* session);
-    void checkPostingPermission();
     void cancelScheduledEdit();
     void submitScheduledEdit(qint64 time, bool sendNow = false);
 	void createAttachmentList(QStringList& files);

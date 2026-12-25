@@ -365,6 +365,10 @@ private slots:
         composer->sendPostButtonAction();
         QCOMPARE(composer->toPlainText(), QStringLiteral("Draft A"));
         QTRY_VERIFY(composer->isReadOnly());
+        auto* panel = area.findChild<QWidget*>(QStringLiteral("composerPanel"));
+        QVERIFY(panel && panel->isHidden());
+        QVERIFY(!composer->isVisible());
+        QVERIFY(area.findChild<ChatLogWidget*>()->isVisible());
         QVERIFY(server.requestedRoles.contains("custom_channel"));
         composer->sendPostButtonAction();
         QCOMPARE(composer->toPlainText(), QStringLiteral("Draft A"));

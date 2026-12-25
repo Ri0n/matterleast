@@ -60,7 +60,7 @@ One selected remote participant creates/opens a DM. Two or more use `POST /chann
 On showing a team channel or thread, the composer resolves the current user's effective roles
 using the same backend lookup as member management. It checks `create_post` and, for public
 channels, also accepts `create_post_public` from team or system roles. A complete negative
-result locks new posts without discarding the draft. Editing is a separate operation.
+result hides the entire composer panel without discarding the draft. Editing is a separate operation.
 Incomplete role data leaves posting to the server. Direct and group messages skip the lookup.
 Checks are repeated on session change and on showing the editor again after a minute.
 The server remains authoritative for changes and additional access policies.

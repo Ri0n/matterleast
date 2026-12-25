@@ -1562,8 +1562,7 @@ void OutgoingPostCreator::updateSendButtonState()
     if (lockEditor != permissionLocked_) {
         permissionLocked_ = lockEditor;
         setReadOnly(lockEditor);
-        if (!editing)
-            setPlaceholderText(lockEditor ? tr("This channel is read-only") : tr("Write a message"));
+        emit composerHiddenByPermission(lockEditor);
     }
     if (addEmojiButton) addEmojiButton->setDisabled(denied);
     attachButton->setDisabled(outgoingPostData != nullptr || isScheduledEditing() || denied);
@@ -2310,7 +2309,6 @@ bool OutgoingPostCreator::event(QEvent* event)
             == QByteArray(PostProps::ReplyToPostId);
 
     const bool handled = MessageTextEditWidget::event(event);
-    if (event && event->type() == QEvent::Show) checkPostingPermission();
     if (replyPropertyChanged) {
         schedulePersistentDraftSave();
     }
