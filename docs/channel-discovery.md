@@ -55,6 +55,16 @@ Action rules:
 
 One selected remote participant creates/opens a DM. Two or more use `POST /channels/group`; Mattermost itself canonicalizes the participant set and returns an existing GM when one already exists.
 
+## Desktop posting permissions
+
+On showing a team channel or thread, the composer resolves the current user's effective roles
+using the same backend lookup as member management. It checks `create_post` and, for public
+channels, also accepts `create_post_public` from team or system roles. A complete negative
+result hides the entire composer panel without discarding the draft. Editing is a separate operation.
+Incomplete role data leaves posting to the server. Direct and group messages skip the lookup.
+Checks are repeated on session change and on showing the editor again after a minute.
+The server remains authoritative for changes and additional access policies.
+
 ## Adding channel members
 
 The channel-member list shows names and custom status (emoji and text) on the first line, presence on the avatar, and role and direct removal actions on the second line. Clicking the avatar opens the profile without changing selection.

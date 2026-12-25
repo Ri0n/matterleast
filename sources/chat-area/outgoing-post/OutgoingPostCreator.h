@@ -80,6 +80,7 @@ public:
 	          QPushButton& attachButton,
 	          QPushButton& addEmojiButton,
 	          QPushButton& sendButton);
+    void checkPostingPermission();
 	void setRootId(QString id);
     const QString& inlineReplyRoot() const { return inlineRoot; }
     bool canReplyInline() { return !isReadOnly() && !isEditingPost() && !outgoingPostData; }
@@ -145,6 +146,7 @@ public slots:
     }
 
 signals:
+    void composerHiddenByPermission(bool hidden);
     void inlineReplySent(const QString& id);
 	void postEditFinished ();
     void previewAttachmentsChanged();
@@ -223,6 +225,10 @@ private:
     QMetaObject::Connection sessionEndingConnection_;
     QMetaObject::Connection sessionDestroyedConnection_;
     quint64 sessionGeneration_ = 0;
+    qint64 nextPermissionCheck_ = 0;
+    bool checkingPermission_ = false;
+    bool postingDenied_ = false;
+    bool permissionLocked_ = false;
     QJsonObject scheduledEdit_;
     QString scheduledPreviousDraftKey_;
     bool scheduledEditBusy_ = false;

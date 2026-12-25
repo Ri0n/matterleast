@@ -324,7 +324,10 @@ bool ChatArea::cancelMessageSelection()
 bool ChatArea::eventFilter(QObject* watched, QEvent* event)
 {
     if (ui && watched == ui->listWidget && event) {
-        if (event->type() == QEvent::FocusOut) {
+        if (event->type() == QEvent::Show) {
+            // The editor itself stays hidden while the channel is read-only.
+            ui->outgoingPostCreator->checkPostingPermission();
+        } else if (event->type() == QEvent::FocusOut) {
             focusComposerOnReturnRelease_ = false;
         } else if (event->type() == QEvent::KeyPress
                    || event->type() == QEvent::KeyRelease) {

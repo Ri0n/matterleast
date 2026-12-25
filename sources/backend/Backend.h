@@ -306,6 +306,8 @@ public:
     BackendChannel* applyConvertedGroupChannel(const QJsonObject& channelData);
 
     // Resolve effective system/team/channel role permissions from the server.
+    enum class PostingPermission { Unknown, Allowed, Denied };
+    void checkPostingPermission(BackendChannel& channel, std::function<void(PostingPermission)> callback);
     void canAddChannelMembers(BackendChannel& channel, std::function<void(bool)> callback);
     void canEditChannelProperties(BackendChannel& channel, std::function<void(bool)> callback);
     // Requires manage_channel_roles plus the channel member-management right.
@@ -523,6 +525,8 @@ private:
     void retrySavedLogin();
     void stopSavedLoginRetry();
     void loginSuccess (const QJsonDocument& data, const QNetworkReply& reply, std::function<void(const QString&)> callback);
+    void resolveChannelPermissions(BackendChannel& channel,
+        std::function<void(const QSet<QString>& granted, bool complete)> callback);
     void hasChannelPermissions(BackendChannel& channel, const QStringList& required,
                                std::function<void(bool)> callback);
     // A newly joined team is the only place we need a team-specific fetch.
