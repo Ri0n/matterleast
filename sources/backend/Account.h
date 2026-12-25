@@ -77,6 +77,7 @@ public:
                                          QObject& owner, ChannelHistoryMode mode = ChannelHistoryMode::Collapsed, bool latest = false);
     void retainThreadPostSource(BackendChannel& channel, AbstractPostSource& source);
     bool loginInProgress() const { return _state == AccountConnectionState::Connecting; }
+    bool readingSavedToken() const { return _readingSavedToken; }
     const LoginFailure& lastLoginFailure() const { return _lastLoginFailure; }
     // Login is a transition of an existing Account, not a registration.
     enum class CredentialError { None, InvalidServer, MissingCredentials };
@@ -89,6 +90,7 @@ public:
                 bool allowServerChange = false);
     AccountConnectionState state() const { return _state; }
     int connectionStateInt() const { return static_cast<int>(_state); }
+    bool rememberSessionLocally();
     void flushSidebarCache();
     void recoverNotificationLabels();
 
@@ -115,6 +117,7 @@ private:
     Backend* createPendingBackend(const QString& explicitServer = {}, bool restoreSaved = false);
     bool finishLogin(QString loginName, QString displayName, bool persistToken,
                      bool allowServerChange = false);
+    void forgetLocalSession();
     void restoreSavedSession();
     void restoreFailed(bool retryable);
     // Credential-store availability is not a network retry. Backend owns
@@ -158,6 +161,7 @@ private:
     std::unique_ptr<AttachmentService> _attachments;
     // The only owned session. Connecting hides its unverified identity.
     QPointer<Backend> _session;
+    bool _readingSavedToken = false;
     QTimer _retryTimer;
     QTimer _sidebarCacheTimer;
     QString _sidebarCacheIdentity;

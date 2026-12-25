@@ -3,6 +3,14 @@
 <TS version="2.1" language="ru_RU">
 <context>
     <name>Mattermost::Shell</name>
+    <message><source>Signed in. Keyring unavailable</source><translation>Вход выполнен. Хранилище недоступно</translation></message>
+    <message><source>Could not save session locally</source><translation>Сеанс не удалось сохранить</translation></message>
+    <message><source>Session saved locally</source><translation>Сеанс сохранён на компьютере</translation></message>
+    <message><source>Remember session on this host?</source><translation>Запомнить сеанс на этом компьютере?</translation></message>
+    <message><source>Anyone with the profile files and</source><translation>По файлам профиля и ID компьютера</translation></message>
+    <message><source>host ID can recover the token.</source><translation>можно восстановить токен.</translation></message>
+    <message><source> y Save   Enter/Esc No</source><translation> y Сохранить   Enter/Esc Нет</translation></message>
+    <message><source> s Remember session   Enter Open</source><translation> s Запомнить сеанс   Enter Открыть</translation></message>
     <message><source>Add a server first</source><translation>Сначала добавьте сервер</translation></message>
     <message><source>Cannot save layout</source><translation>Не удалось сохранить раскладку</translation></message>
     <message><source>Layout saved</source><translation>Раскладка сохранена</translation></message>
@@ -234,6 +242,7 @@
 </context>
 <context>
     <name>Mattermost::ShortcutHelp</name>
+    <message><source>Remember session without keyring</source><translation>Запомнить сеанс без хранилища</translation></message>
     <message><source>Server layout</source><translation>Раскладка серверов</translation></message>
     <message><source>Rename</source><translation>Переименовать</translation></message>
     <message><source>Servers / channels</source><translation>Серверы / каналы</translation></message>

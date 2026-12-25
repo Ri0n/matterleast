@@ -106,9 +106,10 @@ bool Shell::start()
             }
         }
         retirements.append(Retirement{a, b});
-        if (logoutTarget == b) {
+        unsavedSessions.remove(a->id());
+        if (confirmationTarget == b) {
             page = Page::Servers;
-            logoutTarget.clear();
+            confirmationTarget.clear();
         }
         QTimer::singleShot(0, this, &Shell::finishRetirements);
     });
@@ -119,6 +120,15 @@ bool Shell::start()
         openRestoredWorkspace();
         terminal.redraw();
     }, Qt::QueuedConnection);
+    connect(&manager, &AccountManager::tokenStorageFailed, this, [this](Account* item, Backend*) {
+        unsavedSessions.insert(item->id());
+        if (awaitingStorage == item->id() && page == Page::Servers) {
+            awaitingStorage.clear();
+            notice(tr("Signed in. Keyring unavailable"));
+        } else {
+            refresh();
+        }
+    });
     connect(&manager, &AccountManager::credentialsStored, this,
             [this](const QString& server, const QString& login) {
         if (awaitingStorage.isEmpty() || page != Page::Servers) return;
@@ -191,7 +201,8 @@ void Shell::refresh()
 void Shell::edit(const QString& id)
 {
     auto* item = runtime.accounts().account(id);
-    if (!id.isEmpty() && (!item || !item->record() || item->backend() || item->loginInProgress()))
+    if (!id.isEmpty() && (!item || !item->record() || item->backend()
+        || (item->loginInProgress() && !item->readingSavedToken())))
         return notice(tr("Disconnect before signing in again"));
     awaitingStorage.clear();
     editingId = id;
@@ -220,7 +231,7 @@ void Shell::cancel()
     newTitle.clear();
     renameTarget = {};
     editingId.clear();
-    logoutTarget.clear();
+    confirmationTarget.clear();
     page = Page::Servers;
     notice({});
 }
@@ -249,7 +260,8 @@ void Shell::submit(bool allowHttp)
     auto& manager = runtime.accounts();
     runtime.startup().cancelMigration();
     auto* item = editingId.isEmpty() ? manager.createAccount() : manager.beginAccountEdit(editingId);
-    if (!item || item->backend() || item->loginInProgress()) return notice(tr("Account unavailable"));
+    if (!item || item->backend() || (item->loginInProgress() && !item->readingSavedToken()))
+        return notice(tr("Account unavailable"));
     busy = true;
     attempt = item;
     fields[2].clear();
@@ -377,8 +389,20 @@ void Shell::text(const QString& value, bool paste)
         return;
     }
     if (page == Page::ConfirmHttp && value == "y") return submit(true);
+    if (page == Page::ConfirmLocal) {
+        if (value == "n") return cancel();
+        if (value != "y" || queued) return;
+        auto target = confirmationTarget;
+        cancel();
+        auto* item = target ? runtime.accounts().accountForBackend(target.data()) : nullptr;
+        if (!item || item->backend() != target.data() || !unsavedSessions.contains(item->id()))
+            return notice(tr("Session unavailable"));
+        if (!item->rememberSessionLocally()) return notice(tr("Could not save session locally"));
+        unsavedSessions.remove(item->id());
+        return notice(tr("Session saved locally"));
+    }
     if (page == Page::ConfirmLogout && value == "y") {
-        auto target = logoutTarget;
+        auto target = confirmationTarget;
         cancel();
         if (!target || !runtime.accounts().requestLogout(*target)) notice(tr("Session unavailable"));
         return;
@@ -419,9 +443,14 @@ void Shell::text(const QString& value, bool paste)
         if (!manager.disconnectAccount(id)) return notice(tr("Cannot disconnect"));
         return notice(tr("Disconnected"));
     }
+    if (value == "s" && item->backend() && unsavedSessions.contains(id)) {
+        confirmationTarget = item->backend();
+        page = Page::ConfirmLocal;
+        return notice({});
+    }
     if (value == "l") {
         if (!item->backend()) return notice(tr("No connected session"));
-        logoutTarget = item->backend();
+        confirmationTarget = item->backend();
         page = Page::ConfirmLogout;
         notice(tr("Sign out of the selected account?"));
     }
@@ -459,6 +488,7 @@ void Shell::key(Key input)
         return QCoreApplication::quit();
     }
     if (!valid) return;
+    if (page == Page::ConfirmLocal && input == Key::Enter) return cancel();
     awaitingStorage.clear();
     if (page == Page::Layout) {
         if ((small() || busy || !retirements.isEmpty()) && input != Key::Escape) return;

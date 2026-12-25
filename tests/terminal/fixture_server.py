@@ -169,7 +169,7 @@ def start_server(mode, port=0):
     server.tall = mode if mode in ("tall", "long_read", "neighbors") else None
     server.drafts = {}
     server.sidebar = mode == "sidebar"
-    server.browse = mode in ("browse", "sidebar", "tall", "send", "restart", "expired", "outage", "reconnect", "read", "open_read", "split_read", "long_read", "neighbors", "files")
+    server.browse = mode in ("local_session", "browse", "sidebar", "tall", "send", "restart", "expired", "outage", "reconnect", "read", "open_read", "split_read", "long_read", "neighbors", "files")
     server.sent = []
     server.attempts = []
     server.reject_next_post = False

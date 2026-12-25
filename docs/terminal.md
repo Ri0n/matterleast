@@ -142,8 +142,11 @@ write cannot prove that someone is watching an attached display.
 * Use a to add, e to authenticate a disconnected account, c to retry a saved
   session, d to disconnect, l then y to log out. Closing the client preserves sessions.
 * Ctrl+Z suspends. Return with fg. F10 or Ctrl+C quits. Login secrets are
-  discarded when a form is cancelled. Without a usable keyring expect to sign
-  in again after restart. Never provide credentials in command-line arguments.
+  discarded when a form is cancelled. Never provide credentials in command-line arguments.
+* If the keyring cannot save a session, select that account on Servers (F2),
+  press s and review the server and login. Only y saves the token locally.
+  Enter or Esc leaves it in memory. Over SSH the file lives on the remote host.
+  Anyone with the profile files and machine ID can recover the token.
 
 ## Channels and timelines
 
@@ -188,8 +191,9 @@ identities. Never import or probe the desktop profile on TUI startup.
   `MatterLeastTui/<name>` below the downloads directory.
 * QtKeychain uses service `io.github.Ri0n.MatterLeast.Tui.<name>` and prefixes
   both session and local content keys with `tui/<name>/`, including legacy lookups.
-  A headless session needs a usable secret service for persistent credentials.
-  There is no plaintext fallback.
+  The optional local session file is in the selected profile’s configuration
+  directory. A verified token moves back to the keyring when writable.
+  Logout removes the local copy. This option does not persist draft keys.
 
 Local separation does not isolate server-side changes such as read receipts.
 After validating the tty, acquire the profile's AppLocalDataLocation/instance.lock

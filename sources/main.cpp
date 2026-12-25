@@ -21,6 +21,7 @@
 #include <utility>
 #include <QApplication>
 #include <QDialog>
+#include <QMessageBox>
 #include <QVBoxLayout>
 #include <QAction>
 #include <QMenu>
@@ -343,6 +344,37 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
             }
         }, Qt::QueuedConnection);
     });
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    connect(&runtime.accounts(), &AccountManager::tokenStorageFailed, this,
+            [this](Account* account, Backend* session) {
+        const auto* saved = account->record();
+        if (!saved || !mainWindow) return;
+        const auto label = saved->loginName + QStringLiteral(" — ") + saved->serverBaseUrl;
+        auto* question = new QMessageBox(QMessageBox::Question,
+            QCoreApplication::translate("Mattermost::MattermostApplication",
+                "Remember this session?"),
+            QCoreApplication::translate("Mattermost::MattermostApplication",
+                "The system keyring could not save the session for %1. Remember it on this computer?").arg(label),
+            QMessageBox::Yes | QMessageBox::No, mainWindow.get());
+        question->setAttribute(Qt::WA_DeleteOnClose);
+        question->setTextFormat(Qt::PlainText);
+        question->setInformativeText(QCoreApplication::translate("Mattermost::MattermostApplication",
+                "Anyone with access to your profile files and this computer’s machine ID can recover the token "
+                "and access your account. Choose No to keep the session in memory only."));
+        question->setDefaultButton(QMessageBox::No);
+        connect(account, &Account::stateChanged, question, &QDialog::reject);
+        connect(question, &QDialog::finished, account,
+                [this, account, current = QPointer<Backend>(session)](int result) {
+            if (result != QMessageBox::Yes || !current || account->backend() != current.data()
+                || account->state() != AccountConnectionState::Connected) return;
+            if (!account->rememberSessionLocally())
+                QMessageBox::warning(mainWindow.get(), applicationName(),
+                    QCoreApplication::translate("Mattermost::MattermostApplication",
+                        "Could not save the session locally. You may need to sign in again after restarting."));
+        });
+        question->open();
+    });
+#endif
     connect(&runtime.accounts(), &AccountManager::accountUnregistered, this,
             [this](Backend* backend) {
         trayBadges.unwatch(backend);

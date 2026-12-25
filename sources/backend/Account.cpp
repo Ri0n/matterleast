@@ -1,5 +1,6 @@
 #include "Account.h"
 #include "options/MLOptions.h"
+#include "options/StorageProfile.h"
 
 #include "AccountManager.h"
 #include "backend/AccountIdentity.h"
@@ -13,6 +14,8 @@
 #include "backend/PendingPostService.h"
 #include "backend/DraftService.h"
 #include "backend/SessionTokenStore.h"
+#include "backend/LocalMessageCrypto.h"
+#include <QSysInfo>
 #include "backend/UserProfileService.h"
 #include "navigation/AppNavigationService.h"
 #include "chat-area/OutboxPostSource.h"
@@ -58,6 +61,45 @@ QString sidebarCachePath(const QString& accountId)
         return {};
     const auto key = QCryptographicHash::hash(accountId.toUtf8(), QCryptographicHash::Sha256).toHex();
     return QDir(root).filePath(QStringLiteral("sidebar-accounts/") + QString::fromLatin1(key) + QStringLiteral(".json"));
+}
+
+// The machine ID is not secret. This opt-in envelope obscures the token
+// and detects corruption, but cannot protect it from a local profile reader.
+QString localTokenPath(const QString& id)
+{
+    const auto root = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    if (root.isEmpty() || id.isEmpty()) return {};
+    const auto name = QCryptographicHash::hash(id.toUtf8(), QCryptographicHash::Sha256).toHex();
+    return QDir(root).filePath(QStringLiteral("sessions/") + QString::fromLatin1(name));
+}
+
+QByteArray localTokenKey(const WorkspaceLayout::Account& record)
+{
+    const auto machine = QSysInfo::machineUniqueId();
+    const auto identity = accountIdentityKey(record.serverBaseUrl, record.serverUserId);
+    if (machine.isEmpty() || identity.isEmpty()) return {};
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    hash.addData(QByteArrayLiteral("matterleast-local-session-v1"));
+    const auto& profile = StorageProfile::current();
+    if (profile.isolated()) hash.addData(profile.keychainService().toUtf8());
+    for (const auto& part : {machine, record.id.toUtf8(), identity.toUtf8(), record.loginName.toUtf8()}) {
+        hash.addData(QByteArray::number(part.size()) + ':' + part);
+    }
+    return hash.result();
+}
+
+constexpr int MaxLocalTokenBytes = 65536;
+
+QString readLocalToken(const WorkspaceLayout::Account& record)
+{
+    QFile file(localTokenPath(record.id));
+    if (file.fileName().isEmpty() || !file.open(QIODevice::ReadOnly)) return {};
+    QByteArray clear;
+    const auto data = file.read(MaxLocalTokenBytes + 1);
+    if (data.size() > MaxLocalTokenBytes
+        || !LocalMessageCrypto::decrypt(data, localTokenKey(record), record.id.toUtf8(), &clear))
+        return {};
+    return QString::fromUtf8(clear);
 }
 
 int retryDelayMs(int failures)
@@ -501,6 +543,11 @@ void Account::login(BackendLoginData credentials, QString displayName,
         if (done) done(false, {});
         return;
     }
+    // Explicit credentials supersede a keyring lookup, never a live login.
+    // The read callback checks the pending Backend before applying its result.
+    if (_readingSavedToken)
+        retireSession();
+    cancelRetry();
     auto* session = createPendingBackend(allowServerChange ? credentials.domain : QString());
     if (!session) {
         if (done) done(false, {});
@@ -565,6 +612,30 @@ void Account::login(BackendLoginData credentials, QString displayName,
     });
 }
 
+bool Account::rememberSessionLocally()
+{
+    const auto* saved = record();
+    auto* session = backend();
+    if (!saved || !session || state() != AccountConnectionState::Connected) return false;
+    const auto token = session->networkSession().token().toUtf8();
+    const auto path = localTokenPath(id());
+    if (token.isEmpty() || path.isEmpty()) return false;
+    const auto data = LocalMessageCrypto::encrypt(token, localTokenKey(*saved), id().toUtf8());
+    if (data.isEmpty() || data.size() > MaxLocalTokenBytes
+        || !QDir().mkpath(QFileInfo(path).absolutePath())) return false;
+    QSaveFile file(path);
+    return file.open(QIODevice::WriteOnly)
+        && file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+        && file.write(data) == data.size() && file.commit();
+}
+
+void Account::forgetLocalSession()
+{
+    const auto path = localTokenPath(id());
+    if (!path.isEmpty() && QFile::exists(path) && !QFile::remove(path))
+        qWarning("Could not remove local session token");
+}
+
 void Account::restoreSavedSession()
 {
     const auto* configuration = record();
@@ -574,18 +645,20 @@ void Account::restoreSavedSession()
     const QString server = configuration->serverBaseUrl;
     const QString login = configuration->loginName;
     qCInfo(accountRestoreLog) << "Starting session restoration for account" << id();
+    const auto localToken = readLocalToken(*configuration);
     Backend* candidate = createPendingBackend({}, true);
     if (!candidate)
         return;
 
     const QPointer<Account> guard(this);
     const QPointer<Backend> session(candidate);
-    SessionTokenStore::read(this, server, login,
-        [guard, session, server, login](SessionTokenStore::ReadStatus status,
-                                       const QString& token) {
+    const bool local = !localToken.isEmpty();
+    auto verify = [guard, session, server, login, local](SessionTokenStore::ReadStatus status,
+                                                        const QString& token) {
         if (!guard || !session || guard->pendingBackend() != session.data())
             return;
-        qCInfo(accountRestoreLog) << "Saved session keyring lookup for account"
+        guard->_readingSavedToken = false;
+        qCInfo(accountRestoreLog) << (local ? "Local session lookup" : "Saved session keyring lookup")
             << guard->id()
             << (status == SessionTokenStore::ReadStatus::Found ? "found"
                 : status == SessionTokenStore::ReadStatus::NotFound
@@ -601,13 +674,14 @@ void Account::restoreSavedSession()
         credentials.username = login;
         credentials.token = token;
         qCInfo(accountRestoreLog) << "Verifying saved session for account" << guard->id();
-        session->restoreLogin(credentials, [guard, session](const QString& token) {
+        session->restoreLogin(credentials, [guard, session, local, server, login](const QString& token) {
             if (!guard || !session || guard->pendingBackend() != session.data())
                 return;
             if (token.isEmpty()) {
                 qCWarning(accountRestoreLog)
                     << "Saved session verification did not succeed for account"
                     << guard->id();
+                if (local) guard->forgetLocalSession();
                 // The protocol client already handles transient network errors.
                 guard->restoreFailed(false);
                 return;
@@ -629,9 +703,23 @@ void Account::restoreSavedSession()
                 guard->restoreFailed(false);
                 return;
             }
+            // Promote a verified local token when the keyring becomes writable again.
+            if (local && session && guard->backend() == session.data()) {
+                SessionTokenStore::write(guard.data(), server, login, token,
+                    [guard, session](bool success) {
+                        if (success && guard && session && guard->backend() == session.data())
+                            guard->forgetLocalSession();
+                    });
+            }
             qCInfo(accountRestoreLog) << "Session restored for account" << guard->id();
         });
-    });
+    };
+    if (local) {
+        verify(SessionTokenStore::ReadStatus::Found, localToken);
+    } else {
+        _readingSavedToken = true;
+        SessionTokenStore::read(this, server, login, std::move(verify));
+    }
 }
 
 void Account::restoreFailed(bool retryable)
@@ -653,7 +741,8 @@ void Account::restoreFailed(bool retryable)
     cancelPending(retryable ? AccountConnectionState::Unavailable
                             : AccountConnectionState::AuthenticationRequired);
     // State observers may have changed the profile synchronously.
-    if (retryable && _manager.activeProfileAccountIds().contains(id())
+    if (retryable && state() == AccountConnectionState::Unavailable
+        && _manager.activeProfileAccountIds().contains(id())
         && _manager._suspendingProfileAccounts.isEmpty())
         scheduleRetry();
     else
@@ -817,6 +906,7 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
     if (!_manager.confirmIdentity(this, server, userId, loginName, displayName, allowServerChange))
         return false;
 
+    if (persistToken) forgetLocalSession();
     loadSidebarCache(accountIdentityKey(server, userId));
     bindSessionServices(session);
     _manuallyDisconnected = false;
@@ -827,10 +917,16 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
         const QString token = session->networkSession().token();
         if (!token.isEmpty()) {
             SessionTokenStore::write(this, server, loginName, token,
-                [guard = QPointer<Account>(this), previousServer, previousLogin, server, loginName]
+                [guard = QPointer<Account>(this), current = QPointer<Backend>(session),
+                 previousServer, previousLogin, server, loginName]
                 (bool success) {
-                if (!success || !guard)
+                if (!guard) return;
+                if (!success) {
+                    if (current && guard->backend() == current.data()
+                        && guard->state() == AccountConnectionState::Connected)
+                        emit guard->_manager.tokenStorageFailed(guard.data(), current.data());
                     return;
+                }
                 emit guard->_manager.credentialsStored(server, loginName);
                 if (!previousLogin.isEmpty()
                     && SessionTokenStore::keyFor(previousServer, previousLogin)
@@ -996,6 +1092,7 @@ void Account::retireSession()
 {
     auto* session = _session.data();
     Q_ASSERT(session);
+    _readingSavedToken = false;
     _session.clear();
     emit typingReset();
     disconnect(&session->preferences(), nullptr, this, nullptr);

@@ -317,7 +317,7 @@ void LoginDialog::on_login_pushButton_clicked()
         setError(tr("Disconnect to change server URL or credentials"));
         return;
     }
-    if (_account && _account->loginInProgress()) {
+    if (_account && _account->loginInProgress() && !_account->readingSavedToken()) {
         setError(tr("A connection attempt is already in progress. Please wait or disconnect first."));
         return;
     }

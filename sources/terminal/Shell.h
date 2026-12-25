@@ -3,6 +3,7 @@
 #include "ShortcutHelp.h"
 #include "Terminal.h"
 #include <QPointer>
+#include <QSet>
 #include <QModelIndex>
 
 namespace Mattermost {
@@ -31,7 +32,7 @@ private:
         bool active;
     };
     struct Retirement { QPointer<Account> owner; QPointer<Backend> backend; };
-    enum class Page { Servers, Channels, Layout, Login, Rename, Help, ConfirmHttp, ConfirmLogout };
+    enum class Page { Servers, Channels, Layout, Login, Rename, Help, ConfirmHttp, ConfirmLogout, ConfirmLocal };
     void paint();
     void openChannels();
     void openLayout();
@@ -64,7 +65,8 @@ private:
     Row renameTarget{};
     QString newTitle;
     QPointer<Account> attempt;
-    QPointer<Backend> logoutTarget;
+    QPointer<Backend> confirmationTarget;
+    QSet<QString> unsavedSessions;
     bool focused = true, initialScreen = true;
     quint64 quitRevision = 0;
     quint64 generation = 0, revision = 0, pasteRevision = 0, ticket = 0;

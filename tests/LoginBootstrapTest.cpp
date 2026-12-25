@@ -10,13 +10,19 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QStandardPaths>
+#include <QDir>
+#include <QFile>
+#include <QSysInfo>
+#include <QCryptographicHash>
 
 #include "backend/Backend.h"
+#include "backend/LocalMessageCrypto.h"
 #include "login/LoginDialog.h"
 #include "backend/Account.h"
 #include "backend/AccountManager.h"
 #include "migrations/MigrationManager.h"
 #include "backend/LoginResponsePolicy.h"
+#include "backend/SessionTokenStore.h"
 #include "backend/Storage.h"
 #include "backend/types/BackendLoginData.h"
 #include "options/MLOptions.h"
@@ -64,8 +70,10 @@ public:
                     const QByteArray status = config ? callsStatus : offline
                         ? QByteArrayLiteral("503 Service Unavailable")
                         : QByteArrayLiteral("200 OK");
-                    socket->write("HTTP/1.1 " + status
-                        + "\r\nContent-Type: application/json\r\n"
+                    const QByteArray tokenHeader = bytes.startsWith("POST /api/v4/users/login HTTP/") && !offline
+                        ? QByteArrayLiteral("Token: issued-token\r\n") : QByteArray();
+                    socket->write("HTTP/1.1 " + status + "\r\n" + tokenHeader
+                        + "Content-Type: application/json\r\n"
                           "Connection: close\r\nContent-Length: "
                         + QByteArray::number(body.size()) + "\r\n\r\n" + body);
                     socket->disconnectFromHost();
@@ -363,6 +371,120 @@ private slots:
         QVERIFY(!account->backend());
         QVERIFY(!account->loginInProgress());
     }
+
+    void manualPasswordWithUnavailableKeyring_data()
+    {
+        QTest::addColumn<bool>("waitForFailure");
+        QTest::newRow("read-pending") << false;
+        QTest::newRow("retry-scheduled") << true;
+    }
+
+    void manualPasswordWithUnavailableKeyring()
+    {
+        QFETCH(bool, waitForFailure);
+        SessionTokenStore::useInMemoryBackendForTests(false);
+        LoginHttpServer server;
+        server.offline = false;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QString endpoint = QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort());
+        const QString login = QStringLiteral("test-user");
+        const QString userId = QStringLiteral("user-id");
+        WorkspaceLayout layout;
+        const QString id = layout.upsertAuthenticatedAccount(endpoint, userId, login, login);
+        AccountManager manager;
+        QVERIFY(manager.load(layout.toJson()));
+        auto* account = manager.beginAccountEdit(id);
+        QVERIFY(account);
+        LoginDialog editor(nullptr, endpoint, login, account);
+        editor.setAttribute(Qt::WA_DeleteOnClose, false);
+        editor.configureExistingAccount(login, userId);
+        auto* password = editor.findChild<QLineEdit*>(QStringLiteral("password_lineEdit"));
+        auto* save = editor.findChild<QPushButton*>(QStringLiteral("login_pushButton"));
+        QVERIFY(password && save);
+        password->setText(QStringLiteral("sample-password"));
+        QSignalSpy stored(&manager, &AccountManager::credentialsStored);
+        QSignalSpy failed(&manager, &AccountManager::tokenStorageFailed);
+        manager.restoreAccount(id);
+        QVERIFY(account->readingSavedToken());
+        if (waitForFailure) {
+            QTRY_COMPARE(account->state(), AccountConnectionState::Unavailable);
+        }
+        save->click();
+        QVERIFY(!account->readingSavedToken());
+        QTRY_COMPARE(editor.result(), int(QDialog::Accepted));
+        QCoreApplication::processEvents();
+        QCOMPARE(account->state(), AccountConnectionState::Connected);
+        QVERIFY(account->backend());
+        QCOMPARE(account->backend()->networkSession().token(), QStringLiteral("issued-token"));
+        QTRY_COMPARE(failed.count(), 1);
+        QCOMPARE(stored.count(), 0);
+        SessionTokenStore::useInMemoryBackendForTests();
+    }
+
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    void localSessionSurvivesRestart_data()
+    {
+        QTest::addColumn<bool>("keyringRecovered");
+        QTest::newRow("logout") << false;
+        QTest::newRow("promote") << true;
+    }
+
+    void localSessionSurvivesRestart()
+    {
+        QFETCH(bool, keyringRecovered);
+        if (QSysInfo::machineUniqueId().isEmpty() || !LocalMessageCrypto::isAvailable())
+            QSKIP("Machine ID and QCA AES-GCM required");
+        LoginHttpServer server;
+        server.offline = false;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        WorkspaceLayout layout;
+        BackendLoginData credentials;
+        credentials.domain = QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort());
+        credentials.username = QStringLiteral("test-user");
+        credentials.token = QStringLiteral("test-session-token");
+        const QString id = layout.upsertAuthenticatedAccount(credentials.domain,
+            QStringLiteral("user-id"), credentials.username, credentials.username);
+        const auto name = QCryptographicHash::hash(id.toUtf8(), QCryptographicHash::Sha256).toHex();
+        QFile file(QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation))
+                       .filePath(QStringLiteral("sessions/") + QString::fromLatin1(name)));
+        SessionTokenStore::useInMemoryBackendForTests(false);
+        {
+            AccountManager manager;
+            QVERIFY(manager.load(layout.toJson()));
+            auto* account = manager.account(id);
+            QVERIFY(account);
+            QSignalSpy failed(&manager, &AccountManager::tokenStorageFailed);
+            account->login(credentials, credentials.username);
+            QTRY_COMPARE(failed.count(), 1);
+            QVERIFY(!file.exists());
+            QVERIFY(account->rememberSessionLocally());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QVERIFY(!file.readAll().contains(credentials.token.toUtf8()));
+            QVERIFY(!(file.permissions() & (QFileDevice::ReadGroup | QFileDevice::ReadOther)));
+            file.close();
+        }
+        SessionTokenStore::useInMemoryBackendForTests(keyringRecovered);
+        AccountManager restored;
+        QVERIFY(restored.load(layout.toJson()));
+        auto* account = restored.account(id);
+        QVERIFY(account);
+        restored.restoreAccount(id);
+        QTRY_COMPARE(account->state(), AccountConnectionState::Connected);
+        QCOMPARE(account->backend()->networkSession().token(), credentials.token);
+        if (keyringRecovered) {
+            QTRY_VERIFY(!file.exists());
+            QString promoted;
+            SessionTokenStore::read(this, credentials.domain, credentials.username,
+                [&promoted](SessionTokenStore::ReadStatus, const QString& token) { promoted = token; });
+            QTRY_COMPARE(promoted, credentials.token);
+        } else {
+            QVERIFY(file.exists());
+            QVERIFY(restored.requestLogout(*account->backend()));
+            QVERIFY(!file.exists());
+        }
+        SessionTokenStore::useInMemoryBackendForTests();
+    }
+#endif
 
     void callsSupport_data()
     {
