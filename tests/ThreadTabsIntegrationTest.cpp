@@ -5175,6 +5175,42 @@ private slots:
         QCOMPARE(account.conversations().channelUnreadSpan(*channel, true), quint64(3));
     }
 
+    void pollSeparatorsKeepTheirNaturalHeight()
+    {
+        auto* theme = MLOptions::instance()->optionObject<QString>(
+            CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
+        const auto previous = theme->value();
+        const auto restore = qScopeGuard([&] { theme->setValue(previous); });
+        theme->setValue(QStringLiteral("bubble"));
+        SingleAccountTestSession fixture(QStringLiteral("poll-separators"));
+        auto& backend = fixture.backend;
+        QVERIFY(AccountTestSession::seedLoginUser(backend, {{"id", "user"}, {"username", "tester"}}));
+        auto* channel = backend.getStorage().addGroupChannel({{"id", "channel"}, {"type", "G"}});
+        QVERIFY(channel);
+        auto* root = channel->addPost(post(101));
+        QVERIFY(root);
+        root->poll = std::make_unique<BackendPoll>(QStringLiteral("poll-id"), QJsonObject{});
+        root->poll->title = QStringLiteral("Question");
+        root->poll->options = {{QStringLiteral("First"), {}, QStringLiteral("vote1")},
+                               {QStringLiteral("Second"), {}, QStringLiteral("vote2")}};
+        ChatArea area(&fixture.account, *channel, QStringLiteral("team"), false);
+        PostWidget widget(fixture.account, *root, nullptr, &area);
+        widget.setDayBoundary(QDate(2026, 1, 2));
+        // Exercise a row allocated more height than its current content needs.
+        widget.resize(640, widget.sizeHint().height() + 240);
+        widget.show();
+        auto* day = widget.findChild<QWidget*>("postDayBoundary");
+        auto* label = widget.findChild<QLabel*>("postDayBoundaryLabel");
+        QVERIFY(day && label);
+        QTRY_COMPARE(day->height(), day->sizeHint().height());
+        QCOMPARE(label->height(), label->sizeHint().height());
+        widget.setUnreadBoundary(true);
+        auto* unread = widget.findChild<QWidget*>("postUnreadBoundary");
+        QVERIFY(unread);
+        QTRY_COMPARE(unread->height(), unread->sizeHint().height());
+        QCOMPARE(day->height(), day->sizeHint().height());
+    }
+
     void threadTimelineHasDaySeparatorsAndRetainsRelativeTimestamps()
     {
         auto* formatOption = MLOptions::instance()->optionObject<bool>(

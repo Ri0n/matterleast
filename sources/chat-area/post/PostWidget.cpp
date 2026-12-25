@@ -1506,6 +1506,7 @@ void PostWidget::setDayBoundary(const QDate& day)
         // Date headers share their post's virtualized row, keeping source indices,
         // post IDs, paging, unread cursors and navigation anchors unchanged.
         dayBoundaryWidget_ = new QWidget(this);
+        dayBoundaryWidget_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
         dayBoundaryWidget_->setObjectName(QStringLiteral("postDayBoundary"));
         auto* dayLayout = new QHBoxLayout(dayBoundaryWidget_);
         dayLayout->setContentsMargins(12, 8, 12, 4);
@@ -1562,6 +1563,7 @@ void PostWidget::setUnreadBoundary(bool visible)
         return;
     if (!unreadBoundaryWidget_) {
         unreadBoundaryWidget_ = new QWidget(this);
+        unreadBoundaryWidget_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
         unreadBoundaryWidget_->setObjectName(QStringLiteral("postUnreadBoundary"));
         auto* layout = new QHBoxLayout(unreadBoundaryWidget_);
         layout->setContentsMargins(12, 6, 12, 6);

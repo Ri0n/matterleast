@@ -8,7 +8,6 @@
 #include "channel-tree/ChannelIcons.h"
 #include "channel-tree/ChannelQuickList.h"
 #include "channel-tree/ChannelTree.h"
-#include "channel-tree/RecentMentionsIcon.h"
 #include "chat-area/ChatArea.h"
 #include "chat-area/ComposerMetrics.h"
 #include "options/MLOptions.h"
@@ -114,7 +113,8 @@ QWidget* MainWindow::createDestinationBar(QWidget* parent)
         button->setProperty(ThemeIconToolbarProperty, true);
         button->setCheckable(true);
         button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
-        sizeInterfaceAction(button, 21);
+        // The bookmark fills 13/16 of its canvas, the other glyphs about 18/24.
+        sizeInterfaceAction(button, destination == SidebarItem::SavedDestination ? 19 : 21);
         buttons->addWidget(button, 1);
         destinationButtons.insert(destination, button);
 
@@ -156,7 +156,7 @@ QWidget* MainWindow::createDestinationBar(QWidget* parent)
     add(SidebarItem::SavedDestination, QStringLiteral("sidebarSaved"), ChannelTree::tr("Saved"))
         ->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/bookmark"));
     add(SidebarItem::RecentMentionsDestination, QStringLiteral("sidebarMentions"), ChannelTree::tr("Recent Mentions"))
-        ->setIcon(recentMentionsIcon(bar->palette()));
+        ->setIcon(ChannelIcons::mentions());
 
     auto* chatFont = MLOptions::instance()->optionObject<QString>(CHAT_FONT, QApplication::font().toString());
     const auto resizeBar = [bar, chatFont] {

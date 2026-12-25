@@ -75,23 +75,31 @@ inline QIcon channel()
 
 inline QIcon member()
 {
-    QPixmap pixmap(24, 24);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing, true);
+    return QIcon(new GlyphEngine([](QPainter& painter, const QColor& color) {
+        painter.setPen(QPen(color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawEllipse(QRectF(8.5, 4.0, 7.0, 7.0));
+        QPainterPath shoulders;
+        shoulders.moveTo(5.0, 20.0);
+        shoulders.cubicTo(5.5, 15.8, 8.4, 13.8, 12.0, 13.8);
+        shoulders.cubicTo(15.6, 13.8, 18.5, 15.8, 19.0, 20.0);
+        painter.drawPath(shoulders);
+    }));
+}
 
-    const QColor color = QGuiApplication::palette().color(QPalette::Text);
-    QPen pen(color, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-    painter.setPen(pen);
-    painter.setBrush(Qt::NoBrush);
-
-    painter.drawEllipse(QRectF(8.5, 4.5, 7.0, 7.0));
-    QPainterPath shoulders;
-    shoulders.moveTo(5.5, 20.0);
-    shoulders.cubicTo(6.0, 15.8, 8.4, 13.8, 12.0, 13.8);
-    shoulders.cubicTo(15.6, 13.8, 18.0, 15.8, 18.5, 20.0);
-    painter.drawPath(shoulders);
-    return QIcon(pixmap);
+inline QIcon mentions()
+{
+    return QIcon(new GlyphEngine([](QPainter& painter, const QColor& color) {
+        painter.setPen(QPen(color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawEllipse(QPointF(12, 12), 3.5, 3.5);
+        QPainterPath stroke;
+        stroke.moveTo(15.5, 8.5);
+        stroke.lineTo(15.5, 13);
+        stroke.cubicTo(15.5, 16.5, 20, 16, 20, 12);
+        stroke.arcTo(QRectF(4, 4, 16, 16), 0, 300);
+        painter.drawPath(stroke);
+    }));
 }
 
 inline QIcon privateChannel()
