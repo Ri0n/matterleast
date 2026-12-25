@@ -24,6 +24,8 @@
 #include <QFontComboBox>
 #include <QUuid>
 #include <QSlider>
+#include <QPaintEvent>
+#include <QTabBar>
 #include <QTabWidget>
 #include "settings-form/SettingsForm.h"
 #include "graphics/AppearancePalette.h"
@@ -925,6 +927,7 @@ private slots:
         const auto originalStyle = QApplication::style()->objectName();
         initializeApplicationAppearance(*qApp);
         verifyMenuIconColumnFollowsFont();
+        verifyDocumentTabActivationRepaintsWholeBar();
         QMenu menu;
         menu.ensurePolished();
         auto* proxy = qobject_cast<QProxyStyle*>(menu.style());
@@ -984,6 +987,43 @@ private slots:
     }
 
 private:
+    static void verifyDocumentTabActivationRepaintsWholeBar()
+    {
+        struct Bar : QTabBar {
+            using QTabBar::QTabBar;
+            QRegion painted;
+            void paintEvent(QPaintEvent* event) override
+            {
+                painted += event->region();
+                QTabBar::paintEvent(event);
+            }
+        };
+        QWidget host;
+        host.resize(360, 80);
+        Bar bar(&host);
+        bar.setDocumentMode(true);
+        bar.addTab(QStringLiteral("One"));
+        bar.addTab(QStringLiteral("Two"));
+        bar.resize(320, bar.sizeHint().height());
+        host.show();
+        QTRY_VERIFY(!bar.painted.isEmpty());
+        auto palette = bar.palette();
+        for (int i = 0; i < QPalette::NColorRoles; ++i) {
+            const auto role = static_cast<QPalette::ColorRole>(i);
+            palette.setBrush(QPalette::Inactive, role, palette.brush(QPalette::Active, role));
+        }
+        bar.setPalette(palette);
+        QCoreApplication::processEvents();
+        for (auto type : {QEvent::WindowDeactivate, QEvent::WindowActivate}) {
+            bar.painted = QRegion();
+            QEvent change(type);
+            QCoreApplication::sendEvent(&bar, &change);
+            // Simulate a small damage region from an overlay in this frame.
+            bar.update(22, 0, 9, bar.height());
+            QTRY_VERIFY((QRegion(bar.rect()) - bar.painted).isEmpty());
+        }
+    }
+
     static void verifyMenuIconColumnFollowsFont()
     {
         QMenu menu;

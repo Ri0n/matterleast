@@ -45,6 +45,11 @@ and menus, including when Auto selects a mapped scheme. Returning to the
 unmodified system palette restores the startup style. Explicit alternative
 widget styles are left alone.
 
+Document-mode tab bars refresh their entire strip on window activation and
+deactivation. The macOS style changes the background even when the active
+and inactive palette colors match. Partial overlay repaints must not leave
+the previous window state visible between updated regions.
+
 An invalid or missing forced mapping falls back to the matching
 built-in, including when a built-in override has been reclassified.
 A one-time migration from the old global palette preserves manual selection

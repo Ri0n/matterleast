@@ -18,6 +18,7 @@
 #if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
 #include <QStyleFactory>
 #endif
+#include <QTabBar>
 #include <QTimer>
 #include <QTreeView>
 
@@ -72,6 +73,12 @@ public:
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override
     {
+        // Native document tabs (notably macOS) use State_Active even when
+        // the palette groups are identical and QWidget skips its update.
+        if (event->type() == QEvent::WindowActivate || event->type() == QEvent::WindowDeactivate) {
+            if (auto* bar = qobject_cast<QTabBar*>(watched); bar && bar->documentMode())
+                bar->update();
+        }
         if (event->type() == QEvent::Polish) {
             auto* menu = qobject_cast<QMenu*>(watched);
             if (menu && !menu->testAttribute(Qt::WA_SetStyle)) {
