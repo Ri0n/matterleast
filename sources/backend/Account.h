@@ -90,6 +90,7 @@ public:
                 bool allowServerChange = false);
     AccountConnectionState state() const { return _state; }
     int connectionStateInt() const { return static_cast<int>(_state); }
+    bool rememberSessionLocally();
     void flushSidebarCache();
     void recoverNotificationLabels();
 
@@ -116,6 +117,7 @@ private:
     Backend* createPendingBackend(const QString& explicitServer = {}, bool restoreSaved = false);
     bool finishLogin(QString loginName, QString displayName, bool persistToken,
                      bool allowServerChange = false);
+    void forgetLocalSession();
     void restoreSavedSession();
     void restoreFailed(bool retryable);
     // Credential-store availability is not a network retry. Backend owns

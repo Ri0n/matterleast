@@ -123,6 +123,7 @@ signals:
     // Transport is stopped, but Storage remains intact until the frontend
     // acknowledges with finishSessionRetirement. Suspension keeps credentials.
     void sessionRetirementRequested(Account* account, Backend* backend);
+    void tokenStorageFailed(Account* account, Backend* session);
     // Emitted only after a verified account's token is safely stored in
     // platform keychain. The migration layer may then drop old plaintext.
     void credentialsStored(const QString& server, const QString& loginName);

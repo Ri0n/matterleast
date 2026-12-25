@@ -5645,6 +5645,22 @@ Channel: %3</source>
 <context>
     <name>Mattermost::MattermostApplication</name>
     <message>
+        <source>Remember this session?</source>
+        <translation>Remember this session?</translation>
+    </message>
+    <message>
+        <source>The system keyring could not save the session for %1. Remember it on this computer?</source>
+        <translation>The system keyring could not save the session for %1. Remember it on this computer?</translation>
+    </message>
+    <message>
+        <source>Anyone with access to your profile files and this computer’s machine ID can recover the token and access your account. Choose No to keep the session in memory only.</source>
+        <translation>Anyone with access to your profile files and this computer’s machine ID can recover the token and access your account. Choose No to keep the session in memory only.</translation>
+    </message>
+    <message>
+        <source>Could not save the session locally. You may need to sign in again after restarting.</source>
+        <translation>Could not save the session locally. You may need to sign in again after restarting.</translation>
+    </message>
+    <message>
         <location filename="../sources/main.cpp" line="206"/>
         <source>Open MatterLeast</source>
         <translation type="unfinished"></translation>

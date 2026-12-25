@@ -894,6 +894,7 @@ void AccountManager::prepareStop(Account* item, bool authenticationExpired)
         : AccountConnectionState::Disconnected);
     if (const auto* record = item->record())
         SessionTokenStore::remove(this, record->serverBaseUrl, record->loginName);
+    item->forgetLocalSession();
     item->backend()->prepareForLogout();
     if (_selectedId == item->id())
         emit activeBackendChanged(nullptr);

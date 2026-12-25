@@ -10,8 +10,13 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QStandardPaths>
+#include <QDir>
+#include <QFile>
+#include <QSysInfo>
+#include <QCryptographicHash>
 
 #include "backend/Backend.h"
+#include "backend/LocalMessageCrypto.h"
 #include "login/LoginDialog.h"
 #include "backend/Account.h"
 #include "backend/AccountManager.h"
@@ -395,6 +400,7 @@ private slots:
         QVERIFY(password && save);
         password->setText(QStringLiteral("sample-password"));
         QSignalSpy stored(&manager, &AccountManager::credentialsStored);
+        QSignalSpy failed(&manager, &AccountManager::tokenStorageFailed);
         manager.restoreAccount(id);
         QVERIFY(account->readingSavedToken());
         if (waitForFailure) {
@@ -407,9 +413,75 @@ private slots:
         QCOMPARE(account->state(), AccountConnectionState::Connected);
         QVERIFY(account->backend());
         QCOMPARE(account->backend()->networkSession().token(), QStringLiteral("issued-token"));
+        QTRY_COMPARE(failed.count(), 1);
         QCOMPARE(stored.count(), 0);
         SessionTokenStore::useInMemoryBackendForTests();
     }
+
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    void localSessionSurvivesRestart_data()
+    {
+        QTest::addColumn<bool>("keyringRecovered");
+        QTest::newRow("logout") << false;
+        QTest::newRow("promote") << true;
+    }
+
+    void localSessionSurvivesRestart()
+    {
+        QFETCH(bool, keyringRecovered);
+        if (QSysInfo::machineUniqueId().isEmpty() || !LocalMessageCrypto::isAvailable())
+            QSKIP("Machine ID and QCA AES-GCM required");
+        LoginHttpServer server;
+        server.offline = false;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        WorkspaceLayout layout;
+        BackendLoginData credentials;
+        credentials.domain = QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort());
+        credentials.username = QStringLiteral("test-user");
+        credentials.token = QStringLiteral("test-session-token");
+        const QString id = layout.upsertAuthenticatedAccount(credentials.domain,
+            QStringLiteral("user-id"), credentials.username, credentials.username);
+        const auto name = QCryptographicHash::hash(id.toUtf8(), QCryptographicHash::Sha256).toHex();
+        QFile file(QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation))
+                       .filePath(QStringLiteral("sessions/") + QString::fromLatin1(name)));
+        SessionTokenStore::useInMemoryBackendForTests(false);
+        {
+            AccountManager manager;
+            QVERIFY(manager.load(layout.toJson()));
+            auto* account = manager.account(id);
+            QVERIFY(account);
+            QSignalSpy failed(&manager, &AccountManager::tokenStorageFailed);
+            account->login(credentials, credentials.username);
+            QTRY_COMPARE(failed.count(), 1);
+            QVERIFY(!file.exists());
+            QVERIFY(account->rememberSessionLocally());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QVERIFY(!file.readAll().contains(credentials.token.toUtf8()));
+            QVERIFY(!(file.permissions() & (QFileDevice::ReadGroup | QFileDevice::ReadOther)));
+            file.close();
+        }
+        SessionTokenStore::useInMemoryBackendForTests(keyringRecovered);
+        AccountManager restored;
+        QVERIFY(restored.load(layout.toJson()));
+        auto* account = restored.account(id);
+        QVERIFY(account);
+        restored.restoreAccount(id);
+        QTRY_COMPARE(account->state(), AccountConnectionState::Connected);
+        QCOMPARE(account->backend()->networkSession().token(), credentials.token);
+        if (keyringRecovered) {
+            QTRY_VERIFY(!file.exists());
+            QString promoted;
+            SessionTokenStore::read(this, credentials.domain, credentials.username,
+                [&promoted](SessionTokenStore::ReadStatus, const QString& token) { promoted = token; });
+            QTRY_COMPARE(promoted, credentials.token);
+        } else {
+            QVERIFY(file.exists());
+            QVERIFY(restored.requestLogout(*account->backend()));
+            QVERIFY(!file.exists());
+        }
+        SessionTokenStore::useInMemoryBackendForTests();
+    }
+#endif
 
     void callsSupport_data()
     {
