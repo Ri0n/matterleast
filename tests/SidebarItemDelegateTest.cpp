@@ -69,7 +69,7 @@ private:
         if (selected)
             option.state |= QStyle::State_Selected;
         if (iconColor.isValid()) {
-            option.palette.setColor(QPalette::Window, iconColor.lightness() > 128 ? QColor(25, 25, 25) : QColor(245, 245, 245));
+            option.palette.setColor(QPalette::Base, iconColor.lightness() > 128 ? QColor(25, 25, 25) : QColor(245, 245, 245));
             option.palette.setColor(QPalette::Text, selected ? QColor(Qt::black) : iconColor);
             option.palette.setColor(QPalette::HighlightedText, selected ? iconColor : QColor(Qt::black));
             option.palette.setColor(QPalette::Highlight, Qt::darkGray);
@@ -77,7 +77,7 @@ private:
 
         QImage image(option.rect.size(), QImage::Format_ARGB32_Premultiplied);
         if (background.isValid())
-            option.palette.setColor(QPalette::Window, background);
+            option.palette.setColor(QPalette::Base, background);
         image.fill(background.isValid() ? background : QColor(Qt::transparent));
         QPainter painter(&image);
         ChannelItemDelegate delegate;
@@ -252,7 +252,7 @@ private slots:
         option.widget = &view;
         option.rect = QRect(0, 0, 240, 56);
         option.state = QStyle::State_Enabled;
-        option.palette.setColor(QPalette::Window, Qt::white);
+        option.palette.setColor(QPalette::Base, Qt::white);
         option.palette.setColor(QPalette::Text, Qt::black);
         const auto render = [&](int row) {
             QImage image(option.rect.size(), QImage::Format_RGB32);
@@ -395,13 +395,15 @@ private slots:
                     option.palette.setColor(QPalette::Highlight, QColor(12, 15, 19));
                     option.palette.setColor(QPalette::HighlightedText, Qt::white);
                 }
+                view.viewport()->setBackgroundRole(QPalette::Base);
+                view.viewport()->setPalette(option.palette);
                 for (int state = 0; state < 4; ++state) {
                     item->setData(state == 1, SidebarItem::UnreadRole);
                     item->setData(state == 2, SidebarItem::MutedRole);
                     option.state = QStyle::State_Enabled;
                     if (state == 3) option.state |= QStyle::State_Selected;
                     QImage image(option.rect.size(), QImage::Format_ARGB32_Premultiplied);
-                    image.fill(option.palette.color(QPalette::Window));
+                    image.fill(view.viewport()->palette().color(QPalette::Base));
                     QPainter painter(&image);
                     delegate.paint(&painter, option, model.index(0, 0));
                     painter.end();
