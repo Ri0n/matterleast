@@ -8,6 +8,7 @@
 #include <QTcpSocket>
 #include <QTimer>
 #include <QPointer>
+#include <QScrollBar>
 #include <QUrl>
 
 
@@ -856,6 +857,7 @@ private slots:
         activity.resize(300, 200);
         activity.show();
         QTRY_COMPARE(activity.topLevelItemCount(), int(initial.size()));
+        QTRY_VERIFY(activity.verticalScrollBar()->maximum() > 0);
         QTest::keyClick(&activity, Qt::Key_End);
         QTRY_VERIFY(activity.topLevelItemCount() > initial.size());
         QCOMPARE(sidebar.visibleDirectConversationIds(nullptr, false), initial);

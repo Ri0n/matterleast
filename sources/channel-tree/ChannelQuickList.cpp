@@ -172,7 +172,8 @@ void ChannelQuickList::queueHistoryPage()
         if (!pageQueued_)
             return;
         pageQueued_ = false;
-        if (!isVisible() || verticalScrollBar()->value() != verticalScrollBar()->maximum())
+        // The view can recompute its range between the input event and this callback.
+        if (!isVisible())
             return;
         if (unreadFilters_.following) {
             historyExpanded_ = true;
@@ -203,8 +204,14 @@ void ChannelQuickList::keyPressEvent(QKeyEvent* event)
         return;
     }
     SidebarTreeView::keyPressEvent(event);
-    if (event->key() == Qt::Key_Down || event->key() == Qt::Key_PageDown || event->key() == Qt::Key_End)
+    if (event->key() == Qt::Key_End) {
+        // Selecting the last row can leave the scrollbar short of its maximum
+        // while Qt is laying out variable-height rows.
+        scrollToBottom();
         queueHistoryPage();
+    } else if (event->key() == Qt::Key_Down || event->key() == Qt::Key_PageDown) {
+        queueHistoryPage();
+    }
 }
 
 const FollowingModel::Entry* ChannelQuickList::retainedFor(
