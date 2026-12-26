@@ -38,6 +38,11 @@ public:
     {
         if (auto* editor = qobject_cast<OutgoingPostCreator*>(target)) {
             caretWidth = editor->cursorWidth();
+            connect(editor, &OutgoingPostCreator::typingRequested, this, [this] {
+                pending = QKeySequence();
+                setTyping(true);
+                refresh();
+            });
             boundsTimer.setSingleShot(true);
             connect(&boundsTimer, &QTimer::timeout, this, &ZoneFrame::updateBounds);
             composerArea = qobject_cast<ChatArea*>(parentWidget());

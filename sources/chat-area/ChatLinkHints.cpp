@@ -4,6 +4,7 @@
 #include "navigation/AppNavigationService.h"
 #include <QLabel>
 #include "ChatLogWidget.h"
+#include "outgoing-post/OutgoingPostCreator.h"
 #include "navigation/LinkHints.h"
 #include "navigation/VimOptions.h"
 #include "ui/ShortcutBindings.h"
@@ -119,7 +120,7 @@ QVector<Target> visibleTargets(ChatLogWidget& log, bool menus, bool vim)
 
 class HintOverlay final : public QWidget {
 public:
-    HintOverlay(ChatLogWidget& chatLog, QWidget* editor, ChatArea::HintMode mode)
+    HintOverlay(ChatLogWidget& chatLog, OutgoingPostCreator* editor, ChatArea::HintMode mode)
         : QWidget(chatLog.viewport()), log(&chatLog), composer(editor), hints(0),
           vim(mode != ChatArea::HintMode::Standard), inverted(mode == ChatArea::HintMode::FollowTab)
     {
@@ -251,7 +252,7 @@ private:
                 if (!key->isAutoRepeat()) {
                     dismiss();
                     if (composer && composer->isVisible())
-                        composer->setFocus(Qt::ShortcutFocusReason);
+                        composer->focusForTyping();
                 }
                 return true;
             }
@@ -391,7 +392,7 @@ private:
     }
 
     QPointer<ChatLogWidget> log;
-    QPointer<QWidget> composer;
+    QPointer<OutgoingPostCreator> composer;
     QVector<Target> targets;
     QVector<QMetaObject::Connection> documentConnections;
     LinkHints hints;

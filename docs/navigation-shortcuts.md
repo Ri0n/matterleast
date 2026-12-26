@@ -87,7 +87,8 @@ open that message's context menu in either a channel or a thread. Shift+F (Shift
 the thread subscription once membership is known.
 Backspace removes the last letter. Escape cancels without closing the chat.
 I (Ш on the Russian layout) exits hint mode and focuses that conversation's
-composer without typing the key or altering its draft.
+composer without typing the key or altering its draft. In Vim mode this
+starts typing even if `gi` already focused the composer in normal mode.
 The Keyboard shortcuts settings page can change or clear this binding.
 The shortcut uses the Find focus policy, including detached threads. Keyboard
 focus stays with the editor. Up/Down, PgUp/PgDn and the mouse wheel scroll

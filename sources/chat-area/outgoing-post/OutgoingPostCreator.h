@@ -81,6 +81,12 @@ public:
 	          QPushButton& addEmojiButton,
 	          QPushButton& sendButton);
     void checkPostingPermission();
+    void focusForTyping()
+    {
+        // Qt does not send another FocusIn if the editor already has focus.
+        if (hasFocus()) emit typingRequested();
+        else setFocus(Qt::ShortcutFocusReason);
+    }
 	void setRootId(QString id);
     const QString& inlineReplyRoot() const { return inlineRoot; }
     bool canReplyInline() { return !isReadOnly() && !isEditingPost() && !outgoingPostData; }
@@ -146,6 +152,7 @@ public slots:
     }
 
 signals:
+    void typingRequested();
     void composerHiddenByPermission(bool hidden);
     void inlineReplySent(const QString& id);
 	void postEditFinished ();

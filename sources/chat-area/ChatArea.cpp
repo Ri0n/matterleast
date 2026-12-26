@@ -924,7 +924,7 @@ void ChatArea::replyInline(const QString& root)
         ui->outgoingPostCreator->setFocus();
     });
     ui->composerInputLayout->insertWidget(0, inlinePreview);
-    editor->setFocus(Qt::ShortcutFocusReason);
+    editor->focusForTyping();
 }
 
 void ChatArea::setupPostSource(const ChannelPostTarget* target)

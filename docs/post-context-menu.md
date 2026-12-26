@@ -65,8 +65,10 @@ pinned tabs are protected.
 
 By default, `t` opens the thread from a channel and `T` opens it in a new tab.
 `e` edits, `r` replies, `l` copies the message link,
-`s` toggles saved state and `F` toggles thread following. Pin has no default shortcut.
-Forward (`f`), Mark as unread (`u`), Remind me and Copy post message start hidden. Alt+F, M and a message label open this menu without an attachment target.
+`s` toggles saved state, `Shift+F` toggles thread following and `p` toggles pinning.
+Forward (`f`), Mark as unread (`u`), Remind me and Copy message text are
+visible by default when available. Alt+F, M and a message label open this
+menu without an attachment target.
 Only enabled actions offered by this menu participate. Letter shortcuts do not
 belong to the composer.
 

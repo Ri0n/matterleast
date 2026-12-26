@@ -3875,6 +3875,22 @@ private slots:
             auto* edit = timeline == log ? channelComposer : composer;
             QVERIFY(edit->hasFocus());
             QVERIFY(edit->cursorWidth() > 0);
+
+            // gi already owns focus. Leaving hints with I still enters insert mode.
+            timeline->setFocus();
+            press(Qt::Key_G);
+            press(Qt::Key_I);
+            QVERIFY(edit->hasFocus());
+            QCOMPARE(edit->cursorWidth(), 0);
+            const auto beforeHints = edit->toPlainText();
+            QTest::keyClick(edit, Qt::Key_F, Qt::AltModifier);
+            QTest::keyPress(edit, Qt::Key_I);
+            QCOMPARE(edit->cursorWidth(), 0);
+            QTest::keyRelease(edit, Qt::Key_I);
+            QCoreApplication::processEvents();
+            QVERIFY(edit->hasFocus());
+            QVERIFY(edit->cursorWidth() > 0);
+            QCOMPARE(edit->toPlainText(), beforeHints);
             edit->selectAll();
             const auto draft = edit->toPlainText();
             QTest::keyClick(edit, Qt::Key_K, Qt::ControlModifier);
