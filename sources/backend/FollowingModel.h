@@ -92,6 +92,10 @@ public:
     void clear();
 
     bool manuallyUnread(const QString& channelId, const QString& threadId) const;
+    // Temporary Activity rows never own unread state or read checkpoints.
+    void loadOlderThreads();
+    void clearOlderThreads();
+    const QHash<QString, Entry>& olderThreads() const { return olderThreads_; }
     const QVector<Entry>& entries() const { return entries_; }
     const Entry* findEntry(const QString& channelId,
                            const QString& threadId = QString()) const;
@@ -209,6 +213,10 @@ private:
     QHash<QString, ManualUnreadMarker> manualUnreadMarkers_;
     QSet<QString> manualAttentionKeys_;
     QVector<Entry> entries_;
+    ThreadFollowService::Cursor recentCursor_;
+    ThreadFollowService::Cursor olderCursor_;
+    ThreadFollowService::Cursor pendingPage_;
+    QHash<QString, Entry> olderThreads_;
     QTimer autoUnfollowTimer_;
     quint64 autoUnfollowGeneration_ = 0;
     QVector<ThreadFollowService::ThreadSummary> inactiveThreads_;

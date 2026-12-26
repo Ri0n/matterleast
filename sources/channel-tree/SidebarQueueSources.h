@@ -31,6 +31,7 @@ public:
         uint32_t count = 0;
         bool attentionMode = false;
         uint32_t attentionCount = 0;
+        bool moreDirect = false;
     };
 
     SidebarQueueSources(QObject* parent, SidebarTreeModel& model,
@@ -47,7 +48,7 @@ public:
                                 bool includeRows = true) const;
     Projection projectUnread(const UnreadViewFilters& filters, const QString& retainedAccountId,
                               const FollowingModel::Entry* retainedEntry,
-                              bool includeRows = true) const;
+                              bool includeRows = true, int extraDirect = 0) const;
     void reconcile(const Projection& projection);
     Account* account(const QString& id) const { return sources_.account(id); }
     Backend* backend(const QString& id) const { return sources_.backend(id); }

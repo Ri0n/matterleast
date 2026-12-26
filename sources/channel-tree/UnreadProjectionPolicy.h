@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <cstdint>
 
 #include <QString>
@@ -13,6 +14,9 @@ struct UnreadViewFilters {
     bool following = true;
     bool channels = true;
     bool muted = false;
+    // Clients without a separate direct switch retain the combined filter.
+    std::optional<bool> direct = std::nullopt;
+    bool showDirect() const { return direct.value_or(following); }
 };
 
 inline bool includeFollowingInUnread(bool isThread, bool muted,

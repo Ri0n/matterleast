@@ -13,6 +13,7 @@
  */
 
 #include "ThreadFollowService.h"
+#include <QUrl>
 
 #include <utility>
 
@@ -219,7 +220,7 @@ void ThreadFollowService::applyServerFollowingState(const QString& teamId,
     emit followingChanged(teamId, threadId, following);
 }
 
-void ThreadFollowService::queryFollowingThreads(ThreadListCallback callback)
+void ThreadFollowService::queryFollowingThreads(ThreadListCallback callback, Cursor cursor)
 {
     // Mattermost keeps the normal Followed list and its Unreads filter as
     // separate snapshots. Some server versions do not populate unread counters
@@ -274,7 +275,12 @@ void ThreadFollowService::queryFollowingThreads(ThreadListCallback callback)
                 callback(true, std::move(followed));
             }
         });
-    });
+    }, cursor);
+}
+
+void ThreadFollowService::queryOlderThreads(Cursor cursor, ThreadListCallback callback)
+{
+    queryThreads(Listing::Following, std::move(callback), cursor);
 }
 
 void ThreadFollowService::queryUnreadThreads(ThreadListCallback callback)
@@ -287,7 +293,7 @@ void ThreadFollowService::querySubscriptionHistory(ThreadListCallback callback)
     queryThreads(Listing::Subscriptions, std::move(callback));
 }
 
-void ThreadFollowService::queryThreads(Listing mode, ThreadListCallback callback)
+void ThreadFollowService::queryThreads(Listing mode, ThreadListCallback callback, Cursor cursor)
 {
     const bool unreadOnly = mode == Listing::Unread;
     const auto* user = _backend.getStorage().loginUser;
@@ -300,9 +306,13 @@ void ThreadFollowService::queryThreads(Listing mode, ThreadListCallback callback
     }
 
     auto teamIds = std::make_shared<QStringList>();
-    for (const auto& pair : _backend.getStorage().teams) {
-        if (!pair.first.isEmpty()) {
-            teamIds->push_back(pair.first);
+    if (cursor && !cursor->teams.isEmpty()) {
+        // Keep the first team stable: it alone includes direct threads.
+        *teamIds = cursor->teams;
+    } else {
+        for (const auto& pair : _backend.getStorage().teams) {
+            if (!pair.first.isEmpty())
+                teamIds->push_back(pair.first);
         }
     }
 
@@ -320,20 +330,26 @@ void ThreadFollowService::queryThreads(Listing mode, ThreadListCallback callback
     }
 
     auto collected = std::make_shared<QVector<ThreadSummary>>();
-    queryTeamPage(teamIds, 0, QString(), mode, collected, std::move(callback));
+    queryTeamPage(teamIds, 0, QString(), mode, collected, std::move(callback), cursor);
 }
 
 void ThreadFollowService::queryTeamPage(
     const std::shared_ptr<QStringList>& teamIds,
     int teamIndex,
-    const QString& before,
+    const QString& previous,
     Listing mode,
     const std::shared_ptr<QVector<ThreadSummary>>& collected,
-    ThreadListCallback callback)
+    ThreadListCallback callback, Cursor cursor)
 {
     const bool unreadOnly = mode == Listing::Unread;
     const bool history = mode == Listing::Subscriptions;
+    if (cursor && !cursor->teams.isEmpty()) {
+        while (teamIndex < teamIds->size() && !cursor->before.contains(teamIds->at(teamIndex)))
+            ++teamIndex;
+    }
     if (teamIndex >= teamIds->size()) {
+        if (cursor)
+            cursor->teams = *teamIds;
         qCDebug(lcFollowing).nospace()
             << "query complete mode=" << (unreadOnly ? "unread" : "all")
             << " collected=" << collected->size();
@@ -344,6 +360,7 @@ void ThreadFollowService::queryTeamPage(
     }
 
     const QString teamId = teamIds->at(teamIndex);
+    const QString before = cursor ? cursor->before.value(teamId) : previous;
     const int perPage = (unreadOnly || history) ? UnreadThreadsPerPage : FollowingThreadsPerPage;
 
     // Mattermost stores DM/GM threads with an empty ThreadTeamId. A team-scoped
@@ -363,7 +380,7 @@ void ThreadFollowService::queryTeamPage(
         path += QStringLiteral("&unread=true");
     }
     if (!before.isEmpty()) {
-        path += QStringLiteral("&before=") + before;
+        path += QStringLiteral("&before=") + QString::fromLatin1(QUrl::toPercentEncoding(before));
     }
 
     const bool continuationPage = !before.isEmpty();
@@ -375,10 +392,10 @@ void ThreadFollowService::queryTeamPage(
         << " perPage=" << perPage;
 
     NetworkRequest request(_backend.networkSession(), path);
-    if (history)
+    if (history || (cursor && continuationPage))
         request.setPriority(QNetworkRequest::LowPriority);
     _httpConnector.get(request, HttpResponseCallback(
-        [this, mode, history, teamIds, teamIndex, teamId, before, continuationPage, unreadOnly, perPage, collected,
+        [this, mode, cursor, history, teamIds, teamIndex, teamId, before, continuationPage, unreadOnly, perPage, collected,
          callback = std::move(callback)](const QJsonDocument& doc,
                                           const QNetworkReply& reply) mutable {
             const int httpStatus = reply.attribute(
@@ -478,8 +495,14 @@ void ThreadFollowService::queryTeamPage(
             // one page per team initially. Older followed history will be
             // requested by the view on demand instead of being exhausted here.
             if (mode == Listing::Following) {
+                if (cursor) {
+                    if (threads.size() == perPage && !lastThreadId.isEmpty() && lastThreadId != before)
+                        cursor->before.insert(teamId, lastThreadId);
+                    else
+                        cursor->before.remove(teamId);
+                }
                 queryTeamPage(teamIds, teamIndex + 1, QString(), mode, collected,
-                              std::move(callback));
+                              std::move(callback), cursor);
                 return;
             }
 

@@ -923,8 +923,9 @@ bool ConversationsManager::setConversationSearchTerm(const QString& term)
 }
 
 QStringList ConversationsManager::visibleDirectConversationIds(const BackendChannel* current,
-                                                               bool applySearch) const
+                                                               bool applySearch, int extra, bool* more) const
 {
+    if (more) *more = false;
     struct Candidate {
         const BackendChannel* channel;
         bool unread;
@@ -996,7 +997,8 @@ QStringList ConversationsManager::visibleDirectConversationIds(const BackendChan
         int pinned = 0;
         for (const Candidate& candidate : candidates)
             pinned += candidate.pinned ? 1 : 0;
-        const int limit = std::max(visibleDirectMessagesLimit, pinned);
+        const int limit = std::max(visibleDirectMessagesLimit, pinned) + extra;
+        if (more) *more = candidates.size() > limit;
         if (candidates.size() > limit)
             candidates.resize(limit);
     }

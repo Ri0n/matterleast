@@ -142,7 +142,7 @@ public:
     // server category ordering via visibleChannelIds().
     // Activity uses the ordinary recent catalog, not the transient Channels search.
     QStringList visibleDirectConversationIds(const BackendChannel* current = nullptr,
-                                             bool applySearch = true) const;
+                                             bool applySearch = true, int extra = 0, bool* more = nullptr) const;
     bool setConversationSearchTerm(const QString& term);
     bool conversationSearchActive() const { return !_conversationSearchTerm.isEmpty(); }
     void acknowledgeChannelRead(BackendChannel& channel);

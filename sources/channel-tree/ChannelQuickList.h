@@ -44,6 +44,7 @@ public:
     void setPageHost(ChannelPageHost& host);
     void refresh();
     void refreshThreads();
+    void resetHistory();
     void releaseSelectionRetention();
     void setUnreadFilters(const UnreadViewFilters& filters);
     void markAllRead(std::function<void(bool)> completed);
@@ -56,6 +57,7 @@ signals:
     void channelContextMenuRequested(const QString& channelId, const QPoint& globalPos, Backend* source);
 
 protected:
+    void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
@@ -66,6 +68,11 @@ private:
     void updateDirectUser(const QString& accountId, const BackendUser& user);
     SidebarQueueSources sources_;
     QPointer<ChannelPageHost> pageHost_;
+    void queueHistoryPage();
+    int extraDirect_ = 0;
+    bool moreDirect_ = false;
+    bool pageQueued_ = false;
+    bool historyExpanded_ = false;
     bool refreshing_ = false;
     bool refreshDeferred_ = false;
     uint32_t lastUnreadCount_ = 0;

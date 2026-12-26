@@ -83,7 +83,13 @@ public:
                                    const QString& threadId,
                                    bool following);
     void acceptFollowingSnapshot(const QVector<ThreadSummary>& threads);
-    void queryFollowingThreads(ThreadListCallback callback);
+    struct FollowingCursor {
+        QStringList teams;
+        QHash<QString, QString> before;
+    };
+    using Cursor = std::shared_ptr<FollowingCursor>;
+    void queryFollowingThreads(ThreadListCallback callback, Cursor cursor = {});
+    void queryOlderThreads(Cursor cursor, ThreadListCallback callback);
     void queryUnreadThreads(ThreadListCallback callback);
     void querySubscriptionHistory(ThreadListCallback callback);
     // nullopt means the history could not be verified. Zero means no own reply in range.
@@ -125,13 +131,13 @@ private:
                          std::optional<bool> desired, std::function<void(bool)> callback);
     QString threadPath(const QString& teamId, const QString& threadId) const;
     enum class Listing { Following, Unread, Subscriptions };
-    void queryThreads(Listing mode, ThreadListCallback callback);
+    void queryThreads(Listing mode, ThreadListCallback callback, Cursor cursor = {});
     void queryTeamPage(const std::shared_ptr<QStringList>& teamIds,
                        int teamIndex,
                        const QString& before,
                        Listing mode,
                        const std::shared_ptr<QVector<ThreadSummary>>& collected,
-                       ThreadListCallback callback);
+                       ThreadListCallback callback, Cursor cursor = {});
 
     Backend& _backend;
     HTTPConnector _httpConnector;

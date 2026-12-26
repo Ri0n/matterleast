@@ -245,6 +245,8 @@ public:
                            {"unread_replies", 2}, {"unread_mentions", 1}};
     }
     bool failUnreadThreadSnapshot = false;
+    bool pagedThreads = false;
+    QStringList olderRequests;
     bool emptyThreadSnapshot = false;
     int threadMembershipStatus = 404;
     int membershipRequests = 0;
@@ -407,7 +409,16 @@ public:
                         const bool unread = QUrlQuery(url).queryItemValue("unread") == "true";
                         failed = unread && failUnreadThreadSnapshot;
                         QJsonArray threads;
-                        if (!emptyThreadSnapshot) {
+                        if (pagedThreads && !unread) {
+                            const auto before = QUrlQuery(url).queryItemValue("before");
+                            if (before.isEmpty()) {
+                                for (int i = 125; i > 100; --i)
+                                    threads.append(QJsonObject{{"id", rootId(i)}, {"post", post(i)}});
+                            } else {
+                                olderRequests.append(before);
+                                threads.append(QJsonObject{{"id", rootId(100)}, {"post", post(100)}});
+                            }
+                        } else if (!emptyThreadSnapshot) {
                             threads.append(QJsonObject{
                                 {"id", rootId(101)}, {"post", post(101)},
                                 {"unread_replies", unread ? 2 : 0}});
@@ -3271,6 +3282,47 @@ private slots:
         fixture.account.following().refreshThreads();
         QTRY_VERIFY(!count->font().bold());
         QCOMPARE(server.membershipRequests, 0);
+    }
+
+    void activityPagesAreTemporary()
+    {
+        Server server;
+        server.threadSnapshotFixture = true;
+        server.pagedThreads = true;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        AccountManager manager;
+        auto& account = AccountTestSession::createAccount(manager, QStringLiteral("snapshot"));
+        auto session = AccountTestSession::create(account);
+        session->networkSession().setHost(serverBaseUrl(server));
+        auto& storage = session->getStorage();
+        QVERIFY(AccountTestSession::seedLoginUser(*session, QJsonObject{{"id", "user"}, {"username", "tester"}}));
+        QVERIFY(storage.addTeam(QJsonObject{{"id", "team"}, {"name", "team"}}));
+        QVERIFY(storage.addGroupChannel(QJsonObject{{"id", "channel"}, {"type", "G"}}));
+
+        auto& model = account.following();
+        emit session->onAllTeamChannelsPopulated();
+        model.refreshThreads();
+        QTRY_VERIFY(model.findEntry("channel", rootId(101))
+                    && model.findEntry("channel", rootId(101))->unreadReplies == 2);
+
+        QVERIFY(server.olderRequests.isEmpty());
+        model.loadOlderThreads();
+        model.loadOlderThreads();
+        QTRY_VERIFY(model.olderThreads().contains(rootId(100)));
+        QCOMPARE(server.olderRequests, QStringList{rootId(101)});
+        QVERIFY(!model.findEntry("channel", rootId(100)));
+        QCOMPARE(model.findEntry("channel", rootId(101))->unreadReplies, 2);
+        model.clearOlderThreads();
+        QVERIFY(model.olderThreads().isEmpty());
+
+        model.loadOlderThreads();
+        model.clearOlderThreads();
+        QTRY_COMPARE(server.olderRequests.size(), 2);
+        model.loadOlderThreads();
+        QTRY_VERIFY(model.olderThreads().contains(rootId(100)));
+        QCOMPARE(server.olderRequests.size(), 3);
+        ThreadFollowService::instance(*session).applyServerFollowingState("team", rootId(100), false);
+        QVERIFY(model.olderThreads().isEmpty());
     }
 
     void failedThreadSnapshotDoesNotDiscardUnreadState()

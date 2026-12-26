@@ -3361,6 +3361,7 @@ private slots:
             const QList<QWidget*> filters{
                 activity->findChild<QWidget*>(QStringLiteral("markActivityReadButton")),
                 activity->findChild<QWidget*>(QStringLiteral("unreadFollowingFilter")),
+                activity->findChild<QWidget*>(QStringLiteral("unreadDirectFilter")),
                 activity->findChild<QWidget*>(QStringLiteral("unreadChannelsFilter")),
                 activity->findChild<QWidget*>(QStringLiteral("unreadMutedFilter"))};
             for (const auto* filter : filters) QVERIFY(filter);

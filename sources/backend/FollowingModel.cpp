@@ -138,6 +138,9 @@ void FollowingModel::setBackend(Backend* backend)
         if (scanning_ && !following)
             changedDuringScan_.insert(threadId);
         if (!following) {
+            pendingPage_.reset();
+            if (olderThreads_.remove(threadId))
+                emit changed({});
             for (auto it = entries_.begin(); it != entries_.end(); ++it) {
                 if (it->isThread() && it->threadId == threadId) {
                     const auto id = it->channelId;
@@ -164,6 +167,8 @@ void FollowingModel::detachBackend(Backend& backend)
     if (backend_ != &backend)
         return;
     ++sessionGeneration_;
+    clearOlderThreads();
+    recentCursor_.reset();
     backend_.clear();
     delete sessionConnections_.data();
     threadRefreshTimer_.stop();
@@ -761,8 +766,9 @@ void FollowingModel::refreshThreads()
     threadSnapshotDirty_ = false;
 
     QPointer<FollowingModel> guard(this);
+    auto cursor = std::make_shared<ThreadFollowService::FollowingCursor>();
     ThreadFollowService::instance(*backend_).queryFollowingThreads(
-        [guard, generation = sessionGeneration_](bool success,
+        [guard, cursor, generation = sessionGeneration_](bool success,
                                                  QVector<ThreadFollowService::ThreadSummary> threads) {
             if (!guard || guard->sessionGeneration_ != generation) {
                 return;
@@ -770,6 +776,7 @@ void FollowingModel::refreshThreads()
             guard->threadRefreshInFlight_ = false;
             if (success && !guard->threadSnapshotDirty_) {
                 ThreadFollowService::instance(*guard->backend_).acceptFollowingSnapshot(threads);
+                guard->recentCursor_ = cursor;
                 guard->applyThreadSnapshot(std::move(threads));
                 emit guard->changed({});
             } else {
@@ -785,6 +792,49 @@ void FollowingModel::refreshThreads()
             } else if (success && guard->threadSnapshotDirty_) {
                 guard->scheduleThreadRefresh();
             }
+        }, cursor);
+}
+
+void FollowingModel::clearOlderThreads()
+{
+    pendingPage_.reset();
+    olderCursor_.reset();
+    olderThreads_.clear();
+}
+
+void FollowingModel::loadOlderThreads()
+{
+    const auto cursor = olderCursor_ ? olderCursor_ : recentCursor_;
+    if (!backend_ || pendingPage_ || !cursor || cursor->before.isEmpty())
+        return;
+
+    // Advance a copy so a failed multi-team page can be retried in full.
+    pendingPage_ = std::make_shared<ThreadFollowService::FollowingCursor>(*cursor);
+    ThreadFollowService::instance(*backend_).queryOlderThreads(pendingPage_,
+        [guard = QPointer<FollowingModel>(this), page = pendingPage_](
+            bool success, QVector<ThreadFollowService::ThreadSummary> threads) {
+            if (!guard || guard->pendingPage_ != page)
+                return;
+            guard->pendingPage_.reset();
+            if (!success)
+                return;
+            guard->olderCursor_ = page;
+            for (const auto& thread : std::as_const(threads)) {
+                if (thread.channelId.isEmpty() || thread.id.isEmpty())
+                    continue;
+                Entry entry;
+                entry.kind = Kind::Thread;
+                entry.threadId = thread.id;
+                entry.channelId = thread.channelId;
+                entry.teamId = thread.teamId;
+                entry.authorId = thread.authorId;
+                entry.message = thread.message;
+                entry.lastReplyAt = thread.lastReplyAt;
+                entry.lastViewedAt = thread.lastViewedAt;
+                entry.resumeState = ResumeState::AtEnd;
+                guard->olderThreads_.insert(thread.id, std::move(entry));
+            }
+            emit guard->changed({});
         });
 }
 

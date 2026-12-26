@@ -18,6 +18,8 @@
 #include <QMouseEvent>
 #include <QPointer>
 #include <QShowEvent>
+#include <QScrollBar>
+#include <QWheelEvent>
 #include <QSignalBlocker>
 #include <QScopedValueRollback>
 #include <QTimer>
@@ -55,6 +57,10 @@ ChannelQuickList::ChannelQuickList(QWidget* parent)
                [this](const QString& id, const BackendUser& user) { updateDirectUser(id, user); },
                [this] { viewport()->update(); })
 {
+    connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int value) {
+        if (value > 0 && value == verticalScrollBar()->maximum())
+            queueHistoryPage();
+    });
     setHeaderHidden(true);
     setRootIsDecorated(false);
     setIndentation(0);
@@ -113,6 +119,8 @@ void ChannelQuickList::initialize(Account& account, Mode)
 
 void ChannelQuickList::setAccounts(const SidebarQueueSources::Accounts& accounts)
 {
+    if (sources_.accounts() != accounts)
+        resetHistory();
     auto* retained = accounts.value(retainedAccountId_);
     if (sources_.account(retainedAccountId_) != retained)
         releaseSelectionRetention();
@@ -123,12 +131,14 @@ void ChannelQuickList::setAccounts(const SidebarQueueSources::Accounts& accounts
 void ChannelQuickList::setUnreadFilters(const UnreadViewFilters& filters)
 {
     if (unreadFilters_.following == filters.following
+        && unreadFilters_.showDirect() == filters.showDirect()
         && unreadFilters_.channels == filters.channels
         && unreadFilters_.muted == filters.muted) {
         return;
     }
     releaseSelectionRetention();
     unreadFilters_ = filters;
+    resetHistory();
     refresh();
 }
 
@@ -139,6 +149,52 @@ void ChannelQuickList::markAllRead(std::function<void(bool)> completed)
     sources_.markAllRead(unreadFilters_, std::move(completed));
 }
 
+void ChannelQuickList::resetHistory()
+{
+    pageQueued_ = false;
+    if (!historyExpanded_)
+        return;
+    historyExpanded_ = false;
+    extraDirect_ = 0;
+    for (auto* account : sources_.accounts())
+        account->following().clearOlderThreads();
+    refresh();
+    scrollToTop();
+}
+
+void ChannelQuickList::queueHistoryPage()
+{
+    if (refreshing_ || pageQueued_ || !isVisible()
+        || verticalScrollBar()->value() != verticalScrollBar()->maximum())
+        return;
+    pageQueued_ = true;
+    QTimer::singleShot(0, this, [this] {
+        if (!pageQueued_)
+            return;
+        pageQueued_ = false;
+        if (!isVisible() || verticalScrollBar()->value() != verticalScrollBar()->maximum())
+            return;
+        if (unreadFilters_.following) {
+            historyExpanded_ = true;
+            for (auto* account : sources_.accounts())
+                account->following().loadOlderThreads();
+        }
+        if (unreadFilters_.showDirect() && moreDirect_) {
+            historyExpanded_ = true;
+            extraDirect_ += 25;
+            refresh();
+        }
+    });
+}
+
+void ChannelQuickList::wheelEvent(QWheelEvent* event)
+{
+    SidebarTreeView::wheelEvent(event);
+    // Short lists and pages containing only duplicates may have no range change.
+    if (event->angleDelta().y() < 0 || event->pixelDelta().y() < 0)
+        queueHistoryPage();
+}
+
 void ChannelQuickList::keyPressEvent(QKeyEvent* event)
 {
     if (event && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
@@ -147,11 +203,21 @@ void ChannelQuickList::keyPressEvent(QKeyEvent* event)
         return;
     }
     SidebarTreeView::keyPressEvent(event);
+    if (event->key() == Qt::Key_Down || event->key() == Qt::Key_PageDown || event->key() == Qt::Key_End)
+        queueHistoryPage();
 }
 
 const FollowingModel::Entry* ChannelQuickList::retainedFor(
     const QString& accountId, const QString& channel, const QString& thread) const
 {
+    if (unreadFilters_.following && !thread.isEmpty()) {
+        if (auto* owner = sources_.account(accountId)) {
+            const auto& history = owner->following().olderThreads();
+            const auto it = history.constFind(thread);
+            if (it != history.cend() && it->channelId == channel)
+                return &it.value();
+        }
+    }
     if (retainedEntry_ && retainedAccountId_ == accountId
         && retainedEntry_->channelId == channel && retainedEntry_->threadId == thread)
         return &*retainedEntry_;
@@ -363,7 +429,8 @@ void ChannelQuickList::refresh()
     }
     QScopedValueRollback<bool> updating(refreshing_, true);
     const auto projection = sources_.projectUnread(unreadFilters_, retainedAccountId_,
-        retainedFromFollowing_ && retainedEntry_ ? &*retainedEntry_ : nullptr);
+        retainedFromFollowing_ && retainedEntry_ ? &*retainedEntry_ : nullptr, true, extraDirect_);
+    moreDirect_ = projection.moreDirect;
     if (lastAttentionCount_ != projection.attentionCount) {
         lastAttentionCount_ = projection.attentionCount;
         emit attentionCountChanged(projection.attentionCount);
@@ -375,6 +442,9 @@ void ChannelQuickList::refresh()
     const QString selectedKey = currentItem()
         ? currentItem()->data(FollowingKeyRole).toString() : QString();
     QSignalBlocker blockSelection(this);
+    const QPersistentModelIndex anchor = historyExpanded_ && verticalScrollBar()->value() > 0
+        ? indexAt(QPoint(1, 0)) : QModelIndex();
+    const int offset = anchor.isValid() ? visualRect(anchor).top() : 0;
     sources_.reconcile(projection);
     SidebarTreeNode* restore = nullptr;
     for (int i = 0; i < topLevelItemCount(); ++i) {
@@ -406,6 +476,11 @@ void ChannelQuickList::refresh()
     } else {
         setCurrentItem(nullptr);
         clearSelection();
+    }
+    if (anchor.isValid()) {
+        scrollTo(anchor, QAbstractItemView::PositionAtTop);
+        if (verticalScrollMode() == QAbstractItemView::ScrollPerPixel)
+            verticalScrollBar()->setValue(verticalScrollBar()->value() - offset);
     }
 }
 

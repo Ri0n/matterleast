@@ -5432,8 +5432,16 @@
     </message>
     <message>
         <location filename="../sources/mainwindow.cpp" line="706"/>
-        <source>Direct messages, mentions and followed threads (including read conversations)</source>
-        <translation type="unfinished"></translation>
+        <source>Mentions and followed threads, including read threads</source>
+        <translation>Mentions and followed threads, including read threads</translation>
+    </message>
+    <message>
+        <source>Direct messages</source>
+        <translation>Direct messages</translation>
+    </message>
+    <message>
+        <source>Show read direct and group messages. Unread messages stay visible.</source>
+        <translation>Show read direct and group messages. Unread messages stay visible.</translation>
     </message>
     <message>
         <location filename="../sources/mainwindow.cpp" line="709"/>

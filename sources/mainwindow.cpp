@@ -716,7 +716,11 @@ void MainWindow::setupChannelTabs()
     };
     _unreadFollowingButton = makeActivityFilter(
         QStringLiteral("unreadFollowingFilter"), ChannelIcons::thread(),
-        tr("Following"), tr("Direct messages, mentions and followed threads (including read conversations)"));
+        tr("Following"), tr("Mentions and followed threads, including read threads"));
+    auto* directButton = makeActivityFilter(
+        QStringLiteral("unreadDirectFilter"), QIcon(),
+        tr("Direct messages"), tr("Show read direct and group messages. Unread messages stay visible."));
+    directButton->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/message-balloon"));
     _unreadChannelsButton = makeActivityFilter(
         QStringLiteral("unreadChannelsFilter"), ChannelIcons::conversation(BackendChannel::publicChannel),
         tr("Channels"), tr("Unread public and private channels"));
@@ -734,12 +738,15 @@ void MainWindow::setupChannelTabs()
     unreadFilterLayout->addWidget(markActivityRead);
     unreadFilterLayout->addSpacing(4);
     unreadFilterLayout->addWidget(_unreadFollowingButton);
+    unreadFilterLayout->addWidget(directButton);
     unreadFilterLayout->addWidget(_unreadChannelsButton);
     unreadFilterLayout->addWidget(_unreadMutedButton);
     unreadFilterLayout->addStretch(1);
     unreadLayout->addWidget(unreadFilterRow);
 
-    const auto savedFilters = SidebarQueueSources::loadUnreadFilters();
+    auto savedFilters = SidebarQueueSources::loadUnreadFilters();
+    savedFilters.direct = MLOptions::instance()->value<bool>(UNREAD_VIEW_DIRECT, savedFilters.following);
+    directButton->setChecked(savedFilters.showDirect());
     _unreadFollowingButton->setChecked(savedFilters.following);
     _unreadChannelsButton->setChecked(savedFilters.channels);
     _unreadMutedButton->setChecked(savedFilters.muted);
@@ -770,16 +777,21 @@ void MainWindow::setupChannelTabs()
     });
     recentChannels->setUnreadFilters(savedFilters);
     applySidebarTextFilter(recentChannels);
-    const auto applyUnreadFilters = [this] {
+    const auto applyUnreadFilters = [this, directButton] {
         const UnreadViewFilters filters{_unreadFollowingButton->isChecked(),
                                         _unreadChannelsButton->isChecked(),
-                                        _unreadMutedButton->isChecked()};
+                                        _unreadMutedButton->isChecked(),
+                                        directButton->isChecked()};
+        auto* options = MLOptions::instance();
+        if (options->value<bool>(UNREAD_VIEW_DIRECT, filters.following) != filters.showDirect())
+            options->setValue(UNREAD_VIEW_DIRECT, filters.showDirect());
         SidebarQueueSources::saveUnreadFilters(filters);
         recentChannels->setUnreadFilters(filters);
         // Changing a source must not briefly reveal rows excluded by an
         // already-active sidebar text filter.
         applySidebarTextFilter(recentChannels);
     };
+    connect(directButton, &QPushButton::toggled, this, applyUnreadFilters);
     connect(_unreadFollowingButton, &QPushButton::toggled, this, applyUnreadFilters);
     connect(_unreadChannelsButton, &QPushButton::toggled, this, applyUnreadFilters);
     connect(_unreadMutedButton, &QPushButton::toggled, this, applyUnreadFilters);
@@ -972,6 +984,7 @@ void MainWindow::setupChannelTabs()
 	connect(channelTabs, &QTabWidget::currentChanged, this, [this](int index) {
 		QWidget* currentPage = channelTabs->widget(index);
         if (recentChannels && currentPage != _unreadPage) {
+            recentChannels->resetHistory();
             recentChannels->releaseSelectionRetention();
         }
 		if (currentPage != channelsPage && !retainedUnreadFilterChannelId.isEmpty()) {

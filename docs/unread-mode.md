@@ -19,9 +19,9 @@ mentions. Zero has no badge, and counts above 99 display as 99+.
 ## Activity tab (issue #277)
 
 The second left-sidebar tab is **Activity** (formerly **Unread**). It has
-three compact, independently persisted source filters directly above the list.
+four independent source filters above the desktop list.
 On desktop they are checkable icon-only toolbar buttons in one row, using the
-same hash, people and mute glyphs as the sidebar channel rows. The mute glyph
+same hash, message balloon, people and mute glyphs as the sidebar channel rows. The mute glyph
 uses Qt's common style fallback when the native style cannot supply it. The
 existing localized descriptions are exposed through tooltips. Each enabled
 source has its own persistent highlight background; mouse focus never fills
@@ -29,11 +29,21 @@ an unchecked filter.
 
 | Filter | Default | Meaning |
 | --- | --- | --- |
-| **Following** | On | Existing `FollowingModel` queue, including unread DMs/GMs, explicitly followed threads even when read, and synthetic root mentions. Its sorting, thread navigation, read/resume cursors and selection retention remain unchanged. |
+| **Following** | On | Followed threads including read ones, and synthetic root mentions. |
+| **Direct messages** | On | Read DMs and group conversations. Unread conversations remain eligible independently of both switches, subject to the existing mute policy. |
 | **Channels** | On | Additional public/private channels that are joined/tracked and currently unread according to `ConversationsManager`, **including channels with outstanding personal mentions**. No new persistent Following membership or read cursor is created. DMs/GMs are not introduced by this source. |
 | **Muted** | Off | An independent source of unread muted conversations (including DMs/GMs), even with Channels turned off. The old explicit-followed-thread exception remains unchanged. |
 
-The filters are stored in `MLOptions` under
+Desktop saves the direct switch under `sidebar/unreadView/direct`. It inherits
+the saved Following switch until the two diverge. Other clients keep the
+combined control. At the bottom of Activity, scrolling down expands the local
+DM/GM window by 25 and requests one older page per non-exhausted team for
+followed threads. Each source expands only when enabled. Older thread rows
+are temporary and the regular unread snapshot takes precedence on overlap.
+Leaving Activity or changing sources discards extra rows and pending results.
+Idle time alone never moves the reader.
+
+The three shared filters are stored in `MLOptions` under
 `sidebar/unreadView/{following,channels,muted}`, with defaults `true/true/false`.
 Widgets and Quick share the same preference keys and defaults through
 `SidebarQueueSources`. Each installation restores them before the first

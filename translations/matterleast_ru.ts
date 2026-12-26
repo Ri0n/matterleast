@@ -5567,8 +5567,16 @@
     </message>
     <message>
         <location filename="../sources/mainwindow.cpp" line="706"/>
-        <source>Direct messages, mentions and followed threads (including read conversations)</source>
-        <translation>Личные сообщения, упоминания и ветки с подпиской (включая прочитанные разговоры)</translation>
+        <source>Mentions and followed threads, including read threads</source>
+        <translation>Упоминания и ветки с подпиской, включая прочитанные</translation>
+    </message>
+    <message>
+        <source>Direct messages</source>
+        <translation>Личные сообщения</translation>
+    </message>
+    <message>
+        <source>Show read direct and group messages. Unread messages stay visible.</source>
+        <translation>Показывать прочитанные личные и групповые чаты. Непрочитанные остаются видны.</translation>
     </message>
     <message>
         <location filename="../sources/mainwindow.cpp" line="709"/>

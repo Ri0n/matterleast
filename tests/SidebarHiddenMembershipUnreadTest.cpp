@@ -822,6 +822,45 @@ private slots:
         unread.releaseSelectionRetention();
         unread.refresh();
         QVERIFY(rowFor(older->id) > rowFor(newer->id));
+
+        unread.setUnreadFilters({true, false, false, false});
+        QCOMPARE(rowFor(newer->id), -1);
+        unread.setUnreadFilters({false, false, false, true});
+        QVERIFY(rowFor(older->id) > rowFor(newer->id));
+        unread.setUnreadFilters({false, false, false, false});
+        sidebar.applyServerPostUnread(newer->id, {{"channel_id", newer->id}});
+        unread.refresh();
+        QVERIFY(rowFor(newer->id) >= 0);
+        QCOMPARE(rowFor(older->id), -1);
+        QVERIFY(unread.topLevelItem(rowFor(newer->id))->data(SidebarItem::UnreadRole).toBool());
+    }
+
+    void activityExpandsDirectHistoryWithoutChangingChannels()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("fixture"));
+        auto& [manager, account, session, backend] = fixture;
+        QVERIFY(makeChannel(backend));
+        auto& sidebar = account.conversations();
+        for (int i = 0; i < 70; ++i) {
+            const auto id = QStringLiteral("group-%1").arg(i);
+            auto* channel = backend.getStorage().addGroupChannel({
+                {"id", id}, {"type", "G"}, {"name", id}, {"display_name", id}, {"last_post_at", 1000 + i}});
+            QVERIFY(channel);
+            sidebar.markChannelViewedLocally(*channel);
+        }
+        const auto initial = sidebar.visibleDirectConversationIds(nullptr, false);
+        QVERIFY(initial.size() < 70);
+        ChannelQuickList activity;
+        activity.setUnreadFilters({false, false, false, true});
+        activity.initialize(account);
+        activity.resize(300, 200);
+        activity.show();
+        QTRY_COMPARE(activity.topLevelItemCount(), int(initial.size()));
+        QTest::keyClick(&activity, Qt::Key_End);
+        QTRY_VERIFY(activity.topLevelItemCount() > initial.size());
+        QCOMPARE(sidebar.visibleDirectConversationIds(nullptr, false), initial);
+        activity.resetHistory();
+        QCOMPARE(activity.topLevelItemCount(), int(initial.size()));
     }
 
     void meaningfulSystemChangeIsNotSuppressed()

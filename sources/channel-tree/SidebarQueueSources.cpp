@@ -227,7 +227,7 @@ SidebarQueueSources::Projection SidebarQueueSources::projectAttention(
 
 SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
     const UnreadViewFilters& filters, const QString& retainedAccountId,
-    const FollowingModel::Entry* retainedEntry, bool includeRows) const
+    const FollowingModel::Entry* retainedEntry, bool includeRows, int extraDirect) const
 {
     struct Candidate {
         QString accountId;
@@ -332,6 +332,20 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
             candidates.push_back(std::move(candidate));
         }
 
+        if (includeRows && filters.following) {
+            for (const auto& entry : model.olderThreads()) {
+                const auto key = SidebarQueueSources::key(accountId, entryKey(entry));
+                const auto* channel = account->storage()->getChannelById(entry.channelId);
+                if (!channel || projectedKeys.contains(key))
+                    continue;
+                projectedKeys.insert(key);
+                Candidate candidate{accountId, entry, key, {}};
+                candidate.entry.muted = sidebar.isChannelMuted(*channel);
+                candidate.sort = sortKey(*account, candidate, true);
+                candidates.push_back(std::move(candidate));
+            }
+        }
+
         // Add all unread public/private channels, including channels with
         // outstanding mentions: Following represents mentions as post/thread
         // rows, not necessarily as the channel conversation itself. Joined/
@@ -384,8 +398,10 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
         // Following deliberately drops consumed conversation cursors. Read
         // DM/GM rows are a presentation projection of the ordinary visible
         // conversation catalog instead. Never retain their read cursors.
-        if (includeRows && filters.following) {
-            const auto ids = sidebar.visibleDirectConversationIds(nullptr, false);
+        if (includeRows && filters.showDirect()) {
+            bool more = false;
+            const auto ids = sidebar.visibleDirectConversationIds(nullptr, false, extraDirect, &more);
+            result.moreDirect |= more;
             for (const auto& id : ids) {
                 const auto* channel = account->storage()->getChannelById(id);
                 if (!channel || sidebar.isChannelUnread(*channel)
@@ -422,7 +438,7 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
     // in the ordinary visible catalog, without prolonging its model cursor.
     auto* retainedAccount = account(retainedAccountId);
     if (retainedAccount && retainedEntry
-        && (filters.following || retainedEntry->requiresAttention())
+        && (filters.following || filters.showDirect() || retainedEntry->requiresAttention())
         && (!retainedEntry->isThread() || retainedEntry->synthetic)) {
         const QString key = SidebarQueueSources::key(retainedAccountId, entryKey(*retainedEntry));
         bool present = false;
@@ -438,7 +454,10 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
         const bool muted = channel
             ? retainedAccount->conversations().isChannelMuted(*channel)
             : true;
+        const bool direct = !retainedEntry->isThread() && channel
+            && (channel->type == BackendChannel::directChannel || channel->type == BackendChannel::groupChannel);
         if (!present && (channel || retainedEntry->synthetic)
+            && (retainedEntry->requiresAttention() || (direct ? filters.showDirect() : filters.following))
             && (!muted || filters.muted || retainedEntry->synthetic)) {
             Candidate candidate;
             candidate.accountId = retainedAccountId;
