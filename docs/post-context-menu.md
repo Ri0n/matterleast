@@ -12,9 +12,61 @@ Consequences:
 
 ## Keyboard actions
 
-While the post menu is open, E edits, R replies, F forwards, L copies the message link,
-U marks unread, S toggles saved state, T toggles thread following and P toggles
-pinning. Alt+F, M and a message label open this menu without an attachment target.
+Settings → Navigation → Context menus controls the visible built-in actions
+and their menu-local shortcuts independently of Vim mode. Message hover
+controls visibility on both the shared and standalone toolbars. The Message
+group covers right-click, More actions and keyboard hints in both chat and
+thread views. Channel and Direct/group message settings apply to the sidebar
+and conversation header. Activity rows use their parent conversation. Thread
+settings apply to the thread header.
+
+The Widgets catalog in `ui/ContextMenus.cpp` maps stable IDs to each group.
+Eligibility remains with the action builder. Shortcut fields remain editable
+when their entries are hidden. Only visible entries activate shortcuts. Toggle pairs share one ID.
+Submenu settings apply to the parent entry. Dynamic choices and plugin
+entries keep their existing behavior. Move up and Move down reorder built-in
+entries within each group. Stored order uses stable IDs, so hidden and conditional
+actions keep their places. The hover group controls button order from left to
+right. Reset restores order, visibility and shortcuts for the displayed group.
+Changes take effect on acceptance and persistent menus read them on opening.
+
+Visible link and selection commands lead the message menu. The default order
+is **Copy link to clipboard**, **Copy selected text**, then **Quote selection**. Their
+relative order follows settings. Hidden commands stay in the expansion list.
+
+A half-height arrow at the bottom reveals applicable built-in actions hidden
+in settings. Click it or select it and press Enter, Space or Right. The actions
+replace the arrow in configured order for this opening only. They have no
+shortcut labels or active bindings. If all applicable commands are hidden,
+the menu starts with just the arrow. The hover toolbar has no expansion row.
+
+Expansion never adds the combo itself. When the combo is shown, expansion
+also omits the individual command already available by clicking the combo.
+**Open in current tab** remains independent.
+
+**Open thread (combo)** is shown by default in place of the separate entries. It uses the **Open thread**
+and **Open in new tab** shortcuts even when their separate entries are hidden.
+With one binding, the combo uses that action's name, icon, shortcut and click
+behavior. With both, it shows **Open thread** and the two shortcuts separated
+by a vertical divider. With neither, it shows **Open thread** without a shortcut.
+Clicking opens the thread normally unless only the new-tab shortcut is set.
+Both bindings participate in conflict checks while the combo is visible.
+The settings catalog and action builders share stable message and hover IDs.
+The combo derives its click target and the entry omitted from expansion
+from the same pair of bindings. Each shortcut targets the corresponding
+action by its stable message ID before preferences hide individual entries.
+Closing the menu restores their visibility before dispatch. A missing or
+destroyed target cannot redirect a shortcut to a different action.
+
+**Open in current tab** is hidden by default and has no default shortcut.
+Enable it under Message to open a thread in the active tab regardless of the
+ordinary thread-opening preference. Existing thread tabs are reused and
+pinned tabs are protected.
+
+By default, `t` opens the thread from a channel and `T` opens it in a new tab.
+`e` edits, `r` replies, `l` copies the message link,
+`s` toggles saved state and `F` toggles thread following. Pin has no default shortcut.
+Forward (`f`), Mark as unread (`u`), Remind me and Copy post message start hidden. Alt+F, M and a message label open this menu without an attachment target.
 Only enabled actions offered by this menu participate. Letter shortcuts do not
 belong to the composer.
 

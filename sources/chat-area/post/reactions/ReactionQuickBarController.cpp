@@ -40,8 +40,8 @@ protected:
 
         const QEvent::Type type = event->type();
 
-        // The toolbar may outlive its materialized PostWidget. Clear the
-        // expansion when that *surface* hides even if its old target died.
+        // The reaction group hides when disabled or when the shared toolbar
+        // changes targets, even if the old post has already been destroyed.
         if (activeSlot_ && watched == activeSlot_->parentWidget()) {
             if (type == QEvent::Hide || type == QEvent::Destroy) {
                 clearQuickBar();

@@ -121,6 +121,7 @@ private slots:
             QCOMPARE(storage.sidebarPersonalChannel()->id, QStringLiteral("personal"));
             QVERIFY(!account->conversations().visibleDirectConversationIds().contains(QStringLiteral("personal")));
             QVERIFY(storage.channelMembershipUnconfirmed(QStringLiteral("room")));
+            QVERIFY(!tree.openChannelForAccount(QStringLiteral("room"), id));
             QVERIFY(storage.getDirectChannelByUserId(QStringLiteral("peer")));
             QVERIFY(storage.channelMembershipUnconfirmed(QStringLiteral("dm")));
             auto* gm = storage.getChannelById(QStringLiteral("gm"));
@@ -1337,7 +1338,11 @@ private slots:
         auto* a = addChannelRow(firstRow, QStringLiteral("a"));
         auto* b = addChannelRow(secondRow, QStringLiteral("b"));
         QSignalSpy opened(&tree, &ChannelTree::conversationOpenRequested);
-        tree.openChannelForAccount(QStringLiteral("same-channel"), QStringLiteral("b"));
+        QVERIFY(!tree.openChannelForAccount(QStringLiteral("missing"), QStringLiteral("b")));
+        QVERIFY(!tree.openChannelForAccount(QStringLiteral("same-channel"), QStringLiteral("missing")));
+        QVERIFY(!tree.openChannelForAccount(QStringLiteral("same-channel"), {}));
+        QCOMPARE(opened.count(), 0);
+        QVERIFY(tree.openChannelForAccount(QStringLiteral("same-channel"), QStringLiteral("b")));
         QCOMPARE(tree.currentItem(), b);
         QCOMPARE(opened.count(), 1);
         QCOMPARE(opened.takeFirst(),
@@ -1349,6 +1354,18 @@ private slots:
         QCOMPARE(opened.takeFirst(),
                  (QList<QVariant>{QStringLiteral("a"),
                                   QStringLiteral("same-channel")}));
+
+        // The first match is inside a collapsed branch. Never fall through to B.
+        tree.setNodeExpanded(firstRow, false);
+        a->setData(SidebarItem::IdRole, QStringLiteral("missing"));
+        QVERIFY(!tree.stepConversation(1, false, true));
+        QCOMPARE(opened.count(), 0);
+        QVERIFY(!tree.isNodeExpanded(firstRow));
+        a->setData(SidebarItem::IdRole, QStringLiteral("same-channel"));
+        QVERIFY(tree.stepConversation(1, false, true));
+        QCOMPARE(opened.count(), 1);
+        QCOMPARE(opened.first().first().toString(), QStringLiteral("a"));
+        QVERIFY(!tree.isNodeExpanded(firstRow));
         QCOMPARE(tree.model(), originalModel);
         QCOMPARE(resets.count(), 0);
     }

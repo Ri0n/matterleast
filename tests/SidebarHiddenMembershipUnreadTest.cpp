@@ -635,12 +635,16 @@ private slots:
         QCOMPARE(countRows(unread, SidebarItem::Channel), 0);
         unread.setUnreadFilters({true, true, false});
 
+        QVERIFY(unread.activateItem(unread.topLevelItem(0)));
         // Once the mention is acknowledged, no mention-specific Attention
         // entry remains, but a separate unread channel post still exists.
         sidebar.setChannelMentioned(channel->id, false);
         account.following().acknowledgeVisibleSyntheticMention(
             channel->id, QStringLiteral("post-2000"));
         QCOMPARE(countRows(attention, SidebarItem::Channel), 0);
+        QVERIFY(!account.following().findEntry(channel->id, QStringLiteral("post-2000")));
+        QCOMPARE(countRows(unread, SidebarItem::Thread), 1);
+        QVERIFY(unread.openItemInTab(unread.topLevelItem(0)));
         QCOMPARE(countRows(attention, SidebarItem::Thread), 0);
         QCOMPARE(countRows(unread, SidebarItem::Channel), 1);
     }

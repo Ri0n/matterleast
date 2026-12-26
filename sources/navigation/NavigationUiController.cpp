@@ -153,6 +153,7 @@ NavigationUiController::NavigationUiController(MainWindow& mainWindow)
     connect(sessionSaveTimer, &QTimer::timeout, this, &NavigationUiController::saveSession);
     setupMainWindow();
     qApp->installEventFilter(this);
+    setupVimNavigation();
 }
 
 NavigationUiController::~NavigationUiController()
@@ -721,7 +722,7 @@ NavigationUiController::captureLocation(ChatArea* area) const
         return location;
     }
 
-    if (auto* log = area->findChild<ChatLogWidget*>(QStringLiteral("listWidget"))) {
+    if (auto* log = area->chatLog()) {
         ChatLogWidget::SemanticViewportBookmark bookmark;
         if (log->captureSemanticViewportBookmark(bookmark)) {
             location.postId = bookmark.postId;
@@ -1003,8 +1004,7 @@ void NavigationUiController::saveActiveTabLocation()
         // not yet produce a concrete post.
         if (location.viewportAnchor) {
             tabModel.setViewportAnchor(activeTabIndex, *location.viewportAnchor);
-        } else if (auto* log = area->findChild<ChatLogWidget*>(
-                       QStringLiteral("listWidget")); log && log->source()) {
+        } else if (auto* log = area->chatLog(); log && log->source()) {
             tabModel.clearViewportAnchor(activeTabIndex);
         }
     }
@@ -1080,7 +1080,7 @@ void NavigationUiController::retireTabbedThread(int index)
 
 bool NavigationUiController::openCurrentThread(const Location& target)
 {
-    if (!navigationTabs || !ThreadNavigation::currentTab()) return false;
+    if (!navigationTabs) return false;
     int index = tabModel.findDestination(target.channelId, target.rootId, target.accountId);
     if (index < 0) {
         const auto* active = tabModel.at(activeTabIndex);
@@ -1298,9 +1298,20 @@ void NavigationUiController::removeTab(int index, bool closeThread)
     }
 }
 
+void NavigationUiController::focusCentralTimeline()
+{
+    auto* area = centralTabArea();
+    if (!area || !area->isVisible()) return;
+    if (auto* log = area->chatLog())
+        log->setFocus(Qt::OtherFocusReason);
+}
+
 void NavigationUiController::closeTab(int index)
 {
+    const auto* entry = tabModel.at(index);
+    const bool closingActiveThread = index == activeTabIndex && entry && !entry->rootId.isEmpty();
     removeTab(index, true);
+    if (closingActiveThread) focusCentralTimeline();
     scheduleSessionSave();
 }
 
@@ -1457,6 +1468,17 @@ void NavigationUiController::recordArea(ChatArea* area)
         });
         connect(area, &ChatArea::headerActionsChanged, this,
                 [this, area] { ensureTabPinAction(area); });
+        connect(area, &ChatArea::threadInCurrentTabRequested, this,
+                [this, area](const QString& rootId) {
+            auto& owner = *area->account();
+            if (area != currentChannelPage() || !canPresentAccount(owner) || rootId.isEmpty()) return;
+            owner.navigation().beginNavigation();
+            Location target;
+            target.accountId = owner.id();
+            target.channelId = area->getChannel().id;
+            target.rootId = rootId;
+            openCurrentThread(target);
+        });
         connect(area, &ChatArea::threadToggleRequested, this,
                 [this, area](const QString& rootId) {
             auto& owner = *area->account();
@@ -1798,7 +1820,7 @@ void NavigationUiController::navigateTo(const Location& location)
         const bool contextualMode = MLOptions::instance()->value<bool>(
             THREAD_SIDEBAR_FOLLOWS_CHANNEL,
             THREAD_SIDEBAR_FOLLOWS_CHANNEL_DEFAULT);
-        if (!independentThread && openCurrentThread(location)) return;
+        if (!independentThread && ThreadNavigation::currentTab() && openCurrentThread(location)) return;
         const bool needsParentTab = chooseThreadParentTab(
             contextualMode, tabModel, activeTabIndex,
             location.channelId, location.rootId, location.accountId).route != ThreadParentTabRoute::KeepCurrent;
@@ -2449,7 +2471,7 @@ void NavigationUiController::selectContextualThreadTab(
     target.accountId = account.id();
     target.channelId = channelId;
     target.rootId = rootId;
-    if (openCurrentThread(target)) return;
+    if (ThreadNavigation::currentTab() && openCurrentThread(target)) return;
     if (!MLOptions::instance()->value<bool>(THREAD_SIDEBAR_FOLLOWS_CHANNEL,
                                            THREAD_SIDEBAR_FOLLOWS_CHANNEL_DEFAULT)) return;
     ensureInitialTab();
@@ -2587,8 +2609,11 @@ void NavigationUiController::closeThreadFromUi(ChatArea* area)
     const bool wasActive = activeArea == area;
     closeThreadView(area);
     if (wasActive) {
-        QTimer::singleShot(0, this, [this] {
-            if (channelTree) recordArea(currentChannelPage());
+        // A new tab can already own the surface when the queued close settles.
+        const QPointer<ChatArea> channel = currentChannelPage();
+        QTimer::singleShot(0, this, [this, channel] {
+            if (!shuttingDown && channel && centralTabArea() == channel && !activeArea)
+                recordArea(channel);
         });
     }
 }
@@ -2630,8 +2655,11 @@ void NavigationUiController::closeThreadView(ChatArea* area)
     area->setSplitterEdgeGutters(false, false);
     if (activeArea == area) activeArea = nullptr;
     area->close();
-    if (current)
+    if (current) {
         syncSplitterEdgeGutters();
+        // Hiding the dock can move Qt focus to the first sidebar row.
+        focusCentralTimeline();
+    }
 }
 
 bool NavigationUiController::needsUnreadChannelContext(
@@ -2783,6 +2811,10 @@ bool NavigationUiController::eventFilter(QObject* watched, QEvent* event)
         && !QApplication::activePopupWidget() && !QApplication::activeModalWidget()) {
         auto* key = static_cast<QKeyEvent*>(event);
         auto* target = qobject_cast<QWidget*>(watched);
+        if (window.handleSidebarSearchKey(target, key)) {
+            key->accept();
+            return true;
+        }
         if (key->key() == Qt::Key_Escape && key->modifiers() == Qt::NoModifier) {
             auto* collection = mainStack
                 ? qobject_cast<PostCollectionView*>(mainStack->currentWidget()) : nullptr;
@@ -2819,7 +2851,7 @@ bool NavigationUiController::eventFilter(QObject* watched, QEvent* event)
                     // the idle transition to the timeline without losing drafts.
                     if (qobject_cast<OutgoingPostCreator*>(parent)) return false;
                     if (auto* area = qobject_cast<ChatArea*>(parent)) {
-                        if (auto* editor = area->findChild<OutgoingPostCreator*>()) {
+                        if (auto* editor = area->composer()) {
                             if (target->objectName() == QStringLiteral("sendButton")
                                 && editor->isRecordingVoiceMessage()) return false;
                         }

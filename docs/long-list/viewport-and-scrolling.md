@@ -170,6 +170,11 @@ Wheel scrolling is ordinary pixel movement, but that fact is private to `LongLis
 Recognition of wheel, scrollbar action and thumb-drag intent belongs entirely to the list; domain
 subclasses do not inspect scrollbar values.
 
+Message steps use the same smooth scrolling setting and animation as pixel
+steps. Repeated message steps resolve the adjacent bottom from the pending
+viewport and replace the remaining travel with the distance to that bottom.
+A new step after wheel input starts from the visible viewport.
+
 Page Up/Down use the same relative momentum animation as discrete
 accelerated wheel scrolling, with the scrollbar's page step as the impulse.
 Repeated key presses and wheel steps share pending travel, and reversing

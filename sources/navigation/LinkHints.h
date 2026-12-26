@@ -10,7 +10,7 @@ namespace Mattermost {
 // The selector needs no window, Qt event loop, or URL handling.
 class LinkHints {
 public:
-    explicit LinkHints(int count)
+    explicit LinkHints(int count, char excluded = 0)
     {
         if (count <= 0) return;
         // Expand the first shortest leaf. All codes remain prefix-free and
@@ -20,6 +20,7 @@ public:
         do {
             const auto base = leaves[first++];
             for (char key : alphabet()) {
+                if (key == excluded) continue;
                 leaves.push_back(base + key);
                 if (int(leaves.size()) - first == count) break;
             }
@@ -29,6 +30,7 @@ public:
 
     const std::string& label(int index) const { return codes.at(index); }
     bool matches(int index) const { return label(index).compare(0, prefix.size(), prefix) == 0; }
+    static bool isHintKey(char32_t key) { return normalize(key) != 0; }
     int typed() const { return int(prefix.size()); }
     void backspace() { if (!prefix.empty()) prefix.pop_back(); }
 

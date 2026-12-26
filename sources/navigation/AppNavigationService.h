@@ -44,19 +44,19 @@ public:
 
     void openUrl(const QUrl& url);
     void openUrlInTab(const QUrl& url);
-    void openChannel(const QString& channelId);
-    void openChannelInTab(const QString& channelId);
+    bool openChannel(const QString& channelId);
+    bool openChannelInTab(const QString& channelId);
     // Zero preserves the default desktop context policy.
     void setContextFetchPerSide(int count) { contextFetchPerSide = count; }
     void openPost(const QString& postId);
     // Resume a channel row, respecting the optional root-to-thread promotion.
     // An actual reply still requires its thread regardless of the preference.
     void openUnreadConversationPost(const QString& postId, bool targetAlreadyFetched = false);
-    void openPostInTab(const QString& postId);
+    bool openPostInTab(const QString& postId);
     void openThreadRootInChannel(QString channelId, QString rootId, bool inTab);
     void openThread(const QString& channelId, const QString& rootId,
                     bool revealRootInParent = true);
-    void openThreadInTab(const QString& channelId, const QString& rootId);
+    bool openThreadInTab(const QString& channelId, const QString& rootId);
     void openThreadAtLastViewed(const QString& channelId,
                                 const QString& rootId,
                                 uint64_t lastViewedAt,
@@ -93,7 +93,7 @@ signals:
 private:
     void openUrlImpl(const QUrl& url, bool inTab);
     enum class PostTarget { Automatic, UnreadAutomatic, ParentChannel, ReplyThreadOnly };
-    void openPostImpl(const QString& postId, bool inTab,
+    bool openPostImpl(const QString& postId, bool inTab,
                       PostTarget destination = PostTarget::Automatic,
                       bool targetAlreadyFetched = false);
     bool activateExistingDestination(const QString& channelId,

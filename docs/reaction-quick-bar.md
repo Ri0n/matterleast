@@ -158,10 +158,13 @@ the ten hottest **renderable** names from the sixteen-entry ranking.
 
 The ranked reactions are not a second popup. They are an inline extension of
 the same floating post-action surface, inserted immediately to the left of the
-reaction action. The extension animates its width from zero to its measured
+reaction action. Both toolbar implementations reorder the slot and button
+as one group. Hiding the group or reassigning the shared toolbar clears the
+expansion. A collapsed slot adds no spacing. The extension animates its width from zero to its measured
 content width while the toolbar is repositioned on every animation step. Its
 right edge therefore stays anchored to the post and the ranked section appears
-to grow leftward instead of pushing the ordinary actions across the screen.
+to grow leftward. Where space permits, the reaction button and actions to
+its right stay fixed. Actions ordered before Reaction shift left with the slot.
 
 Leaving the reaction action/inline section collapses the extension after the
 same short hover grace period. Selecting a ranked reaction submits it and

@@ -77,6 +77,27 @@ void ChannelTree::currentChanged(const QModelIndex& current, const QModelIndex& 
     });
 }
 
+bool ChannelTree::openItemInTab(SidebarTreeNode* clickedItem)
+{
+    if (!clickedItem) return false;
+    auto* account = accountForId(clickedItem->data(ItemAccountIdRole).toString());
+    if (!account) return false;
+    const int kind = clickedItem->data(ItemKindRole).toInt();
+    QString channelId;
+    if (kind == ChannelItemKind) {
+        channelId = clickedItem->data(ItemIdRole).toString();
+    } else if (kind == VirtualDestinationItemKind
+               && clickedItem->data(ItemDestinationRole).toInt() == SidebarItem::PersonalDestination) {
+        channelId = clickedItem->data(ItemChannelIdRole).toString();
+        if (channelId.isEmpty() && account->storage()->loginUser) {
+            if (auto* personal = account->storage()->getDirectChannelByUserId(account->storage()->loginUser->id))
+                channelId = personal->id;
+        }
+    }
+    if (channelId.isEmpty()) return false;
+    return accountVisible(account->id()) && account->navigation().openChannelInTab(channelId);
+}
+
 void ChannelTree::mousePressEvent(QMouseEvent* event)
 {
     if (!event) {
@@ -99,29 +120,9 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
 
     if (!renderingSidebar && event->button() == Qt::MiddleButton) {
         SidebarTreeNode* clickedItem = itemAt(eventPos);
-        auto* account = clickedItem
-            ? accountForId(clickedItem->data(ItemAccountIdRole).toString()) : nullptr;
-        if (account) {
-            QString channelId;
-            const int kind = clickedItem->data(ItemKindRole).toInt();
-            if (kind == ChannelItemKind) {
-                channelId = clickedItem->data(ItemIdRole).toString();
-            } else if (kind == VirtualDestinationItemKind
-                       && clickedItem->data(ItemDestinationRole).toInt()
-                           == SidebarItem::PersonalDestination) {
-                channelId = clickedItem->data(ItemChannelIdRole).toString();
-                if (channelId.isEmpty() && account->storage()->loginUser) {
-                    if (auto* personal = account->storage()->getDirectChannelByUserId(
-                            account->storage()->loginUser->id))
-                        channelId = personal->id;
-                }
-            }
-
-            if (!channelId.isEmpty()) {
-                account->navigation().openChannelInTab(channelId);
-                event->accept();
-                return;
-            }
+        if (openItemInTab(clickedItem)) {
+            event->accept();
+            return;
         }
     }
 

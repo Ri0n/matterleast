@@ -12,5 +12,6 @@ if(TARGET matterleast-widgets)
     target_sources(matterleast-widgets PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/ChannelPageHost.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/NavigationUiController.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/VimNavigation.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/NavigationUiSession.cpp")
 endif()

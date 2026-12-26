@@ -104,6 +104,7 @@ public:
     void clearNavigationLock();
 
     /** Composer up-arrow action; no QListWidgetItem leaks through this API. */
+    void stepMessage(int direction);
     bool editLastOwnPost();
     void postEditFinished();
 

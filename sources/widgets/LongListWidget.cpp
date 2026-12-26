@@ -1249,6 +1249,7 @@ void LongListWidget::setSmoothScrollingEnabled(bool enabled)
 
 void LongListWidget::animateScrollStep(int delta)
 {
+    steppingRows = false;
     if (!smoothScrolling) {
         noteUserScrollStarted();
         noteScrollDirection(delta);
@@ -1283,12 +1284,50 @@ void LongListWidget::animateScrollStep(int delta)
     }
 }
 
+int LongListWidget::adjacentBottomIndex(int direction) const
+{
+    // A burst of key presses steps from the pending bottom, even before the first frame.
+    const auto* bar = verticalScrollBar();
+    const int carry = steppingRows && momentumAnimation.isActive() ? momentum.pendingDelta() : 0;
+    const auto value = qBound(qint64(bar->minimum()), qint64(bar->value()) + carry, qint64(bar->maximum()));
+    const auto offset = contentOffsetForScrollValue(int(value));
+    const int last = core.visibleRange(offset, viewport()->height()).last;
+    if (last < 0) return -1;
+    if (direction < 0) return last - 1;
+    return alignedContentOffset(last, Alignment::Bottom) > offset ? last : last + 1;
+}
+
+void LongListWidget::scrollToUserBottom(int index, int direction)
+{
+    clearSeek();
+    if (itemCount()) {
+        const auto target = index < 0 ? alignedContentOffset(0, Alignment::Top)
+            : alignedContentOffset(qMin(index, itemCount() - 1), Alignment::Bottom);
+        const int delta = scrollValueForContentOffset(target) - verticalScrollBar()->value();
+        if (delta) {
+            // The new delta already includes pending travel. Keep the timer cadence.
+            momentum.stop();
+            animateScrollStep(delta);
+            steppingRows = smoothScrolling;
+            return;
+        }
+    }
+    noteUserScrollStarted();
+    noteScrollDirection(direction);
+    emit userScrollStep(direction);
+}
+
+void LongListWidget::scrollByUserStep(int delta)
+{
+    clearSeek();
+    animateScrollStep(delta);
+}
+
 void LongListWidget::keyPressEvent(QKeyEvent* event)
 {
     const bool up = event->matches(QKeySequence::MoveToPreviousPage);
     if (up || event->matches(QKeySequence::MoveToNextPage)) {
-        clearSeek();
-        animateScrollStep(up ? -verticalScrollBar()->pageStep() : verticalScrollBar()->pageStep());
+        scrollByUserStep(up ? -verticalScrollBar()->pageStep() : verticalScrollBar()->pageStep());
         event->accept();
         return;
     }

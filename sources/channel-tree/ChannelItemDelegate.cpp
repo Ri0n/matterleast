@@ -1,4 +1,5 @@
 #include "ChannelItemDelegate.h"
+#include "SidebarTreeView.h"
 #include "ui/ApplicationAppearance.h"
 
 #include <QApplication>
@@ -543,8 +544,9 @@ void ChannelItemDelegate::paint(QPainter* painter,
     painter->setOpacity(painter->opacity() * (1.0 - collapse));
 
     const bool selected = content.state.testFlag(QStyle::State_Selected);
+    const auto* tree = qobject_cast<SidebarTreeView*>(view_.data());
     const bool hovered = !selected && content.state.testFlag(QStyle::State_Enabled)
-        && content.state.testFlag(QStyle::State_MouseOver);
+        && (content.state.testFlag(QStyle::State_MouseOver) || (tree && tree->highlighted(index)));
     // Keep native item styles from adding a second hover background.
     content.state &= ~QStyle::State_MouseOver;
     if (server && !compact && !selected) {

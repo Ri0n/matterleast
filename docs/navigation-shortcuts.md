@@ -48,7 +48,8 @@ Escape outside the composer closes the visible right-hand thread, including
 from the main channel timeline or sidebar. If focus is in a thread tab, that
 tab closes instead; a detached thread closes only its own window. When only a
 central thread tab is shown, Escape closes that tab. Closing uses the thread
-header's close action and preserves drafts. Popups, modal dialogs, inline
+header's close action and preserves drafts. Closing the docked thread or
+active thread tab focuses the visible central timeline in both keyboard modes. Popups, modal dialogs, inline
 Find, link hints and active composer operations (completion, recording,
 editing or quoted reply) take precedence.
 
@@ -82,7 +83,7 @@ anchored to the reply-count chip when visible or otherwise to the message body
 (including roots without replies). Type the letters on the yellow badge to
 activate the same link or thread action as a click.
 M (Ь on the Russian layout) toggles message menu hints. Type a teal label to
-open that message's context menu in either a channel or a thread. T (Е) toggles
+open that message's context menu in either a channel or a thread. Shift+F (Shift+А) toggles
 the thread subscription once membership is known.
 Backspace removes the last letter. Escape cancels without closing the chat.
 I (Ш on the Russian layout) exits hint mode and focuses that conversation's
@@ -112,12 +113,113 @@ desktop defaults. The Widgets layer handles QKeySequence, settings and dispatch.
 Media viewer and call controls remain local to their respective windows.
 
 Ctrl+K focuses the Channels filter and selects the current query. Enter applies
-the filter immediately and opens the first matching conversation. With a
-selection in the message editor Ctrl+K inserts a link, as does Ctrl+Alt+K
-regardless of selection. Ctrl+Shift+K opens the account conversation picker.
+the filter immediately and opens the highlighted conversation. In Vim
+mode the configured channel switch shortcut works across all main window
+zones, including typing with selected text. With Vim mode disabled, Ctrl+K
+inserts a link when the composer has a selection. Ctrl+Alt+K inserts a link
+in either mode. Ctrl+Shift+K opens the account conversation picker.
+
+In Channels and Activity, Escape in the filter applies pending text immediately
+and focuses the list. Up and Down also work while typing, keeping the cursor
+in the filter and highlighting results without opening them. Each new query
+highlights the first matching conversation, skipping group headings.
+When all matching Channels rows are collapsed, Enter in the field opens
+the first match without expanding its group. Immediate rejection (including a stale channel row) keeps the query
+and any still-valid highlight. Dispatching an asynchronous membership or
+post lookup counts as acceptance. A later failure leaves newer searches alone. Escape in the list clears
+the query before any thread-close action. With no query, Escape in the field
+simply returns focus to the list. Vim hints also work on filtered rows.
+Opening a result with Enter or a hint clears the query. Cancelling hints or
+opening a context menu leaves it intact.
 Alt+Up/Down cycles through expanded channel rows in tree order. Adding Shift
 includes unread rows inside collapsed categories without expanding them. Hidden
 rows are excluded and account identity is preserved. Ctrl+U attaches a file
 in the focused conversation. Ctrl+Shift+A opens settings. Ctrl+1 through
 Ctrl+9 select tabs by position. Ctrl+Tab and Ctrl+Shift+Tab supplement the
 existing page-key bindings.
+
+## Desktop Vim mode
+
+Settings → Navigation → Vim mode enables modal keyboard navigation. It defaults
+to off. Every command and the reverse-tab modifier can be rebound there.
+Record up to four key combinations in order. Commands may share a prefix
+but a complete command cannot also start a longer one. Clear removes a
+binding. Cancel requires one combination and must remain available during
+a sequence. Erase last hint letter takes at most one combination and defaults
+to Backspace. Reset restores all Vim defaults. Accepting settings updates
+dispatch and Keyboard shortcuts help. The ordinary shortcut catalog, post
+menu accelerators and Alt+F hints remain independent.
+
+The channel switch shortcut takes precedence in every main-window zone.
+Settings reject Vim sequences containing that shortcut. Each window installs
+its Vim event filter only while enabled. Sidebar hints discard stale targets
+immediately and rebuild visible rows once per burst of view changes. The
+sidebar views own destination resolution for both mouse and hint activation.
+
+The keys below are defaults.
+
+A highlight outlines the active sidebar, central timeline, right-hand thread
+or composer. The sidebar outline includes the user block, filter and tabs
+and ends at the bottom of the active list. The composer outline encloses the full panel, including its
+action buttons, staged attachments and pinned formatting tools. Keyboard
+focus stays in the editor. The caret is hidden in normal mode and reappears
+when typing starts. A thread in a central tab occupies the main zone. Type sequences
+one key at a time. Escape cancels an unfinished sequence.
+
+| Keys | Action |
+| --- | --- |
+| j / k | Scroll down / up by the configured distance (1–1000 logical pixels, default 60, rounded to at least one row in item-based trees) |
+| Up / Down | Align the nearest message bottom above / below the viewport bottom, or browse sidebar conversations |
+| Ctrl+D / Ctrl+U | Scroll down / up half a viewport |
+| Ctrl+O / Ctrl+I | Go back / forward in the window’s navigation history |
+| G (Shift+G) | Jump to the newest message in the focused channel or thread, or the bottom of the focused sidebar list |
+| gt / gT | Cycle tabs forward / backward and focus main |
+| gc / ga / gs | Focus Channels / Activity / current sidebar tab |
+| gg | Focus the current sidebar list and scroll to the top |
+| gP / gD / gS / gM | Open Personal / Drafts / Saved / Recent Mentions using the sidebar footer account and focus the main pane |
+| gm / gh / gl | Focus main / move left / move right |
+| gi | Focus the composer in normal mode |
+| Up | From an empty normal-mode composer, edit your latest loaded message in that conversation and start typing |
+| i / I | Start typing in the composer |
+| / | Find in the focused conversation or select the filter text in the current sidebar tab |
+| f / F | Follow a visible target / prefer a new tab |
+
+On the standard Russian layout, both the physical US slash key (period)
+and the slash typed with Shift+Backslash match a Vim `/` binding.
+
+Message steps use the focused timeline, skip presentation rows and stop at
+the ends. Half-page and message steps are independent of the pixel setting.
+Settings and key dispatch use the same command scopes. Edit previous message
+can reuse a pane-only shortcut such as Find or Previous message. Commands
+available in both scopes still conflict with either binding.
+
+In Channels and Activity, arrow navigation starts at the active row or falls
+back to the first visible conversation. The hover-style keyboard highlight
+is independent of the active selection and is shared by search in both modes.
+Enter opens the highlighted destination. Escape clears the highlight outside
+search. Moving to another pane or sidebar tab also clears it.
+
+In Channels and Activity, unused keys no longer select rows by name or
+activate them. The sidebar filter still accepts text, and window shortcuts,
+Tab and idle Escape retain their normal behavior.
+
+Clicking the composer starts typing. Escape leaves typing, then returns from
+the composer to its timeline. Idle Escape retains the ordinary thread-close
+behavior. Ctrl+U retains its attachment action while typing.
+
+Vim Follow uses the Alt+F alphabet. If the channel switch shortcut uses a
+hint letter with the reverse-tab modifier, main-window labels omit that
+letter. Changing either binding dismisses active Vim hints.
+
+With f or F, message headers and thread buttons always open the message
+menu. Select Open thread (T) for the configured presentation or press
+Shift+T for a new tab. Shift+F toggles the subscription. These are the
+default menu shortcuts and can be customized independently of Vim mode.
+
+Sidebar rows and body links open directly. Shift on the completing letter
+reverses the tab choice. Usernames open profiles and external links retain
+normal browser handling.
+
+The navigation controller owns modal routing. Hints only inspect visible
+widgets and rows. Revalidate position and destination identity before dispatch
+because timeline and sidebar updates can replace a row during a sequence.

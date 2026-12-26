@@ -121,6 +121,7 @@ public:
     void activateDefault();
     QWidget* threadHintAnchor() const;
     QWidget* menuHintAnchor() const;
+    QWidget* headerHintAnchor() const;
     void openHintMenu(const QPoint& globalPos);
     bool scheduledActionsEnabled() const { return scheduledActions_; }
     bool containsDefaultClick(const QPoint& position) const;
@@ -253,9 +254,11 @@ private:
     void toggleThreadFollowing();
     void showThreadFollowFailure();
     static QString threadFollowActionText(bool known, bool following, bool loading, bool resolveOnClick = false);
+    static QPushButton* createReactionGroup(QHBoxLayout* actions, QWidget*& slot);
     static QPushButton* createHoverButton(QWidget* parent, const QString& resource, const QString& tooltip);
     static QPushButton* createThreadFollowButton(QWidget* parent);
     void inviteEphemeralMentionedUsers();
+    bool refreshHoverVisibility();
     void animateHoverActions(bool visible, bool immediate = false);
     void positionHoverActions();
     void updateHoverActionsPalette();

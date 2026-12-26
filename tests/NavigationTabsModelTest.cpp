@@ -15,16 +15,19 @@ class NavigationTabsModelTest : public QObject
 private slots:
     void linkHintsAreUnambiguousAndLayoutIndependent()
     {
-        for (int count : {1, 9, 10, 81, 82, 200}) {
-            Mattermost::LinkHints hints(count);
-            for (int i = 0; i < count; ++i) {
-                int result = -1;
-                for (char key : hints.label(i)) {
-                    QCOMPARE(result, -1);
-                    result = hints.type(key);
+        for (char excluded : {'\0', 'K', 'A'}) {
+            for (int count : {1, 8, 9, 10, 64, 65, 81, 82, 200}) {
+                Mattermost::LinkHints hints(count, excluded);
+                for (int i = 0; i < count; ++i) {
+                    int result = -1;
+                    for (char key : hints.label(i)) {
+                        QVERIFY(key != excluded);
+                        QCOMPARE(result, -1);
+                        result = hints.type(key);
+                    }
+                    QCOMPARE(result, i);
+                    while (hints.typed()) hints.backspace();
                 }
-                QCOMPARE(result, i);
-                while (hints.typed()) hints.backspace();
             }
         }
         Mattermost::LinkHints hints(10);

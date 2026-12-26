@@ -757,7 +757,7 @@ void OutgoingPostCreator::postEditInitiated(BackendPost& post)
 	editResidencyLease = repository_->leasePost(post);
 	setMessageText(QuotedReplyFormat::stripFallback(post.message));
     suppressDraftPersistence = false;
-	setFocus();
+	setFocus(Qt::ShortcutFocusReason);
 	moveCursor(QTextCursor::End);
 	setEditingVisual(true);
 	updateSendButtonState();

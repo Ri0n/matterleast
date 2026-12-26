@@ -1,3 +1,4 @@
+#include "SidebarItem.h"
 #include "SidebarTreeView.h"
 
 #include <QSignalBlocker>
@@ -40,6 +41,7 @@ SidebarTreeView::SidebarTreeView(QWidget* parent)
     setBackgroundRole(QPalette::Window);
     viewport()->setBackgroundRole(QPalette::Base);
     QTreeView::setModel(_model);
+    connect(this, &QTreeView::pressed, this, &SidebarTreeView::clearHighlight);
     connect(this, &QTreeView::expanded, this, [this](const QModelIndex& index) {
         emit itemExpanded(itemFromIndex(index));
     });
@@ -156,6 +158,48 @@ QList<SidebarTreeNode*> SidebarTreeView::allItems() const
             result.append(item->childNode(j));
     }
     return result;
+}
+
+static bool conversationResult(const QModelIndex& index)
+{
+    const int kind = index.data(SidebarItem::KindRole).toInt();
+    return kind == SidebarItem::Channel || kind == SidebarItem::Thread;
+}
+
+QModelIndex SidebarTreeView::highlightedIndex() const
+{
+    return conversationResult(highlight_) && !visualRect(highlight_).isEmpty()
+        ? QModelIndex(highlight_) : QModelIndex();
+}
+
+void SidebarTreeView::clearHighlight()
+{
+    if (!highlight_.isValid()) return;
+    const auto rect = visualRect(highlight_);
+    highlight_ = QModelIndex();
+    viewport()->update(0, rect.y(), viewport()->width(), rect.height());
+}
+
+void SidebarTreeView::moveHighlight(int direction)
+{
+    auto index = highlightedIndex();
+    if (!index.isValid()) index = currentIndex();
+    const bool first = !direction || !conversationResult(index) || visualRect(index).isEmpty();
+    const auto next = [this, direction, first](const QModelIndex& row) {
+        return !first && direction < 0 ? indexAbove(row) : indexBelow(row);
+    };
+    index = first ? moveCursor(MoveHome, Qt::NoModifier) : next(index);
+    while (index.isValid() && !conversationResult(index)) index = next(index);
+    if (!index.isValid() && !first) {
+        if (highlight_.isValid()) scrollTo(highlight_);
+        return;
+    }
+    clearHighlight();
+    if (!index.isValid()) return;
+    highlight_ = index;
+    scrollTo(index);
+    const auto rect = visualRect(index);
+    viewport()->update(0, rect.y(), viewport()->width(), rect.height());
 }
 
 void SidebarTreeView::focusInEvent(QFocusEvent* event)

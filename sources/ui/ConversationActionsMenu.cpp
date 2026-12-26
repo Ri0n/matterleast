@@ -1,3 +1,4 @@
+#include "ui/ContextMenus.h"
 #include "ConversationActionsMenu.h"
 #include "NotificationExceptions.h"
 #include <QActionGroup>
@@ -327,6 +328,7 @@ void ConversationActionsMenu::populate(
     };
     if (!thread) {
         auto* modes = menu.addMenu(QObject::tr("Thread display mode"));
+        modes->menuAction()->setObjectName(QStringLiteral("threadMode"));
         auto* group = new QActionGroup(modes);
         const QStringList labels{QObject::tr("Classic"), QObject::tr("Inline threads"),
                                  QObject::tr("Latest response")};
@@ -720,6 +722,12 @@ void ConversationActionsMenu::populate(
         QObject::connect(&menu, &QMenu::aboutToShow, &menu, update);
         update();
     }
+    ContextMenus::install(menu, direct || group ? ContextMenus::Direct : ContextMenus::Channel,
+        group ? std::function<ContextMenus::Group()>([activeChannel] {
+            const auto* channel = activeChannel();
+            return channel && channel->type == BackendChannel::privateChannel
+                ? ContextMenus::Channel : ContextMenus::Direct;
+        }) : std::function<ContextMenus::Group()>{});
 }
 
 } // namespace Mattermost

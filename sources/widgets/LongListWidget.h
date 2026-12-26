@@ -217,6 +217,7 @@ public:
     void scrollToIndex(int index, Alignment alignment = Alignment::EnsureVisible);
     void setSmoothScrollingEnabled(bool enabled);
     void scrollToEnd();
+    void scrollByUserStep(int delta);
     void scrollToEndAnimated(int durationMs = 180);
 
     /**
@@ -282,6 +283,8 @@ signals:
     void viewportLockReleased();
 
 protected:
+    int adjacentBottomIndex(int direction) const;
+    void scrollToUserBottom(int index, int direction);
     // A viewport child centered before row zero until the next prepend.
     void setLeadingSpacer(QWidget* indicator);
 
@@ -451,6 +454,7 @@ private:
     bool smoothScrolling = true;
     qreal wheelRemainder = 0;
     QTimer momentumAnimation;
+    bool steppingRows = false;
     ScrollMomentum::Time momentumStart = 0;
     ScrollMomentum::Time lastMomentumFrame = 0;
     ScrollMomentum momentum;

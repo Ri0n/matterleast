@@ -223,7 +223,7 @@ void ChatArea::updateDetachedFindShortcut()
         detachedAttach_ = Shortcuts::bind(this, Shortcuts::Attach);
         connect(detachedAttach_, &QShortcut::activated, this, &ChatArea::attachFileFromKeyboard);
         detachedHints_ = Shortcuts::bind(this, Shortcuts::Hints);
-        connect(detachedHints_, &QShortcut::activated, this, &ChatArea::openLinkHints);
+        connect(detachedHints_, &QShortcut::activated, this, [this] { openLinkHints(); });
         detachedFind_ = Shortcuts::bind(this, Shortcuts::Find);
         connect(detachedFind_, &QShortcut::activated, this, &ChatArea::openFind);
     }

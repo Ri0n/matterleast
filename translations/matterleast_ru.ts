@@ -8402,6 +8402,34 @@ Channel: %3</source>
 <context>
     <name>Mattermost::SettingsWindow</name>
     <message>
+        <source>General</source>
+        <translation>Общие</translation>
+    </message>
+    <message>
+        <source>Vim mode</source>
+        <translation>Режим Vim</translation>
+    </message>
+    <message>
+        <source>Scroll distance (pixels)</source>
+        <translation>Расстояние прокрутки (в пикселях)</translation>
+    </message>
+    <message>
+        <source>Enable Vim mode</source>
+        <translation>Включить режим Vim</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Очистить</translation>
+    </message>
+    <message>
+        <source>Reset to defaults</source>
+        <translation>Восстановить значения по умолчанию</translation>
+    </message>
+    <message>
+        <source>Press keys in order to record a sequence of up to four steps. Cancel and hint deletion use one step.</source>
+        <translation>Нажмите клавиши по порядку, чтобы записать последовательность до четырёх шагов. Для отмены и удаления буквы метки используется один шаг.</translation>
+    </message>
+    <message>
         <location filename="../sources/SettingsWindow.cpp" line="285"/>
         <source>Defaults</source>
         <translation>По умолчанию</translation>
@@ -12842,6 +12870,400 @@ Failed to change plugin state.</source>
     <message>
         <source>Could not save the image. Check free space and try again.</source>
         <translation>Не удалось сохранить изображение. Проверьте свободное место и повторите попытку.</translation>
+    </message>
+</context>
+<context>
+    <name>VimOptions</name>
+    <message>
+        <source>Top of sidebar</source>
+        <translation>В начало боковой панели</translation>
+    </message>
+    <message>
+        <source>Open Personal</source>
+        <translation>Открыть личный чат</translation>
+    </message>
+    <message>
+        <source>Open Drafts</source>
+        <translation>Открыть черновики</translation>
+    </message>
+    <message>
+        <source>Open Saved</source>
+        <translation>Открыть сохранённые сообщения</translation>
+    </message>
+    <message>
+        <source>Open Recent Mentions</source>
+        <translation>Открыть недавние упоминания</translation>
+    </message>
+    <message>
+        <source>Previous message or conversation</source>
+        <translation>Предыдущее сообщение или беседа</translation>
+    </message>
+    <message>
+        <source>Next message or conversation</source>
+        <translation>Следующее сообщение или беседа</translation>
+    </message>
+    <message>
+        <source>Scroll down</source>
+        <translation>Прокрутить вниз</translation>
+    </message>
+    <message>
+        <source>Scroll up</source>
+        <translation>Прокрутить вверх</translation>
+    </message>
+    <message>
+        <source>Half page down</source>
+        <translation>На полстраницы вниз</translation>
+    </message>
+    <message>
+        <source>Half page up</source>
+        <translation>На полстраницы вверх</translation>
+    </message>
+    <message>
+        <source>Back in history</source>
+        <translation>Назад по истории</translation>
+    </message>
+    <message>
+        <source>Forward in history</source>
+        <translation>Вперёд по истории</translation>
+    </message>
+    <message>
+        <source>Newest message or end of sidebar</source>
+        <translation>Последнее сообщение или конец боковой панели</translation>
+    </message>
+    <message>
+        <source>Next tab</source>
+        <translation>Следующая вкладка</translation>
+    </message>
+    <message>
+        <source>Previous tab</source>
+        <translation>Предыдущая вкладка</translation>
+    </message>
+    <message>
+        <source>Focus Channels</source>
+        <translation>Перейти к каналам</translation>
+    </message>
+    <message>
+        <source>Focus Activity</source>
+        <translation>Перейти к активности</translation>
+    </message>
+    <message>
+        <source>Focus sidebar</source>
+        <translation>Перейти к боковой панели</translation>
+    </message>
+    <message>
+        <source>Focus main pane</source>
+        <translation>Перейти к основной области</translation>
+    </message>
+    <message>
+        <source>Move focus left</source>
+        <translation>Переместить фокус влево</translation>
+    </message>
+    <message>
+        <source>Move focus right</source>
+        <translation>Переместить фокус вправо</translation>
+    </message>
+    <message>
+        <source>Edit previous message</source>
+        <translation>Редактировать предыдущее сообщение</translation>
+    </message>
+    <message>
+        <source>Focus composer</source>
+        <translation>Перейти к полю ввода</translation>
+    </message>
+    <message>
+        <source>Start typing</source>
+        <translation>Начать ввод</translation>
+    </message>
+    <message>
+        <source>Start typing (alternate)</source>
+        <translation>Начать ввод (дополнительно)</translation>
+    </message>
+    <message>
+        <source>Find</source>
+        <translation>Поиск</translation>
+    </message>
+    <message>
+        <source>Follow</source>
+        <translation>Перейти по метке</translation>
+    </message>
+    <message>
+        <source>Follow in new tab</source>
+        <translation>Перейти по метке в новой вкладке</translation>
+    </message>
+    <message>
+        <source>Cancel or leave mode</source>
+        <translation>Отмена или выход из режима</translation>
+    </message>
+    <message>
+        <source>Erase last hint letter</source>
+        <translation>Стереть последнюю букву метки</translation>
+    </message>
+    <message>
+        <source>Cancel requires one key combination. Hint deletion accepts at most one.</source>
+        <translation>Для отмены нужна одна комбинация клавиш. Для удаления буквы метки можно задать не более одной комбинации.</translation>
+    </message>
+    <message>
+        <source>%1 conflicts with %2.</source>
+        <translation>Конфликт команд «%1» и «%2».</translation>
+    </message>
+    <message>
+        <source>Reverse tab choice</source>
+        <translation>Изменить способ открытия вкладки</translation>
+    </message>
+</context>
+<context>
+    <name>ContextMenus</name>
+    <message>
+        <source>Show hidden actions</source>
+        <translation>Показать скрытые действия</translation>
+    </message>
+    <message>
+        <source>Set shortcuts on the Open thread and Open in new tab rows, even when unchecked. With one shortcut, the menu shows and runs that action. Otherwise, clicking opens the thread normally.</source>
+        <translation>Задайте сочетания клавиш в строках «Открыть ветку» и «Открыть в новой вкладке», даже если флажки сняты. Если задано одно сочетание, пункт меню показывает и выполняет соответствующее действие. В остальных случаях щелчок открывает ветку обычным способом.</translation>
+    </message>
+    <message>
+        <source>(combo)</source>
+        <translation>(комбо)</translation>
+    </message>
+    <message>
+        <source>Open in current tab</source>
+        <translation>Открыть в текущей вкладке</translation>
+    </message>
+    <message>
+        <source>Move up</source>
+        <translation>Переместить вверх</translation>
+    </message>
+    <message>
+        <source>Move down</source>
+        <translation>Переместить вниз</translation>
+    </message>
+    <message>
+        <source>Add reaction</source>
+        <translation>Добавить реакцию</translation>
+    </message>
+    <message>
+        <source>Open thread</source>
+        <translation>Открыть обсуждение</translation>
+    </message>
+    <message>
+        <source>Reply</source>
+        <translation>Ответить</translation>
+    </message>
+    <message>
+        <source>Follow / unfollow thread</source>
+        <translation>Подписаться / отписаться от обсуждения</translation>
+    </message>
+    <message>
+        <source>Save / unsave message</source>
+        <translation>Сохранить сообщение / убрать из сохранённых</translation>
+    </message>
+    <message>
+        <source>More actions</source>
+        <translation>Другие действия</translation>
+    </message>
+    <message>
+        <source>Quote selection</source>
+        <translation>Цитировать выделенное</translation>
+    </message>
+    <message>
+        <source>Open in new tab</source>
+        <translation>Открыть в новой вкладке</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>Изменить</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Удалить</translation>
+    </message>
+    <message>
+        <source>Copy link to clipboard</source>
+        <translation>Копировать ссылку в буфер обмена</translation>
+    </message>
+    <message>
+        <source>Forward</source>
+        <translation>Переслать</translation>
+    </message>
+    <message>
+        <source>Copy message link</source>
+        <translation>Копировать ссылку на сообщение</translation>
+    </message>
+    <message>
+        <source>Copy selected text</source>
+        <translation>Копировать выделенный текст</translation>
+    </message>
+    <message>
+        <source>Copy message text</source>
+        <translation>Копировать текст сообщения</translation>
+    </message>
+    <message>
+        <source>Mark as unread</source>
+        <translation>Отметить как непрочитанное</translation>
+    </message>
+    <message>
+        <source>Remind me</source>
+        <translation>Напомнить</translation>
+    </message>
+    <message>
+        <source>Pin / unpin message</source>
+        <translation>Закрепить / открепить сообщение</translation>
+    </message>
+    <message>
+        <source>View profile</source>
+        <translation>Посмотреть профиль</translation>
+    </message>
+    <message>
+        <source>Copy image</source>
+        <translation>Копировать изображение</translation>
+    </message>
+    <message>
+        <source>Save image as…</source>
+        <translation>Сохранить изображение как…</translation>
+    </message>
+    <message>
+        <source>Save attachment as…</source>
+        <translation>Сохранить вложение как…</translation>
+    </message>
+    <message>
+        <source>Save all attachments…</source>
+        <translation>Сохранить все вложения…</translation>
+    </message>
+    <message>
+        <source>Cancel unsent message</source>
+        <translation>Отменить неотправленное сообщение</translation>
+    </message>
+    <message>
+        <source>Thread display mode</source>
+        <translation>Режим отображения обсуждений</translation>
+    </message>
+    <message>
+        <source>Pin / unpin tab</source>
+        <translation>Закрепить / открепить вкладку</translation>
+    </message>
+    <message>
+        <source>Search in conversation</source>
+        <translation>Поиск в беседе</translation>
+    </message>
+    <message>
+        <source>Find in thread</source>
+        <translation>Найти в обсуждении</translation>
+    </message>
+    <message>
+        <source>Copy reference</source>
+        <translation>Копировать упоминание</translation>
+    </message>
+    <message>
+        <source>Copy link to chat</source>
+        <translation>Копировать ссылку на чат</translation>
+    </message>
+    <message>
+        <source>Copy link to thread</source>
+        <translation>Копировать ссылку на обсуждение</translation>
+    </message>
+    <message>
+        <source>Add to / remove from Favorites</source>
+        <translation>Добавить в избранное / убрать из избранного</translation>
+    </message>
+    <message>
+        <source>Notifications</source>
+        <translation>Уведомления</translation>
+    </message>
+    <message>
+        <source>Move to category</source>
+        <translation>Переместить в категорию</translation>
+    </message>
+    <message>
+        <source>Remove from category</source>
+        <translation>Убрать из категории</translation>
+    </message>
+    <message>
+        <source>View channel details</source>
+        <translation>Сведения о канале</translation>
+    </message>
+    <message>
+        <source>View channel members</source>
+        <translation>Участники канала</translation>
+    </message>
+    <message>
+        <source>Add user to channel…</source>
+        <translation>Добавить пользователя в канал…</translation>
+    </message>
+    <message>
+        <source>Edit channel topic…</source>
+        <translation>Изменить тему канала…</translation>
+    </message>
+    <message>
+        <source>Edit channel properties…</source>
+        <translation>Изменить свойства канала…</translation>
+    </message>
+    <message>
+        <source>Leave channel</source>
+        <translation>Покинуть канал</translation>
+    </message>
+    <message>
+        <source>Open AI chat…</source>
+        <translation>Открыть чат с ИИ…</translation>
+    </message>
+    <message>
+        <source>View profile (direct messages)</source>
+        <translation>Посмотреть профиль (личные сообщения)</translation>
+    </message>
+    <message>
+        <source>Convert to private channel (group messages)…</source>
+        <translation>Преобразовать в закрытый канал (групповые сообщения)…</translation>
+    </message>
+    <message>
+        <source>Context menus</source>
+        <translation>Контекстные меню</translation>
+    </message>
+    <message>
+        <source>Message hover</source>
+        <translation>При наведении на сообщение</translation>
+    </message>
+    <message>
+        <source>Message</source>
+        <translation>Сообщение</translation>
+    </message>
+    <message>
+        <source>Channel</source>
+        <translation>Канал</translation>
+    </message>
+    <message>
+        <source>Thread</source>
+        <translation>Обсуждение</translation>
+    </message>
+    <message>
+        <source>Direct/group message</source>
+        <translation>Личные и групповые сообщения</translation>
+    </message>
+    <message>
+        <source>Menu</source>
+        <translation>Меню</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>Показывать</translation>
+    </message>
+    <message>
+        <source>Action</source>
+        <translation>Действие</translation>
+    </message>
+    <message>
+        <source>Shortcut</source>
+        <translation>Сочетание клавиш</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Очистить</translation>
+    </message>
+    <message>
+        <source>Reset to defaults</source>
+        <translation>Восстановить по умолчанию</translation>
+    </message>
+    <message>
+        <source>Use one shortcut per visible action. Menu navigation keys are reserved.</source>
+        <translation>Используйте одно уникальное сочетание для каждого видимого действия. Клавиши навигации по меню зарезервированы.</translation>
     </message>
 </context>
 </TS>

@@ -383,18 +383,18 @@ BackendChannel* AppNavigationService::findPostChannel(const QString& postId) con
     return nullptr;
 }
 
-void AppNavigationService::openChannel(const QString& channelId)
+bool AppNavigationService::openChannel(const QString& channelId)
 {
     const auto generation = beginNavigation();
     auto* channel = storage.getChannelById(channelId);
     if (!channel) {
         emit navigationFailed(tr("Could not load the channel."));
-        return;
+        return false;
     }
     if (storage.channelMembershipUnconfirmed(channelId)) {
         if (!backend) {
             emit navigationFailed(tr("Reconnect to open this channel."));
-            return;
+            return false;
         }
         QPointer<AppNavigationService> guard(this);
         backend->ensureChannelMembership(*channel, [guard, generation, channelId](bool ok) {
@@ -405,35 +405,37 @@ void AppNavigationService::openChannel(const QString& channelId)
             else
                 emit guard->navigationFailed(guard->tr("Could not load the channel."));
         });
-        return;
+        return true;
     }
 
     // Ordinary semantic navigation reuses an already represented destination.
     // Explicit openChannelInTab() asks for tab presentation too, but tab
     // destinations themselves are unique and therefore remain idempotent.
     if (activateExistingDestination(channelId)) {
-        return;
+        return true;
     }
 
     emit channelRequested(channelId, QString(), QString(), QStringList(),
                           false, false, false);
+    return true;
 }
 
-void AppNavigationService::openChannelInTab(const QString& channelId)
+bool AppNavigationService::openChannelInTab(const QString& channelId)
 {
     const auto generation = beginNavigation();
     auto* channel = storage.getChannelById(channelId);
-    if (!channel) return;
+    if (!channel) return false;
     if (storage.channelMembershipUnconfirmed(channelId)) {
-        if (!backend) return;
+        if (!backend) return false;
         QPointer<AppNavigationService> guard(this);
         backend->ensureChannelMembership(*channel, [guard, generation, channelId](bool ok) {
             if (guard && ok && guard->isNavigationCurrent(generation)) guard->openChannelInTab(channelId);
         });
-        return;
+        return true;
     }
     emit tabRequested(channelId, QString(), QString(), QStringList(),
                       false, false);
+    return true;
 }
 
 void AppNavigationService::openThread(const QString& channelId, const QString& rootId,
@@ -460,16 +462,17 @@ void AppNavigationService::openThread(const QString& channelId, const QString& r
                           false, true, true, revealRootInParent);
 }
 
-void AppNavigationService::openThreadInTab(const QString& channelId,
+bool AppNavigationService::openThreadInTab(const QString& channelId,
                                              const QString& rootId)
 {
     beginNavigation();
     if (channelId.isEmpty() || rootId.isEmpty()
         || !storage.getChannelById(channelId)) {
-        return;
+        return false;
     }
     emit tabRequested(channelId, rootId, QString(), QStringList(),
                       false, false);
+    return true;
 }
 
 void AppNavigationService::openUrl(const QUrl& url)
@@ -668,9 +671,9 @@ void AppNavigationService::openUnreadConversationPost(const QString& postId, boo
     openPostImpl(postId, false, destination, targetAlreadyFetched);
 }
 
-void AppNavigationService::openPostInTab(const QString& postId)
+bool AppNavigationService::openPostInTab(const QString& postId)
 {
-    openPostImpl(postId, true);
+    return openPostImpl(postId, true);
 }
 
 void AppNavigationService::openThreadRootInChannel(QString channelId, QString rootId, bool inTab)
@@ -684,23 +687,23 @@ void AppNavigationService::openThreadRootInChannel(QString channelId, QString ro
     openPostInChannel(*channel, rootId, generation, inTab, PostTarget::ParentChannel);
 }
 
-void AppNavigationService::openPostImpl(const QString& postId, bool inTab,
+bool AppNavigationService::openPostImpl(const QString& postId, bool inTab,
                                         PostTarget destination, bool targetAlreadyFetched)
 {
     const quint64 navigationGeneration = beginNavigation();
     if (postId.isEmpty()) {
         qCWarning(lcNavigationResolve) << "Ignoring navigation to an empty post id";
-        return;
+        return false;
     }
 
     if (BackendChannel* channel = findPostChannel(postId)) {
         openPostInChannel(*channel, postId, navigationGeneration, inTab, destination, targetAlreadyFetched);
-        return;
+        return true;
     }
 
     if (!backend) {
         emit navigationFailed(tr("Reconnect to open this message."));
-        return;
+        return false;
     }
     QPointer<AppNavigationService> guard(this);
     auto* resolver = new NavigationPostResolver(
@@ -721,6 +724,7 @@ void AppNavigationService::openPostImpl(const QString& postId, bool inTab,
         },
         backend.data());
     resolver->start();
+    return true;
 }
 
 void AppNavigationService::openThreadAtLastViewed(const QString& channelId,

@@ -1,4 +1,5 @@
 #include <QtTest>
+#include "ui/ContextMenus.h"
 
 #include <QAction>
 #include <QBuffer>
@@ -93,6 +94,7 @@ class Server final : public QTcpServer
 public:
     QString secondMessage;
     bool secondHasImage = true;
+    bool secondEdited = false;
     bool channelMode = false;
 
     Server()
@@ -117,6 +119,7 @@ public:
                         post(RootId, QStringLiteral("Message above the picture"), base, false);
                     QJsonObject image =
                         post(ImagePostId, secondMessage, base + 1000, secondHasImage);
+                    if (secondEdited) image.insert(QStringLiteral("edit_at"), double(base + 2000));
                     if (channelMode) image.insert(QStringLiteral("root_id"), QString());
 
                     QByteArray contentType = "application/json";
@@ -190,12 +193,13 @@ struct Thread {
 };
 
 void openThread(Thread& thread, const QString& secondMessage, bool secondHasImage,
-                bool channelMode = false)
+                bool channelMode = false, bool secondEdited = false)
 {
     thread.server = std::make_unique<Server>();
     thread.server->secondMessage = secondMessage;
     thread.server->secondHasImage = secondHasImage;
     thread.server->channelMode = channelMode;
+    thread.server->secondEdited = secondEdited;
     QVERIFY(thread.server->listen(QHostAddress::LocalHost));
     thread.manager = std::make_unique<AccountManager>();
     thread.account = &AccountTestSession::createAccount(*thread.manager, QStringLiteral("fixture-account"));
@@ -341,6 +345,29 @@ private slots:
         QCOMPARE(composer->toPlainText(), QStringLiteral("Draft"));
     }
 
+    void vimHeaderHintsFollowTimeAndEditMarker()
+    {
+        Thread chat;
+        openThread(chat, QStringLiteral("Edited message"), false, true, true);
+        if (QTest::currentTestFailed()) return;
+        chat.area->openLinkHints(ChatArea::HintMode::Follow);
+        auto* overlay = chat.log->findChild<QWidget*>(QStringLiteral("linkHintOverlay"));
+        QVERIFY(overlay && overlay->isVisible());
+        QImage image(overlay->size(), QImage::Format_ARGB32);
+        image.fill(Qt::transparent);
+        overlay->render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
+        for (auto* post : {chat.rootPost, chat.secondPost}) {
+            auto* label = post->findChild<QLabel*>(post == chat.rootPost
+                ? QStringLiteral("time") : QStringLiteral("postEditedIndicator"));
+            QVERIFY(label && label->isVisible());
+            const auto edge = label->mapTo(overlay->parentWidget(),
+                QPoint(label->width() - 1, label->rect().center().y()));
+            QVERIFY(image.rect().contains(edge + QPoint(8, 0)));
+            QCOMPARE(image.pixelColor(edge).alpha(), 0);
+            QCOMPARE(image.pixelColor(edge + QPoint(8, 0)), QColor(255, 216, 64));
+        }
+    }
+
     void linkHintsActivateExistingAndNewThreads()
     {
         Thread channel;
@@ -415,13 +442,32 @@ private slots:
         QTest::keyClick(channel.area.get(), Qt::Key_S);
         QCOMPARE(toggled.count(), 1);
         QCOMPARE(toggled.takeFirst().first().toString(), ImagePostId);
+
+        // Both Vim modes route the chip through the menu, even with Shift.
+        for (auto mode : {ChatArea::HintMode::Follow, ChatArea::HintMode::FollowTab}) {
+            channel.area->openLinkHints(mode);
+            bool opened = false;
+            QTimer inspect;
+            inspect.setSingleShot(true);
+            connect(&inspect, &QTimer::timeout, channel.area.get(), [&] {
+                auto* menu = QApplication::activePopupWidget();
+                if (!menu) return;
+                opened = menu->findChild<QAction*>("openThreadComboAction") != nullptr;
+                menu->close();
+            });
+            inspect.start(0);
+            QTest::keyClick(channel.area.get(), Qt::Key_S, Qt::ShiftModifier);
+            QVERIFY(opened);
+            QCOMPARE(tabs.count(), 0);
+            QCOMPARE(toggled.count(), 0);
+        }
     }
 
     void menuHintsTargetMessagesInChannelAndThread()
     {
         for (bool channelMode : {true, false}) {
             Thread chat;
-            openThread(chat, QStringLiteral("https://example.invalid/"), false, channelMode);
+            openThread(chat, QStringLiteral("Message B"), false, channelMode);
             if (QTest::currentTestFailed()) return;
             QSignalSpy toggled(chat.area.get(), &ChatArea::threadToggleRequested);
             chat.area->openLinkHints();
@@ -434,13 +480,99 @@ private slots:
                 if (!menu) return;
                 auto* follow = menu->findChild<QAction*>("postThreadFollowAction");
                 found = menu->parentWidget() == chat.secondPost && follow
-                    && follow->shortcut() == QKeySequence(Qt::Key_T);
+                    && follow->text().endsWith(QStringLiteral("\tF"));
+                auto* current = menu->findChild<QAction*>("openThreadInCurrentTabAction");
+                if (current) QCOMPARE(current->property("matterleastMenuIconPath").toString(),
+                                      QStringLiteral(":/icons/message-balloon"));
+                found = found && (channelMode ? current && !current->isVisible() : !current);
+                auto* open = menu->findChild<QAction*>("openThreadComboAction");
+                found = found && (channelMode ? open && open->text().endsWith(QStringLiteral("\tt │ T"))
+                                              : !open);
                 menu->close();
             });
             inspect.start(0);
             QTest::keyClick(chat.area.get(), Qt::Key_S);
             QVERIFY(found);
+            found = false;
+            chat.area->openLinkHints(ChatArea::HintMode::Follow);
+            inspect.start(0);
+            QTest::keyClick(chat.area.get(), channelMode ? Qt::Key_D : Qt::Key_S);
+            QVERIFY(found);
             QCOMPARE(toggled.size(), 0);
+            if (channelMode) {
+                const auto invoke = [&](Qt::Key key, QString suffix = QStringLiteral("\tt │ T"), bool tabOnly = false) {
+                    const bool combo = !suffix.isNull();
+                    chat.area->openLinkHints(ChatArea::HintMode::FollowTab);
+                    bool matched = false;
+                    QTimer inspectMenu;
+                    inspectMenu.setSingleShot(true);
+                    connect(&inspectMenu, &QTimer::timeout, chat.area.get(), [&] {
+                        auto* menu = QApplication::activePopupWidget();
+                        if (!menu) return;
+                        auto* combined = menu->findChild<QAction*>("openThreadComboAction");
+                        auto* normal = menu->findChild<QAction*>("openThreadAction");
+                        auto* tab = menu->findChild<QAction*>("openThreadInTabAction");
+                        matched = combined && normal && tab && combined->isVisible() == combo
+                            && normal->property("contextEntry").toString() == ContextMenus::Id::OpenThread
+                            && tab->property("contextEntry").toString() == ContextMenus::Id::OpenTab
+                            && normal->isVisible() != combo && tab->isVisible() != combo
+                            && (!combo || combined->text() == (tabOnly ? tab : normal)->text() + suffix);
+                        // Exercise the row's default action independently of its configured shortcut.
+                        if (key == Qt::Key_Return && combined) {
+                            if (auto* popup = qobject_cast<QMenu*>(menu))
+                                popup->setActiveAction(combined);
+                        }
+                        QTest::keyClick(menu, key);
+                        menu->close();
+                    });
+                    inspectMenu.start(0);
+                    QTest::keyClick(chat.area.get(), Qt::Key_A);
+                    return matched;
+                };
+                QVERIFY(invoke(Qt::Key_T));
+                QCOMPARE(toggled.count(), 1);
+                QCOMPARE(toggled.first().first().toString(), RootId);
+
+                auto* prefs = ContextMenus::preferences();
+                const auto old = prefs->value();
+                const auto restore = qScopeGuard([&] { prefs->setValue(old); });
+                prefs->setValue(QVariantMap{{"message/openCurrentTab/hidden", false},
+                                            {"message/openCurrentTab", "C"}});
+                QSignalSpy current(chat.area.get(), &ChatArea::threadInCurrentTabRequested);
+                QVERIFY(invoke(Qt::Key_C));
+                QCOMPARE(current.count(), 1);
+                QCOMPARE(current.first().first().toString(), RootId);
+                QCOMPARE(toggled.count(), 1);
+
+                prefs->setValue(QVariantMap{{"message/openCombo/hidden", false},
+                                            {"message/openThread/hidden", true},
+                                            {"message/openTab/hidden", true},
+                                            {"message/openThread", "X"}, {"message/openTab", "Y"}});
+                QSignalSpy tabs(&chat.account->navigation(), &AppNavigationService::tabRequested);
+                QVERIFY(invoke(Qt::Key_X, QStringLiteral("\tx │ y")));
+                QCOMPARE(toggled.count(), 2);
+                QCOMPARE(tabs.count(), 0);
+                QVERIFY(invoke(Qt::Key_Y, QStringLiteral("\tx │ y")));
+                QCOMPARE(toggled.count(), 2);
+                QCOMPARE(tabs.count(), 1);
+                QCOMPARE(tabs.first().at(1).toString(), RootId);
+
+                auto bindings = prefs->value().toMap();
+                bindings.insert("message/openThread", QString());
+                prefs->setValue(bindings);
+                QVERIFY(invoke(Qt::Key_Y, QStringLiteral("\ty"), true));
+                QVERIFY(invoke(Qt::Key_Return, QStringLiteral("\ty"), true));
+                QCOMPARE(tabs.count(), 3);
+                QCOMPARE(toggled.count(), 2);
+                bindings.insert("message/openTab", QString());
+                prefs->setValue(bindings);
+                QVERIFY(invoke(Qt::Key_Return, QStringLiteral("")));
+                QCOMPARE(toggled.count(), 3);
+                bindings.insert("message/openThread", "X");
+                prefs->setValue(bindings);
+                QVERIFY(invoke(Qt::Key_X, QStringLiteral("\tx")));
+                QCOMPARE(toggled.count(), 4);
+            }
         }
     }
 

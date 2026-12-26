@@ -82,6 +82,7 @@ public:
     using Mattermost::LongListWidget::LongListWidget;
     using Mattermost::LongListWidget::hoverHighlightOverlayColor;
     using Mattermost::LongListWidget::setLeadingSpacer;
+    void step(int direction) { scrollToUserBottom(adjacentBottomIndex(direction), direction); }
 
     void setSyntheticHeight(int index, int height)
     {
@@ -152,6 +153,57 @@ class LongListWidgetTest : public QObject
     Q_OBJECT
 
 private slots:
+    void stepBetweenMessageBottoms()
+    {
+        TestLongListWidget list;
+        list.resize(500, 300);
+        list.setDefaultItemHeight(80);
+        list.setFactoryHeight(8, 420);
+        list.setItemCount(16);
+        list.setRangeAvailable(0, 15);
+        list.show();
+        list.scrollToIndex(7, TestLongListWidget::Alignment::Bottom);
+        settleEvents();
+        list.scrollToIndex(7, TestLongListWidget::Alignment::Bottom);
+        auto* bar = list.verticalScrollBar();
+        const int start = bar->value();
+        QSignalSpy steps(&list, &Mattermost::LongListWidget::userScrollStep);
+        bar->setValue(start + 10);
+        list.setSmoothScrollingEnabled(false);
+        list.step(-1);
+        QCOMPARE(bar->value(), start);
+        bar->setValue(start + 10);
+        list.step(1);
+        QCOMPARE(bar->value(), start + 420);
+        list.step(1);
+        QCOMPARE(bar->value(), start + 500);
+        list.step(-1);
+        list.step(-1);
+        QCOMPARE(bar->value(), start);
+        QCOMPARE(steps.count(), 5);
+
+        list.setSmoothScrollingEnabled(true);
+        steps.clear();
+        list.step(1);
+        QCOMPARE(bar->value(), start);
+        list.step(1);
+        QTRY_COMPARE(bar->value(), start + 500);
+        QVERIFY(steps.count() > 1);
+        list.step(-1);
+        list.step(-1);
+        QTRY_COMPARE(bar->value(), start);
+        list.step(1);
+        list.step(-1);
+        QTest::qWait(220);
+        QCOMPARE(bar->value(), start);
+        list.scrollToEnd();
+        list.step(1);
+        QCOMPARE(bar->value(), bar->maximum());
+        bar->setValue(0);
+        list.step(-1);
+        QCOMPARE(bar->value(), 0);
+    }
+
     void resizeKeepsClippedReadingEdge()
     {
         using Anchor = TestLongListWidget::ResizeAnchor;

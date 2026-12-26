@@ -106,7 +106,7 @@ void QuotedReplyController::begin(const BackendPost& post)
         restoreReply(post.id);
     else
         editor->setProperty(PostProps::ReplyToPostId, post.id);
-    editor->setFocus(Qt::OtherFocusReason);
+    editor->setFocus(Qt::ShortcutFocusReason);
 }
 
 void QuotedReplyController::insertSelection(const BackendPost& post, const QString& selection)
@@ -124,7 +124,7 @@ void QuotedReplyController::insertSelection(const BackendPost& post, const QStri
     cursor.insertText(edit.text, QTextCharFormat());
     cursor.setPosition(edit.cursor);
     editor->setTextCursor(cursor);
-    editor->setFocus(Qt::OtherFocusReason);
+    editor->setFocus(Qt::ShortcutFocusReason);
 }
 
 void QuotedReplyController::cancel()
@@ -139,7 +139,7 @@ void QuotedReplyController::cancel()
     }
 
     editor->setProperty(PostProps::ReplyToPostId, QString());
-    editor->setFocus(Qt::OtherFocusReason);
+    editor->setFocus(Qt::ShortcutFocusReason);
     quoteModel.clear();
     if (mode == Mode::Reply) {
         mode = Mode::None;

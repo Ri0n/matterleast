@@ -8194,6 +8194,34 @@ Channel: %3</source>
 <context>
     <name>Mattermost::SettingsWindow</name>
     <message>
+        <source>General</source>
+        <translation>General</translation>
+    </message>
+    <message>
+        <source>Vim mode</source>
+        <translation>Vim mode</translation>
+    </message>
+    <message>
+        <source>Scroll distance (pixels)</source>
+        <translation>Scroll distance (pixels)</translation>
+    </message>
+    <message>
+        <source>Enable Vim mode</source>
+        <translation>Enable Vim mode</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Clear</translation>
+    </message>
+    <message>
+        <source>Reset to defaults</source>
+        <translation>Reset to defaults</translation>
+    </message>
+    <message>
+        <source>Press keys in order to record a sequence of up to four steps. Cancel and hint deletion use one step.</source>
+        <translation>Press keys in order to record a sequence of up to four steps. Cancel and hint deletion use one step.</translation>
+    </message>
+    <message>
         <location filename="../sources/SettingsWindow.cpp" line="285"/>
         <source>Defaults</source>
         <translation>Defaults</translation>
@@ -12538,6 +12566,400 @@ Failed to change plugin state.</source>
     <message>
         <source>Could not save the image. Check free space and try again.</source>
         <translation>Could not save the image. Check free space and try again.</translation>
+    </message>
+</context>
+<context>
+    <name>VimOptions</name>
+    <message>
+        <source>Top of sidebar</source>
+        <translation>Top of sidebar</translation>
+    </message>
+    <message>
+        <source>Open Personal</source>
+        <translation>Open Personal</translation>
+    </message>
+    <message>
+        <source>Open Drafts</source>
+        <translation>Open Drafts</translation>
+    </message>
+    <message>
+        <source>Open Saved</source>
+        <translation>Open Saved</translation>
+    </message>
+    <message>
+        <source>Open Recent Mentions</source>
+        <translation>Open Recent Mentions</translation>
+    </message>
+    <message>
+        <source>Previous message or conversation</source>
+        <translation>Previous message or conversation</translation>
+    </message>
+    <message>
+        <source>Next message or conversation</source>
+        <translation>Next message or conversation</translation>
+    </message>
+    <message>
+        <source>Scroll down</source>
+        <translation>Scroll down</translation>
+    </message>
+    <message>
+        <source>Scroll up</source>
+        <translation>Scroll up</translation>
+    </message>
+    <message>
+        <source>Half page down</source>
+        <translation>Half page down</translation>
+    </message>
+    <message>
+        <source>Half page up</source>
+        <translation>Half page up</translation>
+    </message>
+    <message>
+        <source>Back in history</source>
+        <translation>Back in history</translation>
+    </message>
+    <message>
+        <source>Forward in history</source>
+        <translation>Forward in history</translation>
+    </message>
+    <message>
+        <source>Newest message or end of sidebar</source>
+        <translation>Newest message or end of sidebar</translation>
+    </message>
+    <message>
+        <source>Next tab</source>
+        <translation>Next tab</translation>
+    </message>
+    <message>
+        <source>Previous tab</source>
+        <translation>Previous tab</translation>
+    </message>
+    <message>
+        <source>Focus Channels</source>
+        <translation>Focus Channels</translation>
+    </message>
+    <message>
+        <source>Focus Activity</source>
+        <translation>Focus Activity</translation>
+    </message>
+    <message>
+        <source>Focus sidebar</source>
+        <translation>Focus sidebar</translation>
+    </message>
+    <message>
+        <source>Focus main pane</source>
+        <translation>Focus main pane</translation>
+    </message>
+    <message>
+        <source>Move focus left</source>
+        <translation>Move focus left</translation>
+    </message>
+    <message>
+        <source>Move focus right</source>
+        <translation>Move focus right</translation>
+    </message>
+    <message>
+        <source>Edit previous message</source>
+        <translation>Edit previous message</translation>
+    </message>
+    <message>
+        <source>Focus composer</source>
+        <translation>Focus composer</translation>
+    </message>
+    <message>
+        <source>Start typing</source>
+        <translation>Start typing</translation>
+    </message>
+    <message>
+        <source>Start typing (alternate)</source>
+        <translation>Start typing (alternate)</translation>
+    </message>
+    <message>
+        <source>Find</source>
+        <translation>Find</translation>
+    </message>
+    <message>
+        <source>Follow</source>
+        <translation>Follow</translation>
+    </message>
+    <message>
+        <source>Follow in new tab</source>
+        <translation>Follow in new tab</translation>
+    </message>
+    <message>
+        <source>Cancel or leave mode</source>
+        <translation>Cancel or leave mode</translation>
+    </message>
+    <message>
+        <source>Erase last hint letter</source>
+        <translation>Erase last hint letter</translation>
+    </message>
+    <message>
+        <source>Cancel requires one key combination. Hint deletion accepts at most one.</source>
+        <translation>Cancel requires one key combination. Hint deletion accepts at most one.</translation>
+    </message>
+    <message>
+        <source>%1 conflicts with %2.</source>
+        <translation>%1 conflicts with %2.</translation>
+    </message>
+    <message>
+        <source>Reverse tab choice</source>
+        <translation>Reverse tab choice</translation>
+    </message>
+</context>
+<context>
+    <name>ContextMenus</name>
+    <message>
+        <source>Show hidden actions</source>
+        <translation>Show hidden actions</translation>
+    </message>
+    <message>
+        <source>Set shortcuts on the Open thread and Open in new tab rows, even when unchecked. With one shortcut, the menu shows and runs that action. Otherwise, clicking opens the thread normally.</source>
+        <translation>Set shortcuts on the Open thread and Open in new tab rows, even when unchecked. With one shortcut, the menu shows and runs that action. Otherwise, clicking opens the thread normally.</translation>
+    </message>
+    <message>
+        <source>(combo)</source>
+        <translation>(combo)</translation>
+    </message>
+    <message>
+        <source>Open in current tab</source>
+        <translation>Open in current tab</translation>
+    </message>
+    <message>
+        <source>Move up</source>
+        <translation>Move up</translation>
+    </message>
+    <message>
+        <source>Move down</source>
+        <translation>Move down</translation>
+    </message>
+    <message>
+        <source>Add reaction</source>
+        <translation>Add reaction</translation>
+    </message>
+    <message>
+        <source>Open thread</source>
+        <translation>Open thread</translation>
+    </message>
+    <message>
+        <source>Reply</source>
+        <translation>Reply</translation>
+    </message>
+    <message>
+        <source>Follow / unfollow thread</source>
+        <translation>Follow / unfollow thread</translation>
+    </message>
+    <message>
+        <source>Save / unsave message</source>
+        <translation>Save / unsave message</translation>
+    </message>
+    <message>
+        <source>More actions</source>
+        <translation>More actions</translation>
+    </message>
+    <message>
+        <source>Quote selection</source>
+        <translation>Quote selection</translation>
+    </message>
+    <message>
+        <source>Open in new tab</source>
+        <translation>Open in new tab</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>Edit</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Copy link to clipboard</source>
+        <translation>Copy link to clipboard</translation>
+    </message>
+    <message>
+        <source>Forward</source>
+        <translation>Forward</translation>
+    </message>
+    <message>
+        <source>Copy message link</source>
+        <translation>Copy message link</translation>
+    </message>
+    <message>
+        <source>Copy selected text</source>
+        <translation>Copy selected text</translation>
+    </message>
+    <message>
+        <source>Copy message text</source>
+        <translation>Copy message text</translation>
+    </message>
+    <message>
+        <source>Mark as unread</source>
+        <translation>Mark as unread</translation>
+    </message>
+    <message>
+        <source>Remind me</source>
+        <translation>Remind me</translation>
+    </message>
+    <message>
+        <source>Pin / unpin message</source>
+        <translation>Pin / unpin message</translation>
+    </message>
+    <message>
+        <source>View profile</source>
+        <translation>View profile</translation>
+    </message>
+    <message>
+        <source>Copy image</source>
+        <translation>Copy image</translation>
+    </message>
+    <message>
+        <source>Save image as…</source>
+        <translation>Save image as…</translation>
+    </message>
+    <message>
+        <source>Save attachment as…</source>
+        <translation>Save attachment as…</translation>
+    </message>
+    <message>
+        <source>Save all attachments…</source>
+        <translation>Save all attachments…</translation>
+    </message>
+    <message>
+        <source>Cancel unsent message</source>
+        <translation>Cancel unsent message</translation>
+    </message>
+    <message>
+        <source>Thread display mode</source>
+        <translation>Thread display mode</translation>
+    </message>
+    <message>
+        <source>Pin / unpin tab</source>
+        <translation>Pin / unpin tab</translation>
+    </message>
+    <message>
+        <source>Search in conversation</source>
+        <translation>Search in conversation</translation>
+    </message>
+    <message>
+        <source>Find in thread</source>
+        <translation>Find in thread</translation>
+    </message>
+    <message>
+        <source>Copy reference</source>
+        <translation>Copy reference</translation>
+    </message>
+    <message>
+        <source>Copy link to chat</source>
+        <translation>Copy link to chat</translation>
+    </message>
+    <message>
+        <source>Copy link to thread</source>
+        <translation>Copy link to thread</translation>
+    </message>
+    <message>
+        <source>Add to / remove from Favorites</source>
+        <translation>Add to / remove from Favorites</translation>
+    </message>
+    <message>
+        <source>Notifications</source>
+        <translation>Notifications</translation>
+    </message>
+    <message>
+        <source>Move to category</source>
+        <translation>Move to category</translation>
+    </message>
+    <message>
+        <source>Remove from category</source>
+        <translation>Remove from category</translation>
+    </message>
+    <message>
+        <source>View channel details</source>
+        <translation>View channel details</translation>
+    </message>
+    <message>
+        <source>View channel members</source>
+        <translation>View channel members</translation>
+    </message>
+    <message>
+        <source>Add user to channel…</source>
+        <translation>Add user to channel…</translation>
+    </message>
+    <message>
+        <source>Edit channel topic…</source>
+        <translation>Edit channel topic…</translation>
+    </message>
+    <message>
+        <source>Edit channel properties…</source>
+        <translation>Edit channel properties…</translation>
+    </message>
+    <message>
+        <source>Leave channel</source>
+        <translation>Leave channel</translation>
+    </message>
+    <message>
+        <source>Open AI chat…</source>
+        <translation>Open AI chat…</translation>
+    </message>
+    <message>
+        <source>View profile (direct messages)</source>
+        <translation>View profile (direct messages)</translation>
+    </message>
+    <message>
+        <source>Convert to private channel (group messages)…</source>
+        <translation>Convert to private channel (group messages)…</translation>
+    </message>
+    <message>
+        <source>Context menus</source>
+        <translation>Context menus</translation>
+    </message>
+    <message>
+        <source>Message hover</source>
+        <translation>Message hover</translation>
+    </message>
+    <message>
+        <source>Message</source>
+        <translation>Message</translation>
+    </message>
+    <message>
+        <source>Channel</source>
+        <translation>Channel</translation>
+    </message>
+    <message>
+        <source>Thread</source>
+        <translation>Thread</translation>
+    </message>
+    <message>
+        <source>Direct/group message</source>
+        <translation>Direct/group message</translation>
+    </message>
+    <message>
+        <source>Menu</source>
+        <translation>Menu</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>Show</translation>
+    </message>
+    <message>
+        <source>Action</source>
+        <translation>Action</translation>
+    </message>
+    <message>
+        <source>Shortcut</source>
+        <translation>Shortcut</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Clear</translation>
+    </message>
+    <message>
+        <source>Reset to defaults</source>
+        <translation>Reset to defaults</translation>
+    </message>
+    <message>
+        <source>Use one shortcut per visible action. Menu navigation keys are reserved.</source>
+        <translation>Use one shortcut per visible action. Menu navigation keys are reserved.</translation>
     </message>
 </context>
 </TS>

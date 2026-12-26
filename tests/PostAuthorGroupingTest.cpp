@@ -1,3 +1,4 @@
+#include "ui/ContextMenus.h"
 #include <QtTest>
 
 #include <QFrame>
@@ -1282,6 +1283,15 @@ private slots:
         widget.setHovered(false, true);
         QVERIFY(hoverActions->isHidden());
         QCOMPARE(hoverOpacity->opacity(), 0.0);
+        auto* prefs = ContextMenus::preferences();
+        const auto initial = prefs->value();
+        const auto restorePrefs = qScopeGuard([&] { prefs->setValue(initial); });
+        QVariantMap hidden;
+        for (auto id : {"reaction", "openThread", "reply", "follow", "save", "more"})
+            hidden.insert(QStringLiteral("hover/%1/hidden").arg(QString::fromLatin1(id)), true);
+        prefs->setValue(hidden);
+        widget.setHovered(true, true);
+        QVERIFY(hoverActions->isHidden());
     }
 
     void expandedQuickBarKeepsReactionButtonStableThroughClick()
@@ -1295,6 +1305,9 @@ private slots:
             localMs(QDate(2026, 9, 29), QTime(12, 15))));
         auto& post = *postOwner;
 
+        auto* prefs = ContextMenus::preferences();
+        const auto restore = qScopeGuard([prefs, old = prefs->value()] { prefs->setValue(old); });
+        prefs->setValue(QVariantMap{{"hover/order", QStringList{"save", "more", "reaction"}}});
         PostWidget widget(account, post, nullptr, nullptr);
         widget.resize(640, 180);
         widget.show();
@@ -1317,9 +1330,13 @@ private slots:
         }
         QVERIFY(reactionButton);
 
+        const auto origin = reactionButton->mapToGlobal(QPoint());
         QEvent enterReaction(QEvent::Enter);
         QCoreApplication::sendEvent(reactionButton, &enterReaction);
         QTRY_VERIFY(quickSlot->maximumWidth() > 0);
+        QTest::qWait(140);
+        QCOMPARE(reactionButton->mapToGlobal(QPoint()), origin);
+        QCOMPARE(quickSlot->mapToGlobal(QPoint(quickSlot->width(), 0)).x(), origin.x());
         const int expandedSlotWidth = quickSlot->maximumWidth();
 
         // Avoid opening the real chooser in this regression test; we only need

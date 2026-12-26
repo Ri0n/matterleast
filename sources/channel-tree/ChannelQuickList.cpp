@@ -149,6 +149,34 @@ void ChannelQuickList::keyPressEvent(QKeyEvent* event)
     SidebarTreeView::keyPressEvent(event);
 }
 
+const FollowingModel::Entry* ChannelQuickList::retainedFor(
+    const QString& accountId, const QString& channel, const QString& thread) const
+{
+    if (retainedEntry_ && retainedAccountId_ == accountId
+        && retainedEntry_->channelId == channel && retainedEntry_->threadId == thread)
+        return &*retainedEntry_;
+    return nullptr;
+}
+
+bool ChannelQuickList::openItemInTab(SidebarTreeNode* clickedItem)
+{
+    if (!clickedItem || refreshing_) return false;
+    const auto accountId = clickedItem->data(SidebarItem::AccountIdRole).toString();
+    auto* account = sources_.account(accountId);
+    const auto channel = clickedItem->data(SidebarItem::ChannelIdRole).toString();
+    const auto thread = clickedItem->data(SidebarItem::ThreadIdRole).toString();
+    if (!account || channel.isEmpty()) return false;
+    auto& navigation = account->navigation();
+    if (thread.isEmpty()) return navigation.openChannelInTab(channel);
+    const auto* entry = account->following().findEntry(channel, thread);
+    if (!entry) entry = retainedFor(accountId, channel, thread);
+    if (entry) {
+        return entry->synthetic ? navigation.openPostInTab(thread)
+                                : navigation.openThreadInTab(channel, thread);
+    }
+    return false;
+}
+
 void ChannelQuickList::mousePressEvent(QMouseEvent* event)
 {
     // Context menus must not change the selected conversation.
@@ -165,35 +193,11 @@ void ChannelQuickList::mousePressEvent(QMouseEvent* event)
 #endif
     }
 
-    auto* account = pressedItem
-        ? sources_.account(pressedItem->data(SidebarItem::AccountIdRole).toString()) : nullptr;
-    if (event && event->button() == Qt::MiddleButton && pressedItem && account) {
-        auto* model = &account->following();
-        const QString channelId =
-            pressedItem->data(SidebarItem::ChannelIdRole).toString();
-        const QString threadId =
-            pressedItem->data(SidebarItem::ThreadIdRole).toString();
-        const FollowingModel::Entry* entry =
-            model->findEntry(channelId, threadId);
-        if (entry || (threadId.isEmpty() && !channelId.isEmpty())) {
-            auto& navigation = account->navigation();
-            if (entry && entry->isThread()) {
-                if (!ThreadNavigation::middleClick()) {
-                    event->accept();
-                    return;
-                }
-                if (entry->synthetic) {
-                    navigation.openPostInTab(entry->threadId);
-                } else {
-                    navigation.openThreadInTab(entry->channelId, entry->threadId);
-                }
-            } else {
-                // Channels-only rows have no FollowingModel entry.
-                navigation.openChannelInTab(channelId);
-            }
-            event->accept();
-            return;
-        }
+    if (event && event->button() == Qt::MiddleButton && pressedItem
+        && ((!pressedItem->data(SidebarItem::ThreadIdRole).toString().isEmpty()
+             && !ThreadNavigation::middleClick()) || openItemInTab(pressedItem))) {
+        event->accept();
+        return;
     }
 
     const bool leftActivation = event && event->button() == Qt::LeftButton;
@@ -224,18 +228,18 @@ void ChannelQuickList::refreshThreads()
     sources_.refreshThreads();
 }
 
-void ChannelQuickList::activateItem(SidebarTreeNode* current)
+bool ChannelQuickList::activateItem(SidebarTreeNode* current)
 {
-    if (refreshing_ || !current) return;
+    if (refreshing_ || !current) return false;
     const QString accountId = current->data(SidebarItem::AccountIdRole).toString();
     Backend* owner = sources_.backend(accountId);
     auto* account = sources_.account(accountId);
-    if (!account) return;
+    if (!account) return false;
     auto* model = &account->following();
     const QString key = current->data(FollowingKeyRole).toString();
     const bool repeatedActivation =
         !key.isEmpty() && lastActivatedKey_ == key;
-    if (retainedKey_ != key) {
+    if (retainedKey_ != key || retainedAccountId_ != accountId) {
         retainedEntry_.reset();
         retainedFromFollowing_ = false;
     }
@@ -262,16 +266,10 @@ void ChannelQuickList::activateItem(SidebarTreeNode* current)
         retainedEntry_.reset();
         retainedFromFollowing_ = false;
         lastActivatedKey_ = key;
-        account->navigation().openChannel(channelId);
-        return;
+        return account->navigation().openChannel(channelId);
     }
 
-    const FollowingModel::Entry* entry = modelEntry;
-    if (!entry && retainedEntry_
-        && retainedEntry_->channelId == channelId
-        && retainedEntry_->threadId == threadId) {
-        entry = &*retainedEntry_;
-    }
+    const auto* entry = modelEntry ? modelEntry : retainedFor(accountId, channelId, threadId);
     // Public/private unread channels are projections of ConversationsManager,
     // not synthetic FollowingModel entries. Keep an ephemeral selection
     // snapshot for click stability, without creating a second read cursor.
@@ -297,20 +295,16 @@ void ChannelQuickList::activateItem(SidebarTreeNode* current)
         }
     }
     if (!entry) {
-        return;
+        return false;
     }
 
+    BackendChannel* channel = account->storage()->getChannelById(channelId);
+    if (!channel && !(entry->isThread() && entry->synthetic)) return false;
     lastActivatedKey_ = key;
 
     if (entry->isThread()) {
         openFollowingThread(*account, *entry);
-        return;
-    }
-
-    BackendChannel* channel = account->storage()->getChannelById(channelId);
-    if (!channel) {
-        if (owner) emit channelSelected(channelId, owner);
-        return;
+        return true;
     }
 
     auto* page = pageHost_ ? pageHost_->currentPage() : nullptr;
@@ -323,8 +317,7 @@ void ChannelQuickList::activateItem(SidebarTreeNode* current)
             repeatedActivation)) {
         if (owner && entry->requiresAttention())
             emit conversationAttentionReactivated(channelId, owner);
-        account->navigation().openChannel(channelId);
-        return;
+        return account->navigation().openChannel(channelId);
     }
 
     const QPointer<ChannelQuickList> guard(this);
@@ -335,6 +328,7 @@ void ChannelQuickList::activateItem(SidebarTreeNode* current)
                 && guard->sources_.backend(accountId) == session.data()
                 && guard->retainedKey_ == key && guard->lastActivatedKey_ == key;
         });
+    return true;
 }
 
 void ChannelQuickList::releaseSelectionRetention()

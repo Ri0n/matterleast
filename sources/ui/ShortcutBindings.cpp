@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ShortcutBindings.h"
+#include "navigation/VimOptions.h"
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -94,6 +95,19 @@ QWidget* makePage(QWidget* parent, QVector<QKeySequenceEdit*>* editors)
             note->setWordWrap(true);
             form->addRow(note);
         }
+    }
+    if (!editors && VimOptions::enabled()->value().toBool()) {
+        auto* box = new QGroupBox(QCoreApplication::translate("Mattermost::SettingsWindow", "Vim mode"), page);
+        auto* commandsLayout = new QFormLayout(box);
+        commandsLayout->setRowWrapPolicy(QFormLayout::WrapLongRows);
+        for (int i = 0; i < VimOptions::Count; ++i) {
+            const auto key = VimOptions::binding(i);
+            if (!key.isEmpty())
+                commandsLayout->addRow(VimOptions::title(i), new QLabel(key.toString(QKeySequence::NativeText), box));
+        }
+        commandsLayout->addRow(VimOptions::modifierTitle(),
+            new QLabel(VimOptions::modifierName(VimOptions::modifier()), box));
+        layout->addWidget(box);
     }
     layout->addStretch();
     return page;

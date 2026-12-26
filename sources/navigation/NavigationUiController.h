@@ -103,6 +103,7 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    friend class VimNavigation;
     void setupMainWindow();
     QString sessionSettingsKey() const;
     void scheduleSessionSave();
@@ -123,6 +124,7 @@ private:
     void setupSidebarHeader();
     void setupThreadPane();
     void setupTabShortcuts();
+    void setupVimNavigation();
     void closeThreadView(ChatArea* area);
     void closeThreadFromUi(ChatArea* area);
     ChatArea* escapeThread(QWidget* target) const;
@@ -157,6 +159,7 @@ private:
     void retireTabbedThread(int index);
     bool openCurrentThread(const Location& target);
     void activateTab(int index, bool restoreBookmark = true);
+    void focusCentralTimeline();
     void closeTab(int index);
     void removeTab(int index, bool closeThread);
     int tabIndexForThread(ChatArea* area) const;

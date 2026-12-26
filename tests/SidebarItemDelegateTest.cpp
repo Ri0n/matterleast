@@ -16,6 +16,7 @@
 #include "backend/types/BackendChannel.h"
 #include "backend/emoji/EmojiRegistry.h"
 #include "channel-tree/ChannelItemDelegate.h"
+#include "channel-tree/SidebarTreeView.h"
 #include "channel-tree/SidebarItem.h"
 #include "channel-tree/ChannelIcons.h"
 #include "graphics/AppearancePalette.h"
@@ -90,13 +91,13 @@ private:
 private slots:
     void rowHover()
     {
-        QStandardItemModel model(12, 1);
-        QTreeView view;
+        SidebarTreeView view;
+        auto& model = *view.sidebarModel();
+        for (int i = 0; i < 12; ++i) view.appendNode();
         view.setHeaderHidden(true);
         view.setFocusPolicy(Qt::NoFocus);
         view.setRootIsDecorated(true);
         view.setIndentation(16);
-        view.setModel(&model);
         ChannelItemDelegate delegate(&view);
         view.setItemDelegate(&delegate);
         view.resize(300, 180);
@@ -141,12 +142,17 @@ private slots:
                 view.setCurrentIndex(model.index(1, 0));
                 const QColor selected = color(1);
                 checkEdges(1, selected);
+                view.moveHighlight(-1);
+                QCOMPARE(view.highlightedIndex(), model.index(0, 0));
+                checkEdges(0, hover);
+                checkEdges(1, selected);
+                view.clearHighlight();
                 QTest::mouseMove(viewport, point(0));
                 QTRY_COMPARE(color(1), selected);
                 view.clearSelection();
-                model.item(0)->setEnabled(false);
+                view.topLevelItem(0)->setFlags(model.flags(model.index(0, 0)) & ~Qt::ItemIsEnabled);
                 QCOMPARE(color(0), normal);
-                model.item(0)->setEnabled(true);
+                view.topLevelItem(0)->setFlags(model.flags(model.index(0, 0)) | Qt::ItemIsEnabled);
                 QCOMPARE(color(0), hover);
                 view.scrollTo(model.index(3, 0), QAbstractItemView::PositionAtTop);
                 QTest::mouseMove(viewport, point(4));

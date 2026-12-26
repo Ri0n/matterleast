@@ -1414,6 +1414,15 @@ void ChatLogWidget::clearNavigationLock()
     clearViewportLock();
 }
 
+void ChatLogWidget::stepMessage(int direction)
+{
+    int target = adjacentBottomIndex(direction);
+    while (target >= 0 && target < itemCount() && isItemAvailable(target)
+           && isLocalPresentationIndex(target))
+        target += direction;
+    scrollToUserBottom(target, direction);
+}
+
 bool ChatLogWidget::editLastOwnPost()
 {
     if (!postSource) {

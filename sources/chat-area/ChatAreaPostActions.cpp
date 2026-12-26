@@ -11,7 +11,7 @@ void ChatArea::editPost(BackendPost& post)
         return;
     }
     ui->outgoingPostCreator->postEditInitiated(post);
-    ui->outgoingPostCreator->setFocus(Qt::OtherFocusReason);
+    ui->outgoingPostCreator->setFocus(Qt::ShortcutFocusReason);
 }
 
 } // namespace Mattermost

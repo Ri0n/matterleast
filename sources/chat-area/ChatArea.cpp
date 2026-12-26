@@ -18,6 +18,7 @@
  */
 
 #include "ChatArea.h"
+#include "ui/ContextMenus.h"
 #include "InlineThreadExcerpt.h"
 #include "ui/ApplicationAppearance.h"
 #include "QuotedReplyController.h"
@@ -108,6 +109,19 @@ AppNavigationService& ChatArea::navigation() const
 EmojiRegistry& ChatArea::emojiRegistry() const
 {
     return account_.emojiRegistry();
+}
+
+QRect ChatArea::composerFocusBounds() const
+{
+    QRect bounds = ui->composerPanelLayout->geometry();
+    const auto include = [&](QWidget* child) {
+        if (child && !child->isHidden())
+            bounds |= QRect(child->mapTo(this, QPoint()), child->size());
+    };
+    include(ui->outgoingPostCreator);
+    for (int i = 0; i < ui->composerLayout->count(); ++i)
+        include(ui->composerLayout->itemAt(i)->widget());
+    return bounds;
 }
 
 ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContextId, bool initialize)
@@ -603,6 +617,7 @@ void ChatArea::rebuildHeaderActions()
         {QStringLiteral("teamId"), teamContextId()},
         {QStringLiteral("threadRootId"), root_id}
     });
+    if (isThread) ContextMenus::install(*chatActionsMenu, ContextMenus::Thread);
     chatActionsButton->setMenu(chatActionsMenu);
     chatActionsButton->setEnabled(session());
     refreshHeaderActionIcons();
@@ -909,7 +924,7 @@ void ChatArea::replyInline(const QString& root)
         ui->outgoingPostCreator->setFocus();
     });
     ui->composerInputLayout->insertWidget(0, inlinePreview);
-    editor->setFocus();
+    editor->setFocus(Qt::ShortcutFocusReason);
 }
 
 void ChatArea::setupPostSource(const ChannelPostTarget* target)

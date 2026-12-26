@@ -34,6 +34,8 @@ QT_END_NAMESPACE
 
 class QEvent;
 class QLineEdit;
+class QTimer;
+class QKeyEvent;
 class QSplitter;
 class QSystemTrayIcon;
 class QTabWidget;
@@ -130,6 +132,8 @@ private slots:
 protected:
 	bool eventFilter(QObject* watched, QEvent* event) override;
 private:
+    friend class VimNavigation;
+    friend class NavigationUiController;
     friend class AccountTestSession;
     void revealDockRoot(ChatArea* thread, quint64 navigationGeneration);
     void observeAccount(Account& account);
@@ -141,6 +145,11 @@ private:
 	void setupChannelTabs ();
 	void refreshSidebarViews ();
     void applySidebarSearch();
+    void focusSidebarSearch(bool channels);
+    void clearSidebarSearch();
+    void openSidebarResult(SidebarTreeView* tree, const QModelIndex& index, bool newTab);
+    bool handleSidebarSearchKey(QWidget* target, QKeyEvent* key);
+    QTimer* filterDelay = nullptr;
 	void refreshChannelUnreadFilter ();
     void applyChannelUnreadFilter(const QString& accountId, const QString& channelId);
 	void applySidebarTextFilter(SidebarTreeView* tree) const;

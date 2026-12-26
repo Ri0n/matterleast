@@ -31,6 +31,8 @@ class ChannelQuickList : public SidebarTreeView
 {
     Q_OBJECT
 public:
+    bool activateItem(SidebarTreeNode* item);
+    bool openItemInTab(SidebarTreeNode* item);
     enum Mode {
         Following,
     };
@@ -48,7 +50,6 @@ public:
     uint32_t unreadCount() const { return lastUnreadCount_; }
 
 signals:
-    void channelSelected(const QString& channelId, Backend* source);
     void unreadCountChanged(uint32_t count);
     void attentionCountChanged(uint32_t count);
     void conversationAttentionReactivated(const QString& channelId, Backend* source);
@@ -61,7 +62,7 @@ protected:
     void showEvent(QShowEvent* event) override;
 
 private:
-    void activateItem(SidebarTreeNode* item);
+    const FollowingModel::Entry* retainedFor(const QString& accountId, const QString& channel, const QString& thread) const;
     void updateDirectUser(const QString& accountId, const BackendUser& user);
     SidebarQueueSources sources_;
     QPointer<ChannelPageHost> pageHost_;

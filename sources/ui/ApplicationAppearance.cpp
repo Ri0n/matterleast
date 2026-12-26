@@ -12,13 +12,17 @@
 #include <QJsonObject>
 #include <QScopedValueRollback>
 #include <QMenu>
+#include <QPainter>
 #include <QProxyStyle>
+#include <QTextLayout>
+#include <QtMath>
 #include <QStyle>
 #include <QStyleHints>
 #if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
 #include <QStyleFactory>
 #endif
 #include <QTabBar>
+#include <QStyleOptionMenuItem>
 #include <QTimer>
 #include <QTreeView>
 
@@ -33,6 +37,45 @@ class MenuIconStyle final : public QProxyStyle
 {
 public:
     using QProxyStyle::QProxyStyle;
+
+    void drawControl(ControlElement element, const QStyleOption* option, QPainter* painter,
+                     const QWidget* widget) const override
+    {
+        const auto* item = element == CE_MenuItem ? qstyleoption_cast<const QStyleOptionMenuItem*>(option) : nullptr;
+        if (item && widget && widget->property("_matterleast_alignShortcuts").toBool()) {
+            const auto tab = item->text.indexOf('\t');
+            if (tab >= 0) {
+                // Let the style size the full shortcut column and paint the native row.
+                QStyleOptionMenuItem row(*item);
+                row.text.truncate(tab);
+                QProxyStyle::drawControl(element, &row, painter, widget);
+
+                const QString shortcut = item->text.mid(tab + 1);
+                QTextLayout layout(shortcut, item->font, painter->device());
+                const int divider = int(shortcut.indexOf(QStringLiteral(" │ ")));
+                if (divider >= 0) {
+                    QTextCharFormat muted;
+                    muted.setForeground(item->palette.brush(QPalette::PlaceholderText));
+                    layout.setFormats({{divider + 1, 1, muted}});
+                }
+                layout.beginLayout();
+                const auto line = layout.createLine();
+                layout.endLayout();
+                if (!line.isValid()) return;
+                const int margin = pixelMetric(PM_MenuHMargin, item, widget) + item->fontMetrics.height() / 2;
+                const auto bounds = item->rect.adjusted(margin, 0, -margin, 0);
+                const auto rect = alignedRect(item->direction, Qt::AlignRight | Qt::AlignVCenter,
+                    QSize(qCeil(line.naturalTextWidth()), qCeil(line.height())), bounds);
+                painter->save();
+                painter->setPen(item->palette.color(item->state & State_Selected
+                    ? QPalette::HighlightedText : QPalette::Text));
+                layout.draw(painter, rect.topLeft());
+                painter->restore();
+                return;
+            }
+        }
+        QProxyStyle::drawControl(element, option, painter, widget);
+    }
 
     int pixelMetric(PixelMetric metric, const QStyleOption* option,
                     const QWidget* widget) const override

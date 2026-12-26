@@ -24,6 +24,9 @@
 #include <QString>
 #include <QVector>
 class QKeySequenceEdit;
+class QCheckBox;
+class QSpinBox;
+class QComboBox;
 
 class QShowEvent;
 class QListWidget;
@@ -35,6 +38,7 @@ class SettingsWindow;
 }
 
 namespace Mattermost {
+namespace ContextMenus { class Page; }
 
 class Account;
 class NotificationExceptions;
@@ -56,6 +60,11 @@ protected:
     void showEvent(QShowEvent* event) override;
 
 private:
+    ContextMenus::Page* contextMenus_ = nullptr;
+    QSpinBox* vimDistance_ = nullptr;
+    QCheckBox* vimEnabled_ = nullptr;
+    QVector<QKeySequenceEdit*> vimKeys_;
+    QComboBox* vimReverse_ = nullptr;
     Ui::SettingsWindow *ui;
 
     void addSettingsPage(QWidget* page, const QString& title);
