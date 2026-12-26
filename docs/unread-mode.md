@@ -21,7 +21,8 @@ mentions. Zero has no badge, and counts above 99 display as 99+.
 The second left-sidebar tab is **Activity** (formerly **Unread**). It has
 four independent source filters above the desktop list.
 On desktop they are checkable icon-only toolbar buttons in one row, using the
-same hash, message balloon, people and mute glyphs as the sidebar channel rows. The mute glyph
+message balloon for threads, the Personal silhouette for direct messages,
+two people for channels and a muted speaker for muted conversations. The mute glyph
 uses Qt's common style fallback when the native style cannot supply it. The
 existing localized descriptions are exposed through tooltips. Each enabled
 source has its own persistent highlight background; mouse focus never fills
@@ -128,11 +129,11 @@ by text continues to apply to the list.
 ## Icon semantics shared with Channels
 
 Channel icons are independent of the tab or source that contributed the row:
-public channels and group conversations use the people icon, private channels
-use the lock icon, followed threads use the hash (`#`), and DMs use the
-participant's avatar. The icon policy lives in `ChannelIcons::conversation()`
-and `ChannelIcons::thread()` and applies to initial materialization, fallback
-painting and palette refresh. Do not switch icons between Channels and Unread.
+public channels and group conversations share the two-person outline in
+`ChannelIcons::conversation()`, private channels use the lock, and DM rows use
+the participant's avatar. The desktop delegate and Following filter use the same
+message balloon as the floating thread action. The Direct messages filter uses
+`ChannelIcons::member()` from Personal. Both people icons have open shoulders.
 
 ## Channels toolbar's unread-only toggle
 

@@ -131,23 +131,18 @@ inline QIcon groupConversation()
         painter.setBrush(Qt::NoBrush);
 
         // Rear member: exposed head and shoulder contours only.
-        painter.drawEllipse(QRectF(14.0, 4.0, 5.5, 5.5));
+        painter.drawEllipse(QRectF(14.8, 4.0, 5.5, 5.5));
         QPainterPath rear;
-        rear.moveTo(15.8, 12.1);
-        rear.cubicTo(19.0, 11.5, 21.0, 14.1, 21.0, 17.3);
-        rear.lineTo(21.0, 18.4);
-        rear.lineTo(17.6, 18.4);
+        rear.moveTo(16.4, 12.1);
+        rear.cubicTo(19.4, 11.9, 21.5, 14.2, 22.0, 18.4);
         painter.drawPath(rear);
 
         // Foreground member remains distinct at sidebar icon sizes.
-        painter.drawEllipse(QRectF(5.0, 3.6, 7.0, 7.0));
+        painter.drawEllipse(QRectF(4.5, 3.6, 7.0, 7.0));
         QPainterPath front;
-        front.moveTo(2.8, 20.0);
-        front.lineTo(2.8, 18.1);
-        front.cubicTo(2.8, 14.7, 5.2, 13.0, 8.5, 13.0);
-        front.cubicTo(11.8, 13.0, 14.2, 14.7, 14.2, 18.1);
-        front.lineTo(14.2, 20.0);
-        front.closeSubpath();
+        front.moveTo(1.5, 20.0);
+        front.cubicTo(2.0, 15.8, 4.7, 13.5, 8.0, 13.5);
+        front.cubicTo(11.3, 13.5, 14.0, 15.8, 14.5, 20.0);
         painter.drawPath(front);
     }));
 }
@@ -169,7 +164,7 @@ inline QIcon conversation(int channelType)
     return QIcon();
 }
 
-// Thread rows use the hash; it denotes the thread, not channel privacy.
+// Legacy hash fallback. The desktop delegate and Activity toolbar use the message balloon.
 inline QIcon thread()
 {
     return channel();

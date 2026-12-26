@@ -605,17 +605,21 @@ private slots:
     void activityFilterIconsTrackCheckedStateAndPalette_data()
     {
         QTest::addColumn<QIcon>("icon");
-        QTest::newRow("following") << ChannelIcons::thread();
-        QTest::newRow("channels") << ChannelIcons::conversation(BackendChannel::publicChannel);
-        QTest::newRow("muted") << IconUtils::mutedIcon(*qApp->style());
+        QTest::addColumn<QString>("resource");
+        QTest::newRow("following") << QIcon() << QStringLiteral(":/icons/message-balloon");
+        QTest::newRow("direct") << ChannelIcons::member() << QString();
+        QTest::newRow("channels") << ChannelIcons::conversation(BackendChannel::publicChannel) << QString();
+        QTest::newRow("muted") << IconUtils::mutedIcon(*qApp->style()) << QString();
     }
 
     void activityFilterIconsTrackCheckedStateAndPalette()
     {
         QFETCH(QIcon, icon);
-        QVERIFY(!icon.pixmap(20, 20).isNull());
+        QFETCH(QString, resource);
+        QVERIFY(!resource.isEmpty() || !icon.pixmap(20, 20).isNull());
 
         ThemeIconButton button;
+        button.setProperty(ThemeIconResourceProperty, resource);
         button.setFixedSize(28, 28);
         button.setIconSize(QSize(20, 20));
         button.setIcon(icon);

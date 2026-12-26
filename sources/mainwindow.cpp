@@ -715,12 +715,12 @@ void MainWindow::setupChannelTabs()
         return button;
     };
     _unreadFollowingButton = makeActivityFilter(
-        QStringLiteral("unreadFollowingFilter"), ChannelIcons::thread(),
+        QStringLiteral("unreadFollowingFilter"), QIcon(),
         tr("Following"), tr("Mentions and followed threads, including read threads"));
+    _unreadFollowingButton->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/message-balloon"));
     auto* directButton = makeActivityFilter(
-        QStringLiteral("unreadDirectFilter"), QIcon(),
+        QStringLiteral("unreadDirectFilter"), ChannelIcons::member(),
         tr("Direct messages"), tr("Show read direct and group messages. Unread messages stay visible."));
-    directButton->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/message-balloon"));
     _unreadChannelsButton = makeActivityFilter(
         QStringLiteral("unreadChannelsFilter"), ChannelIcons::conversation(BackendChannel::publicChannel),
         tr("Channels"), tr("Unread public and private channels"));
