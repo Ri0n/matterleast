@@ -4121,6 +4121,21 @@
 <context>
     <name>Mattermost::AttachedVideoFile</name>
     <message>
+        <location filename="../sources/chat-area/post/attachments/AttachedVideoFile.cpp" line="285"/>
+        <source>Full screen</source>
+        <translation>На весь экран</translation>
+    </message>
+    <message>
+        <location filename="../sources/chat-area/post/attachments/AttachedVideoFile.cpp" line="292"/>
+        <source>Copy video link</source>
+        <translation>Копировать ссылку на видео</translation>
+    </message>
+    <message>
+        <location filename="../sources/chat-area/post/attachments/AttachedVideoFile.cpp" line="297"/>
+        <source>Open in separate window</source>
+        <translation>Открыть в отдельном окне</translation>
+    </message>
+    <message>
         <location filename="../sources/chat-area/post/attachments/AttachedVideoFile.cpp" line="75"/>
         <source>Save attachment as…</source>
         <translation>Сохранить вложение как…</translation>

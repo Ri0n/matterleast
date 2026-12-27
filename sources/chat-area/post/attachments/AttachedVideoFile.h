@@ -46,6 +46,8 @@ protected:
 
 private:
     void openMedia();
+    void showViewer(bool fullscreen);
+    void syncVideoActions();
     void syncPresentation();
     void updateInlinePlayerSize();
 
@@ -60,6 +62,7 @@ private:
     QToolButton* _launch = nullptr;
     QPointer<QWidget> _player;
     QPointer<QWidget> _controls;
+    QPointer<QObject> _videoActions;
     bool _resizePending = false;
 };
 

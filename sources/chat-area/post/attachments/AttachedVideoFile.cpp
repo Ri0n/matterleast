@@ -6,7 +6,9 @@
 #include "AttachedVideoFile.h"
 
 #include <QAction>
+#include <QClipboard>
 #include <QContextMenuEvent>
+#include <QGuiApplication>
 #include <QEvent>
 #include <QLayout>
 #include <QMenu>
@@ -34,10 +36,10 @@ namespace {
 
 // Keep the save action with the player, not the message. A detached qite
 // window remains fully functional after the original post was pruned.
-class AttachmentMediaSaveMenu final : public QObject
+class AttachmentMediaMenu final : public QObject
 {
 public:
-    AttachmentMediaSaveMenu(AttachmentService& attachments, QUrl source,
+    AttachmentMediaMenu(AttachmentService& attachments, QUrl source,
                             QString fileName, QWidget* player)
         : QObject(player)
         , _attachments(&attachments)
@@ -73,6 +75,10 @@ protected:
         if (!target) return false;
         auto* menu = new QMenu(target);
         menu->setAttribute(Qt::WA_DeleteOnClose);
+        if (auto* player = qobject_cast<QWidget*>(parent())) {
+            for (auto* action : player->findChildren<QAction*>(QStringLiteral("inlineVideoAction")))
+                menu->addAction(action);
+        }
         auto* save = menu->addAction(AttachedVideoFile::tr("Save attachment as…"));
         save->setEnabled(_attachments);
         const QPointer<QWidget> owner(target);
@@ -186,20 +192,12 @@ void AttachedVideoFile::openMedia()
 
     const QPointer<AttachedVideoFile> guard(this);
     auto fullscreen = [guard] {
-        if (!guard || !guard->_player) return;
-        if (guard->_player->parentWidget() != guard) {
-            auto* button = guard->_player->window()->findChild<QToolButton*>(QStringLiteral("mediaFullscreen"));
-            if (button) button->click();
-            return;
-        }
-        AttachedImageFile::openPreview(guard->_attachments, guard->_fileId, guard->_fileName, {},
-            guard->_audio ? QStringLiteral("audio/unknown") : QStringLiteral("video/unknown"),
-            {}, guard, guard->_player, true);
+        if (guard) guard->showViewer(true);
     };
     QWidget* player = ITEVideoController::createPlayer(
         _source, &AttachmentMediaOpener::instance(_attachments), this, std::move(fullscreen), 0, _audio,
         _audio, !_audio); // Audio shows idle controls; only real album art warrants extra height.
-    new AttachmentMediaSaveMenu(_attachments, _source, _fileName, player);
+    new AttachmentMediaMenu(_attachments, _source, _fileName, player);
     // qite paints into ordinary QWidget children, not QVideoWidget. The
     // surrounding chat sets a bounded, aspect-correct inline size; detached
     // and fullscreen windows are free to expand.
@@ -242,6 +240,63 @@ void AttachedVideoFile::openMedia()
     syncPresentation();
 }
 
+
+void AttachedVideoFile::showViewer(bool fullscreen)
+{
+    if (!_player) return;
+    if (_player->parentWidget() != this) {
+        if (fullscreen) {
+            auto* button = _player->window()->findChild<QToolButton*>(QStringLiteral("mediaFullscreen"));
+            if (button) button->click();
+        }
+        return;
+    }
+    AttachedImageFile::openPreview(_attachments, _fileId, _fileName, {},
+        _audio ? QStringLiteral("audio/unknown") : QStringLiteral("video/unknown"),
+        {}, this, _player, fullscreen);
+}
+
+void AttachedVideoFile::syncVideoActions()
+{
+    if (_audio || !_player) return;
+    if (_player->parentWidget() != this) {
+        // The gallery has its own toolbar. Let the triggering action finish
+        // before Qite unregisters the inline controls.
+        if (_videoActions) {
+            QTimer::singleShot(0, _videoActions, [actions = _videoActions, player = _player,
+                                                  origin = QPointer<AttachedVideoFile>(this)] {
+                if (!origin || player->parentWidget() != origin)
+                    delete actions.data();
+            });
+        }
+        return;
+    }
+    if (_videoActions) return;
+    _videoActions = new QObject(_player);
+    using Visibility = ITEVideoController::ControlVisibility;
+    auto add = [this](const QString& id, const QString& title, Visibility visibility,
+                      const QIcon& icon = {}) {
+        auto* action = new QAction(icon, title, _videoActions);
+        action->setObjectName(QStringLiteral("inlineVideoAction"));
+        if (auto* button = ITEVideoController::addPlayerAction(_player, id, action, {}, visibility))
+            button->setAccessibleName(title);
+        return action;
+    };
+    auto* full = add(QStringLiteral("inlineVideoFullscreen"), tr("Full screen"),
+                     Visibility::AlwaysVisible, ITEVideoController::fullscreenIcon(_player->palette(), false));
+    connect(full, &QAction::triggered, this, [this] { showViewer(true); });
+
+    const auto link = _attachments.originalFileUrl(_fileId).adjusted(
+        QUrl::RemoveUserInfo | QUrl::RemoveQuery | QUrl::RemoveFragment);
+    if (link.isValid() && !link.host().isEmpty()) {
+        auto* copy = add(QStringLiteral("inlineVideoCopyLink"), tr("Copy video link"), Visibility::Overflow);
+        connect(copy, &QAction::triggered, this, [link] {
+            QGuiApplication::clipboard()->setText(link.toString(QUrl::FullyEncoded));
+        });
+    }
+    auto* window = add(QStringLiteral("inlineVideoWindow"), tr("Open in separate window"), Visibility::Overflow);
+    connect(window, &QAction::triggered, this, [this] { showViewer(false); });
+}
 
 void AttachedVideoFile::saveAttachmentAs()
 {
@@ -345,6 +400,7 @@ bool AttachedVideoFile::eventFilter(QObject* watched, QEvent* event)
 
 void AttachedVideoFile::syncPresentation()
 {
+    syncVideoActions();
     const bool inlinePlayer = _player && _player->parentWidget() == this;
     if (inlinePlayer && _ui->verticalLayout->indexOf(_player) < 0) {
         // Qite has just returned the detached player. Its QWidget parent has

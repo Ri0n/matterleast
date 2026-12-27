@@ -103,3 +103,15 @@ manual deletion through the file manager frees space. The binary card's
 context menu offers explicit Save as even when the managed limit is reached.
 The index does not delete external files, and its fingerprint check cannot
 detect an edit that deliberately preserves both length and modification time.
+
+### Desktop inline video
+
+The attachment card adds its actions through Qite's player toolbar API.
+Both fullscreen and windowed playback lend the existing player to the
+gallery. Unregister inline actions after the triggering signal completes
+and restore them on return. The gallery owns its own controls, and the
+original card can be pruned while the player is away.
+
+Copy video link uses the account's original file endpoint without credentials
+or query parameters. It does not create a public sharing link. Local-only
+files and players without a server URL omit the action.

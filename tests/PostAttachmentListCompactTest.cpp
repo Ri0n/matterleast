@@ -1,5 +1,6 @@
 #include <QtTest>
 
+#include <QClipboard>
 #include <QJsonObject>
 #include <QDesktopServices>
 #include <QDialog>
@@ -528,6 +529,57 @@ private slots:
         QTRY_COMPARE(list->item(0)->sizeHint().height(), compactHeight);
         QTRY_COMPARE(player->height(), controls->sizeHint().height());
         QVERIFY(changed.count() >= 2);
+    }
+
+    void inlineVideoActionsReusePlayer()
+    {
+        Test::PreviewHttpServer server;
+        QVERIFY(server.isListening());
+        Backend backend;
+        backend.networkSession().setHost(server.host());
+        AttachmentService service;
+        service.setBackend(&backend);
+        const BackendFile file(QJsonObject{{"id", "video-a"}, {"name", "clip.mp4"},
+                                           {"mime_type", "video/mp4"}, {"size", 4096}});
+        AttachedVideoFile card(service, file, false);
+        card.setAvailableWidth(320);
+        card.show();
+        auto* launch = card.findChild<QToolButton*>(QStringLiteral("attachmentMediaLaunch"));
+        QVERIFY(launch);
+        launch->click();
+        QPointer<QWidget> player = card.findChild<QWidget*>(QStringLiteral("qite-video-player"));
+        QVERIFY(player);
+        auto* full = player->findChild<QToolButton*>(QStringLiteral("inlineVideoFullscreen"));
+        auto* more = player->findChild<QToolButton*>(QStringLiteral("qite-video-more-button"));
+        QVERIFY(full && more && more->menu());
+        QTRY_VERIFY(full->isVisible() && more->isVisible());
+        QVERIFY(!full->icon().isNull());
+        QVERIFY(full->parentWidget()->rect().contains(full->geometry()));
+        QVERIFY(!full->geometry().intersects(more->geometry()));
+
+        auto* menu = more->menu();
+        menu->popup(more->mapToGlobal(QPoint()));
+        QAction* copy = nullptr;
+        QAction* window = nullptr;
+        for (auto* action : menu->actions()) {
+            if (action->text() == AttachedVideoFile::tr("Copy video link")) copy = action;
+            if (action->text() == AttachedVideoFile::tr("Open in separate window")) window = action;
+        }
+        QVERIFY(copy && window);
+        menu->hide();
+        copy->trigger();
+        QCOMPARE(QGuiApplication::clipboard()->text(), server.host() + QStringLiteral("api/v4/files/video-a"));
+        window->trigger();
+        QTRY_VERIFY(player && qobject_cast<MediaViewer*>(player->window()));
+        QVERIFY(!player->window()->isFullScreen());
+        QTRY_VERIFY(!player->findChild<QToolButton*>(QStringLiteral("inlineVideoFullscreen")));
+        player->window()->close();
+        QTRY_VERIFY(player && player->parentWidget() == &card);
+        QTRY_COMPARE(player->findChildren<QToolButton*>(QStringLiteral("inlineVideoFullscreen")).size(), 1);
+        player->findChild<QToolButton*>(QStringLiteral("inlineVideoFullscreen"))->click();
+        QTRY_VERIFY(player && player->window()->isFullScreen());
+        player->window()->close();
+        QTRY_VERIFY(player && player->parentWidget() == &card);
     }
 
     void detachedMediaPlayerSurvivesOriginalAttachmentDestruction()

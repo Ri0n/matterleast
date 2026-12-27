@@ -253,11 +253,16 @@ QString AttachmentService::localFilePath(const QString& fileId, qint64 expectedS
     return fallback;
 }
 
+QUrl AttachmentService::originalFileUrl(const QString& fileId) const
+{
+    if (!backend || fileId.isEmpty() || isLocalOnlyFileId(fileId)) return {};
+    return NetworkRequest(backend->networkSession(), QStringLiteral("files/") + fileId, true).url();
+}
+
 bool AttachmentService::hasCachedOriginal(const QString& fileId) const
 {
-    if (!backend || fileId.isEmpty() || isLocalOnlyFileId(fileId)) return false;
-    const NetworkRequest request(backend->networkSession(), QStringLiteral("files/") + fileId, true);
-    return backend->httpTransport().hasCompleteCachedResponse(request.url());
+    const auto url = originalFileUrl(fileId);
+    return !url.isEmpty() && backend->httpTransport().hasCompleteCachedResponse(url);
 }
 
 void AttachmentService::retrieveFile(const QString& fileId, Callback callback)
