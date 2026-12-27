@@ -288,6 +288,7 @@ private:
     void updateDayBoundaryTheme();
     int presentationHeaderHeight() const;
     bool usesRelativeTimestamp() const;
+    void ensureAuthor(bool openProfile = false);
     void setAuthor(const BackendUser* user);
     void bindSession(Backend* session);
     void updateAuthorAvatar();
@@ -313,6 +314,8 @@ private:
     QPointer<Account>                  _account;
     QPointer<Backend>                  session_;
     QObject*                           sessionConnections_ = nullptr;
+    QPointer<const BackendUser>        boundAuthor_;
+    bool                               authorDialogPending_ = false;
     QObject*                           presentationConnections_ = nullptr;
     bool                               presentationRetired_ = false;
     PostResidencyLease                 residencyLease;

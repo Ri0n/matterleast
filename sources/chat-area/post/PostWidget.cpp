@@ -716,6 +716,7 @@ void PostWidget::bindSession(Backend* transport)
     delete sessionConnections_;
     sessionConnections_ = nullptr;
     session_ = transport;
+    authorDialogPending_ = false;
     if (postThreadFollow_) postThreadFollow_->clear();
     if (!transport) setThreadFollowed(false);
     updateReceiptIndicator();
@@ -806,25 +807,22 @@ void PostWidget::bindSession(Backend* transport)
         if (!author) {
             return;
         }
-        if (this->post.author == author
-            && ui->authorName->text() == this->post.getDisplayAuthorName()) {
-            return;
-        }
-        setAuthor(author);
+        // resolveReferences can already have filled post.author without
+        // connecting this widget to the user's avatar and presence.
+        if (boundAuthor_ != author || this->post.author != author
+            || ui->authorName->text() != this->post.getDisplayAuthorName())
+            setAuthor(author);
     });
 
-	if (post.author) {
-		setAuthor(post.author);
-	} else if (!post.user_id.isEmpty()) {
-		QPointer<PostWidget> guard(this);
-		UserProfileService::instance(*transport).ensureUser(
-			post.user_id, [guard](const BackendUser* user) {
-				if (guard && guard->presentationActive() && user) {
-					guard->setAuthor(user);
-			}
-			});
-	}
-
+    // A visible cached row can predate the startup reset of profile requests.
+    connect(transport, &Backend::accountDataStarting, sessionConnections_, [this] {
+        authorDialogPending_ = false;
+        ensureAuthor();
+    });
+    connect(transport, &Backend::onRealtimeRecovered, sessionConnections_, [this] { ensureAuthor(); });
+    if (post.author)
+        setAuthor(post.author);
+    ensureAuthor();
 
     requestedForwardedAuthorId_.clear();
     refreshForwardedInfo();
@@ -3055,8 +3053,9 @@ void PostWidget::setAuthor(const BackendUser* user)
 		return;
 	}
 
-	if (post.author != user)
-	    ui->authorAvatar->clear();
+    if (boundAuthor_ != user)
+        ui->authorAvatar->clear();
+    boundAuthor_ = user;
 	post.author = user;
     ui->authorName->setText(post.getDisplayAuthorName());
     updateBubbleWidth();

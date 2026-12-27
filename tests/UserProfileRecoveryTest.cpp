@@ -54,6 +54,7 @@ class ProfileServer : public QTcpServer {
 public:
     int requests = 0;
     bool failFirst = true;
+    int omitFirst = 0;
 
     ProfileServer()
     {
@@ -71,11 +72,14 @@ public:
                         return;
                     }
                     socket->setProperty("replied", true);
-                    ++requests;
-                    const bool fail = failFirst && requests == 1;
+                    const bool batch = bytes.startsWith("POST /api/v4/users/ids ");
+                    if (batch)
+                        ++requests;
+                    const bool fail = batch && failFirst && requests == 1;
                     const QByteArray body = fail
                         ? QByteArrayLiteral("temporary error")
-                        : QJsonDocument(QJsonArray { userJson() }).toJson(QJsonDocument::Compact);
+                        : QJsonDocument(batch && requests > omitFirst
+                            ? QJsonArray { userJson() } : QJsonArray {}).toJson(QJsonDocument::Compact);
                     const QByteArray status = fail
                         ? QByteArrayLiteral("503 Service Unavailable")
                         : QByteArrayLiteral("200 OK");
@@ -628,6 +632,81 @@ private slots:
         });
         emit profiles.profileResolved(kUserId);
         QCOMPARE(label->text(), QStringLiteral("Updated Author"));
+    }
+
+    void matchingSenderNameStillBindsLateAvatar()
+    {
+        SingleAccountTestSession fixture(QStringLiteral("late-avatar"));
+        auto& [manager, account, session, backend] = fixture;
+        auto post = std::make_shared<BackendPost>(makePost(backend.getStorage()));
+        post->sender_name = QStringLiteral("Resolved Author");
+        PostWidget widget(account, *post, nullptr, nullptr);
+        auto* author = backend.getStorage().addUser(userJson());
+        QVERIFY(author);
+        // The service fills the canonical post before notifying the view.
+        post->author = author;
+        emit UserProfileService::instance(backend).profileResolved(kUserId);
+        author->avatar = makeAvatarTestData(Qt::blue, 24);
+        author->avatar_picture_update = author->last_picture_update;
+        emit author->onAvatarChanged();
+        auto* avatar = widget.findChild<QLabel*>(QStringLiteral("authorAvatar"));
+        QVERIFY(avatar);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        QVERIFY(!avatar->pixmap().isNull());
+#else
+        QVERIFY(!avatar->pixmap(Qt::ReturnByValue).isNull());
+#endif
+    }
+
+    void visiblePostRecoversMissingProfile_data()
+    {
+        QTest::addColumn<bool>("retryByClick");
+        QTest::newRow("omitted-once") << false;
+        QTest::newRow("click-after-omissions") << true;
+    }
+
+    void visiblePostRecoversMissingProfile()
+    {
+        QFETCH(bool, retryByClick);
+        ProfileServer server;
+        server.failFirst = false;
+        server.omitFirst = retryByClick ? 2 : 1;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("live-post"));
+        auto& [manager, account, session, backend] = fixture;
+        backend.networkSession().setHost(
+            QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        auto post = std::make_shared<BackendPost>(makePost(backend.getStorage()));
+        PostWidget widget(account, *post, nullptr, nullptr);
+        widget.show();
+        auto* label = widget.findChild<QLabel*>(QStringLiteral("authorName"));
+        auto* avatar = widget.findChild<QLabel*>(QStringLiteral("authorAvatar"));
+        QVERIFY(label && avatar);
+        QCOMPARE(label->text(), kUserId);
+
+        bool finished = false;
+        UserProfileService::instance(backend).ensureUser(kUserId,
+            [&](const BackendUser*) { finished = true; });
+        QTRY_VERIFY(finished);
+        QCOMPARE(server.requests, 2);
+        if (retryByClick) {
+            QVERIFY(!post->author);
+            QTest::mouseClick(avatar, Qt::LeftButton);
+            QTest::mouseClick(avatar, Qt::LeftButton);
+            QTRY_COMPARE(widget.findChildren<UserProfileDialog*>().size(), 1);
+            QCOMPARE(server.requests, 3);
+        }
+        QCOMPARE(label->text(), QStringLiteral("Resolved Author"));
+        auto* author = backend.getStorage().getUserById(kUserId);
+        QVERIFY(author && post->author == author);
+        author->avatar = makeAvatarTestData(Qt::blue, 24);
+        author->avatar_picture_update = author->last_picture_update;
+        emit author->onAvatarChanged();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        QVERIFY(!avatar->pixmap().isNull());
+#else
+        QVERIFY(!avatar->pixmap(Qt::ReturnByValue).isNull());
+#endif
     }
 
     void chatHeaderTracksInterfaceFont()

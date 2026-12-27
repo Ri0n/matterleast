@@ -673,43 +673,42 @@ void UserProfileService::requestProfileBatch(const QStringList& userIds, int att
             if (generation != _profileGeneration) {
                 return;
             }
-            if (status.toInt() != QNetworkReply::NoError || !doc.isArray()) {
-                // A transient HTTP/network error used to permanently resolve
-                // every waiting post author to nullptr. Keep callbacks pending
-                // across a few bounded, shared retries instead.
-                if (attempt < 3) {
-                    const int delayMs = 500 * (1 << attempt);
-                    QTimer::singleShot(delayMs, this,
-                        [this, userIds, attempt, generation] {
-                            if (generation == _profileGeneration) {
-                                requestProfileBatch(userIds, attempt + 1);
-                            }
-                        });
-                    return;
-                }
-                for (const QString& userId : userIds) {
-                    finishProfile(userId, nullptr);
-                }
-            } else {
-                QSet<QString> returnedIds;
+            const bool failed = status.toInt() != QNetworkReply::NoError || !doc.isArray();
+            QSet<QString> returnedIds;
+            if (!failed) {
                 for (const auto& value : doc.array()) {
                     const QJsonObject data = value.toObject();
-                    if (data.value(QStringLiteral("id")).toString().isEmpty()) {
+                    const auto id = data.value(QStringLiteral("id")).toString();
+                    if (!userIds.contains(id) || returnedIds.contains(id))
                         continue;
-                    }
-                    BackendUser* user = backend.getStorage().addUser(data);
-                    if (!user) {
-                        continue;
-                    }
-                    returnedIds.insert(user->id);
-                    resolveReferences(*user);
-                    finishProfile(user->id, user);
-                }
-                for (const QString& userId : userIds) {
-                    if (!returnedIds.contains(userId)) {
-                        finishProfile(userId, nullptr);
+                    if (auto* user = backend.getStorage().addUser(data)) {
+                        returnedIds.insert(id);
+                        resolveReferences(*user);
+                        finishProfile(id, user);
                     }
                 }
+            }
+
+            // A successful batch can omit a recently seen author. Retry only
+            // missing IDs once, keeping concurrent views on the same request.
+            // Transport failures retain their longer bounded retry budget.
+            QStringList retry;
+            for (const auto& id : userIds) {
+                if (returnedIds.contains(id))
+                    continue;
+                auto* user = backend.getStorage().getUserById(id);
+                if (user && !user->cachedSidebarProfile)
+                    finishProfile(id, user);
+                else if (attempt < (failed ? 3 : 1))
+                    retry.append(id);
+                else
+                    finishProfile(id, nullptr);
+            }
+            if (!retry.isEmpty()) {
+                QTimer::singleShot(500 * (1 << attempt), this, [this, retry, attempt, generation] {
+                    if (generation == _profileGeneration)
+                        requestProfileBatch(retry, attempt + 1);
+                });
             }
 
             if (!queuedUserIds.isEmpty()) {
