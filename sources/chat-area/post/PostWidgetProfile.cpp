@@ -39,7 +39,7 @@ void PostWidget::ensureAuthor(bool openProfile)
                 setAuthor(user);
             if (openProfile && isVisible())
                 UserProfileDialog::showTransient(*_account, *user, this);
-        });
+        }, openProfile);
 }
 
 } // namespace Mattermost

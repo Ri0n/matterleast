@@ -90,7 +90,9 @@ UserProfileService::UserProfileService(Backend& backend)
             return;
         }
 
-        usernameRetryAfter.clear();
+        usernameFailures.clear();
+        profileFailures.clear();
+        statusFailures.clear();
         const qint64 since = disconnectedAt;
         disconnectedAt = 0;
         refreshPresence();
@@ -106,7 +108,12 @@ void UserProfileService::invalidatePendingWork()
     sidebarGroupTitles.clear();
     waiters.clear();
     usernameWaiters.clear();
-    usernameRetryAfter.clear();
+    usernameFailures.clear();
+    profileFailures.clear();
+    statusFailures.clear();
+    statusBusy = false;
+    queuedStatuses.clear();
+    statusWaiters.clear();
     disconnectedAt = 0;
     flushScheduled = false;
 }
@@ -143,7 +150,7 @@ void UserProfileService::refreshPresence()
 }
 
 void UserProfileService::ensureUser(const QString& userId,
-                                    std::function<void(const BackendUser*)> callback)
+                                    std::function<void(const BackendUser*)> callback, bool retryNow)
 {
     if (userId.isEmpty()) {
         if (callback) {
@@ -159,6 +166,12 @@ void UserProfileService::ensureUser(const QString& userId,
         return;
     }
 
+    if (retryNow)
+        profileFailures.remove(userId);
+    if (profileFailures.active(userId)) {
+        if (callback) callback(nullptr);
+        return;
+    }
     if (callback) {
         waiters[userId].push_back(std::move(callback));
     }
@@ -183,8 +196,7 @@ void UserProfileService::ensureUserByUsername(
     }
 
     const auto key = username.toLower();
-    const auto now = QDateTime::currentMSecsSinceEpoch();
-    if (usernameRetryAfter.value(key) > now) {
+    if (usernameFailures.active(key)) {
         if (callback) callback(nullptr);
         return;
     }
@@ -215,14 +227,11 @@ void UserProfileService::ensureUserByUsername(
             const QPointer<UserProfileService> guard(this);
             const QPointer<BackendUser> resolved(user);
             if (user) {
-                usernameRetryAfter.remove(key);
+                usernameFailures.remove(key);
                 resolveReferences(*user);
             } else {
                 // Avoid request storms when an unresolved token rematerializes.
-                if (usernameRetryAfter.size() >= 1024)
-                    usernameRetryAfter.erase(usernameRetryAfter.begin());
-                usernameRetryAfter.insert(key, QDateTime::currentMSecsSinceEpoch()
-                    + ((status == 403 || status == 404) ? 300000 : 15000));
+                usernameFailures.record(key, (status == 403 || status == 404) ? 300000 : 15000);
             }
             for (const auto& current : callbacks) {
                 if (!guard || guard->_profileGeneration != generation)
@@ -347,79 +356,97 @@ void UserProfileService::ensureUsers(const QStringList& userIds,
 void UserProfileService::ensureStatuses(const QStringList& userIds,
                                         std::function<void()> callback)
 {
-    QStringList ids;
-    for (const QString& userId : uniqueNonEmptyIds(userIds)) {
-        if (backend.getStorage().getUserById(userId)) {
-            ids.push_back(userId);
+    // One waiter per caller, shared across all requested IDs and pages.
+    std::shared_ptr<int> remaining;
+    for (const auto& id : uniqueNonEmptyIds(userIds)) {
+        auto* user = backend.getStorage().getUserById(id);
+        if (!user || statusFailures.active(id))
+            continue;
+        if (!statusWaiters.contains(id)) {
+            // Capture before the batching delay. A realtime update during
+            // either the delay or the HTTP request must win.
+            queuedStatuses.insert(id, ++user->statusRevision);
+        }
+        auto& waitersForId = statusWaiters[id];
+        if (callback) {
+            if (!remaining)
+                remaining = std::make_shared<int>(0);
+            ++*remaining;
+            waitersForId.append([remaining, callback] {
+                if (--*remaining == 0)
+                    callback();
+            });
         }
     }
-
-    if (ids.isEmpty()) {
-        if (callback) {
-            callback();
-        }
+    if (callback && !remaining) {
+        callback();
         return;
     }
+    if (!statusBusy && !queuedStatuses.isEmpty()) {
+        statusBusy = true;
+        const auto generation = _profileGeneration;
+        QTimer::singleShot(50, this, [this, generation] {
+            if (generation == _profileGeneration)
+                flushStatuses();
+        });
+    }
+}
 
-    const auto pending = std::make_shared<QStringList>(std::move(ids));
-    const auto fetchNext = std::make_shared<std::function<void()>>();
-    const auto generation = _profileGeneration;
+void UserProfileService::flushStatuses()
+{
+    if (queuedStatuses.isEmpty()) {
+        statusBusy = false;
+        return;
+    }
+    QJsonArray payload;
+    QHash<QString, quint64> revisions;
+    while (!queuedStatuses.isEmpty() && payload.size() < MaxStatusesPerRequest) {
+        const auto it = queuedStatuses.begin();
+        payload.append(it.key());
+        revisions.insert(it.key(), it.value());
+        queuedStatuses.erase(it);
+    }
 
-    *fetchNext = [this, callback, pending, generation, next = std::weak_ptr(fetchNext)] {
-        if (generation != _profileGeneration) {
+    NetworkRequest request(backend.networkSession(), QStringLiteral("users/status/ids"));
+    httpConnector.post(request, QByteArrayCreator(payload), HttpResponseCallback(
+        [this, generation = _profileGeneration, revisions = std::move(revisions)](
+            QVariant error, const QJsonDocument& doc) {
+        if (generation != _profileGeneration)
             return;
-        }
-        if (pending->isEmpty()) {
-            if (callback) {
-                callback();
-            }
-            return;
-        }
-
-        QJsonArray payload;
-        QHash<QString, quint64> revisions;
-        const int batchSize = std::min(
-            MaxStatusesPerRequest, static_cast<int>(pending->size()));
-        revisions.reserve(batchSize);
-        for (int i = 0; i < batchSize; ++i) {
-            const QString userId = pending->takeFirst();
-            if (auto* user = backend.getStorage().getUserById(userId)) {
-                revisions.insert(userId, ++user->statusRevision);
-                payload.push_back(userId);
-            }
-        }
-
-        NetworkRequest request(backend.networkSession(), QStringLiteral("users/status/ids"));
-        httpConnector.post(request, QByteArrayCreator(payload),
-                           HttpResponseCallback([this, generation, next = next.lock(),
-                                                 revisions = std::move(revisions)](const QJsonDocument& doc) {
-            if (generation != _profileGeneration) {
-                return;
-            }
+        const QPointer<UserProfileService> guard(this);
+        QSet<QString> received;
+        if (error.toInt() == QNetworkReply::NoError) {
             for (const auto& value : doc.array()) {
-                const QJsonObject object = value.toObject();
-                const QString userId = object.value(QStringLiteral("user_id")).toString();
-                const auto revision = revisions.constFind(userId);
-                auto* user = backend.getStorage().getUserById(userId);
-                if (!user || revision == revisions.cend() || user->statusRevision != *revision) {
+                const auto object = value.toObject();
+                const auto id = object.value(QStringLiteral("user_id")).toString();
+                const auto status = object.value(QStringLiteral("status")).toString();
+                auto* user = backend.getStorage().getUserById(id);
+                if (!user || !revisions.contains(id) || user->statusRevision != revisions.value(id)
+                    || status.isEmpty())
                     continue;
-                }
-
-                const QString status = object.value(QStringLiteral("status")).toString();
-                const uint64_t lastActivity = object.value(QStringLiteral("last_activity_at"))
-                    .toVariant().toULongLong();
-                const bool statusChanged = user->status != status;
-                user->status = status;
-                user->lastActivity = lastActivity;
-                if (statusChanged) {
+                received.insert(id);
+                user->lastActivity = object.value(QStringLiteral("last_activity_at")).toVariant().toULongLong();
+                if (user->status != status) {
+                    user->status = status;
                     emit user->onStatusChanged();
+                    if (!guard || generation != _profileGeneration)
+                        return;
                 }
             }
-            (*next)();
-        }));
-    };
-
-    (*fetchNext)();
+        }
+        for (auto it = revisions.cbegin(); it != revisions.cend(); ++it) {
+            const auto* user = backend.getStorage().getUserById(it.key());
+            if (user && user->statusRevision == it.value() && !received.contains(it.key()))
+                statusFailures.record(it.key());
+            const auto callbacks = statusWaiters.take(it.key());
+            for (const auto& complete : callbacks) {
+                complete();
+                if (!guard || generation != _profileGeneration)
+                    return;
+            }
+        }
+        flushStatuses();
+    }));
 }
 
 bool UserProfileService::matchesUserSearch(const BackendUser& user, const QString& term)
@@ -781,6 +808,8 @@ void UserProfileService::refreshKnownUsersSince(qint64 since)
 void UserProfileService::finishProfile(const QString& userId, const BackendUser* user)
 {
     inFlightUserIds.remove(userId);
+    if (!user)
+        profileFailures.record(userId);
     const auto callbacks = waiters.take(userId);
     for (const auto& callback : callbacks) {
         if (callback) {
@@ -791,6 +820,7 @@ void UserProfileService::finishProfile(const QString& userId, const BackendUser*
 
 void UserProfileService::resolveReferences(BackendUser& user)
 {
+    profileFailures.remove(user.id);
     Storage& storage = backend.getStorage();
 
     for (auto teamIt = storage.teams.begin(); teamIt != storage.teams.end(); ++teamIt) {

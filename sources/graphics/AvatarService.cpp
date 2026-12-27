@@ -154,6 +154,7 @@ void AvatarService::invalidatePendingWork()
     _backend.clear();
     ++_generation;
     _inFlight.clear();
+    _failures.clear();
 }
 
 void AvatarService::pictureVersionChanged()
@@ -190,6 +191,10 @@ void AvatarService::ensureAvatar(const BackendUser& user)
     if (!_backend)
         return;
     const auto key = avatarRequestKey(*storedUser, version);
+    if (_failures.active(key)) {
+        _pendingUsers.remove(storedUser->id);
+        return;
+    }
     if (_inFlight.contains(key))
         return;
     _inFlight.insert(key);
@@ -243,6 +248,7 @@ void AvatarService::requestAvatar(BackendUser& user, uint64_t pictureVersion, in
                         });
                 } else {
                     guard->_inFlight.remove(key);
+                    guard->_failures.record(key);
                     guard->_pendingUsers.remove(currentUser->id);
                 }
                 return;

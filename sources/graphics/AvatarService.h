@@ -4,6 +4,8 @@
  */
 #pragma once
 
+#include "backend/RequestCooldown.h"
+
 #include <cstdint>
 #include <list>
 #include <QHash>
@@ -63,6 +65,7 @@ private:
     QPointer<Backend> _backend;
     QSet<QString> _pendingUsers;
     QSet<QString> _inFlight;
+    RequestCooldown _failures;
     quint64 _generation = 0;
 };
 

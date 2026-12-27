@@ -16,6 +16,7 @@
 #include <QVariantList>
 
 #include "backend/HTTPConnector.h"
+#include "backend/RequestCooldown.h"
 
 class QJsonArray;
 class QJsonObject;
@@ -72,7 +73,7 @@ public:
     void clear();
 
     void ensureUser(const QString& userId,
-                    std::function<void(const BackendUser*)> callback = {});
+                    std::function<void(const BackendUser*)> callback = {}, bool retryNow = false);
     /** Resolve an exact Mattermost username, using cache first and then the server. */
     void ensureUserByUsername(const QString& username,
                               std::function<void(const BackendUser*)> callback = {});
@@ -135,6 +136,7 @@ private:
     void invalidatePendingWork();
     void scheduleFlush();
     void flushProfiles();
+    void flushStatuses();
     void requestProfileBatch(const QStringList& userIds, int attempt);
     void finishProfile(const QString& userId, const BackendUser* user);
     void resolveReferences(BackendUser& user);
@@ -153,7 +155,12 @@ private:
     QMap<QString, QVector<std::function<void(const BackendUser*)>>> waiters;
     QMap<QString, QVector<std::function<void(const BackendUser*)>>> usernameWaiters;
     // Bounded failure cooldown; never store a duplicate positive profile.
-    QMap<QString, qint64> usernameRetryAfter;
+    RequestCooldown usernameFailures;
+    RequestCooldown profileFailures;
+    RequestCooldown statusFailures;
+    QMap<QString, quint64> queuedStatuses;
+    QMap<QString, QVector<std::function<void()>>> statusWaiters;
+    bool statusBusy = false;
     qint64 disconnectedAt = 0;
     bool flushScheduled = false;
 };

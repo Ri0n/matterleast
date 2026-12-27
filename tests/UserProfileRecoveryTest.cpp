@@ -16,6 +16,7 @@
 
 #include "backend/Backend.h"
 #include "AccountTestSession.h"
+#include "FakeMattermostServer.h"
 #include "backend/NetworkRequest.h"
 #include <memory>
 #include "graphics/AvatarImage.h"
@@ -426,6 +427,35 @@ private slots:
         QCOMPARE(user->avatar.contentDigest(), newAvatar.contentDigest());
     }
 
+    void exhaustedAvatarRetriesOnlyBlockTheFailedRevision()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        backend.networkSession().setHost(
+            QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        auto* user = backend.getStorage().addUser(userJson());
+        QVERIFY(user);
+        AvatarService avatars(backend);
+        avatars.ensureAvatar(*user);
+        for (int i = 0; i < 3; ++i) {
+            QTRY_VERIFY(server.hasPendingConnections());
+            auto* socket = server.nextPendingConnection();
+            QTRY_VERIFY(socket->canReadLine());
+            QVERIFY(socket->readLine().contains("/image?_=1 "));
+            socket->write("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+            socket->disconnectFromHost();
+        }
+        QTest::qWait(100);
+        avatars.ensureAvatar(*user);
+        ++user->last_picture_update;
+        avatars.ensureAvatar(*user);
+        QTRY_VERIFY(server.hasPendingConnections());
+        auto* current = server.nextPendingConnection();
+        QTRY_VERIFY(current->canReadLine());
+        QVERIFY(current->readLine().contains("/image?_=2 "));
+    }
+
     void ownEmojiOnlyCustomStatusAppearsOnPostHeader()
     {
         SingleAccountTestSession fixture(QStringLiteral("post-widget-fixture"));
@@ -691,6 +721,11 @@ private slots:
         QCOMPARE(server.requests, 2);
         if (retryByClick) {
             QVERIFY(!post->author);
+            // Rematerializing a row must not start another retry sequence.
+            bool suppressed = false;
+            UserProfileService::instance(backend).ensureUser(kUserId,
+                [&](const BackendUser* user) { suppressed = !user; });
+            QVERIFY(suppressed);
             QTest::mouseClick(avatar, Qt::LeftButton);
             QTest::mouseClick(avatar, Qt::LeftButton);
             QTRY_COMPARE(widget.findChildren<UserProfileDialog*>().size(), 1);
@@ -791,6 +826,59 @@ private slots:
         QCOMPARE(avatarImage(), away);
     }
 
+    void statusQueueResetDropsOldWaiters()
+    {
+        Test::FakeMattermostServer server("self");
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        backend.networkSession().setHost(server.origin());
+        auto* user = backend.getStorage().addUser(userJson());
+        QVERIFY(user);
+        auto& profiles = UserProfileService::instance(backend);
+        int completed = 0;
+        profiles.ensureStatuses({user->id}, [&] { ++completed; });
+        profiles.clear();
+        profiles.ensureStatuses({user->id}, [&] { ++completed; });
+        QTRY_COMPARE(completed, 1);
+        QCOMPARE(server.statusRequests, 1);
+    }
+
+    void statusBurstsSharePagesAndCoolDownMissingIds()
+    {
+        Test::FakeMattermostServer server("self");
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        Backend backend;
+        backend.networkSession().setHost(server.origin());
+        auto& profiles = UserProfileService::instance(backend);
+        QStringList ids;
+        for (int i = 0; i < 201; ++i) {
+            const auto id = QStringLiteral("peer-%1").arg(i);
+            ids.append(id);
+            QVERIFY(backend.getStorage().addUser({{"id", id}, {"username", id}}));
+            if (i)
+                server.presenceRows.append(QJsonObject{{"user_id", id}, {"status", "online"}});
+        }
+        int completed = 0;
+        for (int i = 0; i < 20; ++i)
+            profiles.ensureStatuses({ids[0], ids[0]}, [&] { ++completed; });
+        profiles.ensureStatuses(ids, [&] { ++completed; });
+        for (const auto& id : ids)
+            profiles.ensureStatuses({id});
+
+        QTRY_COMPARE(completed, 21);
+        QCOMPARE(server.statusRequests, 2);
+        for (int i = 1; i < ids.size(); ++i)
+            QCOMPARE(backend.getStorage().getUserById(ids[i])->status, QStringLiteral("online"));
+
+        profiles.ensureStatuses({ids[0]}, [&] { ++completed; });
+        QCOMPARE(completed, 22);
+        // A successful peer remains refreshable during the failed peer's pause.
+        profiles.ensureStatuses({ids[0], ids[1]}, [&] { ++completed; });
+        QTRY_COMPARE(completed, 23);
+        QCOMPARE(server.statusRequests, 3);
+        QCOMPARE(backend.getStorage().getUserById(ids[0])->statusRevision, quint64(1));
+    }
+
     void lateStatusResponseDoesNotOverrideRealtimePresence()
     {
         QTcpServer server;
@@ -812,6 +900,12 @@ private slots:
         QTRY_VERIFY(socket->bytesAvailable() > 0);
         QVERIFY(socket->readAll().startsWith("POST /api/v4/users/status/ids"));
 
+        bool joined = false;
+        const auto revision = peer->statusRevision;
+        UserProfileService::instance(backend).ensureStatuses({peer->id}, [&] { joined = true; });
+        QCOMPARE(peer->statusRevision, revision);
+        QVERIFY(!joined);
+
         WebSocketEventHandler handler(backend);
         handler.handleEvent(StatusChangeEvent({{QStringLiteral("user_id"), peer->id},
                                                 {QStringLiteral("status"), QStringLiteral("online")}}, {}));
@@ -826,6 +920,7 @@ private slots:
                       + "\r\n\r\n" + body);
         socket->disconnectFromHost();
         QTRY_VERIFY(statusFetched);
+        QVERIFY(joined);
         QCOMPARE(peer->status, QStringLiteral("online"));
     }
 

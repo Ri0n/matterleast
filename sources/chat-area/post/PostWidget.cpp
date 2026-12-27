@@ -3075,15 +3075,9 @@ void PostWidget::setAuthor(const BackendUser* user)
 		updateAuthorAvatar();
 	}
 
-	if (user->status.isEmpty() && session()) {
-		QPointer<PostWidget> guard(this);
-		UserProfileService::instance(*session()).ensureStatuses(
-			QStringList {user->id}, [guard] {
-				if (guard) {
-					guard->updateAuthorAvatar();
-				}
-			});
-	}
+    // onStatusChanged already refreshes every bound row for this user.
+    if (user->status.isEmpty() && session())
+        UserProfileService::instance(*session()).ensureStatuses({user->id});
 }
 
 void PostWidget::updateAuthorStatusEmoji()
