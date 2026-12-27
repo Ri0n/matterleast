@@ -96,6 +96,7 @@ ThreadSummaryWidget::ThreadSummaryWidget(Backend* backend, BackendChannel& chann
     chipCount->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     chipCount->setAttribute(Qt::WA_TransparentForMouseEvents, true);
     chipLayout->addWidget(chipCount, 0, Qt::AlignVCenter);
+    positionControls();
 
     auto* options = MLOptions::instance();
     auto* showFollow = options->optionObject(SHOW_THREAD_FOLLOW_ICON, true);
@@ -396,33 +397,26 @@ void ThreadSummaryWidget::rebuildParticipantAvatars()
 {
     const auto* root = channel ? channel->postIdToPost.value(rootId, nullptr) : nullptr;
     if (retired_ || !root) return;
-    while (layout->count() > 0) {
-        QLayoutItem* item = layout->takeAt(0);
-        QWidget* widget = item ? item->widget() : nullptr;
-        if (widget && widget != chip && widget != separator && widget != replyTime) {
-            widget->hide();
-            widget->setEnabled(false);
-            widget->deleteLater();
-        }
-        delete item;
-    }
-
     QStringList participantIds;
     QSet<QString> seen;
 
     // Locally materialized replies are authoritative for the very latest live
     // activity and complement the transient participant sample returned on the
     // root post by Mattermost collapsed-thread responses.
-    for (auto it = channel->posts.rbegin(); it != channel->posts.rend(); ++it) {
+    // Most collapsed threads have no locally loaded replies. Preserve
+    // channel order when there are any: replyIds itself is unordered.
+    auto remaining = channel->replyIds(rootId).size();
+    for (auto it = channel->posts.rbegin(); remaining && it != channel->posts.rend(); ++it) {
         const auto& reply = **it;
-        if (reply.root_id != rootId || reply.user_id.isEmpty() || seen.contains(reply.user_id)) {
+        if (reply.root_id != rootId)
             continue;
-        }
+        --remaining;
+        if (reply.user_id.isEmpty() || seen.contains(reply.user_id))
+            continue;
         seen.insert(reply.user_id);
         participantIds.push_back(reply.user_id);
-        if (participantIds.size() >= MaxParticipantAvatars) {
+        if (participantIds.size() >= MaxParticipantAvatars)
             break;
-        }
     }
 
     // Mattermost stores thread participants oldest -> newest. Walk the sample
@@ -438,37 +432,12 @@ void ThreadSummaryWidget::rebuildParticipantAvatars()
         participantIds.push_back(*it);
     }
 
+    syncParticipantAvatars(participantIds);
     QStringList missingUserIds;
-    for (const QString& userId : participantIds) {
-        const BackendUser* user = channel->storage.getUserById(userId);
-        if (!user) {
-            missingUserIds.push_back(userId);
-            continue;
-        }
-
-        watchUser(user);
-        if (auto* account = _account.data())
-            AvatarService::forAccount(*account)->ensureAvatar(*user);
-
-        auto* avatar = new ClickableLabel(this);
-        avatar->setFixedSize(ParticipantAvatarSize, ParticipantAvatarSize);
-        avatar->setAlignment(Qt::AlignCenter);
-        avatar->setToolTip(user->getDisplayName());
-        if (!user->avatar.isNull()) {
-            avatar->setPixmap(AvatarUtils::circular(avatarPixmap(user->avatar), ParticipantAvatarSize));
-        }
-        connect(avatar, &ClickableLabel::clicked, this, [this, userId] {
-            const auto* current = channel ? channel->storage.getUserById(userId) : nullptr;
-            if (retired_ || !current) return;
-            if (_account)
-                UserProfileDialog::showTransient(*_account, *current, this);
-            else
-                UserProfileDialog::showTransient(*current, this);
-        });
-        layout->addWidget(avatar, 0, Qt::AlignVCenter);
+    for (const auto& id : participantIds) {
+        if (!avatars_.contains(id))
+            missingUserIds.append(id);
     }
-
-    positionControls();
 
     disconnect(participantProfiles_);
     if (backend && !missingUserIds.isEmpty()) {
@@ -476,22 +445,68 @@ void ThreadSummaryWidget::rebuildParticipantAvatars()
         // A failed lookup can complete synchronously during cooldown. Only
         // rebuild when a missing participant actually becomes available.
         participantProfiles_ = connect(&profiles, &UserProfileService::profileResolved,
-            this, [this, missingUserIds](const QString& id) {
-                if (missingUserIds.contains(id) && channel && channel->storage.getUserById(id))
-                    refresh();
+            this, [this, participantIds](const QString& id) {
+                if (retired_ || !channel || avatars_.contains(id) || !participantIds.contains(id))
+                    return;
+                syncParticipantAvatars(participantIds);
+                if (avatars_.size() == participantIds.size())
+                    disconnect(participantProfiles_);
             });
         for (const auto& id : missingUserIds)
             profiles.ensureUser(id);
     }
 }
 
-void ThreadSummaryWidget::watchUser(const BackendUser* user)
+void ThreadSummaryWidget::syncParticipantAvatars(const QStringList& ids)
 {
-    if (!user) {
-        return;
+    for (auto it = avatars_.begin(); it != avatars_.end();) {
+        if (ids.contains(it.key())) {
+            ++it;
+            continue;
+        }
+        auto* label = it.value();
+        layout->removeWidget(label);
+        label->hide();
+        label->deleteLater();
+        it = avatars_.erase(it);
     }
-    connect(user, &BackendUser::onAvatarChanged,
-            this, &ThreadSummaryWidget::refresh, Qt::UniqueConnection);
+
+    int index = replyChipFirst_ ? layout->count() - int(avatars_.size()) : 0;
+    for (const auto& id : ids) {
+        const auto* user = channel->storage.getUserById(id);
+        if (!user)
+            continue;
+        auto* avatar = avatars_.value(id);
+        if (!avatar) {
+            auto* label = new ClickableLabel(this);
+            label->setFixedSize(ParticipantAvatarSize, ParticipantAvatarSize);
+            label->setAlignment(Qt::AlignCenter);
+            const auto updateImage = [this, label, owner = QPointer<const BackendUser>(user)] {
+                if (!retired_ && owner)
+                    label->setPixmap(AvatarUtils::circular(avatarPixmap(owner->avatar), ParticipantAvatarSize));
+            };
+            connect(user, &BackendUser::onAvatarChanged, label, updateImage);
+            updateImage();
+            connect(label, &ClickableLabel::clicked, this, [this, id] {
+                const auto* current = channel ? channel->storage.getUserById(id) : nullptr;
+                if (retired_ || !current) return;
+                if (_account)
+                    UserProfileDialog::showTransient(*_account, *current, this);
+                else
+                    UserProfileDialog::showTransient(*current, this);
+            });
+            avatars_.insert(id, label);
+            avatar = label;
+        }
+        avatar->setToolTip(user->getDisplayName());
+        if (layout->indexOf(avatar) != index) {
+            layout->removeWidget(avatar);
+            layout->insertWidget(index, avatar, 0, Qt::AlignVCenter);
+        }
+        ++index;
+        if (auto* account = _account.data())
+            AvatarService::forAccount(*account)->ensureAvatar(*user);
+    }
 }
 
 } // namespace Mattermost

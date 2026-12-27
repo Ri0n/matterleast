@@ -48,6 +48,12 @@ They observe `profileResolved` for the missing IDs so a later lookup by another
 view can fill the row. A lookup can finish synchronously with no user during
 cooldown. Refreshing the same unresolved row on completion would recurse.
 
+The thread footer reuses participant labels by user ID. A picture update only
+repaints that label, and a late profile is inserted using the existing participant
+order. When there are no known local reply IDs the footer uses the server
+sample directly. Otherwise the channel list supplies reply order because the
+reply ID set is unordered and may include evicted bodies.
+
 ## Profile attributes
 
 Opened profiles may request the optional `GET /custom_profile_attributes/fields` and `GET /users/{id}/custom_profile_attributes` endpoints. The shared profile service joins the server's field IDs, honors hidden/always visibility and sort order, and uses the display label where provided. Values are plain text; known select option IDs are resolved from inline metadata. The shared view model holds only the currently observed user's result, drops it on close/session rotation, and fences late replies by the session and observer context. Missing or unsupported endpoints do not prevent rendering the ordinary profile. The local time is computed from the user's reported timezone, never from the viewer's timezone. Unknown timezones are omitted. No requests are issued by timeline delegates solely to populate these fields.

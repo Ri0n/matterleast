@@ -18,7 +18,9 @@
  */
 
 #pragma once
+#include <QHash>
 #include <QPointer>
+#include <QStringList>
 
 #include <QWidget>
 
@@ -33,7 +35,6 @@ class Account;
 class Backend;
 class BackendChannel;
 class BackendPost;
-class BackendUser;
 
 class ThreadSummaryWidget final : public QWidget
 {
@@ -67,11 +68,12 @@ private:
     void refreshReplyTime();
     void requestMissingReplyTime();
     void rebuildParticipantAvatars();
-    void watchUser(const BackendUser* user);
+    void syncParticipantAvatars(const QStringList& ids);
 
     QPointer<Account> _account;
     QPointer<Backend> backend;
     QMetaObject::Connection participantProfiles_;
+    QHash<QString, QLabel*> avatars_;
     QPointer<BackendChannel> channel;
     QString rootId;
     bool unreadEmphasis_ = false;

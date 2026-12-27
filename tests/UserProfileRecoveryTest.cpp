@@ -702,7 +702,7 @@ private slots:
         backend.networkSession().setHost(
             QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         auto& storage = backend.getStorage();
-        auto* known = storage.addUser({{"id", "known"}, {"username", "known"}});
+        auto* known = storage.addUser({{"id", "known"}, {"username", "known"}}, true);
         QVERIFY(known);
         known->avatar = makeAvatarTestData(Qt::blue, 24);
         auto* channel = storage.addGroupChannel({{"id", "group"}, {"type", "G"}, {"name", "group"}});
@@ -724,14 +724,30 @@ private slots:
         QVERIFY(row);
         const int initial = row->count();
         QVERIFY(initial >= 2);
+        auto* first = qobject_cast<QLabel*>(row->itemAt(0)->widget());
+        QVERIFY(first);
         summary.refresh();
         QCOMPARE(row->count(), initial);
+        QCOMPARE(row->itemAt(0)->widget(), static_cast<QWidget*>(first));
         QCOMPARE(server.requests, 2);
 
         // Another view can still resolve the participant without recreating the row.
         profiles.ensureUser(kUserId, {}, true);
         QTRY_COMPARE(row->count(), initial + 1);
         QCOMPARE(server.requests, 3);
+        auto* second = row->itemAt(0)->widget();
+        QCOMPARE(row->itemAt(1)->widget(), static_cast<QWidget*>(first));
+        known->avatar = makeAvatarTestData(Qt::red, 24);
+        emit known->onAvatarChanged();
+        QCOMPARE(row->itemAt(0)->widget(), second);
+        QCOMPARE(row->itemAt(1)->widget(), static_cast<QWidget*>(first));
+        QCOMPARE(first->pixmap(Qt::ReturnByValue).toImage().pixelColor(8, 8), QColor(Qt::red));
+
+        // A live reply promotes the existing participant ahead of the sample.
+        QVERIFY(channel->addPost({{"id", "reply"}, {"channel_id", channel->id},
+                                  {"root_id", root->id}, {"user_id", known->id}, {"create_at", 2}}));
+        QCOMPARE(row->itemAt(0)->widget(), static_cast<QWidget*>(first));
+        QCOMPARE(row->itemAt(1)->widget(), second);
     }
 
     void visiblePostRecoversMissingProfile_data()
