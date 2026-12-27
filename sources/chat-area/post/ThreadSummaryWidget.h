@@ -71,6 +71,7 @@ private:
 
     QPointer<Account> _account;
     QPointer<Backend> backend;
+    QMetaObject::Connection participantProfiles_;
     QPointer<BackendChannel> channel;
     QString rootId;
     bool unreadEmphasis_ = false;

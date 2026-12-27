@@ -155,6 +155,7 @@ void ThreadSummaryWidget::positionControls()
 void ThreadSummaryWidget::setSession(Backend* session)
 {
     if (retired_ || backend == session) return;
+    disconnect(participantProfiles_);
     if (backend) disconnect(backend, &Backend::onRealtimeRecovered, this, nullptr);
     backend = session;
     if (backend) {
@@ -219,6 +220,7 @@ bool ThreadSummaryWidget::eventFilter(QObject* watched, QEvent* event)
 void ThreadSummaryWidget::retirePresentation()
 {
     retired_ = true;
+    disconnect(participantProfiles_);
     if (replyTimer) replyTimer->stop();
     backend.clear();
     channel.clear();
@@ -468,14 +470,18 @@ void ThreadSummaryWidget::rebuildParticipantAvatars()
 
     positionControls();
 
+    disconnect(participantProfiles_);
     if (backend && !missingUserIds.isEmpty()) {
-        QPointer<ThreadSummaryWidget> guard(this);
-        UserProfileService::instance(*backend).ensureUsers(
-            missingUserIds, [guard] {
-                if (guard) {
-                    guard->refresh();
-                }
+        auto& profiles = UserProfileService::instance(*backend);
+        // A failed lookup can complete synchronously during cooldown. Only
+        // rebuild when a missing participant actually becomes available.
+        participantProfiles_ = connect(&profiles, &UserProfileService::profileResolved,
+            this, [this, missingUserIds](const QString& id) {
+                if (missingUserIds.contains(id) && channel && channel->storage.getUserById(id))
+                    refresh();
             });
+        for (const auto& id : missingUserIds)
+            profiles.ensureUser(id);
     }
 }
 

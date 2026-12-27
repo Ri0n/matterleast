@@ -10,6 +10,7 @@
 #include <QTextBrowser>
 #include <QTextCursor>
 #include <QLabel>
+#include <QLayout>
 #include <QPixmap>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -24,10 +25,12 @@
 #include "AvatarTestData.h"
 #include "backend/Storage.h"
 #include "backend/UserProfileService.h"
+#include "backend/types/BackendChannel.h"
 #include "backend/types/BackendPost.h"
 #include "backend/types/BackendUser.h"
 #include "chat-area/ChatArea.h"
 #include "chat-area/post/PostWidget.h"
+#include "chat-area/post/ThreadSummaryWidget.h"
 #include "chat-area/post/MessageContentWidget.h"
 #include "info-dialogs/UserProfileDialog.h"
 #include "application/UserProfileModel.h"
@@ -686,6 +689,49 @@ private slots:
 #else
         QVERIFY(!avatar->pixmap(Qt::ReturnByValue).isNull());
 #endif
+    }
+
+    void missingThreadParticipantDoesNotReenterRefresh()
+    {
+        ProfileServer server;
+        server.failFirst = false;
+        server.omitFirst = 2;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("thread-participants"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(
+            QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        auto& storage = backend.getStorage();
+        auto* known = storage.addUser({{"id", "known"}, {"username", "known"}});
+        QVERIFY(known);
+        known->avatar = makeAvatarTestData(Qt::blue, 24);
+        auto* channel = storage.addGroupChannel({{"id", "group"}, {"type", "G"}, {"name", "group"}});
+        QVERIFY(channel);
+        auto* root = channel->addPost({
+            {"id", "root"}, {"channel_id", channel->id}, {"user_id", known->id},
+            {"message", "Example"}, {"create_at", 1}, {"reply_count", 2},
+            {"participants", QJsonArray{known->id, kUserId}}});
+        QVERIFY(root);
+        auto& profiles = UserProfileService::instance(backend);
+        bool failed = false;
+        profiles.ensureUser(kUserId, [&](const BackendUser* user) { failed = !user; });
+        QTRY_VERIFY(failed);
+        QCOMPARE(server.requests, 2);
+
+        // Scrolling back to this root creates a summary during cooldown.
+        ThreadSummaryWidget summary(&backend, *channel, *root, nullptr, nullptr);
+        auto* row = static_cast<QWidget&>(summary).layout();
+        QVERIFY(row);
+        const int initial = row->count();
+        QVERIFY(initial >= 2);
+        summary.refresh();
+        QCOMPARE(row->count(), initial);
+        QCOMPARE(server.requests, 2);
+
+        // Another view can still resolve the participant without recreating the row.
+        profiles.ensureUser(kUserId, {}, true);
+        QTRY_COMPARE(row->count(), initial + 1);
+        QCOMPARE(server.requests, 3);
     }
 
     void visiblePostRecoversMissingProfile_data()
