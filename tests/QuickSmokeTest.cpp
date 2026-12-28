@@ -2701,7 +2701,11 @@ ListModel {
             // Diagnostics are not a public hamburger action, even on builds
             // that provide the native probe.
             auto* aboutAction = window->findChild<QObject*>(QStringLiteral("aboutAction"));
-            if (!channelMenu || channelMenu->property("count").toInt() != 10
+            // Menu.count includes hidden entries. Host builds have no APK installer
+            // and must reserve no space for the Android-only action.
+            auto* updatesAction = window->findChild<QQuickItem*>(QStringLiteral("updatesAction"));
+            if (!channelMenu || channelMenu->property("count").toInt() != 11
+                || !updatesAction || updatesAction->height() != 0 || updatesAction->isVisible()
                 || !aboutAction || window->findChild<QObject*>(QStringLiteral("rtcProbeAction"))) {
                 qWarning("Channels smoke: unexpected menu or diagnostic visibility");
                 app.exit(1);
@@ -2739,7 +2743,7 @@ ListModel {
             for (const auto* name : {"searchMessagesAction", "newConversationAction",
                                      "newChannelAction", "browsePublicChannelsAction", "addTeamAction",
                                      "userGroupsAction", "applicationSettingsAction",
-                                     "aboutAction", "myProfileAction", "myStatusAction"}) {
+                                     "updatesAction", "aboutAction", "myProfileAction", "myStatusAction"}) {
                 auto* action = window->findChild<QObject*>(QString::fromLatin1(name));
                 if (!action || QQmlProperty::read(action, QStringLiteral("icon.source")).toUrl().isEmpty()
                     || QQmlProperty::read(action, QStringLiteral("icon.width")).toInt() != 22) {
