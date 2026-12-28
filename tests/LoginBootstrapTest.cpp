@@ -302,6 +302,36 @@ private slots:
         }
     }
 
+    void firstLoginTabOrderFollowsVisibleSsoActions()
+    {
+        QWidget host;
+        LoginDialog dialog(&host);
+        dialog.embed();
+        auto* password = dialog.findChild<QLineEdit*>("password_lineEdit");
+        auto* sso = dialog.findChild<QPushButton*>("firstLoginSso");
+        auto* paste = dialog.findChild<QPushButton*>("firstLoginPasteReturnUrl");
+        auto* login = dialog.findChild<QPushButton*>("login_pushButton");
+        QVERIFY(password && sso && paste && login);
+        host.show();
+        host.activateWindow();
+        password->setFocus();
+        QTRY_VERIFY(password->hasFocus());
+        QTest::keyClick(password, Qt::Key_Tab);
+        QVERIFY(login->hasFocus());
+        sso->show();
+        QTest::keyClick(login, Qt::Key_Tab, Qt::ShiftModifier);
+        QVERIFY(sso->hasFocus());
+        QTest::keyClick(sso, Qt::Key_Tab, Qt::ShiftModifier);
+        QVERIFY(password->hasFocus());
+        QTest::keyClick(password, Qt::Key_Tab);
+        QVERIFY(sso->hasFocus());
+        paste->show();
+        QTest::keyClick(sso, Qt::Key_Tab);
+        QVERIFY(paste->hasFocus());
+        QTest::keyClick(paste, Qt::Key_Tab);
+        QVERIFY(login->hasFocus());
+    }
+
     void rejectsFailedAndIdentityFreeResponses()
     {
         const QJsonDocument empty(QJsonObject{});

@@ -246,11 +246,15 @@ void LoginDialog::setupFirstSignIn()
     provider->setAutoDefault(false);
     provider->hide();
     auto* paste = new QPushButton(tr("Paste return URL from browser"), this);
+    paste->setObjectName(QStringLiteral("firstLoginPasteReturnUrl"));
     paste->setAutoDefault(false);
     paste->hide();
     const int row = ui->verticalLayout->indexOf(ui->error_label);
     ui->verticalLayout->insertWidget(row, provider);
     ui->verticalLayout->insertWidget(row + 1, paste);
+    setTabOrder(ui->password_lineEdit, provider);
+    setTabOrder(provider, paste);
+    setTabOrder(paste, ui->login_pushButton);
     const auto cancel = [sso, paste] {
         sso->stop();
         paste->hide();
