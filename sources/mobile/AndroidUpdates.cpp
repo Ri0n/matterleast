@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "AndroidUpdates.h"
+#include "options/MLOptions.h"
 #include "update/UpdateTrustPolicy.h"
 #include "update/UpdateVersionPolicy.h"
 
@@ -22,7 +23,6 @@ bool unmeteredWifi()
 
 AndroidUpdates::AndroidUpdates(QObject* parent) : QObject(parent)
 {
-    _settings.beginGroup(QStringLiteral("apkUpdates"));
     _path = QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation))
                 .filePath(QStringLiteral("updates/MatterLeast.apk"));
     QFile::remove(_path);
@@ -50,29 +50,29 @@ AndroidUpdates::AndroidUpdates(QObject* parent) : QObject(parent)
     QTimer::singleShot(20000, this, [this] { check(true); });
 }
 
-bool AndroidUpdates::automatic() const { return _settings.value("automatic", true).toBool(); }
-bool AndroidUpdates::wifi() const { return _settings.value("wifi", true).toBool(); }
+bool AndroidUpdates::automatic() const { return MLOptions::instance()->value<bool>(QStringLiteral("apkUpdates/automatic"), true); }
+bool AndroidUpdates::wifi() const { return MLOptions::instance()->value<bool>(QStringLiteral("apkUpdates/wifi"), true); }
 bool AndroidUpdates::nightly() const
 {
-    return _settings.value("nightly", defaultUpdateChannelName() == QStringLiteral("nightly")).toBool();
+    return MLOptions::instance()->value<bool>(QStringLiteral("apkUpdates/nightly"), defaultUpdateChannelName() == QStringLiteral("nightly"));
 }
 
 void AndroidUpdates::setAutomatic(bool enabled)
 {
-    _settings.setValue("automatic", enabled);
+    MLOptions::instance()->setValue(QStringLiteral("apkUpdates/automatic"), enabled);
     emit changed();
 }
 
 void AndroidUpdates::setWifi(bool enabled)
 {
-    _settings.setValue("wifi", enabled);
+    MLOptions::instance()->setValue(QStringLiteral("apkUpdates/wifi"), enabled);
     emit changed();
 }
 
 void AndroidUpdates::setNightly(bool enabled)
 {
     if (_busy || enabled == nightly()) return;
-    _settings.setValue("nightly", enabled);
+    MLOptions::instance()->setValue(QStringLiteral("apkUpdates/nightly"), enabled);
     _available = _ready = false;
     QFile::remove(_path);
     finish({});
@@ -91,11 +91,11 @@ void AndroidUpdates::check(bool background)
 {
     if (_busy || _ready) return;
     const auto now = QDateTime::currentMSecsSinceEpoch();
-    const QString key = nightly() ? QStringLiteral("lastNightly") : QStringLiteral("lastStable");
-    const auto elapsed = now - _settings.value(key, 0).toLongLong();
+    const QString key = nightly() ? QStringLiteral("apkUpdates/lastNightly") : QStringLiteral("apkUpdates/lastStable");
+    const auto elapsed = now - MLOptions::instance()->value<qint64>(key);
     if (background && (!automatic() || qGuiApp->applicationState() != Qt::ApplicationActive
                        || (elapsed >= 0 && elapsed < interval))) return;
-    _settings.setValue(key, now);
+    MLOptions::instance()->setValue(key, now);
     _background = background;
     _available = false;
     _busy = true;
@@ -114,7 +114,7 @@ void AndroidUpdates::onOffer()
         finish(tr("No updates available"));
         return;
     }
-    if (_background && _settings.value("skip/" + channel).toString() == id) {
+    if (_background && MLOptions::instance()->value<QString>(QStringLiteral("apkUpdates/skip/") + channel) == id) {
         finish(tr("Skipped %1").arg(id));
         return;
     }
@@ -138,7 +138,8 @@ void AndroidUpdates::onOffer()
 void AndroidUpdates::skip()
 {
     if (_busy || !_available) return;
-    _settings.setValue(nightly() ? "skip/nightly" : "skip/stable", _transfer.identity());
+    MLOptions::instance()->setValue(nightly() ? QStringLiteral("apkUpdates/skip/nightly")
+                                          : QStringLiteral("apkUpdates/skip/stable"), _transfer.identity());
     _available = _ready = false;
     QFile::remove(_path);
     finish(tr("Skipped %1").arg(_transfer.identity()));

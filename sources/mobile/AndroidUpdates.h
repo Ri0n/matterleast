@@ -2,7 +2,6 @@
 #pragma once
 
 #include "update/UpdateTransfer.h"
-#include <QSettings>
 #include <QTimer>
 
 namespace Mattermost {
@@ -43,7 +42,6 @@ private:
     void finish(const QString& message);
     void pollInstall();
 
-    QSettings _settings;
     UpdateTransfer _transfer { UpdateTransfer::Target::AndroidArm64 };
     QTimer _poll;
     QString _status;
