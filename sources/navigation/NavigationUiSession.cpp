@@ -25,6 +25,7 @@
 #include "chat-area/ChatArea.h"
 #include "chat-area/ChatLogWidget.h"
 #include "options/MLOptions.h"
+#include "ui/FirstRun.h"
 
 namespace Mattermost {
 namespace {
@@ -417,10 +418,13 @@ void NavigationUiController::restoreBoundViewSession()
     int target = state.activeTab;
     if (target < 0 || target >= tabModel.count())
         target = tabModel.isEmpty() ? -1 : 0;
-    if (target >= 0)
+    if (target >= 0) {
         activateTab(target);
-    else
+    } else if (mainStack && !isFirstRunActive(*mainStack)) {
+        // The first account binds an empty view before accountConnected
+        // advances the embedded login to appearance setup.
         showEmptyConversation();
+    }
 
     Location semanticCurrent;
     if (presentationLocation(state.current, semanticCurrent)

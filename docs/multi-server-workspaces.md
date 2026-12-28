@@ -417,7 +417,9 @@ The design follows the distinction between a persistent Psi account and its opti
   configured accounts, embed the login form in the desktop chat stack. Reuse
   that form for Add server until authentication succeeds. AccountManager owns
   the pending server and reports failures back to the form. Only an interactive
-  first login opens appearance and optional corporate setup. Next commits the
+  first login opens appearance and optional corporate setup. Binding the first
+  empty view must keep the embedded form in place until accountConnected
+  switches it to the appearance step. Next commits the
   previewed appearance. Finish saves mirrors on the original account. Switching
   away from setup retires the page without selecting a conversation or saving
   unfinished edits. Restored sessions do not trigger setup.
@@ -611,7 +613,7 @@ Opening the desktop or Android Edit server form is observational: it does not ca
 
 ### Empty catalog startup and conversation icons
 
-After successful catalog loading and completion of legacy migration, an empty catalog emits the one-shot `ApplicationStartup::firstAccountRequired` signal. Desktop opens the existing Add Server dialog; cancellation leaves the Servers page available and does not reopen the dialog in the same process. A configured catalog (even if disconnected), an invalid catalog or an unsupported/unavailable migration never triggers this automatic prompt. Android retains its existing empty-catalog login page. Public channels and group conversations use a shared monochrome outline glyph generated from the current text palette, not the distribution's `system-users` theme icon. Existing palette-change handling refreshes the sidebar icons.
+After successful catalog loading and completion of legacy migration, an empty catalog emits the one-shot `ApplicationStartup::firstAccountRequired` signal. Desktop embeds the first login in the chat area and reuses it for Add server while the catalog is empty. A configured catalog (even if disconnected), an invalid catalog or an unsupported/unavailable migration never triggers this automatic prompt. Android retains its existing empty-catalog login page. Public channels and group conversations use a shared monochrome outline glyph generated from the current text palette, not the distribution's `system-users` theme icon. Existing palette-change handling refreshes the sidebar icons.
 
 ## Editing the topology
 

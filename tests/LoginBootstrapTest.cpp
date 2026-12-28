@@ -3,6 +3,8 @@
 #include <QStackedWidget>
 #include <QComboBox>
 #include "ui/FirstRun.h"
+#include "mainwindow.h"
+#include <QSystemTrayIcon>
 #include "ui/WorkProfileEditor.h"
 #include "backend/DirectoryPolicy.h"
 #include <QPlainTextEdit>
@@ -191,11 +193,16 @@ private slots:
         LoginHttpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         AccountManager manager;
-        QStackedWidget stack;
-        stack.resize(1100, 800);
-        stack.show();
-        showFirstRun(stack, manager);
-        showFirstRun(stack, manager);
+        QSystemTrayIcon tray;
+        MainWindow window(nullptr, tray);
+        window.installServersSidebar(manager);
+        window.resize(1100, 800);
+        window.show();
+        window.showFirstLogin(manager);
+        window.showFirstLogin(manager);
+        auto* chatStack = window.findChild<QStackedWidget*>("chatAreaStackedWidget");
+        QVERIFY(chatStack);
+        auto& stack = *chatStack;
         QCOMPARE(stack.count(), 1);
         auto* login = stack.findChild<LoginDialog*>();
         QVERIFY(login);
@@ -221,7 +228,11 @@ private slots:
         submit->click();
         QTRY_VERIFY(stack.findChild<QWidget*>("chatPreview"));
         auto* preview = stack.findChild<QWidget*>("chatPreview");
+        QVERIFY(manager.activeViewTabs());
+        QVERIFY(stack.currentWidget() && stack.currentWidget()->isAncestorOf(preview));
         QVERIFY(preview->isVisible());
+        auto* scheme = stack.findChild<QComboBox*>("firstColorScheme");
+        QVERIFY(scheme && scheme->isVisible());
         if (navigate) {
             auto* chat = new QWidget;
             stack.addWidget(chat);

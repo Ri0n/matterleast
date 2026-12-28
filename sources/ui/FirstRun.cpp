@@ -20,6 +20,8 @@
 
 namespace Mattermost {
 namespace {
+class FirstRunPage final : public QScrollArea {};
+
 void center(QScrollArea* page, QWidget* content)
 {
     auto* host = new QWidget;
@@ -203,6 +205,11 @@ void setup(QScrollArea* page, Account& account)
 }
 } // namespace
 
+bool isFirstRunActive(const QStackedWidget& stack)
+{
+    return dynamic_cast<FirstRunPage*>(stack.currentWidget()) != nullptr;
+}
+
 void showFirstRun(QStackedWidget& stack, AccountManager& accounts)
 {
     if (!accounts.empty() || accounts.invalidCatalog()) return;
@@ -211,7 +218,7 @@ void showFirstRun(QStackedWidget& stack, AccountManager& accounts)
         existing->setFocus();
         return;
     }
-    auto* page = new QScrollArea;
+    auto* page = new FirstRunPage;
     page->setFrameShape(QFrame::NoFrame);
     page->setWidgetResizable(true);
     page->setAlignment(Qt::AlignCenter);
