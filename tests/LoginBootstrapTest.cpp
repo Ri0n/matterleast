@@ -243,10 +243,31 @@ private slots:
             return;
         }
         auto* theme = stack.findChild<QComboBox*>("firstChatTheme");
-        theme->setCurrentIndex(1);
-        QVERIFY(!preview->findChild<QLabel*>()->styleSheet().isEmpty());
-        theme->setCurrentIndex(0);
-        QVERIFY(preview->findChild<QLabel*>()->styleSheet().isEmpty());
+        QVERIFY(theme);
+        for (const auto& id : {QStringLiteral("twilight"), QStringLiteral("light")}) {
+            const int index = scheme->findData(id);
+            QVERIFY(index >= 0);
+            scheme->setCurrentIndex(index);
+            for (int style : {1, 0}) {
+                theme->setCurrentIndex(style);
+                const auto rows = preview->findChildren<QLabel*>();
+                QCOMPARE(rows.size(), 2);
+                for (auto* row : rows) {
+                    row->ensurePolished();
+                    QCOMPARE(row->palette().color(row->foregroundRole()), preview->palette().color(QPalette::Text));
+                    if (style == 1) {
+                        // Light has a white incoming bubble on a white canvas.
+                        // Its top edge must still be visible.
+                        const auto image = row->grab().toImage();
+                        QVERIFY(!image.isNull());
+                        QVERIFY(image.pixelColor(image.width() / 2, 0) != preview->palette().color(QPalette::Base));
+                    } else {
+                        QVERIFY(row->contentsMargins().isNull());
+                    }
+                }
+            }
+        }
+        scheme->setCurrentIndex(0);
         auto* next = stack.findChild<QPushButton*>("firstNext");
         next->click();
         auto* mirrors = stack.findChild<QPlainTextEdit*>("firstMirrors");

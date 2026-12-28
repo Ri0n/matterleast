@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "FirstRun.h"
 #include "ApplicationAppearance.h"
+#include "graphics/BubbleSurface.h"
 #include "backend/Backend.h"
 #include "backend/Account.h"
 #include <QCoreApplication>
@@ -20,6 +21,31 @@
 
 namespace Mattermost {
 namespace {
+class PreviewBubble final : public QLabel {
+public:
+    PreviewBubble(bool own, const QColor& fill, QWidget* parent)
+        : QLabel(parent), own_(own), fill_(fill)
+    {
+        setContentsMargins(8, 8, 8, 10);
+    }
+
+protected:
+    void paintEvent(QPaintEvent* event) override
+    {
+        {
+            QPainter painter(this);
+            painter.setRenderHint(QPainter::Antialiasing);
+            BubbleSurface::drawMessage(painter, rect().adjusted(0, 0, 0, -2),
+                own_ != (layoutDirection() == Qt::RightToLeft), fill_, palette().color(QPalette::Text));
+        }
+        QLabel::paintEvent(event);
+    }
+
+private:
+    bool own_;
+    QColor fill_;
+};
+
 class FirstRunPage final : public QScrollArea {};
 
 void center(QScrollArea* page, QWidget* content)
@@ -100,22 +126,23 @@ void setup(QScrollArea* page, Account& account)
         }
         const bool bubbles = theme->currentData() == QLatin1String("bubble");
         const auto message = [&](bool own, const QString& author, const QString& time, const QString& body) {
-            auto* row = new QLabel;
-            row->setWordWrap(true);
-            row->setForegroundRole(QPalette::Text);
-            row->setTextFormat(Qt::RichText);
-            row->setText(QStringLiteral("<b>%1</b> &nbsp; <small>%2</small><br>%3")
-                .arg(author.toHtmlEscaped(), time, body.toHtmlEscaped()));
+            QLabel* row;
             if (bubbles) {
                 QColor fill = own ? colors.chat.outgoing : colors.chat.incoming;
                 if (!AppearanceScheme::isManualScheme(effective)) {
                     fill = palette.color(own ? QPalette::Highlight : QPalette::Text);
                     fill.setAlpha(own ? 51 : 14);
                 }
-                row->setStyleSheet(QStringLiteral("QLabel { background: %1; color: palette(text);"
-                                                 " border-radius: 10px; padding: 8px; }")
-                                       .arg(fill.name(QColor::HexArgb)));
+                row = new PreviewBubble(own, fill, preview);
+            } else {
+                row = new QLabel(preview);
             }
+            row->setPalette(palette);
+            row->setWordWrap(true);
+            row->setForegroundRole(QPalette::Text);
+            row->setTextFormat(Qt::RichText);
+            row->setText(QStringLiteral("<b>%1</b> &nbsp; <small>%2</small><br>%3")
+                .arg(author.toHtmlEscaped(), time, body.toHtmlEscaped()));
             messages->addWidget(row, 0, bubbles && own ? Qt::AlignRight : Qt::AlignLeft);
         };
         message(false, QCoreApplication::translate("FirstRun", "User A"), QStringLiteral("10:15"), QCoreApplication::translate("FirstRun", "Ready for the call?"));
