@@ -516,3 +516,6 @@ list is needed. See [Following](following.md) and [B6](android/b6-feature-parity
 
 APK updates follow the [B5 lifecycle contract](android/b5-mobile-lifecycle.md#apk-self-update).
 The shared updater has no frontend dependency. Android owns installation consent.
+
+The [B5 upgrade integration plan](android/b5-mobile-lifecycle.md#upgrade-integration-plan)
+keeps the test driver separate from the mobile entry point and release package.

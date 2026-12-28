@@ -154,3 +154,13 @@ FCM and update-disabled builds omit the install permission and UI.
 Host checks covered synthetic asynchronous download success, rejected metadata,
 digest and size failures, channels, Java compilation and narrow popup layout.
 Real-device confirmation, process death and store-to-APK upgrades remain pending.
+
+### Upgrade integration plan
+Exercise the real AndroidUpdates, transfer, trust, settings and PackageInstaller
+code in a small x86_64 Qt test package with a disposable application ID. Keep
+test endpoints, keys and automatic button activation out of release targets.
+Use a signed loopback feed shared with the Mac test. Only the initial APK may
+be installed through adb. Drive the system confirmation on API 35 and check
+the installed version, a fresh process and an option persisted by the first
+version. Rejected manifests, tampered bytes, a different signer and cancellation
+must leave the prior version installed. This does not exercise RuStore signing.
