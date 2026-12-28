@@ -34,7 +34,6 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <QSaveFile>
-#include <QFile>
 #include <QFileInfo>
 #include <QPointer>
 #include <QHash>
@@ -59,6 +58,9 @@
 
 #if (defined(Q_OS_WIN) || defined(Q_OS_MACOS)) && !defined(MATTERLEAST_UPDATES_DISABLED)
 #include "update/DesktopUpdateController.h"
+#ifdef Q_OS_MACOS
+#include "update/mac/StartupAck.h"
+#endif
 #include "update/UpdateTrustPolicy.h"
 #include "options/MLOptions.h"
 #include <QAction>
@@ -854,23 +856,7 @@ int main( int argc, char *argv[])
         }
     }
 #elif defined(Q_OS_MACOS) && !defined(MATTERLEAST_UPDATES_DISABLED)
-    const auto args = QCoreApplication::arguments();
-    const int probeArg = args.indexOf(QStringLiteral("--matterleast-update-stage"));
-    if (probeArg >= 0 && probeArg + 1 < args.size()) {
-        const auto name = args.at(probeArg + 1);
-        const QDir parent(QCoreApplication::applicationDirPath() + QStringLiteral("/../../.."));
-        const QFileInfo stage(parent.filePath(name));
-        if (name.startsWith(QStringLiteral(".matterleast-")) && name == stage.fileName()
-            && stage.isDir() && !stage.isSymLink() && stage.ownerId() == getuid()) {
-            const auto acknowledge = [stage] {
-                QFile marker(stage.absoluteFilePath() + QStringLiteral("/startup.ok"));
-                marker.open(QIODevice::WriteOnly | QIODevice::NewOnly);
-            };
-            QTimer::singleShot(15000, &app, acknowledge);
-            // A deliberate early quit is also a successful startup.
-            QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, acknowledge);
-        }
-    }
+    Mattermost::acknowledgeMacUpdate(app);
 #endif
 
     // Account recovery may need any old generated file. Under the existing

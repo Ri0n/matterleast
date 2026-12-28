@@ -89,6 +89,7 @@ def run():
 try:
     run()
 except Exception:
+    subprocess.run(["adb", "logcat", "-d", "-s", "UpdateSmoke:I", "AndroidRuntime:E", "Qt:W", "qt.network.ssl:W"])
     subprocess.run(["adb", "logcat", "-d", "-t", "150"])
     subprocess.run(["adb", "shell", "cat", "/sdcard/window.xml"])
     raise

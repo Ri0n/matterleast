@@ -9,6 +9,7 @@ on:
       - 'sources/main.cpp'
       - 'sources/mobile/AndroidUpdates.*'
       - 'sources/mobile/android/**/ApkInstaller.java'
+      - 'sources/mobile/android/**/RsaSha256Verifier.java'
       - 'sources/mobile/android/AndroidManifest.xml'
       - 'sources/mobile/CMakeLists.txt'
       - 'sources/options/MLOptions.*'
@@ -55,3 +56,21 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: python3 tests/update-smoke/android.py fixture
+
+  macos:
+    name: Apple Silicon / DMG upgrade and rollback
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.1'
+          host: mac
+          target: desktop
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
+          cache: true
+      - name: Build isolated application bundles and disk images
+        run: bash tests/update-smoke/mac-build.sh
+      - name: Verify real bundle replacement and early exit rollback
+        run: python3 tests/update-smoke/mac.py fixture

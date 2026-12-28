@@ -155,8 +155,9 @@ Host checks covered synthetic asynchronous download success, rejected metadata,
 digest and size failures, channels, Java compilation and narrow popup layout.
 Real-device confirmation, process death and store-to-APK upgrades remain pending.
 
-### Upgrade integration plan
-Exercise the real AndroidUpdates, transfer, trust, settings and PackageInstaller
+### Upgrade integration
+Verify signed manifests with Android SHA256withRSA because the bundled QCA
+provider lacks RSA. Exercise the real AndroidUpdates, transfer, trust, settings and PackageInstaller
 code in a small x86_64 Qt test package with a disposable application ID. Keep
 test endpoints, keys and automatic button activation out of release targets.
 Use a signed loopback feed shared with the Mac test. Only the initial APK may
