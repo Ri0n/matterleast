@@ -25,6 +25,8 @@ public:
     ActiveDirectory(Backend& session, const QString& account, const QString& identity);
     ~ActiveDirectory() override { *canceled = true; }
     quint64 revision() const { return generation; }
+    // Views subscribe across plugin activation changes. Actions require a live provider.
+    static ActiveDirectory* forSession(Backend* session);
     static ActiveDirectory* get(Backend* session);
     bool enabled() const { return !realm.isEmpty(); }
     bool searchable() const { return enabled() && allowSearch; }

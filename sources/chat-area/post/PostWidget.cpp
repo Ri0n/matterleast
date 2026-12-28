@@ -706,10 +706,12 @@ void PostWidget::bindSession(Backend* transport)
     if (!transport) return;
     sessionConnections_ = new QObject(this);
 #ifdef MATTERLEAST_HAS_DIRECTORY
-    if (auto* directory = ActiveDirectory::get(transport)) {
+    if (auto* directory = ActiveDirectory::forSession(transport)) {
         connect(directory, &ActiveDirectory::changed, sessionConnections_, [this] {
             if (post.author && presentationActive()) refreshDirectoryName();
         });
+        if (directory->enabled() && post.author)
+            QTimer::singleShot(240, sessionConnections_, [this] { refreshDirectoryName(); });
     }
 #endif
     if (presentationMode_ == PresentationMode::Interactive) {
@@ -3069,7 +3071,7 @@ void PostWidget::refreshDirectoryName()
 {
 #ifdef MATTERLEAST_HAS_DIRECTORY
     if (!post.author || post.poll) return;
-    auto* directory = ActiveDirectory::get(session());
+    auto* directory = ActiveDirectory::forSession(session());
     if (!directory) return;
     const auto login = directory->loginFor(*post.author);
     const auto local = directory->name(login);
@@ -3100,7 +3102,8 @@ void PostWidget::setAuthor(const BackendUser* user)
     ui->authorName->setText(post.getDisplayAuthorName());
 #ifdef MATTERLEAST_HAS_DIRECTORY
     ui->authorName->setTextFormat(Qt::PlainText);
-    QTimer::singleShot(240, this, &PostWidget::refreshDirectoryName);
+    if (auto* directory = ActiveDirectory::get(session()); directory && directory->enabled())
+        QTimer::singleShot(240, this, &PostWidget::refreshDirectoryName);
 #endif
     updateBubbleWidth();
     updateAuthorStatusEmoji();

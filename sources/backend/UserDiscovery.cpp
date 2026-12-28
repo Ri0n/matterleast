@@ -35,7 +35,7 @@ UserDiscovery::UserDiscovery(Backend& backend, UserSearchOptions options, Mode m
     connect(&searchTimer, &QTimer::timeout, this, &UserDiscovery::performSearch);
 #ifdef MATTERLEAST_HAS_DIRECTORY
     if (mode == Mode::ConversationPicker) {
-        if (auto* directory = ActiveDirectory::get(&backend)) {
+        if (auto* directory = ActiveDirectory::forSession(&backend)) {
             connect(directory, &ActiveDirectory::changed, this, [this, directory] {
                 if (!active_) return;
                 if (!directory->searchable()) directoryUsers.clear();

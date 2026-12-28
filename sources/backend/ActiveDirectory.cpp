@@ -309,9 +309,14 @@ ActiveDirectory::ActiveDirectory(Backend& session, const QString& account, const
     });
 }
 
+ActiveDirectory* ActiveDirectory::forSession(Backend* session)
+{
+    return session ? session->findChild<ActiveDirectory*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
+}
+
 ActiveDirectory* ActiveDirectory::get(Backend* session)
 {
-    auto* service = session ? session->findChild<ActiveDirectory*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
+    auto* service = forSession(session);
 #ifdef MATTERLEAST_DIRECTORY_PLUGIN
     if (service && !service->provider) return nullptr;
 #endif

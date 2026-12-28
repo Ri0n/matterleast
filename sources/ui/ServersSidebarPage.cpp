@@ -723,7 +723,7 @@ ServersSidebarPage::ServersSidebarPage(AccountManager& accounts, QWidget* parent
                 dialog.resize(440, dialog.sizeHint().height());
                 dialog.exec();
             });
-            action->setEnabled(!directory.isNull());
+            action->setVisible(!directory.isNull());
 #endif
         }
         menu.addAction(tr("Edit layout…"), this,
