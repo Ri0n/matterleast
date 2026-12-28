@@ -294,7 +294,7 @@ void UserSearchDialog::showUsers()
             continue;
         }
 
-#ifdef Q_OS_WIN
+#ifdef MATTERLEAST_HAS_DIRECTORY
         if (auto* directory = ActiveDirectory::get(&backend)) {
             const auto local = directory->name(directory->loginFor(*user));
             if (!local.isEmpty()) item->setText(local);

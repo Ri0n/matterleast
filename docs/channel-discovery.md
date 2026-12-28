@@ -140,16 +140,16 @@ Channel member directory uses `GET /users?in_channel=...&page=...&per_page=...`:
 
 Directory dialogs put channel/team identity in the native window title and counters alongside the bottom filter label. The first row line uses natural name width, then the status emoji and text in remaining space; there is no reserved status column. Removal remains server-authorized for all target roles, with no client-side system-admin exception.
 
-## Windows Active Directory
+## Active Directory
 
 With a connected account, use Servers → account context menu → Active Directory.
 Enable only for an organization where Mattermost usernames correspond to domain
-logins. Apply checks the current Windows user first. The binding includes the
-local account, normalized server path, authenticated user ID and Windows DNS
+logins. Apply checks the current domain user first. The binding includes the
+local account, normalized server path, authenticated user ID and AD DNS
 domain. Switching the domain requires another explicit check. No separate
 password, server-supplied LDAP host or cleartext fallback is supported.
 
-The session owns the directory. WinLDAP calls run serially off the GUI thread.
+The session owns the directory. On Windows, WinLDAP calls run serially off the GUI thread.
 Only the DNS controller for the current domain is used, over LDAPS with system
 certificate validation and Negotiate. Referrals are disabled. Exact lookups
 are batched by login. Additional contact details are requested for a profile.
@@ -169,3 +169,29 @@ to opened profiles without a manual override and without an exact login hit.
 Only one unambiguous email match is accepted and labelled. It never changes
 the automatic login mapping. A manager's display name is read by a separate
 base-scope lookup only for a DN under the same domain.
+
+### Linux desktop
+
+The optional `matterleast-ad-openldap` native plugin supplies the same account
+action and local directory data on Linux. The regular desktop has no direct
+LDAP or Kerberos dependency. Build the module with
+`-DMATTERLEAST_BUILD_AD_OPENLDAP=ON` and install the Directory component.
+On Debian build with libldap-dev (OpenLDAP 2.5+), libkrb5-dev, libsasl2-dev
+and pkg-config. Install libsasl2-modules-gssapi-mit at runtime. On RPM
+systems use cyrus-sasl-gssapi. Normal plugin signature policy applies.
+
+Enable the plugin in Settings → Plugins and opt in per connected account
+under Servers → Active Directory → Apply and check. An existing MIT Kerberos
+credential cache with a valid TGT is required. Check the session with
+`klist`. MatterLeast never requests a domain password. Domain membership
+alone does not guarantee a ticket. The single-component principal must match
+sAMAccountName and the Kerberos realm must correspond to the AD DNS domain.
+The plugin looks up the domain controller SRV records in corporate DNS and
+tries at most two in-domain targets on LDAPS port 636. The issuing CA must
+be trusted by OpenLDAP and the controller name must appear in the certificate
+SAN. SASL GSSAPI is mandatory. No local or remote LDAP URL is accepted.
+
+Disabling the plugin clears in-memory names and cancels pending delivery.
+The account opt-in persists for reactivation. Disabling the account option
+itself removes the binding. A changed realm needs a new check. If verification
+fails, ordinary Mattermost identity and conversation search remain available.

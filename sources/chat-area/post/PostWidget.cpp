@@ -684,7 +684,7 @@ void PostWidget::bindSession(Backend* transport)
     delete sessionConnections_;
     sessionConnections_ = nullptr;
     session_ = transport;
-#ifdef Q_OS_WIN
+#ifdef MATTERLEAST_HAS_DIRECTORY
     ui->authorName->setText(post.getDisplayAuthorName());
 #endif
     authorDialogPending_ = false;
@@ -705,7 +705,7 @@ void PostWidget::bindSession(Backend* transport)
     emit networkActionsChanged();
     if (!transport) return;
     sessionConnections_ = new QObject(this);
-#ifdef Q_OS_WIN
+#ifdef MATTERLEAST_HAS_DIRECTORY
     if (auto* directory = ActiveDirectory::get(transport)) {
         connect(directory, &ActiveDirectory::changed, sessionConnections_, [this] {
             if (post.author && presentationActive()) refreshDirectoryName();
@@ -3067,7 +3067,7 @@ void PostWidget::setPendingDeliveryPresentation(
 
 void PostWidget::refreshDirectoryName()
 {
-#ifdef Q_OS_WIN
+#ifdef MATTERLEAST_HAS_DIRECTORY
     if (!post.author || post.poll) return;
     auto* directory = ActiveDirectory::get(session());
     if (!directory) return;
@@ -3098,7 +3098,7 @@ void PostWidget::setAuthor(const BackendUser* user)
     }
 	post.author = user;
     ui->authorName->setText(post.getDisplayAuthorName());
-#ifdef Q_OS_WIN
+#ifdef MATTERLEAST_HAS_DIRECTORY
     ui->authorName->setTextFormat(Qt::PlainText);
     QTimer::singleShot(240, this, &PostWidget::refreshDirectoryName);
 #endif

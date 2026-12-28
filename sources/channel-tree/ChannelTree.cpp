@@ -259,7 +259,7 @@ ChannelTree::ChannelTree (QWidget* parent)
         });
 
     _channelDelegate = new ChannelItemDelegate(this);
-#ifdef Q_OS_WIN
+#ifdef MATTERLEAST_HAS_DIRECTORY
     _channelDelegate->directoryName = [this](const QModelIndex& index) -> QString {
         auto* session = backendForAccount(index.data(ItemAccountIdRole).toString());
         auto* directory = ActiveDirectory::get(session);

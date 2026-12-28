@@ -661,7 +661,7 @@ ServersSidebarPage::ServersSidebarPage(AccountManager& accounts, QWidget* parent
             == WorkspaceTreeModel::AccountNode) {
             menu.addAction(tr("Edit server…"), this,
                            &ServersSidebarPage::editSelectedAccount);
-#ifdef Q_OS_WIN
+#ifdef MATTERLEAST_HAS_DIRECTORY
             const QString id = index.data(WorkspaceTreeModel::AccountIdRole).toString();
             auto* owner = _accounts.account(id);
             QPointer<ActiveDirectory> directory = ActiveDirectory::get(owner ? owner->backend() : nullptr);
@@ -672,7 +672,7 @@ ServersSidebarPage::ServersSidebarPage(AccountManager& accounts, QWidget* parent
                 QDialog dialog(this);
                 dialog.setWindowTitle(tr("Active Directory"));
                 auto* form = new QVBoxLayout(&dialog);
-                auto* explanation = new QLabel(tr("Only enable this if @%1 on %2 belongs to your Windows domain. "
+                auto* explanation = new QLabel(tr("Only enable this if @%1 on %2 belongs to your organization’s domain. "
                     "Visible usernames are looked up over LDAPS. Directory names are shown locally.")
                     .arg(session->getLoginUser().username, session->serverDomain()), &dialog);
                 explanation->setTextFormat(Qt::PlainText);
@@ -717,7 +717,7 @@ ServersSidebarPage::ServersSidebarPage(AccountManager& accounts, QWidget* parent
                 connect(apply, &QPushButton::clicked, &dialog, [=] {
                     if (!directory) return;
                     apply->setEnabled(false);
-                    status->setText(tr("Checking your Windows account…"));
+                    status->setText(tr("Checking your domain account…"));
                     directory->configure(enabled->isChecked(), search->isChecked(), mail->isChecked(), source->currentIndex());
                 });
                 dialog.resize(440, dialog.sizeHint().height());

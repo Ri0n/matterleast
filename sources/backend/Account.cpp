@@ -910,7 +910,7 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
     if (persistToken) forgetLocalSession();
     loadSidebarCache(accountIdentityKey(server, userId));
     bindSessionServices(session);
-#ifdef Q_OS_WIN
+#ifdef MATTERLEAST_HAS_DIRECTORY
     new ActiveDirectory(*session, id(), accountIdentityKey(server, userId));
 #endif
     _manuallyDisconnected = false;

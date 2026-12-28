@@ -217,7 +217,7 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             git ca-certificates cmake ninja-build ccache build-essential dpkg-dev fakeroot file \
-            qt6-base-dev qt6-tools-dev qt6-svg-dev qt6-multimedia-dev qt6-websockets-dev qtkeychain-qt6-dev libqt6sql6-sqlite libqt6svg6 qt6-svg-plugins libxss-dev libwayland-dev libssl-dev libhunspell-dev pkg-config
+            qt6-base-dev qt6-tools-dev qt6-svg-dev qt6-multimedia-dev qt6-websockets-dev qtkeychain-qt6-dev libqt6sql6-sqlite libqt6svg6 qt6-svg-plugins libxss-dev libwayland-dev libssl-dev libhunspell-dev pkg-config libldap-dev libkrb5-dev libsasl2-dev libsasl2-modules-gssapi-mit
 
       - uses: Ri0n/ci-toolkit/actions/checkout-source@9151b49cc30a4231d0108f57cf496ec0a1c6f40a
         env: *checkoutGit
@@ -239,7 +239,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=RelWithDebInfo -DQT_6=ON -DBUILD_TESTING=ON -DBUILD_MULTIMEDIA=ON \
             -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON \
             -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Qml=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6Quick=ON \
-            -DMATTERLEAST_BUNDLED_QCA=ON -DWARNINGS_AS_ERRORS=ON \
+            -DMATTERLEAST_BUNDLED_QCA=ON -DWARNINGS_AS_ERRORS=ON -DMATTERLEAST_BUILD_AD_OPENLDAP=ON \
             "-DMATTERLEAST_DEBIAN_EXTRA_DEPENDS=libqt6svg6, qt6-svg-plugins"
           cmake --build build --parallel 4
           deps=$(ldd build/matterleast)
@@ -263,6 +263,12 @@ jobs:
           test "${#sdks[@]}" -eq 1 && test -f "${sdks[0]}"
           deb=${debs[0]}
           sdk=${sdks[0]}
+          directory=(package/matterleast-ad-openldap_*_*.deb)
+          test "${#directory[@]}" -eq 1
+          dpkg-deb --contents "${directory[0]}" | grep -F '/matterleast/plugins/ad-openldap.so'
+          dpkg-deb -f "${directory[0]}" Depends | grep -F libsasl2-modules-gssapi-mit
+          if readelf -d build/matterleast | grep -E 'NEEDED.*lib(ldap|krb5|sasl2)'; then exit 1; fi
+          mv "${directory[0]}" "package/matterleast-${version}-debian-13-amd64-ad-openldap.deb"
           bash scripts/check-plugin-sdk-package.sh deb "$sdk" build --manifest-only
           bash scripts/check-linux-package-layout.sh deb "$deb" build
           test "$(dpkg-deb -f "$deb" Version)" = "$version"
@@ -368,6 +374,7 @@ jobs:
             package/matterleast-[0-9]*-debian-13-amd64.deb
             package/matterleast-*-debian-13-amd64-dbgsym.deb
             package/matterleast-*-debian-13-amd64-dev.deb
+            package/matterleast-*-debian-13-amd64-ad-openldap.deb
           if-no-files-found: error
 
   ubuntu-2404:
@@ -447,7 +454,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            build-essential \
+            build-essential libldap-dev libkrb5-dev libsasl2-dev pkg-config \
             libqt5sql5-sqlite \
             libqt5websockets5-dev \
             qtbase5-dev qttools5-dev \
@@ -463,6 +470,7 @@ jobs:
           cmake -S . -B build
           -DCMAKE_BUILD_TYPE=Release
           -DQT_6=OFF
+          -DMATTERLEAST_BUILD_AD_OPENLDAP=ON
           -DCMAKE_DISABLE_FIND_PACKAGE_Qt5Qml=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt5Quick=ON
           -DMATTERLEAST_REQUIRE_SYSTEM_KEYCHAIN=ON
           -DBUILD_MULTIMEDIA=ON

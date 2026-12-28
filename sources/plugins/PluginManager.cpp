@@ -768,6 +768,8 @@ bool PluginManager::setPluginEnabled(const QString& pluginId, bool enabled)
     MLOptions::instance()->setValue<bool>(pluginEnabledOption(pluginId), enabled);
     if (enabled && host.instance()) {
         emit pluginActivated(host.instance());
+    } else if (!enabled) {
+        emit pluginDeactivated();
     }
     if (callsAvailable() != wasAvailable) {
         emit callsAvailabilityChanged(callsAvailable());

@@ -1,0 +1,5 @@
+{
+    "id": "ad-openldap",
+    "name": "Active Directory (OpenLDAP + Kerberos)",
+    "version": "1.0.0"
+}

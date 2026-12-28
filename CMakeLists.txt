@@ -301,6 +301,11 @@ endif()
 
 # Keep native plugin policy independent of authentication.
 option(MATTERLEAST_ENABLE_NATIVE_PLUGINS "Allow loading native MatterLeast plugins" ON)
+option(MATTERLEAST_BUILD_AD_OPENLDAP "Build the optional Linux Active Directory plugin" OFF)
+if(MATTERLEAST_BUILD_AD_OPENLDAP AND (NOT CMAKE_SYSTEM_NAME STREQUAL "Linux"
+    OR MATTERLEAST_WITHOUT_WIDGETS OR NOT MATTERLEAST_ENABLE_NATIVE_PLUGINS))
+    message(FATAL_ERROR "OpenLDAP directory support requires Linux desktop and native plugins")
+endif()
 # Optional Linux audio Calls module. The main MatterLeast target never links
 # against GStreamer; enable only when packaging the separate Calls plugin.
 option(MATTERLEAST_BUILD_CALLS_GSTREAMER "Build optional GStreamer Calls plugin" OFF)
@@ -583,6 +588,9 @@ if(MATTERLEAST_DEBUG_UPLOAD_HEADERS)
 endif()
 if(NOT MATTERLEAST_ENABLE_NATIVE_PLUGINS OR MATTERLEAST_WITHOUT_WIDGETS)
     target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_NATIVE_PLUGINS_DISABLED)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # The bridge is present even if the optional module is packaged separately.
+    target_compile_definitions(matterleast-core PUBLIC MATTERLEAST_DIRECTORY_PLUGIN)
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_definitions(matterleast-core PRIVATE
@@ -981,6 +989,15 @@ if(MATTERLEAST_BUILD_CALLS_GSTREAMER)
     set(CPACK_DEBIAN_CALLS_PACKAGE_SHLIBDEPS ON)
     # Registry-loaded Wayland screen source; audio and X11 can work without it.
     set(CPACK_DEBIAN_CALLS_PACKAGE_RECOMMENDS "gstreamer1.0-pipewire, xdg-desktop-portal")
+endif()
+if(MATTERLEAST_BUILD_AD_OPENLDAP)
+    list(APPEND CPACK_COMPONENTS_ALL Directory)
+    set(CPACK_DEBIAN_DIRECTORY_PACKAGE_NAME "matterleast-ad-openldap")
+    set(CPACK_DEBIAN_DIRECTORY_PACKAGE_SECTION "net")
+    set(CPACK_DEBIAN_DIRECTORY_PACKAGE_SHLIBDEPS ON)
+    set(CPACK_DEBIAN_DIRECTORY_PACKAGE_DEPENDS "matterleast (= ${PROJECT_VERSION}), libsasl2-modules-gssapi-mit")
+    set(CPACK_RPM_DIRECTORY_PACKAGE_NAME "matterleast-ad-openldap")
+    set(CPACK_RPM_DIRECTORY_PACKAGE_REQUIRES "matterleast = ${PROJECT_VERSION}, cyrus-sasl-gssapi")
 endif()
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 

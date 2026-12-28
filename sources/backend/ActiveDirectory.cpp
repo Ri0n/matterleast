@@ -1,6 +1,6 @@
 // Windows domain lookup adapted from MatterFlow (see LICENSES/MatterFlow-MIT.txt).
 #include "ActiveDirectory.h"
-#ifdef Q_OS_WIN
+#ifdef MATTERLEAST_HAS_DIRECTORY
 #include "Backend.h"
 #include "types/BackendUser.h"
 #include "DirectoryPolicy.h"
@@ -15,6 +15,7 @@
 #include <QRunnable>
 #include <vector>
 #include <string>
+#ifdef Q_OS_WIN
 #ifndef SECURITY_WIN32
 #define SECURITY_WIN32
 #endif
@@ -24,6 +25,10 @@
 #include <lm.h>
 #include <dsgetdc.h>
 #include <winldap.h>
+#else
+#include "plugins/PluginManager.h"
+#include "plugins/api/DirectoryProviderInterface.h"
+#endif
 
 namespace Mattermost {
 namespace {
@@ -34,6 +39,7 @@ struct Result {
     bool byMail = false;
 };
 
+#ifdef Q_OS_WIN
 QString current(EXTENDED_NAME_FORMAT format)
 {
     WCHAR buffer[1024];
@@ -180,6 +186,99 @@ void run(ActiveDirectory* owner, const std::shared_ptr<std::atomic_bool>& cancel
     }));
 }
 
+#else
+using Provider = MatterLeast::PluginApi::DirectoryProviderInterface;
+
+QObject* activeProvider()
+{
+    auto* manager = PluginManager::instance();
+    if (!manager) return nullptr;
+    QObject* selected = nullptr;
+    for (auto* object : manager->enabledPluginObjects()) {
+        if (!qobject_cast<Provider*>(object)) continue;
+        if (selected) return nullptr; // Never pick a directory by plugin load order.
+        selected = object;
+    }
+    return selected;
+}
+
+Result decode(const QVariantMap& reply, const QString& expected, bool full, bool search,
+              const QString& mail)
+{
+    Result result;
+    result.domain = reply.value("domain").toString();
+    result.byMail = reply.value("byMail").toBool();
+    const auto rows = reply.value("rows").toList();
+    if (!DirectoryPolicy::dns(result.domain) || (!expected.isEmpty() && result.domain != expected)
+        || (expected.isEmpty() && rows.size() != 1) || rows.size() > (search ? 10 : 7)
+        || (result.byMail && (!full || mail.isEmpty() || rows.size() != 1))) return {};
+    QSet<QString> seen;
+    for (const auto& row : rows) {
+        const auto fields = row.toMap();
+        const auto field = [&](const char* key) {
+            return fields.value(QString::fromLatin1(key)).toString().simplified().left(180);
+        };
+        Entry entry;
+        entry.login = field("sAMAccountName").toLower();
+        if (!DirectoryPolicy::validLogin(entry.login) || seen.contains(entry.login)) return {};
+        seen.insert(entry.login);
+        entry.display = field("displayName");
+        entry.common = field("cn");
+        entry.personal = DirectoryPolicy::personalName(field("description"));
+        entry.full = full;
+        if (result.byMail) {
+            if (fields.value("mail").toString().compare(mail, Qt::CaseInsensitive)) return {};
+            entry.details.append(ActiveDirectory::tr("Matched by email (%1)").arg(entry.login));
+        }
+        if (full) {
+            for (const char* key : {"title", "department", "company", "l", "physicalDeliveryOfficeName",
+                                    "telephoneNumber", "mail"}) {
+                const auto value = field(key);
+                if (!value.isEmpty()) entry.details.append(value);
+            }
+            const auto manager = field("managerName");
+            if (!manager.isEmpty()) entry.details.append(ActiveDirectory::tr("Manager: %1").arg(manager));
+        }
+        result.rows.append(entry);
+    }
+    return result;
+}
+
+class DirectoryReply final : public QObject {
+    Q_OBJECT
+public:
+    using QObject::QObject;
+    std::function<void(const QVariantMap&)> done;
+    Q_INVOKABLE void complete(const QVariantMap& reply)
+    {
+        auto finish = std::move(done);
+        if (!finish) return;
+        deleteLater();
+        finish(reply);
+    }
+};
+
+void run(ActiveDirectory* owner, const std::shared_ptr<std::atomic_bool>& canceled,
+         QString domain, QString filter, bool full, bool search, std::function<void(Result)> done, QString mail = {})
+{
+    auto* provider = qobject_cast<Provider*>(activeProvider());
+    if (!provider || (domain.isEmpty() != filter.isEmpty())) {
+        done({});
+        return;
+    }
+    auto* reply = new DirectoryReply(owner);
+    reply->done = [=](const QVariantMap& fields) {
+        if (!*canceled) done(decode(fields, domain, full, search, mail));
+    };
+    QVariantMap args;
+    if (!domain.isEmpty()) {
+        args = {{"domain", domain}, {"filter", filter}, {"full", full}, {"search", search}};
+        if (full && !mail.isEmpty()) args.insert("emailFilter", DirectoryPolicy::byEmail(mail));
+    }
+    provider->lookup(args, reply);
+}
+#endif
+
 qint64 now() { return QDateTime::currentMSecsSinceEpoch(); }
 }
 
@@ -190,7 +289,15 @@ ActiveDirectory::ActiveDirectory(Backend& session, const QString& account, const
     key = QStringLiteral("directory/") + QString::fromLatin1(QCryptographicHash::hash(
         account.toUtf8() + '\0' + identity.toUtf8(), QCryptographicHash::Sha256).toHex());
     auto* settings = MLOptions::instance();
-    realm = settings->value<QString>(key + "/domain");
+#ifdef MATTERLEAST_DIRECTORY_PLUGIN
+    if (auto* manager = PluginManager::instance()) {
+        connect(manager, &PluginManager::pluginActivated, this, &ActiveDirectory::syncProvider);
+        connect(manager, &PluginManager::pluginDeactivated, this, &ActiveDirectory::syncProvider);
+        provider = activeProvider();
+    }
+    if (provider)
+#endif
+        realm = settings->value<QString>(key + "/domain");
     allowSearch = settings->value<bool>(key + "/search");
     allowMail = settings->value<bool>(key + "/mail");
     source = settings->value<int>(key + "/source");
@@ -204,12 +311,38 @@ ActiveDirectory::ActiveDirectory(Backend& session, const QString& account, const
 
 ActiveDirectory* ActiveDirectory::get(Backend* session)
 {
-    return session ? session->findChild<ActiveDirectory*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
+    auto* service = session ? session->findChild<ActiveDirectory*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
+#ifdef MATTERLEAST_DIRECTORY_PLUGIN
+    if (service && !service->provider) return nullptr;
+#endif
+    return service;
 }
+
+#ifdef MATTERLEAST_DIRECTORY_PLUGIN
+void ActiveDirectory::syncProvider()
+{
+    auto* current = activeProvider();
+    if (key.isEmpty() || current == provider) return;
+    provider = current;
+    reset();
+    if (provider) {
+        realm = MLOptions::instance()->value<QString>(key + "/domain");
+        emit changed();
+    } else {
+        emit checked(tr("The directory plugin is unavailable."));
+    }
+}
+#endif
 
 void ActiveDirectory::reset()
 {
     ++generation;
+#ifdef MATTERLEAST_DIRECTORY_PLUGIN
+    const auto replies = findChildren<DirectoryReply*>(QString(), Qt::FindDirectChildrenOnly);
+    for (auto* reply : replies) {
+        if (reply->done) delete reply;
+    }
+#endif
     *canceled = true;
     canceled = std::make_shared<std::atomic_bool>(false);
     realm.clear();
@@ -227,6 +360,12 @@ void ActiveDirectory::reset()
 void ActiveDirectory::configure(bool enable, bool search, bool mail, int nameSource)
 {
     if (key.isEmpty()) return;
+#ifdef MATTERLEAST_DIRECTORY_PLUGIN
+    if (enable && !provider) {
+        emit checked(tr("The directory plugin is unavailable."));
+        return;
+    }
+#endif
     MLOptions::instance()->setValue(key + "/domain", QString());
     reset();
     if (!enable) {
@@ -235,7 +374,11 @@ void ActiveDirectory::configure(bool enable, bool search, bool mail, int nameSou
     }
     run(this, canceled, {}, {}, false, false, [=](Result result) {
         if (result.domain.isEmpty()) {
+#ifdef MATTERLEAST_DIRECTORY_PLUGIN
+            emit checked(tr("Cannot verify Active Directory. Check your Kerberos ticket, domain DNS and LDAPS certificate."));
+#else
             emit checked(tr("Domain account or secure directory unavailable. Active Directory is off."));
+#endif
             return;
         }
         realm = result.domain;
@@ -374,4 +517,8 @@ void ActiveDirectory::search(const QString& term, std::function<void(QStringList
     });
 }
 }
+#endif
+
+#ifdef MATTERLEAST_DIRECTORY_PLUGIN
+#include "ActiveDirectory.moc"
 #endif

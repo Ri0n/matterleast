@@ -110,7 +110,7 @@ UserProfileDialog::UserProfileDialog(Account* account,
     });
     connect(ui->messageButton, &QPushButton::clicked, this, &UserProfileDialog::startDirectMessage);
     model.open(*account, user.id);
-#ifdef Q_OS_WIN
+#ifdef MATTERLEAST_HAS_DIRECTORY
     if (auto* directory = ActiveDirectory::get(account->backend())) {
         auto* organization = new QLabel(this);
         organization->setTextFormat(Qt::PlainText);

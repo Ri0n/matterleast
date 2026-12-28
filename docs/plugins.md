@@ -77,7 +77,7 @@ Each capability has its own IID and version, for example:
 
 Do not mutate an incompatible published interface in place. Introduce a new IID/version and let the core support old and new versions in parallel while compatibility is required.
 
-The CMake package currently reports plugin API version `1.3.0`. This is deliberately not the same version namespace as the MatterLeast application release.
+The CMake package currently reports plugin API version `1.4.0`. This is deliberately not the same version namespace as the MatterLeast application release.
 
 The ABI guarantee is intentionally scoped to these interfaces and the compatible Qt/toolchain ABI used to build the plugin. It is not an ABI guarantee for MatterLeast internals.
 
@@ -269,3 +269,17 @@ Settings layout policy: keep PluginSettingsInterface/1.0 descriptors frontend-ne
 One core desktop `WindowVisibilityMonitor` per top-level widget follows its current QWindow handle and coalesces Qt show/hide/state/expose events, without polling. Hidden/minimized and compositor-reported non-exposed windows can suspend presentation work. Unknown must fail open; inactivity or partial overlap is not sufficient. Native X11/Win32 coverage can be added behind the monitor without another SDK change. Qt exposure is platform-dependent; compositor-level full occlusion is not guaranteed on all configurations.
 
 The monitor ignores redundant Expose events when the native exposure state has not changed, and logs transitions only with `QT_LOGGING_RULES=matterleast.window.visibility.debug=true`. KWin does not necessarily suspend a window merely because it is covered (KDE bug 492924). Pause only when Qt or the platform reports Hidden or Occluded.
+
+## Directory provider (SDK 1.4)
+
+Linux desktop can use a single enabled DirectoryProviderInterface/1.0
+implementation. Ambiguous providers disable lookup. An empty request checks
+the session identity. Subsequent requests carry only the verified domain,
+an escaped user filter, query flags and an optional exact work email filter.
+The provider receives no Backend, server URL, Mattermost token or password.
+The receiver is a disposable QObject. Invoke its complete(QVariantMap) once on
+the application thread and drop the response if the receiver has gone away.
+The account service validates the returned domain, result count, login names
+and email match before caching anything. A provider change invalidates queued
+work and cached profiles. The OpenLDAP plugin serializes native lookups on
+its own pool, drains it and removes queued callbacks before unloading.

@@ -107,6 +107,7 @@ public:
 
 signals:
     void pluginActivated(QObject* object);
+    void pluginDeactivated();
     void callsAvailabilityChanged(bool available);
     void callsSnapshotChanged();
     void incomingCallStarted(const IncomingCall& call);
