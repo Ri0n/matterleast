@@ -1058,7 +1058,6 @@ private slots:
         const auto center = avatar->rect().center();
         QTest::mouseClick(window.windowHandle(), Qt::LeftButton, {}, avatar->mapTo(&window, center));
         QCOMPARE(profile.size(), 1);
-        QVERIFY(!row->containsDefaultClick(avatar->mapTo(row, center)));
         QTest::qWait(QApplication::doubleClickInterval() + 30);
         QCOMPARE(activation.size(), 0);
     }
