@@ -13325,4 +13325,71 @@ Failed to change plugin state.</source>
         <translation>Используйте одно уникальное сочетание для каждого видимого действия. Клавиши навигации по меню зарезервированы.</translation>
     </message>
 </context>
+<context>
+    <name>FirstRun</name>
+    <message>
+        <source>Choose your chat appearance</source>
+        <translation>Выберите оформление чата</translation>
+    </message>
+    <message>
+        <source>Current settings</source>
+        <translation>Текущие настройки</translation>
+    </message>
+    <message>
+        <source>User A</source>
+        <translation>Пользователь А</translation>
+    </message>
+    <message>
+        <source>Ready for the call?</source>
+        <translation>Готовы к звонку?</translation>
+    </message>
+    <message>
+        <source>You</source>
+        <translation>Вы</translation>
+    </message>
+    <message>
+        <source>Yes, joining now.</source>
+        <translation>Да, уже подключаюсь.</translation>
+    </message>
+    <message>
+        <source>Other addresses for %1 (optional). Enter one HTTP or HTTPS URL per line.</source>
+        <translation>Другие адреса сервера %1 (необязательно). Укажите по одному HTTP- или HTTPS-адресу в строке.</translation>
+    </message>
+    <message>
+        <source>Connect to Windows Active Directory</source>
+        <translation>Подключиться к Active Directory Windows</translation>
+    </message>
+    <message>
+        <source>Windows discovers your domain controller automatically over LDAPS.</source>
+        <translation>Windows автоматически находит контроллер домена для подключения по LDAPS.</translation>
+    </message>
+    <message>
+        <source>Checking domain…</source>
+        <translation>Проверка домена…</translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation>Пропустить</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Назад</translation>
+    </message>
+    <message>
+        <source>Next</source>
+        <translation>Далее</translation>
+    </message>
+    <message>
+        <source>Corporate settings</source>
+        <translation>Корпоративные настройки</translation>
+    </message>
+    <message>
+        <source>Finish</source>
+        <translation>Готово</translation>
+    </message>
+    <message>
+        <source>Could not save addresses. Check each URL and try again.</source>
+        <translation>Не удалось сохранить адреса. Проверьте каждый URL и повторите попытку.</translation>
+    </message>
+</context>
 </TS>

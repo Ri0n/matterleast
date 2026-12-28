@@ -414,7 +414,13 @@ The design follows the distinction between a persistent Psi account and its opti
   normal workspace/Servers UI immediately, even if every connection fails. Restore
   saved sessions independently and asynchronously; never show a modal LoginDialog
   merely because one of several accounts needs attention. On first launch with no
-  configured accounts, offer Add account/login.
+  configured accounts, embed the login form in the desktop chat stack. Reuse
+  that form for Add server until authentication succeeds. AccountManager owns
+  the pending server and reports failures back to the form. Only an interactive
+  first login opens appearance and optional corporate setup. Next commits the
+  previewed appearance. Finish saves mirrors on the original account. Switching
+  away from setup retires the page without selecting a conversation or saving
+  unfinished edits. Restored sessions do not trigger setup.
 - **Credential recovery**: a compact, accessible, non-modal sidebar-footer banner
   identifies the affected server and user and opens a small account-specific
   password/token editor. The saved origin/user are prefilled and should not be

@@ -751,6 +751,7 @@ void AccountManager::beginNewServerLogin(const BackendLoginData& credentials,
         if (!failure.details.isEmpty())
             status += QLatin1Char('\n') + failure.details;
         _treeModel.setPendingServer(requestId, serverName, status);
+        emit newServerLoginFailed(status);
         discardUnconfiguredAccount(guard.data());
     }, Account::TokenPersistence::BestEffort, false, mirrors);
 }

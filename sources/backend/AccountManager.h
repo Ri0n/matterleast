@@ -115,6 +115,7 @@ signals:
     void accountRegistered(Backend* backend);
     void accountUnregistered(Backend* backend);
     void activeBackendChanged(Backend* backend);
+    void newServerLoginFailed(const QString& message);
     void accountConnected(Account* account, Backend* backend);
     void activeViewChanged(const QString& viewId);
     void activeViewSessionChanged();

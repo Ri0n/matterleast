@@ -46,6 +46,7 @@
 #include <QSystemTrayIcon>
 #include <QTabWidget>
 #include "ui/SidebarTabWidget.h"
+#include "ui/FirstRun.h"
 #include <QTimer>
 #include <QKeyEvent>
 #include <QToolButton>
@@ -532,6 +533,12 @@ void MainWindow::refreshQueueAccounts()
             sources.insert(account->id(), account);
     recentChannels->setAccounts(sources);
     applySidebarTextFilter(recentChannels);
+}
+
+void MainWindow::showFirstLogin(AccountManager& manager)
+{
+    showServersSidebar();
+    showFirstRun(*ui->chatAreaStackedWidget, manager);
 }
 
 void MainWindow::installServersSidebar(AccountManager& manager)

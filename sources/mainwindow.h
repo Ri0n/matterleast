@@ -87,6 +87,7 @@ public:
     void bindViewNavigation(ViewNavigationSession* session);
     void unbindViewNavigation();
     // Shared account/profile model rendered as an icon-only tab before Channels.
+    void showFirstLogin(AccountManager& manager);
     void installServersSidebar(AccountManager& manager);
     void showServersSidebar();
     void showChannelsSidebar();

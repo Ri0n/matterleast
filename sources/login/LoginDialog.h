@@ -47,6 +47,11 @@ public:
     QString displayName() const;
     bool submittedNewCredentials() const { return _credentialsSubmitted; }
 	~LoginDialog ();
+    void embed();
+    void retry(const QString& error);
+    void reject() override;
+signals:
+    void credentialsReady(const BackendLoginData& credentials);
 private slots:
 	void on_login_pushButton_clicked();
 

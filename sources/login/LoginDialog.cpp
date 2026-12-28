@@ -215,6 +215,33 @@ LoginDialog::LoginDialog(QWidget* parent, const QString& server,
     ui->loginInProgressLabel->hide();
 }
 
+void LoginDialog::embed()
+{
+    setWindowFlags(Qt::Widget);
+    setAttribute(Qt::WA_DeleteOnClose, false);
+    ui->cancel_pushButton->hide();
+    ui->mirrorsLabel->hide();
+    ui->mirrorsEdit->hide();
+    ui->titleLabel->setWordWrap(true);
+    setFocusProxy(ui->domain_lineEdit);
+    for (auto* field : {ui->domain_lineEdit, ui->serverDisplayName,
+                        ui->username_lineEdit, ui->password_lineEdit})
+        connect(field, &QLineEdit::returnPressed, ui->login_pushButton, &QPushButton::click);
+}
+
+void LoginDialog::reject()
+{
+    if (isWindow())
+        QDialog::reject();
+}
+
+void LoginDialog::retry(const QString& error)
+{
+    _signingIn = false;
+    ui->loginInProgressLabel->hide();
+    setError(error);
+}
+
 void LoginDialog::configureExistingAccount(const QString& name,
                                            const QString& userId)
 {
@@ -352,8 +379,12 @@ void LoginDialog::on_login_pushButton_clicked()
         break;
     }
     if (!_account) {
-        // New server setup: never perform a login while the modal form is
-        // open. AccountManager now owns connection progress and failures.
+        if (!isWindow()) {
+            _signingIn = true;
+            showLoginProgress();
+            emit credentialsReady(credentials);
+            return;
+        }
         _submittedCredentials = credentials;
         _credentialsSubmitted = true;
         accept();

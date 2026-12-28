@@ -1,4 +1,7 @@
 #include <QtTest>
+#include <QStackedWidget>
+#include <QComboBox>
+#include "ui/FirstRun.h"
 #include <QPlainTextEdit>
 
 #include <QApplication>
@@ -96,6 +99,63 @@ private slots:
         QCoreApplication::setOrganizationName(QStringLiteral("matterleast-tests"));
         QCoreApplication::setApplicationName(QStringLiteral("login-bootstrap-test"));
         QStandardPaths::setTestModeEnabled(true);
+    }
+
+    void firstLoginStaysInChatUntilConnected()
+    {
+        SessionTokenStore::useInMemoryBackendForTests(true);
+        LoginHttpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        AccountManager manager;
+        QStackedWidget stack;
+        stack.resize(1100, 800);
+        stack.show();
+        showFirstRun(stack, manager);
+        showFirstRun(stack, manager);
+        QCOMPARE(stack.count(), 1);
+        auto* login = stack.findChild<LoginDialog*>();
+        QVERIFY(login);
+        QTRY_VERIFY(login->isVisible());
+        QVERIFY(!login->isWindow());
+        QVERIFY(login->width() < stack.width());
+        QVERIFY(login->findChild<QPushButton*>("cancel_pushButton")->isHidden());
+        login->reject();
+        QVERIFY(login->isVisible());
+        auto* url = login->findChild<QLineEdit*>("domain_lineEdit");
+        url->setText(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        login->findChild<QLineEdit*>("username_lineEdit")->setText(QStringLiteral("test-user"));
+        auto* password = login->findChild<QLineEdit*>("password_lineEdit");
+        password->setText(QStringLiteral("test-password"));
+        auto* submit = login->findChild<QPushButton*>("login_pushButton");
+        submit->click();
+        QVERIFY(!submit->isEnabled());
+        QTRY_VERIFY(submit->isEnabled());
+        QVERIFY(manager.empty());
+        QVERIFY(login->isVisible());
+        QCOMPARE(password->text(), QStringLiteral("test-password"));
+        server.offline = false;
+        submit->click();
+        QTRY_VERIFY(stack.findChild<QWidget*>("chatPreview"));
+        auto* preview = stack.findChild<QWidget*>("chatPreview");
+        QVERIFY(preview->isVisible());
+        auto* theme = stack.findChild<QComboBox*>("firstChatTheme");
+        theme->setCurrentIndex(1);
+        QVERIFY(!preview->findChild<QLabel*>()->styleSheet().isEmpty());
+        theme->setCurrentIndex(0);
+        QVERIFY(preview->findChild<QLabel*>()->styleSheet().isEmpty());
+        auto* next = stack.findChild<QPushButton*>("firstNext");
+        next->click();
+        auto* mirrors = stack.findChild<QPlainTextEdit*>("firstMirrors");
+        QVERIFY(mirrors->isVisible());
+        mirrors->setPlainText(QStringLiteral("ftp://invalid.example"));
+        next->click();
+        QVERIFY(mirrors->isVisible());
+        mirrors->setPlainText(QStringLiteral("https://mirror.example"));
+        next->click();
+        QCOMPARE(stack.count(), 0);
+        QCOMPARE(manager.allAccounts().first()->record()->mirrors.size(), 1);
+        showFirstRun(stack, manager);
+        QCOMPARE(stack.count(), 0);
     }
 
     void signInTabOrderMatchesVisibleFields()

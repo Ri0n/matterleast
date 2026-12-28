@@ -485,6 +485,10 @@ void MattermostApplication::ensureMainWindow()
             [this](const QString& id) { runtime.accounts().disconnectAccount(id); });
     connect(mainWindow.get(), &MainWindow::addServerRequested, this,
             [this] { openLoginWindow(); });
+    connect(&runtime.accounts(), &AccountManager::layoutChanged, this, [this] {
+        if (mainWindow && runtime.accounts().empty() && !runtime.accounts().invalidCatalog())
+            mainWindow->showFirstLogin(runtime.accounts());
+    });
     trayWindow.setWindow(mainWindow.get());
 }
 
@@ -542,7 +546,14 @@ void MattermostApplication::openLoginWindow(const QString& recoveryAccountId,
         // User-triggered new-server login wins over legacy migration. Merely
         // opening settings for a saved account does not cancel restoration.
         runtime.startup().cancelMigration();
-        // First/additional server: the dialog only collects credentials. No
+        if (runtime.accounts().invalidCatalog()) return;
+        if (runtime.accounts().empty()) {
+            ensureMainWindow();
+            mainWindow->showFirstLogin(runtime.accounts());
+            trayWindow.showWindow();
+            return;
+        }
+        // Additional server: the dialog only collects credentials. No
         // network operation or artificial Backend belongs to the modal form.
         // Once accepted it disappears and the Servers tree shows progress.
         auto* dialog = new LoginDialog(mainWindow.get(),
