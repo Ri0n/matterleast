@@ -33,9 +33,9 @@ UserDiscovery::UserDiscovery(Backend& backend, UserSearchOptions options, Mode m
     searchTimer.setSingleShot(true);
     searchTimer.setInterval(SearchDelayMs);
     connect(&searchTimer, &QTimer::timeout, this, &UserDiscovery::performSearch);
-#ifdef Q_OS_WIN
+#ifdef MATTERLEAST_HAS_DIRECTORY
     if (mode == Mode::ConversationPicker) {
-        if (auto* directory = ActiveDirectory::get(&backend)) {
+        if (auto* directory = ActiveDirectory::forSession(&backend)) {
             connect(directory, &ActiveDirectory::changed, this, [this, directory] {
                 if (!active_) return;
                 if (!directory->searchable()) directoryUsers.clear();
@@ -74,7 +74,7 @@ void UserDiscovery::retire()
 
 bool UserDiscovery::matchesSearch(const BackendUser& user) const
 {
-#ifdef Q_OS_WIN
+#ifdef MATTERLEAST_HAS_DIRECTORY
     if (mode == Mode::ConversationPicker && !searchTerm.isEmpty()) {
         if (directoryUsers.contains(user.id)) return true;
         if (auto* directory = ActiveDirectory::get(&backend))
@@ -149,7 +149,7 @@ void UserDiscovery::performSearch()
             });
         return;
     }
-#ifdef Q_OS_WIN
+#ifdef MATTERLEAST_HAS_DIRECTORY
     if (mode == Mode::ConversationPicker) {
         QTimer::singleShot(850 - SearchDelayMs, this, [guard, generation] {
             if (!guard || !guard->active_ || generation != guard->searchGeneration) return;

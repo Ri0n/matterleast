@@ -28,7 +28,8 @@ struct MattermostUrlRoute
 class MattermostUrlRouter final
 {
 public:
-    static MattermostUrlRoute classify(const QUrl& url, const QUrl& serverUrl)
+    static MattermostUrlRoute classify(const QUrl& url, const QUrl& serverUrl,
+                                       const QStringList& mirrors = {})
     {
         MattermostUrlRoute result;
         if (!url.isValid())
@@ -57,38 +58,42 @@ public:
                 return result;
             }
         }
-        if (!serverUrl.isValid() || serverUrl.host().isEmpty()
-            || !isHttpScheme(serverUrl.scheme())) {
+        const bool hasServer = serverUrl.isValid() && !serverUrl.host().isEmpty()
+            && isHttpScheme(serverUrl.scheme());
+        if (!hasServer && (url.isRelative() || mirrors.isEmpty())) {
             return result;
         }
 
         const QUrl resolvedUrl = url.isRelative() ? serverUrl.resolved(url) : url;
         if (!resolvedUrl.isValid() || resolvedUrl.host().isEmpty()
-            || !resolvedUrl.userInfo().isEmpty()
             || !isHttpScheme(resolvedUrl.scheme())
-            || !sameOrigin(resolvedUrl, serverUrl)) {
+            || resolvedUrl.authority().contains(QLatin1Char('@'))) {
             return result;
         }
 
-        QString basePath = serverUrl.path();
-        while (basePath.size() > 1 && basePath.endsWith(QLatin1Char('/'))) {
-            basePath.chop(1);
-        }
-        if (basePath == QStringLiteral("/")) {
-            basePath.clear();
-        }
-
-        QString routePath = resolvedUrl.path();
-        if (!basePath.isEmpty()) {
-            if (routePath == basePath) {
-                routePath.clear();
-            } else if (routePath.startsWith(basePath + QLatin1Char('/'))) {
-                routePath.remove(0, basePath.size());
-            } else {
-                return result;
+        QString basePath;
+        bool matched = false;
+        const QString pathText = resolvedUrl.path(QUrl::FullyEncoded);
+        auto consider = [&](const QUrl& base) {
+            if (!sameOrigin(resolvedUrl, base))
+                return;
+            QString prefix = base.path(QUrl::FullyEncoded);
+            while (prefix.endsWith(QLatin1Char('/')))
+                prefix.chop(1);
+            if ((!matched || prefix.size() > basePath.size())
+                && (prefix.isEmpty() || pathText == prefix || pathText.startsWith(prefix + QLatin1Char('/')))) {
+                matched = true;
+                basePath = prefix;
             }
-        }
-
+        };
+        if (hasServer)
+            consider(serverUrl);
+        if (!url.isRelative())
+            for (const auto& mirror : mirrors)
+                consider(QUrl(mirror));
+        if (!matched)
+            return result;
+        const QString routePath = QUrl::fromPercentEncoding(pathText.mid(basePath.size()).toUtf8());
         result.resolvedUrl = resolvedUrl;
         result.kind = MattermostUrlRoute::Kind::LocalOther;
 

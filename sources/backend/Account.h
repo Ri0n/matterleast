@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 
 #include "backend/ChannelHistoryMode.h"
 
@@ -55,6 +56,7 @@ public:
     ThreadDisplayMode defaultThreadMode(const QString& channelId) const;
     void setThreadMode(const QString& channelId, ThreadDisplayMode mode);
     QString id() const { return _accountId; }
+    bool saveServerSettings(const QString& name, const QStringList& mirrors);
     const WorkspaceLayout::Account* record() const;
     Backend* backend() const;
     QVector<WorkspaceLayout::SavedSearch> savedSearches() const;
@@ -87,7 +89,7 @@ public:
     void login(BackendLoginData credentials, QString displayName,
                std::function<void(bool, QString)> done = {},
                TokenPersistence persistence = TokenPersistence::BestEffort,
-                bool allowServerChange = false);
+                bool allowServerChange = false, std::optional<QStringList> mirrors = std::nullopt);
     AccountConnectionState state() const { return _state; }
     int connectionStateInt() const { return static_cast<int>(_state); }
     bool rememberSessionLocally();
@@ -116,7 +118,7 @@ private:
     Backend* pendingBackend() const;
     Backend* createPendingBackend(const QString& explicitServer = {}, bool restoreSaved = false);
     bool finishLogin(QString loginName, QString displayName, bool persistToken,
-                     bool allowServerChange = false);
+                     bool allowServerChange = false, std::optional<QStringList> mirrors = std::nullopt);
     void forgetLocalSession();
     void restoreSavedSession();
     void restoreFailed(bool retryable);

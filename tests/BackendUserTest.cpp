@@ -64,6 +64,24 @@ private slots:
         QCOMPARE(personalName(QStringLiteral("Тестовый Первый")), QStringLiteral("Тестовый Первый"));
     }
 
+    void directoryNameFormatsRespectSourceAndKeepProfilesFull()
+    {
+        using namespace DirectoryPolicy;
+        const QString full = QStringLiteral("Тестовый Первый Второй");
+        const QString display = QStringLiteral("User A");
+        const QString common = QStringLiteral("Account A");
+        QCOMPARE(formatName(full, display, common, Automatic), full);
+        QCOMPARE(formatName(full, display, common, Display, Initials), display);
+        QCOMPARE(formatName(full, display, common, Common, GivenFirst), common);
+        QCOMPARE(formatName({}, display, common, Automatic), display);
+        QCOMPARE(formatName({}, {}, common, Automatic), common);
+        QCOMPARE(formatName(full, display, common, Russian, FamilyFirst), QStringLiteral("Тестовый Первый"));
+        QCOMPARE(formatName(full, display, common, Automatic, GivenFirst), QStringLiteral("Первый Тестовый"));
+        QCOMPARE(formatName(full, display, common, Automatic, Initials), QStringLiteral("Тестовый П. В."));
+        QCOMPARE(formatName(QStringLiteral("Тестовый Первый"), {}, {}, Russian, Initials),
+                 QStringLiteral("Тестовый П."));
+    }
+
     void parsesPictureVersion()
     {
         BackendUser user(userJson(1234, 100));

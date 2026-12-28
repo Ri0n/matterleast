@@ -13,6 +13,7 @@
 
 namespace Mattermost {
 
+struct MattermostUrlRoute;
 class Backend;
 class BackendChannel;
 class Storage;
@@ -42,6 +43,8 @@ public:
     quint64 beginNavigation();
     bool isNavigationCurrent(quint64 generation) const { return navigationRequests.isCurrent(generation); }
 
+    std::function<QStringList()> mirrorUrls;
+    MattermostUrlRoute classifyUrl(const QUrl& url) const;
     void openUrl(const QUrl& url);
     void openUrlInTab(const QUrl& url);
     bool openChannel(const QString& channelId);

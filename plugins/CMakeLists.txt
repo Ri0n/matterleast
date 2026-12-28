@@ -2,7 +2,7 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 include("${CMAKE_CURRENT_LIST_DIR}/../cmake/MatterLeastPluginSigning.cmake")
 
-set(MATTERLEAST_PLUGIN_API_VERSION "1.3.0")
+set(MATTERLEAST_PLUGIN_API_VERSION "1.4.0")
 
 add_library(matterleast-plugin-api INTERFACE)
 add_library(MatterLeast::PluginApi ALIAS matterleast-plugin-api)
@@ -76,4 +76,8 @@ endif()
 
 if(MATTERLEAST_BUILD_CALLS_GSTREAMER)
     add_subdirectory(calls-gstreamer)
+endif()
+
+if(MATTERLEAST_BUILD_AD_OPENLDAP)
+    add_subdirectory(ad-openldap)
 endif()

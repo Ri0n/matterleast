@@ -478,6 +478,7 @@ QVariantMap MobileController::beginServerEdit(const QString& accountId)
             emit serverEditChanged();
         });
     auto details = serverDetails(accountId);
+    details.insert(QStringLiteral("mirrors"), _serverEditAccount->record()->mirrors.join(QLatin1Char('\n')));
     details.insert(QStringLiteral("userId"), _serverEditAccount->record()->serverUserId);
     emit serverEditChanged();
     return details;
@@ -490,13 +491,19 @@ bool MobileController::serverCredentialsEditable() const
 }
 
 void MobileController::saveServerEdit(const QString& alias, const QString& server,
-                                      const QString& login, const QString& secret, bool tokenMode)
+                                      const QString& login, const QString& secret, bool tokenMode,
+                                      const QString& mirrorText)
 {
     if (_serverEditBusy)
         return;
     auto* owner = _serverEditAccount.data();
     if (!owner || _manager.beginAccountEdit(owner->id()) != owner) {
         emit serverEditFinished(false, tr("This account is no longer available."));
+        return;
+    }
+    const auto mirrors = WorkspaceLayout::parseMirrors(mirrorText);
+    if (!mirrors) {
+        emit serverEditFinished(false, tr("Enter one HTTP or HTTPS mirror URL per line without credentials, query or fragment."));
         return;
     }
     const auto record = *owner->record();
@@ -507,9 +514,10 @@ void MobileController::saveServerEdit(const QString& alias, const QString& serve
     const bool serverChanged = credentials.domain != record.serverBaseUrl;
     const bool loginChanged = credentials.username != record.loginName;
     if (!serverChanged && !loginChanged && secret.isEmpty()) {
-        // An alias-only change never starts authentication or replaces credentials.
-        if (name != record.name)
-            _manager.saveAccountAlias(owner->id(), name);
+        if (!owner->saveServerSettings(name, *mirrors)) {
+            emit serverEditFinished(false, tr("Could not save server settings."));
+            return;
+        }
         emit serverEditFinished(true, {});
         return;
     }
@@ -556,7 +564,7 @@ void MobileController::saveServerEdit(const QString& alias, const QString& serve
         emit guard->serverEditFinished(accepted, accepted ? QString()
             : !duplicate.isEmpty() ? tr("These credentials belong to another configured account.")
             : failure.summary.isEmpty() ? tr("Login failed.") : failure.summary);
-    }, Account::TokenPersistence::BestEffort, serverChanged);
+    }, Account::TokenPersistence::BestEffort, serverChanged, mirrors);
 }
 
 void MobileController::cancelServerEdit()
@@ -982,8 +990,10 @@ void MobileController::openMentionLink(const QString& channelId, const QString& 
         || (!_channel && _collection.mode() == PostCollectionModel::None))
         return;
     QUrl url(link, QUrl::StrictMode);
-    const auto route = MattermostUrlRouter::classify(url, QUrl(_account->storage()->serverEndpoint()));
+    const auto route = _account->navigation().classifyUrl(url);
     if (route.kind == MattermostUrlRoute::Kind::Channel
+        || route.kind == MattermostUrlRoute::Kind::DirectMessage
+        || route.kind == MattermostUrlRoute::Kind::GroupMessage
         || route.kind == MattermostUrlRoute::Kind::Post) {
         if (route.kind == MattermostUrlRoute::Kind::Channel && route.teamName.isEmpty()
             && _channel == channel && !channel->team) {
@@ -1250,7 +1260,7 @@ void MobileController::setStatus(const QString& status, bool busy, const QString
 }
 
 void MobileController::login(const QString& address, const QString& user, const QString& secret,
-                             bool personalAccessToken)
+                             bool personalAccessToken, const QString& mirrorText)
 {
     if (_busy)
         return;
@@ -1259,6 +1269,11 @@ void MobileController::login(const QString& address, const QString& user, const 
         return;
     }
     BackendLoginData credentials;
+    auto mirrors = WorkspaceLayout::parseMirrors(mirrorText);
+    if (!mirrors) {
+        setStatus(tr("Enter one HTTP or HTTPS mirror URL per line without credentials, query or fragment."));
+        return;
+    }
     credentials.domain = address.trimmed();
     if (!credentials.domain.contains(QStringLiteral("://")))
         credentials.domain.prepend(QStringLiteral("https://"));
@@ -1290,6 +1305,8 @@ void MobileController::login(const QString& address, const QString& user, const 
     setStatus(tr("Signing in…"), true);
     const QPointer<MobileController> guard(this);
     const QPointer<Account> attempt(target);
+    if (target->record() && mirrors->isEmpty())
+        mirrors.reset();
     target->login(credentials, {}, [guard, attempt](bool ok, const QString& duplicate) {
         if (!guard || !attempt)
             return;
@@ -1306,7 +1323,7 @@ void MobileController::login(const QString& address, const QString& user, const 
         guard->setStatus({});
         guard->selectAccount(selected);
         emit guard->loginSucceeded();
-    });
+    }, Account::TokenPersistence::BestEffort, false, mirrors);
 }
 
 void MobileController::bindAccount(Account* account)
@@ -1336,6 +1353,14 @@ void MobileController::bindAccount(Account* account)
         _accountContext = new QObject(this);
         connect(&account->emojiRegistry(), &EmojiRegistry::customEmojiAdded, _accountContext,
                 [this] { ++_emojiRevision; emit emojisChanged(); });
+        connect(&account->navigation(), &AppNavigationService::externalUrlRequested, _accountContext,
+                [this](const QUrl& url) {
+            if (_pendingNavigation.kind != NavigationTarget::Link)
+                return;
+            _pendingNavigation = {};
+            if (url.scheme() == QStringLiteral("https") || url.scheme() == QStringLiteral("http"))
+                QDesktopServices::openUrl(url);
+        });
         connect(&account->navigation(), &AppNavigationService::channelRequested, _accountContext,
             [this](const QString& channel, const QString& post, const QString& root,
                    const QStringList& ids, bool oldest, bool newest, bool) {

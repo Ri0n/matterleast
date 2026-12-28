@@ -325,10 +325,19 @@ DraftService& Account::drafts()
     return *_drafts;
 }
 
+bool Account::saveServerSettings(const QString& name, const QStringList& mirrors)
+{
+    return _manager.saveServerSettings(id(), name, mirrors);
+}
+
 AppNavigationService& Account::navigation()
 {
     if (!_navigation) {
         _navigation = std::make_unique<AppNavigationService>(*_storage, posts());
+        _navigation->mirrorUrls = [this] {
+            const auto* saved = record();
+            return saved ? saved->mirrors : QStringList{};
+        };
         _navigation->latestResponseEnabled = [this](const QString& channel) {
             return threadMode(channel) == ThreadDisplayMode::LatestResponse;
         };
@@ -536,7 +545,7 @@ void Account::cancelLogin()
 
 void Account::login(BackendLoginData credentials, QString displayName,
                     std::function<void(bool, QString)> done, TokenPersistence persistence,
-                    bool allowServerChange)
+                    bool allowServerChange, std::optional<QStringList> mirrors)
 {
     _lastLoginFailure = {};
     if (validateCredentials(credentials) != CredentialError::None) {
@@ -567,7 +576,7 @@ void Account::login(BackendLoginData credentials, QString displayName,
             emit loginHttpError(number, text);
     });
     session->login(credentials, [guard, pending, loginName = credentials.username,
-                                 displayName, persistence, allowServerChange, done = std::move(done)](const QString& token) {
+                                 displayName, persistence, allowServerChange, mirrors, done = std::move(done)](const QString& token) {
         if (!guard || !pending || guard->pendingBackend() != pending.data())
             return;
         if (token.isEmpty()) {
@@ -586,7 +595,7 @@ void Account::login(BackendLoginData credentials, QString displayName,
             return;
         }
 
-        const auto complete = [guard, pending, loginName, displayName, persistence, allowServerChange, done](bool stored) {
+        const auto complete = [guard, pending, loginName, displayName, persistence, allowServerChange, mirrors, done](bool stored) {
             if (!guard || !pending || guard->pendingBackend() != pending.data())
                 return;
             if (!stored) {
@@ -596,7 +605,7 @@ void Account::login(BackendLoginData credentials, QString displayName,
                 return;
             }
             const bool accepted = guard->finishLogin(loginName, displayName,
-                persistence == TokenPersistence::BestEffort, allowServerChange);
+                persistence == TokenPersistence::BestEffort, allowServerChange, mirrors);
             if (!accepted) {
                 guard->_lastLoginFailure = {tr("Account identity could not be confirmed."), {}};
                 guard->cancelPending(AccountConnectionState::AuthenticationRequired);
@@ -891,7 +900,7 @@ void Account::cancelPending(AccountConnectionState nextState)
 }
 
 bool Account::finishLogin(QString loginName, QString displayName, bool persistToken,
-                          bool allowServerChange)
+                          bool allowServerChange, std::optional<QStringList> mirrors)
 {
     auto* session = pendingBackend();
     if (!session || !session->loggedIn() || !session->getStorage().loginUser)
@@ -904,13 +913,13 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
     const QString previousViewId = _manager.layout().activeViewId;
     if (displayName.isEmpty())
         displayName = QUrl(server).host() + QStringLiteral(" — ") + session->getLoginUser().username;
-    if (!_manager.confirmIdentity(this, server, userId, loginName, displayName, allowServerChange))
+    if (!_manager.confirmIdentity(this, server, userId, loginName, displayName, allowServerChange, mirrors))
         return false;
 
     if (persistToken) forgetLocalSession();
     loadSidebarCache(accountIdentityKey(server, userId));
     bindSessionServices(session);
-#ifdef Q_OS_WIN
+#ifdef MATTERLEAST_HAS_DIRECTORY
     new ActiveDirectory(*session, id(), accountIdentityKey(server, userId));
 #endif
     _manuallyDisconnected = false;

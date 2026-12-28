@@ -7,7 +7,7 @@ namespace Mattermost {
 
 // Compare both the numeric release version and the immutable install identity.
 // Nightly builds share a numeric version, but each buildId is distinct.
-inline bool windowsUpdateAlreadyCurrentOrOlder(
+inline bool updateAlreadyCurrentOrOlder(
     const QString& channel, const QString& installedId,
     const QString& offeredId, const QVersionNumber& running,
     const QVersionNumber& offered)

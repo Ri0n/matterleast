@@ -195,6 +195,7 @@ bool AccountManager::applyLayoutEdits(const WorkspaceLayout& proposed,
     auto updated = proposed;
     for (auto& account : updated.accounts) {
         if (const auto* previous = _layout.account(account.id)) {
+            account.mirrors = previous->mirrors;
             account.savedSearches = previous->savedSearches;
             account.pendingSavedSearches = previous->pendingSavedSearches;
         }
@@ -690,21 +691,28 @@ Account* AccountManager::beginAccountEdit(const QString& accountId)
     return item;
 }
 
-void AccountManager::saveAccountAlias(const QString& accountId, const QString& displayName)
+bool AccountManager::saveServerSettings(const QString& accountId, const QString& displayName,
+                                        const QStringList& mirrors)
 {
-    if (displayName.isEmpty())
-        return;
-    WorkspaceLayout updated = layout();
-    for (auto& record : updated.accounts)
-        if (record.id == accountId)
+    if (_invalidCatalog)
+        return false;
+    for (auto& record : _layout.accounts) {
+        if (record.id != accountId)
+            continue;
+        if (!displayName.isEmpty())
             record.name = displayName;
-    QString error;
-    if (!applyLayoutEdits(updated, &error))
-        qWarning() << "Server alias update failed:" << error;
+        record.mirrors = mirrors;
+        persist();
+        rebuildModel();
+        _treeModel.refreshTopology();
+        emit layoutChanged();
+        return true;
+    }
+    return false;
 }
 
 void AccountManager::beginNewServerLogin(const BackendLoginData& credentials,
-                                         const QString& displayName)
+                                         const QString& displayName, const QStringList& mirrors)
 {
     if (_invalidCatalog || credentials.domain.isEmpty()
         || credentials.username.isEmpty()
@@ -743,13 +751,15 @@ void AccountManager::beginNewServerLogin(const BackendLoginData& credentials,
         if (!failure.details.isEmpty())
             status += QLatin1Char('\n') + failure.details;
         _treeModel.setPendingServer(requestId, serverName, status);
+        emit newServerLoginFailed(status);
         discardUnconfiguredAccount(guard.data());
-    });
+    }, Account::TokenPersistence::BestEffort, false, mirrors);
 }
 
 bool AccountManager::confirmIdentity(Account* item, const QString& server,
                                       const QString& userId, const QString& loginName,
-                                      const QString& displayName, bool allowServerChange)
+                                      const QString& displayName, bool allowServerChange,
+                                      const std::optional<QStringList>& mirrors)
 {
     if (!item || account(item->id()) != item)
         return false;
@@ -783,8 +793,12 @@ bool AccountManager::confirmIdentity(Account* item, const QString& server,
         return false;
     }
     for (auto& record : updated.accounts)
-        if (record.id == item->id() && !displayName.isEmpty())
-            record.name = displayName;
+        if (record.id == item->id()) {
+            if (!displayName.isEmpty())
+                record.name = displayName;
+            if (mirrors)
+                record.mirrors = *mirrors;
+        }
     _layout = std::move(updated);
     return true;
 }

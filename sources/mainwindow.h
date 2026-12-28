@@ -87,6 +87,7 @@ public:
     void bindViewNavigation(ViewNavigationSession* session);
     void unbindViewNavigation();
     // Shared account/profile model rendered as an icon-only tab before Channels.
+    void showFirstLogin(AccountManager& manager);
     void installServersSidebar(AccountManager& manager);
     void showServersSidebar();
     void showChannelsSidebar();
@@ -194,7 +195,7 @@ private:
     ThemeIconButton*                    _unreadChannelsButton = nullptr;
     ThemeIconButton*                    _unreadMutedButton = nullptr;
 	QLineEdit*							sidebarFilterEdit = nullptr;
-#if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
+#if (defined(Q_OS_WIN) || defined(Q_OS_MACOS)) && !defined(MATTERLEAST_UPDATES_DISABLED)
     SidebarUpdateBanner*                _updateBanner = nullptr;
     bool                                _updateOfferVisible = false;
     bool                                _updateRestartRequested = false;

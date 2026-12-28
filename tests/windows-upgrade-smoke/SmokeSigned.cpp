@@ -1,4 +1,4 @@
-#include "update/WindowsUpdateController.h"
+#include "update/DesktopUpdateController.h"
 #include "options/MLOptions.h"
 
 #include <QCoreApplication>
@@ -34,17 +34,17 @@ int main(int argc, char** argv)
     Mattermost::MLOptions::instance()->setValue(
         QStringLiteral("updates/automatic"), false);
 
-    Mattermost::WindowsUpdateController updater;
-    if (updater.state() != Mattermost::WindowsUpdateController::State::Idle) {
+    Mattermost::DesktopUpdateController updater;
+    if (updater.state() != Mattermost::DesktopUpdateController::State::Idle) {
         qCritical() << "Signed test installation was not recognized";
         return 11;
     }
     bool zipRequested = false;
-    QObject::connect(&updater, &Mattermost::WindowsUpdateController::progressChanged,
+    QObject::connect(&updater, &Mattermost::DesktopUpdateController::progressChanged,
                      &application, [&zipRequested](qint64 count, qint64) {
         if (count > 0) zipRequested = true;
     });
-    QObject::connect(&updater, &Mattermost::WindowsUpdateController::updatePrepared,
+    QObject::connect(&updater, &Mattermost::DesktopUpdateController::updatePrepared,
                      &application, [&application, &updater, &zipRequested, expected](const QString& id) {
         if ((expected != QLatin1String("ready") && expected != QLatin1String("apply"))
             || !zipRequested) {
@@ -57,13 +57,13 @@ int main(int argc, char** argv)
             // Exercise the real detached switcher and quit path. The Python
             // harness waits for the committed pointer and health confirmation.
             updater.startUpdateAndRestart();
-            if (updater.state() == Mattermost::WindowsUpdateController::State::Failed)
+            if (updater.state() == Mattermost::DesktopUpdateController::State::Failed)
                 application.exit(15);
         } else {
             application.exit(0);
         }
     });
-    QObject::connect(&updater, &Mattermost::WindowsUpdateController::errorOccurred,
+    QObject::connect(&updater, &Mattermost::DesktopUpdateController::errorOccurred,
                      &application, [&application, expected](const QString& error) {
         qInfo().noquote() << "Signed update failed:" << error;
         QString expectedText;
@@ -77,7 +77,7 @@ int main(int argc, char** argv)
             && error.contains(expectedText, Qt::CaseInsensitive);
         application.exit(matched ? 0 : 13);
     });
-    QTimer::singleShot(0, &updater, &Mattermost::WindowsUpdateController::checkNow);
+    QTimer::singleShot(0, &updater, &Mattermost::DesktopUpdateController::checkNow);
     QTimer::singleShot(60000, &application, [&application] {
         qCritical() << "Timed out waiting for signed update result";
         application.exit(14);

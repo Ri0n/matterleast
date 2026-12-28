@@ -2702,7 +2702,11 @@ ListModel {
             // Diagnostics are not a public hamburger action, even on builds
             // that provide the native probe.
             auto* aboutAction = window->findChild<QObject*>(QStringLiteral("aboutAction"));
-            if (!channelMenu || channelMenu->property("count").toInt() != 10
+            // Menu.count includes hidden entries. Host builds have no APK installer
+            // and must reserve no space for the Android-only action.
+            auto* updatesAction = window->findChild<QQuickItem*>(QStringLiteral("updatesAction"));
+            if (!channelMenu || channelMenu->property("count").toInt() != 11
+                || !updatesAction || updatesAction->height() != 0 || updatesAction->isVisible()
                 || !aboutAction || window->findChild<QObject*>(QStringLiteral("rtcProbeAction"))) {
                 qWarning("Channels smoke: unexpected menu or diagnostic visibility");
                 app.exit(1);
@@ -2740,7 +2744,7 @@ ListModel {
             for (const auto* name : {"searchMessagesAction", "newConversationAction",
                                      "newChannelAction", "browsePublicChannelsAction", "addTeamAction",
                                      "userGroupsAction", "applicationSettingsAction",
-                                     "aboutAction", "myProfileAction", "myStatusAction"}) {
+                                     "updatesAction", "aboutAction", "myProfileAction", "myStatusAction"}) {
                 auto* action = window->findChild<QObject*>(QString::fromLatin1(name));
                 if (!action || QQmlProperty::read(action, QStringLiteral("icon.source")).toUrl().isEmpty()
                     || QQmlProperty::read(action, QStringLiteral("icon.width")).toInt() != 22) {
@@ -4192,6 +4196,7 @@ ListModel {
                     return dialog ? dialog->findChild<QQuickItem*>(QString::fromLatin1(name)) : nullptr;
                 };
                 auto* alias = field("serverEditAlias");
+                auto* mirrors = field("editMirrors");
                 auto* url = field("serverEditUrl");
                 auto* login = field("serverEditLogin");
                 auto* secretField = field("serverEditSecret");
@@ -4204,7 +4209,7 @@ ListModel {
                 };
                 const auto state = owner ? owner->state() : Mattermost::AccountConnectionState::SetupRequired;
                 const auto before = runtime.accounts().layout().toJson();
-                if (!owner || !dialog || !alias || !url || !login || !secretField || !mode || !userId || !save
+                if (!owner || !dialog || !alias || !mirrors || !url || !login || !secretField || !mode || !userId || !save
                     || !open() || owner->backend() || owner->loginInProgress() || owner->state() != state
                     || !controller.accountId().isEmpty() || runtime.accounts().layout().toJson() != before
                     || !alias->isEnabled() || !url->isEnabled() || url->property("readOnly").toBool()
@@ -4226,13 +4231,16 @@ ListModel {
                     || !waitFor([&] { return !dialog->property("visible").toBool(); })
                     || owner->state() != state || runtime.accounts().layout().toJson() != before
                     || !open() || login->property("text").toString() != owner->record()->loginName
+                    || !mirrors->setProperty("text", QStringLiteral("https://mirror.invalid/"))
                     || !alias->setProperty("text", QStringLiteral("Renamed A"))
                     || !QMetaObject::invokeMethod(save, "clicked")
                     || !waitFor([&] { return !dialog->property("visible").toBool(); })
                     || owner->record()->name != QStringLiteral("Renamed A")
                     || owner->backend() || owner->loginInProgress() || owner->state() != state
                     || !controller.accountId().isEmpty()
-                    || !open() || !alias->setProperty("text", QStringLiteral("Server A"))
+                    || !open() || mirrors->property("text").toString() != QStringLiteral("https://mirror.invalid")
+                    || !mirrors->setProperty("text", QString())
+                    || !alias->setProperty("text", QStringLiteral("Server A"))
                     || !QMetaObject::invokeMethod(save, "clicked")
                     || !waitFor([&] { return !dialog->property("visible").toBool(); })
                     || runtime.accounts().layout().toJson() != before) {

@@ -1,6 +1,7 @@
 #pragma once
 #include <QObject>
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(MATTERLEAST_DIRECTORY_PLUGIN)
+#define MATTERLEAST_HAS_DIRECTORY
 #include <QCache>
 #include <QMap>
 #include <QStringList>
@@ -24,10 +25,15 @@ public:
     ActiveDirectory(Backend& session, const QString& account, const QString& identity);
     ~ActiveDirectory() override { *canceled = true; }
     quint64 revision() const { return generation; }
+    // Views subscribe across plugin activation changes. Actions require a live provider.
+    static ActiveDirectory* forSession(Backend* session);
     static ActiveDirectory* get(Backend* session);
     bool enabled() const { return !realm.isEmpty(); }
+    bool searchEnabled() const { return allowSearch; }
     bool searchable() const { return enabled() && allowSearch; }
     int nameSource() const { return source; }
+    int nameFormat() const { return format; }
+    QString preview(int nameSource, int nameFormat) const;
     QString domain() const { return realm; }
     QString loginFor(const BackendUser& user) const;
     QString manualLogin(const QString& id) const { return bindings.value(id); }
@@ -36,12 +42,17 @@ public:
     QString name(const QString& login) const;
     QStringList profile(const BackendUser& user) const;
     void request(QString login, bool full = false, const QString& mail = {});
-    void configure(bool enable, bool search, bool mail, int nameSource);
+    void setConnected(bool enable);
+    void setPreferences(int nameSource, int nameFormat, bool search, bool mail);
     void search(const QString& term, std::function<void(QStringList)> done);
 signals:
     void changed();
     void checked(const QString& result);
 private:
+#ifdef MATTERLEAST_DIRECTORY_PLUGIN
+    void syncProvider();
+    QObject* provider = nullptr;
+#endif
     void flush();
     void reset();
     QString key, realm;
@@ -52,7 +63,9 @@ private:
     QTimer timer;
     QCache<QString, Entry> cache{512};
     QCache<QString, Entry> emailProfiles{64};
+    Entry self;
     int source = 0;
+    int format = 0;
     bool allowSearch = false;
     bool busy = false;
     quint64 generation = 0;

@@ -481,6 +481,12 @@ bool AppNavigationService::openThreadInTab(const QString& channelId,
     return true;
 }
 
+MattermostUrlRoute AppNavigationService::classifyUrl(const QUrl& url) const
+{
+    return MattermostUrlRouter::classify(url, QUrl(storage.serverEndpoint()),
+                                         mirrorUrls ? mirrorUrls() : QStringList{});
+}
+
 void AppNavigationService::openUrl(const QUrl& url)
 {
     openUrlImpl(url, false);
@@ -508,7 +514,7 @@ void AppNavigationService::openUrlImpl(const QUrl& url, bool inTab)
 
     const QUrl serverUrl(storage.serverEndpoint());
     MattermostUrlRoute route =
-        MattermostUrlRouter::classify(url, serverUrl);
+        classifyUrl(url);
 
     if (route.kind == MattermostUrlRoute::Kind::Channel) {
         if (route.teamName.isEmpty()) {

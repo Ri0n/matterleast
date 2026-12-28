@@ -1,7 +1,7 @@
 #include <QtTest>
-#include "update/WindowsUpdateVersionPolicy.h"
+#include "update/UpdateVersionPolicy.h"
 
-using Mattermost::windowsUpdateAlreadyCurrentOrOlder;
+using Mattermost::updateAlreadyCurrentOrOlder;
 
 class WindowsUpdateVersionPolicyTest : public QObject
 {
@@ -10,14 +10,14 @@ private slots:
     void doesNotDownloadOwnNightlyBuild()
     {
         const QString id = QStringLiteral("nightly-20261028-185307-a743adbc1dfb");
-        QVERIFY(windowsUpdateAlreadyCurrentOrOlder(
+        QVERIFY(updateAlreadyCurrentOrOlder(
             QStringLiteral("nightly"), id, id,
             QVersionNumber(2, 0), QVersionNumber(2, 0)));
     }
 
     void downloadsNewerNightly()
     {
-        QVERIFY(!windowsUpdateAlreadyCurrentOrOlder(
+        QVERIFY(!updateAlreadyCurrentOrOlder(
             QStringLiteral("nightly"),
             QStringLiteral("nightly-20261028-185307-a743adbc1dfb"),
             QStringLiteral("nightly-20261029-010000-aaaaaaaaaaaa"),
@@ -26,7 +26,7 @@ private slots:
 
     void doesNotDowngradeNightly()
     {
-        QVERIFY(windowsUpdateAlreadyCurrentOrOlder(
+        QVERIFY(updateAlreadyCurrentOrOlder(
             QStringLiteral("nightly"),
             QStringLiteral("nightly-20261029-010000-aaaaaaaaaaaa"),
             QStringLiteral("nightly-20261028-185307-a743adbc1dfb"),
@@ -35,12 +35,12 @@ private slots:
 
     void doesNotDowngradeNewerCiBuildToOlderNightly()
     {
-        QVERIFY(windowsUpdateAlreadyCurrentOrOlder(
+        QVERIFY(updateAlreadyCurrentOrOlder(
             QStringLiteral("nightly"),
             QStringLiteral("ci-20261028-203000-090bc3c6d046"),
             QStringLiteral("nightly-20261028-185307-a743adbc1dfb"),
             QVersionNumber(2, 0), QVersionNumber(2, 0)));
-        QVERIFY(!windowsUpdateAlreadyCurrentOrOlder(
+        QVERIFY(!updateAlreadyCurrentOrOlder(
             QStringLiteral("nightly"),
             QStringLiteral("ci-20261028-203000-090bc3c6d046"),
             QStringLiteral("nightly-20261029-010000-aaaaaaaaaaaa"),
@@ -49,7 +49,7 @@ private slots:
 
     void allowsFirstNightlyFromStable()
     {
-        QVERIFY(!windowsUpdateAlreadyCurrentOrOlder(
+        QVERIFY(!updateAlreadyCurrentOrOlder(
             QStringLiteral("nightly"), QStringLiteral("v2.0"),
             QStringLiteral("nightly-20261028-185307-a743adbc1dfb"),
             QVersionNumber(2, 0), QVersionNumber(2, 0)));
@@ -57,13 +57,13 @@ private slots:
 
     void respectsNumericVersionForStableAndDowngrades()
     {
-        QVERIFY(windowsUpdateAlreadyCurrentOrOlder(
+        QVERIFY(updateAlreadyCurrentOrOlder(
             QStringLiteral("stable"), QStringLiteral("v2.0"), QStringLiteral("v2.0"),
             QVersionNumber(2, 0), QVersionNumber(2, 0)));
-        QVERIFY(!windowsUpdateAlreadyCurrentOrOlder(
+        QVERIFY(!updateAlreadyCurrentOrOlder(
             QStringLiteral("stable"), QStringLiteral("nightly-20261028-185307-a743adbc1dfb"),
             QStringLiteral("v2.1"), QVersionNumber(2, 0), QVersionNumber(2, 1)));
-        QVERIFY(windowsUpdateAlreadyCurrentOrOlder(
+        QVERIFY(updateAlreadyCurrentOrOlder(
             QStringLiteral("nightly"), QStringLiteral("v3.0"),
             QStringLiteral("nightly-20261028-185307-a743adbc1dfb"),
             QVersionNumber(3, 0), QVersionNumber(2, 0)));

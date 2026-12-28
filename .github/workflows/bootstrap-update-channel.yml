@@ -1,4 +1,4 @@
-name: Bootstrap stable Windows update channel
+name: Bootstrap stable update channel
 
 # A release published before update-channel.yml existed will not call the publisher.
 # Bootstrap that existing latest stable release when publisher infrastructure reaches master.
@@ -68,8 +68,9 @@ jobs:
           jq -e '
             .draft == false and .prerelease == true and
             (([.assets[].name] | sort) as $names |
-              ($names == ["windows-x64.json"] or
-               $names == ["windows-x64.json","windows-x64.json.sig"]))
+              ($names == ["android-arm64.json","macos-arm64.json","macos-x86_64.json","windows-x64.json"] or
+               $names == ["android-arm64.json","android-arm64.json.sig","macos-arm64.json","macos-arm64.json.sig",
+                "macos-x86_64.json","macos-x86_64.json.sig","windows-x64.json","windows-x64.json.sig"]))
           ' pointer.json
           mkdir -p downloaded
           gh release download updates-stable --repo "$GITHUB_REPOSITORY" \

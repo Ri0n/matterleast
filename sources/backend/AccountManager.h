@@ -81,10 +81,9 @@ public:
     // Opening the editor is observational: preserve connection state and
     // any pending restoration until the user explicitly signs in.
     Account* beginAccountEdit(const QString& accountId);
-    void saveAccountAlias(const QString& accountId, const QString& displayName);
     // Credential form closes before authentication; progress stays in the tree.
     void beginNewServerLogin(const BackendLoginData& credentials,
-                             const QString& displayName = {});
+                             const QString& displayName = {}, const QStringList& mirrors = {});
     Backend* findAccount(const QString& server, const QString& userId) const;
 
     void restoreAccount(const QString& id);
@@ -116,6 +115,7 @@ signals:
     void accountRegistered(Backend* backend);
     void accountUnregistered(Backend* backend);
     void activeBackendChanged(Backend* backend);
+    void newServerLoginFailed(const QString& message);
     void accountConnected(Account* account, Backend* backend);
     void activeViewChanged(const QString& viewId);
     void activeViewSessionChanged();
@@ -130,12 +130,14 @@ signals:
 
 private:
     friend class Account;
+    bool saveServerSettings(const QString& accountId, const QString& displayName,
+                            const QStringList& mirrors);
     friend class AccountTestSession;
     Account* ensureAccount(const QString& id);
     Account* findIdentity(const QString& server, const QString& userId) const;
     bool confirmIdentity(Account* account, const QString& server, const QString& userId,
                          const QString& loginName, const QString& displayName,
-                         bool allowServerChange);
+                         bool allowServerChange, const std::optional<QStringList>& mirrors);
     void sessionStarted(Account* account, const QString& previousViewId);
     void rebuildModel();
     void finishBackendRemoval(Account* account, Backend* backend);

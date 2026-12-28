@@ -238,7 +238,7 @@ jobs:
           diff -u expected-assets.txt actual-assets.txt
 
   update_channel:
-    name: Promote stable Windows update pointer
+    name: Promote stable Windows and Android update pointers
     needs: [version, release]
     permissions:
       contents: write

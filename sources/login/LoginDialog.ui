@@ -75,6 +75,19 @@
       <set>Qt::AlignLeft|Qt::AlignVCenter</set>
      </property>
      <item row="1" column="0">
+      <widget class="QLabel" name="mirrorsLabel">
+       <property name="text"><string>Mirrors</string></property>
+       <property name="buddy"><cstring>mirrorsEdit</cstring></property>
+      </widget>
+     </item>
+     <item row="1" column="1">
+      <widget class="QPlainTextEdit" name="mirrorsEdit">
+       <property name="maximumHeight"><number>76</number></property>
+       <property name="tabChangesFocus"><bool>true</bool></property>
+       <property name="placeholderText"><string>One server URL per line</string></property>
+      </widget>
+     </item>
+     <item row="2" column="0">
       <widget class="QLabel" name="serverDisplayNameLabel">
        <property name="text">
         <string>Display name</string>
@@ -84,21 +97,21 @@
        </property>
       </widget>
      </item>
-     <item row="1" column="1">
+     <item row="2" column="1">
       <widget class="QLineEdit" name="serverDisplayName">
        <property name="placeholderText">
         <string>Optional server name</string>
        </property>
       </widget>
      </item>
-     <item row="2" column="0" colspan="2">
+     <item row="3" column="0" colspan="2">
       <widget class="QCheckBox" name="personalAccessTokenCheck">
        <property name="text">
         <string>Use personal access token</string>
        </property>
       </widget>
      </item>
-     <item row="3" column="1">
+     <item row="4" column="1">
       <widget class="QLineEdit" name="username_lineEdit">
        <property name="maxLength">
         <number>512</number>
@@ -108,7 +121,7 @@
        </property>
       </widget>
      </item>
-     <item row="4" column="1">
+     <item row="5" column="1">
       <layout class="QHBoxLayout" name="passwordRow">
        <item>
         <widget class="QLineEdit" name="password_lineEdit">
@@ -138,7 +151,7 @@
        </property>
       </widget>
      </item>
-     <item row="3" column="0">
+     <item row="4" column="0">
       <widget class="QLabel" name="username_label">
        <property name="toolTip">
         <string>Your username</string>
@@ -151,7 +164,7 @@
        </property>
       </widget>
      </item>
-     <item row="4" column="0">
+     <item row="5" column="0">
       <widget class="QLabel" name="password_label">
        <property name="toolTip">
         <string>Your password</string>
@@ -177,7 +190,7 @@
        </property>
       </widget>
      </item>
-     <item row="5" column="0">
+     <item row="6" column="0">
       <widget class="QLabel" name="serverUserIdLabel">
        <property name="text">
         <string>Server user ID</string>
@@ -187,7 +200,7 @@
        </property>
       </widget>
      </item>
-     <item row="5" column="1">
+     <item row="6" column="1">
       <widget class="QLineEdit" name="serverUserIdInfo">
        <property name="readOnly">
         <bool>true</bool>
@@ -264,6 +277,7 @@
  </widget>
  <tabstops>
   <tabstop>domain_lineEdit</tabstop>
+  <tabstop>mirrorsEdit</tabstop>
   <tabstop>serverDisplayName</tabstop>
   <tabstop>personalAccessTokenCheck</tabstop>
   <tabstop>username_lineEdit</tabstop>

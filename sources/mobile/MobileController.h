@@ -300,7 +300,7 @@ public:
     Q_INVOKABLE QUrl avatarSource(const QString& userId, const QString& digest, quint64 revision);
     Q_INVOKABLE QUrl accountAvatarSource(const QString& account, const QString& userId, quint64 revision);
     Q_INVOKABLE void login(const QString& server, const QString& user, const QString& secret,
-                           bool personalAccessToken = false);
+                           bool personalAccessToken = false, const QString& mirrors = QString());
     Q_INVOKABLE void openWorkspace(const QString& viewId, const QString& accountId);
     Q_INVOKABLE void toggleServerConnection(const QString& viewId, const QString& accountId);
     Q_INVOKABLE QVariantMap beginWorkspaceEdit();
@@ -312,7 +312,8 @@ public:
     Q_INVOKABLE QVariantMap serverDetails(const QString& accountId) const;
     Q_INVOKABLE QVariantMap beginServerEdit(const QString& accountId);
     Q_INVOKABLE void saveServerEdit(const QString& alias, const QString& server,
-                                    const QString& login, const QString& secret, bool tokenMode);
+                                    const QString& login, const QString& secret, bool tokenMode,
+                                    const QString& mirrors);
     Q_INVOKABLE void cancelServerEdit();
     bool serverEditBusy() const { return _serverEditBusy; }
     bool serverCredentialsEditable() const;

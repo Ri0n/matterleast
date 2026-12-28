@@ -28,7 +28,7 @@ New-Item -ItemType Directory -Force -Path (Split-Path $priorZip) | Out-Null
     'leftover ZIP from a previous failed extraction'))
 Write-Host "Simulating previously downloaded ZIP at: $priorZip"
 Write-Host "Disposable installation root: $root"
-Write-Host "Downloading the current nightly GitHub ZIP through WindowsUpdateController..."
+Write-Host "Downloading the current nightly GitHub ZIP through DesktopUpdateController..."
 # Invoke a console-subsystem smoke binary directly so Qt's qCritical
 # output (HTTP response, TLS error, etc.) survives in Actions logs.
 & (Join-Path $bin 'matterleast.exe') 2>&1 | Out-Host
@@ -42,7 +42,7 @@ if (Test-Path $diagnostics) {
     Write-Warning 'No native updater diagnostics produced'
 }
 if ($probeExit -ne 0) {
-    throw "WindowsUpdateController failed to download/prepare the published update (exit $probeExit)"
+    throw "DesktopUpdateController failed to download/prepare the published update (exit $probeExit)"
 }
 
 $preparedPath = Join-Path $root 'staging/prepared.json'

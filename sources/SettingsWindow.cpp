@@ -18,6 +18,7 @@
  */
 
 #include "ui/ContextMenus.h"
+#include "ui/WorkProfileEditor.h"
 #include "navigation/VimOptions.h"
 #include <QCheckBox>
 #include <QComboBox>
@@ -27,7 +28,7 @@
 #include <QTabWidget>
 #include "SettingsWindow.h"
 
-#if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
+#if (defined(Q_OS_WIN) || defined(Q_OS_MACOS)) && !defined(MATTERLEAST_UPDATES_DISABLED)
 #include "update/UpdateTrustPolicy.h"
 #endif
 
@@ -223,7 +224,7 @@ SettingsWindow::SettingsWindow(QWidget *parent, bool messageSoundControl, const 
 #ifdef MATTERLEAST_ENABLE_AI
     features.ai = true;
 #endif
-#if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
+#if (defined(Q_OS_WIN) || defined(Q_OS_MACOS)) && !defined(MATTERLEAST_UPDATES_DISABLED)
     if (updateChecksCompiled())
         features.updateChannelDefault = defaultUpdateChannelName();
 #endif
@@ -412,6 +413,10 @@ SettingsWindow::SettingsWindow(QWidget *parent, bool messageSoundControl, const 
         }
         addSettingsPage(page, descriptor.value("title").toString());
     }
+#ifdef MATTERLEAST_HAS_DIRECTORY
+    if (auto* work = WorkProfileEditor::settingsPage(accounts, this))
+        addSettingsPage(work, WorkProfileEditor::tr("Work profile"));
+#endif
     addSettingsPage(Shortcuts::makePage(pages_, &shortcutEditors_),
                     Shortcuts::title(Shortcuts::commands[Shortcuts::Help].title));
     if (sections_->count())

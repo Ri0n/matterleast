@@ -161,6 +161,16 @@ jobs:
             --channel nightly --build-id "$BUILD_ID" \
             --asset "publish-assets/matterleast-${VERSION}-${BUILD_ID}-windows-x64-portable.zip" \
             --output windows-x64.json "${args[@]}"
+          python3 scripts/make-windows-update-manifest.py --platform android-arm64 \
+            --channel nightly --build-id "$BUILD_ID" \
+            --asset "publish-assets/matterleast-${VERSION}-${BUILD_ID}-android-arm64.apk" \
+            --output android-arm64.json
+          for platform in macos-arm64 macos-x86_64; do
+            python3 scripts/make-windows-update-manifest.py --platform "$platform" \
+              --channel nightly --build-id "$BUILD_ID" \
+              --asset "publish-assets/matterleast-${VERSION}-${BUILD_ID}-$platform.dmg" \
+              --output "$platform.json"
+          done
           python3 -m unittest discover -s tests -p test_windows_update_manifest.py -v
           python3 -m unittest discover -s tests -p test_prune_nightly_assets.py -v
 
@@ -174,12 +184,12 @@ jobs:
             gh release create updates-nightly --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" --prerelease \
               --title 'Windows update channel: nightly (rolling packages)' \
-              --notes 'Rolling nightly packages and windows-x64.json. Packages retain unique build IDs. Stable releases are separate.'
+              --notes 'Rolling nightly packages and update manifests. Packages retain unique build IDs. Stable releases are separate.'
           fi
           # The legacy manifest-only release becomes the one visible rolling nightly release.
           gh release edit updates-nightly --repo "$GITHUB_REPOSITORY" \
             --title 'MatterLeast Nightly (rolling)' \
-            --notes 'Nightly build packages and windows-x64.json are updated here. Previous builds are retained temporarily for safe downloads and rollback.' \
+            --notes 'Nightly build packages and update manifests are updated here. Previous builds are retained temporarily for safe downloads and rollback.' \
             --prerelease
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/updates-nightly" \
             | jq -e '.draft == false and .prerelease == true'
@@ -232,7 +242,9 @@ jobs:
             umask 077
             printf '%s\n' "$UPDATE_SIGNING_PRIVATE_KEY_PEM" > "$RUNNER_TEMP/matterleast-update-sign.pem"
             trap 'rm -f "$RUNNER_TEMP/matterleast-update-sign.pem"' EXIT
-            bash scripts/sign-update-manifest.sh windows-x64.json "$RUNNER_TEMP/matterleast-update-sign.pem"
+            for file in windows-x64.json android-arm64.json macos-arm64.json macos-x86_64.json; do
+              bash scripts/sign-update-manifest.sh "$file" "$RUNNER_TEMP/matterleast-update-sign.pem"
+            done
           fi
 
       - name: Promote manifest only after all packages are available
@@ -244,16 +256,16 @@ jobs:
           # Never downgrade an existing signed feed to an unsigned pointer.
           if [[ ! -f windows-x64.json.sig ]] &&
              gh release view updates-nightly --repo "$GITHUB_REPOSITORY" \
-               --json assets --jq '.assets[].name' | grep -Fxq windows-x64.json.sig; then
+               --json assets --jq '.assets[].name' | grep -Exq '(windows-x64|android-arm64|macos-arm64|macos-x86_64)[.]json[.]sig'; then
             echo "::error::Signed nightly update channel requires the signing secret"
             exit 1
           fi
           # Publish sidecar first, pointer last (fail closed during replacement).
           if [[ -f windows-x64.json.sig ]]; then
-            gh release upload updates-nightly windows-x64.json.sig \
+            gh release upload updates-nightly windows-x64.json.sig android-arm64.json.sig macos-arm64.json.sig macos-x86_64.json.sig \
               --repo "$GITHUB_REPOSITORY" --clobber
           fi
-          gh release upload updates-nightly windows-x64.json \
+          gh release upload updates-nightly windows-x64.json android-arm64.json macos-arm64.json macos-x86_64.json \
             --repo "$GITHUB_REPOSITORY" --clobber
 
   verify:
@@ -275,7 +287,7 @@ jobs:
           mkdir -p downloaded
           for attempt in 1 2 3; do
             if gh release download updates-nightly --repo "$GITHUB_REPOSITORY" \
-                --pattern windows-x64.json --dir downloaded --clobber; then
+                --pattern windows-x64.json --pattern android-arm64.json --pattern "macos-*.json" --dir downloaded --clobber; then
               break
             fi
             sleep 3
@@ -283,10 +295,10 @@ jobs:
           # If a signed pointer exists, its signature must be downloadable and
           # verify against the same release key. Refuse silent unsigned downgrades.
           if gh release view updates-nightly --repo "$GITHUB_REPOSITORY" \
-                --json assets --jq '.assets[].name' | grep -Fxq windows-x64.json.sig; then
+                --json assets --jq '.assets[].name' | grep -Exq '(windows-x64|android-arm64|macos-arm64|macos-x86_64)[.]json[.]sig'; then
             for attempt in 1 2 3; do
               if gh release download updates-nightly --repo "$GITHUB_REPOSITORY" \
-                  --pattern windows-x64.json.sig --dir downloaded --clobber; then
+                  --pattern windows-x64.json.sig --pattern android-arm64.json.sig --pattern "macos-*.json.sig" --dir downloaded --clobber; then
                 break
               fi
               sleep 3
@@ -303,6 +315,12 @@ jobs:
               -out "$RUNNER_TEMP/update-public.pem"
             openssl dgst -sha256 -verify "$RUNNER_TEMP/update-public.pem" \
               -signature downloaded/windows-x64.json.sig downloaded/windows-x64.json
+            openssl dgst -sha256 -verify "$RUNNER_TEMP/update-public.pem" \
+              -signature downloaded/android-arm64.json.sig downloaded/android-arm64.json
+            for platform in macos-arm64 macos-x86_64; do
+              openssl dgst -sha256 -verify "$RUNNER_TEMP/update-public.pem" \
+                -signature "downloaded/$platform.json.sig" "downloaded/$platform.json"
+            done
           elif [[ -n "${UPDATE_SIGNING_PRIVATE_KEY_PEM:-}" ]]; then
             echo "::error::Expected a signed nightly pointer"
             exit 1
@@ -316,6 +334,13 @@ jobs:
           manifest = json.loads(Path("downloaded/windows-x64.json").read_text())
           build = os.environ["BUILD_ID"]
           version = os.environ["VERSION"]
+          for platform, fmt in (("android-arm64", "apk"), ("macos-arm64", "dmg"), ("macos-x86_64", "dmg")):
+              doc = json.loads(Path(f"downloaded/{platform}.json").read_text())
+              name = f"matterleast-{version}-{build}-{platform}.{fmt}"
+              package = next(a for a in release["assets"] if a["name"] == name)
+              assert doc["buildId"] == build and doc["version"] == version and doc["platform"] == platform
+              assert doc["package"] == {"format": fmt, "size": package["size"],
+                                        "url": package["browser_download_url"], "sha256": package["digest"].removeprefix("sha256:")}
           filename = f"matterleast-{version}-{build}-windows-x64-portable.zip"
           matching = [a for a in release["assets"] if a["name"] == filename]
           assert len(matching) == 1

@@ -13,6 +13,31 @@
 #include <utility>
 
 namespace Mattermost {
+
+std::optional<QStringList> WorkspaceLayout::parseMirrors(const QString& text)
+{
+    QStringList result;
+    for (const auto& line : text.split(QLatin1Char('\n'))) {
+        const QString value = line.trimmed();
+        if (value.isEmpty())
+            continue;
+        QUrl url(value, QUrl::StrictMode);
+        const bool https = url.scheme() == QStringLiteral("https");
+        if (!url.isValid() || url.host().isEmpty() || url.hasQuery() || url.hasFragment()
+            || url.authority().contains(QLatin1Char('@'))
+            || (!https && url.scheme() != QStringLiteral("http")))
+            return std::nullopt;
+        if (url.port() == (https ? 443 : 80))
+            url.setPort(-1);
+        QString base = url.toString(QUrl::FullyEncoded);
+        while (base.endsWith(QLatin1Char('/')))
+            base.chop(1);
+        if (!result.contains(base))
+            result.append(base);
+    }
+    return result;
+}
+
 namespace {
 
 // Stable content key: concurrent creation of the same query/scope on
@@ -621,6 +646,7 @@ QByteArray WorkspaceLayout::toJson() const
         accountArray.append(QJsonObject{
             {QStringLiteral("id"), account.id},
             {QStringLiteral("name"), account.name},
+            {QStringLiteral("mirrors"), QJsonArray::fromStringList(account.mirrors)},
             {QStringLiteral("serverBaseUrl"), account.serverBaseUrl},
             {QStringLiteral("serverUserId"), account.serverUserId},
             {QStringLiteral("loginName"), account.loginName},
@@ -699,6 +725,11 @@ WorkspaceLayout::fromJson(const QByteArray& json, QString* error)
                 return std::nullopt;
             }
             account.serverBaseUrl = object.value(QStringLiteral("serverBaseUrl")).toString();
+            for (const auto& entry : object.value(QStringLiteral("mirrors")).toArray()) {
+                const auto parsed = parseMirrors(entry.toString());
+                if (parsed && parsed->size() == 1 && !account.mirrors.contains(parsed->first()))
+                    account.mirrors.append(parsed->first());
+            }
             account.serverUserId = object.value(QStringLiteral("serverUserId")).toString();
             account.loginName = object.value(QStringLiteral("loginName")).toString();
         }

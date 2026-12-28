@@ -10,6 +10,31 @@ class NavigationRequestGateTest : public QObject
     Q_OBJECT
 
 private slots:
+    void mirrorRoutes()
+    {
+        using Kind = MattermostUrlRoute::Kind;
+        const QUrl server(QStringLiteral("https://primary.invalid/app"));
+        const QStringList mirrors{QStringLiteral("https://mirror.invalid"),
+                                  QStringLiteral("https://mirror.invalid/mm/"),
+                                  QStringLiteral("http://other.invalid:8080/base")};
+        auto route = [&](const char* link) {
+            return MattermostUrlRouter::classify(QUrl(QString::fromLatin1(link)), server, mirrors);
+        };
+        const auto post = route("https://mirror.invalid:443/mm/team-a/pl/post-a?q=1#fragment");
+        QCOMPARE(post.kind, Kind::Post);
+        QCOMPARE(post.target, QStringLiteral("post-a"));
+        QCOMPARE(route("http://other.invalid:8080/base/team-a/channels/channel-a").kind, Kind::Channel);
+        QCOMPARE(route("https://mirror.invalid/team-a/messages/@user-a").kind, Kind::DirectMessage);
+        QCOMPARE(route("https://mirror.invalid/mm/team-a/messages/group-a").kind, Kind::GroupMessage);
+        QCOMPARE(route("https://mirror.invalid/mm/help").kind, Kind::LocalOther);
+        for (const char* link : {"https://mirror.invalid.other.invalid/team-a/pl/post-a",
+                                 "https://mirror.invalid:444/team-a/pl/post-a",
+                                 "http://mirror.invalid/team-a/pl/post-a",
+                                 "https://user@mirror.invalid/team-a/pl/post-a",
+                                 "http://other.invalid:8080/base-extra/team-a/pl/post-a"})
+            QCOMPARE(route(link).kind, Kind::External);
+    }
+
     void newerRequestSupersedesOlderCallback()
     {
         NavigationRequestGate gate;

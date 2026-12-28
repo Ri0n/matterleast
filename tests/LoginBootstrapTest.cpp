@@ -1,4 +1,10 @@
 #include <QtTest>
+#include <QStackedWidget>
+#include <QComboBox>
+#include "ui/FirstRun.h"
+#include "ui/WorkProfileEditor.h"
+#include "backend/DirectoryPolicy.h"
+#include <QPlainTextEdit>
 
 #include <QApplication>
 #include <QJsonDocument>
@@ -97,6 +103,104 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
     }
 
+    void firstLoginStaysInChatUntilConnected_data()
+    {
+        QTest::addColumn<bool>("navigate");
+        QTest::newRow("finish") << false;
+        QTest::newRow("open-chat") << true;
+    }
+
+    void firstLoginStaysInChatUntilConnected()
+    {
+        QFETCH(bool, navigate);
+        SessionTokenStore::useInMemoryBackendForTests(true);
+        LoginHttpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        AccountManager manager;
+        QStackedWidget stack;
+        stack.resize(1100, 800);
+        stack.show();
+        showFirstRun(stack, manager);
+        showFirstRun(stack, manager);
+        QCOMPARE(stack.count(), 1);
+        auto* login = stack.findChild<LoginDialog*>();
+        QVERIFY(login);
+        QTRY_VERIFY(login->isVisible());
+        QVERIFY(!login->isWindow());
+        QVERIFY(login->width() < stack.width());
+        QVERIFY(login->findChild<QPushButton*>("cancel_pushButton")->isHidden());
+        login->reject();
+        QVERIFY(login->isVisible());
+        auto* url = login->findChild<QLineEdit*>("domain_lineEdit");
+        url->setText(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        login->findChild<QLineEdit*>("username_lineEdit")->setText(QStringLiteral("test-user"));
+        auto* password = login->findChild<QLineEdit*>("password_lineEdit");
+        password->setText(QStringLiteral("test-password"));
+        auto* submit = login->findChild<QPushButton*>("login_pushButton");
+        submit->click();
+        QVERIFY(!submit->isEnabled());
+        QTRY_VERIFY(submit->isEnabled());
+        QVERIFY(manager.empty());
+        QVERIFY(login->isVisible());
+        QCOMPARE(password->text(), QStringLiteral("test-password"));
+        server.offline = false;
+        submit->click();
+        QTRY_VERIFY(stack.findChild<QWidget*>("chatPreview"));
+        auto* preview = stack.findChild<QWidget*>("chatPreview");
+        QVERIFY(preview->isVisible());
+        if (navigate) {
+            auto* chat = new QWidget;
+            stack.addWidget(chat);
+            stack.setCurrentWidget(chat);
+            QCOMPARE(stack.currentWidget(), chat);
+            QCOMPARE(stack.count(), 1);
+            QTRY_VERIFY(!stack.findChild<QWidget*>("chatPreview"));
+            return;
+        }
+        auto* theme = stack.findChild<QComboBox*>("firstChatTheme");
+        theme->setCurrentIndex(1);
+        QVERIFY(!preview->findChild<QLabel*>()->styleSheet().isEmpty());
+        theme->setCurrentIndex(0);
+        QVERIFY(preview->findChild<QLabel*>()->styleSheet().isEmpty());
+        auto* next = stack.findChild<QPushButton*>("firstNext");
+        next->click();
+        auto* mirrors = stack.findChild<QPlainTextEdit*>("firstMirrors");
+        QVERIFY(mirrors->isVisible());
+#ifdef MATTERLEAST_HAS_DIRECTORY
+        auto* account = manager.allAccounts().first();
+        auto* service = ActiveDirectory::forSession(account->backend());
+        QVERIFY(service);
+        // Exercise the shared editor without a live domain or an installed module.
+        WorkProfileEditor editor(*account, *service, nullptr);
+        auto* source = editor.findChild<QComboBox*>("workNameSource");
+        auto* format = editor.findChild<QComboBox*>("workNameFormat");
+        auto* sample = editor.findChild<QLabel*>("workNamePreview");
+        QVERIFY(source && format && sample);
+        const int previous = service->nameFormat();
+        source->setCurrentIndex(source->findData(int(DirectoryPolicy::Display)));
+        QVERIFY(!format->isEnabled());
+        source->setCurrentIndex(source->findData(int(DirectoryPolicy::Automatic)));
+        QVERIFY(format->isEnabled());
+        format->setCurrentIndex(DirectoryPolicy::Initials);
+        QVERIFY(sample->text().contains(QStringLiteral("Фамилия И. О.")));
+        QCOMPARE(service->nameFormat(), previous);
+        editor.save();
+        QCOMPARE(service->nameFormat(), int(DirectoryPolicy::Initials));
+        WorkProfileEditor reopened(*account, *service, nullptr);
+        QCOMPARE(reopened.findChild<QComboBox*>("workNameFormat")->currentIndex(), int(DirectoryPolicy::Initials));
+        QVERIFY(!service->enabled());
+#endif
+        mirrors->setPlainText(QStringLiteral("ftp://invalid.example"));
+        next->click();
+        QVERIFY(mirrors->isVisible());
+        mirrors->setPlainText(QStringLiteral("https://mirror.example"));
+        next->click();
+        QCOMPARE(stack.count(), 0);
+        QCOMPARE(manager.allAccounts().first()->record()->mirrors.size(), 1);
+        showFirstRun(stack, manager);
+        QCOMPARE(stack.count(), 0);
+    }
+
     void signInTabOrderMatchesVisibleFields()
     {
         LoginDialog dialog(nullptr);
@@ -106,7 +210,7 @@ private slots:
         QVERIFY(signIn);
         QVERIFY(signIn->isDefault());
         const QStringList names{
-            QStringLiteral("domain_lineEdit"), QStringLiteral("serverDisplayName"),
+            QStringLiteral("domain_lineEdit"), QStringLiteral("mirrorsEdit"), QStringLiteral("serverDisplayName"),
             QStringLiteral("personalAccessTokenCheck"), QStringLiteral("username_lineEdit"),
             QStringLiteral("password_lineEdit"), QStringLiteral("cancel_pushButton"),
             QStringLiteral("login_pushButton")
@@ -360,11 +464,18 @@ private slots:
         QCOMPARE(accepted.count(), 0);
         QCOMPARE(account->record()->loginName, QStringLiteral("alice@example.org"));
         user->setText(QStringLiteral("alice@example.org"));
+        auto* mirrors = editor.findChild<QPlainTextEdit*>(QStringLiteral("mirrorsEdit"));
+        QVERIFY(mirrors && mirrors->isVisible());
+        mirrors->setPlainText(QStringLiteral("invalid"));
+        save->click();
+        QCOMPARE(accepted.count(), 0);
+        QVERIFY(account->record()->mirrors.isEmpty());
+        mirrors->setPlainText(QStringLiteral("https://mirror.invalid/base/"));
         alias->setText(QStringLiteral("New name"));
         save->click();
         QCOMPARE(accepted.count(), 1);
         QVERIFY(!editor.submittedNewCredentials());
-        manager.saveAccountAlias(id, editor.displayName());
+        QCOMPARE(account->record()->mirrors, QStringList{QStringLiteral("https://mirror.invalid/base")});
         QCOMPARE(account->record()->name, QStringLiteral("New name"));
         QCOMPARE(account->state(), AccountConnectionState::Disconnected);
         QCOMPARE(changes.count(), 0);

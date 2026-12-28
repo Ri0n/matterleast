@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<!-- SPDX-License-Identifier: MIT -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.example.updatesmoke"
+    android:versionCode="-- %%INSERT_VERSION_CODE%% --"
+    android:versionName="-- %%INSERT_VERSION_NAME%% --">
+    <!-- %%INSERT_PERMISSIONS -->
+    <!-- %%INSERT_FEATURES -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <application android:name="org.qtproject.qt.android.bindings.QtApplication"
+                 android:label="UpdateSmoke" android:allowBackup="false">
+        <receiver android:name="org.example.updatesmoke.ReplacementReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
+        <receiver android:name="io.github.ri0n.matterleast.ApkInstaller" android:exported="false"/>
+        <activity android:name="org.qtproject.qt.android.bindings.QtActivity"
+            android:exported="true" android:launchMode="singleTop"
+            android:configChanges="orientation|uiMode|screenSize|screenLayout|keyboard|keyboardHidden|navigation|density|locale|layoutDirection|fontScale|smallestScreenSize">
+            <meta-data android:name="android.app.lib_name" android:value="-- %%INSERT_APP_LIB_NAME%% --"/>
+            <meta-data android:name="android.app.arguments" android:value="-- %%INSERT_APP_ARGUMENTS%% --"/>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

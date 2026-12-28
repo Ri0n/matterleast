@@ -215,10 +215,39 @@ LoginDialog::LoginDialog(QWidget* parent, const QString& server,
     ui->loginInProgressLabel->hide();
 }
 
+void LoginDialog::embed()
+{
+    setWindowFlags(Qt::Widget);
+    setAttribute(Qt::WA_DeleteOnClose, false);
+    ui->cancel_pushButton->hide();
+    ui->mirrorsLabel->hide();
+    ui->mirrorsEdit->hide();
+    ui->titleLabel->setWordWrap(true);
+    setFocusProxy(ui->domain_lineEdit);
+    for (auto* field : {ui->domain_lineEdit, ui->serverDisplayName,
+                        ui->username_lineEdit, ui->password_lineEdit})
+        connect(field, &QLineEdit::returnPressed, ui->login_pushButton, &QPushButton::click);
+}
+
+void LoginDialog::reject()
+{
+    if (isWindow())
+        QDialog::reject();
+}
+
+void LoginDialog::retry(const QString& error)
+{
+    _signingIn = false;
+    ui->loginInProgressLabel->hide();
+    setError(error);
+}
+
 void LoginDialog::configureExistingAccount(const QString& name,
                                            const QString& userId)
 {
     _editingExisting = true;
+    if (_account && _account->record())
+        ui->mirrorsEdit->setPlainText(_account->record()->mirrors.join(QLatin1Char('\n')));
     ui->serverDisplayName->setText(name);
     _originalServer = ui->domain_lineEdit->text().trimmed();
     _originalLogin = ui->username_lineEdit->text().trimmed();
@@ -297,6 +326,13 @@ void LoginDialog::on_login_pushButton_clicked()
 {
     if (_signingIn)
         return;
+    const auto parsed = WorkspaceLayout::parseMirrors(ui->mirrorsEdit->toPlainText());
+    if (!parsed) {
+        setError(tr("Enter one HTTP or HTTPS mirror URL per line without credentials, query or fragment."));
+        ui->mirrorsEdit->setFocus();
+        return;
+    }
+    _mirrors = *parsed;
     BackendLoginData credentials;
     credentials.domain = ui->domain_lineEdit->text().trimmed();
     credentials.username = ui->username_lineEdit->text().trimmed();
@@ -304,7 +340,10 @@ void LoginDialog::on_login_pushButton_clicked()
     const bool loginChanged = _editingExisting && credentials.username != _originalLogin;
     const bool hasSecret = !ui->password_lineEdit->text().isEmpty();
     if (_editingExisting && !serverChanged && !loginChanged && !hasSecret) {
-        // Alias-only edit: no authentication, token mutation or Backend.
+        if (!_account || !_account->saveServerSettings(displayName(), _mirrors)) {
+            setError(tr("Could not save server settings."));
+            return;
+        }
         _credentialsSubmitted = false;
         accept();
         return;
@@ -340,8 +379,12 @@ void LoginDialog::on_login_pushButton_clicked()
         break;
     }
     if (!_account) {
-        // New server setup: never perform a login while the modal form is
-        // open. AccountManager now owns connection progress and failures.
+        if (!isWindow()) {
+            _signingIn = true;
+            showLoginProgress();
+            emit credentialsReady(credentials);
+            return;
+        }
         _submittedCredentials = credentials;
         _credentialsSubmitted = true;
         accept();
@@ -369,12 +412,13 @@ void LoginDialog::on_login_pushButton_clicked()
             }
             guard->ui->loginInProgressLabel->hide();
         }
-    }, Account::TokenPersistence::BestEffort, serverChanged);
+    }, Account::TokenPersistence::BestEffort, serverChanged, _mirrors);
 }
 
 void LoginDialog::showLoginProgress()
 {
     ui->domain_lineEdit->setEnabled(false);
+    ui->mirrorsEdit->setEnabled(false);
     ui->serverDisplayName->setEnabled(false);
     ui->username_lineEdit->setEnabled(false);
     ui->password_lineEdit->setEnabled(false);
@@ -404,6 +448,7 @@ void LoginDialog::onHttpError(uint32_t errorNumber,
 
 void LoginDialog::setError (const QString& errorStr)
 {
+    ui->mirrorsEdit->setEnabled(true);
     ui->domain_lineEdit->setEnabled(true);
     ui->serverDisplayName->setEnabled(true);
     ui->username_lineEdit->setEnabled(true);

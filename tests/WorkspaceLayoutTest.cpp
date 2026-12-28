@@ -41,6 +41,23 @@ class WorkspaceLayoutTest : public QObject
     Q_OBJECT
 
 private slots:
+    void serverMirrors()
+    {
+        auto layout = sampleLayout();
+        const auto mirrors = WorkspaceLayout::parseMirrors(QStringLiteral(
+            " https://mirror.invalid:443/mm/ \n\nhttps://mirror.invalid/mm\nhttp://other.invalid/"));
+        QVERIFY(mirrors);
+        QCOMPARE(mirrors->size(), 2);
+        layout.accounts.first().mirrors = *mirrors;
+        const auto restored = WorkspaceLayout::fromJson(layout.toJson());
+        QVERIFY(restored);
+        QCOMPARE(restored->accounts.first().mirrors, *mirrors);
+        QVERIFY(restored->accounts.last().mirrors.isEmpty());
+        for (const char* invalid : {"file:///path", "https://user@mirror.invalid",
+                                    "https://mirror.invalid?q", "https://mirror.invalid#part"})
+            QVERIFY(!WorkspaceLayout::parseMirrors(QString::fromLatin1(invalid)));
+    }
+
     void stagedTopologyEditing()
     {
         const auto original = sampleLayout();

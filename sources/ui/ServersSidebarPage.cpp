@@ -1,4 +1,4 @@
-#include "backend/ActiveDirectory.h"
+#include "WorkProfileEditor.h"
 #include "ui/ThemeIconWidgets.h"
 #include "ServersSidebarPage.h"
 
@@ -19,10 +19,7 @@
 #include <QStyleOptionViewItem>
 #include <functional>
 #include "ui/IconUtils.h"
-#include <QCheckBox>
 #include <QPointer>
-#include "backend/Backend.h"
-#include "backend/types/BackendUser.h"
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -661,69 +658,17 @@ ServersSidebarPage::ServersSidebarPage(AccountManager& accounts, QWidget* parent
             == WorkspaceTreeModel::AccountNode) {
             menu.addAction(tr("Edit server…"), this,
                            &ServersSidebarPage::editSelectedAccount);
-#ifdef Q_OS_WIN
+#ifdef MATTERLEAST_HAS_DIRECTORY
             const QString id = index.data(WorkspaceTreeModel::AccountIdRole).toString();
             auto* owner = _accounts.account(id);
             QPointer<ActiveDirectory> directory = ActiveDirectory::get(owner ? owner->backend() : nullptr);
-            auto* action = menu.addAction(tr("Active Directory…"), this, [this, id, directory] {
-                auto* current = _accounts.account(id);
-                auto* session = current ? current->backend() : nullptr;
-                if (!directory || !session || ActiveDirectory::get(session) != directory) return;
-                QDialog dialog(this);
-                dialog.setWindowTitle(tr("Active Directory"));
-                auto* form = new QVBoxLayout(&dialog);
-                auto* explanation = new QLabel(tr("Only enable this if @%1 on %2 belongs to your Windows domain. "
-                    "Visible usernames are looked up over LDAPS. Directory names are shown locally.")
-                    .arg(session->getLoginUser().username, session->serverDomain()), &dialog);
-                explanation->setTextFormat(Qt::PlainText);
-                explanation->setWordWrap(true);
-                form->addWidget(explanation);
-                auto* enabled = new QCheckBox(tr("Use Active Directory for this account"), &dialog);
-                enabled->setChecked(directory->enabled());
-                form->addWidget(enabled);
-                auto* source = new QComboBox(&dialog);
-                source->addItems({tr("Display name"), tr("Russian full name from description"), tr("Common name")});
-                source->setCurrentIndex(directory->nameSource());
-                form->addWidget(source);
-                auto* mail = new QCheckBox(tr("Try work email if a profile login is missing"), &dialog);
-                mail->setToolTip(tr("Sends the profile email to your domain only if the login has no match."));
-                mail->setChecked(directory->mailEnabled());
-                form->addWidget(mail);
-                auto* search = new QCheckBox(tr("Search the directory when starting a chat"), &dialog);
-                search->setChecked(directory->searchable());
-                form->addWidget(search);
-                auto* note = new QLabel(tr("Search sends typed names to your domain and up to 10 matching "
-                    "logins to this Mattermost server. Use description search only with an indexed attribute."), &dialog);
-                note->setWordWrap(true);
-                form->addWidget(note);
-                for (QWidget* widget : {static_cast<QWidget*>(source), static_cast<QWidget*>(search), static_cast<QWidget*>(mail)}) {
-                    widget->setEnabled(enabled->isChecked());
-                    connect(enabled, &QCheckBox::toggled, widget, &QWidget::setEnabled);
-                }
-                auto* status = new QLabel(directory->domain(), &dialog);
-                status->setTextFormat(Qt::PlainText);
-                status->setWordWrap(true);
-                form->addWidget(status);
-                auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
-                auto* apply = buttons->addButton(tr("Apply and check"), QDialogButtonBox::ApplyRole);
-                form->addWidget(buttons);
-                connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-                connect(session, &Backend::sessionEnding, &dialog, &QDialog::reject);
-                connect(directory.data(), &ActiveDirectory::checked, &dialog, [=](const QString& message) {
-                    status->setText(message);
-                    enabled->setChecked(directory && directory->enabled());
-                    apply->setEnabled(true);
+            if (directory) {
+                menu.addAction(WorkProfileEditor::tr("Work profile"), this, [this, id, directory] {
+                    auto* current = _accounts.account(id);
+                    if (directory && current && ActiveDirectory::get(current->backend()) == directory)
+                        WorkProfileEditor::open(*current, this);
                 });
-                connect(apply, &QPushButton::clicked, &dialog, [=] {
-                    if (!directory) return;
-                    apply->setEnabled(false);
-                    status->setText(tr("Checking your Windows account…"));
-                    directory->configure(enabled->isChecked(), search->isChecked(), mail->isChecked(), source->currentIndex());
-                });
-                dialog.resize(440, dialog.sizeHint().height());
-                dialog.exec();
-            });
-            action->setEnabled(!directory.isNull());
+            }
 #endif
         }
         menu.addAction(tr("Edit layout…"), this,

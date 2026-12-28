@@ -6,6 +6,18 @@ Status: started; semantic routing no longer directly depends on Widgets; full co
 ## Target / preserve
 Reuse existing Account, PostSource and backend service owners for exact account/session + channel/thread/team context, subscriptions, permissions, semantic actions, typing and view-independent state. Introduce a separate controller only if real shared per-view state has no suitable owner. Reuse existing source and service owners. Desktop ChatArea remains desktop-only, later ConversationPage.qml and terminal frontend independently consume controller. A presentation session can own view-local state but does not create another Backend or authoritative timeline. Controller ownership/lifetime must be specified before extraction; do not make every visible delegate/page a connection or create speculative global per-channel controllers.
 AppNavigationService split semantic route/resolve/cancel vs desktop activation/window placement. Preserve ViewNavigationSession, pinned tabs and persisted bookmarks, per-view histories, docked/detached reparenting and actual visual layout. No UI conditional compilation for frontend choice, no common desktop widget superclass.
+## Server mirror routing
+
+Mobile message activation previously checked only the storage endpoint before
+dispatch. It now uses the account navigation service for classification, so
+channel, post and known direct or group conversations use the same mirror list
+as desktop. The mobile controller retains the pending destination and handles
+browser fallback. Server settings read and update the edited account independently
+of the displayed chat. See [server mirrors](../multi-server-workspaces.md#server-mirrors).
+
+The host Quick smoke test passed offscreen, including mirror save, reopen and
+clear on an offline account. Physical device verification remains pending.
+
 ## PR sequence / verification
 A5.1 inventory methods, signals and owner/lifetime graph; characterize navigation tests. A5.2 semantic route and account scoping; A5.3 source/context extraction into existing owners; A5.4 action/state bindings and desktop cleanup. Verify same-source lifetimes across page recreation, explicit vs passive restore, thread pin/detach, canonical unique tab, late result cancel, multi-account notification/permalink, logout during navigation. Existing NavigationTabsModelTest, ViewNavigationSessionTest, ThreadTabsIntegrationTest, NavigationRequestGateTest, ThreadSidebarContextPolicyTest and workspace tests. Manual desktop layout unchanged. Pending.
 

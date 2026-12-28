@@ -35,6 +35,8 @@ public:
         QVector<SavedSearch> savedSearches = {}; // Last known server state plus local pending changes.
         QJsonObject pendingSavedSearches = {}; // ID -> encoded value, or null for deletion.
 
+        QStringList mirrors = {};
+
         // Imported v1 accounts have no connection metadata yet.
         bool hasConnectionIdentity() const
         {
@@ -42,6 +44,7 @@ public:
                 && !loginName.isEmpty();
         }
     };
+    static std::optional<QStringList> parseMirrors(const QString& text);
     struct Profile {
         QString id;
         QString name;

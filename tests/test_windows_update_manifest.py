@@ -26,6 +26,38 @@ class WindowsUpdateManifestTests(unittest.TestCase):
         self.asset = Path(temp.name) / "matterleast-1.9-windows-x64-portable.zip"
         self.asset.write_bytes(b"sample zip bytes")
 
+    def test_dmg_channels_and_architecture(self):
+        for arch in ("arm64", "x86_64"):
+            platform = "macos-" + arch
+            for channel, identity, suffix in (("stable", "v1.9", ""), ("nightly", ID1, "-" + ID1)):
+                dmg = self.asset.with_name(f"matterleast-1.9{suffix}-{platform}.dmg")
+                dmg.write_bytes(b"sample disk image")
+                doc = MANIFEST.make_manifest(channel, identity, dmg, platform=platform)
+                self.assertEqual(doc["platform"], platform)
+                self.assertEqual(doc["package"]["format"], "dmg")
+                self.assertTrue(doc["package"]["url"].endswith("/" + dmg.name))
+                self.assertNotIn("minimumLauncherProtocol", doc)
+                with self.assertRaises(ValueError):
+                    MANIFEST.make_manifest(channel, identity, dmg,
+                        platform="macos-x86_64" if arch == "arm64" else "macos-arm64")
+
+    def test_apk_channels_and_platform_isolation(self):
+        for channel, identity, suffix in (("stable", "v1.9", ""), ("nightly", ID1, "-" + ID1)):
+            apk = self.asset.with_name(f"matterleast-1.9{suffix}-android-arm64.apk")
+            apk.write_bytes(b"sample apk")
+            doc = MANIFEST.make_manifest(channel, identity, apk, platform="android-arm64")
+            self.assertEqual(doc["platform"], "android-arm64")
+            self.assertEqual(doc["package"]["format"], "apk")
+            self.assertEqual(doc["package"]["sha256"], hashlib.sha256(apk.read_bytes()).hexdigest())
+            self.assertNotIn("minimumLauncherProtocol", doc)
+            self.assertEqual(doc.get("buildId"), ID1 if suffix else None)
+            with self.assertRaises(ValueError):
+                MANIFEST.make_manifest(channel, identity, apk)
+            with self.assertRaises(ValueError):
+                MANIFEST.validate_promotion(dict(doc, platform="windows-x64"), doc)
+            with self.assertRaises(ValueError):
+                MANIFEST.make_manifest(channel, ID2 if suffix else "v1.8", apk, platform="android-arm64")
+
     def nightly_asset(self, build_id=ID1):
         return self.asset.rename(self.asset.with_name(
             f"matterleast-1.9-{build_id}-windows-x64-portable.zip"))

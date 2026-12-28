@@ -70,6 +70,7 @@
 #include "chat-area/QuotedReplyFormat.h"
 #include "chat-area/outgoing-post/LocalAttachmentMarkdown.h"
 #include "navigation/AppNavigationService.h"
+#include "navigation/MattermostUrlRouter.h"
 #include "backend/types/BackendLoginData.h"
 #include "backend/types/BackendPost.h"
 #ifdef MATTERLEAST_ENABLE_AI
@@ -3017,7 +3018,16 @@ private slots:
         QCOMPARE(stateChanges.count(), 0);
         QVERIFY(!item->loginInProgress());
         QVERIFY(!item->backend());
-        sessions.saveAccountAlias(id, QStringLiteral("Renamed"));
+        const QUrl link(QStringLiteral("https://mirror.invalid/team-a/pl/post-a"));
+        auto& navigation = item->navigation();
+        QCOMPARE(navigation.classifyUrl(link).kind, MattermostUrlRoute::Kind::External);
+        const QStringList mirrors{QStringLiteral("https://mirror.invalid")};
+        QVERIFY(item->saveServerSettings(QStringLiteral("Renamed"), mirrors));
+        QCOMPARE(navigation.classifyUrl(link).kind, MattermostUrlRoute::Kind::Post);
+        QCOMPARE(item->record()->mirrors, mirrors);
+        QVERIFY(item->saveServerSettings(QString(), {}));
+        QVERIFY(item->record()->mirrors.isEmpty());
+        QCOMPARE(navigation.classifyUrl(link).kind, MattermostUrlRoute::Kind::External);
         QCOMPARE(item->record()->name, QStringLiteral("Renamed"));
         QCOMPARE(item->record()->serverUserId, QStringLiteral("remote-user"));
         QCOMPARE(item->record()->loginName, QStringLiteral("saved-login"));
