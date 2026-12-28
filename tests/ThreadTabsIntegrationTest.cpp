@@ -796,7 +796,16 @@ private slots:
         QCOMPARE(server.mentionRequests.size(), 5);
 
         editor->clear();
-        editor->insertPlainText(QStringLiteral("@тест"));
+        // The editor starts completion on key release. QTest::keyClicks
+        // cannot synthesize Cyrillic text, so send Unicode events directly.
+        QTest::keyClicks(editor, "@");
+        for (const auto letter : QStringLiteral("тест")) {
+            for (const auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+                QKeyEvent event(type, letter.toUpper().unicode(), Qt::NoModifier, QString(letter));
+                QApplication::sendEvent(editor, &event);
+            }
+        }
+        QCOMPARE(editor->toPlainText(), QStringLiteral("@тест"));
         QTRY_COMPARE(suggestions(), expected);
         QCOMPARE(server.mentionRequests.size(), 9);
         for (int i = 5; i < 9; ++i) {
