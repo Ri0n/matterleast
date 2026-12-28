@@ -5,7 +5,10 @@
 #include <string>
 #include <vector>
 
+struct ldap;
+
 namespace OpenLdapAd {
+bool configureLdaps(ldap* handle);
 struct Request {
     std::string domain, filter, emailFilter;
     bool full = false, search = false;

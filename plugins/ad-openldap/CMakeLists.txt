@@ -17,7 +17,7 @@ install(TARGETS matterleast-ad-openldap LIBRARY
     DESTINATION "${MATTERLEAST_NATIVE_PLUGIN_INSTALL_DIR}" COMPONENT Directory)
 if(BUILD_TESTING)
     add_executable(ad-client-test ClientTest.cpp)
-    target_link_libraries(ad-client-test PRIVATE matterleast-ad-client)
+    target_link_libraries(ad-client-test PRIVATE matterleast-ad-client PkgConfig::AD)
     add_test(NAME ad-client-test COMMAND ad-client-test)
     add_executable(ad-plugin-test PluginTest.cpp)
     target_link_libraries(ad-plugin-test PRIVATE matterleast-plugin-api)

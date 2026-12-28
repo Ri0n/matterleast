@@ -189,7 +189,9 @@ sAMAccountName and the Kerberos realm must correspond to the AD DNS domain.
 The plugin looks up the domain controller SRV records in corporate DNS and
 tries at most two in-domain targets on LDAPS port 636. The issuing CA must
 be trusted by OpenLDAP and the controller name must appear in the certificate
-SAN. SASL GSSAPI is mandatory. No local or remote LDAP URL is accepted.
+SAN. SASL GSSAPI with TLS endpoint channel binding is mandatory. Set
+`maxssf=0` on this LDAPS connection because AD disallows a second SASL
+integrity or encryption layer over TLS. No local or remote LDAP URL is accepted.
 
 Disabling the plugin clears in-memory names and cancels pending delivery.
 The account opt-in persists for reactivation. Disabling the account option

@@ -10,6 +10,27 @@
 #include <memory>
 
 namespace OpenLdapAd {
+bool configureLdaps(LDAP* handle)
+{
+    int version = LDAP_VERSION3, demand = LDAP_OPT_X_TLS_DEMAND, client = 0;
+    int binding = LDAP_OPT_X_SASL_CBINDING_TLS_ENDPOINT;
+    timeval timeout{4, 0};
+    // AD rejects SASL signing or sealing on top of TLS (MS-ADTS, Using SASL).
+    const ber_len_t maxSsf = 0;
+    if (ldap_set_option(handle, LDAP_OPT_PROTOCOL_VERSION, &version)
+        || ldap_set_option(handle, LDAP_OPT_REFERRALS, LDAP_OPT_OFF)
+        || ldap_set_option(handle, LDAP_OPT_NETWORK_TIMEOUT, &timeout)
+        || ldap_set_option(handle, LDAP_OPT_TIMEOUT, &timeout)
+        || ldap_set_option(handle, LDAP_OPT_X_TLS_REQUIRE_CERT, &demand)
+        || ldap_set_option(handle, LDAP_OPT_X_TLS_REQUIRE_SAN, &demand)
+        || ldap_set_option(handle, LDAP_OPT_X_TLS_NEWCTX, &client)
+        || ldap_set_option(handle, LDAP_OPT_X_SASL_NOCANON, LDAP_OPT_ON)
+        || ldap_set_option(handle, LDAP_OPT_X_SASL_CBINDING, &binding)
+        || ldap_set_option(handle, LDAP_OPT_X_SASL_SSF_MAX, &maxSsf))
+        return false;
+    return true;
+}
+
 namespace {
 std::string lower(std::string s)
 {
@@ -128,18 +149,7 @@ Connection connect(const std::string& host)
     LDAP* handle = nullptr;
     if (ldap_initialize(&handle, ("ldaps://" + host + ":636").c_str()) != LDAP_SUCCESS) return {};
     Connection ld(handle);
-    int version = LDAP_VERSION3, demand = LDAP_OPT_X_TLS_DEMAND, client = 0;
-    int binding = LDAP_OPT_X_SASL_CBINDING_TLS_ENDPOINT;
-    timeval timeout{4, 0};
-    if (ldap_set_option(handle, LDAP_OPT_PROTOCOL_VERSION, &version)
-        || ldap_set_option(handle, LDAP_OPT_REFERRALS, LDAP_OPT_OFF)
-        || ldap_set_option(handle, LDAP_OPT_NETWORK_TIMEOUT, &timeout)
-        || ldap_set_option(handle, LDAP_OPT_TIMEOUT, &timeout)
-        || ldap_set_option(handle, LDAP_OPT_X_TLS_REQUIRE_CERT, &demand)
-        || ldap_set_option(handle, LDAP_OPT_X_TLS_REQUIRE_SAN, &demand)
-        || ldap_set_option(handle, LDAP_OPT_X_TLS_NEWCTX, &client)
-        || ldap_set_option(handle, LDAP_OPT_X_SASL_NOCANON, LDAP_OPT_ON)
-        || ldap_set_option(handle, LDAP_OPT_X_SASL_CBINDING, &binding)
+    if (!configureLdaps(handle)
         || ldap_sasl_interactive_bind_s(handle, nullptr, "GSSAPI", nullptr, nullptr,
                                        LDAP_SASL_QUIET, defaults, nullptr) != LDAP_SUCCESS)
         return {};
