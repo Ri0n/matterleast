@@ -2,6 +2,8 @@
 #include <QObject>
 #ifdef Q_OS_WIN
 #include <QCache>
+#include <QMap>
+#include <QStringList>
 #include <QTimer>
 #include <functional>
 #include <atomic>
@@ -9,6 +11,7 @@
 
 namespace Mattermost {
 class Backend;
+class BackendUser;
 class ActiveDirectory final : public QObject {
     Q_OBJECT
 public:
@@ -26,10 +29,14 @@ public:
     bool searchable() const { return enabled() && allowSearch; }
     int nameSource() const { return source; }
     QString domain() const { return realm; }
+    QString loginFor(const BackendUser& user) const;
+    QString manualLogin(const QString& id) const { return bindings.value(id); }
+    void setLogin(const BackendUser& user, const QString& login);
+    bool mailEnabled() const { return allowMail; }
     QString name(const QString& login) const;
-    QStringList profile(const QString& login) const;
-    void request(QString login, bool full = false);
-    void configure(bool enable, bool search, int nameSource);
+    QStringList profile(const BackendUser& user) const;
+    void request(QString login, bool full = false, const QString& mail = {});
+    void configure(bool enable, bool search, bool mail, int nameSource);
     void search(const QString& term, std::function<void(QStringList)> done);
 signals:
     void changed();
@@ -37,10 +44,14 @@ signals:
 private:
     void flush();
     void reset();
-    QString key, realm, pendingProfile;
+    QString key, realm;
+    QMap<QString, QString> profiles;
+    QHash<QString, QString> bindings;
+    bool allowMail = false;
     QStringList pending;
     QTimer timer;
     QCache<QString, Entry> cache{512};
+    QCache<QString, Entry> emailProfiles{64};
     int source = 0;
     bool allowSearch = false;
     bool busy = false;

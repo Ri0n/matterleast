@@ -48,6 +48,10 @@ private slots:
         QCOMPARE(escaped(QString::fromUtf8("Я*()\\")), QStringLiteral("\\d0\\af\\2a\\28\\29\\5c"));
         QVERIFY(exact({"user-a"}).contains("userAccountControl:1.2.840.113556.1.4.803:=2"));
         QVERIFY(!exact({"user-a"}).contains('*'));
+        QVERIFY(byEmail("unit@example.invalid").contains("(mail="));
+        QVERIFY(byEmail("missing-domain").isEmpty());
+        QVERIFY(byEmail("a@b@c").isEmpty());
+        QVERIFY(!byEmail("a*)(cn=*)@example.invalid").contains("(cn="));
         QVERIFY(prefix("ab", false).isEmpty());
         QVERIFY(prefix("a-b", false).isEmpty());
         QVERIFY(prefix("abc*(", true).isEmpty());

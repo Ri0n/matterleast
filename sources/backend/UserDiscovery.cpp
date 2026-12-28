@@ -78,7 +78,7 @@ bool UserDiscovery::matchesSearch(const BackendUser& user) const
     if (mode == Mode::ConversationPicker && !searchTerm.isEmpty()) {
         if (directoryUsers.contains(user.id)) return true;
         if (auto* directory = ActiveDirectory::get(&backend))
-            if (directory->name(user.username).contains(searchTerm, Qt::CaseInsensitive)) return true;
+            if (directory->name(directory->loginFor(user)).contains(searchTerm, Qt::CaseInsensitive)) return true;
     }
 #endif
     return UserProfileService::matchesUserSearch(user, searchTerm);

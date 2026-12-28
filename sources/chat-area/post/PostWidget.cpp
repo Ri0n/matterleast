@@ -3071,7 +3071,7 @@ void PostWidget::refreshDirectoryName()
     if (!post.author || post.poll) return;
     auto* directory = ActiveDirectory::get(session());
     if (!directory) return;
-    const auto login = post.author->username;
+    const auto login = directory->loginFor(*post.author);
     const auto local = directory->name(login);
     const auto text = local.isEmpty() ? post.getDisplayAuthorName() : local;
     if (ui->authorName->text() != text) {

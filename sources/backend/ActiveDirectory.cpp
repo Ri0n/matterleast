@@ -2,6 +2,7 @@
 #include "ActiveDirectory.h"
 #ifdef Q_OS_WIN
 #include "Backend.h"
+#include "types/BackendUser.h"
 #include "DirectoryPolicy.h"
 #include "options/MLOptions.h"
 #include <QCoreApplication>
@@ -29,6 +30,7 @@ using Entry = ActiveDirectory::Entry;
 struct Result {
     QString domain;
     QList<Entry> rows;
+    bool byMail = false;
 };
 
 QString current(EXTENDED_NAME_FORMAT format)
@@ -49,7 +51,7 @@ QString attribute(LDAP* ld, LDAPMessage* row, const wchar_t* key)
 }
 
 Result lookup(const QString& expected, QString filter, bool full, bool search,
-              const std::atomic_bool& canceled)
+              const std::atomic_bool& canceled, const QString& mail)
 {
     const QString domain = current(NameCanonical).section('/', 0, 0).toLower();
     if (!DirectoryPolicy::dns(domain) || (!expected.isEmpty() && expected != domain)) return {};
@@ -89,7 +91,7 @@ Result lookup(const QString& expected, QString filter, bool full, bool search,
     auto query = filter.toStdWString();
     std::vector<std::wstring> keys{L"sAMAccountName", L"displayName", L"cn", L"description"};
     if (full) keys.insert(keys.end(), {L"title", L"department", L"company", L"l",
-                                      L"physicalDeliveryOfficeName", L"telephoneNumber", L"mail"});
+                                      L"physicalDeliveryOfficeName", L"telephoneNumber", L"mail", L"manager"});
     std::vector<PWCHAR> attrs;
     for (auto& key : keys) attrs.push_back(key.data());
     attrs.push_back(nullptr);
@@ -98,6 +100,19 @@ Result lookup(const QString& expected, QString filter, bool full, bool search,
         attrs.data(), 0, nullptr, nullptr, &timeout, search ? 10 : 7, &raw);
     std::unique_ptr<LDAPMessage, decltype(&ldap_msgfree)> page(raw, ldap_msgfree);
     if (!raw || (status != LDAP_SUCCESS && !(search && status == LDAP_SIZELIMIT_EXCEEDED))) return {};
+    bool matchedMail = false;
+    if (full && !mail.isEmpty() && !ldap_first_entry(ld, raw) && !canceled) {
+        const auto fallback = DirectoryPolicy::byEmail(mail);
+        if (!fallback.isEmpty()) {
+            query = fallback.toStdWString();
+            raw = nullptr;
+            const auto code = ldap_search_ext_sW(ld, base.data(), LDAP_SCOPE_SUBTREE, query.data(),
+                attrs.data(), 0, nullptr, nullptr, &timeout, 2, &raw);
+            page.reset(raw);
+            if (code != LDAP_SUCCESS || !raw || ldap_count_entries(ld, raw) != 1) return {domain, {}};
+            matchedMail = true;
+        }
+    }
     Result result{domain, {}};
     QSet<QString> seen;
     for (auto row = ldap_first_entry(ld, raw); row; row = ldap_next_entry(ld, row)) {
@@ -110,26 +125,53 @@ Result lookup(const QString& expected, QString filter, bool full, bool search,
         entry.common = attribute(ld, row, keys[2].c_str());
         entry.personal = DirectoryPolicy::personalName(attribute(ld, row, keys[3].c_str()));
         entry.full = full;
-        for (size_t i = 4; i < keys.size(); ++i) {
+        if (matchedMail && attribute(ld, row, L"mail").compare(mail, Qt::CaseInsensitive) != 0)
+            return {domain, {}};
+        for (size_t i = 4; i + 1 < keys.size(); ++i) {
             const auto field = attribute(ld, row, keys[i].c_str());
             if (!field.isEmpty()) entry.details.append(field);
+        }
+        if (full && !canceled) {
+            const auto manager = attribute(ld, row, L"manager");
+            if (manager.startsWith("CN=", Qt::CaseInsensitive)
+                && manager.endsWith("," + QString::fromStdWString(base), Qt::CaseInsensitive)) {
+                auto dn = manager.toStdWString();
+                auto active = DirectoryPolicy::activeUsers(QStringLiteral("(sAMAccountName=*)")).toStdWString();
+                PWCHAR names[] = {keys[0].data(), keys[1].data(), nullptr};
+                LDAPMessage* response = nullptr;
+                const auto code = ldap_search_ext_sW(ld, dn.data(), LDAP_SCOPE_BASE, active.data(),
+                    names, 0, nullptr, nullptr, &timeout, 1, &response);
+                std::unique_ptr<LDAPMessage, decltype(&ldap_msgfree)> managerPage(response, ldap_msgfree);
+                if (code == LDAP_SUCCESS && response) {
+                    if (auto supervisor = ldap_first_entry(ld, response)) {
+                        const auto managerName = attribute(ld, supervisor, L"displayName");
+                        if (!managerName.isEmpty())
+                            entry.details.append(ActiveDirectory::tr("Manager: %1").arg(managerName));
+                    }
+                }
+            }
         }
         result.rows.append(entry);
     }
     if (!own.isEmpty() && (seen.size() != 1 || !seen.contains(own.toLower()))) return {};
+    if (matchedMail && result.rows.size() == 1) {
+        result.byMail = true;
+        auto& entry = result.rows.first();
+        entry.details.prepend(ActiveDirectory::tr("Matched by email (%1)").arg(entry.login));
+    }
     return result;
 }
 
 // Serialize native calls across accounts. Only the GUI thread accesses service state.
 void run(ActiveDirectory* owner, const std::shared_ptr<std::atomic_bool>& canceled,
-         QString domain, QString filter, bool full, bool search, std::function<void(Result)> done)
+         QString domain, QString filter, bool full, bool search, std::function<void(Result)> done, QString mail = {})
 {
     static QThreadPool pool;
     pool.setMaxThreadCount(1);
     QPointer<ActiveDirectory> guard(owner);
     pool.start(QRunnable::create([=] {
         if (*canceled) return;
-        const auto result = lookup(domain, filter, full, search, *canceled);
+        const auto result = lookup(domain, filter, full, search, *canceled, mail);
         if (*canceled) return;
         QMetaObject::invokeMethod(QCoreApplication::instance(), [=] {
             if (guard && !*canceled) done(result);
@@ -143,12 +185,13 @@ qint64 now() { return QDateTime::currentMSecsSinceEpoch(); }
 ActiveDirectory::ActiveDirectory(Backend& session, const QString& account, const QString& identity)
     : QObject(&session), canceled(std::make_shared<std::atomic_bool>(false))
 {
-    if (identity.isEmpty()) return;
+    if (identity.isEmpty() || account.isEmpty()) return;
     key = QStringLiteral("directory/") + QString::fromLatin1(QCryptographicHash::hash(
         account.toUtf8() + '\0' + identity.toUtf8(), QCryptographicHash::Sha256).toHex());
     auto* settings = MLOptions::instance();
     realm = settings->value<QString>(key + "/domain");
     allowSearch = settings->value<bool>(key + "/search");
+    allowMail = settings->value<bool>(key + "/mail");
     source = settings->value<int>(key + "/source");
     timer.setSingleShot(true);
     connect(&timer, &QTimer::timeout, this, &ActiveDirectory::flush);
@@ -170,15 +213,17 @@ void ActiveDirectory::reset()
     canceled = std::make_shared<std::atomic_bool>(false);
     realm.clear();
     pending.clear();
-    pendingProfile.clear();
+    profiles.clear();
+    bindings.clear();
     timer.stop();
     nextBatch = 0;
     busy = false;
     cache.clear();
+    emailProfiles.clear();
     emit changed();
 }
 
-void ActiveDirectory::configure(bool enable, bool search, int nameSource)
+void ActiveDirectory::configure(bool enable, bool search, bool mail, int nameSource)
 {
     if (key.isEmpty()) return;
     MLOptions::instance()->setValue(key + "/domain", QString());
@@ -194,14 +239,31 @@ void ActiveDirectory::configure(bool enable, bool search, int nameSource)
         }
         realm = result.domain;
         allowSearch = search;
+        allowMail = mail;
         source = nameSource;
         auto* settings = MLOptions::instance();
         settings->setValue(key + "/search", search);
+        settings->setValue(key + "/mail", mail);
         settings->setValue(key + "/source", source);
         settings->setValue(key + "/domain", realm);
         emit changed();
         emit checked(tr("Connected to %1 as %2").arg(realm, result.rows.first().login));
     });
+}
+
+QString ActiveDirectory::loginFor(const BackendUser& user) const
+{
+    if (user.delete_at || user.cachedSidebarProfile) return {};
+    return bindings.value(user.id, user.username);
+}
+
+void ActiveDirectory::setLogin(const BackendUser& user, const QString& login)
+{
+    if (!enabled() || user.id.isEmpty()) return;
+    if (login.isEmpty()) bindings.remove(user.id);
+    else if (DirectoryPolicy::validLogin(login)) bindings.insert(user.id, login.toLower());
+    else return;
+    emit changed();
 }
 
 QString ActiveDirectory::name(const QString& login) const
@@ -213,39 +275,53 @@ QString ActiveDirectory::name(const QString& login) const
     return entry->display;
 }
 
-QStringList ActiveDirectory::profile(const QString& login) const
+QStringList ActiveDirectory::profile(const BackendUser& user) const
 {
-    const auto entry = cache.object(login.toLower());
+    const auto login = loginFor(user).toLower();
+    const auto entry = cache.object(login);
+    if (entry && entry->login.isEmpty() && entry->expires > now()
+        && allowMail && !bindings.contains(user.id)) {
+        const auto fallback = emailProfiles.object(login + "/" + user.email);
+        if (fallback && fallback->expires > now()) {
+            auto fields = fallback->details;
+            if (!fallback->display.isEmpty()) fields.prepend(fallback->display);
+            return fields;
+        }
+    }
     if (!entry || entry->expires <= now()) return {};
     auto fields = entry->details;
     if (!name(login).isEmpty()) fields.prepend(name(login));
     return fields;
 }
 
-void ActiveDirectory::request(QString login, bool full)
+void ActiveDirectory::request(QString login, bool full, const QString& mail)
 {
     if (!enabled() || !DirectoryPolicy::validLogin(login)) return;
     login = login.toLower();
     const auto entry = cache.object(login);
     if (entry && entry->expires > now() && (!full || entry->full)) return;
-    if (full) pendingProfile = login;
+    if (full) {
+        if (profiles.size() >= 12) return;
+        profiles.insert(login, allowMail ? mail : QString());
+    }
     else if (!pending.contains(login) && pending.size() < 12) pending.append(login);
     if (!busy && !timer.isActive()) timer.start(full ? 0 : 240);
 }
 
 void ActiveDirectory::flush()
 {
-    if (!enabled() || busy || (pending.isEmpty() && pendingProfile.isEmpty())) return;
+    if (!enabled() || busy || (pending.isEmpty() && profiles.isEmpty())) return;
     if (nextBatch > now()) {
         timer.start(int(qMin<qint64>(60000, nextBatch - now())) + 1);
         return;
     }
-    const bool full = !pendingProfile.isEmpty();
+    const bool full = !profiles.isEmpty();
+    QString mail;
     QStringList batch;
     if (full) {
-        batch.append(pendingProfile);
-        pending.removeAll(pendingProfile);
-        pendingProfile.clear();
+        batch.append(profiles.firstKey());
+        pending.removeAll(batch.first());
+        mail = profiles.take(batch.first());
     } else {
         while (!pending.isEmpty() && batch.size() < 6) batch.append(pending.takeFirst());
     }
@@ -255,18 +331,23 @@ void ActiveDirectory::flush()
         nextBatch = now() + (result.domain.isEmpty() ? 60000 : 3000);
         for (const auto& login : batch) {
             pending.removeAll(login);
-            if (full && pendingProfile == login) pendingProfile.clear();
+            if (full && profiles.value(login) == mail) profiles.remove(login);
             if (result.domain.isEmpty()) continue;
             Entry value;
             value.full = full;
             for (const auto& row : result.rows)
-                if (row.login == login) value = row;
+                if (row.login == login && !result.byMail) value = row;
+            if (result.byMail) {
+                Entry fallback = result.rows.first();
+                fallback.expires = now() + 900000;
+                emailProfiles.insert(login + "/" + mail, new Entry(fallback));
+            }
             value.expires = now() + (value.login.isEmpty() ? 900000 : 14400000);
             cache.insert(login, new Entry(value));
         }
-        if (!pending.isEmpty() || !pendingProfile.isEmpty()) timer.start(1);
+        if (!pending.isEmpty() || !profiles.isEmpty()) timer.start(1);
         if (!result.domain.isEmpty()) emit changed();
-    });
+    }, mail);
 }
 
 void ActiveDirectory::search(const QString& term, std::function<void(QStringList)> done)

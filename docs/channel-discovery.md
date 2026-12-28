@@ -162,3 +162,10 @@ Only active Mattermost identities may be selected. Search results augment
 ordinary discovery by ID and do not create channels. With description as
 the name source, enable search only if the domain indexes description.
 The design follows [MatterFlow for Windows](https://github.com/Bedmah/MatterFlow/blob/559a5aa9e2ad801427d5f31acfa419186d6cb9fb/Docs/Windows/AD.md).
+
+A profile can override its domain login for the current session. An empty
+override restores automatic matching. Optional work-email fallback is limited
+to opened profiles without a manual override and without an exact login hit.
+Only one unambiguous email match is accepted and labelled. It never changes
+the automatic login mapping. A manager's display name is read by a separate
+base-scope lookup only for a DN under the same domain.

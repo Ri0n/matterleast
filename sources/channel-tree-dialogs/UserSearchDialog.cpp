@@ -296,7 +296,7 @@ void UserSearchDialog::showUsers()
 
 #ifdef Q_OS_WIN
         if (auto* directory = ActiveDirectory::get(&backend)) {
-            const auto local = directory->name(user->username);
+            const auto local = directory->name(directory->loginFor(*user));
             if (!local.isEmpty()) item->setText(local);
         }
 #endif

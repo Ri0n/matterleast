@@ -268,8 +268,9 @@ ChannelTree::ChannelTree (QWidget* parent)
         if (!user) return {};
         connect(directory, &ActiveDirectory::changed, viewport(),
                 qOverload<>(&QWidget::update), Qt::UniqueConnection);
-        directory->request(user->username);
-        return directory->name(user->username);
+        const auto login = directory->loginFor(*user);
+        directory->request(login);
+        return directory->name(login);
     };
 #endif
     _channelDelegate->conversationPreview = [this](const QModelIndex& index) {

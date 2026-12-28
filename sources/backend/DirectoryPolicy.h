@@ -1,5 +1,6 @@
 #pragma once
 #include <QRegularExpression>
+#include <utility>
 #include <QStringList>
 
 namespace Mattermost::DirectoryPolicy {
@@ -44,6 +45,13 @@ inline QString exact(const QStringList& logins)
     return activeUsers(QStringLiteral("(|%1)").arg(clauses));
 }
 
+inline QString byEmail(const QString& mail)
+{
+    static const QRegularExpression pattern(QStringLiteral("\\A[^\\s@\\x00]+@[^\\s@\\x00]+\\z"));
+    if (mail.size() > 254 || !pattern.match(mail).hasMatch()) return {};
+    return activeUsers(QStringLiteral("(mail=%1)").arg(escaped(mail)));
+}
+
 inline QString prefix(const QString& term, bool description)
 {
     const auto words = term.simplified().split(QLatin1Char(' '));
@@ -65,7 +73,7 @@ inline QString prefix(const QString& term, bool description)
     QString match = QStringLiteral("(&%1)").arg(clauses);
     if (description && longest >= 4) {
         auto reversed = words;
-        if (words.size() > 1) reversed.swapItemsAt(0, 1);
+        if (words.size() > 1) std::swap(reversed[0], reversed[1]);
         match = QStringLiteral("(|%1(description=%2*)(description=%3*))").arg(
             match, escaped(term.simplified()), escaped(reversed.join(QLatin1Char(' '))));
     }

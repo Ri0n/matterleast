@@ -26,6 +26,10 @@
 
 
 #include <QDialogButtonBox>
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QMessageBox>
+#include "backend/DirectoryPolicy.h"
 #include <QEvent>
 #include <QLayoutItem>
 #include <QPixmap>
@@ -113,12 +117,34 @@ UserProfileDialog::UserProfileDialog(Account* account,
         organization->setTextInteractionFlags(Qt::TextSelectableByMouse);
         organization->setWordWrap(true);
         ui->verticalLayout_2->insertWidget(1, organization);
-        const auto refresh = [this, directory, organization] {
+        auto* link = new QPushButton(tr("Link domain login…"), this);
+        ui->verticalLayout_2->insertWidget(2, link);
+        connect(link, &QPushButton::clicked, directory, [this, directory] {
             const auto* person = model.user();
-            const auto fields = person ? directory->profile(person->username) : QStringList();
+            if (!person) return;
+            QPointer<ActiveDirectory> guard(directory);
+            bool ok = false;
+            const auto login = QInputDialog::getText(this, tr("Active Directory"),
+                tr("Exact domain login for this session. Leave empty to reset."),
+                QLineEdit::Normal, directory->manualLogin(person->id), &ok).trimmed();
+            if (!ok || !guard || !model.user()) return;
+            if (!login.isEmpty() && !DirectoryPolicy::validLogin(login)) {
+                QMessageBox::warning(this, tr("Active Directory"), tr("Enter a login without a domain prefix."));
+                return;
+            }
+            guard->setLogin(*model.user(), login);
+        });
+        connect(directory, &QObject::destroyed, link, &QWidget::hide);
+        const auto refresh = [this, directory, organization, link] {
+            const auto* person = model.user();
+            link->setVisible(directory->enabled() && person);
+            const auto login = person ? directory->loginFor(*person) : QString();
+            auto fields = person ? directory->profile(*person) : QStringList();
+            const bool manual = person && !directory->manualLogin(person->id).isEmpty();
+            if (manual) fields.prepend(tr("Linked to %1").arg(login));
             organization->setVisible(!fields.isEmpty());
             organization->setText(tr("Active Directory") + QLatin1Char('\n') + fields.join(QLatin1Char('\n')));
-            if (person) directory->request(person->username, true);
+            if (person) directory->request(login, true, manual ? QString() : person->email);
         };
         connect(directory, &ActiveDirectory::changed, this, refresh);
         connect(directory, &QObject::destroyed, organization, &QWidget::hide);

@@ -685,6 +685,10 @@ ServersSidebarPage::ServersSidebarPage(AccountManager& accounts, QWidget* parent
                 source->addItems({tr("Display name"), tr("Russian full name from description"), tr("Common name")});
                 source->setCurrentIndex(directory->nameSource());
                 form->addWidget(source);
+                auto* mail = new QCheckBox(tr("Try work email if a profile login is missing"), &dialog);
+                mail->setToolTip(tr("Sends the profile email to your domain only if the login has no match."));
+                mail->setChecked(directory->mailEnabled());
+                form->addWidget(mail);
                 auto* search = new QCheckBox(tr("Search the directory when starting a chat"), &dialog);
                 search->setChecked(directory->searchable());
                 form->addWidget(search);
@@ -692,7 +696,7 @@ ServersSidebarPage::ServersSidebarPage(AccountManager& accounts, QWidget* parent
                     "logins to this Mattermost server. Use description search only with an indexed attribute."), &dialog);
                 note->setWordWrap(true);
                 form->addWidget(note);
-                for (QWidget* widget : {static_cast<QWidget*>(source), static_cast<QWidget*>(search)}) {
+                for (QWidget* widget : {static_cast<QWidget*>(source), static_cast<QWidget*>(search), static_cast<QWidget*>(mail)}) {
                     widget->setEnabled(enabled->isChecked());
                     connect(enabled, &QCheckBox::toggled, widget, &QWidget::setEnabled);
                 }
@@ -714,7 +718,7 @@ ServersSidebarPage::ServersSidebarPage(AccountManager& accounts, QWidget* parent
                     if (!directory) return;
                     apply->setEnabled(false);
                     status->setText(tr("Checking your Windows account…"));
-                    directory->configure(enabled->isChecked(), search->isChecked(), source->currentIndex());
+                    directory->configure(enabled->isChecked(), search->isChecked(), mail->isChecked(), source->currentIndex());
                 });
                 dialog.resize(440, dialog.sizeHint().height());
                 dialog.exec();
