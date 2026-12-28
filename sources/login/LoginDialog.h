@@ -21,6 +21,8 @@
 
 #include <QDialog>
 #include <QPointer>
+#include <QJsonObject>
+#include <functional>
 
 #include "backend/types/BackendLoginData.h"
 
@@ -59,6 +61,10 @@ private slots:
 	void onHttpError (uint32_t errorNumber, const QString& errorText);
 
 private:
+    void setupFirstSignIn();
+    std::function<void(const QJsonObject&)> _offerSso;
+    QString _domainLogin;
+    bool _autoAttempted = false;
     QStringList _mirrors;
 	void setError (const QString& errorStr);
     void showLoginProgress();

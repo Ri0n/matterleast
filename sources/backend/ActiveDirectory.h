@@ -27,6 +27,7 @@ public:
     ~ActiveDirectory() override { *canceled = true; }
     quint64 revision() const { return generation; }
     // Views subscribe across plugin activation changes. Actions require a live provider.
+    static void localIdentity(QObject* context, std::function<void(QString, QString)> done);
     static ActiveDirectory* forSession(Backend* session);
     static ActiveDirectory* get(Backend* session);
     bool enabled() const { return !realm.isEmpty(); }

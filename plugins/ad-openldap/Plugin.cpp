@@ -44,6 +44,23 @@ public:
         return true;
     }
 
+    // Optional local-only capability. Never bind LDAP or return ticket material.
+    Q_INVOKABLE void currentTicket(QObject* receiver)
+    {
+        auto* target = delivery.get();
+        const QPointer<QObject> guard(receiver);
+        pool.start(QRunnable::create([target, guard] {
+            std::string domain, user;
+            QVariantMap reply;
+            if (OpenLdapAd::currentTicket(domain, user))
+                reply = {{"domain", QString::fromStdString(domain)}, {"login", QString::fromStdString(user)}};
+            QMetaObject::invokeMethod(target, [guard, reply] {
+                if (guard) QMetaObject::invokeMethod(guard.data(), "complete", Qt::DirectConnection,
+                                                     Q_ARG(QVariantMap, reply));
+            }, Qt::QueuedConnection);
+        }));
+    }
+
     void lookup(const QVariantMap& args, QObject* receiver) override
     {
         OpenLdapAd::Request request{args.value("domain").toString().toStdString(),

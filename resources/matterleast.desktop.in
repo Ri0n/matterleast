@@ -7,6 +7,7 @@ Type=Application
 Categories=Qt;Chat;Network;
 StartupWMClass=@APPID@
 Terminal=false
+MimeType=x-scheme-handler/mattermost;
 X-GNOME-UsesNotifications=true
 Keywords=MatterLeast;Mattermost;chat;communication;
 X-KDE-Keywords=MatterLeast,Mattermost,chat,communication,

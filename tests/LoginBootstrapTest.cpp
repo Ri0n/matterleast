@@ -24,6 +24,7 @@
 #include "backend/Backend.h"
 #include "backend/LocalMessageCrypto.h"
 #include "login/LoginDialog.h"
+#include "login/DesktopSso.h"
 #include "backend/Account.h"
 #include "backend/AccountManager.h"
 #include "migrations/MigrationManager.h"
@@ -101,6 +102,50 @@ private slots:
         QCoreApplication::setOrganizationName(QStringLiteral("matterleast-tests"));
         QCoreApplication::setApplicationName(QStringLiteral("login-bootstrap-test"));
         QStandardPaths::setTestModeEnabled(true);
+    }
+
+    void desktopSsoRejectsUnrelatedBrowserReplies()
+    {
+        const auto base = DesktopSso::baseUrl("https://chat.example.invalid/team/");
+        QCOMPARE(base.path(), QStringLiteral("/team"));
+        QVERIFY(DesktopSso::baseUrl("http://chat.example.invalid").isEmpty());
+        QVERIFY(DesktopSso::baseUrl("https://user@chat.example.invalid").isEmpty());
+        QVERIFY(DesktopSso::baseUrl("https://chat.example.invalid/?next=a").isEmpty());
+        QCOMPARE(DesktopSso::providers({{"EnableSaml", "true"}, {"EnableSignUpWithOpenId", false}}),
+                 QStringList{QStringLiteral("/login/sso/saml")});
+        QCOMPARE(DesktopSso::providers({{"EnableSaml", true}, {"EnableSignUpWithOpenId", "true"}}).size(), 2);
+        QVERIFY(DesktopSso::providers({{"EnableLdap", "true"}}).isEmpty());
+        DesktopSso attempt(nullptr);
+        const auto start = attempt.begin(base, "/oauth/openid/login", [](BackendLoginData) {});
+        QCOMPARE(start.path(), QStringLiteral("/team/oauth/openid/login"));
+        const auto state = QUrlQuery(start).queryItemValue("desktop_token");
+        QCOMPARE(state.size(), 64);
+        const auto suffix = "/login/desktop?client_token=" + state + "&server_token=sample";
+        const auto link = "mattermost://chat.example.invalid/team" + suffix;
+        QCOMPARE(DesktopSso::code(base, state, QUrl(link)), QStringLiteral("sample"));
+        QVERIFY(DesktopSso::code(base, "stale", QUrl(link)).isEmpty());
+        QVERIFY(!attempt.receive(QUrl("mattermost://other.example.invalid/team" + suffix)));
+        QVERIFY(!attempt.receive(QUrl("mattermost://chat.example.invalid" + suffix)));
+        QVERIFY(!attempt.receive(QUrl(link + "&server_token=other")));
+        QVERIFY(!attempt.receive(QUrl(link + "&client_token=other")));
+        attempt.stop();
+        QVERIFY(!attempt.receive(QUrl(link)));
+    }
+
+    void desktopSsoRoutesOnlyToPendingAttempt()
+    {
+        QTcpServer target;
+        QVERIFY(target.listen(QHostAddress::LocalHost));
+        DesktopSso attempt(nullptr);
+        const QUrl base(QStringLiteral("https://127.0.0.1:%1").arg(target.serverPort()));
+        const auto start = attempt.begin(base, "/login/sso/saml", [](BackendLoginData) {});
+        const auto state = QUrlQuery(start).queryItemValue("desktop_token");
+        const auto link = "mattermost://" + base.authority() + "/login/desktop?client_token="
+            + state + "&server_token=sample";
+        QVERIFY(DesktopSso::forward(link));
+        QTRY_VERIFY(target.hasPendingConnections());
+        QVERIFY(!attempt.receive(QUrl(link)));
+        attempt.stop();
     }
 
     void firstLoginStaysInChatUntilConnected_data()

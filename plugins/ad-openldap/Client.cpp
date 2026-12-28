@@ -184,6 +184,12 @@ std::string attribute(LDAP* ld, LDAPMessage* entry, const std::string& field)
 }
 }
 
+bool currentTicket(std::string& domain, std::string& user)
+{
+    Ticket ticket;
+    return ticket.current(domain, user);
+}
+
 bool controller(const std::string& host, const std::string& domain)
 {
     return dns(domain) && dns(host) && host.size() > domain.size() + 1

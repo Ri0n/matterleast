@@ -19,6 +19,7 @@ struct Result {
     std::vector<Row> rows;
     bool byMail = false;
 };
+bool currentTicket(std::string& domain, std::string& user);
 bool controller(const std::string& host, const std::string& domain);
 Result lookup(const Request& request, const std::atomic_bool& canceled);
 }

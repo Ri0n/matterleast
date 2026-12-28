@@ -284,6 +284,32 @@ void run(ActiveDirectory* owner, const std::shared_ptr<std::atomic_bool>& cancel
 qint64 now() { return QDateTime::currentMSecsSinceEpoch(); }
 }
 
+void ActiveDirectory::localIdentity(QObject* context, std::function<void(QString, QString)> done)
+{
+    const auto deliver = [done = std::move(done)](const QString& domain, const QString& login) {
+        if (DirectoryPolicy::dns(domain) && DirectoryPolicy::validLogin(login)) done(domain, login);
+    };
+#ifdef Q_OS_WIN
+    const QPointer<QObject> guard(context);
+    QThreadPool::globalInstance()->start(QRunnable::create([guard, deliver] {
+        const auto domain = current(NameCanonical).section('/', 0, 0).toLower();
+        const auto login = current(NameSamCompatible).section('\\', 1);
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [guard, deliver, domain, login] {
+            if (guard) deliver(domain, login);
+        }, Qt::QueuedConnection);
+    }));
+#else
+    auto* object = activeProvider();
+    if (!object || object->metaObject()->indexOfMethod("currentTicket(QObject*)") < 0) return;
+    auto* reply = new DirectoryReply(context);
+    reply->done = [deliver, provider = QPointer<QObject>(object)](const QVariantMap& data) {
+        if (provider && activeProvider() == provider.data())
+            deliver(data.value("domain").toString(), data.value("login").toString());
+    };
+    QMetaObject::invokeMethod(object, "currentTicket", Qt::DirectConnection, Q_ARG(QObject*, reply));
+#endif
+}
+
 ActiveDirectory::ActiveDirectory(Backend& session, const QString& account, const QString& identity)
     : QObject(&session), canceled(std::make_shared<std::atomic_bool>(false))
 {

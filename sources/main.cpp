@@ -68,6 +68,7 @@
 #endif
 
 #include "login/LoginDialog.h"
+#include "login/DesktopSso.h"
 #include "mainwindow.h"
 #include "backend/Backend.h"
 #include "backend/UserPreferencesSync.h"
@@ -734,6 +735,10 @@ private:
 
 int main( int argc, char *argv[])
 {
+    if (argc == 2 && QByteArray(argv[1]).toLower().startsWith("mattermost://")) {
+        QCoreApplication callback(argc, argv);
+        if (Mattermost::DesktopSso::forward(callback.arguments().value(1))) return 0;
+    }
     // Install before QApplication and Backend constructors emit diagnostics.
     Mattermost::configureApplicationLogging(Mattermost::verboseLoggingRequested(argc, argv));
 	QCoreApplication::setOrganizationName("matterleast");

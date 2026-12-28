@@ -283,3 +283,10 @@ The account service validates the returned domain, result count, login names
 and email match before caching anything. A provider change invalidates queued
 work and cached profiles. The OpenLDAP plugin serializes native lookups on
 its own pool, drains it and removes queued callbacks before unloading.
+
+The OpenLDAP plugin also exposes an optional currentTicket(QObject*) method
+for desktop first login. This reads only the default local credential cache.
+It returns domain and login through complete(QVariantMap) for a current TGT,
+or an empty result. No LDAP connection or ticket data is involved. Older
+providers without this method skip discovery. The host discards responses
+after provider replacement or form disposal.

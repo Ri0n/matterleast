@@ -29,6 +29,11 @@ int main(int argc, char** argv)
         auto* plugin = qobject_cast<MatterLeast::PluginApi::PluginInterface*>(object);
         auto* directory = qobject_cast<MatterLeast::PluginApi::DirectoryProviderInterface*>(object);
         if (!plugin || !directory || !plugin->enable()) return 2;
+        Reply local;
+        QTimer::singleShot(5000, &local.loop, &QEventLoop::quit);
+        if (!QMetaObject::invokeMethod(object, "currentTicket", Qt::DirectConnection, Q_ARG(QObject*, &local))) return 6;
+        local.loop.exec();
+        if (local.calls != 1) return 7;
         Reply reply;
         QTimer::singleShot(5000, &reply.loop, &QEventLoop::quit);
         directory->lookup({}, &reply);

@@ -5415,6 +5415,30 @@
 <context>
     <name>Mattermost::LoginDialog</name>
     <message>
+        <source>Could not open the browser.</source>
+        <translation>Не удалось открыть браузер.</translation>
+    </message>
+    <message>
+        <source>SSO did not finish. Try again or sign in manually.</source>
+        <translation>Вход через SSO не завершён. Повторите попытку или войдите вручную.</translation>
+    </message>
+    <message>
+        <source>Use the return URL from this sign-in attempt.</source>
+        <translation>Вставьте адрес страницы завершения текущего входа.</translation>
+    </message>
+    <message>
+        <source>Paste return URL from browser</source>
+        <translation>Вставить ссылку из браузера</translation>
+    </message>
+    <message>
+        <source>Choose a provider</source>
+        <translation>Выберите службу входа</translation>
+    </message>
+    <message>
+        <source>Sign in with SSO</source>
+        <translation>Войти через SSO</translation>
+    </message>
+    <message>
         <source>Enter one HTTP or HTTPS mirror URL per line without credentials, query or fragment.</source>
         <translation>Введите по одному URL зеркала HTTP или HTTPS на строку без учётных данных, параметров и фрагмента.</translation>
     </message>

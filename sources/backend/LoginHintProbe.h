@@ -23,7 +23,7 @@ public:
         };
         const bool email = flag("EnableSignInWithEmail");
         const bool username = flag("EnableSignInWithUsername");
-        const bool ldap = flag("EnableSignInWithLDAP");
+        const bool ldap = flag("EnableLdap") || flag("EnableSignInWithLDAP");
         if (ldap && !email && !username) {
             const QString label = config.value(QStringLiteral("LdapLoginFieldName")).toString().simplified();
             return label.isEmpty() ? QCoreApplication::translate("LoginHintProbe", "LDAP login") : label.left(80);
@@ -39,7 +39,8 @@ public:
         ++generation_;
         if (reply_) reply_->abort();
     }
-    void request(const QString& server, std::function<void(const QString&)> done)
+    void request(const QString& server, std::function<void(const QString&)> done,
+                 std::function<void(const QJsonObject&)> configReady = {})
     {
         cancel();
         done(genericHint());
@@ -65,10 +66,12 @@ public:
             if (reply->bytesAvailable() > 128 * 1024) reply->abort();
         });
         QTimer::singleShot(5000, reply, [reply] { if (reply->isRunning()) reply->abort(); });
-        connect(reply, &QNetworkReply::finished, this, [this, reply, generation, done = std::move(done)] {
+        connect(reply, &QNetworkReply::finished, this, [this, reply, generation, done = std::move(done), configReady] {
             if (generation == generation_ && reply->error() == QNetworkReply::NoError
                 && reply->bytesAvailable() <= 128 * 1024) {
-                done(hint(QJsonDocument::fromJson(reply->readAll()).object()));
+                const auto config = QJsonDocument::fromJson(reply->readAll()).object();
+                done(hint(config));
+                if (configReady && generation == generation_) configReady(config);
             }
             reply->deleteLater();
         });

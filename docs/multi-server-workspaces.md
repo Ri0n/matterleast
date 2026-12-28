@@ -618,3 +618,26 @@ After successful catalog loading and completion of legacy migration, an empty ca
 Both frontend editors stage a copy of WorkspaceLayout. Shared mutations handle profile/view creation, deletion, membership and ordering; removing a profile member removes it from every view in that profile. Incomplete drafts may be repaired before Save, but validateEdit rejects empty names and memberships. AccountManager::applyLayoutEdits is the only commit and connection-reconciliation path. Cancel does not change runtime state or credentials.
 
 Desktop category and merged-conversation headings are uppercased at paint time, leaving server names and editing/search semantics intact. A primary click on the heading toggles the existing expansion state on release; category accessory actions and drag-and-drop retain their own handling. The branch and heading share a selection color, including the disclosure indicator area.
+
+## Desktop first-login SSO
+
+An empty desktop workspace keeps manual sign-in available during discovery.
+A managed HTTPS base URL in MATTERLEAST_SERVER_URL takes precedence. Otherwise
+use the current Windows domain identity or a valid Linux Kerberos TGT reported
+by the enabled OpenLDAP plugin. Try only https://mattermost.<domain> and require
+the public client configuration to identify the same SiteURL before opening
+the browser. This is a naming convention, not an Active Directory attribute.
+Editing the form cancels discovery. A manually entered HTTPS server can also
+advertise SSO. A single provider can start automatically. Multiple providers
+require a choice. Directory enrichment and directory search remain separate
+account preferences.
+
+The system browser handles Kerberos, provider policy and MFA. A random
+desktop_token identifies one pending attempt. The mattermost:// handler
+forwards the callback to its local socket. The Linux desktop entry advertises
+the scheme without replacing a user's preferred handler. For unregistered
+builds or conflicting handlers, paste the final HTTPS login/desktop URL via
+the dedicated button. Treat that URL as a secret. Never log it. Match state,
+origin and subpath before consuming a code once. Exchange it over HTTPS
+without redirects and pass the session through AccountManager's ordinary
+token verification. No server is saved on failed discovery or exchange.
