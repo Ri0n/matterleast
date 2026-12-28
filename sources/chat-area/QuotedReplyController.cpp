@@ -71,7 +71,7 @@ void QuotedReplyController::ensureUi()
     previewRow->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Maximum);
 
     auto* rowLayout = new QHBoxLayout(previewRow);
-    rowLayout->setContentsMargins(2, 2, 2, 1);
+    rowLayout->setContentsMargins(2, 2, 2, 0);
     rowLayout->setSpacing(4);
 
     preview = new QuotedPostPreview(previewRow, 2);

@@ -3717,6 +3717,7 @@ private slots:
                 press(Qt::Key_Up);
                 QVERIFY(editor->editingPost());
                 QCOMPARE(editor->editingPost()->id, expected);
+                QCOMPARE(editor->frameWidth(), 0);
                 const auto original = editor->toPlainText();
                 QVERIFY(editor->textCursor().atEnd());
                 press(Qt::Key_X);
@@ -4223,10 +4224,18 @@ private slots:
         QTRY_VERIFY(channel->postIdToPost.contains(root));
         composer->setPlainText(QStringLiteral("Thread draft"));
         composer->setProperty(PostProps::ReplyToPostId, root);
-        composer->setFocus();
+        composer->focusForTyping();
         QTRY_VERIFY(composer->hasFocus());
+        auto* previewRow = thread->findChild<QWidget*>(QStringLiteral("composerContextPreviewRow"));
+        auto* composerLayout = thread->findChild<QLayout*>(QStringLiteral("composerLayout"));
+        QVERIFY(previewRow && composerLayout);
+        QTRY_VERIFY(previewRow->isVisible());
+        QCOMPARE(composer->frameWidth(), 0);
+        QTRY_COMPARE(composer->y() - previewRow->geometry().bottom() - 1,
+                     composerLayout->contentsMargins().top());
         QTest::keyClick(composer, Qt::Key_Escape);
         QVERIFY(composer->property(PostProps::ReplyToPostId).toString().isEmpty());
+        QVERIFY(previewRow->isHidden());
         QCOMPARE(composer->toPlainText(), QStringLiteral("Thread draft"));
         QCOMPARE(navigation.findThread(channel->id, root), thread);
 

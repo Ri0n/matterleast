@@ -789,16 +789,11 @@ void OutgoingPostCreator::setEditingVisual(bool editing)
 	}
 
 	if (editing) {
-		const QColor accent = palette().color(QPalette::Highlight);
 		setPlaceholderText(tr("Editing message"));
-		setStyleSheet(
-			QStringLiteral("QTextEdit { border: 2px solid %1; border-radius: 4px; padding: 2px; }")
-				.arg(accent.name()));
 		statusLabel->setText(tr("Editing message · Esc to cancel"));
 		statusLabel->setStyleSheet(QStringLiteral("font-weight: 600;"));
 	} else {
 		setPlaceholderText(tr("Write a message"));
-		setStyleSheet(QString());
 		statusLabel->setStyleSheet(QString());
 		if (!outgoingPostData) {
 			statusLabel->clear();

@@ -304,6 +304,8 @@ void ChatArea::setupComposerUi()
     // the designer's fixed editor font or on the application-wide default.
     auto* chatFontOption = MLOptions::instance()->optionObject<QString>(
         CHAT_FONT, QApplication::font().toString());
+    ui->outgoingPostCreator->setStyleSheet(QStringLiteral(
+        "QTextEdit#outgoingPostCreator { border: none; outline: none; }"));
     const auto applyEditorFont = [this](const QString& serialized) {
         QFont selected;
         if (serialized.isEmpty() || !selected.fromString(serialized))
@@ -312,6 +314,7 @@ void ChatArea::setupComposerUi()
         ui->outgoingPostCreator->document()->setDefaultFont(selected);
         const int padding = ComposerMetrics::padding(selected);
         ui->composerLayout->setContentsMargins(3, padding, 0, padding);
+        ui->composerInputLayout->setSpacing(padding);
         ui->outgoingPostCreator->updateGeometry();
     };
     applyEditorFont(chatFontOption->value().toString());
