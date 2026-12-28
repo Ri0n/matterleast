@@ -384,7 +384,7 @@ backfill that changes published bytes requires re-promoting the stable feed.
 Run the Native update integration workflow on a branch to exercise the production
 controllers against the temporary signed HTTPS feed in `tests/update-smoke`.
 The Android 15 emulator uses the system installer for cancellation and upgrade.
-The Apple Silicon runner stages two DMGs in separate writable directories and
+The Mac runner (Intel by default, Apple Silicon via workflow dispatch) stages two DMGs in separate writable directories and
 checks both a confirmed launch and rollback after an early process exit.
 Both probes check a persisted option across replacement. Test keys and UI
 automation are isolated from release builds. The Windows shortcut and launcher

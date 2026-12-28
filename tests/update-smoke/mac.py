@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Drive the real DMG preparation, detached swap, launch and rollback."""
 import pathlib
+import platform
 import subprocess
 import sys
 import time
@@ -14,7 +15,7 @@ for case in ("rollback", "upgrade"):
     folder.mkdir()
     subprocess.run(["ditto", root / "1/MatterLeast.app", bundle], check=True)
     original = bundle.stat().st_ino
-    with serve(root, root / f"{case}.dmg", "macos-arm64", case) as requests:
+    with serve(root, root / f"{case}.dmg", "macos-" + platform.machine(), case) as requests:
         subprocess.run([bundle / "Contents/MacOS/MatterLeast"], timeout=100, check=True)
         deadline = time.monotonic() + 105
         while time.monotonic() < deadline:

@@ -1,6 +1,12 @@
 name: Native update integration
 on:
   workflow_dispatch:
+    inputs:
+      mac_runner:
+        description: Native Mac runner
+        type: choice
+        default: macos-15-intel
+        options: [macos-15-intel, macos-26]
   pull_request:
     paths:
       - '.github/workflows/update-smoke.yml'
@@ -58,8 +64,8 @@ jobs:
           script: python3 tests/update-smoke/android.py fixture
 
   macos:
-    name: Apple Silicon / DMG upgrade and rollback
-    runs-on: macos-26
+    name: macOS / DMG upgrade and rollback
+    runs-on: ${{ inputs.mac_runner || 'macos-15-intel' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7

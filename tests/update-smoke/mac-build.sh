@@ -8,7 +8,7 @@ python3 tests/update-smoke/feed.py "$fixture"
 token=$(openssl rand -hex 16)
 for n in 1 2; do
     cmake -S tests/update-smoke -B smoke -G Ninja -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4 \
+        -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4 \
         -DFIXTURE="$fixture" -DGENERATION="$n" -DTOKEN="$token"
     cmake --build smoke --target probe MatterLeastBundleUpdater --parallel 3
     mkdir -p "$fixture/$n"
