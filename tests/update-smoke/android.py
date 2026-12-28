@@ -33,7 +33,7 @@ def version(number):
 def launch():
     adb("shell", "am", "force-stop", PKG)
     adb("logcat", "-c")
-    adb("shell", "am", "start", "-W", "-n", PKG + "/org.qtproject.qt.android.bindings.QtActivity")
+    print(adb("shell", "am", "start", "-W", "-n", PKG + "/org.qtproject.qt.android.bindings.QtActivity"), flush=True)
 
 
 def expect(event):
@@ -75,6 +75,8 @@ def run():
                 labels = ["cancel"] if case == "cancel" else ["update", "install"]
                 wait_for(lambda: tap_installer(labels), str(labels))
             if case == "upgrade":
+                # PackageManager exposes the new version before the installer finishes.
+                expect("package replaced")
                 wait_for(lambda: version(2), "installed version 2")
                 launch()
                 expect("launch 2.0 retained")
@@ -89,7 +91,7 @@ def run():
 try:
     run()
 except Exception:
-    subprocess.run(["adb", "logcat", "-d", "-s", "UpdateSmoke:I", "AndroidRuntime:E", "Qt:W", "qt.network.ssl:W"])
+    subprocess.run(["adb", "logcat", "-d", "-s", "UpdateSmoke:I", "AndroidRuntime:E", "ActivityTaskManager:I", "Qt:W", "qt.network.ssl:W"])
     subprocess.run(["adb", "logcat", "-d", "-t", "150"])
     subprocess.run(["adb", "shell", "cat", "/sdcard/window.xml"])
     raise

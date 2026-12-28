@@ -11,6 +11,11 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <application android:name="org.qtproject.qt.android.bindings.QtApplication"
                  android:label="UpdateSmoke" android:allowBackup="false">
+        <receiver android:name="org.example.updatesmoke.ReplacementReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
         <receiver android:name="io.github.ri0n.matterleast.ApkInstaller" android:exported="false"/>
         <activity android:name="org.qtproject.qt.android.bindings.QtActivity"
             android:exported="true" android:launchMode="singleTop"

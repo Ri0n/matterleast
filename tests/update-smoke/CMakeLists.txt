@@ -62,6 +62,7 @@ if(ANDROID)
         set(java src/io/github/ri0n/matterleast/${name}.java)
         configure_file("${SRC}/mobile/android/${java}" "${pkg}/${java}" COPYONLY)
     endforeach()
+    configure_file(ReplacementReceiver.java "${pkg}/src/org/example/updatesmoke/ReplacementReceiver.java" COPYONLY)
     configure_file(AndroidManifest.xml "${pkg}/AndroidManifest.xml" COPYONLY)
     set_target_properties(probe PROPERTIES QT_ANDROID_PACKAGE_SOURCE_DIR "${pkg}"
         QT_ANDROID_PACKAGE_NAME "org.example.updatesmoke"
