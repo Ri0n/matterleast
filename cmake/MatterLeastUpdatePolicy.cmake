@@ -9,15 +9,27 @@ option(MATTERLEAST_ENABLE_UPDATE_CHECKS
 # Nightly installers should start on the nightly feed. An explicit user
 # preference in QSettings takes precedence and survives future upgrades.
 set(MATTERLEAST_UPDATE_DEFAULT_CHANNEL "stable" CACHE STRING
-    "Default Windows update channel for new installations (stable or nightly)")
+    "Default update channel for new installations (stable or nightly)")
 set_property(CACHE MATTERLEAST_UPDATE_DEFAULT_CHANNEL PROPERTY STRINGS stable nightly)
 if(NOT MATTERLEAST_UPDATE_DEFAULT_CHANNEL MATCHES "^(stable|nightly)$")
     message(FATAL_ERROR
         "MATTERLEAST_UPDATE_DEFAULT_CHANNEL must be stable or nightly")
 endif()
 
+set(_update_platform windows-x64)
+if(ANDROID)
+    set(_update_platform android-arm64)
+elseif(APPLE AND NOT IOS)
+    if(CMAKE_OSX_ARCHITECTURES MATCHES "^(arm64|x86_64)$")
+        set(_update_platform "macos-${CMAKE_OSX_ARCHITECTURES}")
+    elseif(NOT CMAKE_OSX_ARCHITECTURES AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|x86_64)$")
+        set(_update_platform "macos-${CMAKE_SYSTEM_PROCESSOR}")
+    else()
+        set(MATTERLEAST_ENABLE_UPDATE_CHECKS OFF)
+    endif()
+endif()
 set(_matterleast_default_update_url
-    "https://github.com/Ri0n/matterleast/releases/download/updates-{channel}/windows-x64.json")
+    "https://github.com/Ri0n/matterleast/releases/download/updates-{channel}/${_update_platform}.json")
 set(MATTERLEAST_UPDATE_MANIFEST_URL "${_matterleast_default_update_url}" CACHE STRING
     "HTTPS URL for the update JSON manifest; {channel} becomes stable or nightly")
 set(MATTERLEAST_UPDATE_VERIFY_KEY_FILE "" CACHE FILEPATH

@@ -53,6 +53,7 @@ class QResizeEvent;
 class QTimer;
 class QSpacerItem;
 class QTextBrowser;
+class QToolButton;
 
 namespace Ui {
 class PostWidget;
@@ -121,6 +122,7 @@ public:
     QString formatForClipboardSelection (FormatType formatType) const;
     void clearTextSelection(const QWidget* receiver = nullptr);
     void activateDefault();
+    bool handleAuthorClick(const QWidget* receiver);
     QWidget* threadHintAnchor() const;
     QWidget* menuHintAnchor() const;
     QWidget* headerHintAnchor(const QList<QTextBrowser*>& browsers) const;
@@ -344,7 +346,7 @@ private:
     QWidget*                           ephemeralMentionRow_ = nullptr;
     QLabel*                            ephemeralMentionLabel_ = nullptr;
     QLabel*                            ephemeralMentionFeedback_ = nullptr;
-    QPushButton*                       ephemeralMentionInviteButton_ = nullptr;
+    QToolButton*                       ephemeralMentionInviteButton_ = nullptr;
     QVector<QPair<QString, QString>>   ephemeralInviteCandidates_;
     QString                            ephemeralMentionId_;
     QLabel*                            pendingDeliveryLabel_ = nullptr;

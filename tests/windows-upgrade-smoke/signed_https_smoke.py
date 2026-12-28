@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Real loopback HTTPS + signed JSON + ZIP integration smoke.
 
-Runs the production WindowsUpdateController, ZIP installer and RSA verifier
+Runs the production DesktopUpdateController, ZIP installer and RSA verifier
 against an ephemeral TLS service. No private release keys are used.
 """
 import argparse

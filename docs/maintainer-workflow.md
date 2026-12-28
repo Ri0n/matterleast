@@ -228,8 +228,16 @@ the macOS job. The manual native package job also mounts the final DMG read-only
 checks its app signature and Applications link. Manual CI checks both cross-built DMGs with the same
 native audit through `scripts/audit-macos-dmg.sh`. Both stable and rolling nightly
 assets are required by publication and participate in existing retention.
-Existing Windows manifest identity and promotion are unchanged; macOS does not
-use a Windows update manifest. Users replace the bundle manually. Keychain
+The cross-built clients use macos-arm64.json and macos-x86_64.json. The
+desktop controller stages only beside a writable MatterLeast.app outside mounted
+images and App Translocation. The installed prepare.sh mounts read-only, checks
+the bundle metadata, architecture and ad-hoc signatures and copies with ditto.
+After explicit restart, a standalone helper waits for the old PID, verifies
+the staged signature again, and uses RENAME_SWAP on the same volume. A marker
+after 15 seconds in the event loop or a normal quit acknowledges launch.
+Early exit without that marker restores the prior bundle. On a 90-second
+timeout the backup remains under .matterleast-* beside the installed app.
+This prevents swapping underneath a potentially running process. Keychain
 access after an ad-hoc-signed update and microphone access require real Mac
 verification; the launch smoke is not a substitute for either.
 
@@ -361,3 +369,23 @@ MATTERLEAST_EXTRA_CA_CERTIFICATES. These anchors extend application-wide Qt TLS
 trust without changing the OS trust store or disabling hostname, expiry or
 certificate-chain checks. Android WebView and independent TLS stacks are
 unchanged.
+
+### Shared update publication
+Windows, Android and macOS use the same package identity job. For stable releases,
+the channel publisher downloads the final APK, DMGs and ZIP. For nightly builds the
+publisher hashes the staged bytes and compares them with the uploaded assets.
+Both feeds carry one JSON manifest per platform and architecture. With a configured
+signing secret all four raw JSON files get detached signatures before promotion.
+Clients with a pinned key require those signatures. Public builds without a
+pinned key restrict the URL to the expected GitHub release asset. An APK-only
+backfill that changes published bytes requires re-promoting the stable feed.
+
+### Native update integration
+Run the Native update integration workflow on a branch to exercise the production
+controllers against the temporary signed HTTPS feed in `tests/update-smoke`.
+The Android 15 emulator uses the system installer for cancellation and upgrade.
+The Mac runner (Intel by default, Apple Silicon via workflow dispatch) stages two DMGs in separate writable directories and
+checks both a confirmed launch and rollback after an early process exit.
+Both probes check a persisted option across replacement. Test keys and UI
+automation are isolated from release builds. The Windows shortcut and launcher
+test runs separately.

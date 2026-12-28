@@ -7,6 +7,7 @@
 #include <QAction>
 #include <QDialog>
 #include <QContextMenuEvent>
+#include <QEnterEvent>
 #include <QComboBox>
 #include <QAbstractButton>
 #include <QApplication>
@@ -1154,13 +1155,26 @@ private slots:
             QStringLiteral("ephemeralMentionText"));
         QVERIFY(label);
         QVERIFY(label->text().contains(QStringLiteral("@person00")));
-        auto* button = widget.findChild<QPushButton*>(
+        auto* button = widget.findChild<QToolButton*>(
             QStringLiteral("inviteMentionedUsersButton"));
         QVERIFY(button);
         QTRY_VERIFY(button->isEnabled());
 
+        QCOMPARE(button->cursor().shape(), Qt::PointingHandCursor);
+        QCOMPARE(button->focusPolicy(), Qt::StrongFocus);
+        button->clearFocus();
+        QEvent leave(QEvent::Leave);
+        QApplication::sendEvent(button, &leave);
+        const auto idle = button->grab().toImage();
+        const QPoint center = button->rect().center();
+        QEnterEvent enter(center, button->mapTo(button->window(), center), button->mapToGlobal(center));
+        QApplication::sendEvent(button, &enter);
+        QVERIFY(button->grab().toImage() != idle);
+        QApplication::sendEvent(button, &leave);
+        QCOMPARE(button->grab().toImage(), idle);
+
         QSignalSpy dismissed(&widget, &PostWidget::ephemeralInviteDismissed);
-        button->click();
+        QTest::mouseClick(button, Qt::LeftButton);
         QTRY_COMPARE(dismissed.count(), 1);
         QCOMPARE(dismissed.at(0).at(0).toULongLong(), qulonglong(10000));
         QCOMPARE(server.additions, QStringList {QStringLiteral("person00")});
@@ -1376,7 +1390,7 @@ private slots:
         QVERIFY(label);
         QVERIFY(label->text().contains(QStringLiteral("@person01")));
         QVERIFY(label->text().contains(QStringLiteral("group restrictions")));
-        auto* button = widget.findChild<QPushButton*>(
+        auto* button = widget.findChild<QToolButton*>(
             QStringLiteral("inviteMentionedUsersButton"));
         QVERIFY(button);
         QVERIFY(button->isHidden());
@@ -1426,7 +1440,7 @@ private slots:
         QVERIFY(label);
         QVERIFY(label->text().contains(QStringLiteral("@person02")));
         QVERIFY(label->text().contains(QStringLiteral("membership policy")));
-        auto* button = widget.findChild<QPushButton*>(
+        auto* button = widget.findChild<QToolButton*>(
             QStringLiteral("inviteMentionedUsersButton"));
         QVERIFY(button);
         QVERIFY(button->isHidden());

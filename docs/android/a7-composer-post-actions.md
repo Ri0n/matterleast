@@ -9,6 +9,12 @@ Prefer the existing Account-owned DraftService and PendingPostService, and Backe
 ## PR sequence and checks
 A7.1 inventory method/ownership/lifetimes and draft/send fixtures; A7.2 extract state and draft/edit/quote; A7.3 attachment/upload/send state and errors; A7.4 semantic actions and metadata; A7.5 optional recorder/emoji/mention adapters and widget cleanup. Use existing DraftStoreTest, OutboxPostSourceTest, ForwardPostDialogTest, QuotedReplyFormatTest, VoiceRecordingPolicyTest, MentionAutocompleteTest, MessageTextEditWidgetTest, ComposerPreviewMarkdownTest. Add tests switching account/chat during send/upload, UI destruction, retry, late confirmation, edit conflict, draft restore, Unicode/IME boundary and permission failures. Desktop controls/look unchanged. Source extraction licensing must follow separate plan; no automatic MIT on derived old composer code. Pending.
 
+### Quick keyboard composition and submission
+
+A predictive keyboard can display the last word in `preeditText` while `TextArea.text` and the saved draft still contain only the prefix. The send button keeps editor focus. Quick asks the input method to commit before ordinary sends, edits and opening the scheduling dialog. It checks the destination again after commit and blocks incomplete submissions. Preedit alone keeps the voice gesture inactive. The existing text-change path updates classic emoji ranges and the draft. DraftService and the outbox need no changes.
+
+The host Quick smoke injects preedit and commit events separately. CI pending. Physical Android checks still needed for rapid send, edit and a one-word message with predictions enabled.
+
 ### First extraction
 
 Ordinary message submission now accepts editor text, quoted post identity and immutable top-level metadata in PendingPostService::enqueueMessage. It constructs the wire quote once and stores the metadata alongside the existing pending identity; PostCreateService receives that metadata explicitly on each attempt. The old session-local metadata map, expiration timer and composer postAdded hook are removed. Editing a quoted message preserves its fallback through PostCreateService. The desktop editor holds a guarded reference to the existing DraftService instead of resolving draft operations through a transient Backend.

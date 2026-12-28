@@ -34,6 +34,9 @@
 #endif
 #include "AndroidDownloadFolder.h"
 #include "AndroidSystemBars.h"
+#ifdef MATTERLEAST_APK_UPDATES
+#include "AndroidUpdates.h"
+#endif
 #include "AndroidRtcProbe.h"
 #include "AndroidCallsMedia.h"
 #include "MobileCalls.h"
@@ -434,6 +437,10 @@ int main(int argc, char** argv)
     initialProperties.insert(QStringLiteral("rtcProbe"),
                              QVariant::fromValue(static_cast<QObject*>(&rtcProbe)));
 #endif
+#endif
+#ifdef MATTERLEAST_APK_UPDATES
+    initialProperties.insert(QStringLiteral("updater"),
+        QVariant::fromValue(static_cast<QObject*>(new Mattermost::AndroidUpdates(&app))));
 #endif
     engine.setInitialProperties(initialProperties);
 #ifdef MATTERLEAST_QUICK_SMOKE_TEST

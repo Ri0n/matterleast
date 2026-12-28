@@ -26,6 +26,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QInputMethod>
+#include <QInputMethodEvent>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QCloseEvent>
@@ -2701,7 +2702,11 @@ ListModel {
             // Diagnostics are not a public hamburger action, even on builds
             // that provide the native probe.
             auto* aboutAction = window->findChild<QObject*>(QStringLiteral("aboutAction"));
-            if (!channelMenu || channelMenu->property("count").toInt() != 10
+            // Menu.count includes hidden entries. Host builds have no APK installer
+            // and must reserve no space for the Android-only action.
+            auto* updatesAction = window->findChild<QQuickItem*>(QStringLiteral("updatesAction"));
+            if (!channelMenu || channelMenu->property("count").toInt() != 11
+                || !updatesAction || updatesAction->height() != 0 || updatesAction->isVisible()
                 || !aboutAction || window->findChild<QObject*>(QStringLiteral("rtcProbeAction"))) {
                 qWarning("Channels smoke: unexpected menu or diagnostic visibility");
                 app.exit(1);
@@ -2739,7 +2744,7 @@ ListModel {
             for (const auto* name : {"searchMessagesAction", "newConversationAction",
                                      "newChannelAction", "browsePublicChannelsAction", "addTeamAction",
                                      "userGroupsAction", "applicationSettingsAction",
-                                     "aboutAction", "myProfileAction", "myStatusAction"}) {
+                                     "updatesAction", "aboutAction", "myProfileAction", "myStatusAction"}) {
                 auto* action = window->findChild<QObject*>(QString::fromLatin1(name));
                 if (!action || QQmlProperty::read(action, QStringLiteral("icon.source")).toUrl().isEmpty()
                     || QQmlProperty::read(action, QStringLiteral("icon.width")).toInt() != 22) {
@@ -3284,6 +3289,54 @@ ListModel {
                 qWarning("Composer smoke: formatting toolbar must follow keyboard visibility");
                 app.exit(1);
                 return;
+            }
+            // Offscreen has no keyboard to finalize a synthetic preedit. A single
+            // composing word must select Send, but must not submit a partial draft.
+            {
+                auto* send = chatPage->findChild<QQuickItem*>(QStringLiteral("composerSendButton"));
+                const QVariant destination = composer->property("loadedDestination");
+                const auto ready = [&](bool expected) {
+                    QVariant result;
+                    return QMetaObject::invokeMethod(composer, "prepareSubmission",
+                               Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, destination))
+                        && result.isValid() && result.toBool() == expected;
+                };
+                const auto word = QStringLiteral("final");
+                QInputMethodEvent composing(word, {});
+                QCoreApplication::sendEvent(composer, &composing);
+                if (!send || !send->property("hasContent").toBool()
+                    || composer->property("preeditText").toString() != word || !ready(false)) {
+                    qWarning("Composer smoke: uncommitted word must not be sent or start recording");
+                    app.exit(1);
+                    return;
+                }
+                QInputMethodEvent commit;
+                commit.setCommitString(word);
+                QCoreApplication::sendEvent(composer, &commit);
+                if (!ready(true) || !verifyEditor(QStringLiteral("smoke-one"), word)) {
+                    qWarning("Composer smoke: a committed single word must be ready to send");
+                    app.exit(1);
+                    return;
+                }
+                const auto prefix = QStringLiteral("first ");
+                composer->setProperty("text", prefix);
+                composer->setProperty("cursorPosition", int(prefix.size()));
+                QInputMethodEvent tail(word, {});
+                QCoreApplication::sendEvent(composer, &tail);
+                if (!ready(false) || !verifyEditor(QStringLiteral("smoke-one"), prefix)) {
+                    qWarning("Composer smoke: the committed prefix alone must not be sent");
+                    app.exit(1);
+                    return;
+                }
+                QInputMethodEvent finish;
+                finish.setCommitString(word);
+                QCoreApplication::sendEvent(composer, &finish);
+                if (!ready(true) || !verifyEditor(QStringLiteral("smoke-one"), prefix + word)
+                    || !composer->setProperty("text", QString()) || send->property("hasContent").toBool()) {
+                    qWarning("Composer smoke: committed word must enter the draft exactly once");
+                    app.exit(1);
+                    return;
+                }
             }
             // Narrow viewports must not stretch the strip or move its menu.
             auto* formatScroll = chatPage->findChild<QQuickItem*>(QStringLiteral("composerFormattingScroll"));

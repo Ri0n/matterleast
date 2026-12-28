@@ -321,6 +321,53 @@ private slots:
         QVERIFY(!activated.first().first().toUrl().isEmpty());
     }
 
+    void authorMention_data()
+    {
+        QTest::addColumn<bool>("channel");
+        QTest::newRow("channel") << true;
+        QTest::newRow("thread") << false;
+    }
+
+    void authorMention()
+    {
+        QFETCH(bool, channel);
+        Thread chat;
+        openThread(chat, QStringLiteral("Reply"), false, channel);
+        if (QTest::currentTestFailed()) return;
+        auto* author = chat.rootPost->findChild<QLabel*>(QStringLiteral("authorName"));
+        auto* editor = chat.area->composer();
+        QVERIFY(author && editor);
+        chat.area->activateWindow();
+        QTRY_VERIFY(author->isVisible() && editor->isVisible() && !editor->isReadOnly());
+        QSignalSpy opened(chat.area.get(), &ChatArea::threadToggleRequested);
+        const auto click = [&] {
+            QTest::mouseClick(chat.area->windowHandle(), Qt::LeftButton, {},
+                              author->mapTo(chat.area.get(), author->rect().center()));
+        };
+        editor->setPlainText(QStringLiteral("Hello world"));
+        auto cursor = editor->textCursor();
+        cursor.setPosition(5);
+        editor->setTextCursor(cursor);
+        click();
+        QCOMPARE(editor->toPlainText(), QStringLiteral("Hello @tester world"));
+        QCOMPARE(editor->textCursor().position(), 14);
+        QTRY_VERIFY(editor->hasFocus());
+        editor->undo();
+        QCOMPARE(editor->toPlainText(), QStringLiteral("Hello world"));
+
+        editor->setPlainText(QStringLiteral("@"));
+        editor->moveCursor(QTextCursor::End);
+        QTest::mouseClick(author, Qt::LeftButton, Qt::ControlModifier);
+        QCOMPARE(editor->toPlainText(), QStringLiteral("@"));
+        QTest::mouseClick(author, Qt::LeftButton);
+        QCOMPARE(editor->toPlainText(), QStringLiteral("@tester "));
+        editor->setReadOnly(true);
+        QTest::mouseClick(author, Qt::LeftButton);
+        QCOMPARE(editor->toPlainText(), QStringLiteral("@tester "));
+        QTest::qWait(QApplication::doubleClickInterval() + 30);
+        QCOMPARE(opened.count(), 0);
+    }
+
     void linkHintsIFocusesComposer()
     {
         Thread thread;

@@ -9,6 +9,9 @@ test -x "$install_name_tool"
 test ! -e macos-stage
 cmake --install build-osxcross --prefix "$PWD/macos-stage" --component Runtime
 app="$PWD/macos-stage/MatterLeast.app"
+test -x "$app/Contents/MacOS/MatterLeastBundleUpdater"
+test -s "$app/Contents/Resources/prepare.sh"
+grep -F "updates-stable/macos-$arch.json" build-osxcross/generated/UpdateTrustConfig.h
 python3 scripts/deploy-macos-cross.py "$app" /opt/qt-target/current "$arch" "$target" "$install_name_tool" "$version"
 # rcodesign signs the nested frameworks and plugin binaries before the app.
 rcodesign sign "$app"

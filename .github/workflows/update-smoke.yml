@@ -1,0 +1,82 @@
+name: Native update integration
+on:
+  workflow_dispatch:
+    inputs:
+      mac_runner:
+        description: Native Mac runner
+        type: choice
+        default: macos-15-intel
+        options: [macos-15-intel, macos-26]
+  pull_request:
+    paths:
+      - '.github/workflows/update-smoke.yml'
+      - 'tests/update-smoke/**'
+      - 'sources/update/**'
+      - 'sources/main.cpp'
+      - 'sources/mobile/AndroidUpdates.*'
+      - 'sources/mobile/android/**/ApkInstaller.java'
+      - 'sources/mobile/android/**/RsaSha256Verifier.java'
+      - 'sources/mobile/android/AndroidManifest.xml'
+      - 'sources/mobile/CMakeLists.txt'
+      - 'sources/options/MLOptions.*'
+      - 'sources/crypto/**'
+      - 'cmake/MatterLeastUpdatePolicy.cmake'
+      - 'dependencies.lock.json'
+permissions:
+  contents: read
+concurrency:
+  group: update-smoke-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    name: Android 15 / APK upgrade and cancellation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018'
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.0'
+          target: android
+          arch: android_x86_64
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
+          cache: true
+      - name: Build and sign isolated APKs
+        run: |
+          export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
+          export ANDROID_NDK_HOME="$ANDROID_NDK_ROOT"
+          bash tests/update-smoke/android-build.sh
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: python3 tests/update-smoke/android.py fixture
+
+  macos:
+    name: macOS / DMG upgrade and rollback
+    runs-on: ${{ inputs.mac_runner || 'macos-15-intel' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.1'
+          host: mac
+          target: desktop
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b
+          cache: true
+      - name: Build isolated application bundles and disk images
+        run: bash tests/update-smoke/mac-build.sh
+      - name: Verify real bundle replacement and early exit rollback
+        run: python3 tests/update-smoke/mac.py fixture
