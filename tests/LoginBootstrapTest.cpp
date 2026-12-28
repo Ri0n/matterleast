@@ -101,8 +101,16 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
     }
 
+    void firstLoginStaysInChatUntilConnected_data()
+    {
+        QTest::addColumn<bool>("navigate");
+        QTest::newRow("finish") << false;
+        QTest::newRow("open-chat") << true;
+    }
+
     void firstLoginStaysInChatUntilConnected()
     {
+        QFETCH(bool, navigate);
         SessionTokenStore::useInMemoryBackendForTests(true);
         LoginHttpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
@@ -138,6 +146,15 @@ private slots:
         QTRY_VERIFY(stack.findChild<QWidget*>("chatPreview"));
         auto* preview = stack.findChild<QWidget*>("chatPreview");
         QVERIFY(preview->isVisible());
+        if (navigate) {
+            auto* chat = new QWidget;
+            stack.addWidget(chat);
+            stack.setCurrentWidget(chat);
+            QCOMPARE(stack.currentWidget(), chat);
+            QCOMPARE(stack.count(), 1);
+            QTRY_VERIFY(!stack.findChild<QWidget*>("chatPreview"));
+            return;
+        }
         auto* theme = stack.findChild<QComboBox*>("firstChatTheme");
         theme->setCurrentIndex(1);
         QVERIFY(!preview->findChild<QLabel*>()->styleSheet().isEmpty());

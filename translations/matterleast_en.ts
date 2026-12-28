@@ -12985,4 +12985,71 @@ Failed to change plugin state.</source>
         <translation>Use one shortcut per visible action. Menu navigation keys are reserved.</translation>
     </message>
 </context>
+<context>
+    <name>FirstRun</name>
+    <message>
+        <source>Choose your chat appearance</source>
+        <translation>Choose your chat appearance</translation>
+    </message>
+    <message>
+        <source>Current settings</source>
+        <translation>Current settings</translation>
+    </message>
+    <message>
+        <source>User A</source>
+        <translation>User A</translation>
+    </message>
+    <message>
+        <source>Ready for the call?</source>
+        <translation>Ready for the call?</translation>
+    </message>
+    <message>
+        <source>You</source>
+        <translation>You</translation>
+    </message>
+    <message>
+        <source>Yes, joining now.</source>
+        <translation>Yes, joining now.</translation>
+    </message>
+    <message>
+        <source>Other addresses for %1 (optional). Enter one HTTP or HTTPS URL per line.</source>
+        <translation>Other addresses for %1 (optional). Enter one HTTP or HTTPS URL per line.</translation>
+    </message>
+    <message>
+        <source>Connect to Windows Active Directory</source>
+        <translation>Connect to Windows Active Directory</translation>
+    </message>
+    <message>
+        <source>Windows discovers your domain controller automatically over LDAPS.</source>
+        <translation>Windows discovers your domain controller automatically over LDAPS.</translation>
+    </message>
+    <message>
+        <source>Checking domain…</source>
+        <translation>Checking domain…</translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation>Skip</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Back</translation>
+    </message>
+    <message>
+        <source>Next</source>
+        <translation>Next</translation>
+    </message>
+    <message>
+        <source>Corporate settings</source>
+        <translation>Corporate settings</translation>
+    </message>
+    <message>
+        <source>Finish</source>
+        <translation>Finish</translation>
+    </message>
+    <message>
+        <source>Could not save addresses. Check each URL and try again.</source>
+        <translation>Could not save addresses. Check each URL and try again.</translation>
+    </message>
+</context>
 </TS>
