@@ -27,7 +27,7 @@
 #include <QTabWidget>
 #include "SettingsWindow.h"
 
-#if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
+#if (defined(Q_OS_WIN) || defined(Q_OS_MACOS)) && !defined(MATTERLEAST_UPDATES_DISABLED)
 #include "update/UpdateTrustPolicy.h"
 #endif
 
@@ -223,7 +223,7 @@ SettingsWindow::SettingsWindow(QWidget *parent, bool messageSoundControl, const 
 #ifdef MATTERLEAST_ENABLE_AI
     features.ai = true;
 #endif
-#if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
+#if (defined(Q_OS_WIN) || defined(Q_OS_MACOS)) && !defined(MATTERLEAST_UPDATES_DISABLED)
     if (updateChecksCompiled())
         features.updateChannelDefault = defaultUpdateChannelName();
 #endif

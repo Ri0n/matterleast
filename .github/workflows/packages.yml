@@ -72,9 +72,12 @@ jobs:
         run: bash scripts/resolve-package-install-id.sh
 
   macos_cross:
+    needs: identity
     name: macOS DMGs / osxcross
     uses: ./.github/workflows/macos-cross.yml
     with:
+      install_id: ${{ needs.identity.outputs.install_id }}
+      update_channel: ${{ inputs.update_channel || 'stable' }}
       version: ${{ inputs.version }}
 
   android:

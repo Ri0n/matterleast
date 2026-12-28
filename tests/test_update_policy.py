@@ -49,6 +49,14 @@ class UpdatePolicyTests(unittest.TestCase):
         self.assertIn("signaturesRequired = 0", code)
         self.assertIn('defaultChannel = "stable"', code)
 
+    def test_macos_endpoints(self):
+        for arch in ("arm64", "x86_64"):
+            code = self.cmake(["-DAPPLE=ON", f"-DCMAKE_OSX_ARCHITECTURES={arch}"])
+            for channel in ("stable", "nightly"):
+                self.assertIn(f"updates-{channel}/macos-{arch}.json", code)
+        code = self.cmake(["-DAPPLE=ON", "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"])
+        self.assertIn("checksCompiled = 0", code)
+
     def test_android_endpoints(self):
         code = self.cmake(["-DANDROID=ON"])
         for channel in ("stable", "nightly"):

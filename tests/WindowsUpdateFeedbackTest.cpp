@@ -1,11 +1,11 @@
 #include <QtTest>
 
-#include "update/WindowsUpdateController.h"
+#include "update/DesktopUpdateController.h"
 #include "options/MLOptions.h"
 
 #ifdef Q_OS_WIN
 
-using Mattermost::WindowsUpdateController;
+using Mattermost::DesktopUpdateController;
 
 class WindowsUpdateFeedbackTest final : public QObject
 {
@@ -29,12 +29,12 @@ void WindowsUpdateFeedbackTest::manualCheckWithoutVersionedInstallReportsError()
     // The test binary is not installed inside versions/<id>/MatterLeast/bin.
     // This is the same unsupported layout that previously produced no
     // response whatsoever from the Help → Check for updates action.
-    WindowsUpdateController updater;
-    QCOMPARE(updater.state(), WindowsUpdateController::State::Unavailable);
+    DesktopUpdateController updater;
+    QCOMPARE(updater.state(), DesktopUpdateController::State::Unavailable);
 
-    QSignalSpy started(&updater, &WindowsUpdateController::manualCheckStarted);
-    QSignalSpy errors(&updater, &WindowsUpdateController::errorOccurred);
-    QSignalSpy noUpdates(&updater, &WindowsUpdateController::noUpdateAvailable);
+    QSignalSpy started(&updater, &DesktopUpdateController::manualCheckStarted);
+    QSignalSpy errors(&updater, &DesktopUpdateController::errorOccurred);
+    QSignalSpy noUpdates(&updater, &DesktopUpdateController::noUpdateAvailable);
     QVERIFY(started.isValid());
     QVERIFY(errors.isValid());
     QVERIFY(noUpdates.isValid());
@@ -82,8 +82,8 @@ void WindowsUpdateFeedbackTest::lastCheckIsTrackedPerChannel()
     options->setValue(QStringLiteral("updates/lastCheck/nightly/time"),
                       QStringLiteral("2026-10-28T10:00:00Z"));
 
-    WindowsUpdateController updater;
-    QCOMPARE(updater.state(), WindowsUpdateController::State::Unavailable);
+    DesktopUpdateController updater;
+    QCOMPARE(updater.state(), DesktopUpdateController::State::Unavailable);
     QCOMPARE(updater.checkChannel(), QStringLiteral("stable"));
     QCOMPARE(updater.lastCheckResult(), QStringLiteral("Stable: no newer version"));
     QVERIFY(updater.lastCheckTime().isValid());

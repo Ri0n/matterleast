@@ -55,8 +55,8 @@
 #include "./ui_mainwindow.h"
 #include "Settings.h"
 #include "SettingsWindow.h"
-#if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
-#include "update/WindowsUpdateController.h"
+#if (defined(Q_OS_WIN) || defined(Q_OS_MACOS)) && !defined(MATTERLEAST_UPDATES_DISABLED)
+#include "update/DesktopUpdateController.h"
 #include "update/UpdateTrustPolicy.h"
 #include "ui/SidebarUpdateBanner.h"
 #endif
@@ -827,17 +827,17 @@ void MainWindow::setupChannelTabs()
 	leftLayout->addWidget(sidebarFilterRow);
 	leftLayout->addWidget(channelTabs, 1);
 
-#if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
+#if (defined(Q_OS_WIN) || defined(Q_OS_MACOS)) && !defined(MATTERLEAST_UPDATES_DISABLED)
     // One persistent footer shared by Channels and Unread.
     // The updater belongs to the application and can discover updates before
     // the main window exists; initialize from its current state as well.
-    if (auto* updater = qApp->findChild<WindowsUpdateController*>()) {
+    if (auto* updater = qApp->findChild<DesktopUpdateController*>()) {
         _updateBanner = new SidebarUpdateBanner(leftSidebar);
         leftLayout->addWidget(_updateBanner);
 
         const auto refreshBanner = [this, updater] {
             if (!_updateBanner) return;
-            using State = WindowsUpdateController::State;
+            using State = DesktopUpdateController::State;
             using Phase = SidebarUpdateBanner::Phase;
             const State state = updater->state();
 
@@ -891,7 +891,7 @@ void MainWindow::setupChannelTabs()
 
         connect(_updateBanner, &SidebarUpdateBanner::activated, this,
                 [this, updater, refreshBanner] {
-            using State = WindowsUpdateController::State;
+            using State = DesktopUpdateController::State;
             if (updater->canApply()) {
                 updater->startUpdateAndRestart();
             } else if (updater->state() == State::Downloading
@@ -902,9 +902,9 @@ void MainWindow::setupChannelTabs()
                 updater->checkNow();
             }
         });
-        connect(updater, &WindowsUpdateController::stateChanged, this,
-                [refreshBanner](WindowsUpdateController::State) { refreshBanner(); });
-        connect(updater, &WindowsUpdateController::progressChanged, this,
+        connect(updater, &DesktopUpdateController::stateChanged, this,
+                [refreshBanner](DesktopUpdateController::State) { refreshBanner(); });
+        connect(updater, &DesktopUpdateController::progressChanged, this,
                 [refreshBanner](qint64, qint64) { refreshBanner(); });
         refreshBanner();
     }
@@ -1433,10 +1433,10 @@ void MainWindow::createMenu()
                                      [this] { Shortcuts::showHelp(this); });
     IconUtils::setMenuActionIcon(*keys, QStringLiteral(":/icons/menu-help"));
     connect(Shortcuts::bind(this, Shortcuts::Help), &QShortcut::activated, keys, &QAction::trigger);
-#if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
-    if (auto* updater = qApp->findChild<WindowsUpdateController*>()) {
+#if (defined(Q_OS_WIN) || defined(Q_OS_MACOS)) && !defined(MATTERLEAST_UPDATES_DISABLED)
+    if (auto* updater = qApp->findChild<DesktopUpdateController*>()) {
         QAction* restart = helpMenu->addAction(tr("Update and restart"),
-            updater, &WindowsUpdateController::startUpdateAndRestart);
+            updater, &DesktopUpdateController::startUpdateAndRestart);
         restart->setEnabled(updater->canApply());
         restart->setObjectName(QStringLiteral("sidebarUpdateRestartAction"));
         IconUtils::setMenuActionIcon(*restart,
@@ -1482,9 +1482,9 @@ void MainWindow::createMenu()
         buttons->addWidget(closeButton);
         connect(closeButton, &QPushButton::clicked, statusDialog, &QDialog::hide);
         connect(checkButton, &QPushButton::clicked, updater,
-                &WindowsUpdateController::checkNow);
+                &DesktopUpdateController::checkNow);
         connect(applyButton, &QPushButton::clicked, updater,
-                &WindowsUpdateController::startUpdateAndRestart);
+                &DesktopUpdateController::startUpdateAndRestart);
         statusDialog->hide();
 
         const auto refresh = [this, updater, restart, channelLabel, sourceLabel,
@@ -1492,7 +1492,7 @@ void MainWindow::createMenu()
                               bar, checkButton, applyButton] {
             const auto state = updater->state();
             const bool busy = updater->isBusy();
-            const bool available = state != WindowsUpdateController::State::Unavailable;
+            const bool available = state != DesktopUpdateController::State::Unavailable;
             const QString buildId = qApp->property("matterleast-build-id").toString();
             channelLabel->setText(
                 tr("Installed: %1%2\nChannel: %3")
@@ -1507,25 +1507,25 @@ void MainWindow::createMenu()
 
             QString status;
             switch (state) {
-            case WindowsUpdateController::State::Unavailable:
+            case DesktopUpdateController::State::Unavailable:
                 status = tr("Updates are unavailable for this installation.");
                 break;
-            case WindowsUpdateController::State::Idle:
+            case DesktopUpdateController::State::Idle:
                 status = tr("Not checking for updates.");
                 break;
-            case WindowsUpdateController::State::Checking:
+            case DesktopUpdateController::State::Checking:
                 status = tr("Checking for updates...");
                 break;
-            case WindowsUpdateController::State::Downloading:
+            case DesktopUpdateController::State::Downloading:
                 status = tr("Downloading update %1...").arg(updater->availableVersion());
                 break;
-            case WindowsUpdateController::State::Preparing:
+            case DesktopUpdateController::State::Preparing:
                 status = tr("Verifying and preparing %1...").arg(updater->availableVersion());
                 break;
-            case WindowsUpdateController::State::Ready:
+            case DesktopUpdateController::State::Ready:
                 status = tr("Version %1 is ready to install.").arg(updater->availableVersion());
                 break;
-            case WindowsUpdateController::State::Failed:
+            case DesktopUpdateController::State::Failed:
                 status = tr("The previous update operation failed.");
                 break;
             }
@@ -1541,7 +1541,7 @@ void MainWindow::createMenu()
                 ? tr("No previous check result.") : result);
 
             bar->setVisible(busy);
-            if (state == WindowsUpdateController::State::Downloading
+            if (state == DesktopUpdateController::State::Downloading
                 && updater->downloadTotalBytes() > 0) {
                 bar->setRange(0, 100);
                 bar->setValue(int(100 * updater->downloadedBytes()
@@ -1569,11 +1569,11 @@ void MainWindow::createMenu()
             QStringLiteral("sidebarCheckUpdatesAction"));
         IconUtils::setMenuActionIcon(*checkUpdatesAction,
                                      QStringLiteral(":/icons/refresh"));
-        connect(updater, &WindowsUpdateController::stateChanged, this,
-            [refresh](WindowsUpdateController::State) { refresh(); });
-        connect(updater, &WindowsUpdateController::progressChanged, this,
+        connect(updater, &DesktopUpdateController::stateChanged, this,
+            [refresh](DesktopUpdateController::State) { refresh(); });
+        connect(updater, &DesktopUpdateController::progressChanged, this,
             [refresh](qint64, qint64) { refresh(); });
-        connect(updater, &WindowsUpdateController::checkHistoryChanged, this,
+        connect(updater, &DesktopUpdateController::checkHistoryChanged, this,
             refresh);
         connect(MLOptions::instance()->optionObject(
                     QStringLiteral("updates/channel"), QStringLiteral("stable")),

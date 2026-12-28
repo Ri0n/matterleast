@@ -46,7 +46,7 @@ target_link_libraries(update-shell-identity-smoke PRIVATE shell32 ole32 propsys 
 add_executable(update-download-probe
     SmokeDownload.cpp
     TrustPolicySmoke.cpp
-    "${REPO_ROOT}/sources/update/WindowsUpdateController.cpp"
+    "${REPO_ROOT}/sources/update/DesktopUpdateController.cpp"
     "${REPO_ROOT}/sources/update/UpdateTransfer.cpp"
     "${REPO_ROOT}/sources/update/WindowsZipInstaller.cpp"
     "${REPO_ROOT}/sources/options/MLOptions.cpp"
@@ -84,7 +84,7 @@ target_include_directories(qca-wincrypto PRIVATE "${smoke_qca_BINARY_DIR}")
 add_executable(update-signed-probe
     SmokeSigned.cpp
     TrustPolicySignedSmoke.cpp
-    "${REPO_ROOT}/sources/update/WindowsUpdateController.cpp"
+    "${REPO_ROOT}/sources/update/DesktopUpdateController.cpp"
     "${REPO_ROOT}/sources/update/UpdateTransfer.cpp"
     "${REPO_ROOT}/sources/update/WindowsZipInstaller.cpp"
     "${REPO_ROOT}/sources/crypto/RsaSha256Verifier.cpp"

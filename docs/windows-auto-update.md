@@ -71,7 +71,7 @@ requiring an additional signature on the ZIP itself. Signature verification
 ### Stable: immutable versioned packages and a mutable pointer
 
 - Normal stable GitHub Releases are immutable: v1.9, v1.10, etc.
-- The special prerelease updates-stable contains windows-x64.json and android-arm64.json plus optional signatures.
+- The special prerelease updates-stable contains Windows, Android and both macOS manifests plus optional signatures.
 - Stable packages reside in their normal immutable v* Releases.
 - Release workflow automatically promotes the stable pointer after successful packaging.
 - Manual promotion (including emergency rollback) uses update-channel.yml.
@@ -99,7 +99,7 @@ Stable schema-1 example:
 ### Nightly: one rolling prerelease containing both packages and pointer
 
 **Do not create a GitHub Release for each nightly build.** The sole mutable
-updates-nightly prerelease carries both manifests and the packaged
+updates-nightly prerelease carries all four manifests and the packaged
 nightly assets (Windows ZIP and installer, Linux packages, debug packages, Android ARM64 APK).
 
 - Each package has a unique build identity in its filename:
@@ -158,7 +158,7 @@ Changing nightly.yml no longer triggers an automatic publication/build.
 3. Upload all 18 uniquely named packages to updates-nightly.
 4. **Verify every uploaded asset size and GitHub-reported SHA-256** against
    the local build. Abort without touching the pointer on any failure.
-5. Upload both manifests **last**. GitHub's --clobber replaces the
+5. Upload all manifests **last**. GitHub's --clobber replaces the
    pointer asset; this operation is not fully atomic, so readers must
    retry transient 404s during replacement.
 6. Download the real published manifest again and verify its buildId, ZIP

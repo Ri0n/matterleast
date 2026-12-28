@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create checked Windows and Android update pointers from final GitHub Release package bytes."""
+"""Create checked desktop and Android update pointers from final GitHub Release package bytes."""
 import argparse
 import hashlib
 import json
@@ -8,7 +8,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 REPO = "Ri0n/matterleast"
-SUFFIXES = {"windows-x64": "windows-x64-portable.zip", "android-arm64": "android-arm64.apk"}
+FORMATS = {"windows-x64": "portable-zip", "android-arm64": "apk",
+           "macos-arm64": "dmg", "macos-x86_64": "dmg"}
+SUFFIXES = {p: f"{p}.{fmt}" for p, fmt in FORMATS.items()}
+SUFFIXES["windows-x64"] = "windows-x64-portable.zip"
 VERSION = r"\d+\.\d+(?:\.\d+)?"
 STABLE = re.compile(r"v(" + VERSION + r")\Z")
 NIGHTLY = re.compile(r"nightly-\d{8}-\d{6}-[0-9a-f]{7,40}\Z")
@@ -63,7 +66,7 @@ def make_manifest(channel: str, identity: str, file: Path, package_url: str = No
         "releaseTag": release_tag,
         **({"minimumLauncherProtocol": 1} if platform == "windows-x64" else {}),
         "package": {
-            "format": "apk" if platform == "android-arm64" else "portable-zip",
+            "format": FORMATS[platform],
             "url": package_url,
             "size": file.stat().st_size,
             "sha256": digest.hexdigest(),

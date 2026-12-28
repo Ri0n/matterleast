@@ -77,7 +77,7 @@ private slots:
     void asynchronousDownload_data()
     {
         QTest::addColumn<QString>("scenario");
-        for (const char* name : {"valid", "signature", "platform", "format", "tamper", "overflow"})
+        for (const char* name : {"valid", "signature", "platform", "format", "tamper", "overflow", "arm", "intel", "wrongArch"})
             QTest::newRow(name) << QString::fromLatin1(name);
     }
     void asynchronousDownload()
@@ -89,7 +89,14 @@ private slots:
         if (scenario == "format") feed.manifest.replace("\"apk\"", "\"portable-zip\"");
         if (scenario == "tamper") feed.payload[0] = 'y';
         if (scenario == "overflow") feed.payload.append('y');
-        UpdateTransfer transfer(UpdateTransfer::Target::AndroidArm64, &feed);
+        using Target = UpdateTransfer::Target;
+        Target target = Target::AndroidArm64;
+        if (scenario == "arm" || scenario == "intel" || scenario == "wrongArch") {
+            target = scenario == "arm" ? Target::MacArm64 : Target::MacX64;
+            feed.manifest.replace("android-arm64", scenario == "intel" ? "macos-x86_64" : "macos-arm64");
+            feed.manifest.replace("apk", "dmg");
+        }
+        UpdateTransfer transfer(target, &feed);
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString path = dir.filePath(QStringLiteral("test.apk"));
@@ -99,7 +106,7 @@ private slots:
         transfer.check(QStringLiteral("stable"));
         QVERIFY(QTest::qWaitFor([&] { return !verified.isEmpty() || !failed.isEmpty(); }));
         QCOMPARE(verified.size() + failed.size(), 1);
-        const bool valid = scenario == "valid";
+        const bool valid = scenario == "valid" || scenario == "arm" || scenario == "intel";
         QCOMPARE(feed.downloads, int(valid || scenario == "tamper" || scenario == "overflow"));
         QCOMPARE(verified.size(), int(valid));
         QCOMPARE(QFile::exists(path), valid);

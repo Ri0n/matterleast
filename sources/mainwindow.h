@@ -194,7 +194,7 @@ private:
     ThemeIconButton*                    _unreadChannelsButton = nullptr;
     ThemeIconButton*                    _unreadMutedButton = nullptr;
 	QLineEdit*							sidebarFilterEdit = nullptr;
-#if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
+#if (defined(Q_OS_WIN) || defined(Q_OS_MACOS)) && !defined(MATTERLEAST_UPDATES_DISABLED)
     SidebarUpdateBanner*                _updateBanner = nullptr;
     bool                                _updateOfferVisible = false;
     bool                                _updateRestartRequested = false;

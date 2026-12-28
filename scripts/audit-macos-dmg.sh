@@ -20,3 +20,12 @@ if [[ "$mode" == --smoke ]]; then
 else
     python3 scripts/check-macos-bundle.py "$mount_dir/MatterLeast.app" "$arch" --audit-only
 fi
+# Exercise the installed preparation path on the native audit runner.
+work=$(mktemp -d)
+trap 'rm -rf "$work"; hdiutil detach "$mount_dir"; rmdir "$mount_dir"' EXIT
+bundle="$mount_dir/MatterLeast.app"
+version=$(plutil -extract CFBundleShortVersionString raw "$bundle/Contents/Info.plist")
+cp "$bundle/Contents/Resources/prepare.sh" "$work/prepare.sh"
+cp "$dmg" "$work/update.dmg"
+bash "$work/prepare.sh" "$work/update.dmg" "$version" "$arch"
+test -x "$work/MatterLeast.app/Contents/MacOS/MatterLeastBundleUpdater"

@@ -187,18 +187,24 @@ void UpdateTransfer::authenticatedManifest(const QByteArray& raw)
     static const QRegularExpression hash(QStringLiteral("^[a-f0-9]{64}$"));
     static const QRegularExpression nightly(QStringLiteral(
         "^nightly-\\d{8}-\\d{6}-[a-f0-9]{7,40}$"));
+    const bool windows = _target == Target::WindowsX64;
     const bool apk = _target == Target::AndroidArm64;
+    const QString platform = windows ? QStringLiteral("windows-x64")
+        : apk ? QStringLiteral("android-arm64")
+        : _target == Target::MacArm64 ? QStringLiteral("macos-arm64") : QStringLiteral("macos-x86_64");
+    const QString expectedFormat = windows ? QStringLiteral("portable-zip")
+        : apk ? QStringLiteral("apk") : QStringLiteral("dmg");
     if (doc.value(QStringLiteral("schema")).toInt(-1) != 1
-        || doc.value(QStringLiteral("platform")).toString() != QLatin1String(apk ? "android-arm64" : "windows-x64")
+        || doc.value(QStringLiteral("platform")).toString() != platform
         || doc.value(QStringLiteral("channel")).toString() != channel
         || !ver.match(version).hasMatch()
-        || (!apk && (doc.value(QStringLiteral("minimumLauncherProtocol")).toInt(999) > Protocol
+        || (windows && (doc.value(QStringLiteral("minimumLauncherProtocol")).toInt(999) > Protocol
                      || doc.value(QStringLiteral("minimumLauncherProtocol")).toInt(0) < 1))
         || !safeIdentity(id)
         || (channel == QLatin1String("stable") && tag != QStringLiteral("v") + version)
         || (channel == QLatin1String("nightly")
             && (tag != QLatin1String("updates-nightly") || !nightly.match(id).hasMatch()))
-        || format != QLatin1String(apk ? "apk" : "portable-zip")
+        || format != expectedFormat
         || !packageUrl.isValid() || packageUrl.host().isEmpty() || packageUrl.scheme() != QLatin1String("https")
         || !packageUrl.userInfo().isEmpty() || packageUrl.hasFragment()
         || !hash.match(sha).hasMatch() || size < 1024 || size > MaxPackage
@@ -209,7 +215,8 @@ void UpdateTransfer::authenticatedManifest(const QByteArray& raw)
     // The unsigned public build must not take binaries from arbitrary hosts.
     const QString prefix = QStringLiteral("https://github.com/Ri0n/matterleast/releases/download/") + tag + '/';
     const QString build = channel == QLatin1String("nightly") ? version + '-' + id : version;
-    const QString suffix = apk ? QStringLiteral("-android-arm64.apk") : QStringLiteral("-windows-x64-portable.zip");
+    const QString suffix = windows ? QStringLiteral("-windows-x64-portable.zip")
+                                   : QStringLiteral("-%1.%2").arg(platform, expectedFormat);
     if (!updateManifestSignatureRequired()
         && urlText != prefix + QStringLiteral("matterleast-") + build + suffix) {
         emit failed(tr("Public updates must use the trusted GitHub release namespace"));
