@@ -10,10 +10,12 @@ class Reply final : public QObject {
     Q_OBJECT
 public:
     QEventLoop loop;
+    QVariantMap data;
     int calls = 0;
     Q_INVOKABLE void complete(const QVariantMap& result)
     {
-        calls += result.isEmpty() ? 1 : 2;
+        ++calls;
+        data = result;
         loop.quit();
     }
 };
@@ -31,19 +33,27 @@ int main(int argc, char** argv)
         if (!plugin || !directory || !plugin->enable()) return 2;
         Reply local;
         QTimer::singleShot(5000, &local.loop, &QEventLoop::quit);
-        if (!QMetaObject::invokeMethod(object, "currentTicket", Qt::DirectConnection, Q_ARG(QObject*, &local))) return 6;
+        directory->localIdentity(&local);
         local.loop.exec();
         if (local.calls != 1) return 7;
+#ifdef Q_OS_WIN
+        if (!local.data.isEmpty() && (local.data.size() != 2 || local.data.value("domain").toString().isEmpty()
+            || local.data.value("login").toString().isEmpty())) return 6;
+#else
+        if (!local.data.isEmpty()) return 6;
+#endif
+        // Reject an incomplete request before controller discovery, even on a domain member.
+        const QVariantMap invalid{{"domain", "test.invalid"}};
         Reply reply;
         QTimer::singleShot(5000, &reply.loop, &QEventLoop::quit);
-        directory->lookup({}, &reply);
+        directory->lookup(invalid, &reply);
         reply.loop.exec();
-        if (reply.calls != 1) return 3;
+        if (reply.calls != 1 || !reply.data.isEmpty()) return 3;
         {
             Reply discarded;
-            directory->lookup({}, &discarded);
+            directory->lookup(invalid, &discarded);
         }
-        directory->lookup({}, &reply);
+        directory->lookup(invalid, &reply);
         if (!plugin->disable() || !loader.unload()) return 4;
         QCoreApplication::processEvents();
         if (reply.calls != 1) return 5;

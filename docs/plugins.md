@@ -272,7 +272,7 @@ The monitor ignores redundant Expose events when the native exposure state has n
 
 ## Directory provider (SDK 1.4)
 
-Linux desktop can use a single enabled DirectoryProviderInterface/1.0
+Windows and Linux desktops use a single enabled DirectoryProviderInterface/2.0
 implementation. Ambiguous providers disable lookup. An empty request checks
 the session identity. Subsequent requests carry only the verified domain,
 an escaped user filter, query flags and an optional exact work email filter.
@@ -281,12 +281,13 @@ The receiver is a disposable QObject. Invoke its complete(QVariantMap) once on
 the application thread and drop the response if the receiver has gone away.
 The account service validates the returned domain, result count, login names
 and email match before caching anything. A provider change invalidates queued
-work and cached profiles. The OpenLDAP plugin serializes native lookups on
-its own pool, drains it and removes queued callbacks before unloading.
+work and cached profiles. Both bundled providers serialize native lookups on a
+private pool, drain it and remove queued callbacks before unloading.
 
-The OpenLDAP plugin also exposes an optional currentTicket(QObject*) method
-for desktop first login. This reads only the default local credential cache.
-It returns domain and login through complete(QVariantMap) for a current TGT,
-or an empty result. No LDAP connection or ticket data is involved. Older
-providers without this method skip discovery. The host discards responses
-after provider replacement or form disposal.
+For desktop first login, localIdentity(QObject*) returns only domain and
+login through complete(QVariantMap), or an empty result. WinLDAP uses the
+Windows session and OpenLDAP checks the default Kerberos cache for a valid
+TGT. Neither binds LDAP nor exports credentials for this operation. Rebuild
+older directory modules against the new IID. The host discards responses
+after provider replacement or form disposal. Browser SSO stays in the host
+and works without a directory provider.

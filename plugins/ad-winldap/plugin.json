@@ -1,0 +1,5 @@
+{
+    "id": "ad-winldap",
+    "name": "Active Directory (WinLDAP + Negotiate)",
+    "version": "1.0.0"
+}

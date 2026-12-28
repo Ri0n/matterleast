@@ -623,8 +623,9 @@ Desktop category and merged-conversation headings are uppercased at paint time, 
 
 An empty desktop workspace keeps manual sign-in available during discovery.
 A managed HTTPS base URL in MATTERLEAST_SERVER_URL takes precedence. Otherwise
-use the current Windows domain identity or a valid Linux Kerberos TGT reported
-by the enabled OpenLDAP plugin. Try only https://mattermost.<domain> and require
+ask the enabled directory plugin for the Windows session identity or the
+identity from a valid Linux Kerberos TGT. Without a provider, skip domain
+discovery and keep manual server entry and browser SSO available. Try only https://mattermost.<domain> and require
 the public client configuration to identify the same SiteURL before opening
 the browser. This is a naming convention, not an Active Directory attribute.
 Editing the form cancels discovery. A manually entered HTTPS server can also

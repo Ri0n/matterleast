@@ -1,6 +1,6 @@
 #pragma once
 #include <QObject>
-#if defined(Q_OS_WIN) || defined(MATTERLEAST_DIRECTORY_PLUGIN)
+#ifdef MATTERLEAST_DIRECTORY_PLUGIN
 #define MATTERLEAST_HAS_DIRECTORY
 #include "DirectoryPolicy.h"
 #include <QCache>
@@ -51,10 +51,8 @@ signals:
     void changed();
     void checked(const QString& result);
 private:
-#ifdef MATTERLEAST_DIRECTORY_PLUGIN
     void syncProvider();
     QObject* provider = nullptr;
-#endif
     void flush();
     void reset();
     QString key, realm;

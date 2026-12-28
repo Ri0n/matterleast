@@ -87,10 +87,16 @@ jobs:
                 echo "Expected statically linked QCA and QtKeychain" >&2
                 exit 1
               fi
-              plugin=$(find /build/plugins -maxdepth 1 -name "*matterleast-seasonal-snow.dll" -print -quit)
-              test -n "$plugin"
-              x86_64-w64-mingw32-objdump -f "$plugin" | grep -F "file format pei-x86-64"
-              openssl dgst -sha256 -verify /keys/public.pem -signature "$plugin.sig" "$plugin"
+              if x86_64-w64-mingw32-objdump -p /build/matterleast.exe | grep -Ei "DLL Name:.*wldap32[.]dll"; then
+                echo "WinLDAP belongs in the directory plugin" >&2
+                exit 1
+              fi
+              for module in matterleast-seasonal-snow ad-winldap; do
+                plugin=$(find /build/plugins -maxdepth 1 -name "*$module.dll" -print -quit)
+                test -n "$plugin"
+                x86_64-w64-mingw32-objdump -f "$plugin" | grep -F "file format pei-x86-64"
+                openssl dgst -sha256 -verify /keys/public.pem -signature "$plugin.sig" "$plugin"
+              done
             '
 
       # Save compilation results even when a later packaging step fails.
@@ -147,9 +153,11 @@ jobs:
               share/licenses/ffmpeg/SOURCE.txt; do
             test -s "$runtime/$path"
           done
-          plugin=$(find "$runtime/bin/plugins" -name "*matterleast-seasonal-snow.dll" -print -quit)
-          test -n "$plugin"
-          openssl dgst -sha256 -verify "$work/keys/public.pem" -signature "$plugin.sig" "$plugin"
+          for module in matterleast-seasonal-snow ad-winldap; do
+            plugin=$(find "$runtime/bin/plugins" -name "*$module.dll" -print -quit)
+            test -n "$plugin"
+            openssl dgst -sha256 -verify "$work/keys/public.pem" -signature "$plugin.sig" "$plugin"
+          done
           openssl dgst -sha256 -verify "$work/keys/public.pem" -signature "$out/windows-x64.json.sig" "$out/windows-x64.json"
           python3 - "$out" <<'PYCODE'
           import hashlib, json, pathlib, sys

@@ -157,7 +157,10 @@ local account, normalized server path, authenticated user ID and AD DNS
 domain. Switching the domain requires another explicit check. No separate
 password, server-supplied LDAP host or cleartext fallback is supported.
 
-The session owns the directory. On Windows, WinLDAP calls run serially off the GUI thread.
+The session owns the directory cache and preferences. Windows desktop builds
+bundle ad-winldap.dll in the Runtime component by default. Disable it in
+Plugins or omit it with -DMATTERLEAST_BUILD_AD_WINLDAP=OFF. Only the module
+links the native directory libraries. WinLDAP calls run serially off the GUI thread.
 Only the DNS controller for the current domain is used, over LDAPS with system
 certificate validation and Negotiate. Referrals are disabled. Exact lookups
 are batched by login. Additional contact details are requested for a profile.

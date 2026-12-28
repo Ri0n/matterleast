@@ -78,6 +78,33 @@ if(MATTERLEAST_BUILD_CALLS_GSTREAMER)
     add_subdirectory(calls-gstreamer)
 endif()
 
-if(MATTERLEAST_BUILD_AD_OPENLDAP)
+function(add_directory_plugin name component source)
+    set(target "matterleast-${name}")
+    add_library(${target} MODULE ../directory/DirectoryPlugin.cpp "${source}")
+    # moc resolves each provider's plugin.json in its own source directory.
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(${target} PRIVATE matterleast-plugin-api ${ARGN})
+    set(output "${CMAKE_BINARY_DIR}/plugins")
+    if(CMAKE_CONFIGURATION_TYPES)
+        set(output "${CMAKE_BINARY_DIR}/$<CONFIG>/plugins")
+    endif()
+    set_target_properties(${target} PROPERTIES PREFIX "" OUTPUT_NAME "${name}"
+        LIBRARY_OUTPUT_DIRECTORY "${output}" RUNTIME_OUTPUT_DIRECTORY "${output}")
+    matterleast_sign_plugin(${target}
+        DESTINATION "${MATTERLEAST_NATIVE_PLUGIN_INSTALL_DIR}" COMPONENT "${component}")
+    install(TARGETS ${target}
+        LIBRARY DESTINATION "${MATTERLEAST_NATIVE_PLUGIN_INSTALL_DIR}" COMPONENT "${component}"
+        RUNTIME DESTINATION "${MATTERLEAST_NATIVE_PLUGIN_INSTALL_DIR}" COMPONENT "${component}")
+    if(BUILD_TESTING)
+        add_executable(ad-plugin-test ../directory/PluginTest.cpp)
+        target_link_libraries(ad-plugin-test PRIVATE matterleast-plugin-api)
+        add_dependencies(ad-plugin-test ${target})
+        add_test(NAME ad-plugin-test COMMAND ad-plugin-test $<TARGET_FILE:${target}>)
+    endif()
+endfunction()
+
+if(WIN32 AND MATTERLEAST_ENABLE_NATIVE_PLUGINS AND MATTERLEAST_BUILD_AD_WINLDAP)
+    add_subdirectory(ad-winldap)
+elseif(MATTERLEAST_BUILD_AD_OPENLDAP)
     add_subdirectory(ad-openldap)
 endif()

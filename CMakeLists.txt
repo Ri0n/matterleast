@@ -301,6 +301,7 @@ endif()
 
 # Keep native plugin policy independent of authentication.
 option(MATTERLEAST_ENABLE_NATIVE_PLUGINS "Allow loading native MatterLeast plugins" ON)
+option(MATTERLEAST_BUILD_AD_WINLDAP "Bundle the Windows Active Directory plugin" ${WIN32})
 option(MATTERLEAST_BUILD_AD_OPENLDAP "Build the optional Linux Active Directory plugin" OFF)
 if(MATTERLEAST_BUILD_AD_OPENLDAP AND (NOT CMAKE_SYSTEM_NAME STREQUAL "Linux"
     OR MATTERLEAST_WITHOUT_WIDGETS OR NOT MATTERLEAST_ENABLE_NATIVE_PLUGINS))
@@ -588,7 +589,7 @@ if(MATTERLEAST_DEBUG_UPLOAD_HEADERS)
 endif()
 if(NOT MATTERLEAST_ENABLE_NATIVE_PLUGINS OR MATTERLEAST_WITHOUT_WIDGETS)
     target_compile_definitions(matterleast-core PRIVATE MATTERLEAST_NATIVE_PLUGINS_DISABLED)
-elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+elseif(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The bridge is present even if the optional module is packaged separately.
     target_compile_definitions(matterleast-core PUBLIC MATTERLEAST_DIRECTORY_PLUGIN)
 endif()
