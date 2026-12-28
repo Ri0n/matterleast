@@ -250,12 +250,12 @@ void QuotedReplyController::syncVisibility()
     }
 
     previewRow->setVisible(visible);
-    auto* layout = area.ui->composerLayout;
+    auto* layout = area.ui->composerEditorRow;
     auto* attach = area.ui->attachButton;
     const bool right = hasReply || !editor->inlineReplyRoot().isEmpty();
-    if ((layout->indexOf(attach) > layout->indexOf(wrapper)) != right) {
+    if ((layout->indexOf(attach) > layout->indexOf(editor)) != right) {
         layout->removeWidget(attach);
-        layout->insertWidget(layout->indexOf(wrapper) + (right ? 1 : 0), attach, 0, Qt::AlignBottom);
+        layout->insertWidget(layout->indexOf(editor) + (right ? 1 : 0), attach, 0, Qt::AlignBottom);
     }
     if (wrapper) {
         wrapper->updateGeometry();

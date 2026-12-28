@@ -4243,10 +4243,13 @@ private slots:
         composer->removeEventFilter(&observer);
         auto* previewRow = thread->findChild<QWidget*>(QStringLiteral("composerContextPreviewRow"));
         auto* composerLayout = thread->findChild<QLayout*>(QStringLiteral("composerLayout"));
-        QVERIFY(previewRow && composerLayout);
+        auto* editorRow = thread->findChild<QLayout*>(QStringLiteral("composerEditorRow"));
+        auto* send = thread->findChild<QWidget*>(QStringLiteral("sendButton"));
+        QVERIFY(previewRow && composerLayout && editorRow && send);
         QTRY_VERIFY(previewRow->isVisible());
         QCOMPARE(composer->frameWidth(), 0);
-        QTRY_COMPARE(composer->y() - previewRow->geometry().bottom() - 1,
+        QTRY_COMPARE(previewRow->geometry().right(), send->geometry().right());
+        QTRY_COMPARE(editorRow->geometry().top() - previewRow->geometry().bottom() - 1,
                      composerLayout->contentsMargins().top());
         QTest::keyClick(composer, Qt::Key_Escape);
         QVERIFY(composer->property(PostProps::ReplyToPostId).toString().isEmpty());
