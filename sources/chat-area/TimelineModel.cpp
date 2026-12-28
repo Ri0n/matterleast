@@ -170,6 +170,12 @@ void TimelineModel::setSource(AbstractPostSource* source, PostRepository* reposi
         if (auto* outbox = qobject_cast<OutboxPostSource*>(source)) {
             connect(outbox, &OutboxPostSource::pendingPresentationChanged, this,
                     [this] { scheduleRefresh(); });
+            connect(outbox, &OutboxPostSource::outgoingPostConfirmed, this, [this] {
+                _unreadBoundaryEntryPending = false;
+                if (_unreadBoundaryPostId.isEmpty()) return;
+                _unreadBoundaryPostId.clear();
+                scheduleRefresh();
+            });
             connect(outbox, &OutboxPostSource::pendingPromoted, this,
                     [this](int index, const QString& pending, const QString& confirmed) {
                 promoteRow(pending, confirmed, payloadAt(index));

@@ -205,8 +205,11 @@ A permalink does not override the unread boundary.
 Explicit navigation highlights the requested message even when it carries
 the line. A row with the divider gets one short pulse. Other rows keep
 the regular three pulses. Passive re-entry alone does not start the animation.
-The line stays
-at that ID while reading and survives virtualization. Hiding the timeline
+The line stays at that ID while reading and survives virtualization.
+Both ChatLogWidget and TimelineModel dismiss the entry marker when the outbox
+confirms a local send in that timeline, even if the server row is still loading.
+Queuing, editing and failed sends leave the marker intact. Dismissal changes
+only the presentation and preserves manual unread state and read cursors. Hiding the timeline
 (e.g. switching tabs) or replacing the source clears the presentation
 boundary; re-entry snapshots the then-current unread state, leaving the line
 absent when nothing is unread. For this snapshot the account's newer local

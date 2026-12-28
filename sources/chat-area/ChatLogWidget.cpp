@@ -1746,6 +1746,13 @@ void ChatLogWidget::reconnectSource()
     if (auto* outboxSource =
             qobject_cast<OutboxPostSource*>(postSource.data())) {
         sourceConnections.push_back(connect(
+            outboxSource, &OutboxPostSource::outgoingPostConfirmed, this, [this] {
+                // Hidden tabs take a fresh snapshot the next time they open.
+                if (!isVisible()) return;
+                unreadBoundaryEntryPending_ = false;
+                setUnreadBoundaryPost({});
+            }));
+        sourceConnections.push_back(connect(
             outboxSource, &OutboxPostSource::pendingPromoted,
             this, [this](int index,
                          const QString& pendingPostId,

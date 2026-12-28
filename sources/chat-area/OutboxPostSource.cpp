@@ -417,6 +417,7 @@ void OutboxPostSource::handlePendingConfirmed(
 {
     if (pendingIds.contains(pendingPostId) && !serverPostId.isEmpty()) {
         confirmedServerIds.insert(pendingPostId, serverPostId);
+        emit outgoingPostConfirmed();
     }
 }
 

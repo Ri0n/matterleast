@@ -81,6 +81,8 @@ public:
 
 signals:
     void pendingPresentationChanged(const QString& pendingPostId);
+    // Confirmation can precede the server row or require a structural sync.
+    void outgoingPostConfirmed();
     void pendingPromoted(int index,
                          const QString& pendingPostId,
                          const QString& serverPostId);

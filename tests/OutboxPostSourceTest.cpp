@@ -812,6 +812,10 @@ private slots:
         QSignalSpy removed(&source, &AbstractPostSource::itemsRemoved);
         QSignalSpy layouts(&source, &AbstractPostSource::layoutChanged);
         QSignalSpy promoted(&source, &OutboxPostSource::pendingPromoted);
+        QSignalSpy confirmed(&source, &OutboxPostSource::outgoingPostConfirmed);
+        emit service.postConfirmed(QStringLiteral("other-pending"), QStringLiteral("other-post"));
+        emit service.postConfirmed(pendingId, QString());
+        QCOMPARE(confirmed.count(), 0);
 
         raw.appendCoarse(
             QStringLiteral("server-promote"), 2000, pendingId);
@@ -821,6 +825,7 @@ private slots:
         QVERIFY(authoritative);
         emit backend.onNewPost(channel, *authoritative);
 
+        QCOMPARE(confirmed.count(), 1);
         QCOMPARE(promoted.count(), 1);
         QCOMPARE(promoted.at(0).at(0).toInt(), 1);
         QCOMPARE(promoted.at(0).at(1).toString(), pendingId);

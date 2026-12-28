@@ -88,6 +88,7 @@
 #include "chat-area/ChatArea.h"
 #include "graphics/AppearancePalette.h"
 #include "chat-area/ChatLogWidget.h"
+#include "chat-area/OutboxPostSource.h"
 #include "chat-area/post/PostWidget.h"
 #include "chat-area/post/PostTimestampPresentation.h"
 #include "chat-area/ThreadPostSource.h"
@@ -5813,6 +5814,17 @@ private slots:
         QCOMPARE(keys.last().second.toInt(), 0);
         QVERIFY(animation->duration() <= 1000);
         QCOMPARE(following.manualUnreadPostId(channel->id, rootId(thread)), target);
+
+        auto* source = qobject_cast<OutboxPostSource*>(list->source());
+        QVERIFY(source);
+        emit source->outgoingPostConfirmed();
+        QCoreApplication::processEvents();
+        QVERIFY(list->findPost(target));
+        QVERIFY(!hasBoundary(target));
+        QCOMPARE(following.manualUnreadPostId(channel->id, rootId(thread)), target);
+        area.hide();
+        area.show();
+        QTRY_VERIFY(hasBoundary(target));
     }
 
     void repeatedUnreadArrowSkipsTallReplyUnlessScrolledUp()
