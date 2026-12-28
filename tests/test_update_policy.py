@@ -49,6 +49,12 @@ class UpdatePolicyTests(unittest.TestCase):
         self.assertIn("signaturesRequired = 0", code)
         self.assertIn('defaultChannel = "stable"', code)
 
+    def test_android_endpoints(self):
+        code = self.cmake(["-DANDROID=ON"])
+        for channel in ("stable", "nightly"):
+            self.assertIn(f"updates-{channel}/android-arm64.json", code)
+        self.assertNotIn("windows-x64", code)
+
     def test_configure_logs_resolved_update_urls(self):
         # CMake diagnostics must describe the actual compiled endpoints,
         # not the {channel} template the user passed in.

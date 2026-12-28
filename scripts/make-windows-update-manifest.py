@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create checked Windows update pointers from final GitHub Release package bytes."""
+"""Create checked Windows and Android update pointers from final GitHub Release package bytes."""
 import argparse
 import hashlib
 import json
@@ -8,26 +8,28 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 REPO = "Ri0n/matterleast"
-STABLE_ASSET = re.compile(r"matterleast-(\d+\.\d+(?:\.\d+)?)-windows-x64-portable\.zip\Z")
+SUFFIXES = {"windows-x64": "windows-x64-portable.zip", "android-arm64": "android-arm64.apk"}
 VERSION = r"\d+\.\d+(?:\.\d+)?"
 STABLE = re.compile(r"v(" + VERSION + r")\Z")
 NIGHTLY = re.compile(r"nightly-\d{8}-\d{6}-[0-9a-f]{7,40}\Z")
-NIGHTLY_ASSET = re.compile(
+NIGHTLY_ASSET = (
     r"matterleast-(" + VERSION + r")-(nightly-\d{8}-\d{6}-[0-9a-f]{7,40})"
-    r"-windows-x64-portable\.zip\Z"
+    r"-"
 )
 
 
-def make_manifest(channel: str, identity: str, file: Path, package_url: str = None) -> dict:
+def make_manifest(channel: str, identity: str, file: Path, package_url: str = None,
+                  platform: str = "windows-x64") -> dict:
+    suffix = re.escape(SUFFIXES[platform])
     if channel == "stable":
-        match = STABLE_ASSET.fullmatch(file.name)
+        match = re.fullmatch(r"matterleast-(" + VERSION + r")-" + suffix, file.name)
         valid = STABLE.fullmatch(identity)
         if not match or not valid or valid.group(1) != match.group(1):
-            raise ValueError("Stable release tag and Windows asset version must match")
+            raise ValueError("Stable release tag and asset version must match")
         version, release_tag = match.group(1), identity
         build_id = None
     elif channel == "nightly":
-        match = NIGHTLY_ASSET.fullmatch(file.name)
+        match = re.fullmatch(NIGHTLY_ASSET + suffix, file.name)
         if not match or not NIGHTLY.fullmatch(identity) or match.group(2) != identity:
             raise ValueError("Nightly package name must include the exact immutable build ID")
         version, release_tag, build_id = match.group(1), "updates-nightly", identity
@@ -56,12 +58,12 @@ def make_manifest(channel: str, identity: str, file: Path, package_url: str = No
     result = {
         "schema": 1,
         "channel": channel,
-        "platform": "windows-x64",
+        "platform": platform,
         "version": version,
         "releaseTag": release_tag,
-        "minimumLauncherProtocol": 1,
+        **({"minimumLauncherProtocol": 1} if platform == "windows-x64" else {}),
         "package": {
-            "format": "portable-zip",
+            "format": "apk" if platform == "android-arm64" else "portable-zip",
             "url": package_url,
             "size": file.stat().st_size,
             "sha256": digest.hexdigest(),
@@ -76,7 +78,7 @@ def validate_promotion(previous: dict, proposed: dict, allow_rollback: bool = Fa
     """Fail closed on malformed prior pointers or unintentional build downgrades."""
     if (previous.get("schema") != 1
             or previous.get("channel") != proposed["channel"]
-            or previous.get("platform") != "windows-x64"):
+            or previous.get("platform") != proposed["platform"]):
         raise ValueError("Previous pointer has an unexpected schema/channel/platform")
     if proposed["channel"] == "stable":
         old, new = previous.get("releaseTag"), proposed["releaseTag"]
@@ -109,9 +111,10 @@ def main() -> None:
     parser.add_argument("--channel", required=True, choices=("stable", "nightly"))
     parser.add_argument("--release-tag", help="Stable immutable tag, e.g. v1.9")
     parser.add_argument("--build-id", help="Nightly timestamped build identity")
+    parser.add_argument("--platform", choices=SUFFIXES, default="windows-x64")
     parser.add_argument("--asset", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--package-url", help="Exact HTTPS ZIP URL for an internally signed update channel")
+    parser.add_argument("--package-url", help="Exact HTTPS package URL for an internally signed update channel")
     parser.add_argument("--previous", type=Path)
     parser.add_argument("--allow-rollback", action="store_true")
     options = parser.parse_args()
@@ -123,7 +126,7 @@ def main() -> None:
         if not options.build_id or options.release_tag:
             parser.error("Nightly needs --build-id and must not use --release-tag")
         identity = options.build_id
-    manifest = make_manifest(options.channel, identity, options.asset, options.package_url)
+    manifest = make_manifest(options.channel, identity, options.asset, options.package_url, options.platform)
     if options.previous:
         validate_promotion(json.loads(options.previous.read_text(encoding="utf-8")),
                            manifest, options.allow_rollback)

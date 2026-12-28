@@ -361,3 +361,13 @@ MATTERLEAST_EXTRA_CA_CERTIFICATES. These anchors extend application-wide Qt TLS
 trust without changing the OS trust store or disabling hostname, expiry or
 certificate-chain checks. Android WebView and independent TLS stacks are
 unchanged.
+
+### Shared update publication
+Windows and Android use the same package identity job. For stable releases,
+the channel publisher downloads the final APK and ZIP. For nightly builds the
+publisher hashes the staged bytes and compares them with the uploaded assets.
+Both feeds carry windows-x64.json and android-arm64.json. With a configured
+signing secret both raw JSON files get detached signatures before promotion.
+Clients with a pinned key require those signatures. Public builds without a
+pinned key restrict the URL to the expected GitHub release asset. An APK-only
+backfill that changes published bytes requires re-promoting the stable feed.

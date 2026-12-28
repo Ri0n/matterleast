@@ -5,19 +5,12 @@
 #include <QtGlobal>
 #ifdef Q_OS_WIN
 
+#include "UpdateTransfer.h"
 #include <QObject>
-#include <QByteArray>
-#include <QCryptographicHash>
 #include <QDateTime>
-#include <QFile>
-#include <QNetworkAccessManager>
 #include <QPointer>
 #include <QString>
 #include <QTimer>
-#include <QUrl>
-#include <functional>
-
-class QNetworkReply;
 
 namespace Mattermost {
 class WindowsUpdateController final : public QObject
@@ -28,7 +21,6 @@ public:
     Q_ENUM(State)
 
     explicit WindowsUpdateController(QObject* parent = nullptr);
-    ~WindowsUpdateController() override;
 
     State state() const { return _state; }
     QString availableVersion() const { return _identity; }
@@ -43,8 +35,8 @@ public:
     QString checkChannel() const;
     QDateTime lastCheckTime() const;
     QString lastCheckResult() const;
-    qint64 downloadedBytes() const { return _received; }
-    qint64 downloadTotalBytes() const { return _size; }
+    qint64 downloadedBytes() const { return _transfer.received(); }
+    qint64 downloadTotalBytes() const { return _transfer.size(); }
 
 public slots:
     void checkNow();
@@ -61,11 +53,7 @@ signals:
 
 private:
     void check(bool automatic);
-    void downloadBytes(const QUrl& url, int limit,
-                       const std::function<void(QByteArray)>& done);
-    void manifestReceived(const QByteArray& raw);
-    void authenticatedManifest(const QByteArray& raw);
-    void beginPackageDownload();
+    void offerReceived();
     void startPreparing(const QString& verifiedPackagePath);
     void restorePrepared();
     void setState(State state, const QString& error = {});
@@ -73,19 +61,12 @@ private:
     QString currentIdentity() const;
     bool installedLayout() const;
 
-    QNetworkAccessManager _network;
+    UpdateTransfer _transfer { UpdateTransfer::Target::WindowsX64 };
     QTimer _periodic;
-    QPointer<QNetworkReply> _reply;
-    QFile _packageFile;
-    QCryptographicHash _digest { QCryptographicHash::Sha256 };
-    QByteArray _rawManifest;
     QString _root;
     QString _checkChannel;
     QString _identity;
     QString _sha256;
-    QUrl _packageUrl;
-    qint64 _size = 0;
-    qint64 _received = 0;
     State _state = State::Unavailable;
     QString _error;
     bool _automatic = true;

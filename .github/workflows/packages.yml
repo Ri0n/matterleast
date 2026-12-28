@@ -8,7 +8,7 @@ on:
         required: false
         type: string
       update_channel:
-        description: Default Windows update channel
+        description: Default Windows and Android update channel
         required: false
         type: choice
         options: [stable, nightly]
@@ -24,12 +24,12 @@ on:
         required: false
         type: string
       update_channel:
-        description: Default Windows update channel
+        description: Default Windows and Android update channel
         required: false
         type: string
         default: stable
       install_id:
-        description: Optional Windows versioned install identity (nightly buildId)
+        description: Optional shared install identity (nightly buildId)
         required: false
         type: string
         default: ''
@@ -57,6 +57,20 @@ env:
   LINUXDEPLOY_QT_SHA256: "15106be885c1c48a021198e7e1e9a48ce9d02a86dd0a1848f00bdbf3c1c92724"
 
 jobs:
+  identity:
+    runs-on: ubuntu-latest
+    outputs:
+      install_id: ${{ steps.install-identity.outputs.install_id }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Resolve shared install identity
+        id: install-identity
+        shell: bash
+        env:
+          PACKAGE_INSTALL_ID: ${{ inputs.install_id }}
+          PACKAGE_UPDATE_CHANNEL: ${{ inputs.update_channel || 'stable' }}
+        run: bash scripts/resolve-package-install-id.sh
+
   macos_cross:
     name: macOS DMGs / osxcross
     uses: ./.github/workflows/macos-cross.yml
@@ -64,12 +78,15 @@ jobs:
       version: ${{ inputs.version }}
 
   android:
+    needs: identity
     name: Signed Android ARM64 APK
     uses: ./.github/workflows/android-debug.yml
     secrets: inherit
     with:
       version: ${{ inputs.version }}
       package_release: true
+      update_channel: ${{ inputs.update_channel || 'stable' }}
+      install_id: ${{ needs.identity.outputs.install_id }}
 
   debian:
     name: Ubuntu ${{ matrix.ubuntu-version }} — DEB — Qt ${{ matrix.qt-version || '6 (distribution)' }}
@@ -831,6 +848,7 @@ jobs:
 
 
   windows:
+    needs: identity
     name: Windows 2025 — NSIS — Qt 6.12.0
     runs-on: windows-2025
     timeout-minutes: 90
@@ -843,14 +861,6 @@ jobs:
         id: version
         with:
           version: "${{ inputs.version }}"
-
-      - name: Resolve Windows install identity
-        id: install-identity
-        shell: bash
-        env:
-          PACKAGE_INSTALL_ID: ${{ inputs.install_id }}
-          PACKAGE_UPDATE_CHANNEL: ${{ inputs.update_channel || 'stable' }}
-        run: bash scripts/resolve-package-install-id.sh
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -907,7 +917,7 @@ jobs:
       - name: Configure
         env:
           CCACHE_COMPILERCHECK: content
-          MATTERLEAST_BUILD_INSTALL_ID: ${{ steps.install-identity.outputs.install_id }}
+          MATTERLEAST_BUILD_INSTALL_ID: ${{ needs.identity.outputs.install_id }}
           MATTERLEAST_BUILD_UPDATE_CHANNEL: ${{ inputs.update_channel || 'stable' }}
         run: |
           cmake -S . -B build -G Ninja `
@@ -1016,7 +1026,7 @@ jobs:
 
       - name: Verify deployed runtime
         env:
-          MATTERLEAST_BUILD_INSTALL_ID: ${{ steps.install-identity.outputs.install_id }}
+          MATTERLEAST_BUILD_INSTALL_ID: ${{ needs.identity.outputs.install_id }}
           MATTERLEAST_BUILD_UPDATE_CHANNEL: ${{ inputs.update_channel || 'stable' }}
         run: |
           $stage = Join-Path $env:GITHUB_WORKSPACE "stage"

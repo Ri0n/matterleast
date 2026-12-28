@@ -11,6 +11,37 @@ ApplicationWindow {
     required property var controller
     required property var settingsForm
     required property var fontCodec
+    property var updater: null
+    UpdatePopup { id: updates; updater: window.updater }
+    Connections {
+        target: window.updater
+        function onNotifyUser() {
+            if (!updates.visible && Qt.application.state === Qt.ApplicationActive)
+                updateNotice.open()
+        }
+    }
+    Popup {
+        id: updateNotice
+        parent: Overlay.overlay
+        width: Math.min(360, parent.width - 24)
+        x: (parent.width - width) / 2
+        y: 16 + window.SafeArea.margins.top
+        padding: 0
+        background: Rectangle { color: MobileTheme.surface; radius: 10; border.color: MobileTheme.divider }
+        onOpened: hideNotice.restart()
+        Timer { id: hideNotice; interval: 10000; onTriggered: updateNotice.close() }
+        contentItem: Button {
+            flat: true
+            contentItem: Label {
+                text: window.updater ? window.updater.status : ""
+                textFormat: Text.PlainText
+                color: MobileTheme.accent
+                wrapMode: Text.Wrap
+                horizontalAlignment: Text.AlignHCenter
+            }
+            onClicked: { updateNotice.close(); updates.open() }
+        }
+    }
     property var nativeNotifications: null
     property var nativeDownloads: null
     property var nativeSystemBars: null
@@ -1077,6 +1108,13 @@ ApplicationWindow {
                                 text: qsTr("Settings")
                                 icon.source: "qrc:/sidebar-icons/menu-settings.svg"
                                 onTriggered: applicationSettingsPopup.open()
+                            }
+                            HeaderActionItem {
+                                objectName: "updatesAction"
+                                visible: !!window.updater
+                                text: qsTr("Updates")
+                                icon.source: "qrc:/sidebar-icons/refresh.svg"
+                                onTriggered: { updateNotice.close(); updates.open() }
                             }
                             HeaderActionItem {
                                 objectName: "aboutAction"

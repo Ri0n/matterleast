@@ -2826,6 +2826,10 @@
 <context>
     <name>Main</name>
     <message>
+        <source>Updates</source>
+        <translation>Обновления</translation>
+    </message>
+    <message>
         <location filename="../sources/mobile/Main.qml" line="1423"/>
         <source>Select all</source>
         <translation>Выделить всё</translation>
@@ -13291,6 +13295,167 @@ Failed to change plugin state.</source>
     <message>
         <source>Use one shortcut per visible action. Menu navigation keys are reserved.</source>
         <translation>Используйте одно уникальное сочетание для каждого видимого действия. Клавиши навигации по меню зарезервированы.</translation>
+    </message>
+</context>
+<context>
+    <name>UpdatePopup</name>
+    <message>
+        <source>Updates</source>
+        <translation>Обновления</translation>
+    </message>
+    <message>
+        <source>Check automatically</source>
+        <translation>Проверять автоматически</translation>
+    </message>
+    <message>
+        <source>Auto-download on unmetered Wi-Fi</source>
+        <translation>Скачивать автоматически по безлимитному Wi-Fi</translation>
+    </message>
+    <message>
+        <source>Use nightly builds</source>
+        <translation>Получать ночные сборки</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>Установить</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>Скачать</translation>
+    </message>
+    <message>
+        <source>Check for updates</source>
+        <translation>Проверить обновления</translation>
+    </message>
+    <message>
+        <source>Skip this version</source>
+        <translation>Пропустить эту версию</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Закрыть</translation>
+    </message>
+</context>
+<context>
+    <name>Mattermost::AndroidUpdates</name>
+    <message>
+        <source>Downloading update… %1%</source>
+        <translation>Скачивание обновления… %1%</translation>
+    </message>
+    <message>
+        <source>Ready to install %1</source>
+        <translation>Можно установить %1</translation>
+    </message>
+    <message>
+        <source>Checking for updates…</source>
+        <translation>Проверка обновлений…</translation>
+    </message>
+    <message>
+        <source>No updates available</source>
+        <translation>Обновлений нет</translation>
+    </message>
+    <message>
+        <source>Skipped %1</source>
+        <translation>Версия %1 пропущена</translation>
+    </message>
+    <message>
+        <source>Update available: %1</source>
+        <translation>Доступно обновление до %1</translation>
+    </message>
+    <message>
+        <source>Preparing installation…</source>
+        <translation>Подготовка к установке…</translation>
+    </message>
+    <message>
+        <source>Allow installation from this source, then tap Install again.</source>
+        <translation>Разрешите установку из этого источника и снова нажмите «Установить».</translation>
+    </message>
+    <message>
+        <source>Could not open the Android installer.</source>
+        <translation>Не удалось открыть установщик Android.</translation>
+    </message>
+    <message>
+        <source>APK verification failed. Download the update again.</source>
+        <translation>APK не прошёл проверку. Скачайте обновление ещё раз.</translation>
+    </message>
+    <message>
+        <source>Installation cancelled or failed. You can retry.</source>
+        <translation>Установка отменена или завершилась ошибкой. Можно повторить попытку.</translation>
+    </message>
+</context>
+<context>
+    <name>Mattermost::UpdateTransfer</name>
+    <message>
+        <source>No safe update URL is configured</source>
+        <translation>Безопасный URL обновлений не настроен</translation>
+    </message>
+    <message>
+        <source>Update server %1 did not respond within %2 seconds. Check your connection, proxy or firewall.</source>
+        <translation>Сервер обновлений %1 не ответил за %2 с. Проверьте соединение, прокси или межсетевой экран.</translation>
+    </message>
+    <message>
+        <source>Update metadata exceeds the size limit.</source>
+        <translation>Метаданные обновления превышают допустимый размер.</translation>
+    </message>
+    <message>
+        <source>Could not fetch update metadata from %1 (HTTP %2): %3</source>
+        <translation>Не удалось получить метаданные обновления из %1 (HTTP %2): %3</translation>
+    </message>
+    <message>
+        <source>Empty update manifest</source>
+        <translation>Пустой манифест обновления</translation>
+    </message>
+    <message>
+        <source>Update manifest signature verification failed</source>
+        <translation>Не удалось проверить подпись манифеста обновления</translation>
+    </message>
+    <message>
+        <source>Invalid update manifest JSON</source>
+        <translation>Некорректный JSON манифеста обновления</translation>
+    </message>
+    <message>
+        <source>Unsupported or unsafe update manifest</source>
+        <translation>Неподдерживаемый или небезопасный манифест обновления</translation>
+    </message>
+    <message>
+        <source>Public updates must use the trusted GitHub release namespace</source>
+        <translation>Общедоступные обновления должны использовать доверенное пространство релизов GitHub</translation>
+    </message>
+    <message>
+        <source>Cannot create update staging directory</source>
+        <translation>Не удалось создать временную папку обновления</translation>
+    </message>
+    <message>
+        <source>Cannot remove interrupted package download</source>
+        <translation>Не удалось удалить незавершённую загрузку пакета</translation>
+    </message>
+    <message>
+        <source>Cannot write downloaded update package</source>
+        <translation>Не удалось записать загруженный пакет обновления</translation>
+    </message>
+    <message>
+        <source>Update download failed (HTTP %1): %2</source>
+        <translation>Ошибка загрузки обновления (HTTP %1): %2</translation>
+    </message>
+    <message>
+        <source>Incomplete update download: received %1 of %2 bytes.</source>
+        <translation>Обновление загружено не полностью: получено %1 из %2 байт.</translation>
+    </message>
+    <message>
+        <source>Downloaded package SHA-256 mismatch: expected %1, received %2.</source>
+        <translation>Не совпадает SHA-256 пакета. Ожидалось %1, получено %2.</translation>
+    </message>
+    <message>
+        <source>Cannot write downloaded update package: %1</source>
+        <translation>Не удалось записать пакет обновления. %1</translation>
+    </message>
+    <message>
+        <source>Cannot replace previously downloaded package: %1</source>
+        <translation>Не удалось заменить ранее скачанный пакет. %1</translation>
+    </message>
+    <message>
+        <source>Cannot finalize verified update package: %1</source>
+        <translation>Не удалось сохранить проверенный пакет обновления. %1</translation>
     </message>
 </context>
 </TS>

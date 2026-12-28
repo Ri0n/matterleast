@@ -25,6 +25,12 @@ on:
         default: ''
   workflow_call:
     inputs:
+      install_id:
+        type: string
+        default: ''
+      update_channel:
+        type: string
+        default: stable
       version:
         description: Numeric package version; empty resolves the normal package version
         type: string
@@ -144,6 +150,8 @@ jobs:
           git -C android-openssl checkout --detach FETCH_HEAD
       - name: Configure Android app
         env:
+          UPDATE_CHANNEL: ${{ inputs.update_channel || 'stable' }}
+          INSTALL_ID: ${{ inputs.install_id }}
           ANDROID_NDK_ROOT: ${{ steps.sdk-ndk.outputs.ndk-path }}
           ANDROID_NDK_HOME: ${{ steps.sdk-ndk.outputs.ndk-path }}
         run: |
@@ -154,6 +162,7 @@ jobs:
           "$qt_cmake" -S . -B build-android -G Ninja \
             -DCMAKE_BUILD_TYPE="$ANDROID_BUILD_TYPE" \
             -DQT_ANDROID_DEPLOYMENT_TYPE="$ANDROID_BUILD_TYPE" -DQT_ANDROID_SIGN_APK=OFF \
+            -DMATTERLEAST_UPDATE_DEFAULT_CHANNEL="$UPDATE_CHANNEL" -DMATTERLEAST_ANDROID_INSTALL_ID="$INSTALL_ID" \
             -DANDROID_PLATFORM=android-28 \
             -DMATTERLEAST_ANDROID_OPENSSL_DIR="$PWD/android-openssl" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \

@@ -47,6 +47,7 @@ add_executable(update-download-probe
     SmokeDownload.cpp
     TrustPolicySmoke.cpp
     "${REPO_ROOT}/sources/update/WindowsUpdateController.cpp"
+    "${REPO_ROOT}/sources/update/UpdateTransfer.cpp"
     "${REPO_ROOT}/sources/update/WindowsZipInstaller.cpp"
     "${REPO_ROOT}/sources/options/MLOptions.cpp"
     "${REPO_ROOT}/sources/options/StorageProfile.cpp")
@@ -84,6 +85,7 @@ add_executable(update-signed-probe
     SmokeSigned.cpp
     TrustPolicySignedSmoke.cpp
     "${REPO_ROOT}/sources/update/WindowsUpdateController.cpp"
+    "${REPO_ROOT}/sources/update/UpdateTransfer.cpp"
     "${REPO_ROOT}/sources/update/WindowsZipInstaller.cpp"
     "${REPO_ROOT}/sources/crypto/RsaSha256Verifier.cpp"
     "${REPO_ROOT}/sources/crypto/CryptoInitializer.cpp"

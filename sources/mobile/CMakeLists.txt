@@ -30,7 +30,7 @@ qt_add_qml_module(matterleast-mobile
         MobileAnimatedEmoji.h MobileAnimatedEmoji.cpp
         MobileVideoFrameSource.h
         MobileFileSource.h MobileFileSource.cpp
-    QML_FILES Main.qml WorkspaceLayoutPage.qml DragRowPreview.qml SettingsPopup.qml ../settings-form/SettingsFormView.qml MessagePriorityPopup.qml PostTimePanel.qml UserGroupsPopup.qml MobileBackNavigation.qml BackLayer.qml BackComboBox.qml InteractiveDialogPopup.qml NewPollPopup.qml PollPopup.qml JoinTeamPopup.qml SidebarCategoryPopup.qml UserProfilePopup.qml MessageBubble.qml InlineTextSelection.qml MessageInsetCard.qml HorizontalSwipeHandler.qml AnimatedRichText.qml ReferencePreview.qml EmojiGlyph.qml CustomStatusEmoji.qml MobileEmojiPicker.qml PostActionsPopup.qml AttachmentFilePopup.qml CollectionPage.qml DirectoryPopup.qml DirectoryPopupBase.qml DirectoryTitle.qml DirectoryAvatar.qml DirectoryInlineAction.qml UserPickerPopup.qml ChannelDetailsPage.qml ChannelCreationPage.qml OwnStatusPopup.qml QueuePage.qml ScrollableToolbar.qml MobileScrollView.qml QuickLongList.qml PasswordField.qml
+    QML_FILES Main.qml UpdatePopup.qml WorkspaceLayoutPage.qml DragRowPreview.qml SettingsPopup.qml ../settings-form/SettingsFormView.qml MessagePriorityPopup.qml PostTimePanel.qml UserGroupsPopup.qml MobileBackNavigation.qml BackLayer.qml BackComboBox.qml InteractiveDialogPopup.qml NewPollPopup.qml PollPopup.qml JoinTeamPopup.qml SidebarCategoryPopup.qml UserProfilePopup.qml MessageBubble.qml InlineTextSelection.qml MessageInsetCard.qml HorizontalSwipeHandler.qml AnimatedRichText.qml ReferencePreview.qml EmojiGlyph.qml CustomStatusEmoji.qml MobileEmojiPicker.qml PostActionsPopup.qml AttachmentFilePopup.qml CollectionPage.qml DirectoryPopup.qml DirectoryPopupBase.qml DirectoryTitle.qml DirectoryAvatar.qml DirectoryInlineAction.qml UserPickerPopup.qml ChannelDetailsPage.qml ChannelCreationPage.qml OwnStatusPopup.qml QueuePage.qml ScrollableToolbar.qml MobileScrollView.qml QuickLongList.qml PasswordField.qml
         MobileTheme.qml MobileDraftPreview.qml VoiceRecordGesture.qml ChatBackground.qml MessageImageGrid.qml MediaGallery.qml MediaTransportControls.qml InlineAudioPlayer.qml CallPopup.qml CallControls.qml MobileCallVideo.qml
     RESOURCES icons/clock.svg icons/show-password.svg icons/hide-password.svg icons/chevron-right.svg icons/back.svg icons/close.svg icons/up.svg icons/down.svg icons/send.svg icons/check.svg icons/call-video.svg icons/call-audio.svg icons/call-screen.svg icons/media-play.svg icons/media-pause.svg icons/media-download.svg icons/reply.svg icons/forward.svg artwork/chat-pattern.svg)
 # Use the original desktop assets, not copies in the QML source directory.
@@ -194,6 +194,19 @@ if(ANDROID)
         target_link_libraries(matterleast-mobile PRIVATE Qt6::CorePrivate)
         target_sources(matterleast-mobile PRIVATE AndroidPush.h AndroidColdCallVerifier.cpp AndroidColdCallVerifier.h)
         target_compile_definitions(matterleast-mobile PRIVATE MATTERLEAST_ANDROID_FCM)
+    endif()
+    # Operator-specific FCM builds must not replace themselves with a public APK.
+    if(MATTERLEAST_ENABLE_UPDATE_CHECKS AND NOT MATTERLEAST_FCM_CONFIG AND _tls_abi STREQUAL "arm64-v8a")
+        set(MATTERLEAST_ANDROID_INSTALL_ID "" CACHE STRING "Immutable Android build identity")
+        if(MATTERLEAST_ANDROID_INSTALL_ID AND NOT MATTERLEAST_ANDROID_INSTALL_ID MATCHES "^[a-zA-Z0-9.-]+$")
+            message(FATAL_ERROR "Invalid Android install identity")
+        endif()
+        target_sources(matterleast-mobile PRIVATE AndroidUpdates.cpp AndroidUpdates.h
+            ../update/UpdateTransfer.cpp ../update/UpdateTrustPolicy.cpp)
+        target_compile_definitions(matterleast-mobile PRIVATE MATTERLEAST_APK_UPDATES
+            MATTERLEAST_ANDROID_INSTALL_ID="${MATTERLEAST_ANDROID_INSTALL_ID}")
+        qt_add_android_permission(matterleast-mobile NAME android.permission.REQUEST_INSTALL_PACKAGES)
+        qt_add_android_permission(matterleast-mobile NAME android.permission.ACCESS_NETWORK_STATE)
     endif()
     set_property(TARGET matterleast-mobile PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR "${_android_package}")
     qt_add_android_permission(matterleast-mobile NAME android.permission.INTERNET)

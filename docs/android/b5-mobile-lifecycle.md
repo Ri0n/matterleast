@@ -132,3 +132,25 @@ Device acceptance on Android 15, Mattermost Team Edition 11.7.0, full-screen acc
 ## B5 follow-up — missed calls and DND
 - Publish a silent, ordinary notification on the independent Missed calls channel when an authoritative server end closes a still-pending announced invitation. Reuse the existing account/channel mute eligibility and post navigation token; no Accept/Decline, no Telecom handle or ringtone. Explicit decline, local join, replacement, disconnect and session retirement are not missed calls. Duplicate end/post updates consume the same invitation only once.
 - Respect Android DND, lockscreen settings, notification permission and channel settings. Do not bypass notification filters. This is process-local authenticated delivery; cold push missed-call history and acceptance on other devices need separate validation. CI and device checks pending: DND + missed, answered, declined, repeated end, tap, mute and screen off.
+
+## APK self-update
+Previously only the desktop Windows controller owned release transport. Extract the
+bounded HTTPS fetch, trust checks, package hashing and version comparison first.
+Keep scheduling, consent and the system installer in the Android frontend. Never
+wake the device or require an account for a check. Keep APK bytes private and
+verify the installed package identity before submitting a session. Test release
+and nightly generation, invalid metadata, permission denial, cancelled installs,
+resume and an actual same-key upgrade on device. Preserve all profile data.
+
+The ARM64 client checks on foreground entry and while active, at most once per
+six hours per channel unless manually requested. Automatic downloads start on
+unmetered Wi-Fi and monitor connectivity during transfer. Installation always
+requires a tap. Android may require granting source access and tapping Install
+again. The private cache is disposable on startup. The system installer owns
+committed sessions. Stable uses the numeric version, nightly also compares the
+immutable build ID because versionCode intentionally ignores the branch counter.
+An older stable release cannot replace a newer nightly through this UI.
+FCM and update-disabled builds omit the install permission and UI.
+Host checks covered synthetic asynchronous download success, rejected metadata,
+digest and size failures, channels, Java compilation and narrow popup layout.
+Real-device confirmation, process death and store-to-APK upgrades remain pending.

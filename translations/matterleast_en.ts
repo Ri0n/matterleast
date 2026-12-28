@@ -2729,6 +2729,10 @@
 <context>
     <name>Main</name>
     <message>
+        <source>Updates</source>
+        <translation>Updates</translation>
+    </message>
+    <message>
         <location filename="../sources/mobile/Main.qml" line="67"/>
         <location filename="../sources/mobile/Main.qml" line="443"/>
         <location filename="../sources/mobile/Main.qml" line="1512"/>
@@ -12951,6 +12955,167 @@ Failed to change plugin state.</source>
     <message>
         <source>Use one shortcut per visible action. Menu navigation keys are reserved.</source>
         <translation>Use one shortcut per visible action. Menu navigation keys are reserved.</translation>
+    </message>
+</context>
+<context>
+    <name>UpdatePopup</name>
+    <message>
+        <source>Updates</source>
+        <translation>Updates</translation>
+    </message>
+    <message>
+        <source>Check automatically</source>
+        <translation>Check automatically</translation>
+    </message>
+    <message>
+        <source>Auto-download on unmetered Wi-Fi</source>
+        <translation>Auto-download on unmetered Wi-Fi</translation>
+    </message>
+    <message>
+        <source>Use nightly builds</source>
+        <translation>Use nightly builds</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>Install</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>Download</translation>
+    </message>
+    <message>
+        <source>Check for updates</source>
+        <translation>Check for updates</translation>
+    </message>
+    <message>
+        <source>Skip this version</source>
+        <translation>Skip this version</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+</context>
+<context>
+    <name>Mattermost::AndroidUpdates</name>
+    <message>
+        <source>Downloading update… %1%</source>
+        <translation>Downloading update… %1%</translation>
+    </message>
+    <message>
+        <source>Ready to install %1</source>
+        <translation>Ready to install %1</translation>
+    </message>
+    <message>
+        <source>Checking for updates…</source>
+        <translation>Checking for updates…</translation>
+    </message>
+    <message>
+        <source>No updates available</source>
+        <translation>No updates available</translation>
+    </message>
+    <message>
+        <source>Skipped %1</source>
+        <translation>Skipped %1</translation>
+    </message>
+    <message>
+        <source>Update available: %1</source>
+        <translation>Update available: %1</translation>
+    </message>
+    <message>
+        <source>Preparing installation…</source>
+        <translation>Preparing installation…</translation>
+    </message>
+    <message>
+        <source>Allow installation from this source, then tap Install again.</source>
+        <translation>Allow installation from this source, then tap Install again.</translation>
+    </message>
+    <message>
+        <source>Could not open the Android installer.</source>
+        <translation>Could not open the Android installer.</translation>
+    </message>
+    <message>
+        <source>APK verification failed. Download the update again.</source>
+        <translation>APK verification failed. Download the update again.</translation>
+    </message>
+    <message>
+        <source>Installation cancelled or failed. You can retry.</source>
+        <translation>Installation cancelled or failed. You can retry.</translation>
+    </message>
+</context>
+<context>
+    <name>Mattermost::UpdateTransfer</name>
+    <message>
+        <source>No safe update URL is configured</source>
+        <translation>No safe update URL is configured</translation>
+    </message>
+    <message>
+        <source>Update server %1 did not respond within %2 seconds. Check your connection, proxy or firewall.</source>
+        <translation>Update server %1 did not respond within %2 seconds. Check your connection, proxy or firewall.</translation>
+    </message>
+    <message>
+        <source>Update metadata exceeds the size limit.</source>
+        <translation>Update metadata exceeds the size limit.</translation>
+    </message>
+    <message>
+        <source>Could not fetch update metadata from %1 (HTTP %2): %3</source>
+        <translation>Could not fetch update metadata from %1 (HTTP %2): %3</translation>
+    </message>
+    <message>
+        <source>Empty update manifest</source>
+        <translation>Empty update manifest</translation>
+    </message>
+    <message>
+        <source>Update manifest signature verification failed</source>
+        <translation>Update manifest signature verification failed</translation>
+    </message>
+    <message>
+        <source>Invalid update manifest JSON</source>
+        <translation>Invalid update manifest JSON</translation>
+    </message>
+    <message>
+        <source>Unsupported or unsafe update manifest</source>
+        <translation>Unsupported or unsafe update manifest</translation>
+    </message>
+    <message>
+        <source>Public updates must use the trusted GitHub release namespace</source>
+        <translation>Public updates must use the trusted GitHub release namespace</translation>
+    </message>
+    <message>
+        <source>Cannot create update staging directory</source>
+        <translation>Cannot create update staging directory</translation>
+    </message>
+    <message>
+        <source>Cannot remove interrupted package download</source>
+        <translation>Cannot remove interrupted package download</translation>
+    </message>
+    <message>
+        <source>Cannot write downloaded update package</source>
+        <translation>Cannot write downloaded update package</translation>
+    </message>
+    <message>
+        <source>Update download failed (HTTP %1): %2</source>
+        <translation>Update download failed (HTTP %1): %2</translation>
+    </message>
+    <message>
+        <source>Incomplete update download: received %1 of %2 bytes.</source>
+        <translation>Incomplete update download: received %1 of %2 bytes.</translation>
+    </message>
+    <message>
+        <source>Downloaded package SHA-256 mismatch: expected %1, received %2.</source>
+        <translation>Downloaded package SHA-256 mismatch: expected %1, received %2.</translation>
+    </message>
+    <message>
+        <source>Cannot write downloaded update package: %1</source>
+        <translation>Cannot write downloaded update package: %1</translation>
+    </message>
+    <message>
+        <source>Cannot replace previously downloaded package: %1</source>
+        <translation>Cannot replace previously downloaded package: %1</translation>
+    </message>
+    <message>
+        <source>Cannot finalize verified update package: %1</source>
+        <translation>Cannot finalize verified update package: %1</translation>
     </message>
 </context>
 </TS>

@@ -1163,6 +1163,12 @@ add_test(NAME local-message-crypto-test COMMAND local-message-crypto-test)
 
 # Isolated signature-policy tests use the same QCA target and static plugin
 # import as production. In unsigned builds we verify fail-closed semantics.
+add_executable(update-transfer-test UpdateTransferTest.cpp
+    "${CMAKE_SOURCE_DIR}/sources/update/UpdateTransfer.cpp")
+target_include_directories(update-transfer-test PRIVATE "${CMAKE_SOURCE_DIR}/sources")
+target_link_libraries(update-transfer-test PRIVATE Qt${QT_VERSION_MAJOR}::Network Qt${QT_VERSION_MAJOR}::Test)
+add_test(NAME update-transfer-test COMMAND update-transfer-test)
+
 add_executable(update-trust-policy-test
     UpdateTrustPolicyTest.cpp
     "${CMAKE_SOURCE_DIR}/sources/update/UpdateTrustPolicy.cpp"
