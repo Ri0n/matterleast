@@ -12635,6 +12635,50 @@ Failed to change plugin state.</source>
         <source>Start or open a direct message</source>
         <translation>Начать или открыть личный разговор</translation>
     </message>
+    <message>
+        <source>Active Directory</source>
+        <translation>Active Directory</translation>
+    </message>
+    <message>
+        <source>Linked login</source>
+        <translation>Привязанный логин</translation>
+    </message>
+    <message>
+        <source>Matched by email</source>
+        <translation>Логин по почте</translation>
+    </message>
+    <message>
+        <source>E-mail</source>
+        <translation>Эл. почта</translation>
+    </message>
+    <message>
+        <source>Phone</source>
+        <translation>Телефон</translation>
+    </message>
+    <message>
+        <source>Office</source>
+        <translation>Офис</translation>
+    </message>
+    <message>
+        <source>City</source>
+        <translation>Город</translation>
+    </message>
+    <message>
+        <source>Manager</source>
+        <translation>Руководитель</translation>
+    </message>
+    <message>
+        <source>Company</source>
+        <translation>Компания</translation>
+    </message>
+    <message>
+        <source>Department</source>
+        <translation>Отдел</translation>
+    </message>
+    <message>
+        <source>Full Name</source>
+        <translation>Полное имя</translation>
+    </message>
 </context>
 <context>
     <name>UserProfilePopup</name>

@@ -161,6 +161,11 @@ The session owns the directory. On Windows, WinLDAP calls run serially off the G
 Only the DNS controller for the current domain is used, over LDAPS with system
 certificate validation and Negotiate. Referrals are disabled. Exact lookups
 are batched by login. Additional contact details are requested for a profile.
+The desktop card keeps Mattermost values first and shows only additional
+directory values in labeled rows. Comparison ignores case, repeated spaces
+and reversed first/last name order. Apply this to a copy on each refresh
+so shared directory cache entries retain all fields. Manager and login
+provenance remain visible even if their text matches another field.
 Names and organization details stay in memory and never replace server fields.
 In-flight native calls can finish after disable, but their results are discarded.
 

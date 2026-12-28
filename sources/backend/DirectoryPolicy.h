@@ -4,6 +4,31 @@
 #include <QStringList>
 
 namespace Mattermost::DirectoryPolicy {
+struct Profile {
+    QString name, position, department, company, city, office, phone, email, manager, matchedLogin;
+
+    void removeDuplicates(const QString& first, const QString& last, const QString& nickname,
+                          const QString& username, const QString& mail, const QString& job)
+    {
+        QStringList shown;
+        const auto remember = [&shown](const QString& value) {
+            shown.append(value.simplified().toCaseFolded());
+        };
+        remember(first + " " + last);
+        remember(last + " " + first);
+        remember(nickname);
+        remember(username);
+        remember(mail);
+        remember(job);
+        for (auto* value : {&name, &position, &department, &company, &city, &office, &phone, &email}) {
+            if (shown.contains(value->simplified().toCaseFolded()))
+                value->clear();
+            else
+                remember(*value);
+        }
+    }
+};
+
 inline bool dns(const QString& name)
 {
     static const QRegularExpression pattern(QStringLiteral(

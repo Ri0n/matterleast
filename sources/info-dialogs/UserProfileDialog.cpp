@@ -46,9 +46,17 @@ namespace {
 
 constexpr int ProfileAvatarSize = 128;
 
-QString getString(const QString& str)
+bool setField(QLabel* label, QLabel* value, const QString& text)
 {
-    return str.isEmpty() ? QStringLiteral("N/A") : str;
+    const bool visible = !text.trimmed().isEmpty();
+    label->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    value->setTextFormat(Qt::PlainText);
+    value->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    value->setWordWrap(true);
+    value->setText(text);
+    label->setVisible(visible);
+    value->setVisible(visible);
+    return visible;
 }
 
 } // namespace
@@ -69,6 +77,8 @@ UserProfileDialog::UserProfileDialog(Account* account,
     , ui(new Ui::UserProfileDialog)
 {
     ui->setupUi(this);
+    ui->profileLayout->setAlignment(Qt::AlignTop);
+    ui->organization->hide();
 
     // Keep the primary profile action on the same baseline as Close. ActionRole
     // is ordered on the opposite side of the standard reject/close buttons by
@@ -112,13 +122,8 @@ UserProfileDialog::UserProfileDialog(Account* account,
     model.open(*account, user.id);
 #ifdef MATTERLEAST_HAS_DIRECTORY
     if (auto* directory = ActiveDirectory::get(account->backend())) {
-        auto* organization = new QLabel(this);
-        organization->setTextFormat(Qt::PlainText);
-        organization->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        organization->setWordWrap(true);
-        ui->verticalLayout_2->insertWidget(1, organization);
         auto* link = new QPushButton(tr("Link domain login…"), this);
-        ui->verticalLayout_2->insertWidget(2, link);
+        ui->profileLayout->addWidget(link, 0, Qt::AlignRight);
         connect(link, &QPushButton::clicked, directory, [this, directory] {
             const auto* person = model.user();
             if (!person) return;
@@ -135,19 +140,32 @@ UserProfileDialog::UserProfileDialog(Account* account,
             guard->setLogin(*model.user(), login);
         });
         connect(directory, &QObject::destroyed, link, &QWidget::hide);
-        const auto refresh = [this, directory, organization, link] {
+        const auto refresh = [this, directory, link] {
             const auto* person = model.user();
             link->setVisible(directory->enabled() && person);
             const auto login = person ? directory->loginFor(*person) : QString();
-            auto fields = person ? directory->profile(*person) : QStringList();
+            const auto fields = person ? directory->profile(*person) : DirectoryPolicy::Profile{};
             const bool manual = person && !directory->manualLogin(person->id).isEmpty();
-            if (manual) fields.prepend(tr("Linked to %1").arg(login));
-            organization->setVisible(!fields.isEmpty());
-            organization->setText(tr("Active Directory") + QLatin1Char('\n') + fields.join(QLatin1Char('\n')));
+            bool any = false;
+            any |= setField(ui->ad_nameLabel, ui->ad_nameValue, fields.name);
+            any |= setField(ui->ad_positionLabel, ui->ad_positionValue, fields.position);
+            any |= setField(ui->ad_departmentLabel, ui->ad_departmentValue, fields.department);
+            any |= setField(ui->ad_companyLabel, ui->ad_companyValue, fields.company);
+            any |= setField(ui->ad_managerLabel, ui->ad_managerValue, fields.manager);
+            any |= setField(ui->ad_cityLabel, ui->ad_cityValue, fields.city);
+            any |= setField(ui->ad_officeLabel, ui->ad_officeValue, fields.office);
+            any |= setField(ui->ad_phoneLabel, ui->ad_phoneValue, fields.phone);
+            any |= setField(ui->ad_emailLabel, ui->ad_emailValue, fields.email);
+            any |= setField(ui->ad_matchedLoginLabel, ui->ad_matchedLoginValue, fields.matchedLogin);
+            any |= setField(ui->ad_linkedLoginLabel, ui->ad_linkedLoginValue, manual ? login : QString());
+            ui->organization->setVisible(any);
             if (person) directory->request(login, true, manual ? QString() : person->email);
         };
         connect(directory, &ActiveDirectory::changed, this, refresh);
-        connect(directory, &QObject::destroyed, organization, &QWidget::hide);
+        connect(directory, &QObject::destroyed, ui->organization, &QWidget::hide);
+        connect(&model, &UserProfileModel::changed, this, [guard = QPointer<ActiveDirectory>(directory), refresh] {
+            if (guard) refresh();
+        });
         refresh();
     }
 #endif
@@ -180,13 +198,13 @@ void UserProfileDialog::renderProfile(const BackendUser& user)
     } else {
         ui->avatar->clear();
     }
-    ui->fullnameValue->setText(user.first_name + QLatin1Char(' ') + user.last_name);
-    ui->nicknameValue->setText(getString(user.nickname));
-    ui->usernameValue->setText(user.username);
-    ui->emailValue->setText(user.email);
-    ui->positionValue->setText(getString(user.position));
-    ui->statusValue->setText(user.status);
-    ui->timezoneValue->setText(user.timezone.automaticTimezone);
+    setField(ui->fullnameLabel, ui->fullnameValue, (user.first_name + QLatin1Char(' ') + user.last_name).trimmed());
+    setField(ui->nicknameLabel, ui->nicknameValue, user.nickname);
+    setField(ui->usernameLabel, ui->usernameValue, user.username);
+    setField(ui->emailLabel, ui->emailValue, user.email);
+    setField(ui->positionLabel, ui->positionValue, user.position);
+    setField(ui->statusLabel, ui->statusValue, user.status);
+    setField(ui->timezoneLabel, ui->timezoneValue, user.timezone.automaticTimezone);
     refreshCustomStatus(user);
 }
 

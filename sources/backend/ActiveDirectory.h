@@ -2,6 +2,7 @@
 #include <QObject>
 #if defined(Q_OS_WIN) || defined(MATTERLEAST_DIRECTORY_PLUGIN)
 #define MATTERLEAST_HAS_DIRECTORY
+#include "DirectoryPolicy.h"
 #include <QCache>
 #include <QMap>
 #include <QStringList>
@@ -18,7 +19,7 @@ class ActiveDirectory final : public QObject {
 public:
     struct Entry {
         QString login, display, common, personal;
-        QStringList details;
+        DirectoryPolicy::Profile details;
         qint64 expires = 0;
         bool full = false;
     };
@@ -40,7 +41,7 @@ public:
     void setLogin(const BackendUser& user, const QString& login);
     bool mailEnabled() const { return allowMail; }
     QString name(const QString& login) const;
-    QStringList profile(const BackendUser& user) const;
+    DirectoryPolicy::Profile profile(const BackendUser& user) const;
     void request(QString login, bool full = false, const QString& mail = {});
     void setConnected(bool enable);
     void setPreferences(int nameSource, int nameFormat, bool search, bool mail);

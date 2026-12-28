@@ -134,11 +134,14 @@ Result lookup(const QString& expected, QString filter, bool full, bool search,
         entry.full = full;
         if (matchedMail && attribute(ld, row, L"mail").compare(mail, Qt::CaseInsensitive) != 0)
             return {domain, {}};
-        for (size_t i = 4; i + 1 < keys.size(); ++i) {
-            const auto field = attribute(ld, row, keys[i].c_str());
-            if (!field.isEmpty()) entry.details.append(field);
-        }
         if (full && !canceled) {
+            entry.details.position = attribute(ld, row, L"title");
+            entry.details.department = attribute(ld, row, L"department");
+            entry.details.company = attribute(ld, row, L"company");
+            entry.details.city = attribute(ld, row, L"l");
+            entry.details.office = attribute(ld, row, L"physicalDeliveryOfficeName");
+            entry.details.phone = attribute(ld, row, L"telephoneNumber");
+            entry.details.email = attribute(ld, row, L"mail");
             const auto manager = attribute(ld, row, L"manager");
             if (manager.startsWith("CN=", Qt::CaseInsensitive)
                 && manager.endsWith("," + QString::fromStdWString(base), Qt::CaseInsensitive)) {
@@ -151,9 +154,7 @@ Result lookup(const QString& expected, QString filter, bool full, bool search,
                 std::unique_ptr<LDAPMessage, decltype(&ldap_msgfree)> managerPage(response, ldap_msgfree);
                 if (code == LDAP_SUCCESS && response) {
                     if (auto supervisor = ldap_first_entry(ld, response)) {
-                        const auto managerName = attribute(ld, supervisor, L"displayName");
-                        if (!managerName.isEmpty())
-                            entry.details.append(ActiveDirectory::tr("Manager: %1").arg(managerName));
+                        entry.details.manager = attribute(ld, supervisor, L"displayName");
                     }
                 }
             }
@@ -164,7 +165,7 @@ Result lookup(const QString& expected, QString filter, bool full, bool search,
     if (matchedMail && result.rows.size() == 1) {
         result.byMail = true;
         auto& entry = result.rows.first();
-        entry.details.prepend(ActiveDirectory::tr("Matched by email (%1)").arg(entry.login));
+        entry.details.matchedLogin = entry.login;
     }
     return result;
 }
@@ -228,16 +229,17 @@ Result decode(const QVariantMap& reply, const QString& expected, bool full, bool
         entry.full = full;
         if (result.byMail) {
             if (fields.value("mail").toString().compare(mail, Qt::CaseInsensitive)) return {};
-            entry.details.append(ActiveDirectory::tr("Matched by email (%1)").arg(entry.login));
+            entry.details.matchedLogin = entry.login;
         }
         if (full) {
-            for (const char* key : {"title", "department", "company", "l", "physicalDeliveryOfficeName",
-                                    "telephoneNumber", "mail"}) {
-                const auto value = field(key);
-                if (!value.isEmpty()) entry.details.append(value);
-            }
-            const auto manager = field("managerName");
-            if (!manager.isEmpty()) entry.details.append(ActiveDirectory::tr("Manager: %1").arg(manager));
+            entry.details.position = field("title");
+            entry.details.department = field("department");
+            entry.details.company = field("company");
+            entry.details.city = field("l");
+            entry.details.office = field("physicalDeliveryOfficeName");
+            entry.details.phone = field("telephoneNumber");
+            entry.details.email = field("mail");
+            entry.details.manager = field("managerName");
         }
         result.rows.append(entry);
     }
@@ -455,7 +457,7 @@ QString ActiveDirectory::name(const QString& login) const
     return DirectoryPolicy::formatName(entry->personal, entry->display, entry->common, source, format);
 }
 
-QStringList ActiveDirectory::profile(const BackendUser& user) const
+DirectoryPolicy::Profile ActiveDirectory::profile(const BackendUser& user) const
 {
     const auto login = loginFor(user).toLower();
     const Entry* entry = cache.object(login);
@@ -468,8 +470,8 @@ QStringList ActiveDirectory::profile(const BackendUser& user) const
     }
     if (!entry || entry->expires <= now()) return {};
     auto fields = entry->details;
-    const auto fullName = DirectoryPolicy::formatName(entry->personal, entry->display, entry->common, source);
-    if (!fullName.isEmpty()) fields.prepend(fullName);
+    fields.name = DirectoryPolicy::formatName(entry->personal, entry->display, entry->common, source);
+    fields.removeDuplicates(user.first_name, user.last_name, user.nickname, user.username, user.email, user.position);
     return fields;
 }
 

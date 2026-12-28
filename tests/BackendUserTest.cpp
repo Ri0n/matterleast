@@ -64,6 +64,27 @@ private slots:
         QCOMPARE(personalName(QStringLiteral("Тестовый Первый")), QStringLiteral("Тестовый Первый"));
     }
 
+    void directoryProfileFiltersDuplicates()
+    {
+        DirectoryPolicy::Profile fields;
+        fields.name = "A   USER";
+        fields.position = " role a ";
+        fields.email = "USER@EXAMPLE.INVALID";
+        fields.department = "Role A Group";
+        fields.manager = "User A";
+        fields.matchedLogin = "user";
+        fields.removeDuplicates("User", "A", {}, "user", "user@example.invalid", "Role A");
+        QVERIFY(fields.name.isEmpty());
+        QVERIFY(fields.position.isEmpty());
+        QVERIFY(fields.email.isEmpty());
+        QCOMPARE(fields.department, QStringLiteral("Role A Group"));
+        QCOMPARE(fields.manager, QStringLiteral("User A"));
+        QCOMPARE(fields.matchedLogin, QStringLiteral("user"));
+        fields.email = "other@example.invalid";
+        fields.removeDuplicates({}, {}, {}, {}, "user@example.invalid", {});
+        QCOMPARE(fields.email, QStringLiteral("other@example.invalid"));
+    }
+
     void directoryNameFormatsRespectSourceAndKeepProfilesFull()
     {
         using namespace DirectoryPolicy;
