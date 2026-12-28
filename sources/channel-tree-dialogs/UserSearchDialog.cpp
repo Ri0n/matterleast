@@ -3,6 +3,7 @@
  * @brief Server-backed user search and DM/GM conversation picker.
  */
 
+#include "backend/ActiveDirectory.h"
 #include "ui/ThemeIconWidgets.h"
 #include "UserSearchDialog.h"
 
@@ -293,6 +294,12 @@ void UserSearchDialog::showUsers()
             continue;
         }
 
+#ifdef Q_OS_WIN
+        if (auto* directory = ActiveDirectory::get(&backend)) {
+            const auto local = directory->name(user->username);
+            if (!local.isEmpty()) item->setText(local);
+        }
+#endif
         if (mode == Mode::ChannelMembers) {
             const bool member = disabledUserIds.contains(user->id);
             item->setData(DirectoryMetaRole, member ? tr("Already in channel") : tr("Not in channel"));

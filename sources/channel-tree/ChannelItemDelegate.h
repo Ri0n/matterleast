@@ -22,6 +22,7 @@ public:
 
     bool compact = true;
     std::function<bool(const QModelIndex&)> branchOpen;
+    std::function<QString(const QModelIndex&)> directoryName;
     std::function<QString(const QModelIndex&)> conversationPreview;
     std::function<EmojiRegistry*(const QModelIndex&)> previewEmojiRegistry;
 

@@ -139,3 +139,26 @@ Desktop Channels-toolbar discovery follows the same explicit account scope as Qu
 Channel member directory uses `GET /users?in_channel=...&page=...&per_page=...`: Mattermost orders this endpoint by username by default; `sort=display_name` is rejected for channels (it is supported for groups), and `POST /users/search` has no sort field. Resolve the same page's membership records in a single `/channels/{id}/members/ids` batch, refreshing existing roles for an ordinary page; presence remains independent. Keep server ordering across pages. A complete single-page channel (up to 50) and the bounded search projection (up to 100 matches, both immediate cached and remote) share a case-insensitive locale-aware display-name fallback with a user-ID tie-break; skip sorting when already ordered. Never collect every page to sort a large channel. Search's cached preview is bounded to the same result limit. The existing loopback member-directory test now distinguishes username from display name and verifies both search stages and the multi-page server order. CI and live-server retest pending.
 
 Directory dialogs put channel/team identity in the native window title and counters alongside the bottom filter label. The first row line uses natural name width, then the status emoji and text in remaining space; there is no reserved status column. Removal remains server-authorized for all target roles, with no client-side system-admin exception.
+
+## Windows Active Directory
+
+With a connected account, use Servers → account context menu → Active Directory.
+Enable only for an organization where Mattermost usernames correspond to domain
+logins. Apply checks the current Windows user first. The binding includes the
+local account, normalized server path, authenticated user ID and Windows DNS
+domain. Switching the domain requires another explicit check. No separate
+password, server-supplied LDAP host or cleartext fallback is supported.
+
+The session owns the directory. WinLDAP calls run serially off the GUI thread.
+Only the DNS controller for the current domain is used, over LDAPS with system
+certificate validation and Negotiate. Referrals are disabled. Exact lookups
+are batched by login. Additional contact details are requested for a profile.
+Names and organization details stay in memory and never replace server fields.
+In-flight native calls can finish after disable, but their results are discarded.
+
+Optional conversation search sends prefixes to the domain after 850 ms and
+up to ten exact matching logins to the bound Mattermost users/usernames API.
+Only active Mattermost identities may be selected. Search results augment
+ordinary discovery by ID and do not create channels. With description as
+the name source, enable search only if the domain indexes description.
+The design follows [MatterFlow for Windows](https://github.com/Bedmah/MatterFlow/blob/559a5aa9e2ad801427d5f31acfa419186d6cb9fb/Docs/Windows/AD.md).

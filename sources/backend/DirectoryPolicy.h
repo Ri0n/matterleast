@@ -1,0 +1,81 @@
+#pragma once
+#include <QRegularExpression>
+#include <QStringList>
+
+namespace Mattermost::DirectoryPolicy {
+inline bool dns(const QString& name)
+{
+    static const QRegularExpression pattern(QStringLiteral(
+        "\\A(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+"
+        "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\z"));
+    return name.size() <= 253 && pattern.match(name).hasMatch();
+}
+
+inline bool validLogin(const QString& login)
+{
+    static const QRegularExpression pattern(QStringLiteral("\\A[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}\\z"));
+    return pattern.match(login).hasMatch();
+}
+
+inline QString escaped(const QString& value)
+{
+    // RFC 4515 permits escaping every octet, including UTF-8 continuation bytes.
+    QString result;
+    for (unsigned char byte : value.toUtf8())
+        result += QStringLiteral("\\%1").arg(byte, 2, 16, QLatin1Char('0'));
+    return result;
+}
+
+inline QString activeUsers(const QString& clause)
+{
+    if (clause.isEmpty()) return {};
+    return QStringLiteral("(&(objectCategory=person)(objectClass=user)"
+                          "(!(userAccountControl:1.2.840.113556.1.4.803:=2))%1)").arg(clause);
+}
+
+inline QString exact(const QStringList& logins)
+{
+    if (logins.isEmpty() || logins.size() > 6) return {};
+    QString clauses;
+    for (const auto& login : logins) {
+        if (!validLogin(login)) return {};
+        clauses += QStringLiteral("(sAMAccountName=%1)").arg(escaped(login));
+    }
+    return activeUsers(QStringLiteral("(|%1)").arg(clauses));
+}
+
+inline QString prefix(const QString& term, bool description)
+{
+    const auto words = term.simplified().split(QLatin1Char(' '));
+    if (words.size() > 3 || term.size() > 100) return {};
+    int longest = 0;
+    QString clauses;
+    for (const auto& word : words) {
+        int letters = 0;
+        for (const auto c : word) {
+            if (c.isLetterOrNumber()) ++letters;
+            else if (!QStringLiteral("._-").contains(c)) return {};
+        }
+        if (!letters) return {};
+        longest = qMax(longest, letters);
+        clauses += QStringLiteral("(|(sAMAccountName=%1*)(displayName=%1*)(sn=%1*)(givenName=%1*))")
+                       .arg(escaped(word));
+    }
+    if (longest < 3) return {};
+    QString match = QStringLiteral("(&%1)").arg(clauses);
+    if (description && longest >= 4) {
+        auto reversed = words;
+        if (words.size() > 1) reversed.swapItemsAt(0, 1);
+        match = QStringLiteral("(|%1(description=%2*)(description=%3*))").arg(
+            match, escaped(term.simplified()), escaped(reversed.join(QLatin1Char(' '))));
+    }
+    return activeUsers(match);
+}
+
+inline QString personalName(const QString& description)
+{
+    static const QRegularExpression name(QStringLiteral(
+        "\\A[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)? [А-ЯЁ][а-яё]+(?: [А-ЯЁ][а-яё]+)?\\z"));
+    return name.match(description).hasMatch() ? description : QString();
+}
+}

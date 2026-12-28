@@ -1,4 +1,5 @@
 #include <QtTest>
+#include "backend/DirectoryPolicy.h"
 
 #include <QJsonObject>
 
@@ -35,6 +36,30 @@ class BackendUserTest : public QObject
     Q_OBJECT
 
 private slots:
+    void directoryFiltersUseBoundedActiveUserQueries()
+    {
+        using namespace DirectoryPolicy;
+        QVERIFY(dns("unit.example.invalid"));
+        QVERIFY(!dns("unit..invalid"));
+        QVERIFY(!dns("unit.example.invalid/extra"));
+        QVERIFY(exact({}).isEmpty());
+        QVERIFY(exact({"user-a", "a*)(cn=*)"}).isEmpty());
+        QVERIFY(exact({"u1","u2","u3","u4","u5","u6","u7"}).isEmpty());
+        QCOMPARE(escaped(QString::fromUtf8("Я*()\\")), QStringLiteral("\\d0\\af\\2a\\28\\29\\5c"));
+        QVERIFY(exact({"user-a"}).contains("userAccountControl:1.2.840.113556.1.4.803:=2"));
+        QVERIFY(!exact({"user-a"}).contains('*'));
+        QVERIFY(prefix("ab", false).isEmpty());
+        QVERIFY(prefix("a-b", false).isEmpty());
+        QVERIFY(prefix("abc*(", true).isEmpty());
+        QVERIFY(prefix("one two three four", true).isEmpty());
+        QVERIFY(!prefix("abc", true).contains("description"));
+        QVERIFY(!prefix("unit", false).contains("description"));
+        QVERIFY(prefix("unit name", true).contains("description=" + escaped("name unit") + "*"));
+        QVERIFY(personalName("Internal notes").isEmpty());
+        QVERIFY(personalName(QStringLiteral("Тестовый Первый (отдел)")).isEmpty());
+        QCOMPARE(personalName(QStringLiteral("Тестовый Первый")), QStringLiteral("Тестовый Первый"));
+    }
+
     void parsesPictureVersion()
     {
         BackendUser user(userJson(1234, 100));

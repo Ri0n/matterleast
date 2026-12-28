@@ -22,6 +22,7 @@
  * along with Mattermost-QT. if not, see https://www.gnu.org/licenses/.
  */
 
+#include "backend/ActiveDirectory.h"
 #include "ChannelTree.h"
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
@@ -258,6 +259,19 @@ ChannelTree::ChannelTree (QWidget* parent)
         });
 
     _channelDelegate = new ChannelItemDelegate(this);
+#ifdef Q_OS_WIN
+    _channelDelegate->directoryName = [this](const QModelIndex& index) -> QString {
+        auto* session = backendForAccount(index.data(ItemAccountIdRole).toString());
+        auto* directory = ActiveDirectory::get(session);
+        if (!directory) return {};
+        const auto* user = session->getStorage().getUserById(index.data(SidebarItem::UserIdRole).toString());
+        if (!user) return {};
+        connect(directory, &ActiveDirectory::changed, viewport(),
+                qOverload<>(&QWidget::update), Qt::UniqueConnection);
+        directory->request(user->username);
+        return directory->name(user->username);
+    };
+#endif
     _channelDelegate->conversationPreview = [this](const QModelIndex& index) {
         return sidebarConversationPreview(accountForId(index.data(ItemAccountIdRole).toString()),
                                     index.data(ItemIdRole).toString());

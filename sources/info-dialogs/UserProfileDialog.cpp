@@ -17,6 +17,7 @@
  * along with Mattermost-QT. if not, see https://www.gnu.org/licenses/.
  */
 
+#include "backend/ActiveDirectory.h"
 #include "UserProfileDialog.h"
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
@@ -105,6 +106,25 @@ UserProfileDialog::UserProfileDialog(Account* account,
     });
     connect(ui->messageButton, &QPushButton::clicked, this, &UserProfileDialog::startDirectMessage);
     model.open(*account, user.id);
+#ifdef Q_OS_WIN
+    if (auto* directory = ActiveDirectory::get(account->backend())) {
+        auto* organization = new QLabel(this);
+        organization->setTextFormat(Qt::PlainText);
+        organization->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        organization->setWordWrap(true);
+        ui->verticalLayout_2->insertWidget(1, organization);
+        const auto refresh = [this, directory, organization] {
+            const auto* person = model.user();
+            const auto fields = person ? directory->profile(person->username) : QStringList();
+            organization->setVisible(!fields.isEmpty());
+            organization->setText(tr("Active Directory") + QLatin1Char('\n') + fields.join(QLatin1Char('\n')));
+            if (person) directory->request(person->username, true);
+        };
+        connect(directory, &ActiveDirectory::changed, this, refresh);
+        connect(directory, &QObject::destroyed, organization, &QWidget::hide);
+        refresh();
+    }
+#endif
 }
 
 UserProfileDialog::~UserProfileDialog()

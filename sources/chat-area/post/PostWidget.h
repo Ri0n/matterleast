@@ -293,6 +293,7 @@ private:
     int presentationHeaderHeight() const;
     bool usesRelativeTimestamp() const;
     void ensureAuthor(bool openProfile = false);
+    void refreshDirectoryName();
     void setAuthor(const BackendUser* user);
     void bindSession(Backend* session);
     void updateAuthorAvatar();

@@ -681,6 +681,10 @@ void ChannelItemDelegate::paint(QPainter* painter,
         || index.data(SidebarItem::MentionedRole).toBool();
     const bool channel = index.data(SidebarItem::KindRole).toInt() == SidebarItem::Channel;
     const bool thread = index.data(SidebarItem::KindRole).toInt() == SidebarItem::Thread;
+    if (channel && type == BackendChannel::directChannel && directoryName) {
+        const auto local = directoryName(index);
+        if (!local.isEmpty()) text = local;
+    }
     const bool conversation = channel || thread;
     const bool expanded = !compact && conversation;
     // Match Mattermost's sidebar: read labels use 64% of the theme

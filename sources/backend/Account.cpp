@@ -1,3 +1,4 @@
+#include "ActiveDirectory.h"
 #include "Account.h"
 #include "options/MLOptions.h"
 #include "options/StorageProfile.h"
@@ -909,6 +910,9 @@ bool Account::finishLogin(QString loginName, QString displayName, bool persistTo
     if (persistToken) forgetLocalSession();
     loadSidebarCache(accountIdentityKey(server, userId));
     bindSessionServices(session);
+#ifdef Q_OS_WIN
+    new ActiveDirectory(*session, id(), accountIdentityKey(server, userId));
+#endif
     _manuallyDisconnected = false;
     cancelRetry();
     observeBackend(session);

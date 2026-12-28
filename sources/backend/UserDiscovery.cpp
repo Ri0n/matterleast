@@ -1,3 +1,4 @@
+#include "backend/ActiveDirectory.h"
 #include "UserDiscovery.h"
 
 #include <algorithm>
@@ -32,6 +33,17 @@ UserDiscovery::UserDiscovery(Backend& backend, UserSearchOptions options, Mode m
     searchTimer.setSingleShot(true);
     searchTimer.setInterval(SearchDelayMs);
     connect(&searchTimer, &QTimer::timeout, this, &UserDiscovery::performSearch);
+#ifdef Q_OS_WIN
+    if (mode == Mode::ConversationPicker) {
+        if (auto* directory = ActiveDirectory::get(&backend)) {
+            connect(directory, &ActiveDirectory::changed, this, [this, directory] {
+                if (!active_) return;
+                if (!directory->searchable()) directoryUsers.clear();
+                emit resultsChanged();
+            });
+        }
+    }
+#endif
     connect(&backend, &Backend::sessionEnding, this, &UserDiscovery::retire);
     connect(&backend, &QObject::destroyed, this, &UserDiscovery::retire);
 }
@@ -62,6 +74,13 @@ void UserDiscovery::retire()
 
 bool UserDiscovery::matchesSearch(const BackendUser& user) const
 {
+#ifdef Q_OS_WIN
+    if (mode == Mode::ConversationPicker && !searchTerm.isEmpty()) {
+        if (directoryUsers.contains(user.id)) return true;
+        if (auto* directory = ActiveDirectory::get(&backend))
+            if (directory->name(user.username).contains(searchTerm, Qt::CaseInsensitive)) return true;
+    }
+#endif
     return UserProfileService::matchesUserSearch(user, searchTerm);
 }
 
@@ -75,6 +94,7 @@ void UserDiscovery::setSearchText(const QString& text)
 {
     if (!active_) return;
     searchTimer.stop();
+    directoryUsers.clear();
     searchTerm = text.trimmed();
     ++searchGeneration;
 
@@ -129,6 +149,29 @@ void UserDiscovery::performSearch()
             });
         return;
     }
+#ifdef Q_OS_WIN
+    if (mode == Mode::ConversationPicker) {
+        QTimer::singleShot(850 - SearchDelayMs, this, [guard, generation] {
+            if (!guard || !guard->active_ || generation != guard->searchGeneration) return;
+            auto* directory = ActiveDirectory::get(&guard->backend);
+            if (!directory || !directory->searchable()) return;
+            const auto valid = [guard, generation, directory, revision = directory->revision()] {
+                return guard && guard->active_ && generation == guard->searchGeneration
+                    && ActiveDirectory::get(&guard->backend) == directory
+                    && directory->revision() == revision && directory->searchable();
+            };
+            directory->search(guard->searchTerm, [guard, valid](const QStringList& logins) {
+                if (!valid() || logins.isEmpty()) return;
+                UserProfileService::instance(guard->backend).resolveDirectoryLogins(logins,
+                    [guard, valid](QStringList ids) {
+                        if (!valid()) return;
+                        guard->directoryUsers = std::move(ids);
+                        emit guard->resultsChanged();
+                    });
+            });
+        });
+    }
+#endif
     UserProfileService::instance(backend).searchUsers(options, publish);
 }
 
@@ -251,7 +294,12 @@ UserDiscovery::Projection UserDiscovery::project(const QSet<QString>& selected, 
     // Participant-only mode intentionally suppresses them and shows only DMs/GMs
     // containing the chosen participants.
     if (!participantOnlyFilter) {
-        for (const BackendUser* user : lastServerUsers) {
+        auto candidates = lastServerUsers;
+        for (const auto& id : directoryUsers) {
+            const auto* person = backend.getStorage().getUserById(id);
+            if (person && !person->delete_at) candidates.append(person);
+        }
+        for (const BackendUser* user : candidates) {
             if (!user || user->id == currentUserId
                 || addedUserIds.contains(user->id)
                 || !matchesSearch(*user)) {

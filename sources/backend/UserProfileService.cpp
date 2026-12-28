@@ -464,6 +464,30 @@ bool UserProfileService::matchesUserSearch(const BackendUser& user, const QStrin
         || user.email.contains(term, Qt::CaseInsensitive);
 }
 
+void UserProfileService::resolveDirectoryLogins(const QStringList& logins,
+                                                 std::function<void(QStringList)> done)
+{
+    if (logins.isEmpty() || logins.size() > 10) return;
+    const auto generation = _profileGeneration;
+    NetworkRequest request(backend.networkSession(), QStringLiteral("users/usernames"));
+    httpConnector.post(request, QByteArrayCreator(QJsonArray::fromStringList(logins)),
+        HttpResponseCallback([this, generation, logins, done](const QJsonDocument& doc) {
+            if (generation != _profileGeneration) return;
+            QStringList ids;
+            for (const auto& value : doc.array()) {
+                const auto obj = value.toObject();
+                if (obj.value("id").toString().isEmpty() || obj.value("delete_at").toDouble() != 0
+                    || obj.value("is_bot").toBool()
+                    || !logins.contains(obj.value("username").toString(), Qt::CaseInsensitive)) continue;
+                if (auto* user = backend.getStorage().addUser(obj)) {
+                    ids.append(user->id);
+                    resolveReferences(*user);
+                }
+            }
+            done(ids);
+        }));
+}
+
 void UserProfileService::searchUsers(
     const UserSearchOptions& options,
     std::function<void(QVector<const BackendUser*>)> callback)

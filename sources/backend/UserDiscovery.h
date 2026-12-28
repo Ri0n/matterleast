@@ -66,6 +66,7 @@ private:
     const Mode mode;
     QTimer searchTimer;
     QString searchTerm;
+    QStringList directoryUsers;
     quint64 searchGeneration = 0;
     bool active_ = true;
     QVector<const BackendUser*> lastServerUsers;
