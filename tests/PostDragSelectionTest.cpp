@@ -1,5 +1,6 @@
 #include <QtTest>
 #include "ui/ContextMenus.h"
+#include "ui/ClickableLabel.h"
 
 #include <QAction>
 #include <QBuffer>
@@ -1021,6 +1022,45 @@ private slots:
         QVERIFY(!row->getSelectedText().isEmpty());
         QTest::qWait(QApplication::doubleClickInterval() + 30);
         QCOMPARE(activation.size(), 1);
+    }
+
+    void avatarClickDoesNotOpenThread()
+    {
+        Thread thread;
+        openThread(thread, QStringLiteral("second message"), false);
+        if (QTest::currentTestFailed()) return;
+        auto* theme = MLOptions::instance()->optionObject<QString>(
+            CHAT_THEME, QString::fromLatin1(CHAT_THEME_DEFAULT));
+        auto* messageClick = MLOptions::instance()->optionObject<bool>(
+            ThreadNavigation::messageClickKey, true);
+        const auto savedTheme = theme->value();
+        const auto savedClick = messageClick->value();
+        const auto restore = qScopeGuard([&] {
+            theme->setValue(savedTheme);
+            messageClick->setValue(savedClick);
+        });
+        theme->setValue(QStringLiteral("modern"));
+        messageClick->setValue(true);
+        ChatArea channelArea(thread.account, thread.area->getChannel(), QString(), false);
+        QWidget window;
+        auto* layout = new QVBoxLayout(&window);
+        auto* row = new PostWidget(*thread.account, thread.rootPost->post, &window, &channelArea);
+        layout->addWidget(row);
+        window.resize(700, 200);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* avatar = row->findChild<ClickableLabel*>(QStringLiteral("authorAvatar"));
+        QVERIFY(avatar && avatar->isVisible() && !avatar->size().isEmpty());
+        // Observe the profile request without a popup taking the mouse grab.
+        QObject::disconnect(avatar, SIGNAL(clicked()), row, SLOT(on_authorAvatar_clicked()));
+        QSignalSpy profile(avatar, &ClickableLabel::clicked);
+        QSignalSpy activation(&channelArea, &ChatArea::threadToggleRequested);
+        const auto center = avatar->rect().center();
+        QTest::mouseClick(window.windowHandle(), Qt::LeftButton, {}, avatar->mapTo(&window, center));
+        QCOMPARE(profile.size(), 1);
+        QVERIFY(!row->containsDefaultClick(avatar->mapTo(row, center)));
+        QTest::qWait(QApplication::doubleClickInterval() + 30);
+        QCOMPARE(activation.size(), 0);
     }
 
     void bubbleDefaultClickIsLimitedToTheBody()

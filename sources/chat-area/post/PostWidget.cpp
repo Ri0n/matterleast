@@ -3673,6 +3673,9 @@ void PostWidget::addThreadButton()
 
 bool PostWidget::containsDefaultClick(const QPoint& position) const
 {
+    // QLabel can propagate the mouse event after the avatar requested a profile.
+    if (!ui->authorAvatar->isHidden() && ui->authorAvatar->geometry().contains(position))
+        return false;
     return bubbleTheme_ ? ui->postBody->geometry().contains(position)
                         : rect().contains(position) && position.y() >= presentationHeaderHeight();
 }
