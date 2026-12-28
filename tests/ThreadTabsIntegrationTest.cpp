@@ -50,6 +50,7 @@
 #include "chat-area/outgoing-post/OutgoingPostCreator.h"
 #include "chat-area/outgoing-post/OutgoingAttachmentList.h"
 #include <QUrlQuery>
+#include <QListView>
 
 #include "backend/Backend.h"
 #include "backend/PostProps.h"
@@ -178,6 +179,7 @@ bool semanticBookmarkRestored(ChatLogWidget* view,
 class Server : public QTcpServer
 {
 public:
+    QList<QUrl> mentionRequests;
     QStringList postLookups;
     QStringList threadLookups;
     QStringList accountChannelLookups;
@@ -295,7 +297,21 @@ public:
                         && url.path().endsWith("/channels");
                     const bool accountChannels = url.path() == "/api/v4/users/me/channels";
                     if (accountChannels) accountChannelLookups.push_back(url.path());
-                    if (!createdPostResponse.isEmpty() && input.startsWith("POST ")
+                    if (url.path() == "/api/v4/users/autocomplete") {
+                        mentionRequests.append(url);
+                        const QUrlQuery params(url);
+                        const auto name = params.queryItemValue("name");
+                        if (name == "test" && params.hasQueryItem("in_channel"))
+                            body = R"({"users":[{"id":"a","username":"test.member"}],"out_of_channel":[{"id":"b","username":"test.team"}]})";
+                        else if (name == "test")
+                            body = R"({"users":[{"id":"a","username":"test.member"},{"id":"c","username":"test.global"}]})";
+                        else if (name == "member")
+                            body = R"({"users":[{"id":"d","username":"member.extra"},{"id":"e","username":"member"}]})";
+                        else
+                            body = R"({"users":[]})";
+                    } else if (url.path() == "/api/v4/users/username/missing.name") {
+                        body = R"({"id":"f","username":"missing.name"})";
+                    } else if (!createdPostResponse.isEmpty() && input.startsWith("POST ")
                         && url.path() == "/api/v4/posts") {
                         body = QJsonDocument(createdPostResponse).toJson(QJsonDocument::Compact);
                     } else if (publicDirectoryFixture && input.startsWith("POST ")
@@ -678,6 +694,62 @@ class ThreadTabsIntegrationTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void threadMentionsSearchParentChannelBeforeGlobalDirectory()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("thread-mentions"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        auto& storage = backend.getStorage();
+        QVERIFY(AccountTestSession::seedLoginUser(backend, {{"id", "user"}, {"username", "author"}}));
+        auto* team = storage.addTeam({{"id", "team"}, {"name", "team"}});
+        QVERIFY(team);
+        auto* channel = storage.addTeamChannel(*team, {
+            {"id", "channel"}, {"team_id", "team"}, {"type", "O"}, {"name", "general"}});
+        QVERIFY(channel);
+        for (int i = 0; i <= 3; ++i) channel->addPost(post(42, i));
+        ChatArea area(&fixture.account, *channel, rootId(42), nullptr);
+        area.resize(640, 600);
+        area.show();
+        area.activateWindow();
+        auto* editor = area.findChild<OutgoingPostCreator*>();
+        QVERIFY(editor);
+        editor->setFocus();
+        QTRY_VERIFY(editor->hasFocus());
+        const auto suggestions = [&area] {
+            QStringList rows;
+            auto* popup = area.findChild<QListView*>(QStringLiteral("completionOverlay"));
+            if (popup && popup->isVisible()) {
+                auto* model = popup->model();
+                for (int i = 0; i < model->rowCount(); ++i)
+                    rows.append(model->index(i, 0).data(Qt::UserRole + 1).toString());
+            }
+            return rows;
+        };
+        QTest::keyClicks(editor, "@test");
+        const QStringList expected{"test.member", "test.team", "test.global"};
+        QTRY_COMPARE(suggestions(), expected);
+        QCOMPARE(server.mentionRequests.size(), 2);
+        const QUrlQuery scoped(server.mentionRequests.first());
+        QCOMPARE(scoped.queryItemValue("in_channel"), QStringLiteral("channel"));
+        QCOMPARE(scoped.queryItemValue("in_team"), QStringLiteral("team"));
+        const QUrlQuery global(server.mentionRequests.last());
+        QVERIFY(!global.hasQueryItem("in_channel"));
+        QVERIFY(!global.hasQueryItem("in_team"));
+
+        editor->clear();
+        QTest::keyClicks(editor, "@member");
+        const QStringList exactFirst{"member", "member.extra"};
+        QTRY_COMPARE(suggestions(), exactFirst);
+        QCOMPARE(server.mentionRequests.size(), 3);
+
+        editor->clear();
+        QTest::keyClicks(editor, "@missing.name");
+        QTRY_COMPARE(suggestions(), QStringList{QStringLiteral("missing.name")});
+        QCOMPARE(server.mentionRequests.size(), 5);
+    }
+
     void publicChannelDirectoryOwnsRangeAndSearchWithoutWidgets()
     {
         Server server;

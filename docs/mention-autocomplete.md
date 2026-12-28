@@ -14,7 +14,9 @@ global group search.
 
 ## Composer `@` contract
 
-On every non-empty `@` prefix, user and group searches run independently.
+A thread uses its parent channel for mentions regardless of who has replied.
+Local candidates are available immediately. After 180 ms without a change to
+a non-empty prefix, user and group searches run independently.
 Each response is guarded by the same query/generation so an older asynchronous
 response cannot repopulate suggestions after the user has typed further or
 closed completion.
@@ -25,7 +27,19 @@ The candidate provider merges, in order:
 2. cached team-associated group mentions;
 3. current server group-search results;
 4. bounded local channel users;
-5. server user-autocomplete results.
+5. server channel members, then out-of-channel matches, then global matches.
+
+For prefixes of at least two characters, a successful scoped response with
+fewer than eight distinct usernames across local and server results and no
+exact match triggers one unscoped autocomplete request. The first eight
+rows fill the desktop popup. The unscoped `users` array does not establish
+channel membership. DM/GM already start unscoped, so never repeat that call.
+An exact username ranks first within its membership tier.
+
+If there are no matching users after successful autocomplete, allow another
+350 ms before looking up a plausible exact username. This uses the same
+in-flight deduplication and negative cache as rendered mentions, skipping
+the linear profile cache scan. Errors do not initiate broader searches.
 
 Candidates are deduplicated by their inserted mention token.
 

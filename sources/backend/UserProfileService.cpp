@@ -195,6 +195,12 @@ void UserProfileService::ensureUserByUsername(
         return;
     }
 
+    requestUserByUsername(username, std::move(callback));
+}
+
+void UserProfileService::requestUserByUsername(
+    const QString& username, std::function<void(const BackendUser*)> callback)
+{
     const auto key = username.toLower();
     if (usernameFailures.active(key)) {
         if (callback) callback(nullptr);
@@ -566,8 +572,9 @@ void UserProfileService::autocompleteUsers(
 
     NetworkRequest request(backend.networkSession(), url);
     httpConnector.get(request, HttpResponseCallback(
-        [callback = std::move(callback)](const QJsonDocument& doc) mutable {
+        [callback = std::move(callback)](QVariant error, const QJsonDocument& doc) mutable {
             UserAutocompleteResult result;
+            result.success = error.toInt() == QNetworkReply::NoError && doc.isObject();
             const QJsonObject object = doc.object();
 
             const auto appendUsers =

@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QSet>
 #include <QTimer>
 #include "backend/CustomEmojiService.h"
@@ -92,6 +93,8 @@ QVector<const BackendUser*> localMentionUsers(const BackendChannel& channel,
 
 namespace {
 constexpr int MentionSearchLimit = 25;
+constexpr int MentionPageSize = 8;
+constexpr int MentionDelayMs = 180;
 constexpr int MentionGroupSearchLimit = 60;
 constexpr int ChannelReferenceSearchLimit = 25;
 }
@@ -180,25 +183,17 @@ void ComposerAutocomplete::setQuery(const QString& trigger, const QString& query
                     CustomEmojiService::instance(*transport).searchEmojis(query);
             });
     } else if (trigger == QLatin1String("@")) {
-        const QString channelTeamId = _channel->team ? _channel->team->id : QString();
-        const QString userChannelId = channelTeamId.isEmpty() ? QString() : _channel->id;
-        UserProfileService::instance(*transport).autocompleteUsers(query, channelTeamId,
-            userChannelId, MentionSearchLimit, [guard, valid](UserAutocompleteResult result) {
-                if (!valid())
-                    return;
-                guard->_remoteInChannel = std::move(result.inChannel);
-                guard->_remoteOutOfChannel = std::move(result.outOfChannel);
-                if (guard->_changed)
-                    guard->_changed();
-            });
-        MentionGroupService::instance(*transport).searchReferenceGroups(teamContextId(), query,
-            _channel->id, MentionGroupSearchLimit, [guard, valid](QVector<MentionGroup> groups) {
-                if (!valid())
-                    return;
-                guard->_remoteGroups = std::move(groups);
-                if (guard->_changed)
-                    guard->_changed();
-            });
+        QTimer::singleShot(MentionDelayMs, this, [guard, valid, transport, query] {
+            if (!valid()) return;
+            guard->searchMentionUsers(guard->_channel->team && !guard->_channel->team->id.isEmpty());
+            if (!valid()) return;
+            MentionGroupService::instance(*transport).searchReferenceGroups(guard->teamContextId(), query,
+                guard->_channel->id, MentionGroupSearchLimit, [guard, valid](QVector<MentionGroup> groups) {
+                    if (!valid()) return;
+                    guard->_remoteGroups = std::move(groups);
+                    if (guard->_changed) guard->_changed();
+                });
+        });
     } else if (trigger == QLatin1String("~") && !teamContextId().isEmpty()) {
         transport->searchTeamPublicChannels(teamContextId(), query,
             [guard, valid](QJsonArray channels) {
@@ -218,6 +213,60 @@ void ComposerAutocomplete::setQuery(const QString& trigger, const QString& query
                     guard->_changed();
             });
     }
+}
+
+void ComposerAutocomplete::searchMentionUsers(bool scoped)
+{
+    const QPointer<ComposerAutocomplete> guard(this);
+    const QPointer<Backend> transport(session());
+    const auto valid = [guard, transport, generation = _generation] {
+        return guard && transport && guard->_channel && guard->session() == transport.data()
+            && guard->_generation == generation;
+    };
+    if (!valid()) return;
+    UserProfileService::instance(*transport).autocompleteUsers(_query,
+        scoped ? _channel->team->id : QString(), scoped ? _channel->id : QString(),
+        MentionSearchLimit, [this, scoped, valid, transport](UserAutocompleteResult result) {
+            if (!valid() || !result.success) return;
+            // Unscoped /users/autocomplete also calls its first array "users".
+            // Only the scoped response establishes membership.
+            if (scoped) {
+                _remoteInChannel = std::move(result.inChannel);
+                _remoteOutOfChannel = std::move(result.outOfChannel);
+            } else {
+                _remoteOutOfChannel += result.inChannel;
+                _remoteOutOfChannel += result.outOfChannel;
+            }
+
+            if (_changed) _changed();
+            if (!valid() || _query.size() < 2) return;
+
+            QSet<QString> names;
+            for (const auto& user : _remoteInChannel) names.insert(user.username.toCaseFolded());
+            for (const auto& user : _remoteOutOfChannel) names.insert(user.username.toCaseFolded());
+            if (names.size() >= MentionPageSize || (!scoped && !names.isEmpty())) return;
+            for (const auto* user : localMentionUsers(*_channel, _query, MentionPageSize))
+                names.insert(user->username.toCaseFolded());
+            if (scoped) {
+                if (names.size() < MentionPageSize && !names.contains(_query.toCaseFolded()))
+                    searchMentionUsers(false);
+                return;
+            }
+
+            // Only try the exact resolver after both searches missed and typing stopped.
+            static const QRegularExpression login(QStringLiteral("^[a-zA-Z][a-zA-Z0-9._-]{1,63}$"));
+            if (!names.isEmpty() || !login.match(_query).hasMatch()) return;
+            QTimer::singleShot(350, this, [this, valid, transport] {
+                if (!valid()) return;
+                UserProfileService::instance(*transport).requestUserByUsername(_query,
+                    [this, valid](const BackendUser* user) {
+                        if (!valid() || !user || user->delete_at) return;
+                        _remoteOutOfChannel.push_back({user->id, user->username,
+                            user->first_name, user->last_name, user->nickname});
+                        if (_changed) _changed();
+                    });
+            });
+        });
 }
 
 QVector<ComposerCompletionCandidate> ComposerAutocomplete::candidates(const QString& trigger) const
@@ -387,27 +436,30 @@ QVector<ComposerCompletionCandidate> ComposerAutocomplete::mentionCandidates(con
     // Match the official client: synchronous work is deliberately bounded
     // to a small local channel-member set. Never walk/sort Storage::allUsers
     // from the keystroke path; remote discovery belongs to /users/autocomplete.
+    const auto firstUser = candidates.size();
     const QVector<const BackendUser*> channelUsers =
         localMentionUsers(*_channel, query, MentionSearchLimit);
     for (const BackendUser* user : channelUsers) {
         appendUser(user);
     }
 
-    // Preserve the server's relevance order. The endpoint returns channel
-    // members first and a separate out-of-channel list, each bounded by the
-    // requested limit.
-    {
-        for (const UserAutocompleteProfile& user
-             : _remoteInChannel) {
-            appendRemoteUser(user);
-        }
-        for (const UserAutocompleteProfile& user
-             : _remoteOutOfChannel) {
-            appendRemoteUser(user);
+    for (const auto& user : _remoteInChannel)
+        appendRemoteUser(user);
+    const auto firstOutside = candidates.size();
+    for (const auto& user : _remoteOutOfChannel)
+        appendRemoteUser(user);
+
+    // Promote an exact login within its tier without reordering other matches.
+    if (!query.isEmpty()) {
+        const auto match = std::find_if(candidates.begin() + firstUser, candidates.end(),
+            [&query](const Candidate& item) {
+                return item.insertText.compare(query, Qt::CaseInsensitive) == 0;
+            });
+        if (match != candidates.end()) {
+            const auto first = match < candidates.begin() + firstOutside ? firstUser : firstOutside;
+            std::rotate(candidates.begin() + first, match, match + 1);
         }
     }
-
-
     return candidates;
 }
 

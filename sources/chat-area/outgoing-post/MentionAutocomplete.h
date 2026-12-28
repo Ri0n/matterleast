@@ -50,6 +50,7 @@ private:
         QString purpose;
     };
     void bindSession();
+    void searchMentionUsers(bool scoped);
     QString teamContextId() const;
     Backend* session() const;
     QVector<ComposerCompletionCandidate> mentionCandidates(const QString& query) const;

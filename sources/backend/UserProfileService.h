@@ -61,6 +61,7 @@ struct UserAutocompleteProfile {
 };
 
 struct UserAutocompleteResult {
+    bool success = false;
     QVector<UserAutocompleteProfile> inChannel;
     QVector<UserAutocompleteProfile> outOfChannel;
 };
@@ -77,6 +78,9 @@ public:
     /** Resolve an exact Mattermost username, using cache first and then the server. */
     void ensureUserByUsername(const QString& username,
                               std::function<void(const BackendUser*)> callback = {});
+    // Reuse in-flight requests and cooldowns without scanning the profile cache.
+    void requestUserByUsername(const QString& username,
+                               std::function<void(const BackendUser*)> callback);
     // Optional, authenticated profile attributes; loaded only for an opened profile.
     void retrieveProfileAttributes(const QString& userId, std::function<void(QVariantList)> callback);
     static QVariantList profileAttributes(const QJsonArray& fields, const QJsonObject& values);
