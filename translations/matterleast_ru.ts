@@ -2834,6 +2834,30 @@
 <context>
     <name>Main</name>
     <message>
+        <source>Signing in…</source>
+        <translation>Вход…</translation>
+    </message>
+    <message>
+        <source>Cancel SSO</source>
+        <translation>Отменить вход через SSO</translation>
+    </message>
+    <message>
+        <source>Paste return URL</source>
+        <translation>Вставить ссылку из браузера</translation>
+    </message>
+    <message>
+        <source>Complete sign-in in your browser. If the app does not reopen, copy the final page URL and paste it here.</source>
+        <translation>Завершите вход в браузере. Если приложение не откроется, скопируйте адрес последней страницы и вставьте его здесь.</translation>
+    </message>
+    <message>
+        <source>Sign in with %1</source>
+        <translation>Войти через %1</translation>
+    </message>
+    <message>
+        <source>Sign in with SSO</source>
+        <translation>Войти через SSO</translation>
+    </message>
+    <message>
         <source>Updates</source>
         <translation>Обновления</translation>
     </message>
@@ -6320,6 +6344,18 @@ Channel: %3</source>
 </context>
 <context>
     <name>Mattermost::MobileController</name>
+    <message>
+        <source>Could not open the browser.</source>
+        <translation>Не удалось открыть браузер.</translation>
+    </message>
+    <message>
+        <source>SSO did not finish. Try again or sign in manually.</source>
+        <translation>Вход через SSO не завершён. Повторите попытку или войдите вручную.</translation>
+    </message>
+    <message>
+        <source>Use the return URL from this sign-in attempt.</source>
+        <translation>Вставьте адрес страницы завершения текущего входа.</translation>
+    </message>
     <message>
         <source>Enter one HTTP or HTTPS mirror URL per line without credentials, query or fragment.</source>
         <translation>Введите по одному URL зеркала HTTP или HTTPS на строку без учётных данных, параметров и фрагмента.</translation>

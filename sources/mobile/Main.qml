@@ -2069,6 +2069,24 @@ ApplicationWindow {
         // children determine its height. No layout negotiation on text edits.
         MobileScrollView {
             id: loginScroll
+            property bool suggestSso: false
+            Component.onDestruction: {
+                if (window.controller) window.controller.clearLoginHint()
+            }
+            function beginSso(index) {
+                suggestSso = false
+                window.showLogin = true
+                window.controller.startSso(index, loginMirrors.text)
+            }
+            Connections {
+                target: window.controller
+                function onSsoSuggested() {
+                    if (loginScroll.suggestSso && window.active && window.loginVisible
+                            && !tokenMode.checked && !passwordField.text.length
+                            && !window.controller.ssoPending && !window.controller.busy)
+                        loginScroll.beginSso(0)
+                }
+            }
             contentWidth: availableWidth
             contentHeight: loginForm.implicitHeight
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -2097,19 +2115,62 @@ ApplicationWindow {
                     font.pixelSize: 17
                     Component.onCompleted: {
                         text = window.controller.server
-                        window.controller.requestLoginHint(text)
+                        window.controller.requestSignInOptions(text)
                     }
-                    onTextEdited: window.controller.clearLoginHint()
-                    onEditingFinished: window.controller.requestLoginHint(text)
+                    onTextEdited: {
+                        loginScroll.suggestSso = true
+                        window.controller.clearLoginHint()
+                    }
+                    onEditingFinished: window.controller.requestSignInOptions(text)
                     placeholderText: "https://"
                     inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
                                       | Qt.ImhNoPredictiveText
                     enabled: !window.controller.busy
                 }
+                Repeater {
+                    model: window.controller.ssoProviders
+                    delegate: Button {
+                        required property int index
+                        required property string modelData
+                        objectName: "loginSsoProvider" + index
+                        width: serverField.width
+                        height: 48
+                        visible: !window.controller.ssoPending
+                        enabled: !window.controller.busy
+                        text: window.controller.ssoProviders.length === 1
+                              ? qsTr("Sign in with SSO") : qsTr("Sign in with %1").arg(modelData)
+                        onClicked: loginScroll.beginSso(index)
+                    }
+                }
+                Label {
+                    objectName: "loginSsoWaiting"
+                    visible: window.controller.ssoPending
+                    width: serverField.width
+                    wrapMode: Text.WordWrap
+                    text: window.controller.awaitingSsoReturn
+                          ? qsTr("Complete sign-in in your browser. If the app does not reopen, copy the final page URL and paste it here.")
+                          : qsTr("Signing in…")
+                }
+                Button {
+                    visible: window.controller.awaitingSsoReturn
+                    width: serverField.width
+                    height: 48
+                    text: qsTr("Paste return URL")
+                    onClicked: window.controller.pasteSsoReturn()
+                }
+                Button {
+                    objectName: "loginCancelSso"
+                    visible: window.controller.ssoPending
+                    width: serverField.width
+                    height: 48
+                    text: qsTr("Cancel SSO")
+                    onClicked: window.controller.cancelSso()
+                }
                 Label { text: qsTr("Mirrors") }
                 TextArea {
                     id: loginMirrors
                     objectName: "loginMirrors"
+                    onTextChanged: if (window.controller.ssoPending) window.controller.cancelSso()
                     width: loginForm.width - 2 * loginForm.padding
                     enabled: !window.controller.busy
                     placeholderText: qsTr("One server URL per line")
@@ -2124,6 +2185,10 @@ ApplicationWindow {
                 TextField {
                     id: userField
                     objectName: "loginUserField"
+                    onTextEdited: {
+                        loginScroll.suggestSso = false
+                        window.controller.cancelSso()
+                    }
                     width: serverField.width
                     height: 52
                     font.pixelSize: 17
@@ -2138,7 +2203,11 @@ ApplicationWindow {
                     width: serverField.width
                     text: qsTr("Use personal access token")
                     enabled: !window.controller.busy
-                    onCheckedChanged: if (passwordField) passwordField.clear()
+                    onCheckedChanged: {
+                        loginScroll.suggestSso = false
+                        window.controller.cancelSso()
+                        if (passwordField) passwordField.clear()
+                    }
                 }
                 Label {
                     text: tokenMode.checked ? qsTr("Personal access token") : qsTr("Password")
@@ -2147,6 +2216,10 @@ ApplicationWindow {
                 PasswordField {
                     id: passwordField
                     objectName: "loginSecretField"
+                    onTextChanged: if (text.length) {
+                        loginScroll.suggestSso = false
+                        window.controller.cancelSso()
+                    }
                     personalAccessToken: tokenMode.checked
                     width: serverField.width
                     height: 52

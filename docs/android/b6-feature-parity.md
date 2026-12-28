@@ -380,3 +380,8 @@ integer setting as Widgets, with zero disabling cleanup. Settings tests cover
 apply and discard for both form configurations. The thread integration fixture
 covers pagination, personal activity, unread replies, re-follow and cancellation.
 Physical device verification remains pending.
+
+### Quick account sign-in
+The Add account form shares SSO discovery and one-time exchange with desktop.
+Password and personal token entry remain available. See [B5](b5-mobile-lifecycle.md)
+for tested paths and outstanding browser/device checks.

@@ -520,3 +520,8 @@ The shared updater has no frontend dependency. Android owns installation consent
 
 The [B5 upgrade integration plan](android/b5-mobile-lifecycle.md#upgrade-integration-plan)
 keeps the test driver separate from the mobile entry point and release package.
+
+### Browser SSO
+See [B5](android/b5-mobile-lifecycle.md) for browser return and cancellation.
+The shared QtCore/Network sign-in code owns provider selection rules and
+one-time exchanges. Quick owns form state and Android handles browser launch.

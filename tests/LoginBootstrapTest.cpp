@@ -106,22 +106,26 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
     }
 
-    void desktopSsoPreservesPasswordChoices()
+    void browserSsoPreservesPasswordChoices()
     {
         QJsonObject config{{"EnableSaml", "true"}, {"EnableLdap", "false"},
                            {"EnableSignInWithEmail", false}, {"EnableSignInWithUsername", "false"}};
-        QVERIFY(!LoginHintProbe::passwordMethods(config).available());
+        QVERIFY(BrowserSso::autoStart(config, BrowserSso::providers(config)));
+        auto multiple = config;
+        multiple.insert("EnableSignUpWithOpenId", true);
+        QVERIFY(!BrowserSso::autoStart(multiple, BrowserSso::providers(multiple)));
+        QCOMPARE(BrowserSso::providerName(BrowserSso::providers(multiple).last()), QStringLiteral("OpenID Connect"));
         for (const auto* key : {"EnableLdap", "EnableSignInWithLDAP", "EnableSignInWithEmail", "EnableSignInWithUsername"}) {
             auto mixed = config;
             mixed.insert(QLatin1String(key), "true");
-            QVERIFY(LoginHintProbe::passwordMethods(mixed).available());
+            QVERIFY(!BrowserSso::autoStart(mixed, BrowserSso::providers(mixed)));
             QCOMPARE(DesktopSso::providers(mixed), QStringList{QStringLiteral("/login/sso/saml")});
         }
         config.insert("EnableLdap", true);
         QVERIFY(LoginHintProbe::passwordMethods(config).available());
     }
 
-    void desktopSsoRejectsUnrelatedBrowserReplies()
+    void browserSsoRejectsUnrelatedBrowserReplies()
     {
         const auto base = DesktopSso::baseUrl("https://chat.example.invalid/team/");
         QCOMPARE(base.path(), QStringLiteral("/team"));
@@ -132,7 +136,7 @@ private slots:
                  QStringList{QStringLiteral("/login/sso/saml")});
         QCOMPARE(DesktopSso::providers({{"EnableSaml", true}, {"EnableSignUpWithOpenId", "true"}}).size(), 2);
         QVERIFY(DesktopSso::providers({{"EnableLdap", "true"}}).isEmpty());
-        DesktopSso attempt(nullptr);
+        BrowserSso attempt(nullptr);
         const auto start = attempt.begin(base, "/oauth/openid/login", [](BackendLoginData) {});
         QCOMPARE(start.path(), QStringLiteral("/team/oauth/openid/login"));
         const auto state = QUrlQuery(start).queryItemValue("desktop_token");
@@ -145,8 +149,14 @@ private slots:
         QVERIFY(!attempt.receive(QUrl("mattermost://chat.example.invalid" + suffix)));
         QVERIFY(!attempt.receive(QUrl(link + "&server_token=other")));
         QVERIFY(!attempt.receive(QUrl(link + "&client_token=other")));
+        QVERIFY(attempt.awaitingReturn());
         attempt.stop();
+        QVERIFY(!attempt.awaitingReturn());
         QVERIFY(!attempt.receive(QUrl(link)));
+        const auto retry = attempt.begin(base, "/oauth/openid/login", [](BackendLoginData) {});
+        QVERIFY(QUrlQuery(retry).queryItemValue("desktop_token") != state);
+        QVERIFY(!attempt.receive(QUrl(link)));
+        QVERIFY(attempt.awaitingReturn());
     }
 
     void desktopSsoRoutesOnlyToPendingAttempt()

@@ -61,6 +61,7 @@ private:
     bool _searchActive = false;
 };
 
+class BrowserSso;
 class LoginHintProbe;
 
 class MobileController final : public QObject
@@ -105,6 +106,9 @@ class MobileController final : public QObject
     Q_PROPERTY(bool threadFollowing READ threadFollowing NOTIFY threadFollowChanged)
     Q_PROPERTY(bool canToggleThreadFollowing READ canToggleThreadFollowing NOTIFY threadFollowChanged)
     Q_PROPERTY(QString server READ server NOTIFY accountChanged)
+    Q_PROPERTY(QStringList ssoProviders READ ssoProviders NOTIFY loginHintChanged)
+    Q_PROPERTY(bool ssoPending READ ssoPending NOTIFY ssoChanged)
+    Q_PROPERTY(bool awaitingSsoReturn READ awaitingSsoReturn NOTIFY ssoChanged)
     Q_PROPERTY(QString loginHint READ loginHint NOTIFY loginHintChanged)
     Q_PROPERTY(bool serverEditBusy READ serverEditBusy NOTIFY serverEditChanged)
     Q_PROPERTY(bool serverCredentialsEditable READ serverCredentialsEditable NOTIFY serverEditChanged)
@@ -233,6 +237,13 @@ public:
     QString server() const;
     QString loginName() const;
     QString loginHint() const;
+    QStringList ssoProviders() const;
+    bool ssoPending() const { return _sso != nullptr; }
+    bool awaitingSsoReturn() const;
+    Q_INVOKABLE void requestSignInOptions(const QString& server);
+    Q_INVOKABLE void startSso(int index, const QString& mirrors);
+    Q_INVOKABLE void pasteSsoReturn();
+    Q_INVOKABLE void cancelSso();
     Q_INVOKABLE void requestLoginHint(const QString& server);
     Q_INVOKABLE void clearLoginHint();
     QString status() const { return _status; }
@@ -394,6 +405,8 @@ public:
 
 signals:
     void loginHintChanged();
+    void ssoChanged();
+    void ssoSuggested();
     void serverEditChanged();
     void serverEditFinished(bool success, const QString& error);
     void reactionDetailsReady(const QString& key, const QString& name, const QStringList& readers, bool initial);
@@ -452,6 +465,11 @@ signals:
     void forwardUsersFound(const QString& context, const QString& term, const QVariantList& rows);
 
 private:
+    Q_SLOT void handleSsoReturn(const QUrl& url);
+    void probeLogin(QString address, bool offerSso);
+    BrowserSso* _sso = nullptr;
+    QUrl _ssoServer;
+    QStringList _ssoRoutes;
     LoginHintProbe* _loginHintProbe = nullptr;
     QString _loginHint;
     void setStatus(const QString& status, bool busy = false, const QString& details = {});

@@ -165,3 +165,33 @@ be installed through adb. Drive the system confirmation on API 35 and check
 the installed version, a fresh process and an option persisted by the first
 version. Rejected manifests, tampered bytes, a different signer and cancellation
 must leave the prior version installed. This does not exercise RuStore signing.
+
+## Browser sign-in lifecycle
+
+The Quick form previously accepted only a password or personal access token.
+Reuse the desktop one-time code flow for SAML/OIDC and keep Qt local sockets
+out of the mobile target. Prefer Android Auth Tab delivery, with a narrow
+browser link fallback for the login/desktop path. Never persist the pending
+state or accept unsolicited sign-ins after process death. The account manager
+must verify any resulting session before saving an account. Check successful
+return, cancellation, re-entry, mismatched origin/state, process death,
+parallel app handlers and manual password/token fallback.
+
+Start from Add account after the user finishes entering an HTTPS server.
+A single SSO-only provider opens automatically. LDAP, email/password and
+multiple providers keep explicit SSO buttons. No Kerberos cache is required
+or read on Android. BrowserSso uses Mattermost's desktop_token protocol and
+requires a server with users/login/desktop_token. It does not receive a
+session via mmauth://. The existing account login validates the exchanged
+token through users/me and applies the normal mirror and persistence rules.
+Auth Tab returns via the activity result. Older browsers may present an
+app chooser for mattermost://…/login/desktop. The explicit paste action
+accepts the matching final URL only during a pending attempt. Never include
+that URL in diagnostics. Cancel, leave the page or change server to discard
+the attempt. After process death start again.
+
+Isolated Qt checks covered provider choice, cancellation and editing on a
+320-pixel form, and a simulated callback with a synthetic HTTPS server.
+A cancelled return was ignored during a new attempt. The Android activity
+compiled against API classes with test doubles for Qt and call integration.
+Device acceptance remains open for browser routing, MFA and process death.

@@ -49,7 +49,7 @@
 #include "chat-area/post/PostForwardPolicy.h"
 #include "chat-area/post/PostStructuredProjection.h"
 #include "Settings.h"
-#include "backend/LoginHintProbe.h"
+#include "backend/BrowserSso.h"
 #include "options/MLOptions.h"
 #include "backend/types/BackendPost.h"
 #include "backend/types/BackendPoll.h"
@@ -320,6 +320,7 @@ MobileController::MobileController(AccountManager& manager)
 
 MobileController::~MobileController()
 {
+    if (_sso) _sso->stop();
     cancelServerEdit();
     closeChannel();
     closeCollection();
@@ -920,16 +921,117 @@ QString MobileController::loginHint() const
 void MobileController::clearLoginHint()
 {
     if (_loginHintProbe) _loginHintProbe->cancel();
+    cancelSso();
+    _ssoServer.clear();
+    _ssoRoutes.clear();
     _loginHint.clear();
     emit loginHintChanged();
 }
+
 void MobileController::requestLoginHint(const QString& server)
 {
+    probeLogin(server, false);
+}
+
+void MobileController::requestSignInOptions(const QString& server)
+{
+    probeLogin(server, true);
+}
+
+void MobileController::probeLogin(QString address, bool offerSso)
+{
+    address = address.trimmed();
+    if (address.isEmpty()) return;
+    if (!address.contains(QStringLiteral("://"))) address.prepend(QStringLiteral("https://"));
+    const auto base = BrowserSso::baseUrl(address);
+    if (_sso && _ssoServer == base) return;
+    clearLoginHint();
     if (!_loginHintProbe) _loginHintProbe = new LoginHintProbe(this);
-    _loginHintProbe->request(server, [this](const QString& hint) {
+    _loginHintProbe->request(address, [this](const QString& hint) {
         _loginHint = hint;
         emit loginHintChanged();
+    }, [this, base, offerSso](const QJsonObject& config) {
+        if (!offerSso || base.isEmpty() || _busy) return;
+        _ssoServer = base;
+        _ssoRoutes = BrowserSso::providers(config);
+        emit loginHintChanged();
+        if (BrowserSso::autoStart(config, _ssoRoutes)) emit ssoSuggested();
     });
+}
+
+QStringList MobileController::ssoProviders() const
+{
+    QStringList names;
+    for (const auto& route : _ssoRoutes) names.append(BrowserSso::providerName(route));
+    return names;
+}
+
+void MobileController::cancelSso()
+{
+    if (!_sso) return;
+    _sso->stop();
+    _sso->deleteLater();
+    _sso = nullptr;
+    emit ssoChanged();
+}
+
+void MobileController::startSso(int index, const QString& mirrorText)
+{
+    if (_busy || _sso || _manager.invalidCatalog() || _ssoServer.isEmpty()
+        || index < 0 || index >= _ssoRoutes.size()) return;
+    if (!WorkspaceLayout::parseMirrors(mirrorText)) {
+        setStatus(tr("Enter one HTTP or HTTPS mirror URL per line without credentials, query or fragment."));
+        return;
+    }
+    setStatus({});
+    _sso = new BrowserSso(this);
+    const auto url = _sso->begin(_ssoServer, _ssoRoutes.at(index),
+        [this, mirrorText](const BackendLoginData& credentials) {
+            cancelSso();
+            if (credentials.token.isEmpty()) {
+                setStatus(tr("SSO did not finish. Try again or sign in manually."));
+                return;
+            }
+            login(credentials.domain, credentials.username, credentials.token, true, mirrorText);
+        });
+    emit ssoChanged();
+#ifdef Q_OS_ANDROID
+    if (QJniObject::callStaticMethod<jboolean>(
+        "io/github/ri0n/matterleast/MatterLeastActivity", "openSignIn",
+        "(Landroid/content/Context;Ljava/lang/String;)Z",
+        QNativeInterface::QAndroidApplication::context().object(),
+        QJniObject::fromString(url.toString(QUrl::FullyEncoded)).object<jstring>()))
+        return;
+#endif
+    if (!QDesktopServices::openUrl(url)) {
+        cancelSso();
+        setStatus(tr("Could not open the browser."));
+    }
+}
+
+void MobileController::handleSsoReturn(const QUrl& url)
+{
+    // Android may deliver ACTION_VIEW on the activity thread.
+    QMetaObject::invokeMethod(this, [this, url] {
+        if (_sso && _sso->receive(url)) emit ssoChanged();
+    }, Qt::QueuedConnection);
+}
+
+void MobileController::pasteSsoReturn()
+{
+    if (!_sso || !_sso->awaitingReturn()) return;
+    const auto text = QGuiApplication::clipboard()->text().trimmed();
+    if (text.size() > 8192 || !_sso->receive(QUrl(text, QUrl::StrictMode)))
+        setStatus(tr("Use the return URL from this sign-in attempt."));
+    else {
+        setStatus({});
+        emit ssoChanged();
+    }
+}
+
+bool MobileController::awaitingSsoReturn() const
+{
+    return _sso && _sso->awaitingReturn();
 }
 
 QString MobileController::loginName() const
@@ -1264,6 +1366,8 @@ void MobileController::login(const QString& address, const QString& user, const 
 {
     if (_busy)
         return;
+    cancelSso();
+    if (_loginHintProbe) _loginHintProbe->cancel();
     if (_manager.invalidCatalog()) {
         setStatus(tr("Account configuration could not be loaded."));
         return;

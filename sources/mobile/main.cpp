@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Sergei Ilinykh
 // SPDX-License-Identifier: MIT
 #include <QGuiApplication>
+#include <QDesktopServices>
+#include <QScopeGuard>
 #include <QStyleHints>
 #include <QQuickItem>
 #include <QSslSocket>
@@ -334,6 +336,10 @@ int main(int argc, char** argv)
     Mattermost::MobileController controller(runtime.accounts());
     MobileActivitySource activitySource(runtime.activity(), controller);
 #ifdef Q_OS_ANDROID
+    QDesktopServices::setUrlHandler(QStringLiteral("mattermost"), &controller, "handleSsoReturn");
+    const auto removeSsoHandler = qScopeGuard([] {
+        QDesktopServices::unsetUrlHandler(QStringLiteral("mattermost"));
+    });
     Mattermost::AndroidNotifications nativeNotifications(controller, runtime.plugins());
 #ifdef MATTERLEAST_ANDROID_FCM
     Mattermost::AndroidPush push(runtime.accounts(), controller, runtime.plugins(), nativeNotifications, mobileCalls.get());

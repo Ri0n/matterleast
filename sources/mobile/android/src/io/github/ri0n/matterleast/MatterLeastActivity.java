@@ -47,6 +47,7 @@ import java.util.Set;
 import org.qtproject.qt.android.bindings.QtActivity;
 
 public class MatterLeastActivity extends QtActivity implements CallsConnectionService.CallScreenObserver {
+    private static final int SIGN_IN_REQUEST = 412;
     private static final int DOWNLOAD_FOLDER_REQUEST = 411;
     private static final String DOWNLOAD_PREFS = "download_folder";
     private static final String DOWNLOAD_URI = "uri";
@@ -434,6 +435,27 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
         }
     }
 
+    // AndroidX Auth Tab wire format. A browser without Auth Tab support
+    // treats the null Custom Tabs session as a normal browser launch.
+    public static boolean openSignIn(Context context, String address) {
+        if (!(context instanceof Activity)) return false;
+        Uri uri = Uri.parse(address);
+        if (!"https".equals(uri.getScheme()) || uri.getHost() == null) return false;
+        Activity activity = (Activity) context;
+        Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+        Bundle extras = new Bundle();
+        extras.putBinder("android.support.customtabs.extra.SESSION", null);
+        extras.putBoolean("androidx.browser.auth.extra.LAUNCH_AUTH_TAB", true);
+        extras.putString("androidx.browser.auth.extra.REDIRECT_SCHEME", "mattermost");
+        intent.putExtras(extras);
+        try {
+            activity.startActivityForResult(intent, SIGN_IN_REQUEST);
+            return true;
+        } catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
+            return false;
+        }
+    }
+
     public static void chooseDownloadFolder(Context context) {
         if (!(context instanceof Activity))
             return;
@@ -452,6 +474,14 @@ public class MatterLeastActivity extends QtActivity implements CallsConnectionSe
 
     @Override
     public void onActivityResult(int request, int result, Intent data) {
+        if (request == SIGN_IN_REQUEST) {
+            // A Custom Tab can return RESULT_CANCELED before its ACTION_VIEW.
+            // Keep the pending attempt until explicit cancellation or timeout.
+            Uri uri = data == null ? null : data.getData();
+            if (result == RESULT_OK && uri != null && "mattermost".equals(uri.getScheme()))
+                super.onNewIntent(new Intent(Intent.ACTION_VIEW, uri));
+            return;
+        }
         super.onActivityResult(request, result, data);
         if (CallsWebView.screenConsentResult(this, request, result, data)) return;
         if (request != DOWNLOAD_FOLDER_REQUEST || result != RESULT_OK || data == null

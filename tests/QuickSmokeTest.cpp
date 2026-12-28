@@ -1233,8 +1233,14 @@ ListModel {
     auto* tokenMode = window->findChild<QQuickItem*>(QStringLiteral("loginPersonalAccessTokenCheck"));
     auto* secret = window->findChild<QQuickItem*>(QStringLiteral("loginSecretField"));
     auto* signIn = window->findChild<QQuickItem*>(QStringLiteral("loginSignInButton"));
-    if (!server || !user || !tokenMode || !secret || !signIn)
+    auto* cancelSso = window->findChild<QQuickItem*>(QStringLiteral("loginCancelSso"));
+    if (!server || !user || !tokenMode || !secret || !signIn || !cancelSso || cancelSso->isVisible())
         return 1;
+    // A cold return cannot start a login or mutate the current account.
+    const QUrl unsolicited(QStringLiteral("mattermost://chat.example.invalid/login/desktop?client_token=a&server_token=b"));
+    if (!QMetaObject::invokeMethod(&controller, "handleSsoReturn", Q_ARG(QUrl, unsolicited))) return 1;
+    QCoreApplication::processEvents();
+    if (controller.ssoPending() || controller.busy() || controller.hasAccounts()) return 1;
     // Changing modes must discard the previous credential, including a
     // temporarily revealed secret. Submit through the real QML button.
     secret->setProperty("text", QStringLiteral("not-a-real-password"));

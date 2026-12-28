@@ -281,7 +281,7 @@ void LoginDialog::setupFirstSignIn()
         if (paths.size() > 1) {
             QStringList names;
             for (const auto& route : paths)
-                names << (route.endsWith("/saml") ? QStringLiteral("SAML") : route.section('/', 2, 2));
+                names << BrowserSso::providerName(route);
             const auto choice = QInputDialog::getItem(this, tr("Sign in with SSO"),
                 tr("Choose a provider"), names, 0, false);
             if (!names.contains(choice)) return;
@@ -312,7 +312,7 @@ void LoginDialog::setupFirstSignIn()
         if (_signingIn || paths.isEmpty()) return;
         provider->setProperty("paths", paths);
         provider->show();
-        if (automatic && paths.size() == 1 && !LoginHintProbe::passwordMethods(config).available()
+        if (automatic && BrowserSso::autoStart(config, paths)
             && isVisible()
             && ui->password_lineEdit->text().isEmpty() && !ui->personalAccessTokenCheck->isChecked())
             provider->click();
