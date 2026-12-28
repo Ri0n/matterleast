@@ -3064,6 +3064,10 @@ void PostWidget::setAuthor(const BackendUser* user)
     if (boundAuthor_ != user)
         ui->authorAvatar->clear();
     boundAuthor_ = user;
+    if (parentChatArea && presentationMode_ == PresentationMode::Interactive) {
+        ui->authorName->setCursor(user->username.isEmpty() ? Qt::IBeamCursor : Qt::PointingHandCursor);
+        ui->authorName->setToolTip(user->username.isEmpty() ? QString() : QLatin1Char('@') + user->username);
+    }
 	post.author = user;
     ui->authorName->setText(post.getDisplayAuthorName());
     updateBubbleWidth();
@@ -3679,6 +3683,42 @@ bool PostWidget::containsDefaultClick(const QPoint& position) const
 {
     return bubbleTheme_ ? ui->postBody->geometry().contains(position)
                         : rect().contains(position) && position.y() >= presentationHeaderHeight();
+}
+
+bool PostWidget::handleAuthorClick(const QWidget* receiver)
+{
+    if (receiver != ui->authorName || !parentChatArea || collection_ != Collection::None
+        || presentationMode_ != PresentationMode::Interactive)
+        return false;
+
+    // Keep a selected name available for copying and never activate the row.
+    if (!presentationActive() || post.isDeleted || wholeMessageSelectionMode_
+        || ui->authorName->hasSelectedText() || !boundAuthor_ || boundAuthor_->username.isEmpty())
+        return true;
+
+    auto* editor = parentChatArea->composer();
+    if (!editor || !editor->isVisible() || !editor->isEnabled() || editor->isReadOnly())
+        return true;
+
+    auto cursor = editor->textCursor();
+    const auto* document = cursor.document();
+    const int start = cursor.selectionStart();
+    const int end = cursor.selectionEnd();
+    QString mention = QLatin1Char('@') + boundAuthor_->username;
+    if (start > 0 && document->characterAt(start - 1) == QLatin1Char('@'))
+        mention.remove(0, 1);
+    else if (start > 0 && !document->characterAt(start - 1).isSpace())
+        mention.prepend(QLatin1Char(' '));
+    const bool reuseSpace = document->characterAt(end) == QLatin1Char(' ');
+    if (end == document->characterCount() - 1 || !document->characterAt(end).isSpace())
+        mention.append(QLatin1Char(' '));
+    cursor.beginEditBlock();
+    cursor.insertText(mention);
+    cursor.endEditBlock();
+    if (reuseSpace) cursor.movePosition(QTextCursor::NextCharacter);
+    editor->setTextCursor(cursor);
+    editor->focusForTyping();
+    return true;
 }
 
 void PostWidget::activateDefault()

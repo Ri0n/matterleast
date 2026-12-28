@@ -328,6 +328,15 @@ protected:
             }
             if (mouse->button() == Qt::LeftButton) {
                 clickReleaseSeen_ = true;
+                // Selectable author labels still need their native release event.
+                if (clickOrigin_ && widget == clickReceiver_ && !clickBlocked_ && !clickMoved_
+                    && mouse->modifiers() == Qt::NoModifier && widget->rect().contains(mouse->pos())
+                    && (globalMousePosition(mouse) - clickStart_).manhattanLength()
+                        < QApplication::startDragDistance()
+                    && clickOrigin_->handleAuthorClick(widget)) {
+                    cancelDefaultClick();
+                    return QObject::eventFilter(watched, event);
+                }
                 // A release that reaches the post itself was not consumed by
                 // any of its children. A press handled by a control is not
                 // eligible even if that control ignores its release.

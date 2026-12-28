@@ -86,6 +86,8 @@ belong to the composer.
 
 `ClickableLabel` accepts a handled left release before emitting `clicked()` so opening the author profile cannot also activate the row. A plain left press and release that propagates to `PostWidget` activates its existing thread action (or, in a collection, the existing jump action). The router tracks the physical gesture so an accepted child press, a button/slider, a modifier, or a drag cannot accidentally become a post click. Read-only text editors explicitly ignore a non-link release with no text selection; text clicks wait for the platform double-click interval so word selection remains available. A third press in the same text viewport, within that interval and the platform drag distance of the double click, continues the text selection. The router keeps that gesture when cancelling the pending single click. If the editor leaves the third release unselected, select its text block without starting navigation. Collection rows connect `PostWidget::defaultActivated` to their jump button instead of duplicating navigation policy. A post in an already-open thread does not reopen that thread.
 
+A plain left click on a selectable author name in a channel or thread inserts the account username as an `@mention` in that area’s writable composer. The router keeps the native label release for selection and suppresses row activation. Dragging across the name still selects text. The avatar opens the profile.
+
 ## Message selection drag
 
 The same application filter owns starting a drag-selection of whole messages:

@@ -122,6 +122,7 @@ public:
     QString formatForClipboardSelection (FormatType formatType) const;
     void clearTextSelection(const QWidget* receiver = nullptr);
     void activateDefault();
+    bool handleAuthorClick(const QWidget* receiver);
     QWidget* threadHintAnchor() const;
     QWidget* menuHintAnchor() const;
     QWidget* headerHintAnchor(const QList<QTextBrowser*>& browsers) const;
