@@ -53,6 +53,7 @@ signals:
     void itemCollapsed(SidebarTreeNode* row);
 
 protected:
+    void setHighlight(const QModelIndex& index);
     void focusInEvent(QFocusEvent* event) override;
     void currentChanged(const QModelIndex& current, const QModelIndex& previous) override;
 

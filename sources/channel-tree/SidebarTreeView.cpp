@@ -160,15 +160,16 @@ QList<SidebarTreeNode*> SidebarTreeView::allItems() const
     return result;
 }
 
-static bool conversationResult(const QModelIndex& index)
+static bool highlightTarget(const QModelIndex& index, bool includeCategories = true)
 {
     const int kind = index.data(SidebarItem::KindRole).toInt();
-    return kind == SidebarItem::Channel || kind == SidebarItem::Thread;
+    return kind == SidebarItem::Channel || kind == SidebarItem::Thread
+        || (includeCategories && SidebarItem::isCategory(kind) && index.model()->hasChildren(index));
 }
 
 QModelIndex SidebarTreeView::highlightedIndex() const
 {
-    return conversationResult(highlight_) && !visualRect(highlight_).isEmpty()
+    return highlightTarget(highlight_) && !visualRect(highlight_).isEmpty()
         ? QModelIndex(highlight_) : QModelIndex();
 }
 
@@ -184,16 +185,22 @@ void SidebarTreeView::moveHighlight(int direction)
 {
     auto index = highlightedIndex();
     if (!index.isValid()) index = currentIndex();
-    const bool first = !direction || !conversationResult(index) || visualRect(index).isEmpty();
+    const bool first = !direction || !highlightTarget(index) || visualRect(index).isEmpty();
     const auto next = [this, direction, first](const QModelIndex& row) {
         return !first && direction < 0 ? indexAbove(row) : indexBelow(row);
     };
-    index = first ? moveCursor(MoveHome, Qt::NoModifier) : next(index);
-    while (index.isValid() && !conversationResult(index)) index = next(index);
+    index = first ? QTreeView::moveCursor(MoveHome, Qt::NoModifier) : next(index);
+    // A fresh search starts on a conversation. Explicit steps also reach headers.
+    while (index.isValid() && !highlightTarget(index, direction != 0)) index = next(index);
     if (!index.isValid() && !first) {
         if (highlight_.isValid()) scrollTo(highlight_);
         return;
     }
+    setHighlight(index);
+}
+
+void SidebarTreeView::setHighlight(const QModelIndex& index)
+{
     clearHighlight();
     if (!index.isValid()) return;
     highlight_ = index;

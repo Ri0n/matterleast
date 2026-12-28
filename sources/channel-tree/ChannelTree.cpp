@@ -137,6 +137,18 @@ bool categoryDropChangesPosition(SidebarTreeNode* source,
                                   afterTarget);
 }
 
+// Qt allows enabled rows to become current even without ItemIsSelectable.
+class ChannelSelectionModel final : public QItemSelectionModel
+{
+public:
+    using QItemSelectionModel::QItemSelectionModel;
+    void setCurrentIndex(const QModelIndex& index, SelectionFlags command) override
+    {
+        if (!SidebarItem::isCategory(index.data(SidebarItem::KindRole).toInt()))
+            QItemSelectionModel::setCurrentIndex(index, command);
+    }
+};
+
 } // namespace
 
 ChannelTree::ChannelTree (QWidget* parent)
@@ -144,6 +156,12 @@ ChannelTree::ChannelTree (QWidget* parent)
 ,_sources(this)
 ,renderingSidebar(false)
 {
+    // Give ordinary rows click focus explicitly, after hit testing.
+    setFocusPolicy(Qt::TabFocus);
+    auto* originalSelection = selectionModel();
+    setSelectionModel(new ChannelSelectionModel(model(), this));
+    delete originalSelection;
+
 	connect (this, &SidebarTreeView::customContextMenuRequested, this, &ChannelTree::showContextMenu);
 
 	connect (this, &SidebarTreeView::currentItemChanged, this,
@@ -294,15 +312,7 @@ ChannelTree::ChannelTree (QWidget* parent)
     connect(&_sources, &SidebarChannelSources::channelActivityReset, this, refreshPreviews);
     setExpandsOnDoubleClick(false);
     connect(_channelDelegate, &ChannelItemDelegate::categoryToggleRequested,
-            this, [this](const QModelIndex& index) {
-        if (renderingSidebar || sidebarDragActive) return;
-        auto* row = itemFromIndex(index);
-        if (categoryShowsUnread(row)) {
-            toggleUnreadCategory(row);
-        } else {
-            setExpanded(index, !isExpanded(index));
-        }
-    });
+            this, &ChannelTree::toggleBranch);
     connect(_channelDelegate, &ChannelItemDelegate::categoryMenuRequested,
             this, &ChannelTree::showCategoryMenu);
     connect(MLOptions::instance()->optionObject<bool>(SHOW_UNREAD_IN_COLLAPSED, false),
@@ -750,6 +760,17 @@ bool ChannelTree::branchExpandedForPresentation(const SidebarTreeNode& row) cons
     return categoryShowsUnread(&row) || !SidebarChannelSources::branchCollapsed(_accountManager, row);
 }
 
+void ChannelTree::toggleBranch(const QModelIndex& index)
+{
+    if (renderingSidebar || sidebarDragActive || index.model() != model() || !model()->hasChildren(index))
+        return;
+    auto* row = itemFromIndex(index);
+    if (categoryShowsUnread(row))
+        toggleUnreadCategory(row);
+    else
+        setExpanded(index, !isExpanded(index));
+}
+
 void ChannelTree::toggleUnreadCategory(SidebarTreeNode* row)
 {
     if (!categoryShowsUnread(row))
@@ -792,7 +813,7 @@ void ChannelTree::projectOpenConversation()
     if (auto* page = getCurrentPage())
         selectChannelForAccount(page->getChannel().id, page->account()->id());
     else if (!projectedChannelId_.isEmpty() && !projectedAccountId_.isEmpty()
-             && currentItem() && currentItem()->data(ItemKindRole).toInt() != VirtualDestinationItemKind)
+             && (!currentItem() || currentItem()->data(ItemKindRole).toInt() != VirtualDestinationItemKind))
         selectChannelForAccount(projectedChannelId_, projectedAccountId_);
 }
 
@@ -1476,6 +1497,8 @@ void ChannelTree::projectSelection(SidebarTreeNode* item)
         else if (ancestor != item && !isNodeExpanded(ancestor))
             item = ancestor;
     }
+    if (item && SidebarItem::isCategory(item->data(ItemKindRole).toInt()))
+        item = nullptr;
     const QScopedValueRollback<bool> projecting(renderingSidebar, true);
     setCurrentItem(item, 0, item ? QItemSelectionModel::ClearAndSelect : QItemSelectionModel::Clear);
 }

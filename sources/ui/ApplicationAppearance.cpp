@@ -14,6 +14,8 @@
 #include <QMenu>
 #include <QPainter>
 #include <QProxyStyle>
+#include <QPointer>
+#include <QStyleOptionTab>
 #include <QTextLayout>
 #include <QtMath>
 #include <QStyle>
@@ -86,6 +88,36 @@ public:
         return native;
     }
 };
+
+// Keep QTabBar in charge of layout, drag offsets, overflow and side buttons.
+class DocumentTabStyle final : public QProxyStyle
+{
+public:
+    using QProxyStyle::QProxyStyle;
+
+    void drawControl(ControlElement element, const QStyleOption* option, QPainter* painter,
+                     const QWidget* widget) const override
+    {
+        if (element == CE_TabBarTab) {
+            if (const auto* tab = qstyleoption_cast<const QStyleOptionTab*>(option)) {
+                QStyleOptionTab label(*tab);
+                const bool active = tab->state.testFlag(State_Selected);
+                const auto role = active ? documentHeaderRole() : QPalette::Base;
+                painter->fillRect(tab->rect, tab->palette.brush(role));
+                if (role == QPalette::ToolTipBase) {
+                    const auto text = tab->palette.brush(QPalette::ToolTipText);
+                    label.palette.setBrush(QPalette::WindowText, text);
+                    label.palette.setBrush(QPalette::ButtonText, text);
+                }
+                QProxyStyle::drawControl(CE_TabBarTabLabel, &label, painter, widget);
+                return;
+            }
+        }
+        QProxyStyle::drawControl(element, option, painter, widget);
+    }
+};
+
+QPointer<DocumentTabStyle> documentTabs;
 
 class ApplicationAppearance final : public QObject
 {
@@ -191,6 +223,8 @@ private:
         savedNativeStyle_ = useFusion ? current : QString();
         if (menuStyle_)
             menuStyle_->setBaseStyle(QStyleFactory::create(target));
+        if (documentTabs)
+            documentTabs->setBaseStyle(QStyleFactory::create(target));
     }
 
     QString savedNativeStyle_;
@@ -303,6 +337,23 @@ QColor desktopChatBackground(const QString& scheme, const AppearancePalette& col
 {
     return AppearanceScheme::desktopChatUsesBase(scheme, AppearanceCatalog::current())
         ? QColor() : colors.chat.background;
+}
+
+QPalette::ColorRole documentHeaderRole()
+{
+    // AppearancePalette maps Header to ToolTipBase. Native tooltip brushes
+    // are independent of the window chrome.
+    const auto scheme = qApp->property(EffectiveSchemeProperty).toString();
+    return scheme.isEmpty() || scheme == QLatin1String("default") ? QPalette::Window : QPalette::ToolTipBase;
+}
+
+void styleDocumentTabs(QTabBar* bar)
+{
+    if (!documentTabs) {
+        documentTabs = new DocumentTabStyle(qApp->style()->objectName());
+        documentTabs->setParent(qApp);
+    }
+    bar->setStyle(documentTabs);
 }
 
 QString effectiveApplicationColorScheme()

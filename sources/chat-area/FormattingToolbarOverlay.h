@@ -32,6 +32,9 @@ public:
     void setPinned(bool pinned);
     void setPreferredVisible(bool visible);
 
+signals:
+    void floatingPanelRaised();
+
 public slots:
     void setExpanded(bool expanded);
 

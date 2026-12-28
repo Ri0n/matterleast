@@ -93,6 +93,7 @@
 #include "plugins/PluginManagerDesktop.h"
 #include "ui/IconUtils.h"
 #include "ui/ThemeIconWidgets.h"
+#include "ui/ApplicationAppearance.h"
 #include "ui/EmojiPresentation.h"
 #include "reactions/ReactionUsageTracker.h"
 #include "ui/TeamSelectorLabel.h"
@@ -670,6 +671,7 @@ void MainWindow::setupChannelTabs()
         channelTabs->setIconSize(QSize(extent, extent));
     });
 	channelTabs->setDocumentMode(true);
+    styleDocumentTabs(channelTabs->tabBar());
 	channelTabs->setSizePolicy(ui->channelList->sizePolicy());
 
 	channelsPage = new QWidget(channelTabs);
@@ -694,6 +696,7 @@ void MainWindow::setupChannelTabs()
         ui->teamSelectorLabel->createTeamToolbar(channelsPage, unreadFilterButton);
     // The toolbar itself receives palette updates even when a button's
     // stylesheet prevents it from inheriting the new palette correctly.
+    teamToolbar->setAutoFillBackground(true);
     teamToolbar->installEventFilter(this);
     channelsLayout->addWidget(teamToolbar);
     ui->channelList->setFrameShape(QFrame::NoFrame);
@@ -707,6 +710,8 @@ void MainWindow::setupChannelTabs()
     unreadLayout->setContentsMargins(0, 0, 0, 0);
     unreadLayout->setSpacing(0);
     auto* unreadFilterRow = new QWidget(_unreadPage);
+    unreadFilterRow->setObjectName(QStringLiteral("activityFilterToolbar"));
+    unreadFilterRow->setAutoFillBackground(true);
     auto* unreadFilterLayout = new QHBoxLayout(unreadFilterRow);
     unreadFilterLayout->setContentsMargins(4, 2, 3, 2);
     unreadFilterLayout->setSpacing(4);
@@ -1022,6 +1027,10 @@ void MainWindow::clearSidebarSearch()
 
 void MainWindow::openSidebarResult(SidebarTreeView* tree, const QModelIndex& index, bool newTab)
 {
+    if (tree == ui->channelList && SidebarItem::isCategory(index.data(SidebarItem::KindRole).toInt())) {
+        ui->channelList->toggleBranch(index);
+        return;
+    }
     auto* item = tree->itemFromIndex(index);
     if (!item) return;
     const QPersistentModelIndex target(index);

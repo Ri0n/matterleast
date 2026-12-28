@@ -89,11 +89,12 @@ struct AppearancePalette {
     } chat;
     ThreadColors threads{};
     QColor unreadChannel = text;
+    QColor sidebarBackground = chat.background;
 
-    std::array<QColor*, 16> colorRoles()
+    std::array<QColor*, 17> colorRoles()
     {
         return {&window, &surface, &header, &headerText, &text, &muted, &placeholder,
-                &link, &accent, &accentText, &divider, &avatar, &unreadChannel,
+                &link, &accent, &accentText, &divider, &avatar, &unreadChannel, &sidebarBackground,
                 &chat.background, &chat.incoming, &chat.outgoing};
     }
 
@@ -135,6 +136,7 @@ struct AppearancePalette {
         for (int i = 0; i < chatKeys.size(); ++i)
             *roles[size_t(interfaceKeys.size() + i)] = QColor(decoration.value(chatKeys.at(i)).toString());
         if (!colors.contains("unreadChannel")) result.unreadChannel = result.text;
+        if (!colors.contains("sidebarBackground")) result.sidebarBackground = result.chat.background;
         const auto accents = decoration.value("threadAccents").toArray();
         result.threads.accents.clear();
         result.threads.randomHues = decoration.value("randomThreadColors").toBool(accents.isEmpty());

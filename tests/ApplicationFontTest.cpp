@@ -125,15 +125,24 @@ private slots:
             const auto entry = palette.toEntry(AppearanceCatalog::builtinName(id), AppearanceCatalog::builtinDark(id));
             QVERIFY(AppearanceCatalog::validEntry(entry));
             QCOMPARE(palette.unreadChannel, palette.text);
+            QCOMPARE(palette.sidebarBackground, palette.chat.background);
             auto legacy = entry;
             auto colors = legacy.value("colors").toObject();
             colors.remove("unreadChannel");
+            colors.remove("sidebarBackground");
             legacy.insert("colors", colors);
             QVERIFY(AppearanceCatalog::validEntry(legacy));
             QCOMPARE(AppearancePalette::fromEntry(legacy).unreadChannel, palette.text);
+            QCOMPARE(AppearancePalette::fromEntry(legacy).sidebarBackground, palette.chat.background);
+            colors.insert("sidebarBackground", "invalid");
+            legacy.insert("colors", colors);
+            QVERIFY(!AppearanceCatalog::validEntry(legacy));
+            colors.insert("sidebarBackground", "#345678");
             colors.insert("unreadChannel", "#123456");
             legacy.insert("colors", colors);
             QCOMPARE(AppearancePalette::fromEntry(legacy).unreadChannel, QColor("#123456"));
+            QCOMPARE(AppearancePalette::fromEntry(legacy).sidebarBackground, QColor("#345678"));
+            QCOMPARE(AppearancePalette::fromEntry(legacy).chat.background, palette.chat.background);
             QCOMPARE(AppearancePalette::fromEntry(entry).toEntry(
                 AppearanceCatalog::builtinName(id), AppearanceCatalog::builtinDark(id)), entry);
         }

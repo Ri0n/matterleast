@@ -240,10 +240,8 @@ void ChannelTree::reconcileTeamSidebar(const QString& accountId, ConversationsMa
                 restored = ancestor;
         }
     }
-    if (restored && previousKind == CategoryItemKind && getCurrentPage()) {
-        projectOpenConversation();
-        return;
-    }
+    if (restored && SidebarItem::isCategory(restored->data(ItemKindRole).toInt()))
+        restored = nullptr;
     const bool select = restored && (previouslySelected || !previouslyCurrent);
     if (restored != currentItem() || (restored && isNodeSelected(restored) != select)) {
         const auto command = select ? QItemSelectionModel::ClearAndSelect

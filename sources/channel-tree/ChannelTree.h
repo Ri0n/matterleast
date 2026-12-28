@@ -103,6 +103,7 @@ public:
 public:
     // Unqualified operations are valid only in a single-account view.
     QString boundAccountId() const;
+    void toggleBranch(const QModelIndex& index);
     QStringList visibleAccountRoots() const { return _visibleAccountRootIds; }
     bool accountVisible(const QString& id) const { return _visibleAccountRootIds.isEmpty()
         || _visibleAccountRootIds.contains(id); }
@@ -224,6 +225,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    QModelIndex moveCursor(CursorAction action, Qt::KeyboardModifiers modifiers) override;
     void leaveEvent(QEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
     bool viewportEvent(QEvent* event) override;
@@ -348,8 +350,7 @@ private:
     QString projectedChannelId_;
     QString projectedAccountId_;
     // Category headers are both click targets and vertical reorder handles.
-    bool categoryPress = false;
-    bool unreadCategoryBranchPress = false;
+    QPersistentModelIndex categoryPress;
     QPoint categoryPressPosition;
     // True during an internal sidebar mouse drag. Structural sidebar
     // mutations from network/realtime callbacks are deferred while this is set.

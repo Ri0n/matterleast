@@ -15,6 +15,7 @@
 #include <QGraphicsEffect>
 #include <QPropertyAnimation>
 #include <QPushButton>
+#include <QListWidget>
 #include <QImage>
 #include "backend/ThreadFollowService.h"
 #include <QPainter>
@@ -109,6 +110,12 @@ private slots:
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(dialog);
             const auto close = qScopeGuard([dialog] { dialog->reject(); });
+            auto* sidebar = dialog->findChild<QPushButton*>("schemeColor13");
+            auto* chat = dialog->findChild<QPushButton*>("schemeColor14");
+            auto* preview = dialog->findChild<QListWidget*>();
+            QVERIFY(sidebar && chat && preview);
+            QCOMPARE(sidebar->toolTip(), chat->toolTip());
+            QCOMPARE(preview->palette().color(QPalette::Base), QColor(sidebar->toolTip()));
             auto* toggle = dialog->findChild<QToolButton*>("schemeThreadAccents");
             auto* opacity = dialog->findChild<QSpinBox*>("schemeThreadOpacity");
             auto* last = dialog->findChild<QPushButton*>("schemeThreadColor11");

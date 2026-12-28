@@ -294,6 +294,7 @@ void FormattingToolbarOverlay::animateExpanded(bool expanded)
         refreshGeometry();
         _panel->show();
         _panel->raise();
+        emit floatingPanelRaised();
     }
 
     if (qFuzzyCompare(_progress + 1.0, (expanded ? 1.0 : 0.0) + 1.0)) {

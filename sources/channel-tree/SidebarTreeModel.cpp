@@ -260,7 +260,10 @@ bool SidebarTreeModel::setData(const QModelIndex& index, const QVariant& value, 
 Qt::ItemFlags SidebarTreeModel::flags(const QModelIndex& index) const
 {
     const auto* item = node(index);
-    return item ? item->flags() : Qt::NoItemFlags;
+    if (!item) return Qt::NoItemFlags;
+    if (SidebarItem::isCategory(item->data(SidebarItem::KindRole).toInt()))
+        return item->flags() & ~Qt::ItemIsSelectable;
+    return item->flags();
 }
 
 QHash<int, QByteArray> SidebarTreeModel::roleNames() const

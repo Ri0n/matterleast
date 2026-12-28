@@ -2,8 +2,8 @@
 
 The shared QtCore `AppearanceCatalog` owns scheme IDs, translated built-in
 names, light/dark classification and validated user entries. The shared
-QtGui `AppearancePalette` owns the built-in color definitions and maps the
-same 16 roles and pattern opacity to Widgets and Quick. No backend, account
+QtGui `AppearancePalette` owns the built-in color definitions and stores 17
+color roles and pattern opacity. The sidebar background is used by Widgets. No backend, account
 or server setting owns UI appearance.
 
 ## Storage and selection
@@ -14,7 +14,8 @@ or server setting owns UI appearance.
 ```
 The example omits the required role values. `colors` contains window,
 surface, header, headerText, text, muted, placeholder, link, accent,
-accentText, divider, avatar and unreadChannel; `chat` contains background, incoming,
+accentText, divider, avatar, unreadChannel and sidebarBackground. The `chat` group
+contains background, incoming,
 outgoing and patternOpacity. Built-ins and older schemes without unreadChannel
 use the text color for unread channels. Desktop applies this role to unread
 and mentioned channel and Activity thread labels and symbolic icons. Selection uses the highlighted
@@ -58,7 +59,7 @@ other mapping and Android's existing global selector remain unchanged.
 
 ## Desktop editor
 
-Appearance → Edit schemes opens a modal, local editing session. Fifteen
+Appearance → Edit schemes opens a modal, local editing session. Seventeen
 swatches in a two-column grid open QColorDialog; a separate opacity control
 and Dark scheme checkbox follow the grid. The collapsed Thread accents
 section includes Random thread colors and shared reply background opacity.
@@ -110,10 +111,18 @@ media controls retain a translucent surface beneath the interaction tint.
 
 ## Desktop backgrounds
 
-The sidebar header, shortcut footer and composer use the inherited
+Channel and thread headers, active navigation and sidebar tabs, the Channels
+team toolbar and the Activity filter toolbar share the **Header** background.
+Inactive tabs use **Surface**. Native uses the system Window and Base brushes
+respectively. The tab style delegates label drawing and layout to Qt so
+scrolling, reordering and close buttons retain their native geometry.
+
+The sidebar account row, shortcut footer and composer use the inherited
 `QPalette::Window` brush. Only the scrolling viewports of Channels and
-Activity use `QPalette::Base`. In light themes with a custom chat background,
-override Base on those viewports to match the chat without its wallpaper.
+Activity use the **Sidebar background** color for `QPalette::Base`.
+Built-ins default to the desktop chat color without wallpaper. Native keeps
+the system Base brush. Older custom schemes without `colors.sidebarBackground`
+use `chat.background`. Once saved in the editor, the two colors are independent.
 The frame and scroll bars retain their original palette.
 Desktop post lists, including the channel and thread, use `QPalette::Base`
 in Native and unedited Light and Dark schemes. Named presets and saved

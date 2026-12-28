@@ -48,7 +48,8 @@ void ChannelTree::startDrag(Qt::DropActions supportedActions)
     }
 
     const auto selected = selectedItems();
-    SidebarTreeNode* source = selected.size() == 1 ? selected.front() : currentItem();
+    SidebarTreeNode* source = categoryPress.isValid() ? itemFromIndex(categoryPress)
+        : selected.size() == 1 ? selected.front() : currentItem();
     if (!source) {
         return;
     }
@@ -101,6 +102,7 @@ void ChannelTree::startDrag(Qt::DropActions supportedActions)
     }
 
     sidebarDragActive = true;
+    categoryPress = QModelIndex();
     dragViewportScrollPixels = 0;
     ensureDragSourceVisuals(source);
     dragStartPointerY = cursorInViewport.y();

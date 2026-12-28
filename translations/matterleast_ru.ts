@@ -2390,6 +2390,10 @@
         <translation>Непрочитанный канал</translation>
     </message>
     <message>
+        <source>Sidebar background</source>
+        <translation>Фон боковой панели</translation>
+    </message>
+    <message>
         <source>Avatar</source>
         <translation>Аватар</translation>
     </message>

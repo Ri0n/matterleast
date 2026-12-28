@@ -199,7 +199,7 @@ public:
         headerPalette.setColor(QPalette::WindowText, appearance.headerText);
         header_->setPalette(headerPalette);
         auto sidebarPalette = palette;
-        sidebarPalette.setColor(QPalette::Base, appearance.window);
+        sidebarPalette.setColor(QPalette::Base, appearance.sidebarBackground);
         sidebar_->setPalette(sidebarPalette);
         sidebar_->item(1)->setForeground(appearance.unreadChannel);
         sidebar_->item(0)->setForeground(appearance.muted);
@@ -311,6 +311,7 @@ public:
             editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Divider")),
             editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Avatar")),
             editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Unread channel")),
+            editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Sidebar background")),
             editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Chat background")),
             editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Incoming")),
             editorTr(QT_TRANSLATE_NOOP("ColorSchemeEditor", "Outgoing"))
@@ -361,9 +362,9 @@ public:
         });
         threadGrid_ = threads;
         for (size_t i = 0; i < names.size(); ++i) {
-            const int index = int(i) + (i >= 13 ? 1 : 0);
+            const int index = int(i);
             auto* target = grid;
-            const int row = index / 2 + (i < 13 ? 1 : 2);
+            const int row = index / 2 + (i < 14 ? 1 : 2);
             const int col = index % 2 * 2;
             auto* button = new QPushButton(controls);
             button->setObjectName(QStringLiteral("schemeColor%1").arg(int(i)));
@@ -478,7 +479,7 @@ private:
             for (int i = 0; i < palette_.threads.accents.size(); ++i)
                 palette_.threads.accents[i] = palette_.threads.color(i, palette_.surface);
         if (AppearanceScheme::desktopChatUsesBase(id, catalog_))
-            palette_.chat.background = palette_.surface;
+            palette_.sidebarBackground = palette_.chat.background = palette_.surface;
         const QSignalBlocker opacityBlock(opacity_), darkBlock(dark_);
         const QSignalBlocker threadBlock(threadOpacity_), randomBlock(randomColors_);
         randomColors_->setChecked(palette_.threads.randomHues);
@@ -653,7 +654,7 @@ private:
     QSpinBox* opacity_;
     QCheckBox* dark_;
     SchemePreview* preview_;
-    static constexpr size_t roleCount = 16;
+    static constexpr size_t roleCount = 17;
     size_t previewAccent_ = 0;
     QToolButton* disclosure_;
     QSpinBox* threadOpacity_;

@@ -248,7 +248,7 @@ int channelType(const QModelIndex& index)
 bool isCategoryRow(const QModelIndex& index)
 {
     const int kind = index.data(SidebarItem::KindRole).toInt();
-    return kind == SidebarItem::Category || kind == SidebarItem::SharedConversations;
+    return SidebarItem::isCategory(kind);
 }
 
 bool isConversationRow(const QModelIndex& index)
@@ -436,8 +436,10 @@ void ChannelItemDelegate::initStyleOption(QStyleOptionViewItem* option,
                                           const QModelIndex& index) const
 {
     QStyledItemDelegate::initStyleOption(option, index);
-    if (isCategoryRow(index))
+    if (isCategoryRow(index)) {
         option->text = option->text.toUpper();
+        option->font.setBold(true);
+    }
     if (!isConversationRow(index)) {
         return;
     }
@@ -508,6 +510,9 @@ void ChannelItemDelegate::paint(QPainter* painter,
     const int statusSize = StatusSize + growth / 2;
     const int muteExtent = MuteIconSize + growth;
     QStyleOptionViewItem content(option);
+    const bool category = isCategoryRow(index);
+    if (category)
+        content.state &= ~(QStyle::State_Selected | QStyle::State_HasFocus | QStyle::State_Sunken);
     const bool server = index.data(SidebarItem::KindRole).toInt() == SidebarItem::AccountRoot;
     // Indentation and edge padding belong to the foreground only.
     QRect rowBackground = option.rect.adjusted(0, geometry.before, 0, -geometry.after);
@@ -559,7 +564,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
     hoverColor.setAlphaF(0.12f);
     if (selected)
         painter->fillRect(rowBackground, content.palette.brush(QPalette::Highlight));
-    else if (hovered)
+    else if (hovered && !category)
         painter->fillRect(rowBackground, hoverColor);
 
     if (!isConversationRow(index)) {
@@ -585,10 +590,10 @@ void ChannelItemDelegate::paint(QPainter* painter,
             QRect textRect = labelOption.rect.adjusted(HorizontalMargin, 0, -HorizontalMargin, 0);
             {
                 const auto* style = content.widget ? content.widget->style() : QApplication::style();
-                if (!compact && !server) {
+                if (!compact && !server)
                     labelOption.font = secondaryFont(labelOption.font);
-                    if (!selected) foreground.setAlphaF(foreground.alphaF() * 0.78f);
-                }
+                if (category)
+                    foreground = content.palette.color(hovered ? QPalette::Highlight : QPalette::Text);
                 if (!compact) labelOption.font.setBold(true);
                 const bool rtl = content.direction == Qt::RightToLeft;
                 const auto takeSlot = [&](int size) {

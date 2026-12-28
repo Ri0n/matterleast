@@ -40,6 +40,7 @@
 #include <QLocale>
 #include <QMargins>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QKeyEvent>
 #include <QPointer>
 #include <QResizeEvent>
@@ -462,6 +463,15 @@ void ChatArea::updateHeaderTitleFont()
     else if (title.pixelSize() > 0)
         title.setPixelSize(title.pixelSize() + 3);
     ui->titleLabel->setFont(title);
+}
+
+void ChatArea::paintEvent(QPaintEvent* event)
+{
+    QWidget::paintEvent(event);
+    // Include the outer gutters and the gap above the one-pixel divider.
+    QPainter painter(this);
+    const int headerHeight = ui->headerLayout->geometry().bottom() + 1 + ui->verticalLayout->spacing();
+    painter.fillRect(0, 0, width(), headerHeight, palette().brush(documentHeaderRole()));
 }
 
 void ChatArea::setupHeaderUi()

@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QLabel>
+#include <QLineEdit>
 #include <QTimer>
 #include <QMouseEvent>
 #include <QScrollBar>
@@ -17,18 +18,32 @@ class ChannelTreeDragScrollTest : public QObject
 private slots:
     void categoryLabelTogglesWithOneClick()
     {
-        ChannelTree tree;
+        QWidget window;
+        ChannelTree tree(&window);
+        QLineEdit editor(&window);
+        editor.move(0, 210);
+        auto* other = tree.appendNode();
+        other->setText(QStringLiteral("Channel B"));
         tree.resize(320, 200);
         auto* category = tree.appendNode();
         category->setData(ChannelTree::ItemKindRole, int(ChannelTree::CategoryItemKind));
         category->setText(QStringLiteral("Group A"));
         category->appendChild()->setText(QStringLiteral("Channel A"));
-        tree.show();
+        window.show();
+        window.activateWindow();
+        tree.setCurrentItem(other);
+        editor.setFocus();
+        QTRY_VERIFY(editor.hasFocus());
+        QSignalSpy changes(tree.selectionModel(), &QItemSelectionModel::currentChanged);
         tree.setNodeExpanded(category, true);
         QCoreApplication::processEvents();
         const auto click = [&] {
             QTest::mouseClick(tree.viewport(), Qt::LeftButton, Qt::NoModifier,
                               tree.visualItemRect(category).center());
+            QVERIFY(editor.hasFocus());
+            QCOMPARE(tree.currentItem(), other);
+            QVERIFY(tree.isNodeSelected(other));
+            QVERIFY(changes.isEmpty());
         };
         click();
         QVERIFY(!tree.isNodeExpanded(category));
@@ -148,7 +163,7 @@ private slots:
         QVERIFY(source);
         tree.show();
         QCoreApplication::processEvents();
-        tree.setCurrentItem(source);
+        tree.categoryPress = tree.indexFromItem(source);
         tree.scrollToItem(source);
         QCoreApplication::processEvents();
 

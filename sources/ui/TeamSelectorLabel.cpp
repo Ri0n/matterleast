@@ -201,6 +201,7 @@ QWidget* TeamSelectorLabel::createTeamToolbar(QWidget* parent, QWidget* leadingC
     // Keep the team row at the same left edge as the channel list.
     _teamButtonsLayout->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     scroll->setWidget(_teamButtonsHost);
+    _teamButtonsHost->setAutoFillBackground(false);
     outer->addWidget(scroll, 1);
 
     auto* next = new ThemeToolButton(bar);

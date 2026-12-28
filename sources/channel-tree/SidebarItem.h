@@ -36,6 +36,11 @@ enum Kind {
     SharedConversations, // Combined DM/GM branch in a multi-account View
 };
 
+inline bool isCategory(int kind)
+{
+    return kind == Category || kind == SharedConversations;
+}
+
 /** Local destinations that are not ordinary server sidebar rows. */
 enum Destination {
     NoDestination = 0,

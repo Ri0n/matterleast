@@ -514,7 +514,35 @@ private slots:
         QStyleOptionViewItem option;
         TestableChannelItemDelegate delegate;
         delegate.initStyleOption(&option, item->index());
+        QVERIFY(option.font.bold());
         QCOMPARE(option.text, QStringLiteral("GROUP A"));
+        option.rect = QRect(0, 0, 260, 40);
+        const auto paint = [&](QStyle::State state) {
+            QImage image(option.rect.size(), QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QPainter painter(&image);
+            option.state = state | QStyle::State_Enabled;
+            delegate.paint(&painter, option, item->index());
+            return image;
+        };
+        for (bool compact : {true, false}) {
+            delegate.compact = compact;
+            for (bool dark : {false, true}) {
+                const QColor text = dark ? QColor(240, 240, 240) : QColor(24, 24, 24);
+                option.palette.setColor(QPalette::Base, dark ? Qt::black : Qt::white);
+                const QColor accent = dark ? QColor(120, 180, 250) : QColor(20, 80, 170);
+                option.palette.setColor(QPalette::Highlight, accent);
+                option.palette.setColor(QPalette::Text, text);
+                const auto idle = paint({});
+                const auto hover = paint(QStyle::State_MouseOver);
+                QVERIFY(hover != idle);
+                QCOMPARE(hover.pixelColor(1, 1).alpha(), 0);
+                QCOMPARE(paint(QStyle::State_Selected | QStyle::State_HasFocus), idle);
+                QCOMPARE(paint(QStyle::State_MouseOver | QStyle::State_Sunken), hover);
+                option.palette.setColor(QPalette::Text, accent);
+                QCOMPARE(paint({}), hover);
+            }
+        }
         QCOMPARE(item->text(), QStringLiteral("Group A"));
     }
 

@@ -150,13 +150,25 @@ private slots:
         }
         QCOMPARE(projected.size(), 4);
 
+        tree.setCurrentItem(unreadA);
         tree.setCurrentItem(category);
+        QCOMPARE(tree.currentItem(), unreadA);
         QTest::keyClick(&tree, rtl ? Qt::Key_Right : Qt::Key_Left);
-        QVERIFY(tree.categoryIsCollapsed(category));
+        QCOMPARE(tree.currentItem(), unreadA);
+        QTest::keyClick(&tree, Qt::Key_Up);
+        QCOMPARE(tree.itemFromIndex(tree.highlightedIndex()), category);
+        QCOMPARE(tree.currentItem(), unreadA);
+        QTest::keyClick(&tree, Qt::Key_Return);
         QVERIFY(tree.isNodeHidden(read));
-        QTest::keyClick(&tree, rtl ? Qt::Key_Left : Qt::Key_Right);
-        QVERIFY(!tree.categoryIsCollapsed(category));
+        QTest::keyClick(&tree, Qt::Key_Return);
         QVERIFY(!tree.isNodeHidden(read));
+        QTest::keyClick(&tree, Qt::Key_Up);
+        QCOMPARE(tree.currentItem(), tree.topLevelItem(11));
+        QTest::keyClick(&tree, Qt::Key_Down);
+        QCOMPARE(tree.itemFromIndex(tree.highlightedIndex()), category);
+        QTest::keyClick(&tree, Qt::Key_Down);
+        QVERIFY(!tree.highlightedIndex().isValid());
+        QCOMPARE(tree.currentItem(), unreadA);
         QCOMPARE(nativeCollapsed.size(), 0);
         QCOMPARE(nativeExpanded.size(), 0);
         QCOMPARE(projected.size(), 6);

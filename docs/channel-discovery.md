@@ -10,7 +10,7 @@ The visible sidebar category headers are the primary discovery affordances:
 - **Direct Messages +** opens `UserSearchDialog` in `ConversationPicker` mode.
 - The Channels toolbar **+** menu offers **Direct or group messages…**, **Browse public channels…**, and **Add another team…**, independently of the scroll position of the tree.
 
-Category + controls are real `QToolButton` widgets installed in column 1 of the tree, not text painted into a narrow column. Keep a right gutter between the button and the vertical scrollbar so the action remains an easy click target.
+Desktop category headers and the shared conversations header are disclosure controls. They never take focus or selection. Up and Down highlight expandable headers with the hover color, and Enter toggles the highlighted header. Collapsing a category can hide the selected channel while its conversation stays open. Reopening restores the visible selection. Vim Follow and Follow in new tab both toggle visible expandable category headers after assigning hints to conversations. Category drag operations use the pressed header independently of the active row. The delegate handles the add and menu hit areas before toggling expansion.
 
 ## Cyrillic person queries
 

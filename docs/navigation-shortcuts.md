@@ -163,7 +163,8 @@ The keys below are defaults.
 A highlight outlines the active sidebar, central timeline, right-hand thread
 or composer. The sidebar outline includes the user block, filter and tabs
 and ends at the bottom of the active list. The composer outline encloses the full panel, including its
-action buttons, staged attachments and pinned formatting tools. Keyboard
+action buttons, staged attachments and pinned formatting tools. The floating
+formatting toolbar stays beneath the outline on every appearance. Keyboard
 focus stays in the editor. The caret is hidden in normal mode and reappears
 when typing starts. A thread in a central tab occupies the main zone. Type sequences
 one key at a time. Escape cancels an unfinished sequence.

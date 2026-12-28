@@ -2293,6 +2293,10 @@
         <translation>Unread channel</translation>
     </message>
     <message>
+        <source>Sidebar background</source>
+        <translation>Sidebar background</translation>
+    </message>
+    <message>
         <source>Avatar</source>
         <translation type="unfinished"></translation>
     </message>

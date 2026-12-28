@@ -342,6 +342,18 @@ private slots:
         QCOMPARE(selected->parentNode()->data(ChannelTree::ItemIdRole).toString(),
                  favorites.id);
 
+        auto* header = selected->parentNode();
+        tree.setNodeExpanded(header, false);
+        QVERIFY(!tree.currentItem());
+        QVERIFY(tree.selectedItems().isEmpty());
+        QCOMPARE(tree.getCurrentPage(), activePage.data());
+        tree.setNodeExpanded(header, true);
+        QCOMPARE(tree.currentItem(), selected);
+        QVERIFY(tree.isNodeSelected(selected));
+        QCOMPARE(tree.getCurrentPage(), activePage.data());
+        QCOMPARE(activations.count(), 0);
+        selectionNotifications = 0;
+
         // Explicit user navigation must still work after all reconciliations.
         SidebarTreeNode* other = rowFor(second->id);
         QVERIFY(other);

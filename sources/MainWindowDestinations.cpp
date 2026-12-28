@@ -10,6 +10,7 @@
 #include "channel-tree/ChannelTree.h"
 #include "chat-area/ChatArea.h"
 #include "chat-area/ComposerMetrics.h"
+#include "options/AppearanceScheme.h"
 #include "options/MLOptions.h"
 #include "post-collection/PostCollectionView.h"
 #include "ui/ApplicationAppearance.h"
@@ -183,8 +184,14 @@ QWidget* MainWindow::createDestinationBar(QWidget* parent)
             QTimer::singleShot(0, this, &MainWindow::refreshDestinationBar);
     });
     connect(tree->model(), &QAbstractItemModel::modelReset, this, &MainWindow::refreshDestinationBar);
-    auto* schemes = MLOptions::instance()->optionObject<QString>(APPEARANCE_CUSTOM_SCHEMES);
-    connect(schemes, &MLOptionObject::changed, this, &MainWindow::refreshSidebarBackground, Qt::QueuedConnection);
+    // Two mapped schemes can differ only in sidebar color, without a Qt palette event.
+    const auto watch = [this](const char* key, const QString& fallback) {
+        auto* option = MLOptions::instance()->optionObject<QString>(key, fallback);
+        connect(option, &MLOptionObject::changed, this, &MainWindow::refreshSidebarBackground, Qt::QueuedConnection);
+    };
+    watch(APPEARANCE_CUSTOM_SCHEMES, {});
+    for (const auto* key : {APPEARANCE_SYSTEM_LIGHT_SCHEME, APPEARANCE_SYSTEM_DARK_SCHEME, APPEARANCE_DESKTOP_MODE})
+        watch(key, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
     refreshDestinationBar();
     return bar;
 }
@@ -192,10 +199,13 @@ QWidget* MainWindow::createDestinationBar(QWidget* parent)
 void MainWindow::refreshSidebarBackground()
 {
     const auto scheme = effectiveApplicationColorScheme();
-    const auto background = desktopChatBackground(scheme, AppearancePalette::forScheme(scheme));
     QPalette surface;
-    if (background.isValid() && palette().color(QPalette::Window).lightness() >= 128)
-        surface.setColor(QPalette::Base, background);
+    if (!AppearanceScheme::desktopChatUsesBase(scheme, AppearanceCatalog::current()))
+        surface.setColor(QPalette::Base, AppearancePalette::forScheme(scheme).sidebarBackground);
+
+    const auto headerRole = documentHeaderRole();
+    unreadFilterButton->parentWidget()->setBackgroundRole(headerRole);
+    _unreadFollowingButton->parentWidget()->setBackgroundRole(headerRole);
 
     // Keep the frame, scroll bars and surrounding controls on their native palette.
     for (auto* viewport : {ui->channelList->viewport(), recentChannels->viewport()}) {

@@ -2,8 +2,9 @@
 #include "ChannelItemDelegate.h"
 
 #include <QApplication>
-#include <QMouseEvent>
 #include <QKeyEvent>
+#include <QMouseEvent>
+#include <QStyleOptionViewItem>
 #include <QTimer>
 
 #include "backend/Account.h"
@@ -126,33 +127,20 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
         }
     }
 
-    if (event->button() == Qt::LeftButton) {
-        unreadCategoryBranchPress = false;
-        const auto pressedIndex = indexAt(eventPos);
-        auto index = pressedIndex;
-        // Some styles do not return a model index for the indentation gutter.
-        if (!index.isValid())
-            index = indexAt(QPoint(viewport()->width() / 2, eventPos.y()));
-        auto* row = itemFromIndex(index);
-        const QRect contents = visualRect(index);
-        const int branchLeft = layoutDirection() == Qt::LeftToRight
-            ? contents.left() - indentation() : contents.right() + 1;
-        const QRect branch(branchLeft, contents.top(), indentation(), contents.height());
-        if (!renderingSidebar && !sidebarDragActive && event->modifiers() == Qt::NoModifier
-            && categoryShowsUnread(row) && model()->hasChildren(index)
-            && contents.isValid() && branch.contains(eventPos)) {
-            // QTreeView normally collapses the entire branch on this press.
-            // Consume the native expander click and toggle only the unread gate.
-            unreadCategoryBranchPress = true;
-            categoryPress = false;
-            toggleUnreadCategory(row);
-            event->accept();
-            return;
+    auto index = indexAt(eventPos);
+    if (!index.isValid())
+        index = indexAt(QPoint(viewport()->width() / 2, eventPos.y()));
+    clearHighlight();
+    categoryPress = QModelIndex();
+    if (SidebarItem::isCategory(index.data(ItemKindRole).toInt())) {
+        if (event->button() == Qt::LeftButton && !renderingSidebar && !sidebarDragActive) {
+            categoryPress = index;
+            categoryPressPosition = eventPos;
         }
-        categoryPress = pressedIndex.isValid()
-            && pressedIndex.data(ItemKindRole).toInt() == CategoryItemKind;
-        categoryPressPosition = eventPos;
+        event->accept();
+        return;
     }
+    setFocus(Qt::MouseFocusReason);
 
     SidebarTreeNode* previousItem = currentItem();
     SidebarTreeView::mousePressEvent(event);
@@ -174,13 +162,6 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
 
 void ChannelTree::mouseMoveEvent(QMouseEvent* event)
 {
-    if (unreadCategoryBranchPress) {
-        if (event->buttons() & Qt::LeftButton) {
-            event->accept();
-            return;
-        }
-        unreadCategoryBranchPress = false;
-    }
     if (sidebarDragActive) {
         updateInternalDragPointer(event->pos());
         event->accept();
@@ -208,12 +189,13 @@ void ChannelTree::mouseMoveEvent(QMouseEvent* event)
     // Qt's default Manhattan-distance threshold is appropriate for channel
     // rows, but a category header also toggles on release. Suppress its
     // drag initiation until the pointer has deliberately moved vertically.
-    // Keep the normal press/release path so a jittery click still toggles.
     if (!(event->buttons() & Qt::LeftButton)) {
-        categoryPress = false;
-    } else if (categoryPress
-               && qAbs(event->pos().y() - categoryPressPosition.y())
-                    < qMax(12, 2 * QApplication::startDragDistance())) {
+        categoryPress = QModelIndex();
+    } else if (categoryPress.isValid()) {
+        if (categoryPress.data(ItemKindRole).toInt() == CategoryItemKind
+            && qAbs(event->pos().y() - categoryPressPosition.y())
+                >= qMax(12, 2 * QApplication::startDragDistance()))
+            startDrag(Qt::MoveAction);
         event->accept();
         return;
     }
@@ -229,49 +211,76 @@ void ChannelTree::mouseReleaseEvent(QMouseEvent* event)
         return;
     }
     if (event->button() == Qt::LeftButton) {
-        categoryPress = false;
-        if (unreadCategoryBranchPress) {
-            unreadCategoryBranchPress = false;
+        const QModelIndex pressed = categoryPress;
+        categoryPress = QModelIndex();
+        if (sidebarDragActive) {
+            finishInternalDrag(event->pos(), true);
             event->accept();
             return;
         }
-    }
-    if (sidebarDragActive && event->button() == Qt::LeftButton) {
-        finishInternalDrag(event->pos(), true);
-        event->accept();
-        return;
+        if (pressed.isValid()) {
+            event->accept();
+            QStyleOptionViewItem option;
+            option.rect = visualRect(pressed);
+            // Include the indentation gutter on styles with native branches.
+            option.rect.setLeft(0);
+            option.rect.setRight(viewport()->width() - 1);
+            if (option.rect.contains(event->pos()))
+                _channelDelegate->editorEvent(event, model(), option, pressed);
+            return;
+        }
     }
     SidebarTreeView::mouseReleaseEvent(event);
 }
 
 void ChannelTree::keyPressEvent(QKeyEvent* event)
 {
-    auto* row = currentItem();
-    if (!renderingSidebar && !sidebarDragActive && categoryShowsUnread(row)
-        && model()->hasChildren(currentIndex()) && event->modifiers() == Qt::NoModifier) {
-        const int closeKey = layoutDirection() == Qt::LeftToRight ? Qt::Key_Left : Qt::Key_Right;
-        const int openKey = layoutDirection() == Qt::LeftToRight ? Qt::Key_Right : Qt::Key_Left;
-        const bool collapsed = categoryIsCollapsed(row);
-        if (event->key() == closeKey || event->key() == Qt::Key_Minus) {
-            if (!collapsed) {
-                toggleUnreadCategory(row);
-            } else if (event->key() == closeKey) {
-                // The normal closed-branch Left action is to focus its parent.
-                const QModelIndex parent = currentIndex().parent();
-                if (parent.isValid() && parent != rootIndex())
-                    setCurrentIndex(parent);
+    const auto header = highlightedIndex();
+    const bool onHeader = SidebarItem::isCategory(header.data(ItemKindRole).toInt());
+    const int key = event->key();
+    if (onHeader && (key == Qt::Key_Return || key == Qt::Key_Enter)
+        && (event->modifiers() == Qt::NoModifier || event->modifiers() == Qt::KeypadModifier)) {
+        if (!event->isAutoRepeat()) toggleBranch(header);
+        event->accept();
+        return;
+    }
+    if (event->modifiers() == Qt::NoModifier && (key == Qt::Key_Up || key == Qt::Key_Down)) {
+        const bool up = key == Qt::Key_Up;
+        auto next = onHeader ? (up ? indexAbove(header) : indexBelow(header))
+                             : SidebarTreeView::moveCursor(up ? MoveUp : MoveDown, Qt::NoModifier);
+        while (SidebarItem::isCategory(next.data(ItemKindRole).toInt())) {
+            if (model()->hasChildren(next)) {
+                setHighlight(next);
+                event->accept();
+                return;
+            }
+            next = up ? indexAbove(next) : indexBelow(next);
+        }
+        if (onHeader) {
+            if (next.isValid()) {
+                clearHighlight();
+                setCurrentIndex(next);
             }
             event->accept();
             return;
         }
-        if (event->key() == Qt::Key_Plus || (event->key() == openKey && collapsed)) {
-            if (collapsed)
-                toggleUnreadCategory(row);
-            event->accept();
-            return;
-        }
     }
+    if (onHeader) clearHighlight();
     SidebarTreeView::keyPressEvent(event);
+}
+
+QModelIndex ChannelTree::moveCursor(CursorAction action, Qt::KeyboardModifiers modifiers)
+{
+    auto index = SidebarTreeView::moveCursor(action, modifiers);
+    const bool backwards = action == MoveUp || action == MoveEnd
+        || action == MovePageUp || action == MovePrevious;
+    while (SidebarItem::isCategory(index.data(ItemKindRole).toInt())) {
+        if (action == MoveLeft || action == MoveRight)
+            return currentIndex();
+        index = backwards ? indexAbove(index) : indexBelow(index);
+        if (!index.isValid()) return currentIndex();
+    }
+    return index;
 }
 
 void ChannelTree::leaveEvent(QEvent* event)

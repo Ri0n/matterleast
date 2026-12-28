@@ -1,6 +1,7 @@
 #include "navigation/ThreadNavigationOptions.h"
 #include "ui/ShortcutBindings.h"
 #include "ui/ThemeIconWidgets.h"
+#include "ui/ApplicationAppearance.h"
 #include "NavigationUiController.h"
 
 #include <algorithm>
@@ -367,6 +368,7 @@ void NavigationUiController::setupThreadPane()
     navigationTabs = new NavigationTabBar(contentHost);
     navigationTabs->setObjectName(QStringLiteral("navigationTabs"));
     navigationTabs->setDocumentMode(true);
+    styleDocumentTabs(navigationTabs);
     followInterfaceFont(navigationTabs, [bar = navigationTabs](const QFont& font) {
         bar->setFont(font);
     });
