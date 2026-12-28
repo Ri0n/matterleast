@@ -16,7 +16,7 @@
 #include <QStackedWidget>
 #include <QVBoxLayout>
 
-#if defined(Q_OS_WIN) && __has_include("backend/ActiveDirectory.h")
+#if (defined(Q_OS_WIN) || defined(MATTERLEAST_DIRECTORY_PLUGIN)) && __has_include("backend/ActiveDirectory.h")
 #include "backend/ActiveDirectory.h"
 #define ML_FIRST_RUN_AD
 #endif
@@ -139,9 +139,9 @@ void setup(QScrollArea* page, Account& account)
     fields->addWidget(mirrors);
 #ifdef ML_FIRST_RUN_AD
     if (auto* directory = ActiveDirectory::get(account.backend())) {
-        auto* enable = new QPushButton(QCoreApplication::translate("FirstRun", "Connect to Windows Active Directory"));
+        auto* enable = new QPushButton(QCoreApplication::translate("FirstRun", "Connect to Active Directory"));
         auto* status = paragraph(directory->enabled() ? directory->domain()
-            : QCoreApplication::translate("FirstRun", "Windows discovers your domain controller automatically over LDAPS."));
+            : QCoreApplication::translate("FirstRun", "Use your system sign-in to find your domain controller and connect over LDAPS."));
         fields->addWidget(enable);
         fields->addWidget(status);
         QObject::connect(enable, &QPushButton::clicked, directory, [=] {
