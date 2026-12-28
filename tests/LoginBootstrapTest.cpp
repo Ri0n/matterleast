@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <future>
 #include <QStackedWidget>
 #include <QComboBox>
 #include "ui/FirstRun.h"
@@ -25,6 +26,7 @@
 #include "backend/LocalMessageCrypto.h"
 #include "login/LoginDialog.h"
 #include "login/DesktopSso.h"
+#include "backend/LoginHintProbe.h"
 #include "backend/Account.h"
 #include "backend/AccountManager.h"
 #include "migrations/MigrationManager.h"
@@ -104,6 +106,21 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
     }
 
+    void desktopSsoPreservesPasswordChoices()
+    {
+        QJsonObject config{{"EnableSaml", "true"}, {"EnableLdap", "false"},
+                           {"EnableSignInWithEmail", false}, {"EnableSignInWithUsername", "false"}};
+        QVERIFY(!LoginHintProbe::passwordMethods(config).available());
+        for (const auto* key : {"EnableLdap", "EnableSignInWithLDAP", "EnableSignInWithEmail", "EnableSignInWithUsername"}) {
+            auto mixed = config;
+            mixed.insert(QLatin1String(key), "true");
+            QVERIFY(LoginHintProbe::passwordMethods(mixed).available());
+            QCOMPARE(DesktopSso::providers(mixed), QStringList{QStringLiteral("/login/sso/saml")});
+        }
+        config.insert("EnableLdap", true);
+        QVERIFY(LoginHintProbe::passwordMethods(config).available());
+    }
+
     void desktopSsoRejectsUnrelatedBrowserReplies()
     {
         const auto base = DesktopSso::baseUrl("https://chat.example.invalid/team/");
@@ -142,8 +159,10 @@ private slots:
         const auto state = QUrlQuery(start).queryItemValue("desktop_token");
         const auto link = "mattermost://" + base.authority() + "/login/desktop?client_token="
             + state + "&server_token=sample";
-        QVERIFY(DesktopSso::forward(link));
+        // The browser handler runs independently of the receiving event loop.
+        auto sender = std::async(std::launch::async, [link] { return DesktopSso::forward(link); });
         QTRY_VERIFY(target.hasPendingConnections());
+        QVERIFY(sender.get());
         QVERIFY(!attempt.receive(QUrl(link)));
         attempt.stop();
     }

@@ -32,8 +32,9 @@ public:
                 const auto read = [this, peer] {
                     if (peer->canReadLine()) {
                         const auto line = peer->readLine(8193).trimmed();
+                        if (receive(QUrl::fromEncoded(line, QUrl::StrictMode)))
+                            peer->write("ok");
                         peer->disconnectFromServer();
-                        receive(QUrl::fromEncoded(line, QUrl::StrictMode));
                     } else if (peer->bytesAvailable() > 8192) {
                         peer->abort();
                     }
@@ -101,7 +102,10 @@ public:
         socket.connectToServer(socketName(state));
         if (socket.waitForConnected(1000)) {
             socket.write(url.toEncoded() + '\n');
+            // Closing a Windows pipe immediately after writing may discard an
+            // unread callback. Keep the sender alive until the receiver replies.
             socket.waitForBytesWritten(1000);
+            if (!socket.bytesAvailable()) socket.waitForReadyRead(3000);
         }
         return true;
     }

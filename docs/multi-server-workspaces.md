@@ -628,8 +628,9 @@ by the enabled OpenLDAP plugin. Try only https://mattermost.<domain> and require
 the public client configuration to identify the same SiteURL before opening
 the browser. This is a naming convention, not an Active Directory attribute.
 Editing the form cancels discovery. A manually entered HTTPS server can also
-advertise SSO. A single provider can start automatically. Multiple providers
-require a choice. Directory enrichment and directory search remain separate
+advertise SSO. Only a single SSO provider with no LDAP, email or username
+password sign-in starts automatically. Otherwise use the SSO button and
+choose a provider if several are available. Directory enrichment and directory search remain separate
 account preferences.
 
 The system browser handles Kerberos, provider policy and MFA. A random

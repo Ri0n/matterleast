@@ -312,7 +312,8 @@ void LoginDialog::setupFirstSignIn()
         if (_signingIn || paths.isEmpty()) return;
         provider->setProperty("paths", paths);
         provider->show();
-        if (automatic && paths.size() == 1 && isVisible()
+        if (automatic && paths.size() == 1 && !LoginHintProbe::passwordMethods(config).available()
+            && isVisible()
             && ui->password_lineEdit->text().isEmpty() && !ui->personalAccessTokenCheck->isChecked())
             provider->click();
     };
@@ -327,14 +328,13 @@ void LoginDialog::setupFirstSignIn()
     connect(ui->login_pushButton, &QPushButton::clicked, this, abandon);
     _offerSso = [this, offer](const QJsonObject& config) {
         if (!DesktopSso::baseUrl(ui->domain_lineEdit->text()).isEmpty()) {
-            const bool automatic = !_domainLogin.isEmpty() && !_autoAttempted
+            const bool automatic = !_autoAttempted
                 && !ui->username_lineEdit->isModified() && !ui->password_lineEdit->isModified();
             _autoAttempted = true;
             offer(config, automatic);
         }
     };
     const auto discover = [this, discovery, offer](const QString& domain, const QString& login) {
-        _domainLogin = login;
         if (discovery->property("edited").toBool() || _signingIn) return;
         if (!login.isEmpty()) ui->username_lineEdit->setText(login);
         auto address = qEnvironmentVariable("MATTERLEAST_SERVER_URL").trimmed();

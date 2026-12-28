@@ -63,7 +63,6 @@ private slots:
 private:
     void setupFirstSignIn();
     std::function<void(const QJsonObject&)> _offerSso;
-    QString _domainLogin;
     bool _autoAttempted = false;
     QStringList _mirrors;
 	void setError (const QString& errorStr);

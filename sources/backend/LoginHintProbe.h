@@ -15,15 +15,22 @@ class LoginHintProbe final : public QObject
 public:
     explicit LoginHintProbe(QObject* parent = nullptr) : QObject(parent) {}
     static QString genericHint() { return QCoreApplication::translate("LoginHintProbe", "Username or email"); }
-    static QString hint(const QJsonObject& config)
+    struct PasswordMethods {
+        bool email, username, ldap;
+        bool available() const { return email || username || ldap; }
+    };
+    static PasswordMethods passwordMethods(const QJsonObject& config)
     {
         const auto flag = [&config](const char* key) {
             const auto value = config.value(QLatin1String(key));
             return value.toBool() || value.toString().compare(QLatin1String("true"), Qt::CaseInsensitive) == 0;
         };
-        const bool email = flag("EnableSignInWithEmail");
-        const bool username = flag("EnableSignInWithUsername");
-        const bool ldap = flag("EnableLdap") || flag("EnableSignInWithLDAP");
+        return {flag("EnableSignInWithEmail"), flag("EnableSignInWithUsername"),
+                flag("EnableLdap") || flag("EnableSignInWithLDAP")};
+    }
+    static QString hint(const QJsonObject& config)
+    {
+        const auto [email, username, ldap] = passwordMethods(config);
         if (ldap && !email && !username) {
             const QString label = config.value(QStringLiteral("LdapLoginFieldName")).toString().simplified();
             return label.isEmpty() ? QCoreApplication::translate("LoginHintProbe", "LDAP login") : label.left(80);
