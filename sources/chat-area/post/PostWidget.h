@@ -53,6 +53,7 @@ class QResizeEvent;
 class QTimer;
 class QSpacerItem;
 class QTextBrowser;
+class QToolButton;
 
 namespace Ui {
 class PostWidget;
@@ -344,7 +345,7 @@ private:
     QWidget*                           ephemeralMentionRow_ = nullptr;
     QLabel*                            ephemeralMentionLabel_ = nullptr;
     QLabel*                            ephemeralMentionFeedback_ = nullptr;
-    QPushButton*                       ephemeralMentionInviteButton_ = nullptr;
+    QToolButton*                       ephemeralMentionInviteButton_ = nullptr;
     QVector<QPair<QString, QString>>   ephemeralInviteCandidates_;
     QString                            ephemeralMentionId_;
     QLabel*                            pendingDeliveryLabel_ = nullptr;

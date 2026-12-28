@@ -127,6 +127,7 @@
 #include "ui/IconUtils.h"
 #include "../InlineThreadExcerpt.h"
 #include "ui/CompactPushButton.h"
+#include "ui/TextLinkButton.h"
 #include "ui/ThemeIconWidgets.h"
 #include "application/ThreadFollowModel.h"
 #include "ui/SvgRasterCache.h"
@@ -2818,13 +2819,10 @@ void PostWidget::setEphemeralMentionNotice(const QJsonObject& ephemeralPost)
         ephemeralMentionLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
         rowLayout->addWidget(ephemeralMentionLabel_);
 
-        ephemeralMentionInviteButton_ = new CompactPushButton(
-            tr("Add to channel"), ephemeralMentionRow_);
+        ephemeralMentionInviteButton_ = new TextLinkButton(ephemeralMentionRow_);
         ephemeralMentionInviteButton_->setObjectName(
             QStringLiteral("inviteMentionedUsersButton"));
-        ephemeralMentionInviteButton_->setFlat(true);
-        ephemeralMentionInviteButton_->setCursor(Qt::PointingHandCursor);
-        connect(ephemeralMentionInviteButton_, &QPushButton::clicked,
+        connect(ephemeralMentionInviteButton_, &QToolButton::clicked,
                 this, &PostWidget::inviteEphemeralMentionedUsers);
 
         auto* actions = new QHBoxLayout;
