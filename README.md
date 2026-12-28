@@ -48,8 +48,10 @@ Open it and drag MatterLeast into Applications. The public builds use ad-hoc
 code signing and are **not notarized** by Apple. macOS may decline to launch
 them under its normal Gatekeeper policy. Verify the download is from the
 official project release; see [Apple's guidance on opening apps safely](https://support.apple.com/en-us/102445)
-and respect any managed-device policy. Updates are installed by replacing the
-application with a new DMG's bundle; Windows self-update is not included.
+and respect any managed-device policy. To enable in-app updates, keep the name
+`MatterLeast.app` and install in a writable folder such as `~/Applications`.
+Use **Help → Check for updates** and choose **Update and restart** when ready.
+A read-only installation can still be updated manually from a new DMG.
 
 ## Why MatterLeast?
 

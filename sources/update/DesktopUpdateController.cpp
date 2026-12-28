@@ -1,7 +1,6 @@
-#include "WindowsUpdateController.h"
+#include "DesktopUpdateController.h"
 
-#ifdef Q_OS_WIN
-#include "WindowsZipInstaller.h"
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
 #include "UpdateTrustPolicy.h"
 #include "UpdateVersionPolicy.h"
 #include "options/MLOptions.h"
@@ -17,14 +16,18 @@
 #include <QThread>
 #include <QVersionNumber>
 
+#ifdef Q_OS_WIN
+#include "WindowsZipInstaller.h"
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
 #include <appmodel.h>
+#endif
 
 namespace Mattermost {
 namespace {
+#ifdef Q_OS_WIN
 bool packagedByStore()
 {
     UINT32 length = 0;
@@ -32,6 +35,7 @@ bool packagedByStore()
     return result != APPMODEL_ERROR_NO_PACKAGE;
 }
 
+#endif
 QString activeChannel()
 {
     const QString configured = MLOptions::instance()->value<QString>(
@@ -41,9 +45,13 @@ QString activeChannel()
 }
 } // namespace
 
-WindowsUpdateController::WindowsUpdateController(QObject* parent)
+DesktopUpdateController::DesktopUpdateController(QObject* parent)
     : QObject(parent)
 {
+#ifdef Q_OS_MACOS
+    _root = QDir(QCoreApplication::applicationDirPath() + QStringLiteral("/../..")).canonicalPath();
+    if (!updateChecksCompiled() || !installedLayout()) return;
+#else
     // .../versions/<id>/MatterLeast/bin/matterleast.exe
     QDir path(QCoreApplication::applicationDirPath());
     const bool versioned = path.dirName() == QLatin1String("bin")
@@ -60,14 +68,17 @@ WindowsUpdateController::WindowsUpdateController(QObject* parent)
     if (!installedLayout() || currentIdentity().compare(runningIdentity, Qt::CaseInsensitive) != 0)
         return; // Do not update from an emergency rollback / stale runtime.
 
+#endif
     connect(&_transfer, &UpdateTransfer::failed, this,
             [this](const QString& error) { setState(State::Failed, error); });
-    connect(&_transfer, &UpdateTransfer::offered, this, &WindowsUpdateController::offerReceived);
-    connect(&_transfer, &UpdateTransfer::progressChanged, this, &WindowsUpdateController::progressChanged);
-    connect(&_transfer, &UpdateTransfer::verified, this, &WindowsUpdateController::startPreparing);
+    connect(&_transfer, &UpdateTransfer::offered, this, &DesktopUpdateController::offerReceived);
+    connect(&_transfer, &UpdateTransfer::progressChanged, this, &DesktopUpdateController::progressChanged);
+    connect(&_transfer, &UpdateTransfer::verified, this, &DesktopUpdateController::startPreparing);
 
     setState(State::Idle);
+#ifdef Q_OS_WIN
     restorePrepared();
+#endif
 
     _periodic.setInterval(6 * 60 * 60 * 1000);
     connect(&_periodic, &QTimer::timeout, this, [this] { check(true); });
@@ -75,13 +86,14 @@ WindowsUpdateController::WindowsUpdateController(QObject* parent)
     QTimer::singleShot(20000, this, [this] { check(true); });
 }
 
-bool WindowsUpdateController::installedLayout() const
+#ifdef Q_OS_WIN
+bool DesktopUpdateController::installedLayout() const
 {
     return QFileInfo::exists(QDir(_root).filePath(QStringLiteral("MatterLeastLauncher.exe")))
         && QFileInfo::exists(QDir(_root).filePath(QStringLiteral("versions")));
 }
 
-QString WindowsUpdateController::currentIdentity() const
+QString DesktopUpdateController::currentIdentity() const
 {
     QFile pointer(QDir(_root).filePath(QStringLiteral("current.version")));
     if (!pointer.open(QIODevice::ReadOnly)) return {};
@@ -89,25 +101,26 @@ QString WindowsUpdateController::currentIdentity() const
     return UpdateTransfer::safeIdentity(id) ? id : QString();
 }
 
-QString WindowsUpdateController::checkChannel() const
+#endif
+QString DesktopUpdateController::checkChannel() const
 {
     return isBusy() && !_checkChannel.isEmpty() ? _checkChannel : activeChannel();
 }
 
-QDateTime WindowsUpdateController::lastCheckTime() const
+QDateTime DesktopUpdateController::lastCheckTime() const
 {
     const QString value = MLOptions::instance()->value<QString>(
         QStringLiteral("updates/lastCheck/%1/time").arg(checkChannel()));
     return QDateTime::fromString(value, Qt::ISODate);
 }
 
-QString WindowsUpdateController::lastCheckResult() const
+QString DesktopUpdateController::lastCheckResult() const
 {
     return MLOptions::instance()->value<QString>(
         QStringLiteral("updates/lastCheck/%1/result").arg(checkChannel()));
 }
 
-void WindowsUpdateController::recordCheckResult(const QString& result)
+void DesktopUpdateController::recordCheckResult(const QString& result)
 {
     const QString channel = _checkChannel.isEmpty() ? activeChannel() : _checkChannel;
     MLOptions::instance()->setValue(
@@ -118,7 +131,7 @@ void WindowsUpdateController::recordCheckResult(const QString& result)
     emit checkHistoryChanged();
 }
 
-void WindowsUpdateController::setState(State state, const QString& error)
+void DesktopUpdateController::setState(State state, const QString& error)
 {
     _state = state;
     _error = error;
@@ -129,22 +142,26 @@ void WindowsUpdateController::setState(State state, const QString& error)
         emit errorOccurred(error);
 }
 
-void WindowsUpdateController::checkNow()
+void DesktopUpdateController::checkNow()
 {
     check(false);
 }
 
-void WindowsUpdateController::check(bool automatic)
+void DesktopUpdateController::check(bool automatic)
 {
     if (automatic && !MLOptions::instance()->value<bool>(
             QStringLiteral("updates/automatic"), true)) return;
 
     if (!updateChecksCompiled() || !installedLayout() || _state == State::Unavailable) {
         if (!automatic) {
+#ifdef Q_OS_MACOS
+            emit errorOccurred(tr("Move MatterLeast.app to a writable Applications folder before updating."));
+#else
             emit errorOccurred(tr("Updates are unavailable for this installation. "
                                   "Launch MatterLeast via MatterLeastLauncher.exe "
                                   "from a versioned installation. Windows Store builds "
                                   "and legacy installations cannot self-update."));
+#endif
         }
         return;
     }
@@ -163,7 +180,7 @@ void WindowsUpdateController::check(bool automatic)
     _transfer.check(_checkChannel);
 }
 
-void WindowsUpdateController::offerReceived()
+void DesktopUpdateController::offerReceived()
 {
     const QString channel = _checkChannel;
     const QString id = _transfer.identity();
@@ -198,6 +215,13 @@ void WindowsUpdateController::offerReceived()
     recordCheckResult(tr("Update found: %1 (%2)").arg(version, id));
     _identity = id;
     _sha256 = _transfer.sha256();
+    stagePackage();
+}
+
+#ifdef Q_OS_WIN
+void DesktopUpdateController::stagePackage()
+{
+    const QString id = _identity;
     const QString prepared = QDir(_root).filePath(
         QStringLiteral("versions/%1/MatterLeast/bin/MatterLeastUpdater.exe").arg(id));
     if (QFileInfo::exists(prepared)) {
@@ -209,11 +233,11 @@ void WindowsUpdateController::offerReceived()
     _transfer.download(QDir(_root).filePath(QStringLiteral("staging/%1.zip").arg(id)));
 }
 
-void WindowsUpdateController::startPreparing(const QString& verifiedPackagePath)
+void DesktopUpdateController::startPreparing(const QString& verifiedPackagePath)
 {
     setState(State::Preparing);
     const QString root = _root, identity = _identity;
-    const QPointer<WindowsUpdateController> self(this);
+    const QPointer<DesktopUpdateController> self(this);
     QThread* thread = QThread::create([self, verifiedPackagePath, root, identity] {
         QString reason;
         const bool ok = prepareWindowsUpdateZip(verifiedPackagePath, root, identity, &reason);
@@ -243,7 +267,7 @@ void WindowsUpdateController::startPreparing(const QString& verifiedPackagePath)
     thread->start();
 }
 
-void WindowsUpdateController::restorePrepared()
+void DesktopUpdateController::restorePrepared()
 {
     QFile file(QDir(_root).filePath(QStringLiteral("staging/prepared.json")));
     if (!file.open(QIODevice::ReadOnly)) return;
@@ -258,7 +282,7 @@ void WindowsUpdateController::restorePrepared()
     emit updatePrepared(id);
 }
 
-void WindowsUpdateController::startUpdateAndRestart()
+void DesktopUpdateController::startUpdateAndRestart()
 {
     if (!canApply() || !UpdateTransfer::safeIdentity(_identity) || _root.isEmpty()) return;
     const QString exe = QDir(_root).filePath(
@@ -280,5 +304,6 @@ void WindowsUpdateController::startUpdateAndRestart()
     QCoreApplication::quit();
 }
 
+#endif
 } // namespace Mattermost
-#endif // Q_OS_WIN
+#endif

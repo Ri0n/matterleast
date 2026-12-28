@@ -9254,69 +9254,77 @@ Retry download</source>
     </message>
 </context>
 <context>
-    <name>Mattermost::WindowsUpdateController</name>
+    <name>Mattermost::DesktopUpdateController</name>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="184"/>
+        <source>Move MatterLeast.app to a writable Applications folder before updating.</source>
+        <translation>Перед обновлением переместите MatterLeast.app в доступную для записи папку «Программы».</translation>
+    </message>
+    <message>
+        <source>Could not prepare the macOS update. %1</source>
+        <translation>Не удалось подготовить обновление для macOS. %1</translation>
+    </message>
+    <message>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="184"/>
         <source>Updates are unavailable for this installation. Launch MatterLeast via MatterLeastLauncher.exe from a versioned installation. Windows Store builds and legacy installations cannot self-update.</source>
         <translation>Обновления недоступны для этой установки. Запускайте MatterLeast через MatterLeastLauncher.exe из установки с раздельными версиями. Сборки Windows Store и устаревшие установки не могут обновляться автоматически.</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="194"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="194"/>
         <source>An update check or download is already in progress.</source>
         <translation>Проверка или загрузка обновления уже выполняется.</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="209"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="209"/>
         <source>No safe update URL is configured</source>
         <translation>Безопасный URL обновлений не настроен</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="261"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="261"/>
         <source>Update server %1 did not respond within %2 seconds. Check your connection, proxy or firewall.</source>
         <translation>Сервер обновлений %1 не ответил за %2 с. Проверьте соединение, прокси или межсетевой экран.</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="265"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="265"/>
         <source>Update metadata exceeds the size limit.</source>
         <translation>Метаданные обновления превышают допустимый размер.</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="268"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="268"/>
         <source>Could not fetch update metadata from %1 (HTTP %2): %3</source>
         <translation>Не удалось получить метаданные обновления из %1 (HTTP %2): %3</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="281"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="281"/>
         <source>Empty update manifest</source>
         <translation>Пустой манифест обновления</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="294"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="294"/>
         <source>Update manifest signature verification failed</source>
         <translation>Не удалось проверить подпись манифеста обновления</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="307"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="307"/>
         <source>Invalid update manifest JSON</source>
         <translation>Некорректный JSON манифеста обновления</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="341"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="341"/>
         <source>Unsupported or unsafe update manifest</source>
         <translation>Неподдерживаемый или небезопасный манифест обновления</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="348"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="348"/>
         <source>Public updates must use the trusted GitHub release namespace</source>
         <translation>Общедоступные обновления должны использовать доверенное пространство релизов GitHub</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="353"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="353"/>
         <source>Missing installed version pointer</source>
         <translation>Отсутствует указатель установленной версии</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="362"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="362"/>
         <source>No updates available on the %1 channel.
 Installed version: %2
 Latest published version: %3 (%4)</source>
@@ -9325,67 +9333,67 @@ Latest published version: %3 (%4)</source>
 Последняя опубликованная версия: %3 (%4)</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="378"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="378"/>
         <source>Update found: %1 (%2)</source>
         <translation>Найдено обновление: %1 (%2)</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="397"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="397"/>
         <source>Cannot create update staging directory</source>
         <translation>Не удалось создать временную папку обновления</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="404"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="404"/>
         <source>Cannot remove interrupted package download</source>
         <translation>Не удалось удалить незавершённую загрузку пакета</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="408"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="408"/>
         <source>Cannot write downloaded update package</source>
         <translation>Не удалось записать загруженный пакет обновления</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="450"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="450"/>
         <source>Update download failed (HTTP %1): %2</source>
         <translation>Ошибка загрузки обновления (HTTP %1): %2</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="453"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="453"/>
         <source>Incomplete update download: received %1 of %2 bytes.</source>
         <translation>Обновление загружено не полностью: получено %1 из %2 байт.</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="456"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="456"/>
         <source>Downloaded ZIP SHA-256 mismatch: expected %1, received %2.</source>
         <translation>SHA-256 загруженного ZIP не совпадает: ожидалось %1, получено %2.</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="459"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="459"/>
         <source>Cannot write downloaded update ZIP: %1</source>
         <translation>Не удалось записать загруженный ZIP обновления: %1</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="466"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="466"/>
         <source>Cannot replace previously downloaded ZIP: %1</source>
         <translation>Не удалось заменить ранее загруженный ZIP: %1</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="469"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="469"/>
         <source>Cannot finalize verified update ZIP: %1</source>
         <translation>Не удалось завершить подготовку проверенного ZIP обновления: %1</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="505"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="505"/>
         <source>Cannot preserve prepared update state</source>
         <translation>Не удалось сохранить состояние подготовленного обновления</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="537"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="537"/>
         <source>Prepared update helper has disappeared</source>
         <translation>Вспомогательная программа подготовленного обновления исчезла</translation>
     </message>
     <message>
-        <location filename="../sources/update/WindowsUpdateController.cpp" line="547"/>
+        <location filename="../sources/update/DesktopUpdateController.cpp" line="547"/>
         <source>Could not launch version switcher</source>
         <translation>Не удалось запустить переключатель версий</translation>
     </message>

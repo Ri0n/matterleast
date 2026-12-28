@@ -1,4 +1,4 @@
-#include "update/WindowsUpdateController.h"
+#include "update/DesktopUpdateController.h"
 #include "options/MLOptions.h"
 
 #include <QCoreApplication>
@@ -42,27 +42,27 @@ int main(int argc, char** argv)
     Mattermost::MLOptions::instance()->setValue(
         QStringLiteral("updates/automatic"), false);
 
-    Mattermost::WindowsUpdateController updater;
-    if (updater.state() != Mattermost::WindowsUpdateController::State::Idle) {
+    Mattermost::DesktopUpdateController updater;
+    if (updater.state() != Mattermost::DesktopUpdateController::State::Idle) {
         qCritical() << "Versioned test installation was not recognized";
         return 2;
     }
 
-    QObject::connect(&updater, &Mattermost::WindowsUpdateController::stateChanged,
-                     &application, [](Mattermost::WindowsUpdateController::State state) {
+    QObject::connect(&updater, &Mattermost::DesktopUpdateController::stateChanged,
+                     &application, [](Mattermost::DesktopUpdateController::State state) {
         qInfo() << "Updater state:" << int(state);
     });
     bool receivedPayload = false;
-    QObject::connect(&updater, &Mattermost::WindowsUpdateController::progressChanged,
+    QObject::connect(&updater, &Mattermost::DesktopUpdateController::progressChanged,
                      &application, [&receivedPayload](qint64 current, qint64 total) {
         if (total > 0 && current > 0) receivedPayload = true;
     });
-    QObject::connect(&updater, &Mattermost::WindowsUpdateController::errorOccurred,
+    QObject::connect(&updater, &Mattermost::DesktopUpdateController::errorOccurred,
                      &application, [&application](const QString& error) {
         qCritical().noquote() << "Update download/prepare failed:" << error;
         application.exit(3);
     });
-    QObject::connect(&updater, &Mattermost::WindowsUpdateController::noUpdateAvailable,
+    QObject::connect(&updater, &Mattermost::DesktopUpdateController::noUpdateAvailable,
                      &application, [&application, expectNoUpdate](const QString& reason) {
         if (expectNoUpdate) {
             qInfo().noquote() << "Confirmed no self-update:" << reason;
@@ -72,7 +72,7 @@ int main(int argc, char** argv)
         qCritical().noquote() << "Expected a newer release:" << reason;
         application.exit(4);
     });
-    QObject::connect(&updater, &Mattermost::WindowsUpdateController::updatePrepared,
+    QObject::connect(&updater, &Mattermost::DesktopUpdateController::updatePrepared,
                      &application, [&application, &receivedPayload, expectNoUpdate](const QString& id) {
         if (expectNoUpdate) {
             qCritical().noquote() << "Regression: own nightly build was treated as an update:" << id;
@@ -87,7 +87,7 @@ int main(int argc, char** argv)
         qInfo().noquote() << "Downloaded and prepared version:" << id;
         application.exit(0);
     });
-    QTimer::singleShot(0, &updater, &Mattermost::WindowsUpdateController::checkNow);
+    QTimer::singleShot(0, &updater, &Mattermost::DesktopUpdateController::checkNow);
     QTimer::singleShot(240000, &application, [&application] {
         qCritical() << "Timed out waiting for download and ZIP preparation";
         application.exit(6);

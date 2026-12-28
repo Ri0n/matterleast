@@ -228,8 +228,16 @@ the macOS job. The manual native package job also mounts the final DMG read-only
 checks its app signature and Applications link. Manual CI checks both cross-built DMGs with the same
 native audit through `scripts/audit-macos-dmg.sh`. Both stable and rolling nightly
 assets are required by publication and participate in existing retention.
-Existing Windows manifest identity and promotion are unchanged; macOS does not
-use a Windows update manifest. Users replace the bundle manually. Keychain
+The cross-built clients use macos-arm64.json and macos-x86_64.json. The
+desktop controller stages only beside a writable MatterLeast.app outside mounted
+images and App Translocation. The installed prepare.sh mounts read-only, checks
+the bundle metadata, architecture and ad-hoc signatures and copies with ditto.
+After explicit restart, a standalone helper waits for the old PID, verifies
+the staged signature again, and uses RENAME_SWAP on the same volume. A marker
+after 15 seconds in the event loop or a normal quit acknowledges launch.
+Early exit without that marker restores the prior bundle. On a 90-second
+timeout the backup remains under .matterleast-* beside the installed app.
+This prevents swapping underneath a potentially running process. Keychain
 access after an ad-hoc-signed update and microphone access require real Mac
 verification; the launch smoke is not a substitute for either.
 
@@ -363,11 +371,11 @@ certificate-chain checks. Android WebView and independent TLS stacks are
 unchanged.
 
 ### Shared update publication
-Windows and Android use the same package identity job. For stable releases,
-the channel publisher downloads the final APK and ZIP. For nightly builds the
+Windows, Android and macOS use the same package identity job. For stable releases,
+the channel publisher downloads the final APK, DMGs and ZIP. For nightly builds the
 publisher hashes the staged bytes and compares them with the uploaded assets.
-Both feeds carry windows-x64.json and android-arm64.json. With a configured
-signing secret both raw JSON files get detached signatures before promotion.
+Both feeds carry one JSON manifest per platform and architecture. With a configured
+signing secret all four raw JSON files get detached signatures before promotion.
 Clients with a pinned key require those signatures. Public builds without a
 pinned key restrict the URL to the expected GitHub release asset. An APK-only
 backfill that changes published bytes requires re-promoting the stable feed.

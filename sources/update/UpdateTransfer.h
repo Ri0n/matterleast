@@ -13,7 +13,7 @@ class UpdateTransfer final : public QObject
 {
     Q_OBJECT
 public:
-    enum class Target { WindowsX64, AndroidArm64 };
+    enum class Target { WindowsX64, AndroidArm64, MacArm64, MacX64 };
     explicit UpdateTransfer(Target target, QNetworkAccessManager* network = nullptr)
         : _target(target), _network(network ? network : new QNetworkAccessManager(this)) {}
     ~UpdateTransfer() override;

@@ -34,6 +34,7 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <QSaveFile>
+#include <QFile>
 #include <QFileInfo>
 #include <QPointer>
 #include <QHash>
@@ -56,8 +57,8 @@
 #include <QOperatingSystemVersion>
 #endif
 
-#if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
-#include "update/WindowsUpdateController.h"
+#if (defined(Q_OS_WIN) || defined(Q_OS_MACOS)) && !defined(MATTERLEAST_UPDATES_DISABLED)
+#include "update/DesktopUpdateController.h"
 #include "update/UpdateTrustPolicy.h"
 #include "options/MLOptions.h"
 #include <QAction>
@@ -206,12 +207,12 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
 	});
 
 	trayIconMenu->addAction (tr("Open MatterLeast"), this, &MattermostApplication::showWindow);
-#if defined(Q_OS_WIN) && !defined(MATTERLEAST_UPDATES_DISABLED)
-    auto* updater = new WindowsUpdateController(this);
+#if (defined(Q_OS_WIN) || defined(Q_OS_MACOS)) && !defined(MATTERLEAST_UPDATES_DISABLED)
+    auto* updater = new DesktopUpdateController(this);
     auto* updates = trayIconMenu->addMenu(tr("Updates"));
-    updates->addAction(tr("Check for updates"), updater, &WindowsUpdateController::checkNow);
+    updates->addAction(tr("Check for updates"), updater, &DesktopUpdateController::checkNow);
     auto* restart = updates->addAction(tr("Update and restart"), updater,
-                                      &WindowsUpdateController::startUpdateAndRestart);
+                                      &DesktopUpdateController::startUpdateAndRestart);
     restart->setEnabled(updater->canApply());
     auto* automatic = updates->addAction(tr("Check automatically"));
     automatic->setCheckable(true);
@@ -240,13 +241,13 @@ inline MattermostApplication::MattermostApplication (int& argc, char *argv[])
         const QSignalBlocker blocker(nightly);
         nightly->setChecked(value.toString() == QLatin1String("nightly"));
     });
-    connect(updater, &WindowsUpdateController::stateChanged, this,
-            [restart, updater](WindowsUpdateController::State) {
+    connect(updater, &DesktopUpdateController::stateChanged, this,
+            [restart, updater](DesktopUpdateController::State) {
         restart->setEnabled(updater->canApply());
     });
     // The persistent sidebar banner is the unobtrusive update notification.
     // Do not also raise a system-tray popup for background checks.
-    connect(updater, &WindowsUpdateController::errorOccurred, this,
+    connect(updater, &DesktopUpdateController::errorOccurred, this,
             [this](const QString& error) {
         trayIcon->showMessage(tr("MatterLeast update failed"), error,
                               QSystemTrayIcon::Warning, 10000);
@@ -850,6 +851,24 @@ int main( int argc, char *argv[])
                     }
                 });
             }
+        }
+    }
+#elif defined(Q_OS_MACOS) && !defined(MATTERLEAST_UPDATES_DISABLED)
+    const auto args = QCoreApplication::arguments();
+    const int probeArg = args.indexOf(QStringLiteral("--matterleast-update-stage"));
+    if (probeArg >= 0 && probeArg + 1 < args.size()) {
+        const auto name = args.at(probeArg + 1);
+        const QDir parent(QCoreApplication::applicationDirPath() + QStringLiteral("/../../.."));
+        const QFileInfo stage(parent.filePath(name));
+        if (name.startsWith(QStringLiteral(".matterleast-")) && name == stage.fileName()
+            && stage.isDir() && !stage.isSymLink() && stage.ownerId() == getuid()) {
+            const auto acknowledge = [stage] {
+                QFile marker(stage.absoluteFilePath() + QStringLiteral("/startup.ok"));
+                marker.open(QIODevice::WriteOnly | QIODevice::NewOnly);
+            };
+            QTimer::singleShot(15000, &app, acknowledge);
+            // A deliberate early quit is also a successful startup.
+            QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, acknowledge);
         }
     }
 #endif

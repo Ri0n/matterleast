@@ -3,7 +3,7 @@
 // Q_OS_WIN is defined by QtGlobal, not by the compiler. Include it *before*
 // testing the platform macro so AUTMOC and the implementation see the class.
 #include <QtGlobal>
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
 
 #include "UpdateTransfer.h"
 #include <QObject>
@@ -11,16 +11,20 @@
 #include <QPointer>
 #include <QString>
 #include <QTimer>
+#ifdef Q_OS_MACOS
+#include <QTemporaryDir>
+#include <memory>
+#endif
 
 namespace Mattermost {
-class WindowsUpdateController final : public QObject
+class DesktopUpdateController final : public QObject
 {
     Q_OBJECT
 public:
     enum class State { Unavailable, Idle, Checking, Downloading, Preparing, Ready, Failed };
     Q_ENUM(State)
 
-    explicit WindowsUpdateController(QObject* parent = nullptr);
+    explicit DesktopUpdateController(QObject* parent = nullptr);
 
     State state() const { return _state; }
     QString availableVersion() const { return _identity; }
@@ -55,13 +59,25 @@ private:
     void check(bool automatic);
     void offerReceived();
     void startPreparing(const QString& verifiedPackagePath);
+    void stagePackage();
+#ifdef Q_OS_WIN
     void restorePrepared();
+#endif
     void setState(State state, const QString& error = {});
     void recordCheckResult(const QString& result);
     QString currentIdentity() const;
     bool installedLayout() const;
 
+#ifdef Q_OS_MACOS
+    std::unique_ptr<QTemporaryDir> _stage;
+#ifdef Q_PROCESSOR_ARM_64
+    UpdateTransfer _transfer { UpdateTransfer::Target::MacArm64 };
+#else
+    UpdateTransfer _transfer { UpdateTransfer::Target::MacX64 };
+#endif
+#else
     UpdateTransfer _transfer { UpdateTransfer::Target::WindowsX64 };
+#endif
     QTimer _periodic;
     QString _root;
     QString _checkChannel;
@@ -72,4 +88,4 @@ private:
     bool _automatic = true;
 };
 } // namespace Mattermost
-#endif // Q_OS_WIN
+#endif
