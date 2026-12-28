@@ -3810,6 +3810,8 @@ ApplicationWindow {
                         priorityPopup.showEditor()
                         break
                     case "schedule":
+                        if (!editor.prepareSubmission(editor.loadedDestination)
+                            || !canInvoke(command)) return
                         schedulePopup.destination = editor.loadedDestination
                         schedulePopup.confirmNow = false
                         if (conversation.draftState.scheduledEdit)
@@ -4042,6 +4044,18 @@ ApplicationWindow {
                         property string classicPrevious: ""
                         property var classicLast: null
                         property int classicRevision: 0
+                        // The keyboard can still own the visible last word. Let the IME
+                        // commit it at the real cursor before serializing classic marks.
+                        function prepareSubmission(destination) {
+                            if (!initialized || readOnly || destination !== loadedDestination)
+                                return false
+                            if (activeFocus && (inputMethodComposing || preeditText.length))
+                                Qt.inputMethod.commit()
+                            // A commit may synchronously change text, draft or destination.
+                            return initialized && !readOnly && !inputMethodComposing && !preeditText.length
+                                && destination === loadedDestination
+                                && destination === window.controller.composerDraft.context
+                        }
                         function wireText() {
                             return classicMarks.length
                                 ? window.controller.composerClassicWireText(text, classicMarks) : text
@@ -4383,7 +4397,7 @@ ApplicationWindow {
                         id: sendButton
                         objectName: "composerSendButton"
                         anchors.fill: parent
-                        readonly property bool hasContent: editor.text.trim().length > 0
+                        readonly property bool hasContent: editor.text.trim().length > 0 || editor.preeditText.trim().length > 0
                             || (conversation.draftState.attachments || []).length > 0 || !!conversation.draftState.scheduledHasFiles
                             || Number(conversation.draftState.editExistingFiles || 0) > 0
                         readonly property bool editing: !!conversation.draftState.editPost
@@ -4404,8 +4418,12 @@ ApplicationWindow {
                         onClicked: {
                             if (recordGesture.locked && window.controller.voiceRecording)
                                 window.controller.finishVoice(true)
-                            else if (hasContent && window.controller.send(editor.wireText(), editor.loadedDestination))
-                                editor.reloadDraft()
+                            else {
+                                const destination = editor.loadedDestination
+                                if (editor.prepareSubmission(destination) && hasContent
+                                    && window.controller.send(editor.wireText(), destination))
+                                    editor.reloadDraft()
+                            }
                         }
                     }
                     VoiceRecordGesture {
