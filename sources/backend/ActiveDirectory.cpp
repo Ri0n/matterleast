@@ -19,6 +19,7 @@
 #define SECURITY_WIN32
 #endif
 #include <windows.h>
+#include <sspi.h>
 #include <secext.h>
 #include <lm.h>
 #include <dsgetdc.h>
