@@ -260,7 +260,8 @@ class VimNavigation final : public QObject {
         frame->setTyping(typing);
         frame->raise();
         frame->refresh();
-        if (move) zone->setFocus(Qt::ShortcutFocusReason);
+        if (move) zone->setFocus(qobject_cast<OutgoingPostCreator*>(zone)
+                                     ? Qt::OtherFocusReason : Qt::ShortcutFocusReason);
     }
     void timeline(ChatArea* area)
     {
@@ -517,8 +518,10 @@ class VimNavigation final : public QObject {
             if (!area || !contains(area, w)) continue;
             auto* input = area->composer();
             if (contains(input, w)) {
-                if (click || (static_cast<QFocusEvent*>(event)->reason() == Qt::ShortcutFocusReason
-                              && (!frame || frame->zone != input))) focus(input, true, false);
+                if (click || input->requestingTypingFocus()
+                    || ((!frame || frame->zone != input)
+                        && static_cast<QFocusEvent*>(event)->reason() == Qt::ShortcutFocusReason))
+                    focus(input, true, false);
                 else if (!frame || frame->zone != input) {
                     // Normal navigation often asks the editor for focus.
                     // Let a subsequent mouse press opt into typing first.

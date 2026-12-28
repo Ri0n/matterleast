@@ -29,6 +29,7 @@
 #include <QJsonObject>
 #include <QDateTime>
 #include <QPointer>
+#include <QScopedValueRollback>
 #include <QTextCursor>
 
 #include "MessageTextEditWidget.h"
@@ -85,8 +86,13 @@ public:
     {
         // Qt does not send another FocusIn if the editor already has focus.
         if (hasFocus()) emit typingRequested();
-        else setFocus(Qt::ShortcutFocusReason);
+        else {
+            // A programmatic reply should not trigger the style's keyboard focus ring.
+            QScopedValueRollback<bool> guard(requestingTypingFocus_, true);
+            setFocus(Qt::OtherFocusReason);
+        }
     }
+    bool requestingTypingFocus() const { return requestingTypingFocus_; }
 	void setRootId(QString id);
     const QString& inlineReplyRoot() const { return inlineRoot; }
     bool canReplyInline() { return !isReadOnly() && !isEditingPost() && !outgoingPostData; }
@@ -169,6 +175,7 @@ protected:
     void insertFromMimeData(const QMimeData* source) override;
 
 private:
+    bool requestingTypingFocus_ = false;
     static bool hasLocalFileUrls(const QMimeData* source);
     bool canAttachMimeFiles() const;
     bool attachDroppedFiles(const QMimeData* source);

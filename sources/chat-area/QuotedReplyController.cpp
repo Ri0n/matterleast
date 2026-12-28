@@ -139,7 +139,7 @@ void QuotedReplyController::cancel()
     }
 
     editor->setProperty(PostProps::ReplyToPostId, QString());
-    editor->setFocus(Qt::ShortcutFocusReason);
+    if (!editor->hasFocus()) editor->focusForTyping();
     quoteModel.clear();
     if (mode == Mode::Reply) {
         mode = Mode::None;

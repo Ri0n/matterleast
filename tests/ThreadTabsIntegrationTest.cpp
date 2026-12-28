@@ -8,6 +8,7 @@
 #include <QSpinBox>
 #include <QCheckBox>
 #include "navigation/VimOptions.h"
+#include <QFocusEvent>
 #include <QKeyEvent>
 #include "ui/ShortcutBindings.h"
 #include <QTimer>
@@ -4224,8 +4225,22 @@ private slots:
         QTRY_VERIFY(channel->postIdToPost.contains(root));
         composer->setPlainText(QStringLiteral("Thread draft"));
         composer->setProperty(PostProps::ReplyToPostId, root);
+        thread->chatLog()->setFocus();
+        QTRY_VERIFY(thread->chatLog()->hasFocus());
+        struct FocusObserver final : QObject {
+            Qt::FocusReason reason = Qt::NoFocusReason;
+            bool eventFilter(QObject*, QEvent* event) override
+            {
+                if (event->type() == QEvent::FocusIn)
+                    reason = static_cast<QFocusEvent*>(event)->reason();
+                return false;
+            }
+        } observer;
+        composer->installEventFilter(&observer);
         composer->focusForTyping();
         QTRY_VERIFY(composer->hasFocus());
+        QCOMPARE(observer.reason, Qt::OtherFocusReason);
+        composer->removeEventFilter(&observer);
         auto* previewRow = thread->findChild<QWidget*>(QStringLiteral("composerContextPreviewRow"));
         auto* composerLayout = thread->findChild<QLayout*>(QStringLiteral("composerLayout"));
         QVERIFY(previewRow && composerLayout);
