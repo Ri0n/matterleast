@@ -3,6 +3,7 @@
  * @brief Lazy, batched Mattermost user profile loading.
  */
 
+#include "backend/PersonSearch.h"
 #include "UserProfileService.h"
 
 #include <algorithm>
@@ -38,6 +39,28 @@ constexpr int MaxStatusesPerRequest = 200;
 constexpr int MembersPerPage = 200;
 constexpr int MissingProfilesWaitMs = 100;
 constexpr qint64 ProfileReconnectClockSkewAllowanceMs = 5 * 60 * 1000;
+
+// Collect owning documents in spelling order so network timing cannot
+// reorder results or make a transliteration win over an original match.
+template<class Send, class Finish>
+void searchSpellings(const QString& query, Send send, Finish finish)
+{
+    const auto terms = PersonSearch::spellings(query, 3);
+    struct Batch {
+        QVector<QJsonDocument> replies;
+        int pending = 0;
+    };
+    auto batch = std::make_shared<Batch>();
+    batch->replies.resize(terms.size());
+    batch->pending = int(terms.size());
+    for (int i = 0; i < terms.size(); ++i) {
+        send(terms.at(i), HttpResponseCallback(
+            [batch, i, finish](QVariant error, const QJsonDocument& doc) {
+                if (error.toInt() == QNetworkReply::NoError) batch->replies[i] = doc;
+                if (--batch->pending == 0) finish(batch->replies);
+            }));
+    }
+}
 
 QStringList uniqueNonEmptyIds(const QStringList& userIds)
 {
@@ -457,11 +480,14 @@ void UserProfileService::flushStatuses()
 
 bool UserProfileService::matchesUserSearch(const BackendUser& user, const QString& term)
 {
-    return term.isEmpty()
-        || user.getDisplayName().contains(term, Qt::CaseInsensitive)
-        || user.username.contains(term, Qt::CaseInsensitive)
-        || user.nickname.contains(term, Qt::CaseInsensitive)
-        || user.email.contains(term, Qt::CaseInsensitive);
+    const auto display = user.getDisplayName();
+    for (const auto& spelling : PersonSearch::local(term)) {
+        if (spelling.isEmpty() || display.contains(spelling, Qt::CaseInsensitive)
+            || user.username.contains(spelling, Qt::CaseInsensitive)
+            || user.nickname.contains(spelling, Qt::CaseInsensitive)
+            || user.email.contains(spelling, Qt::CaseInsensitive)) return true;
+    }
+    return false;
 }
 
 void UserProfileService::searchUsers(
@@ -469,7 +495,6 @@ void UserProfileService::searchUsers(
     std::function<void(QVector<const BackendUser*>)> callback)
 {
     QJsonObject payload {
-        {QStringLiteral("term"), options.term},
         {QStringLiteral("allow_inactive"), options.allowInactive},
         {QStringLiteral("limit"), std::max(1, options.limit)},
     };
@@ -487,25 +512,33 @@ void UserProfileService::searchUsers(
         payload.insert(QStringLiteral("not_in_channel_id"), options.notInChannelId);
     }
 
-    NetworkRequest request(backend.networkSession(), QStringLiteral("users/search"));
-    httpConnector.post(request, QByteArrayCreator(payload),
-                       HttpResponseCallback([this, callback](const QJsonDocument& doc) {
-        QVector<const BackendUser*> users;
-        users.reserve(doc.array().size());
-
-        for (const auto& value : doc.array()) {
-            BackendUser* user = backend.getStorage().addUser(value.toObject());
-            if (!user) {
-                continue;
+    const auto send = [&](const QString& term, HttpResponseCallback receive) {
+        payload.insert(QStringLiteral("term"), term);
+        NetworkRequest request(backend.networkSession(), QStringLiteral("users/search"));
+        httpConnector.post(request, QByteArrayCreator(payload), std::move(receive));
+    };
+    searchSpellings(options.term, send,
+        [guard = QPointer<UserProfileService>(this), generation = _profileGeneration,
+         limit = std::max(1, options.limit), callback = std::move(callback)](const QVector<QJsonDocument>& replies) {
+            if (!guard || guard->_profileGeneration != generation) return;
+            QVector<const BackendUser*> users;
+            QSet<QString> seen;
+            for (const auto& reply : replies) {
+                for (const auto& value : reply.array()) {
+                    if (users.size() >= limit) break;
+                    const auto object = value.toObject();
+                    const auto id = object.value(QStringLiteral("id")).toString();
+                    if (id.isEmpty() || seen.contains(id)) continue;
+                    auto* user = guard->backend.getStorage().addUser(object);
+                    if (!user) continue;
+                    seen.insert(id);
+                    users.append(user);
+                    guard->resolveReferences(*user);
+                    if (!guard || guard->_profileGeneration != generation) return;
+                }
             }
-            resolveReferences(*user);
-            users.push_back(user);
-        }
-
-        if (callback) {
-            callback(std::move(users));
-        }
-    }));
+            if (callback) callback(std::move(users));
+        });
 }
 
 void UserProfileService::searchChannelMembershipCandidates(
@@ -557,58 +590,49 @@ void UserProfileService::autocompleteUsers(
         return QString::fromLatin1(QUrl::toPercentEncoding(value));
     };
 
-    QString url = QStringLiteral("users/autocomplete?name=")
-        + encoded(name)
-        + QStringLiteral("&limit=")
-        + QString::number(std::max(1, limit));
-
+    QString suffix = QStringLiteral("&limit=") + QString::number(std::max(1, limit));
     if (!teamId.isEmpty()) {
-        url += QStringLiteral("&in_team=") + encoded(teamId);
-        if (!channelId.isEmpty()) {
-            // Mattermost requires in_team whenever in_channel is present.
-            url += QStringLiteral("&in_channel=") + encoded(channelId);
-        }
+        suffix += QStringLiteral("&in_team=") + encoded(teamId);
+        if (!channelId.isEmpty())
+            suffix += QStringLiteral("&in_channel=") + encoded(channelId);
     }
-
-    NetworkRequest request(backend.networkSession(), url);
-    httpConnector.get(request, HttpResponseCallback(
-        [callback = std::move(callback)](QVariant error, const QJsonDocument& doc) mutable {
+    const auto send = [&](const QString& term, HttpResponseCallback receive) {
+        const auto url = QStringLiteral("users/autocomplete?name=") + encoded(term) + suffix;
+        NetworkRequest request(backend.networkSession(), url);
+        httpConnector.get(request, std::move(receive));
+    };
+    searchSpellings(name, send,
+        [guard = QPointer<UserProfileService>(this), generation = _profileGeneration,
+         limit = std::max(1, limit), callback = std::move(callback)](const QVector<QJsonDocument>& replies) {
+            if (!guard || guard->_profileGeneration != generation || !callback) return;
             UserAutocompleteResult result;
-            result.success = error.toInt() == QNetworkReply::NoError && doc.isObject();
-            const QJsonObject object = doc.object();
-
-            const auto appendUsers =
-                [](const QJsonArray& array,
-                   QVector<UserAutocompleteProfile>& destination) {
-                destination.reserve(array.size());
-                for (const QJsonValue& value : array) {
-                    const QJsonObject user = value.toObject();
-                    UserAutocompleteProfile profile;
-                    profile.id = user.value(QStringLiteral("id")).toString();
-                    profile.username =
-                        user.value(QStringLiteral("username")).toString();
-                    profile.firstName =
-                        user.value(QStringLiteral("first_name")).toString();
-                    profile.lastName =
-                        user.value(QStringLiteral("last_name")).toString();
-                    profile.nickname =
-                        user.value(QStringLiteral("nickname")).toString();
-
-                    if (!profile.id.isEmpty() && !profile.username.isEmpty()) {
-                        destination.push_back(std::move(profile));
+            QSet<QString> seen;
+            // Preserve membership tiers across spellings, even when the same
+            // user is present in more than one server response.
+            const auto append = [&](const QString& key, QVector<UserAutocompleteProfile>& destination) {
+                for (const auto& reply : replies) {
+                    if (!reply.isObject()) continue;
+                    result.success = true;
+                    for (const auto& value : reply.object().value(key).toArray()) {
+                        if (destination.size() >= limit) return;
+                        const auto user = value.toObject();
+                        UserAutocompleteProfile profile;
+                        profile.id = user.value(QStringLiteral("id")).toString();
+                        profile.username = user.value(QStringLiteral("username")).toString();
+                        if (profile.id.isEmpty() || profile.username.isEmpty() || seen.contains(profile.id))
+                            continue;
+                        seen.insert(profile.id);
+                        profile.firstName = user.value(QStringLiteral("first_name")).toString();
+                        profile.lastName = user.value(QStringLiteral("last_name")).toString();
+                        profile.nickname = user.value(QStringLiteral("nickname")).toString();
+                        destination.append(std::move(profile));
                     }
                 }
             };
-
-            appendUsers(object.value(QStringLiteral("users")).toArray(),
-                        result.inChannel);
-            appendUsers(object.value(QStringLiteral("out_of_channel")).toArray(),
-                        result.outOfChannel);
-
-            if (callback) {
-                callback(std::move(result));
-            }
-        }));
+            append(QStringLiteral("users"), result.inChannel);
+            append(QStringLiteral("out_of_channel"), result.outOfChannel);
+            callback(std::move(result));
+        });
 }
 
 void UserProfileService::ensureTeamMembers(BackendTeam& team,

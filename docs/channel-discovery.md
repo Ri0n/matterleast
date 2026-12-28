@@ -12,6 +12,16 @@ The visible sidebar category headers are the primary discovery affordances:
 
 Category + controls are real `QToolButton` widgets installed in column 1 of the tree, not text painted into a narrow column. Keep a right gutter between the button and the vertical scrollbar so the action remains an easy click target.
 
+## Cyrillic person queries
+
+The shared person filter checks the literal input and bounded Latin spellings
+for Russian text. Local matches work from the first letter. For at least
+three Russian letters, users/search sends at most four distinct terms in
+total, including the original, per scope. Each request keeps the same team,
+membership constraints and limit. Merge successful replies by ID in query
+order, applying the original limit to the combined list. Nothing rewrites
+stored profiles, outgoing usernames, or message search. No AD setup is needed.
+
 ## Public-channel browser
 
 `TeamChannelsListDialog` uses `LongListWidget` as a view of the session/team-scoped `PublicChannelDirectory`. The directory owns sparse range demand, coalesced HTTP pagination, member counts, debounced search, result replacement and retirement. An error is not evidence of the directory end. A late full page cannot reopen a known end. HTTP pagination is an input to the directory source, not a reason to use a table widget.

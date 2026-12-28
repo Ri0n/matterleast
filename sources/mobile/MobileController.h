@@ -294,6 +294,7 @@ public:
     Q_INVOKABLE QVariantMap beginForward(const QString& key, const QString& context);
     Q_INVOKABLE bool submitForward(const QString& context, const QString& target,
                                    const QString& comment, bool permalink);
+    Q_INVOKABLE QStringList personSearchTerms(const QString& term) const;
     Q_INVOKABLE void searchForwardUsers(const QString& context, const QString& term);
     Q_INVOKABLE void abandonForward(const QString& context);
     QObject* attachmentService() const;

@@ -12,6 +12,21 @@ class SidebarConversationSearchPolicyTest : public QObject
     Q_OBJECT
 
 private slots:
+    void transliterationPreservesTheLiteralQueryAndBoundsRemoteWork()
+    {
+        const QStringList expected{"Тексей", "teksey", "teksei", "texey"};
+        QCOMPARE(PersonSearch::spellings("Тексей", 3), expected);
+        QCOMPARE(PersonSearch::spellings("test", 3), QStringList{"test"});
+        QCOMPARE(PersonSearch::spellings("те", 3), QStringList{"те"});
+        QCOMPARE(PersonSearch::spellings("ь"), QStringList{"ь"});
+        QVERIFY(PersonSearch::spellings("Щука").contains("shchuka"));
+        QVERIFY(PersonSearch::spellings("Ёжик").contains("yozhik"));
+        QVERIFY(PersonSearch::spellings("Тест Блок").contains("blok test"));
+        QVERIFY(matchesConversationSearch("ТЕ", "old title", {}, "test.user"));
+        QVERIFY(matchesConversationSearch("Тест", "Тест"));
+        QVERIFY(!matchesConversationSearch("ь", "unrelated"));
+    }
+
     void findsOldDmByPeerIdentity()
     {
         QVERIFY(matchesConversationSearch(QStringLiteral("yaroslav"),

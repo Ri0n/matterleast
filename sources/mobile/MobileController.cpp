@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Sergei Ilinykh
 // SPDX-License-Identifier: MIT
+#include "backend/PersonSearch.h"
 #include "MobileController.h"
 
 #include "channel-tree/SidebarItem.h"
@@ -4108,6 +4109,11 @@ QVariantMap MobileController::beginForward(const QString& key, const QString& co
     _forwardSession = backend;
     _forwardContext = context;
     return result;
+}
+
+QStringList MobileController::personSearchTerms(const QString& term) const
+{
+    return PersonSearch::local(term);
 }
 
 void MobileController::searchForwardUsers(const QString& context, const QString& term)

@@ -116,3 +116,9 @@ do not mirror the set of referenceable mentions visible to ordinary users.
 ## Shared frontend provider
 
 `ComposerAutocomplete` is owned by the concrete composer/channel presentation and binds to the retained Account plus explicit channel/team context. Widgets and Quick use the same candidate projection, group-cache warmup, network search limits, canonical token matching and generic token-range helpers. Session changes fence previous responses and refresh active queries; a recovered-editor switch invalidates its prior query. No user directory cache is introduced by the frontend.
+
+Person autocomplete uses the same Cyrillic spelling variants as conversation
+discovery. Each scope completes once for the whole spelling set. Merge all
+channel members before out-of-channel matches. Apply the global fallback
+decision once to the merged result. The completion label may match through
+a Latin spelling, but the inserted token remains the actual login.

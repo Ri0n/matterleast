@@ -1,5 +1,6 @@
 #pragma once
 
+#include "backend/PersonSearch.h"
 #include <cstdint>
 
 #include <QString>
@@ -16,11 +17,13 @@ inline bool matchesConversationSearch(const QString& term,
                                       const QString& email = {})
 {
     if (term.trimmed().isEmpty()) return false;
-    const QString query = term.trimmed();
-    return channelDisplayName.contains(query, Qt::CaseInsensitive)
-        || userDisplayName.contains(query, Qt::CaseInsensitive)
-        || username.contains(query, Qt::CaseInsensitive)
-        || email.contains(query, Qt::CaseInsensitive);
+    for (const auto& query : PersonSearch::local(term.trimmed())) {
+        if (channelDisplayName.contains(query, Qt::CaseInsensitive)
+            || userDisplayName.contains(query, Qt::CaseInsensitive)
+            || username.contains(query, Qt::CaseInsensitive)
+            || email.contains(query, Qt::CaseInsensitive)) return true;
+    }
+    return false;
 }
 
 // Search results must not jump when the selected conversation or its unread

@@ -794,6 +794,16 @@ private slots:
         QTest::keyClicks(editor, "@missing.name");
         QTRY_COMPARE(suggestions(), QStringList{QStringLiteral("missing.name")});
         QCOMPARE(server.mentionRequests.size(), 5);
+
+        editor->clear();
+        editor->insertPlainText(QStringLiteral("@тест"));
+        QTRY_COMPARE(suggestions(), expected);
+        QCOMPARE(server.mentionRequests.size(), 9);
+        for (int i = 5; i < 9; ++i) {
+            const QUrlQuery params(server.mentionRequests.at(i));
+            QCOMPARE(params.hasQueryItem("in_channel"), i < 7);
+            QCOMPARE(params.hasQueryItem("in_team"), i < 7);
+        }
     }
 
     void publicChannelDirectoryOwnsRangeAndSearchWithoutWidgets()

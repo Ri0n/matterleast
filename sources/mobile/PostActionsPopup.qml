@@ -41,8 +41,10 @@ Popup {
         const rows = forwardState.destinations || []
         const filtered = []
         const needle = term.trim().toLowerCase()
+        const terms = needle.length ? popup.controller.personSearchTerms(needle) : []
         for (let i = 0; i < rows.length; ++i) {
-            if (!needle.length || String(rows[i].search).toLowerCase().indexOf(needle) >= 0)
+            const value = String(rows[i].search).toLowerCase()
+            if (!needle.length || terms.some(spelling => value.includes(spelling)))
                 filtered.push(rows[i])
         }
         return filtered.concat(remoteForwardRows)

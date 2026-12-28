@@ -794,6 +794,40 @@ private slots:
         QCOMPARE(server.roleMutations, 3);
     }
 
+    void transliteratedMemberSearchKeepsScopeAndDeduplicatesById()
+    {
+        MemberServer server;
+        QVERIFY(server.start());
+        server.existingMembers.insert(QStringLiteral("person03"));
+        Backend backend;
+        backend.networkSession().setHost(server.baseUrl());
+        makeChannel(backend);
+        UserSearchOptions options;
+        options.term = QStringLiteral("Тест");
+        options.teamId = QStringLiteral("team");
+        options.notInChannelId = QStringLiteral("channel");
+        int completed = 0;
+        ChannelMembershipSearchResult result;
+        UserProfileService::instance(backend).searchChannelMembershipCandidates(options,
+            [&](ChannelMembershipSearchResult value) {
+                result = std::move(value);
+                ++completed;
+            });
+        QTRY_COMPARE(completed, 1);
+        QCOMPARE(server.searches.size(), 4);
+        QSet<QString> queries;
+        for (const auto& request : server.searches) {
+            QCOMPARE(request.value("team_id").toString(), QStringLiteral("team"));
+            const bool member = request.value("in_channel_id").toString() == "channel";
+            QCOMPARE(request.value("not_in_channel_id").toString() == "channel", !member);
+            queries.insert(request.value("term").toString() + (member ? "+" : "-"));
+        }
+        const QSet<QString> expected{"Тест+", "Тест-", "test+", "test-"};
+        QCOMPARE(queries, expected);
+        QCOMPARE(result.users.size(), 9);
+        QCOMPARE(result.memberIds, QSet<QString>{"person03"});
+    }
+
     void sharedMembershipSearchAndBatchCanRunWithoutPicker()
     {
         MemberServer server;

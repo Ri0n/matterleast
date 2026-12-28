@@ -1,3 +1,4 @@
+#include "backend/PersonSearch.h"
 #include "MentionAutocomplete.h"
 
 #include <algorithm>
@@ -45,9 +46,8 @@ bool startsAtBoundary(const QString& value,
 
 } // namespace
 
-bool mentionUserMatchesPrefix(const BackendUser& user, const QString& prefix)
+static bool matchesSpelling(const BackendUser& user, const QString& foldedPrefix)
 {
-    const QString foldedPrefix = prefix.trimmed().toCaseFolded();
     if (foldedPrefix.isEmpty()) {
         return true;
     }
@@ -65,6 +65,13 @@ bool mentionUserMatchesPrefix(const BackendUser& user, const QString& prefix)
 
     const QString fullName = user.first_name + QLatin1Char(' ') + user.last_name;
     return fullName.toCaseFolded().startsWith(foldedPrefix);
+}
+
+bool mentionUserMatchesPrefix(const BackendUser& user, const QString& prefix)
+{
+    for (const auto& spelling : PersonSearch::local(prefix.trimmed()))
+        if (matchesSpelling(user, spelling.toCaseFolded())) return true;
+    return false;
 }
 
 QVector<const BackendUser*> localMentionUsers(const BackendChannel& channel,
@@ -379,7 +386,17 @@ QVector<ComposerCompletionCandidate> ComposerAutocomplete::mentionCandidates(con
         }
     }
 
-    const auto appendUser = [&appendCandidate](const BackendUser* user) {
+    // Both frontends check the literal input again before displaying a row.
+    // Make a matching transliteration searchable without changing insertText.
+    const auto appendPerson = [&](Candidate candidate) {
+        if (!query.isEmpty() && PersonSearch::local(query).size() > 1
+            && (PersonSearch::contains(candidate.displayText, query)
+                || std::any_of(candidate.filterKeys.cbegin(), candidate.filterKeys.cend(),
+                    [&](const QString& key) { return PersonSearch::contains(key, query); })))
+            candidate.filterKeys.append(query);
+        appendCandidate(std::move(candidate));
+    };
+    const auto appendUser = [&appendPerson](const BackendUser* user) {
         if (!user || user->username.isEmpty()) {
             return;
         }
@@ -404,11 +421,11 @@ QVector<ComposerCompletionCandidate> ComposerAutocomplete::mentionCandidates(con
         if (!user->email.isEmpty()) {
             candidate.filterKeys.push_back(user->email);
         }
-        appendCandidate(std::move(candidate));
+        appendPerson(std::move(candidate));
     };
 
     const auto appendRemoteUser =
-        [&appendCandidate](const UserAutocompleteProfile& user) {
+        [&appendPerson](const UserAutocompleteProfile& user) {
         if (user.username.isEmpty()) {
             return;
         }
@@ -430,7 +447,7 @@ QVector<ComposerCompletionCandidate> ComposerAutocomplete::mentionCandidates(con
         if (!user.lastName.isEmpty()) {
             candidate.filterKeys.push_back(user.lastName);
         }
-        appendCandidate(std::move(candidate));
+        appendPerson(std::move(candidate));
     };
 
     // Match the official client: synchronous work is deliberately bounded

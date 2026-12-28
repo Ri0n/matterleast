@@ -1,3 +1,4 @@
+#include "backend/PersonSearch.h"
 #include "ForwardPostDialog.h"
 
 #include <algorithm>
@@ -231,8 +232,7 @@ void ForwardPostDialog::filterDestinations(const QString& text)
     const QString term = text.trimmed();
     for (int i = 0; i < destinations_->count(); ++i) {
         QListWidgetItem* item = destinations_->item(i);
-        const bool matches = item->data(Qt::UserRole + 1).toString()
-            .contains(term, Qt::CaseInsensitive);
+        const bool matches = PersonSearch::contains(item->data(Qt::UserRole + 1).toString(), term);
         item->setHidden(!matches);
         if (matches && !firstVisible) {
             firstVisible = item;
@@ -337,7 +337,7 @@ void ForwardPostDialog::updateResolvedUser(const QString& userId)
     item->setData(Qt::UserRole + 1, search);
     const QString term = search_ ? search_->text().trimmed() : QString();
     if (!term.isEmpty()) {
-        item->setHidden(!search.contains(term, Qt::CaseInsensitive));
+        item->setHidden(!PersonSearch::contains(search, term));
     }
     // Deliberately never call sortItems(), rebuild the row model, or move the
     // current index: a delayed profile response must not move the click target.

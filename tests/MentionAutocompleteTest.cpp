@@ -60,6 +60,13 @@ class MentionAutocompleteTest : public QObject
     Q_OBJECT
 
 private slots:
+    void cyrillicPrefixMatchesLatinLoginAtWordBoundary()
+    {
+        BackendUser user(userJson("u", "unit.test"));
+        QVERIFY(mentionUserMatchesPrefix(user, "ТЕСТ"));
+        QVERIFY(!mentionUserMatchesPrefix(user, "ест"));
+    }
+
     void completionRangeReplacesTheFullToken()
     {
         const QString text = QStringLiteral("hello @aliXce later");
