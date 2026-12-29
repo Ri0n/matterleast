@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ $# == 5 ]] || { echo "Usage: $0 TAG COMMIT SERIES REVISION OUTPUT" >&2; exit 2; }
+[[ $# == 5 ]] || { echo "Usage: $0 TAG_OR_PR COMMIT SERIES REVISION OUTPUT" >&2; exit 2; }
 tag=$1
 commit=$2
 series=$3
 revision=$4
 out=$(realpath -m "$5")
 recipe=$(cd "$(dirname "$0")/debian" && pwd)
-[[ "$tag" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
 [[ -z "$commit" || "$commit" =~ ^[0-9a-f]{40}$ ]]
 [[ "$revision" =~ ^[1-9][0-9]*$ ]]
 case "$series" in
@@ -26,24 +25,39 @@ case "$series" in
     esac ;;
   *) exit 2 ;;
 esac
-version=${tag#v}
-debversion="$version-$revision~$suffix"
-asset="matterleast-$version-source.tar.gz"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$out"
 test ! -e "$out/manifest.json"
-repo=Ri0n/matterleast
-gh api "repos/$repo/releases/tags/$tag" > "$work/release.json"
-jq -e --arg tag "$tag" '.tag_name == $tag and .draft == false and .prerelease == false and .published_at != null' "$work/release.json" >/dev/null
-digest=$(jq -er --arg asset "$asset" '[.assets[] | select(.name == $asset)] | if length == 1 then .[0].digest else error("missing or duplicate asset") end' "$work/release.json")
-[[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-actual=$(git ls-remote "https://github.com/$repo.git" "refs/tags/$tag" "refs/tags/$tag^{}" | tail -n1 | cut -f1)
-[[ "$actual" =~ ^[0-9a-f]{40}$ && ( -z "$commit" || "$commit" == "$actual" ) ]]
-orig="matterleast_${version}.orig.tar.gz"
-gh release download "$tag" -R "$repo" -p "$asset" -D "$work"
-(cd "$work" && printf '%s  %s\n' "${digest#sha256:}" "$asset" | sha256sum -c -)
-mv "$work/$asset" "$work/$orig"
+if [[ "$tag" == pr ]]; then
+  [[ "${GITHUB_EVENT_NAME:-}" == pull_request && -n "$commit" ]]
+  actual=$(git rev-parse HEAD)
+  [[ "$actual" == "$commit" ]]
+  version=0.0.1
+  orig="matterleast_${version}.orig.tar.gz"
+  mkdir "$work/snapshot"
+  git archive "$actual" | tar -xf - -C "$work/snapshot"
+  printf '%s\n' "$version" > "$work/snapshot/.version"
+  tar -C "$work/snapshot" --transform "s,^,matterleast-$version/," -czf "$work/$orig" .
+  date=$(git show -s --format=%aD "$actual")
+else
+  [[ "$tag" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+  version=${tag#v}
+  orig="matterleast_${version}.orig.tar.gz"
+  asset="matterleast-$version-source.tar.gz"
+  repo=Ri0n/matterleast
+  gh api "repos/$repo/releases/tags/$tag" > "$work/release.json"
+  jq -e --arg tag "$tag" '.tag_name == $tag and .draft == false and .prerelease == false and .published_at != null' "$work/release.json" >/dev/null
+  digest=$(jq -er --arg asset "$asset" '[.assets[] | select(.name == $asset)] | if length == 1 then .[0].digest else error("missing or duplicate asset") end' "$work/release.json")
+  [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+  actual=$(git ls-remote "https://github.com/$repo.git" "refs/tags/$tag" "refs/tags/$tag^{}" | tail -n1 | cut -f1)
+  [[ "$actual" =~ ^[0-9a-f]{40}$ && ( -z "$commit" || "$commit" == "$actual" ) ]]
+  gh release download "$tag" -R "$repo" -p "$asset" -D "$work"
+  (cd "$work" && printf '%s  %s\n' "${digest#sha256:}" "$asset" | sha256sum -c -)
+  mv "$work/$asset" "$work/$orig"
+  date=$(date -Ru -d "$(jq -er .published_at "$work/release.json")")
+fi
+debversion="$version-$revision~$suffix"
 tar -xzf "$work/$orig" -C "$work"
 src="$work/matterleast-$version"
 test -f "$src/CMakeLists.txt"
@@ -131,11 +145,10 @@ for license in "${licenses[@]}"; do
   printf '\n---- %s ----\n' "$license" >> "$src/debian/copyright"
   cat "$src/$license" >> "$src/debian/copyright"
 done
-date=$(date -Ru -d "$(jq -er .published_at "$work/release.json")")
 cat > "$src/debian/changelog" <<EOF
 matterleast ($debversion) $series; urgency=medium
 
-  * Package published MatterLeast $tag and its pinned source components.
+  * Package MatterLeast $tag and its pinned source components.
 
  -- MatterLeast maintainers <rion4ik@gmail.com>  $date
 EOF

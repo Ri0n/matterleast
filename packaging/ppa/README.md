@@ -30,9 +30,11 @@ architecture; Jammy lacks GStreamer 1.24 and stays without it. Calls depends
 on the exact matching Debian revision of the client and the system GStreamer
 libraries and registry plugins. The client only suggests optional plugins, so upgrading
 without the plugin never installs Calls automatically.
-The preliminary CI builds the actual v3.2 release sources, installs the
-resulting packages, verifies the separate Calls payload and loader
-dependencies, the native plugin path, external SDK build and GUI startup.
+PR CI builds both the verified v3.2 archive (without AD) and the checked-out
+PR merge commit (AD required) on each LTS runner. The latter uses a synthetic
+version and never uploads a source artifact. Both paths rebuild from the
+generated .dsc and check installed packages, loader dependencies, the SDK
+and GUI startup. Only release archives are eligible for signing.
 
 ## Configure and publish
 

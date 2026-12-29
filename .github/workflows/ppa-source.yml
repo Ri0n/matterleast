@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'packaging/ppa/**'
+      - 'plugins/ad-openldap/**'
+      - 'CMakeLists.txt'
       - '.github/workflows/ppa-source.yml'
       - '.github/workflows/ppa-monitor.yml'
   workflow_dispatch:
@@ -59,7 +61,9 @@ jobs:
           echo "revision=$REVISION" >> "$GITHUB_OUTPUT"
           # The non-LTS target remains release/manual-only.
           matrix='[{"series":"jammy","os":"ubuntu-22.04","container":""},{"series":"noble","os":"ubuntu-24.04","container":""},{"series":"resolute","os":"ubuntu-26.04","container":""}]'
-          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            matrix=$(jq -c 'map(. + {source:"v3.2"}, . + {source:"pr"})' <<< "$matrix")
+          else
             matrix=$(jq -c '. + [{"series":"stonking","os":"ubuntu-26.04","container":"ubuntu:26.10"}]' <<< "$matrix")
           fi
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
@@ -97,7 +101,7 @@ jobs:
       - name: Prepare source
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.resolve.outputs.tag }}
+          TAG: ${{ matrix.source || needs.resolve.outputs.tag }}
           COMMIT: ${{ needs.resolve.outputs.commit }}
           REVISION: ${{ needs.resolve.outputs.revision }}
           SERIES: ${{ matrix.series }}
@@ -105,11 +109,17 @@ jobs:
           set -euo pipefail
           . /etc/os-release
           test "$VERSION_CODENAME" = "$SERIES"
+          if [[ "$TAG" == pr ]]; then
+            COMMIT=$GITHUB_SHA
+          fi
           bash packaging/ppa/prepare-source.sh "$TAG" "$COMMIT" "$SERIES" "$REVISION" ppa-source
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            jq -e --arg tag "$TAG" '.ad == ($tag == "pr")' ppa-source/manifest.json
+          fi
       - name: Build Debian binary and smoke test installed packages
         env:
           SERIES: ${{ matrix.series }}
-          TAG: ${{ needs.resolve.outputs.tag }}
+          TAG: ${{ matrix.source || needs.resolve.outputs.tag }}
         run: |
           set -euo pipefail
           apt=(apt-get)
@@ -163,7 +173,7 @@ jobs:
           fi
           if [[ "$SERIES" == jammy ]]; then
             test "$(jq -r .calls ppa-source/manifest.json)" = false
-          elif dpkg --compare-versions "${TAG#v}" ge 3.1; then
+          elif [[ "$TAG" == pr ]] || dpkg --compare-versions "${TAG#v}" ge 3.1; then
             test "$(jq -r .calls ppa-source/manifest.json)" = true
           fi
           if [[ -f deb-build/source/cmake/MatterLeastTranslations.cmake ]]; then
@@ -183,6 +193,7 @@ jobs:
           cat smoke.log
           test "$status" = 124
       - uses: actions/upload-artifact@v7
+        if: matrix.source != 'pr'
         with:
           name: ppa-source-${{ matrix.series }}
           path: ppa-source/
