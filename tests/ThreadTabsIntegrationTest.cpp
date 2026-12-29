@@ -6133,6 +6133,43 @@ private slots:
                  QCoreApplication::translate("Mattermost::ChannelTree", "Unread: %1").arg(3));
     }
 
+#ifdef MATTERLEAST_HAS_DIRECTORY
+    void directHeadersFollowDirectoryChanges()
+    {
+        Server server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("direct-header"));
+        auto& backend = fixture.backend;
+        backend.networkSession().setHost(serverBaseUrl(server));
+        QVERIFY(AccountTestSession::seedLoginUser(backend, {{"id", "user"}, {"username", "user-a"}}));
+        auto& storage = backend.getStorage();
+        QVERIFY(storage.addUser({{"id", "peer"}, {"username", "user-b"}}));
+        auto* dm = storage.addDirectChannel({{"id", "dm"}, {"name", "peer__user"}, {"type", "D"}});
+        QVERIFY(dm);
+        const auto original = dm->display_name;
+        auto* directory = new ActiveDirectory(backend, fixture.account.id(), QStringLiteral("test-identity"));
+        ChatArea chat(&fixture.account, *dm, {}, false);
+        ChatArea thread(&fixture.account, *dm, QStringLiteral("root"), &chat);
+        chat.show();
+        thread.show();
+        auto* title = chat.findChild<QLabel*>("titleLabel");
+        auto* link = thread.findChild<QLabel*>("titleLabel");
+        QVERIFY(title && link);
+        QCOMPARE(title->text(), original);
+        const QString local = QStringLiteral("User B & <Team A>");
+        AccountTestSession::seedDirectoryName(*directory, QStringLiteral("user-b"), local);
+        QCOMPARE(title->text(), local);
+        QCOMPARE(title->textFormat(), Qt::PlainText);
+        QVERIFY(link->text().contains(local.toHtmlEscaped()));
+        link->linkHovered(QStringLiteral("channel"));
+        QVERIFY(link->text().contains(local.toHtmlEscaped()));
+        QCOMPARE(dm->display_name, original);
+        directory->setConnected(false);
+        QCOMPARE(title->text(), original);
+        QVERIFY(!link->text().contains(local.toHtmlEscaped()));
+    }
+#endif
+
     void threadHeaderTargetsParentTimeline()
     {
         Server server;

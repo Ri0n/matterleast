@@ -27,6 +27,7 @@
 #include "graphics/AvatarImage.h"
 #include "graphics/AvatarService.h"
 #include "backend/Account.h"
+#include "backend/ActiveDirectory.h"
 
 #include <memory>
 
@@ -82,14 +83,6 @@ namespace Mattermost {
 namespace {
 
 constexpr int HeaderActionIconExtent = 16;
-
-void setThreadTitleLink(QLabel* label, const QString& title, bool hovered)
-{
-    const auto color = QApplication::palette().color(QPalette::Link).name();
-    const auto decoration = hovered ? QStringLiteral("underline") : QStringLiteral("none");
-    label->setText(QStringLiteral("<a href=\"channel\" style=\"color:%1;text-decoration:%2\">%3</a>")
-                       .arg(color, decoration, title.toHtmlEscaped()));
-}
 
 QString conversationTeamName(const BackendChannel& channel, const QString& teamContextId)
 {
@@ -212,7 +205,8 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContex
                                   *ui->sendButton);
     ui->outgoingPostCreator->restorePersistentDraft();
 
-    ui->titleLabel->setText(channel.display_name);
+    ui->titleLabel->setTextFormat(Qt::PlainText);
+    refreshHeaderTitle();
     ui->statusLabel->setPresenceRoutingEnabled(false);
     ui->statusLabel->setText(channel.getChannelDescription());
 
@@ -281,7 +275,7 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
     refreshHeaderAppearance();
     ui->titleLabel->installEventFilter(this);
     connect(ui->titleLabel, &QLabel::linkHovered, this, [this](const QString& href) {
-        setThreadTitleLink(ui->titleLabel, this->channel.display_name, !href.isEmpty());
+        refreshHeaderTitle(!href.isEmpty());
     });
     connect(ui->titleLabel, &QLabel::linkActivated, this,
             [this](const QString&) {
@@ -391,7 +385,7 @@ bool ChatArea::eventFilter(QObject* watched, QEvent* event)
     }
     if (isThread && ui && watched == ui->titleLabel && event) {
         const auto type = event->type();
-        if (type == QEvent::Leave) setThreadTitleLink(ui->titleLabel, channel.display_name, false);
+        if (type == QEvent::Leave) refreshHeaderTitle();
         if (type == QEvent::MouseButtonPress
             || type == QEvent::MouseButtonRelease
             || type == QEvent::MouseButtonDblClick) {
@@ -653,6 +647,8 @@ void ChatArea::bindSession(Backend* transport)
     delete sessionConnections_;
     sessionConnections_ = nullptr;
     session_ = transport;
+    if (!transport && channel.type == BackendChannel::directChannel)
+        refreshHeaderTitle();
     refreshScheduledIndicator();
 
     // Member management is session-bound. Pinned presentation keeps the
@@ -684,13 +680,22 @@ void ChatArea::bindSession(Backend* transport)
     }, Qt::QueuedConnection);
     connect(transport, &Backend::scheduledPostsAvailabilityChanged, context, [this] { refreshScheduledIndicator(); });
     if (isVisible()) setSessionViewVisible(transport, true);
-    if (!isThread) {
-        if (channel.type == BackendChannel::directChannel) {
-            auto& profiles = UserProfileService::instance(*transport);
-            connect(&profiles, &UserProfileService::profileResolved, context,
-                    [this](const QString& id) {
-                if (id == channel.name) bindDirectPeer();
+    if (channel.type == BackendChannel::directChannel) {
+#ifdef MATTERLEAST_HAS_DIRECTORY
+        if (auto* directory = ActiveDirectory::forSession(transport)) {
+            connect(directory, &ActiveDirectory::changed, context, [this] {
+                if (isVisible()) refreshHeaderTitle();
             });
+        }
+#endif
+        auto& profiles = UserProfileService::instance(*transport);
+        connect(&profiles, &UserProfileService::profileResolved, context,
+                [this](const QString& id) {
+            if (id != channel.name) return;
+            if (isThread) refreshHeaderTitle();
+            else bindDirectPeer();
+        });
+        if (!isThread) {
             connect(transport, &Backend::onRealtimeRecovered, context, [this] {
                 if (auto* current = session(); current && isVisible() && directPeer_)
                     UserProfileService::instance(*current).ensureStatuses({directPeer_->id});
@@ -700,11 +705,12 @@ void ChatArea::bindSession(Backend* transport)
                 profiles.ensureUser(channel.name);
             else if (transport->loggedIn())
                 profiles.ensureStatuses({directPeer_->id});
-        } else {
-            requestChannelMemberCount();
         }
-        transport->retrieveChannelPinnedPosts(channel);
+    } else if (!isThread) {
+        requestChannelMemberCount();
     }
+    if (!isThread)
+        transport->retrieveChannelPinnedPosts(channel);
     if (threadFollowButton)
         _threadFollow.bind(transport, ThreadFollowModel::teamFor(account_, channel, root_id, teamContextId()), root_id);
     refreshCallButton();
@@ -783,6 +789,30 @@ void ChatArea::refreshCallButton()
     chatCallButton->setIcon(IconUtils::symbolicIcon(icon));
 }
 
+void ChatArea::refreshHeaderTitle(bool hovered)
+{
+    QString title = channel.display_name;
+#ifdef MATTERLEAST_HAS_DIRECTORY
+    if (channel.type == BackendChannel::directChannel) {
+        auto* directory = ActiveDirectory::forSession(session());
+        const auto* peer = account_.storage()->getUserById(channel.name);
+        if (directory && directory->enabled() && peer) {
+            const auto login = directory->loginFor(*peer);
+            const auto local = directory->name(login);
+            if (!local.isEmpty()) title = local;
+            if (isVisible()) directory->request(login);
+        }
+    }
+#endif
+    if (isThread) {
+        const auto color = QApplication::palette().color(QPalette::Link).name();
+        const auto decoration = hovered ? QStringLiteral("underline") : QStringLiteral("none");
+        title = QStringLiteral("<a href=\"channel\" style=\"color:%1;text-decoration:%2\">%3</a>")
+                    .arg(color, decoration, title.toHtmlEscaped());
+    }
+    ui->titleLabel->setText(title);
+}
+
 void ChatArea::refreshHeaderAppearance()
 {
     if (!ui)
@@ -790,7 +820,7 @@ void ChatArea::refreshHeaderAppearance()
     if (auto* divider = findChild<QWidget*>(QStringLiteral("chatHeaderDivider"), Qt::FindDirectChildrenOnly))
         divider->setPalette(QApplication::palette());
     if (isThread) {
-        setThreadTitleLink(ui->titleLabel, channel.display_name, false);
+        refreshHeaderTitle();
     }
     ui->statusLabel->refreshPalette();
     refreshHeaderActionIcons();
@@ -1023,12 +1053,12 @@ void ChatArea::init(const ChannelPostTarget* target)
     // repository residency leases can be released. Rebuild only orchestration
     // connections and the view attachment on activation.
     if (!isThread) {
-        ui->titleLabel->setText(channel.display_name);
+        refreshHeaderTitle();
         ui->statusLabel->setText(channel.getChannelDescription());
         refreshCallButton();
         signalConnections.push_back(connect(&channel, &BackendChannel::onUpdated,
                                             this, [this] {
-            ui->titleLabel->setText(channel.display_name);
+            refreshHeaderTitle();
             ui->statusLabel->setLinkTeamName(conversationTeamName(channel, teamContextId()));
             ui->statusLabel->setText(channel.getChannelDescription());
             refreshCallButton();
@@ -1133,8 +1163,7 @@ void ChatArea::deinit()
 void ChatArea::bindDirectPeer()
 {
     auto* user = account_.storage()->getUserById(channel.name);
-    if (user)
-        ui->titleLabel->setText(channel.display_name);
+    refreshHeaderTitle();
     if (!user || directPeer_ == user) {
         return;
     }
@@ -1284,6 +1313,8 @@ void ChatArea::refreshScheduledIndicator()
 void ChatArea::setSessionViewVisible(Backend* transport, bool visible)
 {
     if (transport && visible) {
+        if (channel.type == BackendChannel::directChannel)
+            refreshHeaderTitle();
         transport->postCreator().ensureScheduledSummary();
         transport->readReceipts().refreshDirect(channel.id);
     }

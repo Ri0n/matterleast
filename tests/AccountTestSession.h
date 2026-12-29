@@ -3,6 +3,8 @@
 #include <memory>
 
 #include "backend/Account.h"
+#include "backend/ActiveDirectory.h"
+#include <QDateTime>
 #include "backend/AccountManager.h"
 #include "backend/AttachmentService.h"
 #include "backend/Backend.h"
@@ -59,6 +61,19 @@ public:
             backend.preferences().start(result->id);
         return result;
     }
+
+#ifdef MATTERLEAST_HAS_DIRECTORY
+    static void seedDirectoryName(ActiveDirectory& directory, const QString& login, const QString& display)
+    {
+        directory.realm = QStringLiteral("test.invalid");
+        auto* entry = new ActiveDirectory::Entry;
+        entry->login = login;
+        entry->display = display;
+        entry->expires = QDateTime::currentMSecsSinceEpoch() + 60000;
+        directory.cache.insert(login, entry);
+        emit directory.changed();
+    }
+#endif
 
     static void installDraftStore(Account& account, DraftService::KeyRequest key)
     {

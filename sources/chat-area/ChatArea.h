@@ -219,6 +219,7 @@ private:
     EmojiRegistry& emojiRegistry() const;
 	void setupHeaderUi();
 	void updateHeaderTitleFont();
+    void refreshHeaderTitle(bool hovered = false);
     void rebuildHeaderActions();
     void setTeamContextId(const QString& teamId);
     void bindSession(Backend* session);

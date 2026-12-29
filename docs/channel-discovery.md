@@ -149,7 +149,10 @@ presentation, search and mail matching without reconnecting. Existing source
 IDs are preserved. Automatic (new default) uses a validated surname-first
 Russian full name in description, then displayName, then cn. Only validated
 names can be shortened or reordered. Profiles keep the full name even when
-chat authors and DMs use initials. Description prefix search still requires
+chat authors and DMs use initials. The desktop DM header and its thread link
+use the peer's session-local directory name and fall back to the server title.
+Only visible headers request lookups. Never write the local name to the channel
+or its persisted metadata. Description prefix search still requires
 explicit selection of the Russian source and opt-in to directory search.
 Enable only for an organization where Mattermost usernames correspond to domain
 logins. Connect checks the current domain user first. The binding includes the

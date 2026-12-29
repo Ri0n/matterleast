@@ -51,6 +51,7 @@ signals:
     void changed();
     void checked(const QString& result);
 private:
+    friend class AccountTestSession;
     void syncProvider();
     QObject* provider = nullptr;
     void flush();
