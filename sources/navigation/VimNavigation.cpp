@@ -154,11 +154,6 @@ public:
     }
 };
 
-QModelIndex firstVisibleRow(SidebarTreeView* view)
-{
-    return view->indexAt({view->viewport()->width() / 2, 0});
-}
-
 struct Row {
     QPersistentModelIndex index;
     QPoint point;
@@ -209,9 +204,7 @@ public:
         // Keep the first labels available for conversations, including search results.
         QVector<Row> categories;
         const bool channels = qobject_cast<ChannelTree*>(view) != nullptr;
-        for (auto index = firstVisibleRow(view); index.isValid(); index = view->indexBelow(index)) {
-            if (view->visualRect(index).top() >= height()) break;
-            if (!SidebarTreeView::highlightTarget(index, channels)) continue;
+        for (auto index = view->visibleTarget(channels); index.isValid(); index = view->visibleTarget(channels, index)) {
             auto row = snapshot(view, index);
             (SidebarItem::isCategory(row.kind) ? categories : rows).append(std::move(row));
         }
@@ -488,10 +481,14 @@ class VimNavigation final : public QObject {
         } else if (command == Find) {
             if (area) area->openFind();
             else win.focusSidebarSearch(false);
-        } else if (command == Follow || command == FollowTab) {
-            if (page) page->openVimHints(command == FollowTab);
-            else if (area) area->openLinkHints(command == FollowTab ? ChatArea::HintMode::FollowTab : ChatArea::HintMode::Follow);
-            else if (sidebar()) sidebarHints = new SidebarHints(sidebar(), command == FollowTab);
+        } else if (command == Follow || command == FollowTab || command == FollowSidebar) {
+            if (command == FollowSidebar || (!page && !area)) {
+                if (auto* view = sidebar()) sidebarHints = new SidebarHints(view, command == FollowTab);
+            } else if (page) {
+                page->openVimHints(command == FollowTab);
+            } else {
+                area->openLinkHints(command == FollowTab ? ChatArea::HintMode::FollowTab : ChatArea::HintMode::Follow);
+            }
         } else if (movement) {
             move(command, zone, area, tree, page);
         } else if (!detached) {
@@ -519,7 +516,7 @@ class VimNavigation final : public QObject {
             auto* bar = tree->verticalScrollBar();
             int unit = 1;
             if (tree->verticalScrollMode() != QAbstractItemView::ScrollPerPixel) {
-                const auto row = firstVisibleRow(tree);
+                const auto row = tree->visibleTarget(true);
                 unit = qMax(1, row.isValid() ? tree->visualRect(row).height() : tree->fontMetrics().height());
             }
             bar->setValue(bar->value() + direction * qMax(1, qRound(double(pixels)/unit)));

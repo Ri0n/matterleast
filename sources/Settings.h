@@ -192,6 +192,7 @@ inline constexpr ActivitySetting ActivitySettings[] = {
 static constexpr const char* UNREAD_VIEW_FOLLOWING =
     "sidebar/unreadView/following";
 static constexpr bool UNREAD_VIEW_FOLLOWING_DEFAULT = true;
+static constexpr const char* UNREAD_VIEW_FAVORITES = "sidebar/unreadView/favorites";
 static constexpr const char* UNREAD_VIEW_DIRECT = "sidebar/unreadView/direct";
 static constexpr const char* UNREAD_VIEW_CHANNELS =
     "sidebar/unreadView/channels";

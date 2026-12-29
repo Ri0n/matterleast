@@ -744,6 +744,10 @@ void MainWindow::setupChannelTabs()
     _unreadChannelsButton = makeActivityFilter(
         QStringLiteral("unreadChannelsFilter"), ChannelIcons::conversation(BackendChannel::publicChannel),
         tr("Channels"), tr("Unread public and private channels"));
+    auto* favoritesButton = makeActivityFilter(
+        QStringLiteral("unreadFavoritesFilter"), QIcon(), tr("Favorites"),
+        tr("Show read and unread favorite conversations"));
+    favoritesButton->setProperty(ThemeIconResourceProperty, QStringLiteral(":/icons/heart-filled"));
     _unreadMutedButton = makeActivityFilter(
         QStringLiteral("unreadMutedFilter"), IconUtils::mutedIcon(*unreadFilterRow->style()),
         tr("Muted"), tr("Include muted channels"));
@@ -760,12 +764,15 @@ void MainWindow::setupChannelTabs()
     unreadFilterLayout->addWidget(_unreadFollowingButton);
     unreadFilterLayout->addWidget(directButton);
     unreadFilterLayout->addWidget(_unreadChannelsButton);
+    unreadFilterLayout->addWidget(favoritesButton);
     unreadFilterLayout->addWidget(_unreadMutedButton);
     unreadFilterLayout->addStretch(1);
     addSidebarHeader(unreadLayout, unreadFilterRow);
 
     auto savedFilters = SidebarQueueSources::loadUnreadFilters();
     savedFilters.direct = MLOptions::instance()->value<bool>(UNREAD_VIEW_DIRECT, savedFilters.following);
+    savedFilters.favorites = MLOptions::instance()->value<bool>(UNREAD_VIEW_FAVORITES, false);
+    favoritesButton->setChecked(savedFilters.favorites);
     directButton->setChecked(savedFilters.showDirect());
     _unreadFollowingButton->setChecked(savedFilters.following);
     _unreadChannelsButton->setChecked(savedFilters.channels);
@@ -798,20 +805,23 @@ void MainWindow::setupChannelTabs()
     });
     recentChannels->setUnreadFilters(savedFilters);
     applySidebarTextFilter(recentChannels);
-    const auto applyUnreadFilters = [this, directButton] {
+    const auto applyUnreadFilters = [this, directButton, favoritesButton] {
         const UnreadViewFilters filters{_unreadFollowingButton->isChecked(),
                                         _unreadChannelsButton->isChecked(),
                                         _unreadMutedButton->isChecked(),
-                                        directButton->isChecked()};
+                                        directButton->isChecked(), favoritesButton->isChecked()};
         auto* options = MLOptions::instance();
         if (options->value<bool>(UNREAD_VIEW_DIRECT, filters.following) != filters.showDirect())
             options->setValue(UNREAD_VIEW_DIRECT, filters.showDirect());
+        if (options->value<bool>(UNREAD_VIEW_FAVORITES, false) != filters.favorites)
+            options->setValue(UNREAD_VIEW_FAVORITES, filters.favorites);
         SidebarQueueSources::saveUnreadFilters(filters);
         recentChannels->setUnreadFilters(filters);
         // Changing a source must not briefly reveal rows excluded by an
         // already-active sidebar text filter.
         applySidebarTextFilter(recentChannels);
     };
+    connect(favoritesButton, &QPushButton::toggled, this, applyUnreadFilters);
     connect(directButton, &QPushButton::toggled, this, applyUnreadFilters);
     connect(_unreadFollowingButton, &QPushButton::toggled, this, applyUnreadFilters);
     connect(_unreadChannelsButton, &QPushButton::toggled, this, applyUnreadFilters);
@@ -1046,6 +1056,9 @@ void MainWindow::openSidebarResult(SidebarTreeView* tree, const QModelIndex& ind
         : tree == ui->channelList && (newTab ? ui->channelList->openItemInTab(item)
                                              : ui->channelList->activateChannelItem(item));
     if (!opened) return;
+    // Keyboard activation has no mouse release to uncover the channel stack.
+    if (!newTab && tree == ui->channelList)
+        NavigationUiController::instance(*this).presentChannel(ui->channelList->getCurrentPage());
     // Update unread retention before clearing the filter can hide the row.
     if (!newTab && target.isValid()) {
         auto* row = tree->itemFromIndex(target);

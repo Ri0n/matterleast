@@ -3373,6 +3373,7 @@ private slots:
                 activity->findChild<QWidget*>(QStringLiteral("unreadFollowingFilter")),
                 activity->findChild<QWidget*>(QStringLiteral("unreadDirectFilter")),
                 activity->findChild<QWidget*>(QStringLiteral("unreadChannelsFilter")),
+                activity->findChild<QWidget*>(QStringLiteral("unreadFavoritesFilter")),
                 activity->findChild<QWidget*>(QStringLiteral("unreadMutedFilter"))};
             for (const auto* filter : filters) QVERIFY(filter);
             tabs->setCurrentWidget(activity);

@@ -924,6 +924,21 @@ bool ConversationsManager::setConversationSearchTerm(const QString& term)
     return true;
 }
 
+QSet<QString> ConversationsManager::favoriteChannelIds() const
+{
+    QSet<QString> favorites;
+    for (auto it = categoriesByTeam.cbegin(); it != categoriesByTeam.cend(); ++it) {
+        for (auto category = it->categories.cbegin();
+             category != it->categories.cend(); ++category) {
+            if (category->type != QLatin1String("favorites"))
+                continue;
+            for (const QString& id : category->channelIds)
+                favorites.insert(id);
+        }
+    }
+    return favorites;
+}
+
 QStringList ConversationsManager::visibleDirectConversationIds(const BackendChannel* current,
                                                                bool applySearch, int extra, bool* more) const
 {
@@ -940,16 +955,7 @@ QStringList ConversationsManager::visibleDirectConversationIds(const BackendChan
 
     // Favorites can belong to any team but must survive a DM history limit.
     // Build the set once, rather than searching every team for every DM.
-    QSet<QString> favorites;
-    for (auto it = categoriesByTeam.cbegin(); it != categoriesByTeam.cend(); ++it) {
-        for (auto category = it->categories.cbegin();
-             category != it->categories.cend(); ++category) {
-            if (category->type != QLatin1String("favorites"))
-                continue;
-            for (const QString& id : category->channelIds)
-                favorites.insert(id);
-        }
-    }
+    const auto favorites = favoriteChannelIds();
 
     QVector<Candidate> candidates;
     const auto* personal = storage.sidebarPersonalChannel();

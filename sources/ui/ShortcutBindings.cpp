@@ -90,11 +90,6 @@ QWidget* makePage(QWidget* parent, QVector<QKeySequenceEdit*>* editors)
         } else if (!key.isEmpty()) {
             form->addRow(name, new QLabel(key.toString(QKeySequence::NativeText), page));
         }
-        if (i == Hints && (editors || !key.isEmpty())) {
-            auto* note = new QLabel(title(QT_TRANSLATE_NOOP("Shortcuts", "Type a label to open a link. Esc cancels.")), page);
-            note->setWordWrap(true);
-            form->addRow(note);
-        }
     }
     if (!editors && VimOptions::enabled()->value().toBool()) {
         auto* box = new QGroupBox(QCoreApplication::translate("Mattermost::SettingsWindow", "Vim mode"), page);

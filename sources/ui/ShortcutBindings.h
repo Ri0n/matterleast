@@ -13,8 +13,7 @@ namespace Mattermost::Shortcuts {
 inline MLOptionObject* option(Command command)
 {
     const auto& entry = commands[command];
-    const QString key = command == Hints ? QStringLiteral("config/linkHintShortcut")
-        : QStringLiteral("shortcuts/") + QString::fromLatin1(entry.id);
+    const QString key = QStringLiteral("shortcuts/") + QString::fromLatin1(entry.id);
     return MLOptions::instance()->optionObject<QString>(key, QString::fromLatin1(entry.desktopDefault));
 }
 

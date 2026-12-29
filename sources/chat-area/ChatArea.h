@@ -110,8 +110,8 @@ public:
     QRect composerFocusBounds() const;
     ChatLogWidget* chatLog() const;
     OutgoingPostCreator* composer() const;
-    enum class HintMode { Standard, Follow, FollowTab };
-    void openLinkHints(HintMode mode = HintMode::Standard);
+    enum class HintMode { Follow, FollowTab };
+    void openLinkHints(HintMode mode);
     QString teamContextId() const;
     ChatArea* parentChatArea() const { return parentArea.data(); }
     /** Last semantic centre captured when an inactive channel view was detached. */
@@ -272,7 +272,6 @@ private:
     ThreadFollowModel _threadFollow;
     ThreadFindBar* threadFindBar_ = nullptr;
     QShortcut* detachedFind_ = nullptr;
-    QShortcut* detachedHints_ = nullptr;
     QShortcut* detachedAttach_ = nullptr;
     QShortcut* detachedHelp_ = nullptr;
     QToolButton* chatActionsButton = nullptr;

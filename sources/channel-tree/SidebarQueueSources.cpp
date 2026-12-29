@@ -351,6 +351,27 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
         // rows, not necessarily as the channel conversation itself. Joined/
         // tracked membership and unread authority remain in ConversationsManager.
         // The c:<channelId> key avoids duplicate Following conversation rows.
+        const auto addConversation = [&](const BackendChannel& channel, bool unread, bool muted) {
+            const auto key = SidebarQueueSources::key(accountId, QStringLiteral("c:") + channel.id);
+            if (projectedKeys.contains(key)) return;
+            projectedKeys.insert(key);
+            if (unread) ++result.count;
+            if (!includeRows) return;
+
+            Candidate candidate;
+            candidate.accountId = accountId;
+            candidate.entry.kind = FollowingModel::Kind::Conversation;
+            candidate.entry.channelId = channel.id;
+            candidate.entry.teamId = channel.team ? channel.team->id : QString();
+            candidate.entry.unread = unread;
+            candidate.entry.mentioned = sidebar.hasUnreadMention(channel.id);
+            candidate.entry.muted = muted;
+            if (!unread) candidate.entry.resumeState = FollowingModel::ResumeState::AtEnd;
+            candidate.entry.lastReplyAt = sidebar.channelLastMessageTime(channel);
+            candidate.key = key;
+            candidate.sort = sortKey(*account, candidate, false);
+            candidates.push_back(std::move(candidate));
+        };
         if (filters.channels || filters.muted) {
             for (const auto& id : sidebar.unreadCandidates()) {
                 const auto* channel = account->storage()->getChannelById(id);
@@ -373,25 +394,19 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
                                             true, muted, filters)) {
                     continue;
                 }
-                const QString key = SidebarQueueSources::key(accountId, QStringLiteral("c:") + channel->id);
-                if (projectedKeys.contains(key)) continue;
-                projectedKeys.insert(key);
-                ++result.count;
-                if (!includeRows)
-                    continue;
+                addConversation(*channel, true, muted);
+            }
+        }
 
-                Candidate candidate;
-                candidate.accountId = accountId;
-                candidate.entry.kind = FollowingModel::Kind::Conversation;
-                candidate.entry.channelId = channel->id;
-                candidate.entry.teamId = channel->team ? channel->team->id : QString();
-                candidate.entry.unread = true;
-                candidate.entry.mentioned = sidebar.hasUnreadMention(channel->id);
-                candidate.entry.muted = muted;
-                candidate.entry.lastReplyAt = sidebar.channelLastMessageTime(*channel);
-                candidate.key = key;
-                candidate.sort = sortKey(*account, candidate, false);
-                candidates.push_back(std::move(candidate));
+        if (filters.favorites) {
+            const auto ids = sidebar.favoriteChannelIds();
+            for (const auto& id : ids) {
+                const auto* channel = account->storage()->getChannelById(id);
+                if (!channel || channel->delete_at || channel == account->storage()->sidebarPersonalChannel()
+                    || account->storage()->channelMembershipUnconfirmed(id)) continue;
+                const bool muted = sidebar.isChannelMuted(*channel);
+                if (muted && !filters.muted) continue;
+                addConversation(*channel, sidebar.isChannelUnread(*channel) || sidebar.hasUnreadMention(id), muted);
             }
         }
 
@@ -410,20 +425,7 @@ SidebarQueueSources::Projection SidebarQueueSources::projectUnread(
                 const bool muted = sidebar.isChannelMuted(*channel);
                 if (muted && !filters.muted)
                     continue;
-                const auto key = SidebarQueueSources::key(accountId, QStringLiteral("c:") + id);
-                if (projectedKeys.contains(key))
-                    continue;
-                projectedKeys.insert(key);
-                Candidate candidate;
-                candidate.accountId = accountId;
-                candidate.entry.kind = FollowingModel::Kind::Conversation;
-                candidate.entry.channelId = id;
-                candidate.entry.muted = muted;
-                candidate.entry.resumeState = FollowingModel::ResumeState::AtEnd;
-                candidate.entry.lastReplyAt = sidebar.channelLastMessageTime(*channel);
-                candidate.key = key;
-                candidate.sort = sortKey(*account, candidate, true);
-                candidates.push_back(std::move(candidate));
+                addConversation(*channel, false, muted);
             }
         }
     }

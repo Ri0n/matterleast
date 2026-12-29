@@ -161,6 +161,20 @@ private slots:
                 QEvent leave(QEvent::Leave);
                 QApplication::sendEvent(viewport, &leave);
                 QCOMPARE(color(4), normal);
+                view.setCurrentIndex(model.index(0, 0));
+                view.scrollTo(model.index(3, 0), QAbstractItemView::PositionAtTop);
+                const auto first = view.visibleTarget(false);
+                QVERIFY(first.row() > 0);
+                view.moveHighlight(1);
+                QCOMPARE(view.highlightedIndex(), first);
+                view.clearHighlight();
+                const auto last = view.indexAt({viewport->width()/2, viewport->height()-1});
+                QVERIFY(last.isValid());
+                view.moveHighlight(-1);
+                QCOMPARE(view.highlightedIndex(), last);
+                QCOMPARE(view.currentIndex(), model.index(0, 0));
+                view.clearHighlight();
+                view.clearSelection();
                 view.scrollToTop();
             }
         }

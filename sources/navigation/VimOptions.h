@@ -12,7 +12,7 @@ enum Command {
     Down, Up, HalfDown, HalfUp, PreviousRow, NextRow, Back, Forward, Newest, NextTab, PreviousTab,
     Channels, Activity, Sidebar, SidebarTop, Personal, Drafts, Saved, Mentions, Pinned,
     Main, Left, Right, Composer, EditPrevious, Insert, AlternateInsert,
-    Find, Follow, FollowTab, Cancel, HintBackspace, Count
+    Find, Follow, FollowTab, FollowSidebar, Cancel, HintBackspace, Count
 };
 
 enum Scope { Timeline = 1, SidebarList = 2, Editor = 4, OtherPane = 8,
@@ -42,7 +42,7 @@ inline constexpr Binding commands[] = {
     {"channels", QT_TRANSLATE_NOOP("VimOptions", "Focus Channels"), "G, C", Everywhere},
     {"activity", QT_TRANSLATE_NOOP("VimOptions", "Focus Activity"), "G, A", Everywhere},
     {"sidebar", QT_TRANSLATE_NOOP("VimOptions", "Focus sidebar"), "G, S", Everywhere},
-    {"sidebarTop", QT_TRANSLATE_NOOP("VimOptions", "Top of sidebar"), "G, G", Everywhere},
+    {"sidebarTop", QT_TRANSLATE_NOOP("VimOptions", "Top of sidebar"), "G, G", SidebarList, Binding::Local},
     {"personal", QT_TRANSLATE_NOOP("VimOptions", "Open Personal"), "G, Shift+P", Everywhere},
     {"drafts", QT_TRANSLATE_NOOP("VimOptions", "Open Drafts"), "G, Shift+D", Everywhere},
     {"saved", QT_TRANSLATE_NOOP("VimOptions", "Open Saved"), "G, Shift+S", Everywhere},
@@ -58,6 +58,7 @@ inline constexpr Binding commands[] = {
     {"find", QT_TRANSLATE_NOOP("VimOptions", "Find"), "/", Timeline | SidebarList, Binding::Local},
     {"follow", QT_TRANSLATE_NOOP("VimOptions", "Follow"), "F", Panes, Binding::Local},
     {"followTab", QT_TRANSLATE_NOOP("VimOptions", "Follow in new tab"), "Shift+F", Panes, Binding::Local},
+    {"followSidebar", QT_TRANSLATE_NOOP("VimOptions", "Follow sidebar"), "Alt+F", Everywhere},
     {"cancel", QT_TRANSLATE_NOOP("VimOptions", "Cancel or leave mode"), "Esc", Everywhere, Binding::Local},
     {"hintBackspace", QT_TRANSLATE_NOOP("VimOptions", "Erase last hint letter"), "Backspace", Everywhere, Binding::Local}
 };

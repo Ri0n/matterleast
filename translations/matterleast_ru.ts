@@ -5696,7 +5696,17 @@
         <translation>Каналы</translation>
     </message>
     <message>
-        <location filename="../sources/mainwindow.cpp" line="709"/>
+        <location filename="../sources/mainwindow.cpp" line="736"/>
+        <source>Favorites</source>
+        <translation>Избранное</translation>
+    </message>
+    <message>
+        <location filename="../sources/mainwindow.cpp" line="737"/>
+        <source>Show read and unread favorite conversations</source>
+        <translation>Показывать прочитанные и непрочитанные избранные беседы</translation>
+    </message>
+    <message>
+        <location filename="../sources/mainwindow.cpp" line="734"/>
         <source>Unread public and private channels</source>
         <translation>Непрочитанные открытые и закрытые каналы</translation>
     </message>
@@ -11977,11 +11987,6 @@ Failed to change plugin state.</source>
         <translation>Введите одно сочетание для «%1».</translation>
     </message>
     <message>
-        <location filename="../sources/ui/ShortcutBindings.cpp" line="93"/>
-        <source>Type a label to open a link. Esc cancels.</source>
-        <translation>Наберите метку, чтобы открыть ссылку. Esc — отмена.</translation>
-    </message>
-    <message>
         <location filename="../sources/navigation/ShortcutCommands.h" line="54"/>
         <location filename="../sources/navigation/ShortcutCommands.h" line="55"/>
         <location filename="../sources/navigation/ShortcutCommands.h" line="56"/>
@@ -12005,11 +12010,6 @@ Failed to change plugin state.</source>
         <location filename="../sources/navigation/ShortcutCommands.h" line="56"/>
         <source>Search the current conversation</source>
         <translation>Поиск в текущем чате</translation>
-    </message>
-    <message>
-        <location filename="../sources/navigation/ShortcutCommands.h" line="57"/>
-        <source>Show link and thread hints</source>
-        <translation>Показать метки ссылок и тредов</translation>
     </message>
     <message>
         <location filename="../sources/navigation/ShortcutCommands.h" line="58"/>
@@ -13167,6 +13167,10 @@ Failed to change plugin state.</source>
     <message>
         <source>Follow in new tab</source>
         <translation>Перейти по метке в новой вкладке</translation>
+    </message>
+    <message>
+        <source>Follow sidebar</source>
+        <translation>Перейти по метке боковой панели</translation>
     </message>
     <message>
         <source>Cancel or leave mode</source>

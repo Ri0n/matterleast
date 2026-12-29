@@ -308,15 +308,15 @@ private slots:
             return thread.log->findChild<QWidget*>(QStringLiteral("linkHintOverlay"));
         };
         auto* focus = QApplication::focusWidget();
-        thread.area->openLinkHints();
+        thread.area->openLinkHints(ChatArea::HintMode::Follow);
         QVERIFY(overlay() && overlay()->isVisible());
         QCOMPARE(QApplication::focusWidget(), focus);
         QTest::keyClick(thread.area.get(), Qt::Key_Escape);
         QVERIFY(!overlay() || !overlay()->isVisible());
         QVERIFY(activated.isEmpty());
         QVERIFY(thread.area->isVisible());
-        thread.area->openLinkHints();
-        QTest::keyClick(thread.area.get(), Qt::Key_A);
+        thread.area->openLinkHints(ChatArea::HintMode::Follow);
+        QTest::keyClick(thread.area.get(), Qt::Key_D);
         QCOMPARE(activated.count(), 1);
         QVERIFY(!activated.first().first().toUrl().isEmpty());
     }
@@ -366,41 +366,6 @@ private slots:
         QCOMPARE(editor->toPlainText(), QStringLiteral("@tester "));
         QTest::qWait(QApplication::doubleClickInterval() + 30);
         QCOMPARE(opened.count(), 0);
-    }
-
-    void linkHintsIFocusesComposer()
-    {
-        Thread thread;
-        openThread(thread, QStringLiteral("A synthetic message"), false);
-        if (QTest::currentTestFailed()) return;
-        auto* composer = thread.area->findChild<QTextEdit*>(QStringLiteral("outgoingPostCreator"));
-        QVERIFY(composer);
-        thread.area->activateWindow();
-        composer->setPlainText(QStringLiteral("Draft"));
-        thread.log->setFocus();
-        QTRY_VERIFY(thread.log->hasFocus());
-        const auto overlay = [&] {
-            return thread.log->findChild<QWidget*>(QStringLiteral("linkHintOverlay"));
-        };
-
-        thread.area->openLinkHints();
-        QVERIFY(overlay() && overlay()->isVisible());
-        QTest::keyPress(thread.log, Qt::Key_I);
-        QVERIFY(thread.log->hasFocus());
-        QTest::keyRelease(thread.log, Qt::Key_I);
-        QTRY_VERIFY(composer->hasFocus());
-        QCOMPARE(composer->toPlainText(), QStringLiteral("Draft"));
-        QTRY_VERIFY(!overlay() || !overlay()->isVisible());
-
-        thread.log->setFocus();
-        QTRY_VERIFY(thread.log->hasFocus());
-        thread.area->openLinkHints();
-        QKeyEvent press(QEvent::KeyPress, 0x0428, Qt::NoModifier, QStringLiteral("ш"));
-        QKeyEvent release(QEvent::KeyRelease, 0x0428, Qt::NoModifier);
-        QApplication::sendEvent(thread.log, &press);
-        QApplication::sendEvent(thread.log, &release);
-        QTRY_VERIFY(composer->hasFocus());
-        QCOMPARE(composer->toPlainText(), QStringLiteral("Draft"));
     }
 
     void vimHintsPrecedeAuthorOrText_data()
@@ -587,16 +552,6 @@ private slots:
         QCOMPARE(tabs.takeFirst().at(1).toString(), ImagePostId);
 
         QSignalSpy toggled(channel.area.get(), &ChatArea::threadToggleRequested);
-        channel.area->openLinkHints();
-        QTest::keyClick(channel.area.get(), Qt::Key_A);
-        QCOMPARE(toggled.count(), 1);
-        QCOMPARE(toggled.takeFirst().first().toString(), RootId);
-
-        channel.area->openLinkHints();
-        QTest::keyClick(channel.area.get(), Qt::Key_S);
-        QCOMPARE(toggled.count(), 1);
-        QCOMPARE(toggled.takeFirst().first().toString(), ImagePostId);
-
         // The thread chip follows directly, independent of mouse shortcuts.
         middleClick->setValue(false);
         for (auto mode : {ChatArea::HintMode::Follow, ChatArea::HintMode::FollowTab}) {
@@ -629,8 +584,6 @@ private slots:
             openThread(chat, QStringLiteral("Message B"), false, channelMode);
             if (QTest::currentTestFailed()) return;
             QSignalSpy toggled(chat.area.get(), &ChatArea::threadToggleRequested);
-            chat.area->openLinkHints();
-            QTest::keyClick(chat.area.get(), Qt::Key_M);
             bool found = false;
             QTimer inspect;
             inspect.setSingleShot(true);
@@ -649,10 +602,6 @@ private slots:
                                               : !open);
                 menu->close();
             });
-            inspect.start(0);
-            QTest::keyClick(chat.area.get(), Qt::Key_S);
-            QVERIFY(found);
-            found = false;
             chat.area->openLinkHints(ChatArea::HintMode::Follow);
             inspect.start(0);
             QTest::keyClick(chat.area.get(), channelMode ? Qt::Key_D : Qt::Key_S);
@@ -754,7 +703,7 @@ private slots:
         QTRY_VERIFY(view->visibleRegion().boundingRect().top() > 0);
         QCOMPARE(thread.secondPost->headerHintAnchor({browser}), view);
 
-        thread.area->openLinkHints();
+        thread.area->openLinkHints(ChatArea::HintMode::Follow);
         const auto overlay = [&] {
             return thread.log->findChild<QWidget*>(QStringLiteral("linkHintOverlay"));
         };

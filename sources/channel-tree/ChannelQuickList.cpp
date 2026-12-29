@@ -132,6 +132,7 @@ void ChannelQuickList::setUnreadFilters(const UnreadViewFilters& filters)
 {
     if (unreadFilters_.following == filters.following
         && unreadFilters_.showDirect() == filters.showDirect()
+        && unreadFilters_.favorites == filters.favorites
         && unreadFilters_.channels == filters.channels
         && unreadFilters_.muted == filters.muted) {
         return;
@@ -347,15 +348,20 @@ bool ChannelQuickList::activateItem(SidebarTreeNode* current)
     // not synthetic FollowingModel entries. Keep an ephemeral selection
     // snapshot for click stability, without creating a second read cursor.
     if (!entry && threadId.isEmpty()
-        && (unreadFilters_.channels || unreadFilters_.muted)) {
+        && (unreadFilters_.channels || unreadFilters_.muted || unreadFilters_.favorites)) {
         BackendChannel* channel = account->storage()->getChannelById(channelId);
         auto& sidebar = account->conversations();
-        if (channel && includeChannelInUnread(
+        const bool favorite = channel && unreadFilters_.favorites && sidebar.isChannelFavorite(*channel);
+        const bool favoriteUnread = favorite && !channel->delete_at
+            && !account->storage()->channelMembershipUnconfirmed(channelId)
+            && (!sidebar.isChannelMuted(*channel) || unreadFilters_.muted)
+            && (sidebar.isChannelUnread(*channel) || sidebar.hasUnreadMention(channelId));
+        if (favoriteUnread || (channel && includeChannelInUnread(
                 channel->type == BackendChannel::publicChannel
                     || channel->type == BackendChannel::privateChannel,
                 sidebar.isChannelTracked(channelId),
                 sidebar.isChannelUnread(*channel),
-                sidebar.isChannelMuted(*channel), unreadFilters_)) {
+                sidebar.isChannelMuted(*channel), unreadFilters_))) {
             FollowingModel::Entry ephemeral;
             ephemeral.kind = FollowingModel::Kind::Conversation;
             ephemeral.channelId = channelId;

@@ -181,20 +181,34 @@ void SidebarTreeView::clearHighlight()
     viewport()->update(0, rect.y(), viewport()->width(), rect.height());
 }
 
+QModelIndex SidebarTreeView::visibleTarget(bool includeCategories, const QModelIndex& after) const
+{
+    auto row = after.isValid() ? indexBelow(after) : indexAt({viewport()->width() / 2, 0});
+    for (; row.isValid() && visualRect(row).top() < viewport()->height(); row = indexBelow(row))
+        if (highlightTarget(row, includeCategories)) return row;
+    return {};
+}
+
 void SidebarTreeView::moveHighlight(int direction)
 {
     auto index = highlightedIndex();
     if (!index.isValid()) index = currentIndex();
-    const bool first = !direction || !highlightTarget(index) || visualRect(index).isEmpty();
-    const auto next = [this, direction, first](const QModelIndex& row) {
-        return !first && direction < 0 ? indexAbove(row) : indexBelow(row);
-    };
-    index = first ? QTreeView::moveCursor(MoveHome, Qt::NoModifier) : next(index);
-    // A fresh search starts on a conversation. Explicit steps also reach headers.
-    while (index.isValid() && !highlightTarget(index, direction != 0)) index = next(index);
-    if (!index.isValid() && !first) {
-        if (highlight_.isValid()) scrollTo(highlight_);
-        return;
+    if (direction && (!highlightTarget(index) || !viewport()->rect().intersects(visualRect(index)))) {
+        index = visibleTarget(false);
+        if (!index.isValid()) index = visibleTarget(true);
+        if (direction < 0 && index.isValid()) {
+            const bool categories = !highlightTarget(index, false);
+            for (auto row = index; row.isValid(); row = visibleTarget(categories, row))
+                index = row;
+        }
+    } else {
+        const auto next = [this, direction](const QModelIndex& row) {
+            return direction < 0 ? indexAbove(row) : indexBelow(row);
+        };
+        index = direction ? next(index) : QTreeView::moveCursor(MoveHome, Qt::NoModifier);
+        // A fresh search starts on a conversation. Explicit steps also reach headers.
+        while (index.isValid() && !highlightTarget(index, direction != 0)) index = next(index);
+        if (direction && !index.isValid()) return;
     }
     setHighlight(index);
 }

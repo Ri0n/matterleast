@@ -108,6 +108,7 @@ public:
 
     // Candidate index only. Recheck channel lifetime, visibility and read policy at use.
     const QSet<QString>& unreadCandidates() const { return unreadIds_; }
+    QSet<QString> favoriteChannelIds() const;
     bool isChannelTracked(const QString& channelId) const;
     bool isChannelUnread(const BackendChannel& channel) const;
     /** True when parent-channel unread state intentionally excludes CRT replies. */

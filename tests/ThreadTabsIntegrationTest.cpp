@@ -3945,7 +3945,7 @@ private slots:
             keys.append(key);
         }
         QVERIFY2(Shortcuts::conflict(keys).isEmpty(), qPrintable(Shortcuts::conflict(keys)));
-        keys[Shortcuts::Switch] = keys[Shortcuts::Hints];
+        keys[Shortcuts::Switch] = keys[Shortcuts::Find];
         QVERIFY(!Shortcuts::conflict(keys).isEmpty());
         keys[Shortcuts::Switch] = QKeySequence(QStringLiteral("A"));
         QVERIFY(!Shortcuts::conflict(keys).isEmpty());
@@ -3953,12 +3953,13 @@ private slots:
         QVERIFY(Shortcuts::conflict(keys).isEmpty());
 
         QWidget host;
-        auto* binding = Shortcuts::bind(&host, Shortcuts::Hints);
-        auto* option = Shortcuts::option(Shortcuts::Hints);
+        auto* binding = Shortcuts::bind(&host, Shortcuts::Find);
+        auto* option = Shortcuts::option(Shortcuts::Find);
         const auto saved = option->value();
         const auto restore = qScopeGuard([&] { option->setValue(saved); });
         SettingsWindow settings;
-        auto* edit = settings.findChild<QKeySequenceEdit*>(QStringLiteral("shortcutEditHints"));
+        QVERIFY(!settings.findChild<QKeySequenceEdit*>(QStringLiteral("shortcutEditHints")));
+        auto* edit = settings.findChild<QKeySequenceEdit*>(QStringLiteral("shortcutEditFind"));
         QVERIFY(edit);
         edit->setKeySequence(QKeySequence(QStringLiteral("F9")));
         QCOMPARE(option->value(), saved);
@@ -4454,26 +4455,20 @@ private slots:
             QVERIFY(tree->hasFocus());
             timeline->setFocus();
             QTest::keyClick(timeline, Qt::Key_F, Qt::AltModifier);
-            press(Qt::Key_I);
-            QCoreApplication::processEvents();
+            QVERIFY(tree->findChild<QWidget*>(QStringLiteral("vimSidebarHints")));
+            QVERIFY(!timeline->findChild<QWidget*>(QStringLiteral("linkHintOverlay")));
+            QTest::keyClick(timeline, Qt::Key_BracketLeft, Qt::ControlModifier);
+            QVERIFY(timeline->hasFocus());
             auto* edit = timeline == log ? channelComposer : composer;
-            QVERIFY(edit->hasFocus());
-            QVERIFY(edit->cursorWidth() > 0);
-
-            // gi already owns focus. Leaving hints with I still enters insert mode.
-            timeline->setFocus();
             press(Qt::Key_G);
             press(Qt::Key_I);
             QVERIFY(edit->hasFocus());
-            QCOMPARE(edit->cursorWidth(), 0);
             const auto beforeHints = edit->toPlainText();
             QTest::keyClick(edit, Qt::Key_F, Qt::AltModifier);
-            QTest::keyPress(edit, Qt::Key_I);
-            QCOMPARE(edit->cursorWidth(), 0);
-            QTest::keyRelease(edit, Qt::Key_I);
-            QCoreApplication::processEvents();
+            QVERIFY(tree->findChild<QWidget*>(QStringLiteral("vimSidebarHints")));
+            QTest::keyClick(edit, Qt::Key_BracketLeft, Qt::ControlModifier);
             QVERIFY(edit->hasFocus());
-            QVERIFY(edit->cursorWidth() > 0);
+            QCOMPARE(edit->cursorWidth(), 0);
             QCOMPARE(edit->toPlainText(), beforeHints);
             edit->selectAll();
             const auto draft = edit->toPlainText();
@@ -4552,6 +4547,33 @@ private slots:
         auto* activity = window.findChild<ChannelQuickList*>(QStringLiteral("unreadSidebarList"));
         QVERIFY(activity && activity->hasFocus());
         checkSidebarOutline(activity);
+        {
+            auto* heart = window.findChild<QPushButton*>(QStringLiteral("unreadFavoritesFilter"));
+            QVERIFY(heart && heart->isVisible() && heart->isCheckable());
+            QCOMPARE(heart->property(ThemeIconResourceProperty).toString(), QStringLiteral(":/icons/heart-filled"));
+            const bool initial = heart->isChecked();
+            heart->click();
+            QCOMPARE(MLOptions::instance()->value<bool>(UNREAD_VIEW_FAVORITES, initial), !initial);
+            heart->click();
+            QCOMPARE(MLOptions::instance()->value<bool>(UNREAD_VIEW_FAVORITES, !initial), initial);
+
+            SidebarTreeModel queue;
+            SidebarQueueSources projection(nullptr, queue, [] {}, [](const QString&, const BackendUser&) {});
+            projection.setAccounts({{account.id(), &account}});
+            UnreadViewFilters filters{false, false, false, false};
+            const auto before = projection.projectUnread(filters, {}, nullptr);
+            filters.favorites = true;
+            const auto after = projection.projectUnread(filters, {}, nullptr);
+            QCOMPARE(after.count, before.count);
+            QCOMPARE(after.rows.size(), before.rows.size() + 1);
+            QCOMPARE(after.rows.last().entry.channelId, QStringLiteral("channel_other"));
+            filters.direct = true;
+            const auto combined = projection.projectUnread(filters, {}, nullptr);
+            int occurrences = 0;
+            for (const auto& row : combined.rows)
+                if (row.entry.channelId == QStringLiteral("channel_other")) ++occurrences;
+            QCOMPARE(occurrences, 1);
+        }
         filter->setText(QStringLiteral("query"));
         press(Qt::Key_Slash);
         QVERIFY(filter->hasFocus());
@@ -4653,7 +4675,6 @@ private slots:
             QCOMPARE(tree->getCurrentPage(), channelArea);
             stale->setData(SidebarItem::IdRole, originalId);
             option->setValue(true);
-            tree->setFocus();
             auto* channelSwitch = Shortcuts::option(Shortcuts::Switch);
             auto* reverseModifier = VimOptions::modifierOption();
             const auto restoreHints = qScopeGuard([=, oldSwitch = channelSwitch->value(),
@@ -4664,13 +4685,19 @@ private slots:
             press(Qt::Key_F);
             channelSwitch->setValue(QStringLiteral("Alt+A"));
             QVERIFY(!tree->findChild<QWidget*>(QStringLiteral("vimSidebarHints")));
+            routes.openThreadInTab(channel->id, root);
+            QTRY_VERIFY(navigation.findThread(channel->id, root)
+                        && navigation.findThread(channel->id, root)->isVisible());
             reverseModifier->setValue(int(Qt::AltModifier));
-            press(Qt::Key_F);
+            navigation.findThread(channel->id, root)->chatLog()->setFocus();
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_F, Qt::AltModifier);
+            QVERIFY(tree->findChild<QWidget*>(QStringLiteral("vimSidebarHints")));
             press(Qt::Key_A);
             QCOMPARE(filter->text(), QStringLiteral("other"));
             press(Qt::Key_S);
         }
         QTRY_COMPARE(tree->getCurrentPage()->getChannel().id, QStringLiteral("channel_other"));
+        QTRY_VERIFY(tree->getCurrentPage()->isVisible());
         QVERIFY(filter->text().isEmpty());
         QCOMPARE(tree->currentIndex().data(SidebarItem::IdRole).toString(), QStringLiteral("channel_other"));
         QVERIFY(tree->selectionModel()->isSelected(tree->currentIndex()));
@@ -4714,7 +4741,13 @@ private slots:
         tree->scrollToBottom();
         press(Qt::Key_G);
         press(Qt::Key_G);
+        QVERIFY(emptyArea->composer()->hasFocus());
+        QCOMPARE(tree->verticalScrollBar()->value(), tree->verticalScrollBar()->maximum());
+        press(Qt::Key_G);
+        press(Qt::Key_S);
         QVERIFY(tree->hasFocus());
+        press(Qt::Key_G);
+        press(Qt::Key_G);
         QCOMPARE(tree->verticalScrollBar()->value(), tree->verticalScrollBar()->minimum());
         QTest::keyClick(tree, Qt::Key_G, Qt::ShiftModifier);
         QCOMPARE(tree->verticalScrollBar()->value(), tree->verticalScrollBar()->maximum());
@@ -4722,6 +4755,9 @@ private slots:
         tree->setMaximumHeight(previousHeightLimit);
         option->setValue(false);
         QVERIFY(!window.findChild<QWidget*>(QStringLiteral("vimZone")));
+        QTest::keyClick(emptyArea->chatLog(), Qt::Key_F, Qt::AltModifier);
+        QVERIFY(!tree->findChild<QWidget*>(QStringLiteral("vimSidebarHints")));
+        QVERIFY(!emptyArea->chatLog()->findChild<QWidget*>(QStringLiteral("linkHintOverlay")));
         tree->setFocus();
         const int before = probe.presses;
         press(Qt::Key_A);

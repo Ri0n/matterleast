@@ -19,10 +19,10 @@ mentions. Zero has no badge, and counts above 99 display as 99+.
 ## Activity tab (issue #277)
 
 The second left-sidebar tab is **Activity** (formerly **Unread**). It has
-four independent source filters above the desktop list.
+five independent source filters above the desktop list.
 On desktop they are checkable icon-only toolbar buttons in one row, using the
 message balloon for threads, the Personal silhouette for direct messages,
-two people for channels and a muted speaker for muted conversations. The mute glyph
+two people for channels, a heart for favorites and a muted speaker for muted conversations. The mute glyph
 uses Qt's common style fallback when the native style cannot supply it. The
 existing localized descriptions are exposed through tooltips. Each enabled
 source has its own persistent highlight background; mouse focus never fills
@@ -33,7 +33,10 @@ an unchecked filter.
 | **Following** | On | Followed threads including read ones, and synthetic root mentions. |
 | **Direct messages** | On | Read DMs and group conversations. Unread conversations remain eligible independently of both switches, subject to the existing mute policy. |
 | **Channels** | On | Additional public/private channels that are joined/tracked and currently unread according to `ConversationsManager`, **including channels with outstanding personal mentions**. No new persistent Following membership or read cursor is created. DMs/GMs are not introduced by this source. |
+| **Favorites** | Off | Adds read and unread favorite channels, DMs and group conversations across teams. Muted favorites require Muted. Other sources remain independent. |
 | **Muted** | Off | An independent source of unread muted conversations (including DMs/GMs), even with Channels turned off. The old explicit-followed-thread exception remains unchanged. |
+
+Desktop saves Favorites under `sidebar/unreadView/favorites`. Overlapping sources count each conversation once per account.
 
 Desktop saves the direct switch under `sidebar/unreadView/direct`. It inherits
 the saved Following switch until the two diverge. Other clients keep the

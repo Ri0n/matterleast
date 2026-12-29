@@ -242,11 +242,6 @@ void NavigationUiController::setupMainWindow()
         if (auto* area = focusedChat())
             area->attachFileFromKeyboard();
     });
-    auto* hints = Shortcuts::bind(&window, Shortcuts::Hints);
-    connect(hints, &QShortcut::activated, this, [focusedChat] {
-        if (auto* area = focusedChat())
-            area->openLinkHints();
-    });
 
     auto* contextualOption = MLOptions::instance()->optionObject<bool>(
         THREAD_SIDEBAR_FOLLOWS_CHANNEL, THREAD_SIDEBAR_FOLLOWS_CHANNEL_DEFAULT);

@@ -75,26 +75,12 @@ On Unix desktops, SIGINT (terminal Ctrl+C) and SIGTERM enter the same normal Qt 
 Account disconnection belongs to the Servers tab; the sidebar menu does not
 contain a global or implicitly selected-account Logout action.
 
-## Message link hints
+## Vim message hints
 
-Press Alt+F in a channel or thread to label visible links in message bodies.
-In a channel, visible interactive messages also get a thread-opening hint,
-anchored to the visible inline reply balloon or reply-count chip. Without a
-visible thread button the hint uses the message body, including on roots
-without replies. Type the letters on the yellow badge to
-activate the same link or thread action as a click.
-M (Ь on the Russian layout) toggles message menu hints. Type a teal label to
-open that message's context menu in either a channel or a thread. Shift+F (Shift+А) toggles
-the thread subscription once membership is known.
+In Vim normal mode, press f to label visible targets in a channel or thread.
 Backspace removes the last letter. Escape cancels without closing the chat.
-I (Ш on the Russian layout) exits hint mode and focuses that conversation's
-composer without typing the key or altering its draft. In Vim mode this
-starts typing even if `gi` already focused the composer in normal mode.
-The Keyboard shortcuts settings page can change or clear this binding.
-The shortcut uses the Find focus policy, including detached threads. Keyboard
-focus stays with the editor. Up/Down, PgUp/PgDn and the mouse wheel scroll
-within hint mode; labels and any typed prefix reset while the viewport moves.
-An empty viewport still allows scrolling for more targets. Clicking or leaving
+Up/Down, PgUp/PgDn and the mouse wheel scroll within hint mode. Labels
+and any typed prefix reset while the viewport moves. Clicking or leaving
 the window cancels the mode.
 
 The frontend supplies an ordered snapshot of visible targets. The standalone
@@ -149,14 +135,18 @@ but a complete command cannot also start a longer one. Clear removes a
 binding. Cancel requires one combination and must remain available during
 a sequence. Erase last hint letter takes at most one combination and defaults
 to Backspace. Reset restores all Vim defaults. Accepting settings updates
-dispatch and Keyboard shortcuts help. The ordinary shortcut catalog, post
-menu accelerators and Alt+F hints remain independent.
+dispatch and Keyboard shortcuts help. The ordinary shortcut catalog and post
+menu accelerators remain independent.
 
 The channel switch shortcut takes precedence in every main-window zone.
 Settings reject Vim sequences containing that shortcut. Each window installs
 its Vim event filter only while enabled. Sidebar hints discard stale targets
 immediately and rebuild visible rows once per burst of view changes. The
 sidebar views own destination resolution for both mouse and hint activation.
+
+When the sidebar cursor is offscreen, Down highlights the first visible
+conversation and Up the last. Following a channel uses ordinary tab replacement
+and docked-thread settings, even when a central thread covers the channel.
 
 The keys below are defaults.
 
@@ -178,7 +168,7 @@ one key at a time. Escape cancels an unfinished sequence.
 | G (Shift+G) | Jump to the newest message in the focused channel or thread, or the end of the loaded collection or sidebar list |
 | gt / gT | Cycle tabs forward / backward and focus main |
 | gc / ga / gs | Focus Channels / Activity / current sidebar tab |
-| gg | Focus the current sidebar list and scroll to the top |
+| gg | Scroll the focused sidebar list to the top |
 | gp | Open pinned messages in the focused channel when pins are available |
 | gP / gD / gS / gM | Open Personal / Drafts / Saved / Recent Mentions using the sidebar footer account and focus the main pane |
 | gm / gh / gl | Focus main / move left / move right |
@@ -186,6 +176,7 @@ one key at a time. Escape cancels an unfinished sequence.
 | Up | From an empty normal-mode composer, edit your latest loaded message in that conversation and start typing |
 | i / I | Start typing in the composer or return from Search results to the query editor |
 | / | Find in the focused conversation or select the filter text in the current sidebar tab |
+| Alt+F | Follow sidebar from any main-window Vim normal-mode pane. Escape keeps focus in the original pane. |
 | f / F | Follow a visible target / prefer a new tab |
 
 On the standard Russian layout, both the physical US slash key (period)
@@ -219,7 +210,7 @@ when no completion is active, submits the query and focuses the results.
 From results, `i` or `I` returns to the query by default. Holding
 either key leaves the text intact. Idle Escape in the results goes back.
 
-Vim Follow uses the Alt+F alphabet. If the channel switch shortcut uses a
+Vim Follow and Follow sidebar share the same alphabet. If the channel switch shortcut uses a
 hint letter with the reverse-tab modifier, main-window labels omit that
 letter. Changing either binding dismisses active Vim hints.
 

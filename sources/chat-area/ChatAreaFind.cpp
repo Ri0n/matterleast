@@ -222,14 +222,11 @@ void ChatArea::updateDetachedFindShortcut()
         connect(detachedHelp_, &QShortcut::activated, this, [this] { Shortcuts::showHelp(this); });
         detachedAttach_ = Shortcuts::bind(this, Shortcuts::Attach);
         connect(detachedAttach_, &QShortcut::activated, this, &ChatArea::attachFileFromKeyboard);
-        detachedHints_ = Shortcuts::bind(this, Shortcuts::Hints);
-        connect(detachedHints_, &QShortcut::activated, this, [this] { openLinkHints(); });
         detachedFind_ = Shortcuts::bind(this, Shortcuts::Find);
         connect(detachedFind_, &QShortcut::activated, this, &ChatArea::openFind);
     }
     if (detachedFind_) {
         detachedFind_->setEnabled(isWindow());
-        detachedHints_->setEnabled(isWindow());
         detachedAttach_->setEnabled(isWindow());
         detachedHelp_->setEnabled(isWindow());
     }

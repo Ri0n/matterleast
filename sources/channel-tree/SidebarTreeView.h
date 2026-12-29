@@ -26,6 +26,7 @@ public:
     // rows are inserted, moved or renamed. Channels uses its own team policy.
     void setFlatTextFilter(const QString& term);
     static bool highlightTarget(const QModelIndex& index, bool includeCategories = true);
+    QModelIndex visibleTarget(bool includeCategories, const QModelIndex& after = {}) const;
     void moveHighlight(int direction = 0);
     void clearHighlight();
     QModelIndex highlightedIndex() const;
