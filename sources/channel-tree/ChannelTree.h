@@ -351,7 +351,7 @@ private:
     QString projectedAccountId_;
     // Category headers are both click targets and vertical reorder handles.
     QPersistentModelIndex categoryPress;
-    QPoint categoryPressPosition;
+    int categoryPressY = 0;
     // True during an internal sidebar mouse drag. Structural sidebar
     // mutations from network/realtime callbacks are deferred while this is set.
     bool                                sidebarDragActive = false;

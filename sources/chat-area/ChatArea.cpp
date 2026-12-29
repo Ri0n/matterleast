@@ -495,12 +495,6 @@ void ChatArea::paintEvent(QPaintEvent* event)
 
 void ChatArea::setupHeaderUi()
 {
-    followInterfaceFont(this, [this](const QFont& font) {
-        setFont(font);
-        ui->statusLabel->setFont(font);
-        updateHeaderTitleFont();
-    });
-
     // Topics and post bodies share the same team-scoped ~channel routing.
     ui->statusLabel->setLinkTeamName(conversationTeamName(channel, teamContextId()));
 
@@ -573,8 +567,12 @@ void ChatArea::setupHeaderUi()
     });
 
     refreshHeaderActionIcons();
-    if (!isThread)
-        followInterfaceFont(this, [this](const QFont&) { updateHeaderActionHeight(); });
+    followInterfaceFont(this, [this](const QFont& font) {
+        setFont(font);
+        ui->statusLabel->setFont(font);
+        updateHeaderTitleFont();
+        updateHeaderActionHeight();
+    });
 }
 
 void ChatArea::updateHeaderActionHeight()

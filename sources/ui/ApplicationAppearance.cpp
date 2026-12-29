@@ -31,6 +31,7 @@
 namespace Mattermost {
 namespace {
 constexpr char ServerModeProperty[] = "_matterleast_serverColorMode";
+constexpr char SubtextTabs[] = "_matterleast_subtextTabs";
 constexpr char EffectiveSchemeProperty[] = "_matterleast_effectiveColorScheme";
 
 // QMenu uses this metric both for the icon column and when painting actions.
@@ -98,51 +99,42 @@ public:
     void drawControl(ControlElement element, const QStyleOption* option, QPainter* painter,
                      const QWidget* widget) const override
     {
-        if (element == CE_TabBarTab && documentHeaderRole() != QPalette::Window) {
-            if (const auto* tab = qstyleoption_cast<const QStyleOptionTab*>(option)) {
-                QStyleOptionTab tinted(*tab);
-                const bool selected = tab->state.testFlag(State_Selected);
-                const auto background = tab->palette.brush(selected ? QPalette::ToolTipBase : QPalette::Base);
-                if (!selected) {
-                    tinted.palette.setBrush(QPalette::Window, background);
-                    tinted.palette.setBrush(QPalette::Button, background);
-                    if (widget && widget->objectName() == QLatin1String("navigationTabs")
-                        && tab->state.testFlag(State_Enabled)) {
-                        const auto subtext = tab->palette.brush(QPalette::PlaceholderText);
-                        tinted.palette.setBrush(QPalette::WindowText, subtext);
-                        tinted.palette.setBrush(QPalette::ButtonText, subtext);
-                    }
-                    if ((tab->state & (State_MouseOver | State_Sunken)) || !(tab->state & State_Enabled)) {
-                        QProxyStyle::drawControl(element, &tinted, painter, widget);
-                        return;
-                    }
-                }
+        const auto* tab = element == CE_TabBarTab ? qstyleoption_cast<const QStyleOptionTab*>(option) : nullptr;
+        if (!tab || documentHeaderRole() == QPalette::Window) {
+            QProxyStyle::drawControl(element, option, painter, widget);
+            return;
+        }
 
-                // Keep Qt's outline and Fusion's inner highlight around the exact scheme fill.
-                QProxyStyle::drawControl(CE_TabBarTabShape, &tinted, painter, widget);
-                const bool fusion = baseStyle()->objectName() == QLatin1String("fusion");
-                const int inset = fusion ? 2 : qMax(1, pixelMetric(PM_DefaultFrameWidth, tab, widget));
-                QRect body = tab->rect.adjusted(inset, inset, -inset, 0);
-                // Fusion extends the shape into its physical right neighbour.
-                const auto rightmost = tab->direction == Qt::RightToLeft
-                    ? QStyleOptionTab::Beginning : QStyleOptionTab::End;
-                if (fusion && tab->position != rightmost && tab->position != QStyleOptionTab::OnlyOneTab)
-                    body.adjust(0, 0, pixelMetric(PM_TabBarTabOverlap, tab, widget), 0);
-
-                if (selected) {
-                    const auto text = tab->palette.brush(QPalette::ToolTipText);
-                    tinted.palette.setBrush(QPalette::WindowText, text);
-                    tinted.palette.setBrush(QPalette::ButtonText, text);
-                } else {
-                    body.adjust(0, pixelMetric(PM_TabBarTabShiftVertical, tab, widget),
-                                0, -pixelMetric(PM_TabBarBaseOverlap, tab, widget));
-                }
-                painter->fillRect(body, background);
-                QProxyStyle::drawControl(CE_TabBarTabLabel, &tinted, painter, widget);
+        QStyleOptionTab tinted(*tab);
+        const bool selected = tab->state.testFlag(State_Selected);
+        const auto background = tab->palette.brush(selected ? QPalette::ToolTipBase : QPalette::Base);
+        if (selected || (widget && widget->property(SubtextTabs).toBool() && tab->state.testFlag(State_Enabled))) {
+            const auto text = tab->palette.brush(selected ? QPalette::ToolTipText : QPalette::PlaceholderText);
+            tinted.palette.setBrush(QPalette::WindowText, text);
+            tinted.palette.setBrush(QPalette::ButtonText, text);
+        }
+        if (!selected) {
+            tinted.palette.setBrush(QPalette::Window, background);
+            if ((tab->state & (State_MouseOver | State_Sunken)) || !(tab->state & State_Enabled)) {
+                QProxyStyle::drawControl(element, &tinted, painter, widget);
                 return;
             }
         }
-        QProxyStyle::drawControl(element, option, painter, widget);
+
+        // Preserve Qt's outline and Fusion's inner highlight around the exact scheme fill.
+        QProxyStyle::drawControl(CE_TabBarTabShape, &tinted, painter, widget);
+        const bool fusion = baseStyle()->objectName() == QLatin1String("fusion");
+        const int inset = fusion ? 2 : qMax(1, pixelMetric(PM_DefaultFrameWidth, tab, widget));
+        QRect body = tab->rect.adjusted(inset, inset, -inset, 0);
+        // Fusion overlaps the physical right neighbour, including in RTL layouts.
+        const auto rightmost = tab->direction == Qt::RightToLeft ? QStyleOptionTab::Beginning : QStyleOptionTab::End;
+        if (fusion && tab->position != rightmost && tab->position != QStyleOptionTab::OnlyOneTab)
+            body.adjust(0, 0, pixelMetric(PM_TabBarTabOverlap, tab, widget), 0);
+        if (!selected)
+            body.adjust(0, pixelMetric(PM_TabBarTabShiftVertical, tab, widget),
+                        0, -pixelMetric(PM_TabBarBaseOverlap, tab, widget));
+        painter->fillRect(body, background);
+        QProxyStyle::drawControl(CE_TabBarTabLabel, &tinted, painter, widget);
     }
 };
 
@@ -376,12 +368,13 @@ QPalette::ColorRole documentHeaderRole()
     return scheme.isEmpty() || scheme == QLatin1String("default") ? QPalette::Window : QPalette::ToolTipBase;
 }
 
-void styleDocumentTabs(QTabBar* bar)
+void styleDocumentTabs(QTabBar* bar, bool inactiveSubtext)
 {
     if (!documentTabs) {
         documentTabs = new DocumentTabStyle(qApp->style()->objectName());
         documentTabs->setParent(qApp);
     }
+    bar->setProperty(SubtextTabs, inactiveSubtext);
     bar->setStyle(documentTabs);
 }
 

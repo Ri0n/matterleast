@@ -90,7 +90,7 @@ struct AppearancePalette {
     ThreadColors threads{};
     QColor unreadChannel = text;
     QColor sidebarBackground = chat.background;
-    QColor sidebarHeader = header;
+    QColor sidebarHeader = window;
 
     std::array<QColor*, 18> colorRoles()
     {

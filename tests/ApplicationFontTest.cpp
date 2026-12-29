@@ -126,7 +126,7 @@ private slots:
             QVERIFY(AppearanceCatalog::validEntry(entry));
             QCOMPARE(palette.unreadChannel, palette.text);
             QCOMPARE(palette.sidebarBackground, palette.chat.background);
-            QCOMPARE(palette.sidebarHeader, palette.header);
+            QCOMPARE(palette.sidebarHeader, palette.window);
             auto legacy = entry;
             auto colors = legacy.value("colors").toObject();
             colors.remove("unreadChannel");

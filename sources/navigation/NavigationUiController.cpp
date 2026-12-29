@@ -255,22 +255,18 @@ void NavigationUiController::setupMainWindow()
         connect(&pages, &ChannelPageHost::channelActivated,
                 this, [this] {
             if (switchingTabs || restoringSession) return;
-            QTimer::singleShot(0, this, [this] {
-                // A deferred channel activation must not steal an independently
-                // activated thread tab (including startup session replay).
-                if (mainStack && (!navigationSurfaceStack
-                    || navigationSurfaceStack->currentWidget() == mainStack)) {
-                    recordArea(currentChannelPage());
-                }
+            // A real channel activation can replace a visible thread. Never let
+            // delayed work take over a different page or a newer thread tab.
+            const QPointer<ChatArea> page = currentChannelPage();
+            const QPointer<QWidget> surface = navigationSurfaceStack
+                ? navigationSurfaceStack->currentWidget() : nullptr;
+            QTimer::singleShot(0, this, [this, page, surface] {
+                if (page && currentChannelPage() == page
+                    && (!navigationSurfaceStack || (surface && navigationSurfaceStack->currentWidget() == surface)))
+                    recordArea(page);
             });
         });
         recordArea(currentChannelPage());
-    }
-    if (channelTree) {
-        channelTree->installEventFilter(this);
-        if (channelTree->viewport()) {
-            channelTree->viewport()->installEventFilter(this);
-        }
     }
 
     connect(qApp, &QApplication::aboutToQuit, this, [this] {
@@ -368,7 +364,7 @@ void NavigationUiController::setupThreadPane()
     navigationTabs = new NavigationTabBar(contentHost);
     navigationTabs->setObjectName(QStringLiteral("navigationTabs"));
     navigationTabs->setDocumentMode(true);
-    styleDocumentTabs(navigationTabs);
+    styleDocumentTabs(navigationTabs, true);
     followInterfaceFont(navigationTabs, [bar = navigationTabs](const QFont& font) {
         bar->setFont(font);
     });
@@ -2924,17 +2920,6 @@ bool NavigationUiController::eventFilter(QObject* watched, QEvent* event)
                 return true;
             }
         }
-    }
-
-    // Only a mouse release needs the sidebar viewport. Other events include
-    // child destruction while the main window is tearing down that sidebar.
-    if (event && event->type() == QEvent::MouseButtonRelease && channelTree
-        && (watched == channelTree || watched == channelTree->viewport())) {
-        QTimer::singleShot(0, this, [this] {
-            if (channelTree) {
-                recordArea(currentChannelPage());
-            }
-        });
     }
 
     if (event && event->type() == QEvent::Show) {

@@ -24,6 +24,7 @@
 #include <QStackedWidget>
 #include <QTabWidget>
 #include <QTimer>
+#include <utility>
 
 namespace Mattermost {
 namespace {
@@ -207,9 +208,8 @@ public:
         for (auto index = firstVisibleRow(view); index.isValid(); index = view->indexBelow(index)) {
             if (view->visualRect(index).top() >= height()) break;
             if (!SidebarTreeView::highlightTarget(index, channels)) continue;
-            auto& targets = SidebarItem::isCategory(index.data(SidebarItem::KindRole).toInt())
-                ? categories : rows;
-            targets.append(snapshot(view, index));
+            auto row = snapshot(view, index);
+            (SidebarItem::isCategory(row.kind) ? categories : rows).append(std::move(row));
         }
         rows += categories;
         hints = LinkHints(int(rows.size()),

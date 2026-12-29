@@ -188,6 +188,18 @@ bool semanticBookmarkRestored(ChatLogWidget* view,
 class Server : public QTcpServer
 {
 public:
+    void useTwoCategories()
+    {
+        startupChannels = true;
+        secondChannel = true;
+        sidebarMutationSnapshot = QJsonDocument::fromJson(R"({
+            "categories":[
+                {"id":"fav","team_id":"team","type":"favorites","display_name":"Favorites","channel_ids":["channel_other"]},
+                {"id":"dm","team_id":"team","type":"direct_messages","display_name":"Direct Messages","channel_ids":["channel"]}
+            ],"order":["fav","dm"]
+        })").object();
+    }
+
     QList<QUrl> mentionRequests;
     QStringList postLookups;
     int pendingPostLookups = 0;
@@ -745,6 +757,11 @@ class ThreadTabsIntegrationTest : public QObject
             QVERIFY(bar->rect().contains(sample));
             QCOMPARE(pixels.pixelColor(sample * pixels.devicePixelRatio()), surface);
         }
+    }
+
+    static void checkTabSubtext(QTabBar* bar, bool navigation)
+    {
+        const auto pixels = bar->grab().toImage();
         // A subtext-only change must affect just the inactive navigation labels.
         const auto saved = bar->palette();
         auto changed = saved;
@@ -757,7 +774,7 @@ class ThreadTabsIntegrationTest : public QObject
             const auto scale = pixels.devicePixelRatio();
             const QRect crop(area.topLeft() * scale, area.size() * scale);
             QCOMPARE(pixels.copy(crop) != recolored.copy(crop),
-                     i != bar->currentIndex() && bar->objectName() == QStringLiteral("navigationTabs"));
+                     navigation && i != bar->currentIndex());
         }
     }
 
@@ -3938,16 +3955,9 @@ private slots:
     {
         QFETCH(bool, editPrevious);
         Server server;
-        server.secondChannel = true;
+        server.useTwoCategories();
         server.latestFromPeer = editPrevious;
-        server.sidebarMutationSnapshot = QJsonDocument::fromJson(R"({
-            "categories":[
-                {"id":"fav","team_id":"team","type":"favorites","display_name":"Favorites","channel_ids":["channel_other"]},
-                {"id":"dm","team_id":"team","type":"direct_messages","display_name":"Direct Messages","channel_ids":["channel"]}
-            ],"order":["fav","dm"]
-        })").object();
         server.channelRootCount = 48;
-        server.startupChannels = true;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), QByteArray());
         SingleAccountTestSession fixture(QStringLiteral("vim-fixture"));
@@ -5393,6 +5403,7 @@ private slots:
                 }
             }
         }
+        checkTabSubtext(tabs, true);
     }
 
     void scrollingUpFromLiveEdgeRestoresMeasuredPositionAfterTabSwitch()
@@ -5620,8 +5631,7 @@ private slots:
         } restoreMode;
         MLOptions::instance()->setValue(ThreadNavigation::currentTabKey, currentTab);
         Server server;
-        server.startupChannels = true;
-        server.secondChannel = true;
+        server.useTwoCategories();
         QVERIFY(server.listen(QHostAddress::LocalHost));
         MLOptions::instance()->setValue(sessionKey(serverBaseUrl(server)), QByteArray());
 
@@ -5681,6 +5691,47 @@ private slots:
         QVERIFY(pin);
         QCOMPARE(pin->text(), QStringLiteral("Pin tab"));
 
+        const auto toggleCategories = [&](QPointer<ChatArea> thread) {
+            QVERIFY(thread && thread->isVisible());
+            auto* composer = thread->findChild<OutgoingPostCreator*>();
+            QVERIFY(composer);
+            composer->setPlainText(QStringLiteral("Thread draft"));
+            const int tab = tabs->currentIndex();
+            const int count = tabs->count();
+            auto* unread = MLOptions::instance()->optionObject<bool>(SHOW_UNREAD_IN_COLLAPSED, false);
+            const auto reset = qScopeGuard([unread, saved = unread->value()] { unread->setValue(saved); });
+            QSignalSpy activations(channels, &ChannelTree::channelActivated);
+            for (bool keepUnread : {false, true}) {
+                unread->setValue(keepUnread);
+                for (const auto& id : {QStringLiteral("dm"), QStringLiteral("fav")}) {
+                    QPersistentModelIndex header;
+                    for (auto* row : channels->allItems()) {
+                        if (row->data(SidebarItem::KindRole).toInt() == SidebarItem::Category
+                            && row->data(SidebarItem::IdRole).toString() == id) {
+                            header = channels->indexFromItem(row);
+                            break;
+                        }
+                    }
+                    QVERIFY(header.isValid());
+                    for (bool collapsed : {true, false}) {
+                        channels->scrollTo(header);
+                        const auto point = channels->visualRect(header).center();
+                        QCOMPARE(channels->indexAt(point), QModelIndex(header));
+                        const auto mutations = server.sidebarMutations.size();
+                        QTest::mouseClick(channels->viewport(), Qt::LeftButton, Qt::NoModifier, point);
+                        QTRY_COMPARE(server.sidebarMutations.size(), mutations + 1);
+                        QVERIFY(thread && thread->isVisible());
+                        QVERIFY(header.isValid());
+                        QCOMPARE(channels->categoryIsCollapsed(channels->itemFromIndex(header)), collapsed);
+                        QCOMPARE(tabs->count(), count);
+                        QCOMPARE(tabs->currentIndex(), tab);
+                        QCOMPARE(composer->toPlainText(), QStringLiteral("Thread draft"));
+                        QCOMPARE(activations.count(), 0);
+                    }
+                }
+            }
+        };
+
         QFETCH(bool, explicitAction);
         if (explicitAction) {
             emit channels->getCurrentPage()->threadInCurrentTabRequested(rootId(722));
@@ -5689,11 +5740,20 @@ private slots:
             QTRY_VERIFY(thread->isVisible());
             QCOMPARE(tabs->count(), 1);
             QVERIFY(dock->isHidden());
+            toggleCategories(thread);
             QVERIFY(!ThreadNavigation::currentTab());
             auto* back = window.findChild<QAbstractButton*>(QStringLiteral("navigationBackButton"));
             QTRY_VERIFY(back && back->isEnabled());
             back->click();
             QTRY_VERIFY(channels->getCurrentPage() && channels->getCurrentPage()->isVisible());
+            // Re-clicking the selected parent is still a genuine channel activation.
+            emit channels->getCurrentPage()->threadInCurrentTabRequested(rootId(722));
+            QTRY_VERIFY(!channels->getCurrentPage()->isVisible());
+            auto* parent = channels->currentItem();
+            QVERIFY(parent && parent->data(SidebarItem::IdRole).toString() == QStringLiteral("channel"));
+            QTest::mouseClick(channels->viewport(), Qt::LeftButton, Qt::NoModifier,
+                              channels->visualItemRect(parent).center());
+            QTRY_VERIFY(channels->getCurrentPage()->isVisible());
             return;
         }
 
@@ -5739,6 +5799,7 @@ private slots:
             navigation.openThread(foreign->id, rootId(721));
             QTRY_VERIFY(visibleThread(721));
             QCOMPARE(tabs->count(), 2);
+            toggleCategories(ui.findThread(foreign->id, rootId(721)));
             navigation.openThreadInTab(foreign->id, rootId(721));
             QCOMPARE(tabs->count(), 2);
             return;
@@ -5755,6 +5816,8 @@ private slots:
         QVERIFY(!dock->isHidden());
         QCOMPARE(dock->currentWidget(), static_cast<QWidget*>(
             ui.findThread(QStringLiteral("channel_other"), rootId(721))));
+
+        toggleCategories(ui.findThread(foreign->id, rootId(721)));
 
         auto* back = window.findChild<QAbstractButton*>(
             QStringLiteral("navigationBackButton"));
@@ -7947,6 +8010,7 @@ private slots:
                         ? QStringLiteral("teamToolbar") : QStringLiteral("activityFilterToolbar"));
                     QVERIFY(toolbar && toolbar->isVisible());
                     QTRY_COMPARE(toolbar->palette().color(toolbar->backgroundRole()), colors.sidebarHeader);
+                    QTRY_COMPARE(tabs->tabBar()->palette().color(QPalette::ToolTipBase), colors.window);
                     checkTabFills(tabs->tabBar(), toolbar, colors.sidebarHeader, colors.surface);
                     const auto strip = toolbar->grab().toImage();
                     QCOMPARE(strip.pixelColor(0, strip.height() / 2), colors.sidebarHeader);
@@ -7996,6 +8060,7 @@ private slots:
         mapping->setValue(QStringLiteral("custom-alternate"));
         QTRY_COMPARE(filters->palette().color(filters->backgroundRole()), alternate.sidebarHeader);
         checkTabFills(tabs->tabBar(), filters, alternate.sidebarHeader, alternate.surface);
+        checkTabSubtext(tabs->tabBar(), false);
         QCOMPARE(tree->viewport()->palette().color(QPalette::Base), alternate.sidebarBackground);
         QTRY_COMPARE(activity->viewport()->palette().color(QPalette::Base), alternate.sidebarBackground);
     }

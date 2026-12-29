@@ -332,8 +332,12 @@ top-level tab widget.
 
 Navigation services are owned and discovered through their live Backend/MainWindow QObject children.
 A process-static map keyed by raw owner addresses must not retain services after owner destruction:
-a later session or integration fixture can reuse the same address. The navigation event filter must
-only inspect the sidebar viewport for relevant mouse events, not during child-destruction events.
+a later session or integration fixture can reuse the same address.
+
+Record sidebar channel navigation on successful page activation. A mouse release
+can also toggle a category or finish a drag without opening a channel.
+Deferred recording must still refer to the same channel page and central
+surface, so a later thread activation keeps its place and history.
 
 ## Shared View presenter
 

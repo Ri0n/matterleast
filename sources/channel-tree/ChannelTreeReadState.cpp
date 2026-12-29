@@ -135,7 +135,7 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
     if (SidebarItem::isCategory(index.data(ItemKindRole).toInt())) {
         if (event->button() == Qt::LeftButton && !renderingSidebar && !sidebarDragActive) {
             categoryPress = index;
-            categoryPressPosition = eventPos;
+            categoryPressY = eventPos.y();
         }
         event->accept();
         return;
@@ -159,7 +159,6 @@ void ChannelTree::mousePressEvent(QMouseEvent* event)
     }
 }
 
-
 void ChannelTree::mouseMoveEvent(QMouseEvent* event)
 {
     if (sidebarDragActive) {
@@ -168,22 +167,7 @@ void ChannelTree::mouseMoveEvent(QMouseEvent* event)
         return;
     }
 
-    const QModelIndex index = indexAt(event->pos());
-    const bool hasAdd = index.isValid()
-        && index.data(SidebarItem::CategoryActionRole).toBool();
-    const bool hasMenu = index.isValid()
-        && index.data(SidebarItem::CategoryMenuRole).toBool();
-    const QRect rowRect = (hasAdd || hasMenu) ? visualRect(index) : QRect();
-    const auto accessoryRect = [&rowRect](int slot) {
-        return QRect(rowRect.right() - (slot + 1) * 30 + 1,
-                     rowRect.top(), 30, rowRect.height());
-    };
-    const bool addHovered = hasAdd && accessoryRect(0).contains(event->pos());
-    // The options icon is revealed on category-row hover, not only after
-    // the pointer finds its otherwise invisible 30 px click target.
-    const bool menuHovered = hasMenu && rowRect.contains(event->pos());
-
-    if (_channelDelegate->setCategoryHover(index, addHovered, menuHovered))
+    if (_channelDelegate->setCategoryHover(indexAt(event->pos()), event->pos()))
         viewport()->update();
 
     // Qt's default Manhattan-distance threshold is appropriate for channel
@@ -193,7 +177,7 @@ void ChannelTree::mouseMoveEvent(QMouseEvent* event)
         categoryPress = QModelIndex();
     } else if (categoryPress.isValid()) {
         if (categoryPress.data(ItemKindRole).toInt() == CategoryItemKind
-            && qAbs(event->pos().y() - categoryPressPosition.y())
+            && qAbs(event->pos().y() - categoryPressY)
                 >= qMax(12, 2 * QApplication::startDragDistance()))
             startDrag(Qt::MoveAction);
         event->accept();
@@ -202,7 +186,6 @@ void ChannelTree::mouseMoveEvent(QMouseEvent* event)
 
     SidebarTreeView::mouseMoveEvent(event);
 }
-
 
 void ChannelTree::mouseReleaseEvent(QMouseEvent* event)
 {
@@ -285,7 +268,7 @@ QModelIndex ChannelTree::moveCursor(CursorAction action, Qt::KeyboardModifiers m
 
 void ChannelTree::leaveEvent(QEvent* event)
 {
-    if (_channelDelegate->setCategoryHover({}, false, false))
+    if (_channelDelegate->setCategoryHover({}, {}))
         viewport()->update();
     SidebarTreeView::leaveEvent(event);
 }

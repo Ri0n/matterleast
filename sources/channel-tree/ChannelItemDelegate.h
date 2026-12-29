@@ -37,7 +37,7 @@ public:
     void setDragGap(const QModelIndex& index, int before, int after);
     void setDragCollapse(const QModelIndex& index, qreal progress);
     void clearDragGeometry();
-    bool setCategoryHover(const QModelIndex& index, bool add, bool menu);
+    bool setCategoryHover(const QModelIndex& index, const QPoint& pos);
 
     QSize sizeHint(const QStyleOptionViewItem& option,
                    const QModelIndex& index) const override;
