@@ -59,7 +59,7 @@ public:
             composerArea = qobject_cast<ChatArea*>(parentWidget());
             if (composerArea) {
                 if (auto* overlay = composerArea->findChild<FormattingToolbarOverlay*>(QString(), Qt::FindDirectChildrenOnly))
-                    connect(overlay, &FormattingToolbarOverlay::floatingPanelRaised, this, &QWidget::raise);
+                    formattingPanel = overlay->panel();
                 // Keep the mode label above the panel, clear of the editor and buttons.
                 composerBadge = new QLabel(parentWidget());
                 composerBadge->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -95,6 +95,7 @@ public:
     // Keep keyboard focus on the actual editor or timeline.
     QPointer<QWidget> zone;
     QPointer<ChatArea> composerArea;
+    QPointer<QWidget> formattingPanel;
     QPointer<QLabel> composerBadge;
     QString modeText() const
     {
@@ -105,7 +106,10 @@ public:
         if (composerBadge) {
             composerBadge->setText(modeText());
             composerBadge->adjustSize();
-            composerBadge->move(qMax(0, geometry().right() - composerBadge->width()), qMax(0, y() - composerBadge->height()));
+            int top = y();
+            if (formattingPanel && formattingPanel->parentWidget() == composerArea && formattingPanel->isVisible())
+                top = qMin(top, formattingPanel->y());
+            composerBadge->move(qMax(0, geometry().right() - composerBadge->width()), qMax(0, top - composerBadge->height()));
             composerBadge->setVisible(typing || !pending.isEmpty());
         }
         update();
@@ -578,6 +582,9 @@ class VimNavigation final : public QObject {
     {
         const bool click = event->type() == QEvent::MouseButtonPress;
         if (click) cancel();
+        // ChannelTree gives ordinary rows focus after hit testing. Wait for
+        // FocusIn so clicking a category keeps the editor's current Vim mode.
+        if (click && nav.channelTree && w == nav.channelTree->viewport()) return;
         if (auto* page = collection(main); contains(page, w)) {
             if (contains(page->searchEdit, w)) focus(page->searchEdit, true, false);
             else focus(page->vimList(), false, false);
@@ -614,6 +621,12 @@ class VimNavigation final : public QObject {
     {
         if (nav.shuttingDown) return false;
         const auto type = event->type();
+        if (frame && frame->formattingPanel == object) {
+            // Keep the outline over the sliding panel and the mode badge above it.
+            if (type == QEvent::ZOrderChange) frame->raise();
+            if (type == QEvent::Move || type == QEvent::Show || type == QEvent::Hide)
+                frame->refresh();
+        }
         if (type == QEvent::InputMethod && frame && !frame->typing
             && object == frame->zone && qobject_cast<OutgoingPostCreator*>(object)) {
             event->accept();

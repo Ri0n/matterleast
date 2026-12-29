@@ -103,7 +103,7 @@ public:
     // Temporary accessor for navigation callers that still require a live session.
 	BackendChannel& getChannel ();
     QMenu* headerActionsMenu() const { return chatActionsMenu; }
-    void refreshHeaderAppearance();
+    const QPalette& headerPalette() const;
     bool cancelMessageSelection();
     void openFind();
     void attachFileFromKeyboard();
@@ -195,6 +195,7 @@ signals:
     void threadToggleRequested(const QString& rootId);
     void threadInCurrentTabRequested(const QString& rootId);
     void headerActionsChanged();
+    void headerPaletteChanged();
 
 private slots:
     void on_userAvatar_clicked();
@@ -220,6 +221,7 @@ private:
     EmojiRegistry& emojiRegistry() const;
 	void setupHeaderUi();
 	void updateHeaderTitleFont();
+    void refreshHeaderAppearance();
     void refreshHeaderTitle(bool hovered = false);
     void updateHeaderActionHeight();
     void rebuildHeaderActions();

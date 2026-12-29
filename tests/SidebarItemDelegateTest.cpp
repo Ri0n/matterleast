@@ -539,6 +539,18 @@ private slots:
                 QCOMPARE(hover.pixelColor(1, 1).alpha(), 0);
                 QCOMPARE(paint(QStyle::State_Selected | QStyle::State_HasFocus), idle);
                 QCOMPARE(paint(QStyle::State_MouseOver | QStyle::State_Sunken), hover);
+                item->setData(true, SidebarItem::MutedRole);
+                const auto peakAlpha = [](const QImage& image) {
+                    int peak = 0;
+                    for (int y = 0; y < image.height(); ++y)
+                        for (int x = 0; x < image.width(); ++x)
+                            peak = qMax(peak, qAlpha(image.pixel(x, y)));
+                    return peak;
+                };
+                const int muted = peakAlpha(paint({}));
+                QVERIFY(muted > 0 && muted < peakAlpha(idle));
+                QVERIFY(peakAlpha(paint(QStyle::State_MouseOver)) < peakAlpha(hover));
+                item->setData(false, SidebarItem::MutedRole);
                 option.palette.setColor(QPalette::Text, accent);
                 QCOMPARE(paint({}), hover);
             }

@@ -191,6 +191,7 @@ The remaining implementation sequence and acceptance evidence are maintained in 
 - Tests: notification permission denied, background foreground transition, process death, VPN/network loss, account switch, notification click, muted channel, unread accuracy, no duplicate connection or notification.
 
 ### B6 — feature parity and optional capabilities
+- Quick keeps the original built-in header shades even when Widgets uses the window brush for document tabs. Both resolve saved colors through the [shared catalog](color-schemes.md). See [B6 settings](android/b6-feature-parity.md#settings-and-touch-sidebar-reordering).
 - Add saved/drafts/search/recent mentions, category editing, membership and profile/status, polls, forwarding, full settings, emoji/custom server actions using common APIs. Track feature parity matrix; distinguish unsupported feature from bug.
 - Calls: audit GStreamer/rtcd transport, Android audio focus/routes, mic/camera permissions, native dependency packaging and screen sharing. Separate provider/GUI; use explicit bundled plugin allowlist only after feasibility and security review. Desktop plugin SDK still supported; Android arbitrary native plugin installation not in scope. ACP/MCP, spellcheck, desktop-specific integrations optional/deferred unless agreed. Unsupported actions absent or clearly disabled. Basic messaging APK can be tested before calls parity; no silent claims of full parity.
 

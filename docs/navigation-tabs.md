@@ -270,10 +270,11 @@ A transient collection never consumes or replaces a pinned chat tab, never enter
 ## Passive sidebar refresh must not navigate
 
 The sidebar is a projection of server categories and conversation search.
-Category toggles apply immediately. A successful collapse or expand request
-must not replace the category with its echoed snapshot, which can predate
-a later toggle or membership change. A failed request rolls back only if
-the category still has the requested collapse state.
+Category toggles apply immediately. Each category sends one collapse or
+expand request at a time. Further clicks update the desired state. When
+the request completes, the client sends any outstanding change using the
+current membership. A failed request rolls back only if no newer click
+superseded it. The server's echoed category never replaces local edits.
 Removing a row leaves the current page, its history and its draft in place.
 If the row returns, reconciliation restores the highlight without activating
 the page again. Explicit navigation can reopen an existing page by channel ID

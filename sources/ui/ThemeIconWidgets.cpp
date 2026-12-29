@@ -258,8 +258,6 @@ void ThemeToolButton::paintEvent(QPaintEvent*)
         ? ButtonSelection::Solid : ButtonSelection::Tinted, tabClose);
     QStyleOptionToolButton option;
     initStyleOption(&option);
-    if (tabClose)
-        option.palette = QApplication::palette();
     option.state &= ~(QStyle::State_MouseOver | QStyle::State_Sunken | QStyle::State_Raised);
     if (menu() && !text().isEmpty() && icon().isNull()) {
         const int extent = style()->pixelMetric(QStyle::PM_MenuButtonIndicator, &option, this);

@@ -62,37 +62,6 @@
 namespace Mattermost {
 namespace {
 
-// Styled QLabels may not receive a widget-level palette event. Observe
-// the application event once, rather than installing a global filter for
-// every header or reparsing Markdown on every paint.
-class HeaderPaletteMonitor final : public QObject
-{
-public:
-    explicit HeaderPaletteMonitor(QApplication* app) : QObject(app)
-    {
-        app->installEventFilter(this);
-    }
-
-protected:
-    bool eventFilter(QObject* watched, QEvent* event) override
-    {
-        if (watched == qApp && event->type() == QEvent::ApplicationPaletteChange) {
-            for (auto* widget : QApplication::allWidgets()) {
-                if (auto* header = qobject_cast<ChannelHeaderTextLabel*>(widget))
-                    header->refreshPalette();
-            }
-        }
-        return QObject::eventFilter(watched, event);
-    }
-};
-
-void ensureHeaderPaletteMonitor()
-{
-    static QPointer<HeaderPaletteMonitor> monitor;
-    if (!monitor && qApp)
-        monitor = new HeaderPaletteMonitor(qApp);
-}
-
 constexpr int PopoverAnimationDurationMs = 180;
 constexpr int PopoverHorizontalMargin = 16;
 constexpr int PopoverBottomMargin = 8;
@@ -178,7 +147,10 @@ ChannelHeaderTextLabel::ChannelHeaderTextLabel(QWidget* parent)
     setMinimumWidth(0);
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     installEventFilter(this);
-    ensureHeaderPaletteMonitor();
+    // A styled label can keep a resolved palette even when its parent
+    // changes. Observe the actual surface containing the topic.
+    if (parent)
+        parent->installEventFilter(this);
 
     connect(this, &QLabel::linkActivated, this, [this](const QString& href) {
         openLink(QUrl(href));
@@ -247,6 +219,11 @@ void ChannelHeaderTextLabel::mouseMoveEvent(QMouseEvent* event)
     if (start != _hoveredStart) displayTopic(start);
 }
 
+const QPalette& ChannelHeaderTextLabel::topicPalette() const
+{
+    return parentWidget() ? parentWidget()->palette() : palette();
+}
+
 void ChannelHeaderTextLabel::setText(const QString& text)
 {
     // Do not keep the URL tooltip from a previously hovered link after the
@@ -305,7 +282,7 @@ void ChannelHeaderTextLabel::setText(const QString& text)
 
     show();
     formattedText = formatCollapsedTopic(
-        *_collapsedDocument, text, font(), _emojiRegistry, _linkTeamName, QApplication::palette());
+        *_collapsedDocument, text, font(), _emojiRegistry, _linkTeamName, topicPalette());
     displayTopic();
     updateCollapsedHeight();
 
@@ -319,7 +296,7 @@ void ChannelHeaderTextLabel::setText(const QString& text)
                 if (sourceText.isEmpty() || !_collapsedDocument) {
                     return;
                 }
-                applyCollapsedColors(*_collapsedDocument, QApplication::palette());
+                applyCollapsedColors(*_collapsedDocument, topicPalette());
                 formattedText = MessageFormatter::htmlWithLinkToolTips(
                     _collapsedDocument->toHtml());
                 displayTopic();
@@ -354,11 +331,8 @@ void ChannelHeaderTextLabel::refreshPalette()
     paletteRefreshPending = true;
     QTimer::singleShot(0, this, [this] {
         paletteRefreshPending = false;
-        // Stylesheets may retain a resolved local palette on QLabel.
-        // The header follows the application scheme, not that stale snapshot.
-        const QPalette current = QApplication::palette();
         if (_collapsedDocument && !sourceText.isEmpty()) {
-            applyCollapsedColors(*_collapsedDocument, current);
+            applyCollapsedColors(*_collapsedDocument, topicPalette());
             const QString html = MessageFormatter::htmlWithLinkToolTips(_collapsedDocument->toHtml());
             if (formattedText != html) {
                 formattedText = html;
@@ -367,7 +341,7 @@ void ChannelHeaderTextLabel::refreshPalette()
             }
         }
         if (popover) {
-            QPalette panelPalette = current;
+            QPalette panelPalette = QApplication::palette();
             panelPalette.setColor(QPalette::Base, panelPalette.color(QPalette::Window));
             if (popover->palette() != panelPalette)
                 popover->setPalette(panelPalette);
@@ -905,6 +879,8 @@ void ChannelHeaderTextLabel::openLink(const QUrl& url)
 
 bool ChannelHeaderTextLabel::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == parentWidget() && event->type() == QEvent::PaletteChange)
+        refreshPalette();
     const bool isLabel = watched == this;
     const bool isPopover = popover && watched == popover.data();
 

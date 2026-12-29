@@ -177,7 +177,6 @@ private:
     void detachThread(ChatArea* area);
     void updateThreadButton(ChatArea* area);
     void refreshThreadButtonIcons(ChatArea* area);
-    bool headerPaletteRefreshPending_ = false;
     void syncSplitterEdgeGutters();
     int comfortableChatPaneWidth() const;
     bool canResizeForThreadPane() const;

@@ -531,8 +531,9 @@ void ChannelItemDelegate::paint(QPainter* painter,
     if (view_) {
         // The view supplies the style option, but the viewport owns the list brush.
         const auto* viewport = view_->viewport();
-        content.palette.setBrush(QPalette::Base, viewport->palette().brush(
-            content.palette.currentColorGroup(), viewport->backgroundRole()));
+        const auto group = content.palette.currentColorGroup();
+        content.palette.setBrush(QPalette::Base, viewport->palette().brush(group, viewport->backgroundRole()));
+        content.palette.setBrush(QPalette::Text, viewport->palette().brush(group, QPalette::Text));
         rowBackground.setLeft(0);
         rowBackground.setRight(viewport->width() - 1);
     }
@@ -587,25 +588,19 @@ void ChannelItemDelegate::paint(QPainter* painter,
         QStyleOptionViewItem labelOption(content);
         labelOption.rect.adjust(0, 0, -(showAdd ? CategoryActionHitWidth : 0)
                                         - (showMenu ? CategoryActionHitWidth : 0), 0);
-        if (index.data(SidebarItem::MutedRole).toBool()) {
-            QColor mutedText = labelOption.palette.color(QPalette::Text);
-            mutedText.setAlphaF(mutedText.alphaF() * 0.65);
-            labelOption.palette.setColor(QPalette::Text, mutedText);
-        }
+        const auto role = selected ? QPalette::HighlightedText
+            : category && hovered ? QPalette::Highlight : QPalette::Text;
+        QColor foreground = content.palette.color(role);
+        if (index.data(SidebarItem::MutedRole).toBool())
+            foreground.setAlphaF(foreground.alphaF() * 0.65);
         if (server || category) {
             // Accessory space constrains the label, not the selection.
             initStyleOption(&labelOption, index);
-            QColor foreground = content.palette.color(selected
-                ? QPalette::HighlightedText : QPalette::Text);
-            if (index.data(SidebarItem::MutedRole).toBool())
-                foreground.setAlphaF(foreground.alphaF() * 0.65);
             QRect textRect = labelOption.rect.adjusted(HorizontalMargin, 0, -HorizontalMargin, 0);
             {
                 const auto* style = content.widget ? content.widget->style() : QApplication::style();
                 if (!compact && !server)
                     labelOption.font = secondaryFont(labelOption.font);
-                if (category)
-                    foreground = content.palette.color(hovered ? QPalette::Highlight : QPalette::Text);
                 if (!compact) labelOption.font.setBold(true);
                 const bool rtl = content.direction == Qt::RightToLeft;
                 const auto takeSlot = [&](int size) {
@@ -650,6 +645,7 @@ void ChannelItemDelegate::paint(QPainter* painter,
                 }
             }
         } else {
+            labelOption.palette.setColor(role, foreground);
             QStyledItemDelegate::paint(painter, labelOption, index);
         }
         const auto drawAction = [painter, &content, actionExtent](const QString& resource,

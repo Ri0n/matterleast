@@ -2393,6 +2393,14 @@
         <translation>Заголовок боковой панели</translation>
     </message>
     <message>
+        <source>Sidebar text</source>
+        <translation>Текст боковой панели</translation>
+    </message>
+    <message>
+        <source>Sidebar header text</source>
+        <translation>Текст заголовка боковой панели</translation>
+    </message>
+    <message>
         <source>Avatar</source>
         <translation>Аватар</translation>
     </message>

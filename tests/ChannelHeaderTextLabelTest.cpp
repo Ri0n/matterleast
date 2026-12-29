@@ -115,6 +115,13 @@ void ChannelHeaderTextLabelTest::existingHeaderFollowsPaletteChanges()
         return plain && link;
     };
     QTRY_VERIFY(hasColors(dark));
+    auto local = dark;
+    local.setColor(QPalette::WindowText, QColor("#102030"));
+    local.setColor(QPalette::Link, QColor("#205080"));
+    host.setPalette(local);
+    QTRY_VERIFY(hasColors(local));
+    host.setPalette(QPalette());
+    QTRY_VERIFY(hasColors(dark));
     QVERIFY(showPopover(label));
     auto* popup = host.findChild<QScrollArea*>(QStringLiteral("channelHeaderTextPopover"));
     QVERIFY(popup);

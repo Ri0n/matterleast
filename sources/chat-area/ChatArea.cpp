@@ -117,15 +117,8 @@ EmojiRegistry& ChatArea::emojiRegistry() const
 
 QRect ChatArea::composerFocusBounds() const
 {
-    QRect bounds = ui->composerPanelLayout->geometry();
-    const auto include = [&](QWidget* child) {
-        if (child && !child->isHidden())
-            bounds |= QRect(child->mapTo(this, QPoint()), child->size());
-    };
-    include(ui->outgoingPostCreator);
-    for (int i = 0; i < ui->composerLayout->count(); ++i)
-        include(ui->composerLayout->itemAt(i)->widget());
-    return bounds;
+    // The panel is a direct child. Its layout uses panel-local coordinates.
+    return ui->composerPanel->geometry();
 }
 
 ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContextId, bool initialize)
@@ -303,7 +296,8 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString rootId, Ch
     const QString teamId = ThreadFollowModel::teamFor(account_, channel, root_id, this->teamContextId());
 
     if (!root_id.isEmpty() && !teamId.isEmpty()) {
-        threadFollowButton = new ThemeIconButton(this);
+        threadFollowButton = new ThemeIconButton(ui->headerPanel);
+        threadFollowButton->setProperty(ThemeIconToolbarProperty, true);
         threadFollowButton->setObjectName(QStringLiteral("threadFollowButton"));
         sizeInterfaceAction(threadFollowButton, HeaderActionIconExtent, {24, 24});
         threadFollowButton->setProperty(ThemeIconResourceProperty,
@@ -489,12 +483,13 @@ void ChatArea::paintEvent(QPaintEvent* event)
         return;
 
     QPainter painter(this);
-    painter.fillRect(0, 0, width(), contentTop - 1, palette().brush(documentHeaderRole()));
+    painter.fillRect(0, 0, width(), contentTop - 1, headerPalette().brush(QPalette::Window));
     painter.fillRect(0, contentTop - 1, width(), 1, palette().brush(QPalette::Mid));
 }
 
 void ChatArea::setupHeaderUi()
 {
+    ui->headerPanel->setPalette(documentHeaderPalette(palette()));
     // Topics and post bodies share the same team-scoped ~channel routing.
     ui->statusLabel->setLinkTeamName(conversationTeamName(channel, teamContextId()));
 
@@ -510,7 +505,7 @@ void ChatArea::setupHeaderUi()
                       || channel.type == BackendChannel::groupChannel)
         && PluginManager::instance()) {
         auto& calls = *PluginManager::instance();
-        chatCallButton = new ThemeToolButton(this);
+        chatCallButton = new ThemeToolButton(ui->headerPanel);
         chatCallButton->setObjectName(QStringLiteral("chatCallButton"));
         chatCallButton->setAutoRaise(true);
         chatCallButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
@@ -536,7 +531,7 @@ void ChatArea::setupHeaderUi()
         refreshCallButton();
     }
 
-    chatActionsButton = new ThemeToolButton(this);
+    chatActionsButton = new ThemeToolButton(ui->headerPanel);
     chatActionsButton->setObjectName(QStringLiteral("chatActionsButton"));
     chatActionsButton->setAutoRaise(true);
     chatActionsButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
@@ -811,7 +806,7 @@ void ChatArea::refreshCallButton()
     chatCallButton->setAccessibleName(hint);
     const QString icon = current ? QStringLiteral(":/icons/call-end")
                                  : QStringLiteral(":/icons/call-start");
-    chatCallButton->setIcon(IconUtils::symbolicIcon(icon));
+    chatCallButton->setIcon(IconUtils::tintedSymbolicIcon(icon, headerPalette().color(QPalette::ButtonText)));
 }
 
 void ChatArea::refreshHeaderTitle(bool hovered)
@@ -826,7 +821,7 @@ void ChatArea::refreshHeaderTitle(bool hovered)
     }
 #endif
     if (isThread) {
-        const auto color = QApplication::palette().color(QPalette::Link).name();
+        const auto color = headerPalette().color(QPalette::Link).name();
         const auto decoration = hovered ? QStringLiteral("underline") : QStringLiteral("none");
         title = QStringLiteral("<a href=\"channel\" style=\"color:%1;text-decoration:%2\">%3</a>")
                     .arg(color, decoration, title.toHtmlEscaped());
@@ -834,15 +829,21 @@ void ChatArea::refreshHeaderTitle(bool hovered)
     ui->titleLabel->setText(title);
 }
 
+const QPalette& ChatArea::headerPalette() const
+{
+    return ui->headerPanel->palette();
+}
+
 void ChatArea::refreshHeaderAppearance()
 {
     if (!ui)
         return;
-    if (isThread) {
+    ui->headerPanel->setPalette(documentHeaderPalette(palette()));
+    if (isThread)
         refreshHeaderTitle();
-    }
     ui->statusLabel->refreshPalette();
     refreshHeaderActionIcons();
+    emit headerPaletteChanged();
 }
 
 void ChatArea::refreshHeaderActionIcons()
@@ -851,19 +852,12 @@ void ChatArea::refreshHeaderActionIcons()
         return;
     }
 
-    if (ui->usersButton) {
-        ui->usersButton->setIcon(
-            IconUtils::symbolicIcon(QStringLiteral(":/icons/members")));
-    }
-    if (ui->pinnedPostsButton) {
-        ui->pinnedPostsButton->setIcon(
-            IconUtils::symbolicIcon(QStringLiteral(":/icons/pin")));
-    }
+    const auto tint = headerPalette().color(QPalette::ButtonText);
+    ui->usersButton->setIcon(IconUtils::tintedSymbolicIcon(QStringLiteral(":/icons/members"), tint));
+    ui->pinnedPostsButton->setIcon(IconUtils::tintedSymbolicIcon(QStringLiteral(":/icons/pin"), tint));
     refreshCallButton();
-    if (chatActionsButton) {
-        chatActionsButton->setIcon(
-            IconUtils::symbolicIcon(QStringLiteral(":/icons/burger")));
-    }
+    if (chatActionsButton)
+        chatActionsButton->setIcon(IconUtils::tintedSymbolicIcon(QStringLiteral(":/icons/burger"), tint));
     if (chatActionsMenu) {
         IconUtils::refreshMenuActionIcons(*chatActionsMenu);
     }

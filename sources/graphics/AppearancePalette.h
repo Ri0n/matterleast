@@ -8,7 +8,6 @@
 #include <QJsonArray>
 #include <QPalette>
 #include <QString>
-#include <array>
 #include <QVector>
 #include "options/AppearanceCatalog.h"
 
@@ -81,7 +80,7 @@ struct AppearancePalette {
         }
     };
 
-    QColor window, surface, headerText, text, muted, placeholder,
+    QColor window, surface, header, headerText, text, muted, placeholder,
         link, accent, accentText, divider, avatar;
     struct ChatDecoration {
         QColor background, incoming, outgoing;
@@ -90,27 +89,17 @@ struct AppearancePalette {
     ThreadColors threads{};
     QColor unreadChannel = text;
     QColor sidebarBackground = chat.background;
-    QColor header = window;
+    QColor sidebarText = text;
     QColor sidebarHeader = window;
-
-    std::array<QColor*, 18> colorRoles()
-    {
-        return {&window, &surface, &header, &headerText, &text, &muted, &placeholder,
-                &link, &accent, &accentText, &divider, &avatar, &unreadChannel, &sidebarBackground, &sidebarHeader,
-                &chat.background, &chat.incoming, &chat.outgoing};
-    }
+    QColor sidebarHeaderText = headerText;
 
     QJsonObject toEntry(const QString& name, bool dark) const
     {
-        auto copy = *this;
-        const auto roles = copy.colorRoles();
         QJsonObject colors, decoration;
-        const auto interfaceKeys = AppearanceCatalog::interfaceRoles();
-        const auto chatKeys = AppearanceCatalog::chatRoles();
-        for (int i = 0; i < interfaceKeys.size(); ++i)
-            colors.insert(interfaceKeys.at(i), roles[size_t(i)]->name());
-        for (int i = 0; i < chatKeys.size(); ++i)
-            decoration.insert(chatKeys.at(i), roles[size_t(interfaceKeys.size() + i)]->name());
+        using Group = AppearanceCatalog::ColorGroup;
+        AppearanceCatalog::visitColors([&](Group group, const char* key, const char*, auto field) {
+            (group == Group::Chat ? decoration : colors).insert(key, field(*this).name());
+        });
         decoration.insert("patternOpacity", chat.patternOpacity);
         decoration.insert("randomThreadColors", threads.randomHues);
         if (!threads.accents.isEmpty() && threads.accents.front().isValid()) {
@@ -128,18 +117,20 @@ struct AppearancePalette {
         auto result = builtinForScheme(QStringLiteral("dark"));
         if (!AppearanceCatalog::validEntry(entry))
             return result;
-        const auto roles = result.colorRoles();
-        const auto interfaceKeys = AppearanceCatalog::interfaceRoles();
-        const auto chatKeys = AppearanceCatalog::chatRoles();
         const auto colors = entry.value("colors").toObject();
         const auto decoration = entry.value("chat").toObject();
-        for (int i = 0; i < interfaceKeys.size(); ++i)
-            *roles[size_t(i)] = QColor(colors.value(interfaceKeys.at(i)).toString());
-        for (int i = 0; i < chatKeys.size(); ++i)
-            *roles[size_t(interfaceKeys.size() + i)] = QColor(decoration.value(chatKeys.at(i)).toString());
-        if (!colors.contains("unreadChannel")) result.unreadChannel = result.text;
-        if (!colors.contains("sidebarBackground")) result.sidebarBackground = result.chat.background;
-        if (!colors.contains("sidebarHeader")) result.sidebarHeader = result.header;
+        using Group = AppearanceCatalog::ColorGroup;
+        AppearanceCatalog::visitColors([&](Group group, const char* key, const char*, auto field) {
+            const auto& source = group == Group::Chat ? decoration : colors;
+            field(result) = QColor(source.value(key).toString());
+        });
+        if (!result.sidebarBackground.isValid()) result.sidebarBackground = result.chat.background;
+        if (!result.sidebarHeader.isValid()) result.sidebarHeader = result.header;
+        if (!result.sidebarText.isValid())
+            result.sidebarText = receiptColor(result.text, result.sidebarBackground);
+        if (!result.sidebarHeaderText.isValid())
+            result.sidebarHeaderText = receiptColor(result.headerText, result.sidebarHeader);
+        if (!result.unreadChannel.isValid()) result.unreadChannel = result.sidebarText;
         const auto accents = decoration.value("threadAccents").toArray();
         result.threads.accents.clear();
         result.threads.randomHues = decoration.value("randomThreadColors").toBool(accents.isEmpty());
@@ -156,48 +147,64 @@ struct AppearancePalette {
         return entry.isEmpty() ? builtinForScheme(scheme) : fromEntry(entry);
     }
 
+    static AppearancePalette mobileForScheme(const QString& scheme)
+    {
+        const auto entry = AppearanceCatalog::current().entry(scheme);
+        return entry.isEmpty() ? preset(scheme) : fromEntry(entry);
+    }
+
     static AppearancePalette builtinForScheme(const QString& scheme)
+    {
+        auto colors = preset(scheme);
+        // Desktop joins document tabs and toolbars to the window. Quick keeps
+        // its original header color. Explicit custom headers apply to both.
+        colors.header = colors.window;
+        return colors;
+    }
+
+private:
+    static AppearancePalette preset(const QString& scheme)
     {
         if (scheme == QLatin1String("nordic")) {
             return {
-                QColor("#202E3D"), QColor("#202E3D"), QColor("#E5EDF4"), QColor("#E5EDF4"), QColor("#9CAFC0"), QColor("#71889B"), QColor("#A2CDDA"), QColor("#417990"), QColor("#ffffff"), QColor("#354A5D"), QColor("#83BCCF"),
+                QColor("#202E3D"), QColor("#202E3D"), QColor("#26394A"), QColor("#E5EDF4"), QColor("#E5EDF4"), QColor("#9CAFC0"), QColor("#71889B"), QColor("#A2CDDA"), QColor("#417990"), QColor("#ffffff"), QColor("#354A5D"), QColor("#83BCCF"),
                 {QColor("#192531"), QColor("#304353"), QColor("#28556D"), 0.16}
             };
         }
         if (scheme == QLatin1String("forest")) {
             return {
-                QColor("#233830"), QColor("#233830"), QColor("#E5F0E8"), QColor("#E5F0E8"), QColor("#A2BDAA"), QColor("#789987"), QColor("#B4DDBE"), QColor("#407C5C"), QColor("#ffffff"), QColor("#395346"), QColor("#9ACBA6"),
+                QColor("#233830"), QColor("#233830"), QColor("#294438"), QColor("#E5F0E8"), QColor("#E5F0E8"), QColor("#A2BDAA"), QColor("#789987"), QColor("#B4DDBE"), QColor("#407C5C"), QColor("#ffffff"), QColor("#395346"), QColor("#9ACBA6"),
                 {QColor("#192D26"), QColor("#30473D"), QColor("#36644E"), 0.16}
             };
         }
         if (scheme == QLatin1String("twilight")) {
             return {
-                QColor("#17212B"), QColor("#17212B"), QColor("#E5EDF4"), QColor("#E5EDF4"), QColor("#BCCBD8"), QColor("#B5C5D4"), QColor("#85C9FF"), QColor("#3675AA"), QColor("#ffffff"), QColor("#304050"), QColor("#5EB5F7"),
+                QColor("#17212B"), QColor("#17212B"), QColor("#242F3D"), QColor("#E5EDF4"), QColor("#E5EDF4"), QColor("#BCCBD8"), QColor("#B5C5D4"), QColor("#85C9FF"), QColor("#3675AA"), QColor("#ffffff"), QColor("#304050"), QColor("#5EB5F7"),
                 // Cool dark-blue surfaces retain the shared chat wallpaper.
                 {QColor("#0E1621"), QColor("#182533"), QColor("#2B5278"), 0.16}
             };
         }
         if (scheme == QLatin1String("lagoon")) {
             return {
-                QColor("#D8EBE9"), QColor("#D8EBE9"), QColor("#23433F"), QColor("#23433F"), QColor("#587B75"), QColor("#5B7974"), QColor("#1A625E"), QColor("#287C77"), QColor("#ffffff"), QColor("#A9CECA"), QColor("#287C77"),
+                QColor("#D8EBE9"), QColor("#D8EBE9"), QColor("#CEE5E2"), QColor("#23433F"), QColor("#23433F"), QColor("#587B75"), QColor("#5B7974"), QColor("#1A625E"), QColor("#287C77"), QColor("#ffffff"), QColor("#A9CECA"), QColor("#287C77"),
                 {QColor("#E5F1EF"), QColor("#F8FDFC"), QColor("#B8DFD7"), 0.10}
             };
         }
         if (scheme == QLatin1String("sandstone")) {
             return {
-                QColor("#E8DFD1"), QColor("#E8DFD1"), QColor("#4B3B2D"), QColor("#4B3B2D"), QColor("#88735E"), QColor("#78634F"), QColor("#794923"), QColor("#94613B"), QColor("#ffffff"), QColor("#C7B49A"), QColor("#94613B"),
+                QColor("#E8DFD1"), QColor("#E8DFD1"), QColor("#E8DCC9"), QColor("#4B3B2D"), QColor("#4B3B2D"), QColor("#88735E"), QColor("#78634F"), QColor("#794923"), QColor("#94613B"), QColor("#ffffff"), QColor("#C7B49A"), QColor("#94613B"),
                 {QColor("#F2EBE0"), QColor("#FFF9F0"), QColor("#E6CFAD"), 0.10}
             };
         }
         if (scheme == QLatin1String("lavender")) {
             return {
-                QColor("#E2DEEF"), QColor("#E2DEEF"), QColor("#433650"), QColor("#433650"), QColor("#827290"), QColor("#756582"), QColor("#6B4597"), QColor("#7958A5"), QColor("#ffffff"), QColor("#C6B9D9"), QColor("#7958A5"),
+                QColor("#E2DEEF"), QColor("#E2DEEF"), QColor("#DCD5EC"), QColor("#433650"), QColor("#433650"), QColor("#827290"), QColor("#756582"), QColor("#6B4597"), QColor("#7958A5"), QColor("#ffffff"), QColor("#C6B9D9"), QColor("#7958A5"),
                 {QColor("#F0EDF6"), QColor("#FCFAFF"), QColor("#DDD0EF"), 0.10}
             };
         }
         if (scheme == QLatin1String("light") || scheme == QLatin1String("builtin-light")) {
             return {
-                QColor("#f0f5f1"), QColor("#ffffff"), QColor("#203b31"),
+                QColor("#f0f5f1"), QColor("#ffffff"), QColor("#dcece3"), QColor("#203b31"),
                 QColor("#20352e"), QColor("#536c61"), QColor("#6a8176"),
                 QColor("#17644e"), QColor("#22785d"), QColor("#ffffff"), QColor("#b8cec1"),
                 QColor("#d1e6da"),
@@ -205,7 +212,7 @@ struct AppearancePalette {
             };
         }
         return {
-            QColor("#15212d"), QColor("#203442"), QColor("#f2f7fa"),
+            QColor("#15212d"), QColor("#203442"), QColor("#1d3548"), QColor("#f2f7fa"),
             QColor("#f2f7fa"), QColor("#b7ced9"), QColor("#788d9e"),
             QColor("#94d9ef"), QColor("#2284a9"), QColor("#f2f7fa"), QColor("#365163"),
             QColor("#3b6578"),
@@ -213,6 +220,7 @@ struct AppearancePalette {
         };
     }
 
+public:
     static qreal contrastRatio(const QColor& first, const QColor& second)
     {
         const auto luminance = [](const QColor& color) {

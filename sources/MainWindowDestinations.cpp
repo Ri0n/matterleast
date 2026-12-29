@@ -185,14 +185,6 @@ QWidget* MainWindow::createDestinationBar(QWidget* parent)
             QTimer::singleShot(0, this, &MainWindow::refreshDestinationBar);
     });
     connect(tree->model(), &QAbstractItemModel::modelReset, this, &MainWindow::refreshDestinationBar);
-    // Two mapped schemes can differ only in sidebar color, without a Qt palette event.
-    const auto watch = [this](const char* key, const QString& fallback) {
-        auto* option = MLOptions::instance()->optionObject<QString>(key, fallback);
-        connect(option, &MLOptionObject::changed, this, &MainWindow::refreshSidebarBackground, Qt::QueuedConnection);
-    };
-    watch(APPEARANCE_CUSTOM_SCHEMES, {});
-    for (const auto* key : {APPEARANCE_SYSTEM_LIGHT_SCHEME, APPEARANCE_SYSTEM_DARK_SCHEME, APPEARANCE_DESKTOP_MODE})
-        watch(key, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
     refreshDestinationBar();
     return bar;
 }
@@ -200,18 +192,20 @@ QWidget* MainWindow::createDestinationBar(QWidget* parent)
 void MainWindow::refreshSidebarBackground()
 {
     const auto scheme = effectiveApplicationColorScheme();
-    QPalette surface, header;
+    QPalette surface, tab;
     const auto headerRole = documentHeaderRole();
     if (headerRole != QPalette::Window) {
         const auto colors = AppearancePalette::forScheme(scheme);
-        header.setColor(headerRole, colors.sidebarHeader);
+        tab.setColor(headerRole, colors.sidebarHeader);
+        tab.setColor(QPalette::ToolTipText, colors.sidebarHeaderText);
         if (!AppearanceScheme::desktopChatUsesBase(scheme, AppearanceCatalog::current()))
             surface.setColor(QPalette::Base, colors.sidebarBackground);
+        surface.setColor(QPalette::Text, colors.sidebarText);
     }
-    channelTabs->tabBar()->setPalette(header);
+    channelTabs->tabBar()->setPalette(tab);
+    const auto header = documentHeaderPalette(channelTabs->tabBar()->palette());
     for (auto* toolbar : {unreadFilterButton->parentWidget(), _unreadFollowingButton->parentWidget()}) {
         toolbar->setPalette(header);
-        toolbar->setBackgroundRole(headerRole);
     }
 
     // Keep the frame, scroll bars and surrounding controls on their native palette.

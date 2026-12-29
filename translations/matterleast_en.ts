@@ -2296,6 +2296,14 @@
         <translation>Sidebar header</translation>
     </message>
     <message>
+        <source>Sidebar text</source>
+        <translation>Sidebar text</translation>
+    </message>
+    <message>
+        <source>Sidebar header text</source>
+        <translation>Sidebar header text</translation>
+    </message>
+    <message>
         <source>Avatar</source>
         <translation type="unfinished"></translation>
     </message>

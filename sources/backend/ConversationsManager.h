@@ -12,6 +12,7 @@
 #include <QJsonArray>
 #include <QMap>
 #include <QObject>
+#include <QPair>
 #include <QSet>
 #include <QStringList>
 #include <QVector>
@@ -236,6 +237,7 @@ private:
                          std::function<void(const SidebarTeamState&)> callback,
                          std::function<void()> errorCallback, bool storeResponse);
     void rebuildCategoryIndexes();
+    void sendCategoryCollapse(const SidebarCategory& category);
     void commitSidebarMove(const QString& teamId, const SidebarTeamState& before,
                            const SidebarTeamState& optimistic, const QStringList& changedCategories,
                            std::function<void(bool)> callback = {});
@@ -257,6 +259,8 @@ private:
     QMap<QString, SidebarTeamState> categoriesByTeam;
     QSet<QString> refreshedCategoryTeams;
     QHash<QString, quint64> sidebarMutationGeneration;
+    // One PUT per (team, category) at a time. True means another toggle arrived.
+    QHash<QPair<QString, QString>, bool> pendingCategoryCollapses;
     ChannelActivityTracker activityTracker;
     QSet<QString> unreadIds_;
     QMultiHash<QString, QString> nonDirectCategoryTeams_;

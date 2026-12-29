@@ -300,6 +300,7 @@ void ConversationsManager::detachBackend(Backend& session)
     ++catalogSnapshotGeneration;
     sessionProjectionStarted = false;
     sidebarMutationGeneration.clear();
+    pendingCategoryCollapses.clear();
     pendingDirectHides.clear();
     delete sessionConnections.data();
     if (httpConnector) {
@@ -350,6 +351,7 @@ void ConversationsManager::clear()
     categoriesByTeam.clear();
     refreshedCategoryTeams.clear();
     sidebarMutationGeneration.clear();
+    pendingCategoryCollapses.clear();
     activityTracker.clear();
     unreadIds_.clear();
     nonDirectCategoryTeams_.clear();
@@ -2142,20 +2144,44 @@ void ConversationsManager::setCategoryCollapsed(const QString& teamId, const QSt
     auto* category = state ? state->category(categoryId) : nullptr;
     if (!backend || !category || category->collapsed == collapsed)
         return;
-    const bool previous = category->collapsed;
     category->collapsed = collapsed;
-    const auto requested = *category;
+    auto pending = pendingCategoryCollapses.find(qMakePair(teamId, categoryId));
+    if (pending != pendingCategoryCollapses.end())
+        pending.value() = true;
+    else
+        sendCategoryCollapse(*category);
     emit categoriesChanged(teamId);
-    // The optimistic state is already visible. A successful PUT echoes the
-    // whole category and can arrive after a newer toggle or membership edit.
-    updateCategory(requested, {}, [this, teamId, categoryId, previous, collapsed] {
-        auto* current = teamState(teamId);
-        auto* item = current ? current->category(categoryId) : nullptr;
-        if (item && item->collapsed == collapsed) {
-            item->collapsed = previous;
-            emit categoriesChanged(teamId);
+}
+
+void ConversationsManager::sendCategoryCollapse(const SidebarCategory& category)
+{
+    const auto key = qMakePair(category.teamId, category.id);
+    pendingCategoryCollapses.insert(key, false);
+    const auto finish = [this, key, sent = category.collapsed](bool success) {
+        const auto pending = pendingCategoryCollapses.find(key);
+        if (pending == pendingCategoryCollapses.end())
+            return;
+        const bool toggledAgain = pending.value();
+        pendingCategoryCollapses.erase(pending);
+
+        auto* state = teamState(key.first);
+        auto* item = state ? state->category(key.second) : nullptr;
+        // Each PUT flips the last confirmed value. A newer toggle may have
+        // returned to the same value as the failed request.
+        const bool confirmed = success ? sent : !sent;
+        if (!item || item->collapsed == confirmed)
+            return;
+        if (toggledAgain) {
+            sendCategoryCollapse(*item);
+        } else if (!success) {
+            item->collapsed = confirmed;
+            emit categoriesChanged(key.first);
         }
-    }, /*storeResponse=*/false);
+    };
+    // The echoed category can predate membership changes. Always send the
+    // next toggle from the live category and never reapply that snapshot.
+    updateCategory(category, [finish](const SidebarCategory&) { finish(true); },
+                   [finish] { finish(false); }, /*storeResponse=*/false);
 }
 
 void ConversationsManager::updateCategory(const SidebarCategory& category,

@@ -2,6 +2,7 @@
 #include "ui/ShortcutBindings.h"
 #include "ui/ThemeIconWidgets.h"
 #include "ui/DocumentTabBar.h"
+#include "ui/ApplicationAppearance.h"
 #include "NavigationUiController.h"
 
 #include <algorithm>
@@ -79,7 +80,10 @@ ThemeToolButton* makeCloseButton(QWidget* parent, const QString& label)
 class NavigationTabBar final : public DocumentTabBar
 {
 public:
-    explicit NavigationTabBar(QWidget* parent) : DocumentTabBar(Area::Navigation, parent) {}
+    explicit NavigationTabBar(QWidget* parent) : DocumentTabBar(Area::Navigation, parent)
+    {
+        connect(this, &QTabBar::currentChanged, this, [this] { refreshCloseButtons(); });
+    }
 
 protected:
     void changeEvent(QEvent* event) override
@@ -92,6 +96,8 @@ protected:
             }
         }
         DocumentTabBar::changeEvent(event);
+        if (event->type() == QEvent::PaletteChange)
+            refreshCloseButtons();
     }
 
     void tabInserted(int tab) override
@@ -102,6 +108,8 @@ protected:
         close->setProperty(ThemeTabCloseProperty, true);
         sizeCloseButton(close);
         setTabButton(tab, QTabBar::RightSide, close);
+        if (tab == currentIndex())
+            close->setPalette(documentHeaderPalette(palette()));
         connect(close, &QToolButton::clicked, this, [this, close] {
             // Tabs can move after the button is created.
             for (int i = 0; i < count(); ++i) {
@@ -114,6 +122,13 @@ protected:
     }
 
 private:
+    void refreshCloseButtons()
+    {
+        for (int i = 0; i < count(); ++i)
+            if (auto* close = tabButton(i, QTabBar::RightSide))
+                close->setPalette(i == currentIndex() ? documentHeaderPalette(palette()) : QPalette());
+    }
+
     void sizeCloseButton(QWidget* close) const
     {
         // A tool button's size hint includes a second set of frame margins.
@@ -2144,6 +2159,9 @@ void NavigationUiController::ensureThreadButton(ChatArea* area)
         sizeInterfaceAction(closeButton, 16);
         addHeaderButton(closeButton);
 
+        connect(area, &ChatArea::headerPaletteChanged, this, [this, area] {
+            refreshThreadButtonIcons(area);
+        });
         threadCloseOwners.insert(area);
         connect(area, &QObject::destroyed, this, [this, area] {
             threadCloseOwners.remove(area);
@@ -2186,7 +2204,7 @@ void NavigationUiController::updateThreadButton(ChatArea* area)
 
 void NavigationUiController::refreshThreadButtonIcons(ChatArea* area)
 {
-    const auto palette = QApplication::palette();
+    const auto& palette = area->headerPalette();
     if (auto* button = area->findChild<QToolButton*>(QStringLiteral("threadPresentationButton")))
         button->setIcon(threadHeaderIcon(palette, true));
     if (auto* button = area->findChild<QToolButton*>(QStringLiteral("threadTabButton")))
@@ -2902,24 +2920,6 @@ bool NavigationUiController::eventFilter(QObject* watched, QEvent* event)
                     window.resize(shrink.target, window.height());
             }, Qt::QueuedConnection);
         }
-    }
-    if (watched == qApp && event && event->type() == QEvent::ApplicationPaletteChange
-        && !headerPaletteRefreshPending_) {
-        headerPaletteRefreshPending_ = true;
-        // Child events may be masked by a stylesheet's resolved palette.
-        // Refresh once after the application palette is installed.
-        QTimer::singleShot(0, this, [this] {
-            headerPaletteRefreshPending_ = false;
-            if (shuttingDown)
-                return;
-            for (auto* widget : QApplication::allWidgets()) {
-                if (auto* area = qobject_cast<ChatArea*>(widget)) {
-                    area->refreshHeaderAppearance();
-                    if (area->isThread)
-                        refreshThreadButtonIcons(area);
-                }
-            }
-        });
     }
     if (event && (event->type() == QEvent::Move || event->type() == QEvent::Resize)) {
         auto* area = qobject_cast<ChatArea*>(watched);

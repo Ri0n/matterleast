@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include <QObject>
+#include <functional>
 #include "graphics/AppearancePalette.h"
 class QApplication;
 class QString;
@@ -22,9 +23,11 @@ private:
 
 QString serverAppearanceMode(const QJsonArray& preferences);
 void updateServerAppearance(const QJsonArray& preferences);
-void initializeApplicationAppearance(QApplication& app);
+QObject* initializeApplicationAppearance(QApplication& app);
+void followApplicationAppearance(QObject* context, std::function<void()> refresh);
 QString effectiveApplicationColorScheme();
 QPalette::ColorRole documentHeaderRole();
+QPalette documentHeaderPalette(const QPalette& source);
 // Invalid means use the native Base brush.
 QColor desktopChatBackground(const QString& scheme, const AppearancePalette& colors);
 }

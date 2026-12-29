@@ -91,6 +91,7 @@
 #include "options/MLOptions.h"
 #include "post-collection/PostCollectionView.h"
 #include "plugins/PluginManagerDesktop.h"
+#include "ui/ApplicationAppearance.h"
 #include "ui/IconUtils.h"
 #include "ui/ThemeIconWidgets.h"
 #include "ui/EmojiPresentation.h"
@@ -929,7 +930,7 @@ void MainWindow::setupChannelTabs()
 #endif
 
     leftLayout->addWidget(createDestinationBar(leftSidebar));
-    refreshSidebarBackground();
+    followApplicationAppearance(this, [this] { refreshSidebarBackground(); });
 
 	sidebarSplitter = new ThinSplitter(Qt::Horizontal, ui->centralwidget);
 	sidebarSplitter->setChildrenCollapsible(false);

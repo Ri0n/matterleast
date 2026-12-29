@@ -149,6 +149,10 @@ QPointer<DocumentTabStyle> documentTabs;
 
 class ApplicationAppearance final : public QObject
 {
+    Q_OBJECT
+signals:
+    void applied();
+
 public:
     explicit ApplicationAppearance(QApplication& app)
         : QObject(&app), app_(app),
@@ -313,6 +317,9 @@ private:
                     tree->viewport()->update();
             }
         }
+        // Sidebar-only changes have no representation in the application
+        // palette. Notify observers after resolving OS and server modes too.
+        emit applied();
     }
 
     QApplication& app_;
@@ -358,9 +365,16 @@ void updateServerAppearance(const QJsonArray& preferences)
     if (qApp) qApp->setProperty(ServerModeProperty, serverAppearanceMode(preferences));
 }
 
-void initializeApplicationAppearance(QApplication& app)
+QObject* initializeApplicationAppearance(QApplication& app)
 {
-    new ApplicationAppearance(app);
+    return new ApplicationAppearance(app);
+}
+
+void followApplicationAppearance(QObject* context, std::function<void()> refresh)
+{
+    if (auto* owner = qApp->findChild<ApplicationAppearance*>(QString(), Qt::FindDirectChildrenOnly))
+        QObject::connect(owner, &ApplicationAppearance::applied, context, refresh);
+    refresh();
 }
 
 QColor desktopChatBackground(const QString& scheme, const AppearancePalette& colors)
@@ -375,6 +389,30 @@ QPalette::ColorRole documentHeaderRole()
     // are independent of the window chrome.
     const auto scheme = qApp->property(EffectiveSchemeProperty).toString();
     return scheme.isEmpty() || scheme == QLatin1String("default") ? QPalette::Window : QPalette::ToolTipBase;
+}
+
+QPalette documentHeaderPalette(const QPalette& source)
+{
+    // Only override roles painted on the header. In Native an empty resolve
+    // mask keeps every group inherited from the platform.
+    QPalette header;
+    if (documentHeaderRole() == QPalette::Window)
+        return header;
+    for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
+        const auto background = source.color(group, QPalette::ToolTipBase);
+        auto text = source.color(group, QPalette::ToolTipText);
+        if (group == QPalette::Disabled) {
+            text = source.color(QPalette::Active, QPalette::ToolTipText);
+            text.setAlphaF(0.5);
+        }
+        header.setColor(group, QPalette::Window, background);
+        for (auto role : {QPalette::WindowText, QPalette::ButtonText, QPalette::Text})
+            header.setColor(group, role, text);
+        const auto link = source.color(group, QPalette::Link);
+        header.setColor(group, QPalette::Link,
+            AppearancePalette::contrastRatio(link, background) < 3.0 ? text : link);
+    }
+    return header;
 }
 
 DocumentTabBar::DocumentTabBar(Area area, QWidget* parent)
@@ -440,3 +478,5 @@ QString effectiveApplicationColorScheme()
         APPEARANCE_SCHEME, QString::fromLatin1(APPEARANCE_SCHEME_DEFAULT));
 }
 } // namespace Mattermost
+
+#include "ApplicationAppearance.moc"

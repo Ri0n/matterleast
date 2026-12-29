@@ -92,6 +92,7 @@ private:
     void schedulePopoverHide();
     void hidePopoverSoon();
     void hidePopoverImmediately();
+    const QPalette& topicPalette() const;
     void updateCollapsedHeight();
     void openLink(const QUrl& url);
     void ensureEmojiRegistry();

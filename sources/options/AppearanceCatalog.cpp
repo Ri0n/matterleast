@@ -36,36 +36,22 @@ bool AppearanceCatalog::builtinDark(const QString& id)
         && id != QLatin1String("sandstone") && id != QLatin1String("lavender");
 }
 
-const QStringList& AppearanceCatalog::interfaceRoles()
-{
-    static const QStringList values{"window", "surface", "header", "headerText", "text", "muted", "placeholder",
-            "link", "accent", "accentText", "divider", "avatar", "unreadChannel", "sidebarBackground", "sidebarHeader"};
-    return values;
-}
-
-const QStringList& AppearanceCatalog::chatRoles()
-{
-    static const QStringList values{"background", "incoming", "outgoing"};
-    return values;
-}
-
 bool AppearanceCatalog::validEntry(const QJsonObject& entry)
 {
     const auto name = entry.value("name").toString();
     if (name.trimmed().isEmpty() || name.size() > 100 || !entry.value("dark").isBool())
         return false;
     static const QRegularExpression color(QStringLiteral("^#[0-9a-fA-F]{6}$"));
-    const auto check = [&](const QJsonObject& group, const QStringList& roles) {
-        for (const auto& key : roles) {
-            if ((key == "unreadChannel" || key == "sidebarBackground" || key == "sidebarHeader")
-                && !group.contains(key)) continue;
-            const auto value = group.value(key).toString();
-            if (value.size() != 7 || !color.match(value).hasMatch())
-                return false;
-        }
-        return true;
-    };
+    const auto colors = entry.value("colors").toObject();
     const auto chat = entry.value("chat").toObject();
+    bool valid = true;
+    visitColors([&](ColorGroup group, const char* key, const char*, auto) {
+        const auto& source = group == ColorGroup::Chat ? chat : colors;
+        if (group == ColorGroup::Sidebar && !source.contains(key)) return;
+        const auto value = source.value(key).toString();
+        if (value.size() != 7 || !color.match(value).hasMatch()) valid = false;
+    });
+    if (!valid) return false;
     const auto randomColors = chat.value("randomThreadColors");
     if (!randomColors.isUndefined() && !randomColors.isBool()) return false;
     if (chat.contains("threadAccents")) {
@@ -77,8 +63,7 @@ bool AppearanceCatalog::validEntry(const QJsonObject& entry)
     const auto tint = chat.value("threadBackgroundOpacity");
     if (!tint.isUndefined() && (tint.toDouble(-1) < 0 || tint.toDouble() > 1)) return false;
     const auto opacity = chat.value("patternOpacity");
-    return check(entry.value("colors").toObject(), interfaceRoles())
-        && check(chat, chatRoles()) && opacity.isDouble()
+    return opacity.isDouble()
         && opacity.toDouble() >= 0.0 && opacity.toDouble() <= 1.0;
 }
 
@@ -160,12 +145,15 @@ bool AppearanceCatalog::setEntry(const QString& id, const QJsonObject& entry)
         return false;
     // Strip unrecognized fields so import/export and persistence remain bounded.
     QJsonObject colors, chat;
-    for (const auto& role : interfaceRoles())
-        colors.insert(role, entry.value("colors").toObject().value(role));
-    for (const auto& role : chatRoles())
-        chat.insert(role, entry.value("chat").toObject().value(role));
-    chat.insert("patternOpacity", entry.value("chat").toObject().value("patternOpacity"));
+    const auto sourceColors = entry.value("colors").toObject();
     const auto source = entry.value("chat").toObject();
+    visitColors([&](ColorGroup group, const char* key, const char*, auto) {
+        if (group == ColorGroup::Chat)
+            chat.insert(key, source.value(key));
+        else if (sourceColors.contains(key))
+            colors.insert(key, sourceColors.value(key));
+    });
+    chat.insert("patternOpacity", source.value("patternOpacity"));
     for (const auto& key : {QStringLiteral("threadAccents"), QStringLiteral("threadBackgroundOpacity"),
                             QStringLiteral("randomThreadColors")})
         if (source.contains(key)) chat.insert(key, source.value(key));
