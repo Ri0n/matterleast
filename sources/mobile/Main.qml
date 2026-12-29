@@ -15,6 +15,7 @@ ApplicationWindow {
     BookmarkPagePopup {
         parent: window.contentItem
         page: window.controller.bookmarks.page
+        controller: window.controller
     }
     ChannelBookmarkDialog {
         id: bookmarkDialog

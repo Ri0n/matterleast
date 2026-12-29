@@ -36,8 +36,8 @@ QString label(const QVariantMap& row)
 constexpr auto dragFormat = "application/x-matterleast-channel-bookmark";
 }
 
-BookmarkBar::BookmarkBar(Account& owner, QWidget* chat)
-    : QWidget(chat), account_(owner), more_(new QToolButton(this)), plus_(new QToolButton(this))
+BookmarkBar::BookmarkBar(Account& owner, ChannelHeaderTextLabel& header, QWidget* chat)
+    : QWidget(chat), account_(owner), header_(header), more_(new QToolButton(this)), plus_(new QToolButton(this))
 {
     setObjectName("channelBookmarkBar");
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);

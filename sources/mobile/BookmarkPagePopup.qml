@@ -7,6 +7,7 @@ import QtQuick.Dialogs
 Popup {
     id: popup
     required property var page
+    required property var controller
     property BackLayer backLayer: BackLayer { surface: popup }
     property bool editing: false
     property bool loading: false
@@ -119,15 +120,17 @@ Popup {
             Layout.fillHeight: true
             contentWidth: availableWidth
             clip: true
-            TextEdit {
+            MessageMarkdownBody {
                 width: viewer.availableWidth
-                readOnly: true
-                wrapMode: TextEdit.Wrap
-                textFormat: TextEdit.RichText
-                color: MobileTheme.primaryText
-                text: popup.editing || !popup.visible ? "" : MobileMarkdown.render(editor.text, font,
-                    MobileTheme.primaryText, MobileTheme.senderText)
-                onLinkActivated: link => MobileMarkdown.openLink(link)
+                message: popup.editing || !popup.visible ? "" : editor.text
+                channelId: popup.controller.channelId
+                emojiController: popup.controller
+                onActivateLink: function(link) {
+                    if (link.startsWith("mattermost-hashtag:"))
+                        popup.controller.openHashtagSearch(link)
+                    else
+                        popup.controller.openMentionLink(channelId, link)
+                }
             }
         }
         BackComboBox {

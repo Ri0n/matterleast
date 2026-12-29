@@ -144,7 +144,7 @@ ChatArea::ChatArea(Account* account, BackendChannel& channel, QString teamContex
     // one-pixel divider.
     setSplitterEdgeGutters(true, false);
     ui->listWidget->configure(account_, *this);
-    bookmarks_ = new BookmarkBar(account_, this);
+    bookmarks_ = new BookmarkBar(account_, *ui->statusLabel, this);
     ui->verticalLayout->insertWidget(1, bookmarks_);
     setupHeaderUi();
     setupComposerUi();

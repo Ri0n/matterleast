@@ -66,6 +66,12 @@
 #include "chat-area/ChannelPostSource.h"
 #include "chat-area/ThreadPostSource.h"
 #include "chat-area/ChatArea.h"
+#include "chat-area/BookmarkBar.h"
+#include "chat-area/ChannelHeaderTextLabel.h"
+#include "chat-area/post/MessageContentWidget.h"
+#include <QPlainTextEdit>
+#include <QTextBrowser>
+#include <QToolButton>
 #include "chat-area/OutboxPostSource.h"
 #include "chat-area/post/PostPermalinkService.h"
 #include "chat-area/QuotedReplyFormat.h"
@@ -111,6 +117,48 @@ private slots:
     {
         SessionTokenStore::useInMemoryBackendForTests();
     }
+
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+    void bookmarkPreviewUsesMessageCodeBlocks()
+    {
+        FakeMattermostServer server("user-a");
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        SingleAccountTestSession fixture(QStringLiteral("account-a"));
+        fixture.backend.networkSession().setHost(server.origin());
+        const QString channel(26, 'a');
+        server.pageText = "**Title** ~channel-a\n\n```cpp\nint value = 42;\n```";
+        server.channelBookmarkRows = {QJsonObject{
+            {"id", QString(26, 'b')}, {"channel_id", channel}, {"type", "file"},
+            {"file_id", QString(26, 'c')}, {"display_name", "Page A"},
+            {"file", QJsonObject{{"name", "page.md"}, {"size", int(server.pageText.size())}}}}};
+        QWidget host;
+        ChannelHeaderTextLabel header(&host);
+        header.setLinkTeamName("team-a");
+        BookmarkBar bar(fixture.account, header, &host);
+        bar.resize(640, 40);
+        bar.bind(&fixture.backend, channel);
+        host.show();
+        QTRY_VERIFY(bar.isVisible());
+        QToolButton* button = nullptr;
+        for (auto* item : bar.findChildren<QToolButton*>())
+            if (item->accessibleName() == "Page A") button = item;
+        QVERIFY(button);
+        button->click();
+        QTRY_VERIFY(host.findChild<MessageContentWidget*>("bookmarkPagePreview"));
+        auto* preview = host.findChild<MessageContentWidget*>("bookmarkPagePreview");
+        auto* code = preview->findChild<QPlainTextEdit*>("messageCodeBlock");
+        QVERIFY(code);
+        QCOMPARE(code->toPlainText(), QString("int value = 42;"));
+        QVERIFY(code->findChild<QToolButton*>("codeBlockCopy"));
+        auto* prose = preview->findChild<QTextBrowser*>("messageRichText");
+        QVERIFY(prose && !prose->openLinks() && !prose->openExternalLinks());
+        auto ref = prose->document()->find("~channel-a");
+        QVERIFY(!ref.isNull());
+        ref.setPosition(ref.selectionStart() + 2);
+        QCOMPARE(ref.charFormat().anchorHref(), QString("/team-a/channels/channel-a"));
+        bar.bind(nullptr, {});
+    }
+#endif
 
     void markdownBookmarkPages()
     {

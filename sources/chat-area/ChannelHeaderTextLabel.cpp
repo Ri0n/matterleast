@@ -308,7 +308,6 @@ void ChannelHeaderTextLabel::setText(const QString& text)
         popoverContent->setMinimumHeight(0);
         popoverContent->setMessage(sourceText);
         popoverSourceText = sourceText;
-        configurePopoverLinks();
     }
 
     if (popover && popover->isVisible()) {
@@ -465,8 +464,7 @@ void ChannelHeaderTextLabel::ensurePopover()
 
     // MessageContentWidget replaces its QTextBrowser children after every
     // message/emoji/palette refresh. Re-linkify the new documents each time.
-    connect(content, &MessageContentWidget::contentRebuilt, this,
-            &ChannelHeaderTextLabel::configurePopoverLinks);
+    bindMarkdownLinks(*content);
     connect(content, &MessageContentWidget::dimensionsChanged, this, [this] {
         if (!popover || !popover->isVisible()) {
             return;
@@ -563,13 +561,15 @@ void ChannelHeaderTextLabel::updatePopoverMargins()
     popoverContainer->updateGeometry();
 }
 
-void ChannelHeaderTextLabel::configurePopoverLinks()
+void ChannelHeaderTextLabel::bindMarkdownLinks(MessageContentWidget& content)
 {
-    if (!popoverContent) {
-        return;
-    }
+    connect(&content, &MessageContentWidget::contentRebuilt, this,
+            [this, &content] { configureMarkdownLinks(content); });
+}
 
-    const auto browsers = popoverContent->findChildren<QTextBrowser*>();
+void ChannelHeaderTextLabel::configureMarkdownLinks(MessageContentWidget& content)
+{
+    const auto browsers = content.findChildren<QTextBrowser*>();
     for (QTextBrowser* browser : browsers) {
         // Match PostWidget: do not let QTextBrowser follow URLs itself.
         // Every click, including absolute HTTP(S) links to Mattermost chats,
@@ -583,8 +583,8 @@ void ChannelHeaderTextLabel::configurePopoverLinks()
             QPointer<QTextBrowser> guard(browser);
             UserMentionLinkifier::resolveChannelDisplayNames(
                 *browser->document(), *backend, _linkTeamName, this,
-                [this, guard] {
-                    if (guard && popover && popover->isVisible()) {
+                [this, guard, inPopover = &content == popoverContent.data()] {
+                    if (guard && inPopover && popover && popover->isVisible()) {
                         updatePopoverGeometry(true);
                     }
                 });
@@ -726,7 +726,6 @@ void ChannelHeaderTextLabel::showPopover()
         popoverContent->setMinimumHeight(0);
         popoverContent->setMessage(sourceText);
         popoverSourceText = sourceText;
-        configurePopoverLinks();
     }
     updatePopoverMargins();
 

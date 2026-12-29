@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "BookmarkBar.h"
 #include "backend/Account.h"
-#include "navigation/AppNavigationService.h"
-#include "post/MessageFormatter.h"
+#include "ChannelHeaderTextLabel.h"
+#include "post/MessageContentWidget.h"
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -14,17 +14,10 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QTabWidget>
-#include <QTextBrowser>
+#include <QScrollArea>
 #include <QVBoxLayout>
 
 namespace Mattermost {
-namespace {
-// A server-supplied page may contain local or external image references.
-class PagePreview final : public QTextBrowser {
-    QVariant loadResource(int, const QUrl&) override { return QByteArray(); }
-};
-}
-
 void BookmarkBar::showPage()
 {
     auto* page = model_.page();
@@ -40,12 +33,17 @@ void BookmarkBar::showPage()
     notice->setWordWrap(true);
     layout->addWidget(notice);
     auto* tabs = new QTabWidget;
-    auto* preview = new PagePreview;
-    preview->setOpenLinks(false);
-    connect(preview, &QTextBrowser::anchorClicked, dialog, [this](const QUrl& url) {
-        if (url.scheme() == "https" || url.scheme() == "http" || url.scheme() == "mattermost")
-            account_.navigation().openUrl(url);
-    });
+    auto* preview = new QScrollArea;
+    preview->setFrameShape(QFrame::NoFrame);
+    preview->setWidgetResizable(true);
+    preview->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* body = new MessageContentWidget;
+    body->setObjectName(QStringLiteral("bookmarkPagePreview"));
+    body->layout()->setContentsMargins(12, 10, 12, 10);
+    body->setEmojiRegistry(&account_.emojiRegistry());
+    body->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+    header_.bindMarkdownLinks(*body);
+    preview->setWidget(body);
     auto* edit = new QPlainTextEdit;
     edit->setPlaceholderText(tr("Write in Markdown…"));
     tabs->addTab(preview, tr("Preview"));
@@ -58,9 +56,7 @@ void BookmarkBar::showPage()
     auto* exportPage = box->addButton(tr("Export…"), QDialogButtonBox::ActionRole);
     auto* save = box->button(QDialogButtonBox::Save);
     layout->addWidget(box);
-    auto render = [preview, edit] {
-        preview->setHtml(MessageFormatter::formatMessageText(edit->toPlainText()));
-    };
+    auto render = [body, edit] { body->setMessage(edit->toPlainText()); };
     connect(tabs, &QTabWidget::currentChanged, dialog, [render](int index) { if (!index) render(); });
     const auto content = [=] {
         QSignalBlocker blocker(edit);

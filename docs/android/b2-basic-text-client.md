@@ -233,3 +233,9 @@ draft is available per channel. There is no shared revision log.
 BackendMultiServerLoginTest covers page uploads, draft recovery, ID replacement,
 merging and conflict refusal. Device checks should include Back, keyboard
 composition, file export and switching accounts while a page loads.
+
+MessageBubble and the page preview share MessageMarkdownBody, including quote
+cards, mentions and emoji. The page has no post attachments and leaves external
+image loading disabled. Widgets uses MessageContentWidget with the topic's link
+bindings and the normal message code controls. The bookmark preview test opens
+a page from the bar and verifies the code text, copy control and channel link.

@@ -9,10 +9,11 @@ class QMenu;
 class QToolButton;
 namespace Mattermost {
 class Account;
+class ChannelHeaderTextLabel;
 class BookmarkBar final : public QWidget {
     Q_OBJECT
 public:
-    BookmarkBar(Account& owner, QWidget* chat);
+    BookmarkBar(Account& owner, ChannelHeaderTextLabel& header, QWidget* chat);
     void bind(Backend* session, const QString& channel);
     void installMenu(QMenu* menu);
 protected:
@@ -27,6 +28,7 @@ private:
     void saveFile(const QVariantMap& file);
     void report(const QString& message);
     Account& account_;
+    ChannelHeaderTextLabel& header_;
     ChannelBookmarks model_;
     QList<QToolButton*> buttons_;
     QToolButton* more_;
