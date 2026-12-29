@@ -38,11 +38,18 @@ inline void checkService(QObject* context, std::function<void(bool)> ready)
         return;
     }
     if (!pending) {
+        // A disconnected bus can return an invalid pending call that never
+        // emits finished(), leaving login and the local session offer stuck.
+        const auto bus = QDBusConnection::sessionBus();
+        if (!bus.isConnected()) {
+            QTimer::singleShot(0, context, [ready = std::move(ready)] { ready(false); });
+            return;
+        }
         const auto ping = QDBusMessage::createMethodCall(
             QStringLiteral("org.freedesktop.secrets"), QStringLiteral("/org/freedesktop/secrets"),
             QStringLiteral("org.freedesktop.DBus.Peer"), QStringLiteral("Ping"));
         pending = new QDBusPendingCallWatcher(
-            QDBusConnection::sessionBus().asyncCall(ping, 2000), QCoreApplication::instance());
+            bus.asyncCall(ping, 2000), QCoreApplication::instance());
         QObject::connect(pending, &QDBusPendingCallWatcher::finished, pending,
                          [](QDBusPendingCallWatcher* watcher) {
             pending = nullptr;
