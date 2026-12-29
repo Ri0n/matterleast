@@ -1,17 +1,17 @@
 #pragma once
 
 #include <QStyle>
-#include <QTabBar>
+#include "DocumentTabBar.h"
 #include <QTabWidget>
 
 namespace Mattermost {
 
 // Keep the native tab layout and painting, but allow text tabs to shrink
 // down to an icon-sized target instead of scrolling the Servers tab away.
-class SidebarTabBar final : public QTabBar
+class SidebarTabBar final : public DocumentTabBar
 {
 public:
-    explicit SidebarTabBar(QWidget* parent = nullptr) : QTabBar(parent)
+    explicit SidebarTabBar(QWidget* parent = nullptr) : DocumentTabBar(Area::Sidebar, parent)
     {
         setUsesScrollButtons(false);
         setElideMode(Qt::ElideRight);

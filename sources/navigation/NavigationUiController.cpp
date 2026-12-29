@@ -1,7 +1,7 @@
 #include "navigation/ThreadNavigationOptions.h"
 #include "ui/ShortcutBindings.h"
 #include "ui/ThemeIconWidgets.h"
-#include "ui/ApplicationAppearance.h"
+#include "ui/DocumentTabBar.h"
 #include "NavigationUiController.h"
 
 #include <algorithm>
@@ -76,10 +76,10 @@ ThemeToolButton* makeCloseButton(QWidget* parent, const QString& label)
     return button;
 }
 
-class NavigationTabBar final : public QTabBar
+class NavigationTabBar final : public DocumentTabBar
 {
 public:
-    using QTabBar::QTabBar;
+    explicit NavigationTabBar(QWidget* parent) : DocumentTabBar(Area::Navigation, parent) {}
 
 protected:
     void tabInserted(int tab) override
@@ -364,7 +364,6 @@ void NavigationUiController::setupThreadPane()
     navigationTabs = new NavigationTabBar(contentHost);
     navigationTabs->setObjectName(QStringLiteral("navigationTabs"));
     navigationTabs->setDocumentMode(true);
-    styleDocumentTabs(navigationTabs, true);
     followInterfaceFont(navigationTabs, [bar = navigationTabs](const QFont& font) {
         bar->setFont(font);
     });

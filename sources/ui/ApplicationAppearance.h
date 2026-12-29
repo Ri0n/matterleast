@@ -3,7 +3,6 @@
 #include <QObject>
 #include "graphics/AppearancePalette.h"
 class QApplication;
-class QTabBar;
 class QString;
 class QJsonArray;
 namespace Mattermost {
@@ -26,7 +25,6 @@ void updateServerAppearance(const QJsonArray& preferences);
 void initializeApplicationAppearance(QApplication& app);
 QString effectiveApplicationColorScheme();
 QPalette::ColorRole documentHeaderRole();
-void styleDocumentTabs(QTabBar* bar, bool inactiveSubtext = false);
 // Invalid means use the native Base brush.
 QColor desktopChatBackground(const QString& scheme, const AppearancePalette& colors);
 }

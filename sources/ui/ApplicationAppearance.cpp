@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ApplicationAppearance.h"
+#include "DocumentTabBar.h"
 #include "graphics/AppearancePalette.h"
 #include "options/AppearanceScheme.h"
 #include "Settings.h"
@@ -16,6 +17,7 @@
 #include <QProxyStyle>
 #include <QPointer>
 #include <QStyleOptionTab>
+#include <QStyleOptionTabWidgetFrame>
 #include <QTextLayout>
 #include <QtMath>
 #include <QStyle>
@@ -23,7 +25,6 @@
 #if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
 #include <QStyleFactory>
 #endif
-#include <QTabBar>
 #include <QStyleOptionMenuItem>
 #include <QTimer>
 #include <QTreeView>
@@ -31,7 +32,6 @@
 namespace Mattermost {
 namespace {
 constexpr char ServerModeProperty[] = "_matterleast_serverColorMode";
-constexpr char SubtextTabs[] = "_matterleast_subtextTabs";
 constexpr char EffectiveSchemeProperty[] = "_matterleast_effectiveColorScheme";
 
 // QMenu uses this metric both for the icon column and when painting actions.
@@ -90,7 +90,25 @@ public:
     }
 };
 
-// Keep QTabBar in charge of layout, drag offsets, overflow and side buttons.
+// Change only the option palette. The style owns the whole tab including
+// overlap, rounded corners, hover feedback and the join with the base.
+void applyTabPalette(QStyleOptionTab& tab, bool navigation)
+{
+    if (documentHeaderRole() == QPalette::Window)
+        return;
+    const bool selected = tab.state.testFlag(QStyle::State_Selected);
+    const auto background = tab.palette.brush(selected ? QPalette::ToolTipBase : QPalette::Base);
+    tab.palette.setBrush(QPalette::Window, background);
+    if ((selected || navigation) && tab.state.testFlag(QStyle::State_Enabled)) {
+        const auto text = tab.palette.brush(selected ? QPalette::ToolTipText : QPalette::PlaceholderText);
+        tab.palette.setBrush(QPalette::WindowText, text);
+        tab.palette.setBrush(QPalette::ButtonText, text);
+    }
+}
+
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+// QTabBar::initStyleOption is non-virtual on Qt 5.
+constexpr char NavigationTabs[] = "_matterleast_navigationTabs";
 class DocumentTabStyle final : public QProxyStyle
 {
 public:
@@ -100,45 +118,17 @@ public:
                      const QWidget* widget) const override
     {
         const auto* tab = element == CE_TabBarTab ? qstyleoption_cast<const QStyleOptionTab*>(option) : nullptr;
-        if (!tab || documentHeaderRole() == QPalette::Window) {
-            QProxyStyle::drawControl(element, option, painter, widget);
+        if (tab && widget) {
+            QStyleOptionTab tinted(*tab);
+            applyTabPalette(tinted, widget->property(NavigationTabs).toBool());
+            QProxyStyle::drawControl(element, &tinted, painter, widget);
             return;
         }
-
-        QStyleOptionTab tinted(*tab);
-        const bool selected = tab->state.testFlag(State_Selected);
-        const auto background = tab->palette.brush(selected ? QPalette::ToolTipBase : QPalette::Base);
-        if (selected || (widget && widget->property(SubtextTabs).toBool() && tab->state.testFlag(State_Enabled))) {
-            const auto text = tab->palette.brush(selected ? QPalette::ToolTipText : QPalette::PlaceholderText);
-            tinted.palette.setBrush(QPalette::WindowText, text);
-            tinted.palette.setBrush(QPalette::ButtonText, text);
-        }
-        if (!selected) {
-            tinted.palette.setBrush(QPalette::Window, background);
-            if ((tab->state & (State_MouseOver | State_Sunken)) || !(tab->state & State_Enabled)) {
-                QProxyStyle::drawControl(element, &tinted, painter, widget);
-                return;
-            }
-        }
-
-        // Preserve Qt's outline and Fusion's inner highlight around the exact scheme fill.
-        QProxyStyle::drawControl(CE_TabBarTabShape, &tinted, painter, widget);
-        const bool fusion = baseStyle()->objectName() == QLatin1String("fusion");
-        const int inset = fusion ? 2 : qMax(1, pixelMetric(PM_DefaultFrameWidth, tab, widget));
-        QRect body = tab->rect.adjusted(inset, inset, -inset, 0);
-        // Fusion overlaps the physical right neighbour, including in RTL layouts.
-        const auto rightmost = tab->direction == Qt::RightToLeft ? QStyleOptionTab::Beginning : QStyleOptionTab::End;
-        if (fusion && tab->position != rightmost && tab->position != QStyleOptionTab::OnlyOneTab)
-            body.adjust(0, 0, pixelMetric(PM_TabBarTabOverlap, tab, widget), 0);
-        if (!selected)
-            body.adjust(0, pixelMetric(PM_TabBarTabShiftVertical, tab, widget),
-                        0, -pixelMetric(PM_TabBarBaseOverlap, tab, widget));
-        painter->fillRect(body, background);
-        QProxyStyle::drawControl(CE_TabBarTabLabel, &tinted, painter, widget);
+        QProxyStyle::drawControl(element, option, painter, widget);
     }
 };
-
 QPointer<DocumentTabStyle> documentTabs;
+#endif
 
 class ApplicationAppearance final : public QObject
 {
@@ -244,8 +234,10 @@ private:
         savedNativeStyle_ = useFusion ? current : QString();
         if (menuStyle_)
             menuStyle_->setBaseStyle(QStyleFactory::create(target));
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
         if (documentTabs)
             documentTabs->setBaseStyle(QStyleFactory::create(target));
+#endif
     }
 
     QString savedNativeStyle_;
@@ -368,15 +360,43 @@ QPalette::ColorRole documentHeaderRole()
     return scheme.isEmpty() || scheme == QLatin1String("default") ? QPalette::Window : QPalette::ToolTipBase;
 }
 
-void styleDocumentTabs(QTabBar* bar, bool inactiveSubtext)
+DocumentTabBar::DocumentTabBar(Area area, QWidget* parent)
+    : QTabBar(parent), area_(area)
 {
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     if (!documentTabs) {
         documentTabs = new DocumentTabStyle(qApp->style()->objectName());
         documentTabs->setParent(qApp);
     }
-    bar->setProperty(SubtextTabs, inactiveSubtext);
-    bar->setStyle(documentTabs);
+    setProperty(NavigationTabs, area == Area::Navigation);
+    setStyle(documentTabs);
+#endif
 }
+
+QSize DocumentTabBar::sizeHint() const
+{
+    auto size = QTabBar::sizeHint();
+    // QTabWidget already reserves the style's base overlap for the sidebar.
+    // Give the standalone navigation strip the same allowance. Otherwise
+    // Breeze paints inactive tabs over the last row of the base.
+    if (area_ == Area::Navigation && !size.isEmpty()) {
+        QStyleOptionTabWidgetFrame frame;
+        frame.initFrom(this);
+        frame.shape = shape();
+        frame.tabBarSize = size;
+        const auto bar = style()->subElementRect(QStyle::SE_TabWidgetTabBar, &frame, this);
+        size.setHeight(qMax(size.height(), bar.height()));
+    }
+    return size;
+}
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+void DocumentTabBar::initStyleOption(QStyleOptionTab* option, int index) const
+{
+    QTabBar::initStyleOption(option, index);
+    applyTabPalette(*option, area_ == Area::Navigation);
+}
+#endif
 
 QString effectiveApplicationColorScheme()
 {

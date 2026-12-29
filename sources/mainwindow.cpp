@@ -93,7 +93,6 @@
 #include "plugins/PluginManagerDesktop.h"
 #include "ui/IconUtils.h"
 #include "ui/ThemeIconWidgets.h"
-#include "ui/ApplicationAppearance.h"
 #include "ui/EmojiPresentation.h"
 #include "reactions/ReactionUsageTracker.h"
 #include "ui/TeamSelectorLabel.h"
@@ -671,7 +670,6 @@ void MainWindow::setupChannelTabs()
         channelTabs->setIconSize(QSize(extent, extent));
     });
 	channelTabs->setDocumentMode(true);
-    styleDocumentTabs(channelTabs->tabBar());
 	channelTabs->setSizePolicy(ui->channelList->sizePolicy());
 
 	channelsPage = new QWidget(channelTabs);

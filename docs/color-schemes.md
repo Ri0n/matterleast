@@ -116,14 +116,14 @@ Channel and thread headers and the selected navigation tab use **Header**.
 The selected sidebar tab and the Channels and Activity toolbars use **Sidebar header**.
 Built-in schemes use **Window** for both **Header** and **Sidebar header**.
 Older custom schemes without `colors.sidebarHeader` fall back to **Header**.
-For themed tabs, the selected interior uses the exact header fill without
-style shading. Qt draws the outline, corners and inner highlight with the
-normal tab palette. The fill preserves Fusion’s highlight along the top
-and both sides, accounting for overlap with the tab on its right. Resting
-inactive tabs in both panes use the exact **Surface** fill. Inactive
-navigation labels use the subtext color (**Placeholder**), while sidebar
-labels retain **Text**. Qt paints hover, pressed and disabled feedback.
-Native keeps the system tab appearance and uses Window for headers.
+Tab colors are inputs to the widget style. The selected tab uses its header
+brush and inactive tabs use **Surface**. Inactive navigation labels use
+**Placeholder**, while sidebar labels retain **Text**. Native keeps the
+system palette and uses Window for headers. Qt paints the complete tabs,
+including shading, hover feedback, overlap and outlines. Do not overpaint
+the interior with a rectangle. The standalone navigation bar uses the
+height from SE_TabWidgetTabBar so styles such as Breeze have room for
+the base line. The sidebar already gets this geometry from QTabWidget.
 A separate **Divider** sits beneath each sidebar toolbar.
 
 The sidebar account row, shortcut footer and composer use the inherited
