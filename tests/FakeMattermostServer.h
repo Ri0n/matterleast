@@ -103,6 +103,7 @@ public:
                     const bool holdRejectedOrder = categoryOrderWrite && holdFirstCategoryOrder
                         && categoryOrderRequests == 0;
                     if (channelBookmarks) {
+                        status = bookmarkStatus;
                         bookmarkRequests.append(requestLine);
                         bookmarkBodies.append(incoming.mid(incoming.indexOf("\r\n\r\n") + 4));
                         body = QJsonDocument(channelBookmarkRows).toJson(QJsonDocument::Compact);
@@ -709,6 +710,7 @@ public:
     QJsonArray presenceRows;
     int statusRequests = 0;
     int changedProfileRequests = 0;
+    QByteArray bookmarkStatus = "200 OK";
     QJsonArray channelBookmarkRows;
     QList<QByteArray> bookmarkRequests;
     QList<QByteArray> bookmarkBodies;

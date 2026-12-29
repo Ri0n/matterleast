@@ -168,6 +168,17 @@ private slots:
         emit backend.channelBookmarksChanged(channel);
         model.setActive(true);
         QTRY_VERIFY(model.rows().isEmpty());
+        server.bookmarkStatus = "403 Forbidden";
+        emit backend.channelBookmarksChanged(channel);
+        QTRY_VERIFY(!model.available());
+        QVERIFY(!backend.bookmarksUnsupported());
+        server.bookmarkStatus = "501 Not Implemented";
+        model.bind(&backend, QString(26, 'z'));
+        QTRY_VERIFY(backend.bookmarksUnsupported());
+        const auto count = server.bookmarkRequests.size();
+        model.bind(&backend, channel);
+        QVERIFY(!model.available());
+        QCOMPARE(server.bookmarkRequests.size(), count);
         model.bind(nullptr, {});
         QVERIFY(!model.available());
     }

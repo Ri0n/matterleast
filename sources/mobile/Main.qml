@@ -3181,13 +3181,25 @@ ApplicationWindow {
                         required property var modelData
                         height: 44
                         width: Math.min(implicitWidth, 200)
-                        text: (modelData.glyph ? modelData.glyph + "  " : "") + modelData.display_name
-                        contentItem: Label {
-                            text: parent.text
-                            textFormat: Text.PlainText
-                            color: MobileTheme.primaryText
-                            elide: Text.ElideRight
-                            verticalAlignment: Text.AlignVCenter
+                        id: bookmarkButton
+                        Accessible.name: modelData.display_name
+                        contentItem: RowLayout {
+                            spacing: 6
+                            EmojiGlyph {
+                                visible: !!bookmarkButton.modelData.emoji
+                                Layout.preferredWidth: 18
+                                Layout.preferredHeight: 18
+                                glyphExtent: 18
+                                presentation: visible ? window.controller.emojiPresentation(
+                                    bookmarkButton.modelData.emoji, window.controller.emojiRevision) : ({})
+                            }
+                            Label {
+                                text: bookmarkButton.modelData.display_name
+                                textFormat: Text.PlainText
+                                color: MobileTheme.primaryText
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
                         }
                         onClicked: window.controller.bookmarks.open(modelData.id)
                         onPressAndHold: bookmarkDialog.manage(modelData)

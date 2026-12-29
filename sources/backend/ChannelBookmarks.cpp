@@ -49,12 +49,6 @@ QVariantList ChannelBookmarks::parse(const QJsonArray& data, const QString& chan
             || obj.value("delete_at").toDouble() != 0 || (type != "file" && type != "link")) continue;
         seen.insert(id);
         auto row = obj.toVariantMap();
-        const auto emoji = obj.value("emoji").toString();
-        const auto icon = EmojiInfo::resolveBuiltInByName(emoji);
-        QString glyph;
-        if (icon && !icon->unicodeString.startsWith(QLatin1String(" <img")))
-            glyph = icon->unicodeString;
-        row.insert("glyph", glyph);
         auto file = obj.value("file").toObject();
         if (type == "file") {
             file.insert("id", obj.value("file_id"));
@@ -101,7 +95,7 @@ void ChannelBookmarks::setActive(bool value)
 
 void ChannelBookmarks::refresh()
 {
-    if (!session_) return;
+    if (!session_ || session_->bookmarksUnsupported()) return;
     dirty_ = true;
     if (!active_ || fetching_ || writing_) return;
     dirty_ = false;
@@ -159,9 +153,16 @@ void ChannelBookmarks::request(Op op, const QString& id, const QJsonObject& data
                     emit self->changed();
                 }
             } else if (status == 403 || status == 404 || status == 501) {
+                // Only 501 is session-wide. Permissions and missing channels
+                // must never disable bookmarks for other conversations.
+                if (status == 501) self->session_->markBookmarksUnsupported();
                 self->available_ = false;
                 self->rows_.clear();
                 emit self->changed();
+            } else {
+                // Retry transient failures on the next activation, without polling.
+                self->dirty_ = true;
+                return;
             }
             if (self->dirty_) self->refresh();
             return;

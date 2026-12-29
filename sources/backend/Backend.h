@@ -84,6 +84,8 @@ public:
     using TokenCallback = std::function<void(TokenResult, const QString&)>;
     void createPersonalAccessToken(const QString& description, TokenCallback callback);
 
+    bool bookmarksUnsupported() const { return _bookmarksUnsupported; }
+    void markBookmarksUnsupported() { _bookmarksUnsupported = true; }
     bool loggedIn() const { return isLoggedIn; }
     // Start the authenticated account's data projections once, independently
     // of whether a window or View has been attached.
@@ -582,6 +584,7 @@ private:
     quint64 _callsProbeGeneration = 0;
     bool _accessTokensEnabled = false;
     bool _hasTokenRole = false;
+    bool _bookmarksUnsupported = false;
     bool _sessionEndingNotified = false;
     uint64_t						lastStartTime;
     QAtomicInteger<unsigned>				avatarsLoaded;

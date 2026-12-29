@@ -203,8 +203,9 @@ The visible channel requests the authoritative list on binding, reconnect,
 bookmark events and successful changes. Hidden views defer invalidations.
 A session or channel change clears rows and invalidates asynchronous completions,
 including document imports. The server enforces mutation permissions. Missing
-or disabled endpoints expose no actions. Bookmark metadata does not initiate
-attachment or external icon downloads. Android imports provider files off the
+or disabled endpoints expose no actions. A 501 disables further probes for the
+session. A 403 applies to one channel. Only explicitly named emoji use the
+account registry. Attachments and third-party images are never prefetched. Android imports provider files off the
 GUI thread using the existing attachment limits.
 
 BackendMultiServerLoginTest exercises the list and write routes, event refresh,

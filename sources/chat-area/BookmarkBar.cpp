@@ -3,6 +3,8 @@
 #include "backend/Account.h"
 #include "backend/AttachmentService.h"
 #include "navigation/AppNavigationService.h"
+#include "ui/EmojiRaster.h"
+#include "ui/IconUtils.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QDialog>
@@ -58,6 +60,7 @@ BookmarkBar::BookmarkBar(Account& owner, QWidget* chat)
     auto* menu = new QMenu(more_);
     more_->setMenu(menu);
     connect(menu, &QMenu::aboutToShow, this, [this, menu] {
+        qDeleteAll(menu->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly));
         menu->clear();
         for (int i = 0; i < buttons_.size(); ++i) {
             if (!buttons_[i]->isHidden()) continue;
@@ -89,6 +92,7 @@ void BookmarkBar::installMenu(QMenu* menu)
 {
     auto* add = menu->addAction(tr("Add bookmark…"), this, [this] { edit(); });
     add->setObjectName("addChannelBookmark");
+    IconUtils::setMenuActionIcon(*add, QStringLiteral(":/icons/bookmark"));
     auto update = [this, add] {
         add->setVisible(model_.available());
         add->setEnabled(!model_.busy() && rows_.size() < 50);
@@ -166,15 +170,35 @@ void BookmarkBar::rebuild()
         const auto row = value.toMap();
         auto* button = new QToolButton(this);
         const auto title = row.value("display_name").toString();
-        const auto glyph = row.value("glyph").toString();
+        const auto name = row.value("emoji").toString();
+        QString glyph;
+        if (!name.isEmpty()) {
+            auto& registry = account_.emojiRegistry();
+            const auto updateIcon = [button, &registry, name] {
+                if (const auto emoji = registry.lookupByName(name)) {
+                    const auto path = EmojiRegistry::presentationImagePath(*emoji);
+                    if (!path.isEmpty())
+                        button->setIcon(QIcon(EmojiRaster::sourcePath(path)));
+                }
+            };
+            connect(&registry, &EmojiRegistry::customEmojiAdded, button, [updateIcon, name](const QString& added) {
+                if (added == name) updateIcon();
+            });
+            if (const auto emoji = registry.resolveByName(name)) {
+                if (EmojiRegistry::presentationImagePath(*emoji).isEmpty()) glyph = emoji->unicodeString;
+                else updateIcon();
+            }
+        }
         const auto caption = fontMetrics().elidedText(title, Qt::ElideRight, 180);
         button->setText((glyph.isEmpty() ? QString() : glyph + " ") + QString(caption).replace('&', "&&"));
-        if (glyph.isEmpty())
-            button->setIcon(style()->standardIcon(row.value("type") == "file" ? QStyle::SP_FileIcon : QStyle::SP_FileLinkIcon));
+        if (glyph.isEmpty() && button->icon().isNull())
+            button->setIcon(row.value("type") == "file" ? style()->standardIcon(QStyle::SP_FileIcon)
+                                                        : IconUtils::symbolicIcon(QStringLiteral(":/icons/link")));
         button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         button->setAutoRaise(true);
         button->setAccessibleName(title);
-        button->setToolTip((title + "\n" + row.value("link_url").toString()).trimmed().toHtmlEscaped());
+        button->setToolTip(QStringLiteral("<qt>") + title.toHtmlEscaped() + QStringLiteral("<br>")
+                           + row.value("link_url").toString().toHtmlEscaped() + QStringLiteral("</qt>"));
         button->setAcceptDrops(true);
         button->installEventFilter(this);
         const int i = buttons_.size();
@@ -248,7 +272,7 @@ bool BookmarkBar::eventFilter(QObject* target, QEvent* event)
 
 void BookmarkBar::edit(const QVariantMap& row)
 {
-    if (editor_ || model_.busy()) return;
+    if (editor_ || model_.busy() || !model_.available()) return;
     const auto id = row.value("id").toString();
     auto* dialog = new QDialog(parentWidget());
     editor_ = dialog;

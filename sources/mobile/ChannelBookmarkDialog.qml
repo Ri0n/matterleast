@@ -55,25 +55,28 @@ Popup {
         onAccepted: {
             popup.selected = selectedFile
             urlField.clear()
-            if (!titleField.text.length) titleField.text = selectedFile.toString().split("/").pop()
+            if (!titleField.text.length && selectedFile.toString().startsWith("file:"))
+                titleField.text = decodeURIComponent(selectedFile.toString().split("/").pop())
         }
     }
     ColumnLayout {
         anchors.fill: parent
         spacing: 12
         ScrollView {
+            id: scroller
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: availableWidth
             clip: true
             ColumnLayout {
                 id: form
-                width: parent.width
+                width: scroller.availableWidth
                 Label {
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     font.bold: true
+                    font.pixelSize: 18
                     color: MobileTheme.primaryText
                     text: popup.mode === "delete" ? qsTr("Remove this bookmark for everyone in the channel?")
                         : popup.mode === "manage" ? popup.entry.display_name
@@ -99,6 +102,14 @@ Popup {
                     visible: popup.mode === "edit" && popup.entry.type !== "link"
                     text: popup.selected.toString().length ? qsTr("Change file…") : qsTr("Choose file…")
                     onClicked: picker.open()
+                }
+                Label {
+                    visible: popup.mode === "edit" && popup.selected.toString().length > 0
+                    Layout.fillWidth: true
+                    elide: Text.ElideMiddle
+                    color: MobileTheme.secondaryText
+                    textFormat: Text.PlainText
+                    text: decodeURIComponent(popup.selected.toString().split("/").pop())
                 }
                 TextField {
                     id: iconField
