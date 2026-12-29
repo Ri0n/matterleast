@@ -298,9 +298,9 @@ public:
         scroll->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
         columns->addWidget(scroll, 1);
 
-        const auto addSwatch = [&](const QString& name, QColor* field, int row, int col) {
+        const auto addSwatch = [&](const char* key, const QString& name, QColor* field, int row, int col) {
             auto* button = new QPushButton(controls);
-            button->setObjectName(QStringLiteral("schemeColor%1").arg(swatches_.size()));
+            button->setObjectName(QStringLiteral("schemeColor_") + QString::fromLatin1(key));
             button->setAccessibleName(name);
             button->setAutoDefault(false);
             button->setFixedWidth(qMax(44, button->fontMetrics().height() * 2));
@@ -334,9 +334,9 @@ public:
             if (col) ++row;
             col = 0;
             grid->addWidget(label(editorTr(title), controls), row++, 0, 1, 4);
-            AppearanceCatalog::visitColors([&](Group section, const char*, const char* name, auto field) {
+            AppearanceCatalog::visitColors([&](Group section, const char* key, const char* name, auto field) {
                 if (section != group) return;
-                addSwatch(editorTr(name), &field(palette_), row, col);
+                addSwatch(key, editorTr(name), &field(palette_), row, col);
                 col = 2 - col;
                 if (!col) ++row;
             });

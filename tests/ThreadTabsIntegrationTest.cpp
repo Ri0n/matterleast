@@ -4275,6 +4275,12 @@ private slots:
         auto* slide = overlayController->findChild<QVariantAnimation*>();
         QVERIFY(slide);
         overlayController->setPinned(false);
+        // Removing the dock row posts a layout request. Wait for the new
+        // footer position before driving the animation synchronously.
+        auto* footer = channelArea->findChild<QLayout*>("footerLayout");
+        QVERIFY(footer);
+        QTRY_COMPARE(footer->geometry().top(), 0);
+        checkComposer(channelArea, channelComposer);
         for (int cycle = 0; cycle < 2; ++cycle) {
             overlayController->setExpanded(false);
             QTRY_VERIFY(!toolbar->isVisible());
@@ -4284,6 +4290,7 @@ private slots:
             slide->setCurrentTime(slide->duration());
             QVERIFY(toolbar->isVisible());
             QCOMPARE(toolbar->parentWidget(), channelArea);
+            QTRY_COMPARE(toolbar->geometry().bottom() + 1, channelArea->composerFocusBounds().top());
             QVERIFY(toolbar->geometry().contains(QPoint(4, composerOutline->y())));
             bool modeVisible = false;
             for (auto* badge : channelArea->findChildren<QLabel*>(QString(), Qt::FindDirectChildrenOnly)) {
@@ -5470,6 +5477,13 @@ private slots:
         auto* menu = header->findChild<QToolButton*>(QStringLiteral("toolButton"));
         auto* search = header->findChild<QToolButton*>(QStringLiteral("searchButton"));
         QVERIFY(menu && search);
+        // A thin SVG stroke can have no fully opaque pixel at 16px.
+        const auto checkHeaderIcon = [](QToolButton* button, const QString& path, const QColor& tint) {
+            const auto icon = IconUtils::tintedSymbolicIcon(path, tint);
+            const auto size = button->iconSize();
+            QVERIFY(!icon.isNull());
+            QTRY_COMPARE(button->icon().pixmap(size).toImage(), icon.pixmap(size).toImage());
+        };
         // Simulate a menu-indicator stylesheet retaining the previous palette.
         menu->setPalette(lavender);
         // Keep both labels visible on small high-DPI test screens.
@@ -5484,14 +5498,8 @@ private slots:
             checkTabPalette(tabs, tabbed, colors.header, colors.surface);
             checkChatHeader(tabbed, colors.header);
             checkChatHeader(docked, colors.header);
-            const auto checkHeaderIcon = [&](QToolButton* button, const QString& path) {
-                const auto icon = IconUtils::tintedSymbolicIcon(path, expected.color(QPalette::ButtonText));
-                const auto size = button->iconSize();
-                QVERIFY(!icon.isNull());
-                QTRY_COMPARE(button->icon().pixmap(size).toImage(), icon.pixmap(size).toImage());
-            };
-            checkHeaderIcon(menu, QStringLiteral(":/icons/burger"));
-            checkHeaderIcon(search, QStringLiteral(":/icons/search"));
+            checkHeaderIcon(menu, QStringLiteral(":/icons/burger"), expected.color(QPalette::ButtonText));
+            checkHeaderIcon(search, QStringLiteral(":/icons/search"), expected.color(QPalette::ButtonText));
             for (auto* area : {tabbed, docked}) {
                 auto* composer = area->findChild<QLayout*>(QStringLiteral("composerLayout"));
                 QVERIFY(composer);
@@ -5524,13 +5532,13 @@ private slots:
             QTRY_COMPARE(title->palette().color(QPalette::WindowText), custom.headerText);
             QCOMPARE(title->palette().color(QPalette::Window), custom.header);
             QCOMPARE(actions->palette().color(QPalette::ButtonText), custom.headerText);
-            QTRY_VERIFY(hasTint(actions, custom.headerText));
+            checkHeaderIcon(actions, QStringLiteral(":/icons/burger"), custom.headerText);
             QCOMPARE(area->palette().color(QPalette::WindowText), custom.text);
             if (area != opened) {
                 QTRY_VERIFY(title->text().contains(custom.headerText.name()));
                 auto* close = area->findChild<QToolButton*>("threadCloseButton");
                 QVERIFY(close);
-                QTRY_VERIFY(hasTint(close, custom.headerText));
+                checkHeaderIcon(close, QStringLiteral(":/icons/close"), custom.headerText);
             }
         }
         auto* close = tabs->tabButton(tabs->currentIndex(), QTabBar::RightSide);

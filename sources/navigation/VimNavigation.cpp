@@ -623,7 +623,11 @@ class VimNavigation final : public QObject {
         const auto type = event->type();
         if (frame && frame->formattingPanel == object) {
             // Keep the outline over the sliding panel and the mode badge above it.
-            if (type == QEvent::ZOrderChange) frame->raise();
+            // After unpinning the reparented panel can already be the last
+            // child, so its first raise() need not emit ZOrderChange.
+            if ((type == QEvent::Show || type == QEvent::ZOrderChange)
+                && object->parent() == frame->composerArea)
+                frame->raise();
             if (type == QEvent::Move || type == QEvent::Show || type == QEvent::Hide)
                 frame->refresh();
         }
