@@ -12,17 +12,48 @@ namespace {
 
 const char* const legacyKey = "reaction_usage/popularity_v1";
 
-QString serverKey(const QString& server)
+QUrl canonicalEndpoint(const QString& server)
 {
     if (server.trimmed().isEmpty()) return {};
     QUrl url(server);
     url.setUserInfo(QString());
     url.setQuery(QString());
     url.setFragment(QString());
-    const auto canonical = url.adjusted(QUrl::NormalizePathSegments | QUrl::StripTrailingSlash);
+    url = url.adjusted(QUrl::NormalizePathSegments | QUrl::StripTrailingSlash);
+    // Qt preserves the root slash. Match the spelling used by live sessions.
+    if (url.path().isEmpty()) url.setPath(QStringLiteral("/"));
+    if ((url.scheme() == QLatin1String("https") && url.port() == 443)
+        || (url.scheme() == QLatin1String("http") && url.port() == 80))
+        url.setPort(-1);
+    return url;
+}
+
+QString serverKey(const QUrl& canonical)
+{
+    if (canonical.isEmpty()) return {};
     return QStringLiteral("reaction_usage/servers/%1/popularity_v1").arg(
         QString::fromLatin1(QCryptographicHash::hash(canonical.toEncoded(),
             QCryptographicHash::Sha256).toHex()));
+}
+
+QStringList previousKeys(QUrl url)
+{
+    QStringList keys;
+    const bool root = url.path() == QLatin1String("/");
+    if (root) {
+        url.setPath(QString());
+        keys << serverKey(url);
+        url.setPath(QStringLiteral("/"));
+    }
+    if (url.port() < 0 && (url.scheme() == QLatin1String("https") || url.scheme() == QLatin1String("http"))) {
+        url.setPort(url.scheme() == QLatin1String("https") ? 443 : 80);
+        keys << serverKey(url);
+        if (root) {
+            url.setPath(QString());
+            keys << serverKey(url);
+        }
+    }
+    return keys;
 }
 
 } // namespace
@@ -32,22 +63,33 @@ ReactionUsageTracker& ReactionUsageTracker::instance(const QString& server)
     // One bounded model per server URL, shared by accounts on that server.
     // A standalone Backend without an endpoint uses a non-persistent model.
     static std::map<QString, ReactionUsageTracker> trackers;
-    const QString key = serverKey(server);
+    const auto endpoint = canonicalEndpoint(server);
+    const QString key = serverKey(endpoint);
     auto it = trackers.find(key);
     if (it == trackers.end())
-        it = trackers.emplace(key, ReactionUsageTracker(key)).first;
+        it = trackers.emplace(key, ReactionUsageTracker(key, previousKeys(endpoint))).first;
     return it->second;
 }
 
-ReactionUsageTracker::ReactionUsageTracker(const QString& key)
+ReactionUsageTracker::ReactionUsageTracker(const QString& key, const QStringList& aliases)
     : settingsKey_(key)
 {
     if (!settingsKey_.isEmpty()) {
         auto* options = MLOptions::instance();
-        if (options->contains(settingsKey_)) {
-            model_.restore(deserializeReactionUsage(
-                options->value<QByteArray>(settingsKey_)));
-        } else {
+        // An earlier visit under a different URL spelling may have saved
+        // just the startup seed. Prefer actual history, never sum two copies.
+        ReactionUsageModel seed;
+        seed.seedIfEmpty(defaultReactionSeedNames());
+        const auto initial = serializeReactionUsage(seed.ranking());
+        bool scoped = false;
+        for (const auto& candidate : QStringList{settingsKey_} + aliases) {
+            if (!options->contains(candidate)) continue;
+            scoped = true;
+            model_.restore(deserializeReactionUsage(options->value<QByteArray>(candidate)));
+            if (model_.size() && serializeReactionUsage(model_.ranking()) != initial)
+                break;
+        }
+        if (!scoped) {
             // The old global ranking cannot identify which server owns a
             // custom name. Carry over only globally defined built-in emoji.
             auto entries = deserializeReactionUsage(

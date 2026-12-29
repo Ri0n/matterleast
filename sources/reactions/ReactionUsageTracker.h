@@ -17,7 +17,7 @@ public:
     QStringList topNames(int limit = -1) const;
 
 private:
-    explicit ReactionUsageTracker(const QString& server);
+    ReactionUsageTracker(const QString& key, const QStringList& aliases);
     void save() const;
 
     QString settingsKey_;

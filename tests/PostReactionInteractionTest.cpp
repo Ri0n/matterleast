@@ -32,7 +32,10 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <QCryptographicHash>
 #include "backend/Backend.h"
+#include "backend/NetworkSessionContext.h"
+#include "reactions/ReactionUsageTracker.h"
 #include "backend/Storage.h"
 #include "backend/emoji/EmojiInfo.h"
 #include "backend/emoji/EmojiRegistry.h"
@@ -77,6 +80,50 @@ private slots:
         // Set the Windows settings scope before MLOptions is created.
         QCoreApplication::setOrganizationName(QStringLiteral("matterleast-tests"));
         QCoreApplication::setApplicationName(QStringLiteral("post-reaction-interaction-test"));
+    }
+
+    void serverReactionHistorySurvivesEndpointSpellingChanges()
+    {
+        const auto key = [](const QByteArray& url) {
+            return QStringLiteral("reaction_usage/servers/%1/popularity_v1").arg(
+                QString::fromLatin1(QCryptographicHash::hash(url, QCryptographicHash::Sha256).toHex()));
+        };
+        const QByteArray origin("https://ranking.invalid");
+        auto* options = MLOptions::instance();
+        ReactionUsageModel seed;
+        seed.seedIfEmpty(defaultReactionSeedNames());
+        options->setValue(key(origin + "/"), serializeReactionUsage(seed.ranking()));
+        ReactionUsageModel history;
+        history.recordUse(QStringLiteral("custom_a"));
+        options->setValue(key(origin), serializeReactionUsage(history.ranking()));
+
+        NetworkSessionContext session;
+        session.setHost(QString::fromLatin1(origin));
+        Storage storage(&session);
+        auto& tracker = ReactionUsageTracker::instance(storage.serverEndpoint());
+        QCOMPARE(tracker.topNames(), QStringList{QStringLiteral("custom_a")});
+        QCOMPARE(&tracker, &ReactionUsageTracker::instance(QString::fromLatin1(origin)));
+        QCOMPARE(&tracker, &ReactionUsageTracker::instance(QStringLiteral("https://ranking.invalid:443/")));
+        QVERIFY(&tracker != &ReactionUsageTracker::instance(QStringLiteral("https://ranking.invalid/sub/")));
+        QVERIFY(&tracker != &ReactionUsageTracker::instance(QStringLiteral("https://ranking.invalid:8443/")));
+
+        const QString me = QStringLiteral("user_a");
+        const QString id = QStringLiteral("post_a");
+        const QString name = QStringLiteral("eyes");
+        storage.addUser(QJsonObject{{"id", me}}, true);
+        BackendChannel channel(storage, QJsonObject{{"id", "channel_a"}, {"type", "O"}});
+        QVERIFY(channel.addPost(QJsonObject{{"id", id}, {"channel_id", "channel_a"},
+                                            {"user_id", me}, {"create_at", 1}}));
+        channel.addPostReaction(id, QStringLiteral("user_b"), name);
+        QCOMPARE(tracker.topNames(), QStringList{QStringLiteral("custom_a")});
+        channel.addPostReaction(id, me, name);
+        channel.addPostReaction(id, me, name);
+        channel.removePostReaction(id, me, name);
+        QCOMPARE(tracker.topNames().first(), name);
+        const auto saved = deserializeReactionUsage(options->value<QByteArray>(key(origin + "/")));
+        QCOMPARE(saved.size(), 2);
+        QCOMPARE(saved.first().name, name);
+        QCOMPARE(saved.first().count, quint64(1));
     }
 
     void threadBalloonUsesPhysicalPixels()

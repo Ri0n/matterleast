@@ -138,6 +138,12 @@ The ranking is stored under:
 reaction_usage/servers/<sha256(canonical-server-url)>/popularity_v1
 ```
 
+The root URL with or without a trailing slash and the same URL with an explicit
+default port share a ranking. Distinct installation paths and non-default ports
+stay separate. On first access, an empty or seed-only ranking can recover real
+history from an older spelling of the same endpoint. Histories are never added
+together, and an established canonical ranking wins.
+
 If no scoped ranking exists, only built-in names from the former global `reaction_usage/popularity_v1` are imported. Custom names cannot be attributed reliably to a server, so they start fresh.
 
 as compact JSON:
